@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nostalgia Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Nostalgia Studio</h1>
+    <span class="badge" id="mode-badge">Local only · $0</span>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <form id="new-form" class="card">
+        <label for="idea">Nostalgia idea</label>
+        <textarea id="idea" rows="3" maxlength="300" placeholder="e.g. Saturday morning cartoons in 1996" required></textarea>
+        <label for="scene-count">Scenes</label>
+        <select id="scene-count">
+          <option>3</option><option>4</option><option selected>5</option><option>6</option>
+        </select>
+        <button type="submit" class="primary">Create storyboard</button>
+      </form>
+      <h2>Projects</h2>
+      <ul id="project-list" class="project-list"></ul>
+    </aside>
+
+    <main id="main">
+      <section id="empty" class="card empty">
+        <p>Enter a nostalgia idea to get a scene-by-scene storyboard. Everything runs on this computer and costs nothing.</p>
+      </section>
+
+      <section id="editor" hidden>
+        <div class="card project-head">
+          <input id="title" class="title-input" maxlength="80" aria-label="Project title">
+          <p class="muted" id="idea-line"></p>
+          <div class="row">
+            <button id="save" class="primary">Save</button>
+            <button id="add-scene">Add scene</button>
+            <button id="regenerate">Regenerate from idea</button>
+            <button id="delete" class="danger">Delete project</button>
+            <span id="save-state" class="muted"></span>
+          </div>
+        </div>
+
+        <h2>Storyboard</h2>
+        <div id="scenes" class="scenes"></div>
+
+        <h2>Preview <span class="muted small" id="total-duration"></span></h2>
+        <div class="row">
+          <button id="play">Play preview</button>
+        </div>
+        <div id="preview" class="preview-strip"></div>
+
+        <h2>Export</h2>
+        <div class="card">
+          <p>Makes a silent 720×1280 test MP4 from local placeholder images using FFmpeg. <strong>Cost: $0.</strong></p>
+          <button id="export" class="primary">Export free test video</button>
+          <span id="export-state" class="muted"></span>
+          <div id="exports"></div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="costbar">
+      <div class="card" id="cost-panel">
+        <h2>Cost</h2>
+        <dl class="money">
+          <dt>Hard cap</dt><dd id="cap"></dd>
+          <dt>Spent</dt><dd id="spent"></dd>
+          <dt>Reserved</dt><dd id="reserved"></dd>
+          <dt>Remaining</dt><dd id="remaining"></dd>
+        </dl>
+        <p class="small muted">The cap is set in <code>config/budget.json</code> and can't be raised from this page.</p>
+        <p class="small" id="paid-status"></p>
+
+        <h3>This storyboard</h3>
+        <table class="estimate">
+          <tbody>
+            <tr><td>Free test export</td><td class="num">$0.00</td></tr>
+          </tbody>
+        </table>
+        <p class="small muted">If generated with a paid AI service later (placeholder prices):</p>
+        <table class="estimate"><tbody id="estimate-rows"></tbody></table>
+        <button id="request-approval" disabled>Request approval for paid generation</button>
+
+        <h3>Approvals</h3>
+        <ul id="approvals" class="approvals"></ul>
+      </div>
+    </aside>
+  </div>
+
+  <dialog id="player">
+    <div id="player-card" class="vcard big"></div>
+    <button id="player-close">Close</button>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

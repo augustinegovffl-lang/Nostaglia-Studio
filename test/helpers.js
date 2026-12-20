@@ -1,0 +1,23 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Point the app at a throwaway data folder and budget config.
+export function sandbox(budget = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-test-'));
+  const config = path.join(dir, 'budget.json');
+  fs.writeFileSync(
+    config,
+    JSON.stringify({
+      currency: 'USD',
+      hardCapUsd: 1.0,
+      paidGenerationEnabled: false,
+      paidProvider: null,
+      prices: { imagePerScene: 0.04, videoPerSecond: 0.1, voicePer1kChars: 0.3 },
+      ...budget,
+    }),
+  );
+  process.env.NOSTALGIA_DATA_DIR = path.join(dir, 'data');
+  process.env.NOSTALGIA_BUDGET_CONFIG = config;
+  return dir;
+}

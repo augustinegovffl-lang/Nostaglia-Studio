@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+
+sandbox({ hardCapUsd: 5 });
+const { createServer } = await import('../server.js');
+const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
+
+const server = createServer().listen(0, '127.0.0.1');
+await new Promise((r) => server.once('listening', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+test.after(() => server.close());
+
+async function call(method, url, body) {
+  const res = await fetch(base + url, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test('serves the app page', async () => {
+  const res = await fetch(base + '/');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Nostalgia Studio/);
+  assert.equal((await fetch(base + '/../package.json')).status, 404);
+});
+
+test('create, edit and estimate a project', async () => {
+  const created = await call('POST', '/api/projects', { idea: 'Blowing into game cartridges', sceneCount: 3 });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.scenes.length, 3);
+
+  const scenes = created.body.scenes;
+  scenes[0].title = 'Edited';
+  const updated = await call('PUT', `/api/projects/${created.body.id}`, { scenes });
+  assert.equal(updated.body.scenes[0].title, 'Edited');
+
+  const est = await call('GET', `/api/projects/${created.body.id}/estimate`);
+  assert.ok(est.body.totalUsd > 0);
+
+  assert.equal((await call('POST', '/api/projects', { idea: '' })).status, 400);
+  assert.equal((await call('GET', '/api/projects/not-a-real-id')).status, 404);
+});
+
+test('rejects non-JSON writes', async () => {
+  const res = await fetch(base + '/api/projects', { method: 'POST', body: 'idea=x' });
+  assert.equal(res.status, 415);
+});
+
+test('exports a free vertical test video with FFmpeg', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
+  const { body: p } = await call('POST', '/api/projects', { idea: "Grandma's kitchen radio", sceneCount: 3 });
+  const res = await call('POST', `/api/projects/${p.id}/export`, {});
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.costUsd, 0);
+  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'exports', res.body.file);
+  assert.ok(fs.statSync(file).size > 1000);
+
+  const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+    'stream=width,height:format=duration', '-of', 'json', file], { encoding: 'utf8' });
+  const info = JSON.parse(probe.stdout);
+  assert.equal(info.streams[0].width, 720);
+  assert.equal(info.streams[0].height, 1280);
+  assert.ok(Math.abs(Number(info.format.duration) - res.body.durationSec) < 0.5);
+
+  const video = await fetch(base + res.body.url);
+  assert.equal(video.status, 200);
+  assert.equal(video.headers.get('content-type'), 'video/mp4');
+});

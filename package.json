@@ -1,0 +1,12 @@
+{
+  "name": "nostalgia-studio",
+  "version": "0.1.0",
+  "description": "Local-first nostalgia storyboard and test-video studio. No paid APIs.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
