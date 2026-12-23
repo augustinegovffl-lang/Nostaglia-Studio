@@ -60,6 +60,9 @@ export function split(text, magic) {
   const parts = text.split(/(["“][^"“”]+["”])/).flatMap((part) => {
     if (/^["“]/.test(part)) {
       const words = part.toLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
+      const inside = SOUNDS[magic] && part.split(new RegExp(`((?:\\b${escape(magic)}\\b[\\s.,!?]*["”]?)+)`, 'iu'));
+      // "Nobody say huss!" has a word with its own sound inside what somebody says.
+      if (inside?.length > 1 && hasWords(inside[0] + inside.at(-1))) return inside.map((p, i) => ({ text: p, kind: i % 2 ? 'magic' : 'said' }));
       return [{ text: part, kind: magic && words.join(' ').replaceAll(magic, '').trim() === '' ? 'magic' : 'said' }];
     }
     const pieces = magic ? part.split(new RegExp(`(\\b${escape(magic)}\\b[.,!?]*)`, 'iu')) : [part];

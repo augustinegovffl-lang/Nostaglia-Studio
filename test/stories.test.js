@@ -21,12 +21,12 @@ test('the rule is not repeated when the idea already says "In this town"', () =>
 test('the huss story is ready to make', async () => {
   const { hussStory } = await import('../src/huss.js');
   const { scenes } = hussStory('few');
-  assert.equal(scenes.length, 21);
+  assert.equal(scenes.length, 38);
   assert.ok(scenes.every((s) => s.narration && s.visual && s.motion));
-  assert.equal(scenes.filter((s) => !s.still).length, 4);
+  assert.equal(scenes.filter((s) => !s.still).length, 7);
   const options = sanitizeOptions({ kind: 'story', look: 'cartoon', firstPerson: false, people: hussStory('few').people });
   const withMayor = scenes.filter((s) => /mayor|moustache/i.test(picturePrompt(s, options, true)));
-  assert.equal(withMayor.length, 3, 'the mayor is only mentioned in his own shots');
+  assert.equal(withMayor.length, 5, 'the mayor is only mentioned in his own shots');
   assert.ok(hussStory('none').scenes.every((s) => s.still));
 });
 

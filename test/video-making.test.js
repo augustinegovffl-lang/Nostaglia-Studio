@@ -212,7 +212,7 @@ test('somebody in a picture becomes the star of a whole video', async () => {
 });
 
 test('a clip the person filmed keeps its length and gets music, even when nothing can listen', async () => {
-  const { body } = await call('POST', '/api/projects', { idea: 'My clip', options: { kind: 'own' } });
+  const { body } = await call('POST', '/api/projects', { idea: 'My clip', options: { kind: 'own', tune: 'piano' } });
   assert.equal(body.options.pitch, 1.4);
   assert.equal((await call('POST', `/api/projects/${body.id}/runs`, { kind: 'own' })).status, 400);
   const filmed = path.join(dir, 'filmed.mov');

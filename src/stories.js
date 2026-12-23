@@ -38,6 +38,9 @@ const EXAMPLES = [
   ['if you sit down, your chair starts telling everyone your secrets', ['In this town, if you sit down, your chair tells everyone your secrets.', 'So nobody sits.', 'We eat soup standing up.', 'The bus has no seats and one very tired driver.', 'The mayor sat down once, in 2004.', "That's how we know about the wig.", 'Then came my big maths test.', 'Three hours. Standing.', 'My legs went first.', 'I sat down for one second.', 'My chair said, "He eats the glue."', 'The whole class turned around.', 'I grabbed another chair to hide behind.', 'It said, "He also eats the chalk."', 'So I ran home and fell on the sofa.', 'The sofa has known me for nine years.', 'By dinner, it had a microphone.', 'The mayor yelled, "Everybody stay standing!"', 'The whole town stood very still.', 'Then my grandma said, "My knees hurt."']],
 ];
 
+// A one-minute story has a whole second act: the problem comes home, and every fix fails.
+const LONG_EXAMPLE = ['every time you say "huss, huss, huss," a new kid pops out of thin air', ['In this town, every time you say "huss, huss, huss," a new kid pops out of thin air.', 'So nobody runs.', 'Nobody plays sports.', 'The gym teacher just whispers.', 'The mayor said it once in 1998.', 'He now has a very full minivan.', "Then there's me.", 'I have basketball tryouts today.', 'I take one shot.', '"Huss, huss, huss."', 'A kid lands on the hoop.', 'I panic. "Huss, huss, huss!"', "Now there's a full team.", 'And they all call me Coach.', 'So I take them home.', 'My mom opens the door.', 'She closes the door.', 'I make one rule. "Nobody say huss, huss, huss!"', 'A kid lands in the soup.', 'He asks for seconds.', 'So we go to bed.', 'My bed is up fourteen stairs.', '"Huss, huss, huss."', "Now there's a line for my bed.", 'By lunch, the school is out of chairs.', 'The teacher is still calling names on Thursday.', 'By dinner, the town is out of pizza.', 'We all share one olive.', 'The mayor needs a second minivan.', 'So he yells, "Nobody breathe!"', 'The whole town holds its breath.', 'Ten seconds.', 'Twenty seconds.', 'The gym teacher turns purple.', "It's actually working.", 'Then one of the new kids looks up at me.', 'He takes a deep breath.', 'And goes... "Huss, huss, huss."']];
+
 // Funny shorts about whoever is in the user's picture. The star tells it.
 const STAR_EXAMPLE = ['my cat Biscuit gets a job at a bank', ['I am a cat, and today I start work at the bank.', 'They gave me a tie.', 'I ate the tie.', 'My first customer wanted some money.', 'I pushed it off the counter.', 'She said, "That was mine."', 'I pushed her pen off too.', 'By ten, I was employee of the month.', 'By noon, I was the manager.', 'I sat on every important paper.', 'Nobody dared to move me.', 'Then a robber ran in.', 'He yelled, "Give me everything!"', 'I looked him straight in the eye.', 'And slowly pushed his bag off the counter.', 'He cried. He apologised. He left.', 'The whole bank cheered.', 'They gave me the key to the vault.', 'I have been asleep in there since Tuesday.', 'Nobody has any money.']];
 function starLinesPrompt({ idea, count }) {
@@ -67,16 +70,18 @@ First write one line that starts with "Plan:" and says, in under 50 words, what 
 
 export function linesPrompt({ idea, count, kind }) {
   if (kind === 'star') return starLinesPrompt({ idea, count });
+  const long = count > 28;
+  const examples = long ? [LONG_EXAMPLE, EXAMPLES[1]] : EXAMPLES;
   const system = `You write the narration of funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
 
 Two finished stories:
 
-${EXAMPLES.map(([rule, lines]) => `Rule: In this town, ${rule}.\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`).join('\n\n')}
+${examples.map(([rule, lines]) => `Rule: In this town, ${rule}.\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`).join('\n\n')}
 
 Why they work:
 - Line 1 gives the rule. Lines 2 to 6 show exactly how people live with it: what they stopped doing, and what once happened to the mayor.
 - Then the kid has one ordinary problem on an ordinary day, and breaks the rule by accident.
-- Trying to fix it makes it worse. Every line is caused by the line before it. It grows from one person, to the school, to the whole town.
+- Trying to fix it makes it worse. Every line is caused by the line before it. It grows from one person, to the school, to the whole town.${long ? '\n- The first story is long, so it has a second act: the kid takes the trouble home, and two clever fixes go wrong in two new ways, each with its own joke. Small things from the start come back later, bigger.' : ''}
 - The mayor shouts an order that ought to end it, and everybody obeys.
 - The last line breaks the rule one more time, in the quietest moment, because of the last person you expect.
 

@@ -29,7 +29,7 @@
         <div class="kinds" role="radiogroup" aria-label="What do you want to make?">
           <label><input type="radio" name="kind" value="story" checked> <span><strong>Funny weird story</strong> A town with one strange rule</span></label>
           <label><input type="radio" name="kind" value="star"> <span><strong>Use my picture</strong> Whoever is in it becomes the star</span></label>
-          <label><input type="radio" name="kind" value="own"> <span><strong>Use my video</strong> Adds a high voice, captions and music</span></label>
+          <label><input type="radio" name="kind" value="own"> <span><strong>Use my video</strong> Adds a high voice and captions</span></label>
           <label><input type="radio" name="kind" value="memory"> <span><strong>A memory</strong> Something you remember</span></label>
         </div>
         <div class="for-star star-picture">
@@ -42,7 +42,7 @@
           <h2>Which video?</h2>
           <button type="button" id="own-pick" class="star-pick"><video id="own-preview" muted playsinline hidden></video><span id="own-text">Choose a video you filmed</span></button>
           <input type="file" id="own-file" accept="video/*,.mov,.mp4,.m4v" hidden>
-          <p class="hint">Up to 3 minutes. The app makes your voice high, writes what you say on the screen and adds a light tune. Your picture stays as you filmed it.</p>
+          <p class="hint">Up to 3 minutes. The app makes your voice high and writes what you say on the screen. You can add music too. Your picture stays as you filmed it.</p>
         </div>
         <div class="not-own">
         <h2 id="idea-title">What do you remember?</h2>
@@ -151,9 +151,8 @@
               </label>
               <label class="for-shorts" id="tune-choice">Background music
                 <select id="tune">
-                  <option value="synth">Dreamy synth</option>
-                  <option value="piano">Calm piano</option>
                   <option value="none">No music</option>
+                  <option value="piano">Calm piano</option>
                 </select>
               </label>
               <label>How loud the music is

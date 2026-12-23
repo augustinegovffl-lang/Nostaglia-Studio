@@ -84,7 +84,7 @@ const FORMS = {
   story: {
     title: 'What is the strange rule in this town?', hint: 'Write one silly rule. The app invents the characters and the rest of the story.',
     placeholder: 'In this town, everyone has to dance before opening a door', look: 'toys',
-    lengths: [[20, 'About 30 seconds'], [30, 'About 45 seconds'], [40, 'About 60 seconds']],
+    lengths: [[38, 'About 60 seconds'], [28, 'About 45 seconds'], [20, 'About 30 seconds']],
   },
   star: {
     title: 'What should they do?', hint: 'Say who or what it is, and one silly thing that happens. The app writes the rest.',
@@ -192,7 +192,7 @@ $('#surprise').addEventListener('click', () => {
 
 // The huss story is already written, so its shots go straight to the picture maker.
 const HUSS = 'In this town, every time you say "huss, huss, huss," a new kid pops out of thin air';
-$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 21 shots, so you can ignore Length.'; });
+$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 38 shots, so you can ignore Length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS[formKind()].hint; });
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
@@ -491,6 +491,7 @@ function shotCard(scene, i) {
   const media = el('div', { class: 'media' });
   const versions = el('div', { class: 'versions' });
   const voice = el('div', { class: 'row' });
+  const reader = el('p', { class: 'hint' });
   const change = el('input', { placeholder: 'For example: remove the lamp on the left', maxLength: 500, 'aria-label': `What to change in picture ${i + 1}` });
   const edit = (key, cast = (v) => v) => (e) => {
     scene[key] = cast(e.target.value);
@@ -551,6 +552,8 @@ function shotCard(scene, i) {
       shownVersions = list;
       versions.replaceChildren(...['picture', 'clip'].map((kind) => versionPicker(scene, kind, state[`${kind}s`] || [], busy)).filter(Boolean));
     }
+    const name = [...$('#voice').options].find((o) => o.value === project.options.voice && o.value)?.textContent;
+    reader.textContent = state.recording ? 'Your own recording says this line.' : name ? `${name} reads this line for you.` : 'No voice, only words on screen.';
     if (shownVoice !== (state.recording || '')) {
       shownVoice = state.recording || '';
       voice.replaceChildren(...voiceControls(scene, state.recording));
@@ -563,7 +566,7 @@ function shotCard(scene, i) {
     el('div', { class: 'shot-text' }, [
       el('input', { class: 'shot-title', value: scene.title, maxLength: 80, oninput: edit('title'), 'aria-label': `Title of shot ${i + 1}` }),
       field('Words', 'narration', 2),
-      voice,
+      reader,
       el('details', {}, [
         el('summary', { textContent: 'Change this shot' }),
         ...(projectIs3d() ? [stageControls(scene)] : [
@@ -576,6 +579,8 @@ function shotCard(scene, i) {
           field('Description of the picture', 'visual', 4),
           field('Description of the movement and sound', 'motion', 2),
         ]),
+        el('label', { textContent: 'Use your own voice for this line instead (optional)' }),
+        voice,
         el('label', { class: 'inline' }, ['Clip length', el('select', { onchange: edit('durationSec', Number) },
           [...new Set([2, 3, 4, 5, scene.durationSec])].sort((a, b) => a - b).map((n) => el('option', { value: n, textContent: `${n} seconds`, selected: n === scene.durationSec })))]),
         el('div', { class: 'row' }, [

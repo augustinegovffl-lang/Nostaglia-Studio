@@ -137,7 +137,7 @@ export async function dressClip({ clip, lines, options, music, workDir, target, 
     let tune = music;
     if (!tune && options.tune !== 'none') {
       tune = path.join(workDir, 'tune.wav');
-      writeTune(tune, options.tune);
+      writeTune(tune);
     }
     if (tune) {
       args.push('-stream_loop', '-1', '-i', tune);

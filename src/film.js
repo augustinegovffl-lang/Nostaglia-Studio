@@ -117,7 +117,7 @@ export async function videoCodec() {
 }
 
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
-export async function joinFilm({ shots, story = false, effects = false, captions, music, tune: builtIn = 'synth', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
+export async function joinFilm({ shots, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
@@ -129,7 +129,7 @@ export async function joinFilm({ shots, story = false, effects = false, captions
   let tune = music;
   if (!tune && story && builtIn !== 'none') {
     tune = path.join(workDir, 'tune.wav');
-    writeTune(tune, builtIn);
+    writeTune(tune);
   }
   const parts = [];
   let total = 0;

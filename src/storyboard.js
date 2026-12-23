@@ -73,7 +73,7 @@ export const DEFAULTS = {
   person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
   effects: true, // stories only: whooshes
-  tune: 'synth', // the built-in music behind short videos: synth, piano or none
+  tune: 'none', // the built-in music behind short videos: piano or none
   musicLevel: 'quiet', // quiet, normal or loud
   look: 'film',
   firstPerson: true,
@@ -155,7 +155,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (['memory', 'story', 'star', 'own'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
-  if (['synth', 'piano', 'none'].includes(input.tune)) o.tune = input.tune;
+  if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];

@@ -13,6 +13,7 @@ test('a line is split without losing any of its words', () => {
   const kinds = (text, magic) => split(text, magic).map((p) => [p.text, p.kind]);
   assert.deepEqual(kinds('Say "huss," and a kid pops out.', 'huss'), [['Say', 'told'], ['"huss,"', 'magic'], ['and a kid pops out.', 'told']]);
   assert.deepEqual(kinds('I panic. "Huss, huss, huss!"', 'huss'), [['I panic.', 'told'], ['"Huss, huss, huss!"', 'magic']]);
+  assert.deepEqual(kinds('One rule. "Nobody say huss, huss, huss!"', 'huss'), [['One rule.', 'told'], ['"Nobody say', 'said'], ['huss, huss, huss!"', 'magic']]);
   assert.deepEqual(kinds('He says huss.', 'huss'), [['He says', 'told'], ['huss.', 'magic']]);
   assert.deepEqual(kinds('The mayor yells, "Nobody breathe!"', 'huss'), [['The mayor yells,', 'told'], ['"Nobody breathe!"', 'said']]);
   assert.deepEqual(kinds('Who said "no"?', null), [['Who said', 'told'], ['"no"?', 'said']]);
