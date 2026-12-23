@@ -28,7 +28,14 @@
       <form id="new-form" class="card new-form">
         <div class="kinds" role="radiogroup" aria-label="What do you want to make?">
           <label><input type="radio" name="kind" value="story" checked> <span><strong>Funny weird story</strong> A town with one strange rule</span></label>
+          <label><input type="radio" name="kind" value="star"> <span><strong>Use my picture</strong> Whoever is in it becomes the star</span></label>
           <label><input type="radio" name="kind" value="memory"> <span><strong>A memory</strong> Something you remember</span></label>
+        </div>
+        <div class="for-star star-picture">
+          <h2>Who is the star?</h2>
+          <button type="button" id="star-pick" class="star-pick"><img id="star-preview" alt="" hidden><span id="star-text">Choose a picture, or paste one here</span></button>
+          <input type="file" id="star-file" accept="image/*" hidden>
+          <p class="hint">Use a clear picture with only the star in it. A photo of a real person becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
         </div>
         <h2 id="idea-title">What do you remember?</h2>
         <textarea id="idea" rows="5" maxlength="1500" required
@@ -48,7 +55,7 @@
         <details class="for-ai">
           <summary>More choices</summary>
           <div class="fields">
-            <label class="for-story for-ai">Movement
+            <label class="for-shorts for-ai">Movement
               <select id="new-movement">
                 <option value="none">Zoom on every picture (fastest)</option>
                 <option value="few" selected>A few shots really move</option>
@@ -133,7 +140,7 @@
             <label class="tick for-memory"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
             <label class="tick for-ai"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
-            <label class="tick for-story"><input type="checkbox" id="effects"> Add whooshes, and a light tune if you have no music</label>
+            <label class="tick for-shorts"><input type="checkbox" id="effects"> Add whooshes, and a light tune if you have no music</label>
             <div class="row" id="music"></div>
           </details>
 

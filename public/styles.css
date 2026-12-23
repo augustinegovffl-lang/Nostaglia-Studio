@@ -59,7 +59,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .project-list { list-style: none; margin: 0.9rem 0 0; padding: 0; }
 .link { width: 100%; text-align: left; border: none; background: none; overflow: hidden; text-overflow: ellipsis; }
 .link.active { background: var(--card); font-weight: 600; }
-body[data-kind='story'] .for-memory, body[data-kind='memory'] .for-story, body[data-maker='3d'] .for-ai, body[data-maker='ai'] .for-3d { display: none; }
+body:not([data-kind='memory']) .for-memory, body:not([data-kind='story']) .for-story, body:not([data-kind='star']) .for-star, body[data-kind='memory'] .for-shorts, body[data-maker='3d'] .for-ai, body[data-maker='ai'] .for-3d { display: none; }
 .person { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem 0.8rem; margin-top: 0.6rem; }
 .person .between { min-height: 2rem; }
 .person .fields { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
@@ -71,6 +71,9 @@ input[type='color'] { height: 2.4rem; padding: 0.2rem; cursor: pointer; }
 .kinds label { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0; padding: 0.8rem 0.9rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .kinds label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .kinds input { width: 1.1rem; height: 1.1rem; margin: 0.15rem 0 0; accent-color: var(--accent); }
+.star-picture { margin-bottom: 1.25rem; }
+.star-pick { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 6rem; padding: 0.9rem; border: 2px dashed var(--line); border-radius: 8px; text-align: left; }
+.star-pick img { width: 6rem; height: 6rem; object-fit: cover; border-radius: 8px; }
 .kinds strong { display: block; color: var(--ink); font-size: 1rem; }
 .new-form textarea { font-size: 1.05rem; }
 .new-form .row { margin-top: 1.25rem; }

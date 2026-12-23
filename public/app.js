@@ -86,6 +86,11 @@ const FORMS = {
     placeholder: 'In this town, everyone has to dance before opening a door', look: 'toys',
     lengths: [[20, 'About 30 seconds'], [30, 'About 45 seconds'], [40, 'About 60 seconds']],
   },
+  star: {
+    title: 'What should they do?', hint: 'Say who or what it is, and one silly thing that happens. The app writes the rest.',
+    placeholder: 'My cat Biscuit gets a job at a bank and becomes the boss', look: 'film3d',
+    lengths: [[10, 'About 15 seconds'], [20, 'About 30 seconds'], [30, 'About 45 seconds']],
+  },
   memory: {
     title: 'What do you remember?', hint: 'Say who was there, where you were and what happened. Small details make better shots.',
     placeholder: 'Building a blanket fort with my sister on a rainy Saturday, with torches and a stack of comics', look: 'film',
@@ -98,7 +103,7 @@ const is3d = (look) => !!looks.find((l) => l.id === look)?.stage;
 const projectIs3d = () => is3d(project.options.look);
 const canMake = () => (projectIs3d() ? engine?.ready3d : engine?.ready);
 // The 3D looks tell stories. They are only listed for a memory that already uses one.
-const lookOptions = (kind, current) => looks.filter((l) => kind === 'story' || !l.stage || l.id === current).map((l) => el('option', { value: l.id, textContent: l.label }));
+const lookOptions = (kind, current) => looks.filter((l) => kind !== 'memory' || !l.stage || l.id === current).map((l) => el('option', { value: l.id, textContent: l.label }));
 const formKind = () => $('#new-form [name=kind]:checked').value;
 
 function showKind(kind, look) {
@@ -120,10 +125,29 @@ function setUpForm() {
   $('#new-look').value = form.look;
   showForm();
   // A story needs a narrator, so start with the first Mac voice.
-  $('#new-voice').selectedIndex = kind === 'story' && $('#new-voice').options.length > 1 ? 1 : 0;
+  $('#new-voice').selectedIndex = kind !== 'memory' && $('#new-voice').options.length > 1 ? 1 : 0;
 }
 for (const input of document.querySelectorAll('#new-form [name=kind]')) input.addEventListener('change', setUpForm);
 $('#new-look').addEventListener('change', showForm);
+
+// The star's picture is chosen or pasted, and sent once the video exists.
+let starPicture = null;
+function setStar(file) {
+  if (file && !file.type.startsWith('image/')) return;
+  starPicture = file || null;
+  URL.revokeObjectURL($('#star-preview').src);
+  $('#star-preview').hidden = !file;
+  if (file) $('#star-preview').src = URL.createObjectURL(file);
+  $('#star-text').textContent = file ? 'This is your star. Click to choose another picture.' : 'Choose a picture, or paste one here';
+}
+$('#star-pick').addEventListener('click', () => $('#star-file').click());
+$('#star-file').addEventListener('change', (e) => { if (e.target.files[0]) setStar(e.target.files[0]); e.target.value = ''; });
+document.addEventListener('paste', (e) => {
+  const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
+  if (!file || $('#new-form').hidden || formKind() !== 'star') return;
+  e.preventDefault();
+  setStar(file);
+});
 $('#surprise').addEventListener('click', () => {
   const others = rules.filter((r) => !$('#idea').value.endsWith(r));
   $('#idea-hint').textContent = FORMS.story.hint;
@@ -137,16 +161,29 @@ $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
   e.preventDefault();
+  const star = formKind() === 'star';
+  if (star && !starPicture) throw new Error('Choose a picture of your star first.');
+  const then = e.submitter?.value || 'video';
   const created = await api('/api/projects', {
     method: 'POST',
     body: {
       idea: $('#idea').value,
       sceneCount: Number($('#scene-count').value),
-      then: e.submitter?.value || 'video',
+      then,
       starter: formKind() === 'story' && $('#idea').value === HUSS ? 'huss' : undefined,
       options: { kind: formKind(), movement: $('#new-movement').value, year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: formKind() === 'memory' && $('#new-view').value === 'yes', voice: $('#new-voice').value },
     },
   });
+  if (star) {
+    try {
+      await api(`/api/projects/${created.id}/reference`, { method: 'POST', raw: starPicture, type: starPicture.type });
+    } catch (err) {
+      await api(`/api/projects/${created.id}`, { method: 'DELETE', body: {} }); // nothing can be made without the picture
+      throw err;
+    }
+    await api(`/api/projects/${created.id}/runs`, { method: 'POST', body: { kind: 'write', sceneCount: Number($('#scene-count').value), then } });
+    setStar(null);
+  }
   $('#idea').value = '';
   await refreshStatus();
   await openProject(created.id);
@@ -568,7 +605,7 @@ function removeShot(i) {
 
 $('#add-shot').addEventListener('click', () => {
   if (project.scenes.length >= 40) return alert('A video can have at most 40 shots.');
-  project.scenes.push({ id: crypto.randomUUID(), title: 'New shot', narration: '', visual: '', motion: '', stage: { set: 'street', camera: 'medium', actors: [], props: [], crowd: null }, durationSec: project.options.kind === 'story' ? 3 : 5, still: project.options.kind === 'story' });
+  project.scenes.push({ id: crypto.randomUUID(), title: 'New shot', narration: '', visual: '', motion: '', stage: { set: 'street', camera: 'medium', actors: [], props: [], crowd: null }, durationSec: project.options.kind !== 'memory' ? 3 : 5, still: project.options.kind !== 'memory' });
   changed();
   renderShots();
   refresh();
