@@ -95,6 +95,8 @@ function tidyStage(shot) {
   const crowd = shot.crowd && typeof shot.crowd === 'object' ? shot.crowd : { count: Number(shot.crowd) || 0, do: actors[0]?.do, face: actors[0]?.face };
   const thing = props.find((p) => WORDS.hold.includes(p) && !WORDS.prop.includes(p));
   if (thing && actors.length && !actors.some((a) => a.hold)) actors[0].hold = thing;
+  // The town from above only shows big crowds. Anybody else would be a dot.
+  if (shot.set === 'town' && (props.length || !(crowd.count >= 12))) Object.assign(shot, { set: 'street', camera: shot.camera === 'wide' && !(crowd.count > 4) ? 'medium' : shot.camera });
   if (!actors.length && !(crowd.count > 0) && !props.some((p) => WORDS.prop.includes(p))) {
     if (['town', 'street', 'square'].includes(shot.set)) Object.assign(crowd, { count: 14, do: 'look', face: 'shocked' });
     else actors.push({ who: 'narrator', do: 'look', face: 'shocked' });

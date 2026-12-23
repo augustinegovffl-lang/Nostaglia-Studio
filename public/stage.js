@@ -832,7 +832,11 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       tower(g, 9, -26);
     },
   };
-  const BESIDE = ['goose', 'pigeon', 'dog', 'cat', 'bin', 'chair', 'blanket-ball'];
+  const ANIMALS = ['goose', 'pigeon', 'dog', 'cat'];
+  // Where up to four animals stand, as [x, z]: next to one person, or in front of several people.
+  const BY_ONE = [[1.15, 0.5], [0.35, 1.9], [2, -0.9], [-0.95, 2.3]];
+  const IN_FRONT = [[-0.75, 2.3], [0.85, 2.5], [-2, 1.7], [2.1, 1.7]];
+  const BESIDE = ['snail', 'goose', 'pigeon', 'dog', 'cat', 'bin', 'chair', 'blanket-ball'];
   const INSIDE = ['gym', 'hallway', 'classroom', 'canteen', 'shop', 'home'];
 
   // ---------- Smoke: white blocks that burst out and shrink ----------
@@ -1009,12 +1013,15 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       }
     }
 
+    const animals = [];
     shot.props.filter((p) => !['minivan', 'smoke'].includes(p)).forEach((name, i) => {
       const alone = !actors.length && !shot.crowd;
       const side = i % 2 ? -1 : 1;
+      const flock = ANIMALS.includes(name) && !alone && shot.set !== 'shop' ? (beside ? BY_ONE : IN_FRONT)[animals.push(name) - 1] : null;
       const g = group(scene, alone ? (i - (shot.props.length - 1) / 2) * 2 + 0.3 : side * (beside ? 1.15 : 1.9), 0, alone ? 0 : 0.5);
       things[name](g);
-      if (shot.set === 'shop' && BESIDE.includes(name)) g.position.set(side * 1.15, 1.8, 1);
+      if (flock) g.position.set(flock[0], 0, flock[1]);
+      if (shot.set === 'shop' && name !== 'snail' && BESIDE.includes(name)) g.position.set(side * 1.15, 1.8, 1);
       if (name === 'cloud') g.position.set(side * 1.4, 5.4, -1);
       if (name === 'sofa') g.position.set(0, 0, -1.6);
       if (name === 'olive') { g.position.set(-0.8, shot.set === 'shop' ? 2.06 : 0.26, 1.3); g.scale.setScalar(1.5); }
@@ -1026,7 +1033,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
         else if (name === 'olive') { g.position.x = start.x + smooth(t / 2.4) * 1.6; g.rotation.z = -smooth(t / 2.4) * 4.7; }
         else if (name === 'cloud') g.position.x = start.x + wave(t, 0.8) * 0.3;
         else if (name === 'bell') g.rotation.z = wave(t, 10) * 0.05;
-        else if (['goose', 'pigeon', 'dog', 'cat'].includes(name)) { g.position.y = start.y + Math.abs(wave(t, 9, i)) * 0.16; g.rotation.y = start.x * -0.2 + wave(t, 2.5, i) * 0.25; }
+        else if (ANIMALS.includes(name)) { g.position.y = start.y + Math.abs(wave(t, 9, i)) * 0.16; g.rotation.y = start.x * -0.2 + wave(t, 2.5, i) * 0.25; }
       });
     });
 
@@ -1072,7 +1079,11 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     const front = Math.max(0, ...standing.map((a) => a.z));
     const back = front + (reach + smoky + (shot.set === 'shop' ? 0.7 : 0)) / 0.185;
     const x = shot.camera === 'close' && main ? main.x : 0;
-    switch (shot.camera) {
+    const small = shot.props.filter((p) => p === 'snail' || ANIMALS.includes(p));
+    // A few small things on their own: come down to them.
+    if (!main && !shot.crowd && small.length && small.length === shot.props.length) return { from: [0.3, 2.6, 5.4 + small.length * 1.8], to: [-0.2, 0.9, 0.4] };
+    // A close-up of a face would leave an animal at its feet out of the picture.
+    switch (shot.camera === 'close' && small.length ? 'medium' : shot.camera) {
       case 'close': return { from: [x + 0.35, 2.8 + tall, 4.9 + tall * 3], to: [x, 1.95 + tall * 1.25, 0] };
       case 'low': return { from: [x + 0.8, 0.8, back + 0.8], to: [x * 0.4, 2.9 + tall, -1.6] };
       case 'high': return { from: [0, 8.6, back + 2], to: [0, 0.8, -1.8] };
