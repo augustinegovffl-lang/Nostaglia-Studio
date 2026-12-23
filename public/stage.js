@@ -36,7 +36,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
   function paint(colour, { stripes, glow, seeThrough } = {}) {
     const key = [colour, stripes, glow, seeThrough].join();
     if (materials.has(key)) return materials.get(key);
-    const material = new THREE.MeshStandardMaterial({ color: colour, roughness: cubes ? 0.85 : 0.36, metalness: 0 });
+    const material = new THREE.MeshStandardMaterial({ color: colour, roughness: cubes ? 0.85 : 0.42, metalness: 0 });
     if (glow) Object.assign(material, { emissive: new THREE.Color(colour), emissiveIntensity: 0.5 });
     if (seeThrough) Object.assign(material, { transparent: true, opacity: seeThrough, depthWrite: false });
     if (stripes || cubes) {
@@ -72,6 +72,27 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     parent.add(mesh);
     return mesh;
   }
+  // People: flat, cut-off edges that catch the light, and softly rounded heads and hair.
+  function cut(parent, [w, h, d], at, material, edge = 0.075) {
+    if (cubes) return block(parent, [w, h, d], at, material);
+    const key = ['cut', w, h, d, edge].join();
+    if (!shapes.has(key)) {
+      const geometry = new RoundedBoxGeometry(w, h, d, 1, edge);
+      geometry.computeVertexNormals();
+      shapes.set(key, geometry);
+    }
+    const mesh = block(parent, [w, h, d], at, material);
+    mesh.geometry = shapes.get(key);
+    return mesh;
+  }
+  function soft(parent, [w, h, d], at, material, round) {
+    if (cubes) return block(parent, [w, h, d], at, material);
+    const key = ['soft', w, h, d, round].join();
+    if (!shapes.has(key)) shapes.set(key, new RoundedBoxGeometry(w, h, d, 8, Math.min(round, w / 2.01, h / 2.01, d / 2.01)));
+    const mesh = block(parent, [w, h, d], at, material);
+    mesh.geometry = shapes.get(key);
+    return mesh;
+  }
   const group = (parent, x = 0, y = 0, z = 0) => {
     const g = new THREE.Group();
     g.position.set(x, y, z);
@@ -81,66 +102,79 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
 
   // ---------- Faces: printed flat on the front of the head, made only of squares ----------
   const faces = new Map();
-  function faceMaterial(face, { blink = false, open = false, moustache = null, glasses = false } = {}) {
-    const key = [face, blink, open, moustache, glasses].join();
+  function faceMaterial(face, { blink = false, open = false, moustache = null, glasses = false, funny = null } = {}) {
+    const key = [face, blink, open, moustache, glasses, funny].join();
     if (faces.has(key)) return faces.get(key);
     const c = document.createElement('canvas');
     c.width = c.height = 512;
     const g = c.getContext('2d');
     const ink = '#26202b';
     const box = (x, y, w, h, fill, r = 14) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, r); g.fill(); };
-    const big = { shocked: 1.3, scared: 1.25, puffed: 1.15 }[face] || 1;
-    const lids = { sleepy: 0.55, smug: 0.4, angry: 0.25 }[face] || 0;
-    for (const side of [-1, 1]) {
-      const x = 256 + side * 108;
-      const y = 206;
-      const w = 100 * big;
-      const h = 116 * big;
-      if (blink) box(x, y + 14, 96, 14, ink, 6);
+    const oval = (x, y, w, h, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2); g.fill(); };
+    const curve = (x, y, w, bend, thick = 17) => {
+      g.strokeStyle = ink;
+      g.lineWidth = thick;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(x - w / 2, y);
+      g.quadraticCurveTo(x, y + bend * 2, x + w / 2, y);
+      g.stroke();
+    };
+    const lids = { sleepy: 0.5, smug: 0.36, angry: 0.24 }[face] || 0;
+    const wideOpen = face === 'shocked' || face === 'scared';
+    if (funny) funnyFace(g, funny, { face, blink, open, oval, curve, ink });
+    else for (const side of [-1, 1]) {
+      const x = 256 + side * 92;
+      const y = 214;
+      if (blink) curve(x, y, 58, 10, 14);
       else {
-        box(x, y, w, h, '#ffffff', 20);
-        const small = face === 'scared' ? 0.55 : face === 'shocked' ? 0.7 : 1;
-        box(x - side * 8, y + (face === 'sad' ? 14 : 4), 56 * small, 70 * small, ink, 12);
-        box(x - side * 8 + 12, y - 14, 18 * small, 18 * small, '#ffffff', 4);
+        if (wideOpen) {
+          oval(x, y, 108, 124, '#ffffff');
+          oval(x, y + 4, 42, 54, ink);
+        } else oval(x, y + (face === 'sad' ? 8 : 0), 52, 94, ink);
+        oval(x + 8, y - (wideOpen ? 8 : 22), 17, 25, '#ffffff');
         if (lids) {
-          g.clearRect(x - w / 2 - 4, y - h / 2 - 4, w + 8, h * lids + 4);
-          box(x, y - h / 2 + h * lids, w + 8, 12, ink, 5);
+          g.clearRect(x - 40, y - 50, 80, 94 * lids + 4);
+          curve(x, y - 46 + 94 * lids, 66, 0, 13);
         }
       }
       const tilt = { angry: 0.38, sad: -0.32, scared: -0.38, smug: side * 0.22 }[face] || 0;
-      const lift = { shocked: -34, scared: -26, happy: -8, puffed: -16 }[face] || 0;
+      const lift = { shocked: -30, scared: -24, puffed: -10 }[face] || 0;
       g.save();
-      g.translate(x, y - 84 + lift + (lids && !glasses ? 26 : 0) - (glasses ? 26 : 0));
+      g.translate(x, y - 80 + lift + (lids && !glasses ? 26 : 0) - (glasses ? 16 : 0));
       g.rotate(side * -tilt);
-      box(0, 0, 92, 22, ink, 6);
+      curve(0, 0, 66, -5, 16);
       g.restore();
     }
-    const y = 384;
-    if (open || face === 'shocked') {
-      box(256, y, open ? 130 : 84, open ? 100 : 92, '#5c1f2e', 18);
-      box(256, y + (open ? 30 : 26), open ? 84 : 52, 26, '#e8697d', 8);
+    const y = 372;
+    if (funny) { /* its mouth is already drawn */ } else if (open || face === 'shocked') {
+      oval(256, y, open ? 124 : 74, open ? 104 : 88, '#4a1626');
+      oval(256, y + (open ? 30 : 24), open ? 78 : 44, 30, '#e8697d');
     } else if (face === 'happy') {
-      // A stepped, square smile, wider at the top.
-      box(256, y - 14, 208, 34, '#5c1f2e', 10);
-      box(256, y + 10, 148, 62, '#5c1f2e', 14);
-      box(256, y - 14, 176, 20, '#ffffff', 5);
-      box(256, y + 26, 80, 18, '#e8697d', 7);
+      // A big open grin with a row of teeth.
+      const mouth = new Path2D('M 158 330 Q 256 368 354 330 Q 340 448 256 448 Q 172 448 158 330 Z');
+      g.fillStyle = '#4a1626';
+      g.fill(mouth);
+      g.save();
+      g.clip(mouth);
+      oval(256, 446, 120, 62, '#e8697d');
+      g.fillStyle = '#ffffff';
+      g.fill(new Path2D('M 150 320 L 362 320 L 350 366 Q 256 392 162 366 Z'));
+      g.restore();
+      g.strokeStyle = ink;
+      g.lineWidth = 10;
+      g.lineJoin = 'round';
+      g.stroke(mouth);
     } else if (face === 'scared') {
-      box(256, y, 148, 50, ink, 10);
-      for (let i = 0; i < 4; i += 1) box(208 + i * 32, y, 24, 30, '#ffffff', 3);
-    } else if (face === 'sad') {
-      box(256, y - 4, 96, 16, ink, 5);
-      box(204, y + 10, 16, 28, ink, 5);
-      box(308, y + 10, 16, 28, ink, 5);
-    } else if (face === 'smug') {
-      box(270, y, 100, 16, ink, 5);
-      box(322, y - 14, 16, 30, ink, 5);
-    } else if (face === 'angry') box(256, y, 120, 20, ink, 5);
-    else if (face === 'puffed') box(256, y, 34, 26, ink, 8);
-    else box(256, y, 86, 16, ink, 6);
-    if (['happy', 'puffed', 'scared'].includes(face)) {
-      const cheek = face === 'puffed' ? 'rgba(235,60,60,0.75)' : 'rgba(240,110,110,0.4)';
-      for (const side of [-1, 1]) box(256 + side * 182, 326, face === 'puffed' ? 108 : 58, face === 'puffed' ? 100 : 40, cheek, 14);
+      box(256, y, 148, 50, ink, 22);
+      for (let i = 0; i < 4; i += 1) box(208 + i * 32, y, 24, 30, '#ffffff', 6);
+    } else if (face === 'sad') curve(256, y + 14, 110, -22);
+    else if (face === 'smug') curve(270, y - 4, 110, 16);
+    else if (face === 'angry') curve(256, y + 6, 110, -10);
+    else if (face === 'puffed') oval(256, y, 34, 28, ink);
+    else curve(256, y - 6, 96, 9);
+    if (face === 'puffed') {
+      for (const side of [-1, 1]) box(256 + side * 182, 326, 108, 100, 'rgba(235,60,60,0.75)', 14);
     }
     if (moustache) {
       for (const side of [-1, 1]) {
@@ -156,16 +190,77 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     return material;
   }
 
-  // ---------- People: a big cube head on a short box body. Our own design. ----------
-  const HIP = 0.78;
-  const NECK = 1.86;
+  // Silly faces with uneven eyes. The tongue itself is a real block, see person().
+  function funnyFace(g, kind, { face, blink, open, oval, curve, ink }) {
+    const eye = (x, y, size, lookX, lookY, lid = 0) => {
+      if (blink) return curve(x, y, size * 0.8, 12, 15);
+      oval(x, y, size + 14, size + 22, ink);
+      oval(x, y, size, size + 8, '#ffffff');
+      const [px, py] = [x + lookX * size * 0.24, y + lookY * size * 0.24];
+      oval(px, py, size * 0.4, size * 0.46, ink);
+      oval(px + 5, py - 8, size * 0.13, size * 0.15, '#ffffff');
+      if (lid) {
+        g.save();
+        g.beginPath();
+        g.ellipse(x, y, size / 2 + 7, size / 2 + 11, 0, 0, Math.PI * 2);
+        g.clip();
+        g.clearRect(x - size, y - size, size * 2, size * lid + size * 0.42);
+        g.restore();
+        curve(x, y - size * 0.58 + size * lid, size + 6, 0, 14);
+      }
+    };
+    const brow = (x, y, w, turn) => { g.save(); g.translate(x, y); g.rotate(turn); curve(0, 0, w, -9, 20); g.restore(); };
+    const shape = (path, fill) => { g.fillStyle = fill; g.fill(new Path2D(path)); };
+    if (kind === 'tongue') { // one huge eye, one squinting eye, lopsided grin
+      eye(158, 196, 124, 0.5, 0.1);
+      eye(348, 218, 84, -0.5, 0.2, 0.42);
+      brow(150, 88, 100, -0.2);
+      brow(354, 158, 86, 0.22);
+      shape('M 130 332 Q 260 372 396 306 Q 398 420 284 432 Q 164 436 130 332 Z', '#4a1626');
+      shape('M 134 334 Q 260 374 394 308 L 392 338 Q 270 400 146 360 Z', '#ffffff');
+    } else if (kind === 'teeth') { // tiny black eyes close together, and two big front teeth in every mood
+      const up = { shocked: -34, scared: -20 }[face] || 0;
+      for (const side of [-1, 1]) {
+        if (blink) curve(256 + side * 46, 218, 38, 6, 12);
+        else oval(256 + side * 46, 214, 34, 42, ink);
+        brow(256 + side * 62, 146 + up, 66, side * ({ scared: 0.5, sad: 0.5, angry: -0.45, shocked: 0.12 }[face] ?? (side < 0 ? 0.25 : 0.05)));
+      }
+      const wideOpen = open || face === 'shocked';
+      let teeth = 352;
+      if (wideOpen) {
+        oval(256, 382, 128, 124, '#4a1626');
+        oval(256, 420, 80, 34, '#e8697d');
+        teeth = 322;
+      } else if (face === 'scared' || face === 'sad') {
+        curve(256, 356, 200, -14, 20);
+        teeth = 346;
+      } else curve(256, 340, 210, 26, 20);
+      g.lineWidth = 9;
+      for (const x of [212, 258]) { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(x, teeth, 42, 66, 8); g.fill(); g.strokeStyle = ink; g.stroke(); }
+    } else { // eyes that look in different directions and a wobbly mouth
+      eye(156, 212, 104, -0.9, -0.9);
+      eye(352, 188, 136, 0.9, 0.9);
+      brow(146, 118, 84, 0.3);
+      brow(362, 76, 100, 0.1);
+      g.strokeStyle = ink;
+      g.lineWidth = 21;
+      g.lineCap = g.lineJoin = 'round';
+      g.stroke(new Path2D('M 128 372 Q 160 330 194 366 Q 228 402 262 366 Q 296 330 328 366 Q 356 396 388 352'));
+    }
+  }
+
+  // ---------- People: a small head on a broad body with thick, jointed arms and legs. Our own design. ----------
+  const HIP = 1.16;
+  const NECK = 2.36;
+  const HEAD = 0.64; // the head, hair and hats are built large and then scaled down
+  const SIZE = 0.98;
   function buildHair(head, look) {
     const m = paint(look.hairColour);
     const cap = () => {
-      block(head, [1.5, 0.3, 1.46], [0, 1.4, -0.02], m);
-      block(head, [1.5, 0.92, 0.26], [0, 0.94, -0.64], m);
+      soft(head, [1.5, 0.62, 1.42], [0, 1.18, cubes ? -0.03 : -0.06], m, 0.3);
+      soft(head, [1.48, 1.02, 0.5], [0, 0.9, -0.48], m, 0.24);
     };
-    const sides = (h) => { for (const s of [-1, 1]) block(head, [0.16, h, 0.86], [s * 0.73, 1.36 - h / 2, -0.22], m); };
+    const sides = (h) => { for (const s of [-1, 1]) soft(head, [0.2, h, 0.72], [s * 0.67, 1.36 - h / 2, -0.2], m, 0.1); };
     // Tall hair would poke through a hat.
     if (['bun', 'mohican', 'messy'].includes(look.hair) && look.extras.some((x) => ['cap', 'chef-hat', 'crown'].includes(x))) look = { ...look, hair: 'short' };
     if (look.hair === 'none') return;
@@ -175,11 +270,16 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     }
     cap();
     if (look.hair === 'messy') {
-      sides(0.5);
-      [[-0.5, 0.42, 0.24], [0.02, 0.56, -0.2], [0.48, 0.38, 0.18], [-0.2, 0.34, -0.5]].forEach(([x, h, z], i) => {
-        block(head, [0.46, h, 0.46], [x, 1.58, z], m).rotation.set(0.15 - i * 0.1, i * 0.5, (i % 2 ? -1 : 1) * 0.22);
-      });
-      for (const x of [-0.46, 0.02, 0.44]) block(head, [0.4, 0.26, 0.2], [x, 1.26, 0.66], m).rotation.z = x * 0.5;
+      sides(0.66);
+      // Chunky tufts swept to one side.
+      const tuft = (size, at, [x, y, z]) => cut(head, size, at, m, 0.1).rotation.set(x, y, z);
+      tuft([0.62, 0.5, 0.7], [-0.4, 1.46, 0.12], [0.1, 0.2, 0.42]);
+      tuft([0.62, 0.62, 0.74], [0.04, 1.56, 0.02], [-0.05, -0.1, 0.26]);
+      tuft([0.6, 0.56, 0.7], [0.46, 1.5, 0.06], [0.05, 0.2, -0.02]);
+      tuft([0.7, 0.5, 0.6], [0.1, 1.42, -0.5], [-0.35, 0.1, 0.2]);
+      tuft([0.58, 0.44, 0.34], [-0.42, 1.24, 0.56], [0.12, -0.12, 0.34]);
+      tuft([0.6, 0.46, 0.36], [0.06, 1.27, 0.6], [0.12, 0, 0.3]);
+      tuft([0.46, 0.4, 0.34], [0.5, 1.26, 0.54], [0.1, 0.15, 0.1]);
     } else if (look.hair === 'short') sides(0.4);
     else if (look.hair === 'curly') {
       for (let i = 0; i < 16; i += 1) {
@@ -201,61 +301,103 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     }
   }
 
+  // The face is printed on, so it follows the rounded front of the head.
+  const faceShape = new THREE.PlaneGeometry(1.24, 1.24, 24, 24);
+  if (!cubes) {
+    const at = faceShape.attributes.position;
+    const drop = (v, half) => { const over = Math.max(0, Math.abs(v) - (half - 0.34)); return over; };
+    for (let i = 0; i < at.count; i += 1) {
+      const over = Math.hypot(drop(at.getX(i), 0.69), drop(at.getY(i) - 0.04, 0.67));
+      at.setZ(i, 0.31 + Math.sqrt(Math.max(0, 0.34 ** 2 - Math.min(over, 0.335) ** 2)) + 0.004);
+    }
+    faceShape.computeVertexNormals();
+  } else faceShape.translate(0, 0, 0.655);
+
   function person(parent, look, seed) {
     const root = group(parent);
     const body = group(root, 0, HIP, 0);
     const wide = look.wide ? 1.35 : 1;
     const top = look.top === 'stripes' ? paint(look.topColour, { stripes: '#f7f7f2' }) : paint(look.topColour);
     const skin = paint(look.skin);
+    const knees = [];
     const legs = [-1, 1].map((s) => {
-      const leg = group(root, s * 0.26 * wide, HIP, 0);
-      block(leg, [0.46 * wide, 0.62, 0.5], [0, -0.31, 0], look.top === 'stripes' ? top : look.legs);
-      block(leg, [0.48 * wide, 0.2, 0.66], [0, -0.68, 0.07], '#2f2b35');
+      const leg = group(root, s * 0.32 * wide, HIP, 0);
+      const w = 0.6 * wide;
+      const cloth = look.top === 'stripes' ? top : look.legs;
+      cut(leg, [w, 0.68, 0.64], [0, -0.26, 0], cloth);
+      const knee = group(leg, 0, -0.56, 0);
+      cut(knee, [w, 0.42, 0.63], [0, -0.17, 0], cloth);
+      cut(knee, [w + 0.03, 0.24, 0.74], [0, -0.48, 0.05], '#f2f0ea', 0.05);
+      knees.push(knee);
       return leg;
     });
     const under = look.top === 'dungarees' ? paint('#f4efe2') : top;
-    block(body, [1.06 * wide, 1.06, 0.62 * (look.wide ? 1.3 : 1)], [0, 0.55, 0], under);
-    const front = 0.31 * (look.wide ? 1.3 : 1);
+    const deep = 0.7 * (look.wide ? 1.3 : 1);
+    const front = deep / 2;
+    cut(body, [1.3 * wide, 1.2, deep], [0, 0.6, 0], under);
     if (look.top === 'dungarees') {
-      block(body, [1.09 * wide, 0.42, 0.66], [0, 0.22, 0], look.topColour);
-      block(body, [0.72, 0.46, 0.06], [0, 0.64, front + 0.02], look.topColour);
-      for (const s of [-1, 1]) block(body, [0.14, 0.4, 0.7], [s * 0.3, 0.92, 0], look.topColour);
+      cut(body, [1.33 * wide, 0.5, deep + 0.03], [0, 0.25, 0], look.topColour);
+      block(body, [0.84, 0.5, 0.06], [0, 0.7, front + 0.01], look.topColour, 0.02);
+      for (const s of [-1, 1]) {
+        block(body, [0.16, 0.36, deep + 0.06], [s * 0.36, 1.05, 0], look.topColour, 0.03);
+        block(body, [0.12, 0.12, 0.05], [s * 0.36, 0.88, front + 0.05], '#ffd34d', 0.02);
+      }
     } else if (look.top === 'hoodie') {
-      block(body, [0.96, 0.34, 0.34], [0, 1.02, -0.36], top);
-      block(body, [0.66, 0.3, 0.06], [0, 0.32, front + 0.02], top);
-      for (const s of [-1, 1]) block(body, [0.05, 0.3, 0.05], [s * 0.14, 0.84, front + 0.02], '#ffffff');
+      cut(body, [0.98, 0.26, 0.42], [0, 1.24, -front + 0.12], top, 0.09); // the hood, folded down behind the neck
+      cut(body, [0.82, 0.36, 0.09], [0, 0.36, front + 0.01], top, 0.04);
+      for (const s of [-1, 1]) block(body, [0.05, 0.3, 0.05], [s * 0.17, 0.96, front + 0.01], '#ffffff', 0.02);
     } else if (look.top === 'coat') {
-      block(body, [0.06, 1, 0.04], [0, 0.55, front + 0.01], '#26202b', 0);
-      for (const y of [0.3, 0.58, 0.86]) block(body, [0.11, 0.11, 0.05], [0.14, y, front + 0.02], '#ffd34d');
-      block(body, [0.9 * wide, 0.16, 0.7], [0, 1.03, 0.02], '#f7f7f2');
+      block(body, [0.05, 1.1, 0.04], [0, 0.6, front + 0.005], '#26202b', 0);
+      for (const y of [0.32, 0.6, 0.88]) block(body, [0.13, 0.13, 0.06], [0.17, y, front + 0.02], '#ffd34d', 0.03);
+      cut(body, [0.86 * wide, 0.14, deep + 0.05], [0, 1.18, 0], '#f7f7f2', 0.04);
     }
+    // Thick arms that bend at the elbow, ending in one solid block for a hand.
+    const elbows = [];
     const arms = [-1, 1].map((s) => {
-      const arm = group(body, s * (0.55 * wide + 0.17), 0.98, 0);
-      block(arm, [0.34, 0.66, 0.38], [0, -0.28, 0], under);
-      block(arm, [0.33, 0.28, 0.37], [0, -0.74, 0], skin);
+      const arm = group(body, s * (0.65 * wide + 0.27), 0.94, 0);
+      cut(arm, [0.52, 0.74, 0.6], [0, -0.12, 0], under);
+      const elbow = group(arm, 0, -0.42, 0);
+      cut(elbow, [0.51, 0.4, 0.59], [0, -0.08, 0], under);
+      cut(elbow, [0.52, 0.34, 0.6], [0, -0.42, 0], skin);
+      elbows.push(elbow);
       return arm;
     });
-    const head = group(body, 0, NECK - HIP, 0);
-    block(head, [1.38, 1.3, 1.28], [0, 0.7, 0], skin, 0.12);
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 1.24), faceMaterial('calm'));
-    face.position.set(0, 0.7, 0.647);
+    const neck = group(body, 0, NECK - HIP, 0);
+    const head = group(neck);
+    head.scale.setScalar(HEAD);
+    soft(head, [1.38, 1.34, 1.3], [0, 0.66, 0], skin, 0.34);
+    const face = new THREE.Mesh(faceShape, faceMaterial('calm'));
+    face.position.set(0, 0.62, 0);
     face.receiveShadow = true;
     head.add(face);
     buildHair(head, look);
+    let tongue = null;
+    if (look.silly) {
+      for (const s of [-1, 1]) soft(head, [0.2, 0.36, 0.3], [s * 0.72, 0.62, 0], skin, 0.09); // little ears
+      const at = { tongue: [0.1, 0.27, 0.665], wobbly: [0.17, 0.3, 0.665] }[look.silly];
+      if (at) {
+        tongue = group(head, ...at);
+        tongue.rotation.set(-0.28, 0, look.silly === 'tongue' ? 0.2 : -0.12);
+        const long = look.silly === 'tongue' ? 0.5 : 0.36;
+        soft(tongue, [0.32, long, 0.13], [0, -long / 2 + 0.05, 0], paint('#f0617c'), 0.06);
+        block(tongue, [0.025, long * 0.7, 0.02], [0, -long / 2 + 0.07, 0.066], '#c23f5c', 0);
+      }
+    }
     const has = (x) => look.extras.includes(x);
     if (has('glasses')) {
-      const m = paint('#1fae5a');
+      const m = paint('#1c7a4b');
       for (const s of [-1, 1]) {
-        for (const [w, h, x, y] of [[0.46, 0.07, 0, 0.21], [0.46, 0.07, 0, -0.21], [0.07, 0.46, -0.21, 0], [0.07, 0.46, 0.21, 0]]) {
-          block(head, [w, h, 0.07], [s * 0.262 + x, 0.82 + y, 0.7], m, 0.02);
-        }
-        block(head, [0.05, 0.07, 0.7], [s * 0.71, 0.84, 0.34], m, 0.02);
+        const lens = group(head, s * 0.235, 0.74, 0.68);
+        lens.rotation.y = s * 0.12;
+        for (const [w, h, x, y] of [[0.4, 0.05, 0, 0.18], [0.4, 0.05, 0, -0.18], [0.05, 0.4, -0.18, 0], [0.05, 0.4, 0.18, 0]]) block(lens, [w, h, 0.05], [x, y, 0], m, 0.02);
+        const arm = block(head, [0.04, 0.05, 0.62], [s * 0.57, 0.78, 0.38], m, 0.015);
+        arm.rotation.y = s * -0.42;
       }
-      block(head, [0.1, 0.07, 0.07], [0, 0.86, 0.7], m, 0.02);
+      block(head, [0.12, 0.05, 0.05], [0, 0.77, 0.7], m, 0.02);
     }
     if (has('bowtie')) {
-      for (const s of [-1, 1]) block(body, [0.26, 0.26, 0.12], [s * 0.17, 0.92, front + 0.06], '#1fae5a').rotation.z = s * 0.25;
-      block(body, [0.13, 0.15, 0.16], [0, 0.92, front + 0.07], '#168246');
+      for (const s of [-1, 1]) block(body, [0.26, 0.26, 0.12], [s * 0.17, 1.03, front + 0.05], '#1fae5a').rotation.z = s * 0.25;
+      block(body, [0.13, 0.15, 0.16], [0, 1.03, front + 0.06], '#168246');
     }
     if (has('tiny-hat')) {
       const hat = group(head, 0.1, look.hair === 'none' ? 1.38 : 1.58, 0);
@@ -265,9 +407,9 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     }
     if (has('headband')) block(head, [1.46, 0.2, 1.36], [0, 1.18, 0], '#e8413c');
     if (has('whistle')) {
-      block(body, [0.5, 0.06, 0.06], [0, 0.98, front + 0.03], '#e8413c');
-      block(body, [0.34, 0.24, 0.2], [0, 0.66, front + 0.12], '#ffd34d');
-      block(body, [0.05, 0.3, 0.05], [0, 0.84, front + 0.04], '#e8413c');
+      block(body, [0.5, 0.06, 0.06], [0, 1.12, front + 0.02], '#e8413c');
+      block(body, [0.34, 0.24, 0.2], [0, 0.7, front + 0.1], '#ffd34d');
+      block(body, [0.05, 0.3, 0.05], [0, 0.94, front + 0.03], '#e8413c');
     }
     if (has('chef-hat')) {
       block(head, [1.3, 0.36, 1.24], [0, 1.5, 0], '#ffffff');
@@ -281,8 +423,8 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       block(head, [1.2, 0.24, 1.14], [0, 1.52, 0], '#ffd34d');
       for (const x of [-0.45, 0, 0.45]) block(head, [0.24, 0.34, 0.24], [x, 1.76, 0.44], '#ffd34d');
     }
-    root.scale.setScalar(look.grown ? 1.22 : 1);
-    return { root, body, legs, arms, head, face, look, seed, moustache: has('moustache') ? look.hairColour : null };
+    root.scale.setScalar(SIZE * (look.grown ? 1.22 : 1));
+    return { root, body, legs, arms, knees, elbows, head: neck, face, tongue, look, seed, moustache: has('moustache') ? look.hairColour : null };
   }
 
   // Someone different every time, for crowds.
@@ -301,7 +443,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
 
   // ---------- Movement ----------
   function act(p, action, face, t, extra = {}) {
-    const { root, body, legs, arms, head, seed } = p;
+    const { root, body, legs, arms, knees, elbows, head, seed } = p;
     const [L, R] = arms;
     const phase = seed * 1.7;
     const w = (speed, offset = 0) => wave(t, speed, phase + offset);
@@ -312,6 +454,8 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     head.rotation.set(0, w(1.3) * 0.05, w(1.1) * 0.02);
     head.scale.set(1, 1, 1);
     legs.forEach((l) => l.rotation.set(0, 0, 0));
+    knees.forEach((k) => k.rotation.set(0, 0, 0));
+    elbows.forEach((e) => e.rotation.set(-0.22, 0, 0));
     L.rotation.set(0, 0, -0.08);
     R.rotation.set(0, 0, 0.08);
     let up = 0;
@@ -323,6 +467,9 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       legs[1].rotation.x = -s * size;
       L.rotation.x = -s * size;
       R.rotation.x = s * size;
+      // The back leg folds, the front one stays a little bent, and the arms pump.
+      knees.forEach((k, i) => { const back = i ? -s : s; k.rotation.x = size * (0.25 + 1.1 * Math.max(0, back)); });
+      elbows.forEach((e) => { e.rotation.x = -0.35 - size * 0.9; });
       up = Math.abs(w(speed)) * size * 0.14;
     };
     switch (action) {
@@ -346,7 +493,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
         L.rotation.set(0, 0, -1.6 + w(7) * 0.9);
         R.rotation.set(0, 0, 1.6 + w(7) * 0.9);
         break;
-      case 'wave': R.rotation.z = 2.65 + w(10) * 0.32; head.rotation.z = 0.08; break;
+      case 'wave': R.rotation.z = 2.8 + w(10) * 0.22; head.rotation.z = 0.08; break;
       case 'point': R.rotation.x = -1.5 * spring(t * 1.6); R.rotation.z = extra.pointAt ?? 0.1; L.rotation.z = -0.35; head.rotation.y = -(extra.pointAt ?? 0) * 0.5; break;
       case 'panic':
         L.rotation.set(-0.15, 0, -2.75 + w(26) * 0.2);
@@ -362,13 +509,13 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       case 'throw': {
         const wind = smooth(t / 0.35);
         const go = smooth((t - 0.4) / 0.16);
-        L.rotation.x = R.rotation.x = -2.0 * wind - 0.9 * go;
+        L.rotation.x = R.rotation.x = (-2.0 * wind - 0.9 * go) * (1 - 0.75 * smooth((t - 0.75) / 0.4));
         body.rotation.x = -0.12 * wind + 0.2 * go;
         up = Math.max(0, Math.sin(clamp((t - 0.35) / 0.6) * Math.PI)) * 0.7;
         break;
       }
       case 'fall': root.rotation.x = -1.5 * smooth((t - 0.2) / 0.35); up = 0.35 * smooth((t - 0.2) / 0.35); L.rotation.z = -1.4; R.rotation.z = 1.4; break;
-      case 'sit': up = -0.56; legs.forEach((l) => { l.rotation.x = -1.5; }); L.rotation.x = R.rotation.x = -0.4; break;
+      case 'sit': up = -0.56; legs.forEach((l) => { l.rotation.x = -1.5; }); knees.forEach((k) => { k.rotation.x = 1.45; }); L.rotation.x = R.rotation.x = -0.4; break;
       case 'sleep': head.rotation.x = 0.4 + w(2) * 0.05; body.rotation.x = 0.1; break;
       case 'shrug': { const s = Math.max(0, w(4)); L.rotation.set(-0.5, 0, -0.75 - s * 0.35); R.rotation.set(-0.5, 0, 0.75 + s * 0.35); head.rotation.z = 0.18; body.position.y += s * 0.05; break; }
       case 'look': head.rotation.x = -0.3 * smooth(t / 0.5); head.rotation.y = 0; break;
@@ -402,8 +549,14 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       R.rotation.z = 2.2 - smooth((s - 0.5) / 0.4) * 1.9;
       root.rotation.y += (1 - smooth(s / 0.5)) * 5;
     }
-    const blink = blinking && !['shocked', 'scared'].includes(face) && (t + random(seed) * 2.4) % 2.6 < 0.11;
-    p.face.material = faceMaterial(face, { blink, open, moustache: p.moustache, glasses: p.look.extras.includes('glasses') });
+    const blink = blinking && action !== 'breathe-out' && !['shocked', 'scared'].includes(face) && (t + random(seed) * 2.4) % 2.6 < 0.11;
+    // A silly face gives way when someone is scared, sad or out of breath, except the one that has every mood.
+    const silly = p.look.silly && (p.look.silly === 'teeth' || (!open && ['happy', 'calm', 'smug', 'sleepy'].includes(face))) ? p.look.silly : null;
+    if (p.tongue) {
+      p.tongue.visible = !!silly;
+      p.tongue.rotation.x = -0.28 + w(9) * 0.12;
+    }
+    p.face.material = faceMaterial(face, { blink, open, moustache: p.moustache, glasses: p.look.extras.includes('glasses'), funny: silly });
     return { up, forward };
   }
 
@@ -723,6 +876,10 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 6 });
     scene.add(sun);
     if (inside) sun.position.set(-3, 14, 14);
+    // A light from behind, so edges shine and people stand out from the background.
+    const rim = new THREE.DirectionalLight('#fff0c8', 1.5);
+    rim.position.set(9, 8, -10);
+    scene.add(rim);
     sets[shot.set](group(scene));
 
     const updates = [];
@@ -750,7 +907,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     const beside = sorted.length === 1 && shot.props.some((p) => BESIDE.includes(p));
     if (beside) Object.assign(sorted[0], { x: -1, turn: 0.16 });
     // Someone throwing stands sideways on, so both the thrower and the target are in view.
-    if (shot.set === 'gym') sorted.filter((a) => a.do === 'throw').forEach((a) => Object.assign(a, { x: -1.5, z: 1.6, turn: 2.55 }));
+    if (shot.set === 'gym') sorted.filter((a) => a.do === 'throw').forEach((a) => Object.assign(a, { x: -1.15, z: 1.6, turn: 2.3 }));
     if (shot.set === 'shop') sorted.forEach((a) => { a.z -= 0.9; a.y = a.body.look.grown ? 0.25 : 0.65; });
     for (const a of actors) {
       if (a.spot === 'back') Object.assign(a, { x: 1.4, z: -3.2, turn: -0.2 });
@@ -770,6 +927,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
         root.position.set(a.x, a.y || 0, a.z);
         root.rotation.y = a.turn || 0;
         if (a.do === 'tiptoe') root.rotation.y = 0.7;
+        if (a.do === 'run') root.rotation.y = (a.turn || 0) - 0.42;
         const doing = a.on === 'hoop' && a.do === 'sit' ? 'sit' : a.do;
         const { up, forward } = act(a.body, doing, a.face, t, { pointAt, popAt });
         if (a.scale) root.scale.setScalar(a.scale);
@@ -797,11 +955,11 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
         });
       }
       if (['breathe-out', 'shout'].includes(a.do) && shot.camera === 'close') {
-        const breath = Array.from({ length: 7 }, (_, i) => block(scene, [0.16, 0.16, 0.16], [0, 0, 0], '#ffffff'));
+        const breath = Array.from({ length: 7 }, (_, i) => block(scene, [0.11, 0.11, 0.11], [0, 0, 0], '#ffffff'));
         updates.push((t) => breath.forEach((b, i) => {
           const p = (t - 0.14 - i * 0.03) / 0.5;
           b.visible = a.do === 'breathe-out' && p > 0 && p < 1;
-          b.position.set(a.x + (random(i) - 0.5) * (0.4 + p * 1.7), 2.12 + (random(i + 9) - 0.5) * p * 0.9, a.z + 0.8 + p * 1.5);
+          b.position.set(a.x + (random(i) - 0.5) * (0.4 + p * 1.7), 2.4 + (random(i + 9) - 0.5) * p * 0.9, a.z + 0.8 + p * 1.5);
           b.scale.setScalar(Math.max(0.01, 1.4 - p));
         }));
       }
@@ -810,7 +968,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
         updates.push((t) => drops.forEach((d, i) => {
           const p = (t * 1.5 + i / 10) % 1;
           const s = i % 2 ? 1 : -1;
-          d.position.set(a.x + s * (0.4 + p * 0.55), (a.y || 0) + (a.body.look.grown ? 3.2 : 2.6) + p * 0.5 - p * p * 2.6, a.z + 0.85);
+          d.position.set(a.x + s * (0.25 + p * 0.5), (a.y || 0) + (a.body.look.grown ? 3.35 : 2.75) + p * 0.3 - p * p * 2.6, a.z + 0.6);
         }));
       }
     }
@@ -915,7 +1073,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     const back = front + (reach + smoky + (shot.set === 'shop' ? 0.7 : 0)) / 0.185;
     const x = shot.camera === 'close' && main ? main.x : 0;
     switch (shot.camera) {
-      case 'close': return { from: [x + 0.35, 2.75 + tall, 5.7 + tall * 4], to: [x, 1.8 + tall * 1.6, 0] };
+      case 'close': return { from: [x + 0.35, 2.8 + tall, 4.9 + tall * 3], to: [x, 1.95 + tall * 1.25, 0] };
       case 'low': return { from: [x + 0.8, 0.8, back + 0.8], to: [x * 0.4, 2.9 + tall, -1.6] };
       case 'high': return { from: [0, 8.6, back + 2], to: [0, 0.8, -1.8] };
       case 'wide': return { from: [0.5, 4.2, Math.max(14.5, back + 3)], to: [0, 2.7, -2] };

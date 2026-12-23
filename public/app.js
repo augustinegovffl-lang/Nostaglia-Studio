@@ -303,6 +303,7 @@ const start = safely(async (body) => {
 const NAMES = {
   'breathe-in': 'breathe in', 'breathe-out': 'breathe out', 'hold-breath': 'hold their breath', pop: 'pop out of thin air', whisper: 'whisper',
   look: 'look up', 'blanket-ball': 'ball in a bed', medium: 'normal', low: 'from below', high: 'from above', wide: 'far away', close: 'close up',
+  tongue: 'tongue out', teeth: 'big front teeth', wobbly: 'wobbly mouth',
   hoop: 'on the hoop', balcony: 'on the balcony', van: 'driving the van', back: 'behind the others', tiptoe: 'tiptoe', none: 'none', puffed: 'puffed cheeks',
 };
 const nameOf = (word) => { const n = NAMES[word] || word.replaceAll('-', ' '); return n[0].toUpperCase() + n.slice(1); };
@@ -375,6 +376,7 @@ function renderCast() {
       el('strong', { textContent: nameOf(who) }),
       el('div', { class: 'fields' }, [
         choose('Hair', WORDS.hair, look.hair, use('hair')),
+        choose('Funny face', WORDS.silly, look.silly, use('silly'), { none: 'No' }),
         choose('Top', WORDS.top, look.top, use('top')),
         choose('Wears', WORDS.extra, look.extras[0], (x) => use('extras')(x ? [x, ...look.extras.slice(1)] : []), { none: 'Nothing extra' }),
         ...Object.entries(COLOURS).map(([key, label]) => el('label', {}, [label, el('input', { type: 'color', value: look[key], onchange: (e) => use(key)(e.target.value) })])),

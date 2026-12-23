@@ -3,7 +3,7 @@ import { cleanCast } from '../public/stage-words.js';
 import { sanitizeScenes } from './storyboard.js';
 import { paceStory } from './stories.js';
 
-const KID = 'the narrator kid with messy orange hair, round green glasses and a mustard hoodie';
+const KID = 'the bald narrator kid with tiny black dot eyes, two big front teeth and a teal hoodie';
 const MAYOR = 'the mayor, a wide man with a tiny purple hat, a huge grey moustache and a buttoned purple coat';
 const BOW_TIE = 'new kid with a straight blond fringe, a white shirt and a green bow tie';
 const TOWN = 'The town has crooked little houses on a hill and a teal water tower.';
@@ -35,7 +35,7 @@ const SHOTS = [
 // The same shots for the 3D looks.
 const look = (skin, hair, hairColour, top, topColour, legs, extras = [], more = {}) => ({ skin, hair, hairColour, top, topColour, legs, extras, ...more });
 const CAST = cleanCast({
-  narrator: look('#f3c9a2', 'messy', '#e8682c', 'hoodie', '#f0b323', '#34508a', ['glasses']),
+  narrator: look('#f3c9a2', 'none', '#e8682c', 'hoodie', '#12a5a0', '#3b3f58', [], { silly: 'teeth' }),
   'first-kid': look('#75462c', 'curly', '#1f1a1c', 'stripes', '#2f8fe0', '#2f8fe0'),
   'bow-tie-kid': look('#ffdcb8', 'fringe', '#f3d264', 'plain', '#f7f7f2', '#54505e', ['bowtie']),
   mayor: look('#eab38c', 'none', '#8d8d99', 'coat', '#7a3fc4', '#3a3050', ['tiny-hat', 'moustache'], { grown: true, wide: true }),

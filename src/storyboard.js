@@ -187,7 +187,7 @@ export const pictureKey = (scene, o) => fingerprint(
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);
 
-export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 1', scene.stage, cast, o.look, seconds);
+export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 2', scene.stage, cast, o.look, seconds);
 
 export function totalDuration(scenes) {
   return scenes.reduce((sum, s) => sum + s.durationSec, 0);

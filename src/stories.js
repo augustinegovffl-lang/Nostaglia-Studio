@@ -71,11 +71,12 @@ Rules for "cast":
 ${choices('hair', WORDS.hair)}
 ${choices('top', WORDS.top)}
 ${choices('extras', WORDS.extra)} (none, one or two)
+${choices('silly', WORDS.silly)} (a funny face, for the narrator and at most one other)
 - "grown" is true for adults.
 ${OWN}
 
 Answer with JSON only, in exactly this form:
-{"title": "...", "cast": {"narrator": {"skin": "#d99a6c", "hair": "messy", "hairColour": "#3a2a22", "top": "hoodie", "topColour": "#e8413c", "legs": "#34406b", "extras": ["cap"], "grown": false}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
+{"title": "...", "cast": {"narrator": {"skin": "#d99a6c", "hair": "messy", "hairColour": "#3a2a22", "top": "hoodie", "topColour": "#e8413c", "legs": "#34406b", "silly": "teeth", "extras": ["cap"], "grown": false}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
   return { system, user: request(idea, count) };
 }
 

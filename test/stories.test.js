@@ -43,7 +43,7 @@ test('3D shots from the AI writer are checked', () => {
   assert.match(system, /"set": street, square/);
   const { cast, scenes } = parseShots(JSON.stringify({
     title: 'Pigeons',
-    cast: { Narrator: { hair: 'curly', topColour: 'red' }, 'Bus Driver': { hair: 'wig', grown: true, extras: ['cap', 'sword'] } },
+    cast: { Narrator: { hair: 'curly', topColour: 'red', silly: 'teeth' }, 'Bus Driver': { hair: 'wig', grown: true, extras: ['cap', 'sword'] } },
     shots: [
       { line: 'In this town, pigeons drive.', set: 'street', camera: 'close', actors: [{ who: 'Bus Driver', do: 'cry', face: 'sad' }], crowd: 9, props: ['pigeon', 'rocket'] },
       { line: 'So we walk.', set: 'the moon', actors: 'nobody', crowd: 500 },
@@ -53,6 +53,7 @@ test('3D shots from the AI writer are checked', () => {
   assert.equal(cast['bus-driver'].hair, 'short');
   assert.deepEqual(cast['bus-driver'].extras, ['cap']);
   assert.match(cast.narrator.topColour, /^#[0-9a-f]{6}$/);
+  assert.equal(cast.narrator.silly, 'teeth');
   assert.deepEqual(scenes[0].stage, { set: 'street', camera: 'close', actors: [{ who: 'bus-driver', do: 'cry', face: 'sad' }], crowd: { count: 9, do: 'cry', face: 'sad' }, props: ['pigeon'] });
   assert.equal(scenes[1].stage.set, 'street');
   assert.equal(scenes[1].stage.crowd.count, 40);

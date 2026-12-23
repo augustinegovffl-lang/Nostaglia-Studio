@@ -8,6 +8,7 @@ export const WORDS = {
   spot: ['left', 'middle', 'right', 'back', 'hoop', 'balcony', 'van'],
   hold: ['ball', 'pineapple', 'pizza', 'umbrella', 'book', 'phone', 'cake', 'sandwich'],
   prop: ['minivan', 'snail', 'goose', 'pigeon', 'dog', 'cat', 'bin', 'chair', 'blanket-ball', 'olive', 'smoke', 'cloud', 'sofa', 'bell'],
+  silly: ['tongue', 'teeth', 'wobbly'],
   hair: ['messy', 'short', 'curly', 'bob', 'plaits', 'mohican', 'fringe', 'bun', 'none'],
   top: ['plain', 'stripes', 'hoodie', 'coat', 'dungarees'],
   extra: ['glasses', 'bowtie', 'tiny-hat', 'moustache', 'headband', 'whistle', 'chef-hat', 'cap', 'crown'],
@@ -27,6 +28,7 @@ export function cleanCast(cast) {
     top: pick(WORDS.top, c?.top, 'plain'),
     topColour: colour(c?.topColour, '#3f8fd2'),
     legs: colour(c?.legs, '#34406b'),
+    ...(WORDS.silly.includes(c?.silly) && { silly: c.silly }), // a funny resting face
     grown: c?.grown === true,
     wide: c?.wide === true,
     extras: list(c?.extras).filter((x) => WORDS.extra.includes(x)).slice(0, 4),
