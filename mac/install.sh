@@ -39,13 +39,13 @@ add_narrator() {
   local py="$VOICE/venv/bin/python"
   rm -rf "$VOICE/venv"
   if command -v uv >/dev/null; then
-    uv venv -q --python 3.12 "$VOICE/venv" && uv pip install -q --python "$py" sherpa-onnx==2.0.4 || return 1
+    uv venv -q --python 3.12 "$VOICE/venv" && uv pip install -q --python "$py" sherpa-onnx==2.0.4 numpy || return 1
   else
     local base="$HOME_DIR/venv/bin/python"
     [ -x "$base" ] || base=python3
-    "$base" -m venv "$VOICE/venv" && "$py" -m pip install -q --disable-pip-version-check sherpa-onnx==2.0.4 || return 1
+    "$base" -m venv "$VOICE/venv" && "$py" -m pip install -q --disable-pip-version-check sherpa-onnx==2.0.4 numpy || return 1
   fi
-  "$py" -c 'import sherpa_onnx' || return 1
+  "$py" -c 'import numpy, sherpa_onnx' || return 1
   # Big downloads can break off, so carry on from where the last try stopped.
   local pack="$VOICE/voice.tar.bz2" try
   for try in $(seq 30); do

@@ -6,7 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast } from '../public/stage-words.js';
-import { storyPrompt } from './stories.js';
+import { STAR, storyPrompt } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
@@ -63,7 +63,7 @@ export function parseShots(answer, count) {
   if (shots.every((s) => s.set)) {
     const cast = Object.entries(data.cast && typeof data.cast === 'object' ? data.cast : {}).map(([who, look]) => [slug(who), look]);
     return {
-      title, year: null, people: '', cast: cleanCast(Object.fromEntries(cast)),
+      title, year: null, people: '', cast: cleanCast({ narrator: STAR, ...Object.fromEntries(cast.filter(([who]) => who !== 'narrator')) }),
       scenes: sanitizeScenes(shots.map((s) => ({
         title: s.title, narration: s.line,
         stage: {

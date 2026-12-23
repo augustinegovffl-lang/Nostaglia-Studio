@@ -41,9 +41,10 @@ The story, in this order:
 Rules for "line":
 - 5 to 10 words, one sentence, easy to say out loud. Exact, odd details are funnier than general ones.
 - When somebody says something out loud, put their words in double quotes at the end of the line, such as: The mayor yells, \\"Nobody breathe!\\" Do this in two to four lines.
+- If the rule is about one special word or sound, put it in double quotes every time, starting in the first line.
 
 An example of the right tone, for another town. Do not reuse its rule or its jokes:
-"In this town, every time you say huss, a new kid pops out of thin air. So nobody runs. The gym teacher just whispers. The mayor said it once in 1998. He now has a very full minivan."`;
+"In this town, every time you say \\"huss,\\" a new kid pops out of thin air. So nobody runs. The gym teacher just whispers. The mayor said it once in 1998. He now has a very full minivan."`;
 const OWN = "- All characters, places and creatures are your own inventions with their own names. Never use names, characters, logos or places from existing games, shows, films or brands. If the idea names one, invent something new instead.";
 const request = (idea, count) => `Write exactly ${count} shots for this strange rule:\nIn this town, ${ruleOf(idea)}`;
 
@@ -67,7 +68,7 @@ Rules for the scenes:
 - "hold" and "props" are optional. Leave them out when nothing fits.
 
 Rules for "cast":
-- First "narrator", the kid who tells the story, then 3 to 6 others. Names are one or two lowercase words with a dash, such as "bus-driver".
+- First "narrator", the bald kid with two big front teeth and a teal hoodie who tells the story, exactly as below. Then 3 to 6 others. Names are one or two lowercase words with a dash, such as "bus-driver".
 - Everyone looks clearly different. Colours are written like "#e8413c".
 ${choices('hair', WORDS.hair)}
 ${choices('top', WORDS.top)}
@@ -77,7 +78,7 @@ ${choices('silly', WORDS.silly)} (a funny face, for the narrator and at most one
 ${OWN}
 
 Answer with JSON only, in exactly this form:
-{"title": "...", "cast": {"narrator": {"skin": "#d99a6c", "hair": "messy", "hairColour": "#3a2a22", "top": "hoodie", "topColour": "#e8413c", "legs": "#34406b", "silly": "teeth", "extras": ["cap"], "grown": false}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
+{"title": "...", "cast": {"narrator": {"skin": "#f3c9a2", "hair": "none", "top": "hoodie", "topColour": "#12a5a0", "legs": "#3b3f58", "silly": "teeth", "extras": []}, "bus-driver": {"skin": "#75462c", "hair": "mohican", "hairColour": "#e8413c", "top": "coat", "topColour": "#f2b632", "legs": "#34406b", "extras": ["whistle"], "grown": true}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
   return { system, user: request(idea, count) };
 }
 
@@ -158,8 +159,10 @@ export function paceStory(scenes, movement = 'few') {
   });
 }
 
+// The kid who tells every story. He looks the same in all of them, so viewers get to know him.
+export const STAR = { skin: '#f3c9a2', hair: 'none', top: 'hoodie', topColour: '#12a5a0', legs: '#3b3f58', silly: 'teeth' };
 const TEMPLATE_CAST = {
-  narrator: { skin: '#d99a6c', hair: 'curly', hairColour: '#3a2a22', top: 'dungarees', topColour: '#e8413c', legs: '#e8413c' },
+  narrator: STAR,
   'new-kid': { skin: '#ffdcb8', hair: 'fringe', hairColour: '#e6b84f', top: 'stripes', topColour: '#28b07a', legs: '#34406b' },
   teacher: { skin: '#75462c', hair: 'bun', hairColour: '#2b211d', top: 'coat', topColour: '#2f8fe0', legs: '#54505e', extras: ['glasses'], grown: true },
   mayor: { skin: '#f3c9a2', hair: 'none', hairColour: '#8d8d99', top: 'coat', topColour: '#7a3fc4', legs: '#3a3050', extras: ['tiny-hat', 'moustache'], grown: true, wide: true },

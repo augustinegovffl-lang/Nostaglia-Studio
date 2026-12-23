@@ -9,7 +9,7 @@ import { fakeTools } from './fake-ai.js';
 const dir = sandbox();
 fakeTools(dir, JSON.stringify({
   title: 'Pigeon town',
-  cast: { narrator: { hair: 'curly' } },
+  cast: { narrator: { hair: 'curly' }, twin: { hair: 'curly' } },
   shots: ['In this town, pigeons drive.', 'So we walk.'].map((line) => ({ line, set: 'street', actors: [{ who: 'narrator', do: 'wave', face: 'happy' }] })),
 }));
 process.env.COMFY_URL = 'http://127.0.0.1:9'; // 3D videos work without ComfyUI
@@ -46,7 +46,7 @@ test('the page draws the shots of a 3D story, and they become a video', async ()
   for (let n = 0; n < 2; n += 1) {
     const job = await ask('a');
     seen.push(job.stage.actors[0].who);
-    assert.deepEqual([job.width, job.height, job.look, job.cast.narrator.hair], [1080, 1920, 'toys', 'curly']);
+    assert.deepEqual([job.width, job.height, job.look, job.cast.narrator.hair, job.cast.twin.hair], [1080, 1920, 'toys', 'none', 'curly']);
     assert.equal((await send(job, 'b', 0, 1)).status, 409, 'only the page that was asked may draw');
     assert.equal((await send(job, 'a', 5, 1)).status, 409, 'no frame may be skipped');
     for (let from = 0; from < job.frames; from += 24) assert.equal((await send(job, 'a', from, Math.min(24, job.frames - from))).status, 200);

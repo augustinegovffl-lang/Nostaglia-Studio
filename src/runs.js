@@ -6,7 +6,7 @@ import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.j
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
-import { addVersion, currentClip, currentPicture, currentSpeech, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, speechKey, stageSeconds } from './media.js';
+import { addVersion, currentClip, currentPicture, currentSpeech, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, speechKey, speechPlan, stageSeconds } from './media.js';
 import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKey, picturePrompt, stageKey, yearIn } from './storyboard.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
@@ -179,11 +179,11 @@ async function speak(run) {
   const lines = scenes.map((s) => {
     const { recording } = mediaOf(project, s.id);
     const file = `speech-${shortId(s.id)}-${Date.now()}.wav`;
-    return { text: s.narration, file, key: speechKey(project, s), target: path.join(dir, file), recording: recording && path.join(dir, recording.file) };
+    return { pieces: speechPlan(project, s), file, key: speechKey(project, s), target: path.join(dir, file), recording: recording && path.join(dir, recording.file) };
   });
-  let lengths;
+  let made;
   try {
-    lengths = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: options.kind === 'story', workDir: path.join(store.projectDir(project.id), 'speech') },
+    made = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: options.kind === 'story', workDir: path.join(store.projectDir(project.id), 'speech') },
       (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
@@ -196,7 +196,7 @@ async function speak(run) {
   check(run)();
   change(run, (p) => {
     scenes.forEach(({ id }, i) => {
-      if (p.scenes.some((s) => s.id === id)) setSpeech(p, id, { file: lines[i].file, seconds: lengths[i], key: lines[i].key });
+      if (p.scenes.some((s) => s.id === id)) setSpeech(p, id, { file: lines[i].file, ...made[i], key: lines[i].key });
       else fs.rmSync(lines[i].target, { force: true });
     });
   });
@@ -327,7 +327,7 @@ async function join(run) {
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(store.projectDir(project.id), 'exports', file);
   const { warnings, seconds } = await joinFilm({
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), narration: scene.narration })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration })),
     story: options.kind === 'story',
     effects: options.effects,
     captions: options.captions,

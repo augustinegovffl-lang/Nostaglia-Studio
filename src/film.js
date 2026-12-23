@@ -135,7 +135,8 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       let words = [];
       if (captions && shot.narration) {
         words = story
-          ? captionPieces(shot.narration, speech ? pace.lead : 0, speech ? spoken - pace.tail : seconds)
+          ? (speech && shot.parts?.length ? shot.parts : [{ text: shot.narration, start: 0, end: speech ? spoken - pace.tail - pace.lead : seconds }])
+            .flatMap((p) => captionPieces(p.text, p.start + (speech ? pace.lead : 0), p.end + (speech ? pace.lead : 0)))
           : [{ text: shot.narration, start: 0, end: seconds }];
         words.at(-1).end = seconds;
         try {

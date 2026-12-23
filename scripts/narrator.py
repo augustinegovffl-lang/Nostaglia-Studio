@@ -1,13 +1,15 @@
 """Speaks lines with the free Kokoro voice "Adam". Reads JSON on stdin:
-{"model": folder, "speaker": 11, "lines": [{"text", "out", "speed"}]}. Writes one WAV per line.
+{"model": folder, "speaker": 11, "lines": [{"text", "out", "speed", "pitch", "swing", "lift"}]}.
+Writes one WAV per line.
 
 The model file is large, so all the lines of a video are spoken in one go.
 """
-import array
 import json
 import re
 import sys
 import wave
+
+import numpy as np
 
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 TENS = "- - twenty thirty forty fifty sixty seventy eighty ninety".split()
@@ -58,6 +60,72 @@ def spell(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+QUIET = 0.012
+OUT_RATE = 48000
+LOUDNESS = 0.08  # the same for every piece, so that only the delivery makes some louder
+LEAD = "And he goes... "
+
+
+def trim(samples):
+    loud = np.flatnonzero(np.abs(samples) > QUIET)
+    return samples[max(0, loud[0] - 700):loud[-1] + 900] if len(loud) else samples[:0]
+
+
+# How high the voice is every 10 ms, in semitones above or below its own middle.
+def melody(samples, rate):
+    step, size = rate // 100, rate // 25
+    low, high = rate // 280, rate // 65
+    heights = []
+    for start in range(0, max(1, len(samples) - size), step):
+        frame = samples[start:start + size]
+        frame = frame - frame.mean()
+        if len(frame) < size or np.sqrt((frame ** 2).mean()) < 0.02:
+            heights.append(np.nan)
+            continue
+        match = np.fft.irfft(np.abs(np.fft.rfft(frame, size * 2)) ** 2)[:size]
+        best = low + int(np.argmax(match[low:high]))
+        heights.append(rate / best if match[best] > 0.45 * match[0] else np.nan)
+    heights = np.array(heights)
+    known = np.flatnonzero(~np.isnan(heights))
+    if len(known) < 5:
+        return np.zeros(len(heights))
+    notes = 12 * np.log2(heights[known] / np.median(heights[known]))
+    notes = np.clip(notes, -4, 4)
+    notes = np.array([np.median(notes[max(0, i - 2):i + 3]) for i in range(len(notes))])
+    curve = np.interp(np.arange(len(heights)), known, notes)
+    soft = np.hanning(9)
+    return np.convolve(np.pad(curve, 4, mode="edge"), soft / soft.sum(), mode="valid")
+
+
+# Play the voice like a tape: faster is higher. Going faster where the voice already goes up,
+# and slower where it goes down, makes a flat voice lively.
+def perform(samples, rate, pitch, swing, lift):
+    curve = melody(samples, rate) * swing
+    curve = curve + lift * np.clip(np.linspace(-1.8, 1, len(curve)), 0, 1)
+    finer = 4
+    spectrum = np.fft.rfft(samples)
+    fine = np.fft.irfft(np.pad(spectrum, (0, len(samples) * finer // 2 + 1 - len(spectrum))), len(samples) * finer) * finer
+    speed = pitch * 2 ** (np.interp(np.arange(len(samples)), np.arange(len(curve)) * (rate // 100) + rate // 50, curve) / 12)
+    heard = np.concatenate([[0], np.cumsum(1 / speed)]) / rate
+    times = np.arange(int(heard[-1] * OUT_RATE)) / OUT_RATE
+    places = np.interp(times, heard, np.arange(len(heard)))
+    return np.interp(places * finer, np.arange(len(fine)), fine)
+
+
+# The voice mumbles a word or two on their own. In a sentence they come out clearly,
+# so say one, and keep only what follows its pause.
+def after_pause(samples, rate):
+    since = None
+    for i in range(int(rate * 0.4), len(samples)):
+        if abs(samples[i]) < QUIET:
+            since = i if since is None else since
+        else:
+            if since is not None and i - since > rate * 0.1:
+                return samples[i - 1200:]  # keep the soft start of an "h"
+            since = None
+    return None
+
+
 def main():
     job = json.load(sys.stdin)
     import sherpa_onnx as so
@@ -68,18 +136,26 @@ def main():
         data_dir=at("espeak-ng-data"), lexicon=at("lexicon-us-en.txt"))
     voice = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(kokoro=kokoro, num_threads=4)))
     for line in job["lines"]:
-        audio = voice.generate(spell(line["text"]), sid=job["speaker"], speed=line["speed"])
-        samples = audio.samples
-        loud = [i for i, s in enumerate(samples) if abs(s) > 0.012]
-        if not loud:
+        text = spell(line["text"])
+        say = lambda words: voice.generate(words, sid=job["speaker"], speed=line["speed"])
+        samples = None
+        if len(text.split()) < 4:
+            audio = say(LEAD + text.rstrip(".,!?"))  # a mark at the end adds a mumble
+            samples = after_pause(np.array(audio.samples), audio.sample_rate)
+        if samples is None:
+            audio = say(text)
+            samples = np.array(audio.samples)
+        samples = trim(samples)
+        if not len(samples):
             sys.exit("the voice was silent")
-        samples = samples[max(0, loud[0] - 200):loud[-1] + 900]
-        pcm = array.array("h", (int(max(-1.0, min(1.0, s)) * 32767) for s in samples))
+        samples = perform(samples, audio.sample_rate, line["pitch"], line["swing"], line["lift"])
+        strong = np.abs(samples) > QUIET
+        samples = np.clip(samples * LOUDNESS / np.sqrt((samples[strong] ** 2).mean()), -1, 1)
         with wave.open(line["out"], "wb") as f:
             f.setnchannels(1)
             f.setsampwidth(2)
-            f.setframerate(audio.sample_rate)
-            f.writeframes(pcm.tobytes())
+            f.setframerate(OUT_RATE)
+            f.writeframes((samples * 32767).astype("<i2").tobytes())
 
 
 if __name__ == "__main__":

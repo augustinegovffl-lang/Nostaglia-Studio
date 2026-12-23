@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectDir } from './storage.js';
+import { delivery, magicWord } from './delivery.js';
 import { ENDING } from './film.js';
 import { clipKey, fingerprint, isStage, pictureKey, stageKey } from './storyboard.js';
 
@@ -29,8 +30,16 @@ export function currentPicture(project, scene) {
 }
 
 // The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
-export const speechKey = (project, scene) => fingerprint('speech 1', scene.narration, project.options.kind, project.options.pitch,
-  mediaOf(project, scene.id).recording?.file ?? project.options.voice);
+export function speechPlan(project, scene) {
+  const { kind, pitch } = project.options;
+  if (kind !== 'story') return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
+  return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
+    { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
+}
+export function speechKey(project, scene) {
+  const { recording } = mediaOf(project, scene.id);
+  return recording ? fingerprint('speech 2', recording.file, project.options.pitch) : fingerprint('speech 2', project.options.voice, speechPlan(project, scene));
+}
 export function currentSpeech(project, scene) {
   const { recording, speech } = mediaOf(project, scene.id);
   if (recording && project.options.pitch === 1) return recording;

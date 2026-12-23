@@ -84,7 +84,7 @@ const FORMS = {
   story: {
     title: 'What is the strange rule in this town?', hint: 'Write one silly rule. The app invents the characters and the rest of the story.',
     placeholder: 'In this town, everyone has to dance before opening a door', look: 'toys',
-    lengths: [[12, 'About 30 seconds'], [24, 'About 60 seconds'], [34, 'About 90 seconds']],
+    lengths: [[20, 'About 30 seconds'], [30, 'About 45 seconds'], [40, 'About 60 seconds']],
   },
   memory: {
     title: 'What do you remember?', hint: 'Say who was there, where you were and what happened. Small details make better shots.',
