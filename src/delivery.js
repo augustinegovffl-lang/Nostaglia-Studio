@@ -93,8 +93,8 @@ export function delivery({ text, stage }, { at, count, magic, pitch }) {
     }
     if (waits) how.pause = 0.35;
     // Pants come in quick rows of three, with a breath before and after a row.
-    else if (sound) how.pause = p.again % 3 ? 0.01 : 0.1;
-    else if (i > 0) how.pause = SOUNDS[magic] && pieces[i - 1].kind === 'magic' ? 0.15 : 0.05;
+    else if (sound) how.pause = p.again % 3 ? 0.01 : 0.25;
+    else if (i > 0) how.pause = SOUNDS[magic] && pieces[i - 1].kind === 'magic' ? 0.2 : 0.05;
     how.pitch = sound ? 1 : Math.round(how.pitch * pitch * 1000) / 1000;
     return { text: p.text, ...how, ...(p.kind === 'magic' && { magic: true, ...(sound && { sound }) }) };
   });
