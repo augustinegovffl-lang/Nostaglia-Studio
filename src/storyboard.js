@@ -35,6 +35,7 @@ export const isStage = (options) => LOOKS[options.look].stage === true;
 const isDrawn = (o) => LOOKS[o.look].drawn === true;
 const NO_TEXT = 'No text, no captions, no logos.';
 
+const STORY_PITCH = 1.3;
 export const DEFAULTS = {
   kind: 'memory', // or 'story': a funny "In this town" short
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
@@ -46,6 +47,7 @@ export const DEFAULTS = {
   year: null, // when it happened; decides what the objects look like
   quality: 'full',
   voice: '', // name of a Mac voice, or empty for none
+  pitch: 1, // how much higher the voice is played, 1 to 2
   captions: true,
 };
 
@@ -112,6 +114,8 @@ export function sanitizeScenes(scenes) {
 // Merge options from the browser over the current ones, ignoring anything invalid.
 export function sanitizeOptions(input = {}, current = {}) {
   const o = { ...DEFAULTS, ...current };
+  // "In this town" shorts are known for a fast, high voice, so new stories start with one.
+  if (input.kind === 'story' && current.pitch === undefined) o.pitch = STORY_PITCH;
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
   if (['memory', 'story'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
@@ -119,6 +123,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
+  if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
   if (typeof input.voice === 'string' && !input.voice.startsWith('-')) o.voice = text(input.voice, 80);

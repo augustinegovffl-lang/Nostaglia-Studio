@@ -55,7 +55,13 @@ export async function listVoices() {
   return voices;
 }
 
-export const speak = (text, voice, target, fast) => output(SAY(), ['-v', voice, ...(fast ? ['-r', '205'] : []), '-o', target, '-f', '-'], text);
+// Words per minute. A voice that is raised afterwards also gets faster, so it starts out slower.
+const storyRate = (pitch) => Math.round(pitch > 1 ? 265 / pitch : 205);
+export const speak = (text, voice, target, rate) => output(SAY(), ['-v', voice, ...(rate ? ['-r', String(rate)] : []), '-o', target, '-f', '-'], text);
+
+// Play the voice faster, like a tape, which also makes it higher.
+const raiseVoice = (source, target, pitch) =>
+  run(FFMPEG(), [...quiet, '-i', source, '-vn', '-af', `aresample=48000,asetrate=${Math.round(48000 * pitch)},aresample=48000`, '-ac', '1', target]);
 
 // Turn any recording the browser or phone makes into a clean, even voice track.
 export const cleanVoice = (source, target) =>
@@ -117,7 +123,7 @@ export async function videoCodec() {
 }
 
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
-export async function joinFilm({ shots, story = false, effects = false, captions, voice, music, workDir, target, onStep = () => {} }) {
+export async function joinFilm({ shots, story = false, effects = false, captions, voice, pitch = 1, music, workDir, target, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
@@ -140,10 +146,15 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       let speech = shot.voice;
       if (!speech && voice && shot.narration) {
         speech = path.join(workDir, `voice-${i}.aiff`);
-        await speak(shot.narration, voice, speech, story).catch(() => {
+        await speak(shot.narration, voice, speech, story && storyRate(pitch)).catch(() => {
           speech = null;
           warnings.add('The Mac voice did not work, so there is no spoken narration in some shots.');
         });
+      }
+      if (speech && pitch > 1) {
+        const high = path.join(workDir, `high-${i}.wav`);
+        await raiseVoice(speech, high, pitch);
+        speech = high;
       }
       const spoken = speech ? pace.lead + (await probe(speech)).seconds + pace.tail : 0;
       // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,

@@ -4,7 +4,7 @@ Type a strange rule for a funny "In this town" story, or a memory, press one but
 
 1. Choose **Funny weird story** or **A memory**, type your idea, pick a look, and choose **Make my video**, or **Show me the pictures first** to check them before the slower part.
 2. The app writes the shots, makes each one, and joins everything with voice, captions and sound into a 1080×1920 MP4. The **Blocky 3D world** and **Cube 3D world** looks are real 3D scenes drawn by the page itself, so it has to stay open while they are drawn. The other looks use the AI picture and video models.
-3. Change any shot. In the 3D looks, choose another place, camera, action or face, and dress the characters. In the others, ask for a change in plain words, try another picture, use your own photo, edit the words or record your voice. **Update my video** makes only what changed.
+3. Change any shot. In the 3D looks, choose another place, camera, action or face, and dress the characters. In the others, ask for a change in plain words, try another picture, use your own photo, edit the words or record your voice. Under **Voice, music and look** you can choose how high the voice is; new stories start with a fast, high one. **Update my video** makes only what changed.
 4. **Save to Downloads** when you like it.
 
 ## Install or update on a Mac

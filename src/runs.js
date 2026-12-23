@@ -289,6 +289,7 @@ async function join(run) {
     effects: options.effects,
     captions: options.captions,
     voice: options.voice,
+    pitch: options.pitch,
     music: at(project.music),
     workDir: path.join(store.projectDir(project.id), 'join'),
     target,
