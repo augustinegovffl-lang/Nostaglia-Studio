@@ -85,6 +85,7 @@ src/storyboard.js    Options, prompts, validation and the built-in template
 src/budget.js        Estimates, hard cap, approvals, spend ledger
 src/video.js         FFmpeg helpers and the coloured card test
 src/storage.js       JSON files in the data folder
+assets/              Example picture for the blocky look (made by `tools/style-toys.js`)
 scripts/             Python helpers, run with the AI tools' own Python
 public/              The page (HTML, CSS, plain JS, no build step)
 mac/                 Installer and the Desktop icon's launcher

@@ -56,11 +56,12 @@ export function parseShots(answer, count) {
     .slice(0, count);
   // Long stories can come out a little short, and that's fine.
   if (shots.length < Math.ceil(count * (count > 12 ? 0.6 : 1))) return null;
+  const narrator = typeof data.narrator === 'string' && data.narrator.trim() ? data.narrator.trim() : 'the narrator kid';
   return {
     title: typeof data.title === 'string' ? data.title.trim().slice(0, 80) : '',
     year: cleanYear(data.year),
     people: typeof data.same === 'string' ? data.same.trim() : '',
-    scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: s.picture, motion: s.motion, narration: s.line }))),
+    scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: s.picture.replace(/\bNARRATOR\b/g, () => narrator), motion: s.motion, narration: s.line }))),
   };
 }
 

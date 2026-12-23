@@ -46,17 +46,20 @@ An example of the right tone, for another town. Do not reuse its rule or its jok
 
 Rules for "picture":
 - One or two sentences: who is there, what they are doing, their expression, and the place. Make the joke visible.
-- The picture model remembers nothing between shots, so repeat how a character looks every time.
+- The picture model remembers nothing between shots, so repeat how a character looks every time, in the same words. Give every character their own hair, skin colour and clothes.
+- When the narrator kid is in the picture, write the word NARRATOR instead of describing them. Leave the narrator out of most pictures.
 - The style is: ${LOOKS[look].writer}. Do not describe any other style.
 - All characters, places and creatures are your own inventions with their own names. Never use names, characters, logos or places from existing games, shows, films or brands. If the idea names one, invent something new instead.
 - No readable words in the picture.
 
 Rules for "motion": one short sentence with one simple, bouncy movement and its sound.
 
-Rules for "same": one or two sentences with exactly how the narrator kid looks and what the town looks like.
+Rules for "narrator": one phrase with the kid's hair, skin colour and clothes, such as "a small girl with two black plaits, brown skin and red dungarees".
+
+Rules for "same": one sentence with only what the town looks like. No people.
 
 Answer with JSON only, in exactly this form:
-{"title": "...", "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
+{"title": "...", "narrator": "...", "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
   return { system, user: `Write exactly ${count} shots for this strange rule:\nIn this town, ${ruleOf(idea)}` };
 }
 

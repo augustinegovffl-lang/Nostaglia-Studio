@@ -128,7 +128,11 @@ test('a strange rule becomes a fast story, mostly from moving pictures', async (
   const p = await get(body.id);
   assert.equal(p.scenes.length, 9, 'a slightly short answer is still used');
   assert.equal(kinds(from).filter((k) => k === 'LTX2MLXGenerate').length, 2);
-  assert.match(Object.values(comfy.log[from]).find((n) => n.class_type === 'RunnerGenerate').inputs.prompt, /toy town/);
+  const [first, second] = comfy.log.slice(from).map((g) => Object.values(g).find((n) => n.class_type === 'RunnerEdit')?.inputs);
+  assert.match(first.prompt, /^Image 1 is only an example/);
+  assert.equal(first.reference, undefined);
+  assert.match(second.prompt, /Image 2 shows/);
+  assert.ok(second.image && second.reference, 'later shots follow the example and the first picture');
   const [film] = p.exports;
   assert.deepEqual(film.warnings, []);
   // The fake voice speaks for 2.4 s per shot, and stories leave almost no pause.

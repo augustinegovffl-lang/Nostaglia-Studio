@@ -29,8 +29,10 @@ export const LOOKS = {
   toys: {
     label: 'Blocky toy world',
     drawn: true,
-    writer: 'a 3D animated toy town where the people are chunky, blocky toy figures',
-    prompt: 'Original 3D animation of a toy town: chunky blocky toy figures with soft rounded edges, big square heads, mitten hands and round joints, simple friendly painted faces, glossy plastic houses in coral, teal and lemon yellow, bright sunny light.',
+    writer: 'a 3D animated toy town where people are built from painted wooden blocks, with cube heads and box bodies',
+    prompt: 'Original 3D animation where the whole world is built from painted wooden blocks with straight edges. Every person has a big cube head, flat front face with two painted dot eyes and a straight painted line for a mouth, no nose and no ears, a box body, straight square arms and legs with plain block ends instead of fingers, wooden peg joints, and hair made of a few square blocks. Clothes are painted flat onto the blocks. Houses, stepped roofs, trees, clouds, hills, cars, furniture and animals are boxes too. Nothing is round, soft or puffy. Light wood grain, clear bright colours, sunny light.',
+    // Words alone gave round vinyl toys, so the picture model also gets an example to follow.
+    example: 'style-toys.png',
   },
   cubes: {
     label: 'Cube world',
@@ -163,10 +165,16 @@ function period(year, visual) {
 }
 
 export function picturePrompt(scene, options, withReference) {
-  const reference = withReference
-    ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
+  const { example } = LOOKS[options.look];
+  const reference = example
+    ? `Image 1 is only an example of how everything is built: the same block shapes, flat painted faces, joints, block houses, block trees and light. Do not copy its people, clothes or places. ${withReference ? 'Image 2 shows how the people and the town of this story look. Leave out anyone in it who is not described again here. ' : ''}Create a completely new picture with a new camera position, built exactly like image 1:`
+    : withReference && options.kind === 'story'
+    ? 'Use image 1 only as the reference for the art style, the town and anyone described again here. Leave out everyone else from image 1. Create a completely new picture with a new camera position:'
+    : withReference ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
     : '';
-  return [reference, pointOfView(options, scene.visual), scene.visual, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
+  // Anyone mentioned here turns up in the picture, so stories describe people only in their own shots.
+  const only = options.kind === 'story' ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
+  return [reference, pointOfView(options, scene.visual), scene.visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 
@@ -185,7 +193,7 @@ export const clipPrompt = (scene, options) => [
 // Fingerprints of what a picture or clip was made from. A changed one needs making again.
 export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
 export const pictureKey = (scene, o) => fingerprint(
-  scene.visual, o.people, o.look, o.firstPerson, o.sameLook,
+  scene.visual, o.people, LOOKS[o.look].example ? `${o.look} 2` : o.look, o.firstPerson, o.sameLook,
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);

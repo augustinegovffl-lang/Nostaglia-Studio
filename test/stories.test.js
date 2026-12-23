@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { picturePrompt, sanitizeOptions } from '../src/storyboard.js';
+import { parseShots } from '../src/writer.js';
 import { captionPieces } from '../src/film.js';
 import { ruleOf, storyPrompt, storyTemplate } from '../src/stories.js';
 
@@ -22,5 +24,14 @@ test('the huss story is ready to make', async () => {
   assert.equal(scenes.length, 21);
   assert.ok(scenes.every((s) => s.narration && s.visual && s.motion));
   assert.equal(scenes.filter((s) => !s.still).length, 4);
+  const options = sanitizeOptions({ kind: 'story', look: 'toys', firstPerson: false, people: hussStory('few').people });
+  const withMayor = scenes.filter((s) => /mayor|moustache/i.test(picturePrompt(s, options, true)));
+  assert.equal(withMayor.length, 3, 'the mayor is only mentioned in his own shots');
   assert.ok(hussStory('none').scenes.every((s) => s.still));
+});
+
+test('the narrator looks the same in every shot they are in', () => {
+  const shots = ['NARRATOR waves.', 'A goose.'].map((picture) => ({ picture }));
+  const { scenes } = parseShots(JSON.stringify({ narrator: 'a girl in red dungarees', shots }), 2);
+  assert.deepEqual(scenes.map((s) => s.visual), ['a girl in red dungarees waves.', 'A goose.']);
 });

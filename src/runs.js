@@ -1,14 +1,17 @@
 // The work queue. One job runs at a time, because one AI model fills a 24 GB Mac.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as store from './storage.js';
 import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { addVersion, currentClip, currentPicture, dropUnusedMedia, filmKey, mediaDir, mediaOf } from './media.js';
-import { clipKey, clipPrompt, editPrompt, generateStoryboard, pictureKey, picturePrompt, yearIn } from './storyboard.js';
+import { clipKey, clipPrompt, editPrompt, generateStoryboard, LOOKS, pictureKey, picturePrompt, yearIn } from './storyboard.js';
 import { paceStory, storyTemplate } from './stories.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
+
+const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 
 class Stopped extends Error {}
 
@@ -199,9 +202,13 @@ async function makePicture(run, sceneId) {
     }
     // Later shots copy the people and style from the first picture that is ready.
     const model = options.sameLook && project.scenes.slice(0, i).map((s) => currentPicture(project, s)).find(Boolean);
+    const { example } = LOOKS[options.look];
+    const images = [];
+    if (example) images.push(await uploadImage(path.join(ASSETS, example)));
+    if (model) images.push(await upload(model));
     return {
       label: `Making picture ${i + 1} of ${project.scenes.length}`,
-      job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: model ? await upload(model) : null }),
+      job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: images[0], reference: images[1] }),
     };
   }, target);
   remember('picture', (Date.now() - started) / 1000);
