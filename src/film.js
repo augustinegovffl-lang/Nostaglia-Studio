@@ -10,7 +10,6 @@ import { FFMPEG, ffmpegCaps, run } from './video.js';
 
 export const FILM = { width: 1080, height: 1920, fps: 24 };
 const CAPTION = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'caption.py');
-const SAY = () => process.env.SAY_PATH || 'say';
 // Seconds of quiet before and after the narration in each shot.
 const PACE = { memory: { lead: 0.25, tail: 0.35 }, story: { lead: 0.04, tail: 0.08 } };
 const ZOOM = 0.14;
@@ -23,9 +22,10 @@ const ffprobe = () => {
   return ffmpeg.includes('/') ? path.join(path.dirname(ffmpeg), 'ffprobe') : 'ffprobe';
 };
 
-export function output(cmd, args, input) {
+export function output(cmd, args, input, onChild = () => {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    onChild(child);
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => (out += d));
@@ -41,27 +41,6 @@ export async function probe(file) {
   const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file]));
   return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio') };
 }
-
-// English voices built into the Mac, better-sounding ones first.
-let voices;
-export async function listVoices() {
-  if (voices) return voices;
-  const text = await output(SAY(), ['-v', '?']).catch(() => '');
-  voices = text.split('\n')
-    .map((line) => line.match(/^(.+?)\s+(en[_-]\w+)\s+#/))
-    .filter(Boolean)
-    .map(([, name, locale]) => ({ name: name.trim(), locale }))
-    .sort((a, b) => /premium|enhanced/i.test(b.name) - /premium|enhanced/i.test(a.name));
-  return voices;
-}
-
-// Words per minute. A voice that is raised afterwards also gets faster, so it starts out slower.
-const storyRate = (pitch) => Math.round(pitch > 1 ? 265 / pitch : 205);
-export const speak = (text, voice, target, rate) => output(SAY(), ['-v', voice, ...(rate ? ['-r', String(rate)] : []), '-o', target, '-f', '-'], text);
-
-// Play the voice faster, like a tape, which also makes it higher.
-const raiseVoice = (source, target, pitch) =>
-  run(FFMPEG(), [...quiet, '-i', source, '-vn', '-af', `aresample=48000,asetrate=${Math.round(48000 * pitch)},aresample=48000`, '-ac', '1', target]);
 
 // Turn any recording the browser or phone makes into a clean, even voice track.
 export const cleanVoice = (source, target) =>
@@ -123,7 +102,7 @@ export async function videoCodec() {
 }
 
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
-export async function joinFilm({ shots, story = false, effects = false, captions, voice, pitch = 1, music, workDir, target, onStep = () => {} }) {
+export async function joinFilm({ shots, story = false, effects = false, captions, music, workDir, target, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
@@ -143,19 +122,7 @@ export async function joinFilm({ shots, story = false, effects = false, captions
     for (const [i, shot] of shots.entries()) {
       onStep(i);
       const clip = shot.still ? { seconds: 0, audio: false } : await probe(shot.clip);
-      let speech = shot.voice;
-      if (!speech && voice && shot.narration) {
-        speech = path.join(workDir, `voice-${i}.aiff`);
-        await speak(shot.narration, voice, speech, story && storyRate(pitch)).catch(() => {
-          speech = null;
-          warnings.add('The Mac voice did not work, so there is no spoken narration in some shots.');
-        });
-      }
-      if (speech && pitch > 1) {
-        const high = path.join(workDir, `high-${i}.wav`);
-        await raiseVoice(speech, high, pitch);
-        speech = high;
-      }
+      const speech = shot.voice;
       const spoken = speech ? pace.lead + (await probe(speech)).seconds + pace.tail : 0;
       // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,
       // so there are no pauses between the sentences.

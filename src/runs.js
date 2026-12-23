@@ -5,7 +5,8 @@ import * as store from './storage.js';
 import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
-import { addVersion, currentClip, currentPicture, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, stageSeconds } from './media.js';
+import { speakLines } from './voice.js';
+import { addVersion, currentClip, currentPicture, currentSpeech, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, speechKey, stageSeconds } from './media.js';
 import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKey, picturePrompt, stageKey, yearIn } from './storyboard.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
@@ -109,13 +110,17 @@ async function perform(run) {
   if (run.kind === 'picture') return makePicture(run, run.sceneId);
   if (run.kind === 'clip') {
     const project = store.getProject(run.projectId);
-    if (isStage(project.options)) return drawShot(run, run.sceneId);
+    if (isStage(project.options)) {
+      await speak(run);
+      return drawShot(run, run.sceneId);
+    }
     if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) await makePicture(run, run.sceneId);
     return makeClip(run, run.sceneId);
   }
   // Look again after every job, so text changed in the page along the way is picked up.
   while (run.kind !== 'join') {
     check(run)();
+    if (run.kind === 'video') await speak(run);
     const project = change(run, () => {});
     const stage = isStage(project.options);
     const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
@@ -126,7 +131,9 @@ async function perform(run) {
     else break;
     run.done += 1;
   }
-  if (run.kind !== 'pictures') await join(run);
+  if (run.kind === 'pictures') return;
+  await speak(run);
+  await join(run);
 }
 
 async function write(run) {
@@ -157,6 +164,42 @@ async function write(run) {
   });
   // Template shots are only a starting point, so don't spend an hour turning them into a video.
   if (notice) run.then = null;
+}
+
+// Make the voice for every shot whose words changed. A voice that fails is left out, with a warning.
+async function speak(run) {
+  if (run.mute) return;
+  const project = store.getProject(run.projectId);
+  const { options } = project;
+  const scenes = project.scenes.filter((s) => needsSpeech(project, s));
+  if (!scenes.length) return;
+  run.step = 'Recording the voice';
+  const dir = mediaDir(project.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = scenes.map((s) => {
+    const { recording } = mediaOf(project, s.id);
+    const file = `speech-${shortId(s.id)}-${Date.now()}.wav`;
+    return { text: s.narration, file, key: speechKey(project, s), target: path.join(dir, file), recording: recording && path.join(dir, recording.file) };
+  });
+  let lengths;
+  try {
+    lengths = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: options.kind === 'story', workDir: path.join(store.projectDir(project.id), 'speech') },
+      (child) => { run.kill = () => child.kill('SIGKILL'); });
+  } catch (err) {
+    check(run)();
+    console.error(err);
+    run.mute = true;
+    return;
+  } finally {
+    run.kill = null;
+  }
+  check(run)();
+  change(run, (p) => {
+    scenes.forEach(({ id }, i) => {
+      if (p.scenes.some((s) => s.id === id)) setSpeech(p, id, { file: lines[i].file, seconds: lengths[i], key: lines[i].key });
+      else fs.rmSync(lines[i].target, { force: true });
+    });
+  });
 }
 
 // Run one ComfyUI job. If the engine crashed and this app runs it, start it again and retry once.
@@ -284,12 +327,10 @@ async function join(run) {
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(store.projectDir(project.id), 'exports', file);
   const { warnings, seconds } = await joinFilm({
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(mediaOf(project, scene.id).recording), narration: scene.narration })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), narration: scene.narration })),
     story: options.kind === 'story',
     effects: options.effects,
     captions: options.captions,
-    voice: options.voice,
-    pitch: options.pitch,
     music: at(project.music),
     workDir: path.join(store.projectDir(project.id), 'join'),
     target,
@@ -298,6 +339,7 @@ async function join(run) {
       run.step = i < clips.length ? `Joining shot ${i + 1} of ${clips.length}` : 'Finishing the sound';
     },
   });
+  if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
   change(run, (p) => {
     p.exports = [
       { file, url: `/files/${p.id}/exports/${file}`, bytes: fs.statSync(target).size, width: FILM.width, height: FILM.height, durationSec: seconds, warnings, costUsd: 0, film: true, key, createdAt: now },

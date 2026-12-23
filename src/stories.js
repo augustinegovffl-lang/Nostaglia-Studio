@@ -40,6 +40,7 @@ The story, in this order:
 
 Rules for "line":
 - 5 to 10 words, one sentence, easy to say out loud. Exact, odd details are funnier than general ones.
+- When somebody says something out loud, put their words in double quotes at the end of the line, such as: The mayor yells, \\"Nobody breathe!\\" Do this in two to four lines.
 
 An example of the right tone, for another town. Do not reuse its rule or its jokes:
 "In this town, every time you say huss, a new kid pops out of thin air. So nobody runs. The gym teacher just whispers. The mayor said it once in 1998. He now has a very full minivan."`;

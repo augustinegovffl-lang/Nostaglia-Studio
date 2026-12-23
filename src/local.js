@@ -12,6 +12,9 @@ const base = () => path.resolve(process.env.NOSTALGIA_LOCAL_DIR || path.join(os.
 export const comfyDir = () => path.join(base(), 'ComfyUI');
 export const pythonPath = () => path.join(base(), 'venv', 'bin', 'python');
 export const ltxDir = () => path.join(comfyDir(), 'models', 'mlx', 'LTX-2.3-Q8');
+// The town narrator has its own Python, so adding it can never break the picture tools.
+export const narratorPython = () => path.join(base(), 'voice', 'venv', 'bin', 'python');
+export const narratorModel = () => path.join(base(), 'voice', 'kokoro-multi-lang-v1_0');
 const kleinDir = () => path.join(comfyDir(), 'models', 'mlx', 'FLUX.2-klein-4B-Q8');
 
 // Gemma 3 was downloaded as the video model's text reader. It also writes the shots.

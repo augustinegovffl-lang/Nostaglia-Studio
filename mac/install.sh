@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs or updates Nostalgia Studio and puts its icon on the Desktop.
-# Needs no password, and never touches the videos or the AI models.
+# Needs no password, and never touches the videos or the picture and video models.
+# The first time, it also downloads the town narrator's voice (Kokoro, Apache 2.0, about 350 MB).
 set -eu
 BRANCH="${1:-main}"
 HOME_DIR="$HOME/NostalgiaLocal"
@@ -27,6 +28,40 @@ curl -fsSL --retry 5 -o "$NEW/app.tar.gz" \
 mkdir "$NEW/app"
 tar xzf "$NEW/app.tar.gz" -C "$NEW/app" --strip-components 1
 [ -f "$NEW/app/server.js" ] || { echo "The download is incomplete. Try again."; exit 1; }
+
+VOICE="$HOME_DIR/voice"
+MODEL="kokoro-multi-lang-v1_0"
+SUM="b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"
+add_narrator() {
+  [ -f "$VOICE/$MODEL/model.onnx" ] && [ -x "$VOICE/venv/bin/python" ] && return 0
+  echo "Adding the town narrator's voice. It's a free download of about 350 MB, and only happens once."
+  mkdir -p "$VOICE" || return 1
+  local py="$VOICE/venv/bin/python"
+  rm -rf "$VOICE/venv"
+  if command -v uv >/dev/null; then
+    uv venv -q --python 3.12 "$VOICE/venv" && uv pip install -q --python "$py" sherpa-onnx==2.0.4 || return 1
+  else
+    local base="$HOME_DIR/venv/bin/python"
+    [ -x "$base" ] || base=python3
+    "$base" -m venv "$VOICE/venv" && "$py" -m pip install -q --disable-pip-version-check sherpa-onnx==2.0.4 || return 1
+  fi
+  "$py" -c 'import sherpa_onnx' || return 1
+  # Big downloads can break off, so carry on from where the last try stopped.
+  local pack="$VOICE/voice.tar.bz2" try
+  for try in $(seq 30); do
+    curl -fL --progress-bar -C - -o "$pack" "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$MODEL.tar.bz2" && break
+    [ $? = 22 ] && rm -f "$pack" # the server refused to carry on, so start again
+    [ "$try" = 30 ] && return 1
+    sleep 2
+  done
+  rm -rf "$VOICE/new" && mkdir "$VOICE/new" && tar xjf "$pack" -C "$VOICE/new"
+  if [ "$(shasum -a 256 "$VOICE/new/$MODEL/model.onnx" 2>/dev/null | cut -d' ' -f1)" != "$SUM" ]; then
+    rm -rf "$pack" "$VOICE/new"
+    return 1
+  fi
+  rm -rf "$VOICE/$MODEL" && mv "$VOICE/new/$MODEL" "$VOICE/$MODEL" && rm -rf "$pack" "$VOICE/new"
+}
+add_narrator || echo "The town narrator could not be added, so the app uses a Mac voice for now. Paste the same line again later to retry."
 
 # Close a running copy, so the new version is the one that opens.
 curl -fs --max-time 5 -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:5173/api/quit >/dev/null 2>&1 && sleep 2 || true

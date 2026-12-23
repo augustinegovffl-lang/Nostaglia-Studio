@@ -660,7 +660,7 @@ const poll = setInterval(async () => {
   const { looks: all, voices, rules: ideas } = await api('/api/choices');
   looks = all;
   for (const s of document.querySelectorAll('.voices')) {
-    s.append(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...voices.map((v) => el('option', { value: v.name, textContent: `Mac voice: ${v.name}` })));
+    s.append(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...voices.map((v) => el('option', { value: v.name, textContent: v.label })));
   }
   rules = ideas;
   setUpForm();

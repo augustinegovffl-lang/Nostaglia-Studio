@@ -84,7 +84,17 @@ export async function takeFrames({ id, page, from, count, bytes }) {
   job.seen = Date.now();
   job.onProgress(job.got / job.frames);
   const { ffmpeg, frames, got } = job;
-  if (!ffmpeg.stdin.write(bytes)) await Promise.race([new Promise((r) => ffmpeg.stdin.once('drain', r)), new Promise((r) => ffmpeg.once('close', r))]);
+  if (!ffmpeg.stdin.write(bytes)) {
+    await new Promise((resolve) => {
+      const done = () => {
+        ffmpeg.stdin.off('drain', done);
+        ffmpeg.off('close', done);
+        resolve();
+      };
+      ffmpeg.stdin.on('drain', done);
+      ffmpeg.on('close', done);
+    });
+  }
   if (got === frames) ffmpeg.stdin.end();
 }
 

@@ -24,9 +24,10 @@ The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missi
 | ComfyUI with the mflux Runner and ltx2-mlx add-ons | Runs the picture and video models, which the 3D looks don't need. The app starts and stops it by itself |
 | FLUX.2 klein 4B (8-bit) | Pictures |
 | LTX-2.3 distilled (8-bit) | Clips with natural sound |
+| Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The town narrator. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
 | Gemma 3 12B (4-bit) | Writes the shots. Without it, the app uses a simple template and says so |
 
-The app never downloads models. Check the LTX-2.3 licence before using it in a product for customers.
+The app itself never downloads models; only the installer adds the narrator's voice. Check the LTX-2.3 licence before using it in a product for customers.
 
 ## Run it from the source folder
 

@@ -28,10 +28,26 @@ export function currentPicture(project, scene) {
   return fitting(m.pictures, m.picture, (v) => v.own || v.key === key);
 }
 
+// The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
+export const speechKey = (project, scene) => fingerprint('speech 1', scene.narration, project.options.kind, project.options.pitch,
+  mediaOf(project, scene.id).recording?.file ?? project.options.voice);
+export function currentSpeech(project, scene) {
+  const { recording, speech } = mediaOf(project, scene.id);
+  if (recording && project.options.pitch === 1) return recording;
+  return speech?.key === speechKey(project, scene) ? speech : null;
+}
+export const needsSpeech = (project, scene) => !currentSpeech(project, scene)
+  && !!(mediaOf(project, scene.id).recording || (project.options.voice && /[a-z0-9]/i.test(scene.narration)));
+export function setSpeech(project, sceneId, speech) {
+  const m = mediaOf(project, sceneId);
+  if (m.speech) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
+  m.speech = speech;
+}
+
 // 3D shots last as long as their words, with a little to spare. The last one stays a moment longer.
 export function stageSeconds(project, scene) {
-  const recorded = mediaOf(project, scene.id).recording?.seconds || 0;
-  const words = recorded ? recorded + 0.3 : scene.durationSec;
+  const spoken = currentSpeech(project, scene)?.seconds;
+  const words = spoken ? spoken + 0.15 : scene.durationSec;
   return Math.max(words, scene === project.scenes.at(-1) ? ENDING : 0);
 }
 const drawnKey = (project, scene) => stageKey(scene, project.options, project.cast, stageSeconds(project, scene));
@@ -79,7 +95,7 @@ export function dropUnusedMedia(project) {
   const ids = new Set(project.scenes.map((s) => s.id));
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, m.recording].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];
