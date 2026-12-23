@@ -86,10 +86,10 @@ export async function listen(clip, workDir, onChild) {
 }
 
 export const ownKey = ({ clip, lines, options, music }) => fingerprint(
-  'own 1', clip?.file, options.captions && (lines || []).map((l) => l.text), options.pitch, options.musicLevel, music?.file,
+  'own 1', clip?.file, options.captions && (lines || []).map((l) => l.text), options.pitch, !music && options.tune, options.musicLevel, music?.file,
 );
 
-export async function dressClip({ clip, lines, options, music, workDir, target }) {
+export async function dressClip({ clip, lines, options, music, workDir, target, plain }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = [];
@@ -134,10 +134,10 @@ export async function dressClip({ clip, lines, options, music, workDir, target }
     const voice = audio
       ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,${p > 1 ? `asetrate=${Math.round(48000 * p)},aresample=48000,atempo=${(1 / p).toFixed(5)},` : ''}loudnorm=I=-16:TP=-2:LRA=9,aresample=48000,apad,atrim=duration=${seconds}`
       : `anullsrc=r=48000:cl=stereo,atrim=duration=${seconds}`;
-    let tune = options.musicLevel === 'off' ? null : music;
-    if (!tune && options.musicLevel !== 'off') {
+    let tune = music;
+    if (!tune && options.tune !== 'none') {
       tune = path.join(workDir, 'tune.wav');
-      writeTune(tune);
+      writeTune(tune, options.tune);
     }
     if (tune) {
       args.push('-stream_loop', '-1', '-i', tune);
@@ -146,7 +146,11 @@ export async function dressClip({ clip, lines, options, music, workDir, target }
     fs.mkdirSync(path.dirname(target), { recursive: true });
     await run(FFMPEG(), [...quiet, ...args, '-filter_complex', filters.join(';'), '-map', picture, '-map', '[a]', ...codec, '-t', String(seconds),
       '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { cwd: workDir, ...SLOW });
-    return { seconds: Math.round(seconds * 10) / 10, warnings };
+    if (tune && plain) {
+      await run(FFMPEG(), [...quiet, '-i', target, '-i', clip, '-filter_complex', `${voice.replace('[0:a]', '[1:a]')}[a]`, '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-t', String(seconds),
+        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', plain], { cwd: workDir, ...SLOW });
+    }
+    return { seconds: Math.round(seconds * 10) / 10, warnings, plain: !!(tune && plain) };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

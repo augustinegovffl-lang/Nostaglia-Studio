@@ -14,6 +14,7 @@ const CAPTION = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 's
 const PACE = { memory: { lead: 0.25, tail: 0.35 }, story: { lead: 0.04, tail: 0.08 } };
 const ZOOM = 0.14;
 export const ENDING = 2.6;
+const FINISH = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
 export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 
 // ffprobe sits next to ffmpeg.
@@ -116,7 +117,7 @@ export async function videoCodec() {
 }
 
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
-export async function joinFilm({ shots, story = false, effects = false, captions, music, musicLevel = 'quiet', workDir, target, onStep = () => {} }) {
+export async function joinFilm({ shots, story = false, effects = false, captions, music, tune: builtIn = 'synth', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
@@ -125,10 +126,10 @@ export async function joinFilm({ shots, story = false, effects = false, captions
   const pace = story ? PACE.story : PACE.memory;
   const whoosh = story && effects ? path.join(workDir, 'whoosh.wav') : null;
   if (whoosh) writeWhoosh(whoosh);
-  let tune = musicLevel === 'off' ? null : music;
-  if (!tune && story && musicLevel !== 'off') {
+  let tune = music;
+  if (!tune && story && builtIn !== 'none') {
     tune = path.join(workDir, 'tune.wav');
-    writeTune(tune);
+    writeTune(tune, builtIn);
   }
   const parts = [];
   let total = 0;
@@ -211,8 +212,10 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       args.push('-map', '0:v', '-map', '0:a', '-af', even);
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    await run(FFMPEG(), [...args, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { cwd: workDir, timeoutMs: 600000 });
-    return { warnings: [...warnings], seconds: Math.round(total * 10) / 10 };
+    await run(FFMPEG(), [...args, ...FINISH, target], { cwd: workDir, timeoutMs: 600000 });
+    // The same video without the music, for adding a song in TikTok or YouTube while posting.
+    if (tune && plain) await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', '-map', '0:v', '-map', '0:a', '-af', even, ...FINISH, plain], { cwd: workDir, timeoutMs: 600000 });
+    return { warnings: [...warnings], plain: !!(tune && plain), seconds: Math.round(total * 10) / 10 };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

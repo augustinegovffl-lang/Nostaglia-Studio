@@ -254,8 +254,8 @@ async function flushSave() {
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, notice, filmKey } = saved;
-  Object.assign(project, { shots, exports, music, notice, filmKey });
+  const { shots, exports, music, usualMusic, notice, filmKey } = saved;
+  Object.assign(project, { shots, exports, music, usualMusic, notice, filmKey });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   refresh();
 }
@@ -273,7 +273,7 @@ function render() {
   $('#idea-line').textContent = isOwn() ? '' : project.idea;
   $('#parts-title').textContent = isOwn() ? 'Your captions' : 'Your shots';
   renderLines();
-  for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'musicLevel']) $(`#${key}`).value = project.options[key];
+  for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).value = project.options[key];
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
   renderShots();
@@ -350,15 +350,24 @@ function renderFilm(film) {
       el('p', { textContent: `${Math.round(film.durationSec)} seconds long` }),
       ...(film.warnings || []).map((w) => el('p', { class: 'warn', textContent: w })),
       el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : 'Want something different? Change any shot below.' }),
-      el('a', { class: 'button primary big', href: film.url, download: `${project.title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}.mp4`, textContent: 'Save to Downloads' }),
+      el('div', { class: 'row' }, [
+        el('a', { class: 'button primary big', href: film.url, download: `${project.title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}.mp4`, textContent: 'Save to Downloads' }),
+        film.plainUrl ? el('a', { class: 'button', href: film.plainUrl, download: `${project.title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'} (no music).mp4`, textContent: 'Save without music' }) : null,
+      ]),
+      ...(film.plainUrl ? [
+        el('p', { class: 'hint', textContent: 'Want a famous song? Save without music, then add the song in TikTok or YouTube when you post.' }),
+      ] : []),
     ]),
   );
 }
 
 function renderMusic() {
+  $('#tune-choice').hidden = !!project.music;
   $('#music').replaceChildren(
     ...(project.music
-      ? [el('span', { textContent: `Music: ${project.music.name}` }), el('button', { textContent: 'Remove', onclick: safely(async () => take(await api(`${base()}/music`, { method: 'DELETE', body: {} }))) })]
+      ? [el('span', { textContent: `Music: ${project.music.name}` }), el('button', { textContent: 'Remove', onclick: safely(async () => take(await api(`${base()}/music`, { method: 'DELETE', body: {} }))) }), ...(project.options.kind === 'memory' ? [] : [el('label', { class: 'tick' }, [el('input', {
+        type: 'checkbox', checked: project.usualMusic, onchange: safely(async (e) => take(await api(`${base()}/usual-music`, { method: 'POST', body: { on: e.target.checked } }))),
+      }), 'Use this music in all my new videos'])])]
       : [el('button', {
         textContent: 'Add your own music',
         onclick: () => pickFile('audio/*', async (file) => take(await api(`${base()}/music?name=${encodeURIComponent(file.name)}`, { method: 'POST', raw: file, type: file.type }))),
@@ -660,7 +669,7 @@ $('#add-shot').addEventListener('click', () => {
 
 // ---------- Whole video ----------
 $('#title').addEventListener('input', (e) => { project.title = e.target.value; changed(); });
-for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'musicLevel']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
+for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
 for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
 $('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
 $('#look').addEventListener('change', render); // 3D shots have different controls

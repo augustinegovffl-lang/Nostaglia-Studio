@@ -79,6 +79,18 @@ function needProject(id) {
   return p;
 }
 
+// Music the person chose for all their short videos. Each new video gets its own copy.
+const usualMusic = () => path.join(store.dataDir(), 'usual-music.wav');
+const usualName = () => store.readJson(path.join(store.dataDir(), 'usual-music.json'), null)?.name;
+function useUsualMusic(project) {
+  if (!usualName() || !fs.existsSync(usualMusic())) return;
+  const file = `music-${Date.now()}.wav`;
+  fs.mkdirSync(mediaDir(project.id), { recursive: true });
+  fs.copyFileSync(usualMusic(), path.join(mediaDir(project.id), file));
+  project.music = { file, name: usualName() };
+  store.saveProject(project);
+}
+
 function needScene(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new HttpError(404, 'That shot no longer exists.');
@@ -87,7 +99,7 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), referenceUrl: url(project.reference), starUrl: url(currentStar(project)) };
+  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -206,6 +218,7 @@ async function handle(req, res) {
           exports: [],
           createdAt: new Date().toISOString(),
         });
+        if (options.kind !== 'memory') useUsualMusic(project);
         // 3D shots can be looked at straight away, without making anything first.
         if (ready && isStage(options) && body.then === 'pictures') return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: body.then === 'pictures' ? 'pictures' : 'video' });
@@ -270,6 +283,15 @@ async function handle(req, res) {
         project.clip = { file, seconds };
         delete project.lines;
         return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'usual-music' && m === 'POST') {
+        const { music } = needProject(b);
+        const { on } = await readBody(req);
+        if (on && !music) throw new HttpError(400, 'Add your music first.');
+        if (on) fs.copyFileSync(path.join(mediaDir(b), music.file), usualMusic());
+        else fs.rmSync(usualMusic(), { force: true });
+        store.writeJson(path.join(store.dataDir(), 'usual-music.json'), { name: on ? music.name : null });
+        return send(res, 200, view(needProject(b)));
       }
       if (b && c === 'music') {
         let music = null;

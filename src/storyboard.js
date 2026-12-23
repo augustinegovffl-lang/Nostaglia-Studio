@@ -73,7 +73,8 @@ export const DEFAULTS = {
   person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
   effects: true, // stories only: whooshes
-  musicLevel: 'quiet', // off, quiet, normal or loud
+  tune: 'synth', // the built-in music behind short videos: synth, piano or none
+  musicLevel: 'quiet', // quiet, normal or loud
   look: 'film',
   firstPerson: true,
   sameLook: true, // use the first picture as the reference for the others
@@ -153,7 +154,8 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
   if (['memory', 'story', 'star', 'own'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
-  if (['off', 'quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
+  if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
+  if (['synth', 'piano', 'none'].includes(input.tune)) o.tune = input.tune;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
@@ -202,14 +204,16 @@ function period(year, visual) {
 
 export function picturePrompt(scene, options, withReference) {
   const reference = withReference && options.kind === 'star'
-    ? 'Image 1 shows the STAR. Keep the STAR exactly as recognisable as in image 1: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image 1. Create a completely new picture:'
+    ? 'Image 1 shows the main character. Keep them exactly as recognisable as in image 1: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image 1. Create a completely new picture:'
     : withReference && options.kind === 'story'
     ? 'Use image 1 only as the reference for the art style, the town and anyone described again here. Leave out everyone else from image 1. Create a completely new picture with a new camera position:'
     : withReference ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
     : '';
   // Anyone mentioned here turns up in the picture, so stories describe people only in their own shots.
   const only = options.kind !== 'memory' ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
-  return [reference, pointOfView(options, scene.visual), scene.visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
+  // The word STAR itself would end up painted on things.
+  const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
+  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 

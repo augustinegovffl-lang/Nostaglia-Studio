@@ -352,22 +352,24 @@ async function join(run) {
   const now = new Date().toISOString();
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(store.projectDir(project.id), 'exports', file);
-  const { warnings, seconds } = await joinFilm({
+  const { warnings, seconds, plain } = await joinFilm({
     shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration })),
     story: options.kind !== 'memory',
     effects: options.effects,
     captions: options.captions,
     music: at(project.music),
+    tune: options.tune,
     musicLevel: options.musicLevel,
     workDir: path.join(store.projectDir(project.id), 'join'),
     target,
+    plain: withoutMusic(target),
     onStep: (i) => {
       check(run)();
       run.step = i < clips.length ? `Joining shot ${i + 1} of ${clips.length}` : 'Finishing the sound';
     },
   });
   if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
-  addFilm(run, { file, target, seconds, warnings, key, now });
+  addFilm(run, { file, target, seconds, warnings, plain, key, now });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.
@@ -397,15 +399,16 @@ async function dress(run) {
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(dir, 'exports', file);
   const { options, music } = project;
-  const { seconds, warnings } = await dressClip({ clip, lines, options, music: music && path.join(mediaDir(project.id), music.file), workDir: path.join(dir, 'join'), target });
+  const { seconds, warnings, plain } = await dressClip({ clip, lines, options, music: music && path.join(mediaDir(project.id), music.file), workDir: path.join(dir, 'join'), target, plain: withoutMusic(target) });
   if (warning) warnings.push(warning);
-  addFilm(run, { file, target, seconds, warnings, key: ownKey({ ...project, lines }), now });
+  addFilm(run, { file, target, seconds, warnings, plain, key: ownKey({ ...project, lines }), now });
 }
 
-function addFilm(run, { file, target, seconds, warnings, key, now }) {
+const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
+function addFilm(run, { file, target, seconds, warnings, plain, key, now }) {
   change(run, (p) => {
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, bytes: fs.statSync(target).size, width: FILM.width, height: FILM.height, durationSec: seconds, warnings, costUsd: 0, film: true, key, createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: FILM.width, height: FILM.height, durationSec: seconds, warnings, costUsd: 0, film: true, key, createdAt: now },
       ...(p.exports || []),
     ].slice(0, 10);
   });

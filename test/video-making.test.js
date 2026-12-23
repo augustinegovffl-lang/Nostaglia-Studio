@@ -206,7 +206,7 @@ test('somebody in a picture becomes the star of a whole video', async () => {
   const edits = comfy.log.slice(from).flatMap((job) => Object.values(job)).filter((n) => n.class_type === 'RunnerEdit').map((n) => n.inputs.prompt);
   assert.match(edits[0], /^Turn the person in image 1 into an original made character/);
   assert.equal(edits.length, 1 + p.scenes.length, 'the star is drawn once, and every shot copies it');
-  assert.ok(edits.slice(1).every((e) => /^Image 1 shows the STAR/.test(e)));
+  assert.ok(edits.slice(1).every((e) => /^Image 1 shows the main character/.test(e)));
   const asked = (await call('PUT', `/api/projects/${body.id}`, { options: { look: 'real', person: false } })).body;
   assert.equal(asked.options.look, 'film3d', 'a real person never gets the real life look');
 });
@@ -228,4 +228,16 @@ test('a clip the person filmed keeps its length and gets music, even when nothin
   assert.ok(Math.abs(film.durationSec - 2) < 0.15, `still 2 seconds: ${film.durationSec}`);
   assert.equal(film.key, p.filmKey);
   assert.match(film.warnings[0], /no captions/);
+  assert.equal((await fetch(base + film.plainUrl)).status, 200, 'there is a version without music');
+
+  // Music chosen once can play in every new short video.
+  const song = path.join(dir, 'song.mp3');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=500:duration=2', song]);
+  assert.equal((await call('POST', `/api/projects/${body.id}/usual-music`, { on: true })).status, 400);
+  await call('POST', `/api/projects/${body.id}/music?name=Mine.mp3`, fs.readFileSync(song), 'audio/mpeg');
+  assert.equal((await call('POST', `/api/projects/${body.id}/usual-music`, { on: true })).body.usualMusic, true);
+  const later = (await call('POST', '/api/projects', { idea: 'Another clip', options: { kind: 'own' } })).body;
+  assert.equal(later.music.name, 'Mine.mp3');
+  await call('POST', `/api/projects/${later.id}/usual-music`, { on: false });
+  assert.equal((await call('POST', '/api/projects', { idea: 'One more', options: { kind: 'own' } })).body.music, undefined);
 });
