@@ -49,10 +49,9 @@ export const cleanVoice = (source, target) =>
 export const cleanMusic = (source, target) =>
   run(FFMPEG(), [...quiet, '-i', source, '-vn', '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', target]);
 
-// Crop any photo to the tall shape the models use.
-export async function cleanPicture(source, target, { width, height }) {
-  const fit = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
-  const convert = (file) => run(FFMPEG(), [...quiet, '-i', file, '-vf', fit, '-frames:v', '1', target]);
+// Turn any photo into a PNG the tools can read, changed by an FFmpeg filter.
+async function convertPicture(source, target, filter) {
+  const convert = (file) => run(FFMPEG(), [...quiet, '-i', file, '-vf', filter, '-frames:v', '1', target]);
   if (process.platform !== 'darwin') return convert(source);
   // sips reads every photo format the Mac knows, including iPhone HEIC, and FFmpeg may not.
   const png = `${source}.png`;
@@ -63,6 +62,14 @@ export async function cleanPicture(source, target, { width, height }) {
     fs.rmSync(png, { force: true });
   }
 }
+
+// Crop any photo to the tall shape the models use.
+export const cleanPicture = (source, target, { width, height }) =>
+  convertPicture(source, target, `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`);
+
+// Keep all of a picture that is only copied from, but not larger than the models can use.
+export const cleanReference = (source, target) =>
+  convertPicture(source, target, "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=16");
 
 const drawCaption = (text, out, big) =>
   output(pythonPath(), [CAPTION], JSON.stringify({ text, out, width: FILM.width, height: FILM.height, big }));

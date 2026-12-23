@@ -138,7 +138,7 @@ export function parseShots(answer, count) {
 export async function writeShots({ idea, count, options }, onChild) {
   const model = writerModelDir();
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
-  if (options.kind === 'story') return writeStory({ idea, count, look: options.look }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
+  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
   const prompt = writerPrompt({ idea, count, ...options });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
@@ -151,15 +151,15 @@ export async function writeShots({ idea, count, options }, onChild) {
 const UNREADABLE = 'the AI writer gave an answer that could not be read';
 
 // The lines of a story from the numbered list that the model wrote.
-export function parseLines(answer, count) {
+export function parseLines(answer, count, kind) {
   const lines = [...answer.matchAll(/^[ \t*]*\d+[.)][ \t]*(.+)$/gm)]
     .map(([, line]) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*/g, '').trim())
     .filter(Boolean).slice(0, count);
-  return lines.length >= Math.ceil(count * 0.6) && /^in this town/i.test(lines[0]) ? lines : null;
+  return lines.length >= Math.ceil(count * 0.6) && (kind === 'star' || /^in this town/i.test(lines[0])) ? lines : null;
 }
 
 // Put the finished lines back with their scenes, by number. A line without a scene shows the narrator.
-export function matchShots(answer, lines, look) {
+export function matchShots(answer, lines, look, kind) {
   const start = answer.indexOf('{');
   if (start < 0) return null;
   const data = readJson(answer.slice(start, answer.lastIndexOf('}') + 1)) || rescue(answer);
@@ -169,7 +169,7 @@ export function matchShots(answer, lines, look) {
   if (matched.filter(Boolean).length < lines.length * 0.6) return null;
   const spare = LOOKS[look].stage
     ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
-    : { picture: 'NARRATOR looks straight at us with a calm face, in the main street of the odd little town.', motion: 'The kid blinks slowly.' };
+    : { picture: `${kind === 'star' ? 'STAR' : 'NARRATOR'} looks straight at us with a calm face.`, motion: 'A slow blink.' };
   // "My snail, Pip" makes Pip a snail in every scene, not a person.
   const pets = Object.fromEntries([...lines.join(' ').matchAll(new RegExp(`\\b(${WORDS.prop.join('|')}),? (?:called |named )?([A-Z][a-z]+)`, 'g'))].map(([, animal, name]) => [slug(name), animal]));
   for (const shot of matched) for (const actor of Array.isArray(shot?.actors) ? shot.actors : []) if (actor) actor.who = pets[slug(actor.who)] ?? actor.who;
@@ -177,7 +177,7 @@ export function matchShots(answer, lines, look) {
   return parseShots(JSON.stringify({ ...data, shots: matched.map((s, i) => ({ ...(s ?? spare), line: lines[i] })) }), lines.length);
 }
 
-export async function writeStory({ idea, count, look }, tell) {
+export async function writeStory({ idea, count, look, kind }, tell) {
   const twice = async (prompt, read) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = read(await tell(prompt));
@@ -185,8 +185,8 @@ export async function writeStory({ idea, count, look }, tell) {
     }
     throw new Error(UNREADABLE);
   };
-  const lines = await twice({ ...linesPrompt({ idea, count }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count));
-  return twice({ ...storyPrompt({ look, lines }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look));
+  const lines = await twice({ ...linesPrompt({ idea, count, kind }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
+  return twice({ ...storyPrompt({ look, lines, kind }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
 }
 
 function ask(job, onChild) {

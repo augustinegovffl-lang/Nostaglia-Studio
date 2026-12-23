@@ -38,7 +38,35 @@ const EXAMPLES = [
   ['if you sit down, your chair starts telling everyone your secrets', ['In this town, if you sit down, your chair tells everyone your secrets.', 'So nobody sits.', 'We eat soup standing up.', 'The bus has no seats and one very tired driver.', 'The mayor sat down once, in 2004.', "That's how we know about the wig.", 'Then came my big maths test.', 'Three hours. Standing.', 'My legs went first.', 'I sat down for one second.', 'My chair said, "He eats the glue."', 'The whole class turned around.', 'I grabbed another chair to hide behind.', 'It said, "He also eats the chalk."', 'So I ran home and fell on the sofa.', 'The sofa has known me for nine years.', 'By dinner, it had a microphone.', 'The mayor yelled, "Everybody stay standing!"', 'The whole town stood very still.', 'Then my grandma said, "My knees hurt."']],
 ];
 
-export function linesPrompt({ idea, count }) {
+// Funny shorts about whoever is in the user's picture. The star tells it.
+const STAR_EXAMPLE = ['my cat Biscuit gets a job at a bank', ['I am a cat, and today I start work at the bank.', 'They gave me a tie.', 'I ate the tie.', 'My first customer wanted some money.', 'I pushed it off the counter.', 'She said, "That was mine."', 'I pushed her pen off too.', 'By ten, I was employee of the month.', 'By noon, I was the manager.', 'I sat on every important paper.', 'Nobody dared to move me.', 'Then a robber ran in.', 'He yelled, "Give me everything!"', 'I looked him straight in the eye.', 'And slowly pushed his bag off the counter.', 'He cried. He apologised. He left.', 'The whole bank cheered.', 'They gave me the key to the vault.', 'I have been asleep in there since Tuesday.', 'Nobody has any money.']];
+function starLinesPrompt({ idea, count }) {
+  const [wish, lines] = STAR_EXAMPLE;
+  const system = `You write the narration of funny, weird short videos about one star, who comes from a picture the user has added. The user says who it is and what should happen. The star tells the story as "I", quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never cruel or sad.
+
+A finished story:
+
+What should happen: ${wish}
+${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}
+
+Why it works:
+- Line 1 says who the star is and what is going on. What the user asked for happens in the first lines, not at the end.
+- It works out, in a sillier way than anyone expected. Then something new goes wrong, and the star handles it in the same silly way.
+- Every line is caused by the line before it. It keeps getting bigger.
+- The last line is a joke that follows from the whole story.
+
+Write a new story for what the user asks, with the same rhythm but with none of the events or jokes of this one.
+- 3 to 10 words in a line, easy to say out loud. Short lines are funnier.
+- Say exact things that somebody does, never what people feel. No explaining and no comments.
+- When somebody else speaks, put their words in double quotes at the end of the line.
+- Never use names, characters or places from existing games, shows, films or brands, unless the user named them as the star.
+
+First write one line that starts with "Plan:" and says, in under 50 words, what the star does, how it gets bigger, and what the last joke is. Then write the numbered lines and nothing else.`;
+  return { system, user: `What should happen: ${idea}.\nWrite a plan and exactly ${count} lines.` };
+}
+
+export function linesPrompt({ idea, count, kind }) {
+  if (kind === 'star') return starLinesPrompt({ idea, count });
   const system = `You write the narration of funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
 
 Two finished stories:
@@ -99,8 +127,28 @@ Answer with JSON only, in exactly this form, with one shot for every line, in or
   return { system, user: numbered(lines) };
 }
 
-export function storyPrompt({ look, lines }) {
+function starPrompt({ look, lines }) {
+  const system = `You choose the pictures for a funny short video about one star, who comes from a picture the user has added. The narration is finished. For every numbered line you describe one picture that shows it. The star tells the story: "I" and "me" in the lines are the star.
+
+Rules for "picture":
+- One or two sentences: what the star is doing, their expression, who else is there, and the place. Make the joke visible.
+- Write STAR for the star, every time, and never describe how the star looks. The picture model copies that from the user's picture.
+- The star is in almost every picture. The picture model remembers nothing between shots, so describe the place and everybody else in full every time.
+- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt} Do not describe any other style.
+- No readable words in the picture. No famous people, and no characters from existing games, shows, films or brands besides the star.
+
+Rules for "motion": one short sentence with the one movement in this shot and its sound. The star does what the line says.
+
+Rules for "same": one sentence with only what the place looks like. No people.
+
+Answer with JSON only, in exactly this form, with one shot for every line, in order:
+{"title": "...", "same": "...", "shots": [{"line": 1, "picture": "...", "motion": "..."}]}`;
+  return { system, user: numbered(lines) };
+}
+
+export function storyPrompt({ look, lines, kind }) {
   if (LOOKS[look].stage) return stagePrompt({ lines });
+  if (kind === 'star') return starPrompt({ look, lines });
   const system = `You choose the pictures for a funny short video about a strange town. The narration is finished. For every numbered line you describe one picture that shows it. A kid tells the story: "I" and "me" in the lines are that kid.
 
 Rules for "picture":

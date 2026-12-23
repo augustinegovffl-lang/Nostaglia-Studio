@@ -6,15 +6,15 @@ import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.j
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
-import { addVersion, currentClip, currentPicture, currentSpeech, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, speechKey, speechPlan, stageSeconds } from './media.js';
-import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKey, picturePrompt, stageKey, yearIn } from './storyboard.js';
+import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
+import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKey, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
 
 class Stopped extends Error {}
 
-const KINDS = ['write', 'pictures', 'video', 'picture', 'clip', 'join'];
+const KINDS = ['write', 'star', 'pictures', 'video', 'picture', 'clip', 'join'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -107,7 +107,11 @@ async function perform(run) {
     if (!run.then) return;
     run.kind = run.then;
   }
-  if (run.kind === 'picture') return makePicture(run, run.sceneId);
+  if (run.kind === 'star') return makeStar(run);
+  if (run.kind === 'picture') {
+    if (starNeeded(store.getProject(run.projectId))) await makeStar(run);
+    return makePicture(run, run.sceneId);
+  }
   if (run.kind === 'clip') {
     const project = store.getProject(run.projectId);
     if (isStage(project.options)) {
@@ -126,7 +130,8 @@ async function perform(run) {
     const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
     const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
     estimate(run, project, pictures, clips);
-    if (pictures.length) await makePicture(run, pictures[0].id);
+    if (pictures.length && starNeeded(project)) await makeStar(run);
+    else if (pictures.length) await makePicture(run, pictures[0].id);
     else if (clips.length) await (stage ? drawShot : makeClip)(run, clips[0].id);
     else break;
     run.done += 1;
@@ -140,7 +145,7 @@ async function write(run) {
   run.step = 'Writing the shots';
   const { idea, options } = store.getProject(run.projectId);
   const count = run.count;
-  const story = options.kind === 'story';
+  const story = options.kind !== 'memory';
   let written;
   let notice = null;
   try {
@@ -158,7 +163,7 @@ async function write(run) {
     p.notice = notice;
     if (written.title) p.title = written.title;
     p.options.people = written.people;
-    if (written.cast) p.cast = written.cast;
+    if (written.cast) p.cast = options.kind === 'star' ? { ...written.cast, narrator: { ...written.cast.narrator, ...p.looks } } : written.cast;
     if (!story) p.options.year ??= written.year ?? yearIn(idea) ?? 1996;
     dropUnusedMedia(p);
   });
@@ -183,7 +188,7 @@ async function speak(run) {
   });
   let made;
   try {
-    made = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: options.kind === 'story', workDir: path.join(store.projectDir(project.id), 'speech') },
+    made = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: options.kind !== 'memory', workDir: path.join(store.projectDir(project.id), 'speech') },
       (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
@@ -227,6 +232,23 @@ const position = (project, sceneId) => {
 };
 const shortId = (id) => id.replaceAll('-', '').slice(0, 8);
 
+// Redraw whoever is in the user's picture in the chosen style, once, so every shot can copy the same star.
+async function makeStar(run) {
+  const file = `star-${Date.now()}.png`;
+  const target = path.join(mediaDir(run.projectId), file);
+  const started = Date.now();
+  let made;
+  await generate(run, async () => {
+    made = store.getProject(run.projectId);
+    return {
+      label: 'Drawing your star',
+      job: pictureGraph({ prompt: starPrompt(made.options), seed: newSeed(), image: await uploadImage(path.join(mediaDir(made.id), made.reference.file)) }),
+    };
+  }, target);
+  remember('picture', (Date.now() - started) / 1000);
+  change(run, (p) => setStar(p, file, made));
+}
+
 async function makePicture(run, sceneId) {
   const file = `picture-${shortId(sceneId)}-${Date.now()}.png`;
   const target = path.join(mediaDir(run.projectId), file);
@@ -238,7 +260,8 @@ async function makePicture(run, sceneId) {
     const i = position(project, sceneId);
     const scene = project.scenes[i];
     const { options } = project;
-    key = pictureKey(scene, options);
+    const star = currentStar(project);
+    key = pictureKey(scene, options, star?.file);
     const upload = (v) => uploadImage(path.join(mediaDir(project.id), v.file));
     const seed = newSeed();
     const current = currentPicture(project, scene);
@@ -246,7 +269,7 @@ async function makePicture(run, sceneId) {
       return { label: `Changing picture ${i + 1}`, job: pictureGraph({ prompt: editPrompt(run.instruction), seed, image: await upload(current) }) };
     }
     // Later shots copy the people and style from the first picture that is ready.
-    const model = options.sameLook && project.scenes.slice(0, i).map((s) => currentPicture(project, s)).find(Boolean);
+    const model = star || options.sameLook && project.scenes.slice(0, i).map((s) => currentPicture(project, s)).find(Boolean);
     return {
       label: `Making picture ${i + 1} of ${project.scenes.length}`,
       job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: model ? await upload(model) : undefined }),
@@ -328,7 +351,7 @@ async function join(run) {
   const target = path.join(store.projectDir(project.id), 'exports', file);
   const { warnings, seconds } = await joinFilm({
     shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration })),
-    story: options.kind === 'story',
+    story: options.kind !== 'memory',
     effects: options.effects,
     captions: options.captions,
     music: at(project.music),

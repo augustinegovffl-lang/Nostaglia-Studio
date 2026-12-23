@@ -27,6 +27,36 @@ export const LOOKS = {
     writer: 'a hand-drawn 2D cartoon with big expressive faces',
     prompt: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, big expressive faces, simple painted background.',
   },
+  // Styles for the star of a picture. Each one is clearly made, never a photo.
+  clay: {
+    label: 'Clay', drawn: true, writer: 'stop-motion clay figures on small handmade sets',
+    prompt: 'Original stop-motion clay animation: chunky modelling clay figures with visible fingerprints, round eyes, small handmade sets, soft studio light.',
+  },
+  film3d: {
+    label: '3D animated film', drawn: true, writer: 'a colourful 3D animated family film',
+    prompt: 'Original 3D animated family film: stylised characters with big expressive eyes and simple rounded shapes, soft bright light, rich colours.',
+  },
+  anime: {
+    label: 'Anime', drawn: true, writer: 'hand-drawn Japanese-style animation',
+    prompt: 'Original Japanese-style hand-drawn animation: clean ink lines, cel shading, large expressive eyes, detailed painted background.',
+  },
+  comic: {
+    label: 'Comic book', drawn: true, writer: 'a bold printed comic book',
+    prompt: 'Original comic book art: thick ink outlines, flat bold colours, halftone dots, dramatic angles, one single full picture without panels or speech bubbles.',
+  },
+  puppet: {
+    label: 'Puppets', drawn: true, writer: 'felt hand puppets on a small stage set',
+    prompt: 'Original felt and fleece hand puppets with yarn hair, button noses and wide mouths, stitched clothes, a small handmade stage set, soft studio light.',
+  },
+  painting: {
+    label: 'Painting', drawn: true, writer: 'a storybook painted in gouache',
+    prompt: 'Original storybook painting in thick gouache: visible brush strokes, simplified shapes, warm colours, textured paper.',
+  },
+  pixel: {
+    label: 'Pixel art', drawn: true, writer: 'detailed pixel art',
+    prompt: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges, simple characters.',
+  },
+  real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
   // Built in 3D by the app itself (public/stage.js), so characters look the same in every shot.
   toys: { label: 'Blocky 3D world', drawn: true, stage: true },
   cubes: { label: 'Cube 3D world', drawn: true, stage: true },
@@ -36,8 +66,10 @@ const isDrawn = (o) => LOOKS[o.look].drawn === true;
 const NO_TEXT = 'No text, no captions, no logos.';
 
 const STORY_PITCH = 1.4;
+const PERSON_LOOK = 'film3d';
 export const DEFAULTS = {
-  kind: 'memory', // or 'story': a funny "In this town" short
+  kind: 'memory', // or 'story': a funny "In this town" short, or 'star': a funny short about somebody in a picture
+  person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
   effects: true, // stories only: whooshes and the built-in tune
   look: 'film',
@@ -115,17 +147,21 @@ export function sanitizeScenes(scenes) {
 export function sanitizeOptions(input = {}, current = {}) {
   const o = { ...DEFAULTS, ...current };
   // "In this town" shorts are known for a fast, high voice, so new stories start with one.
-  if (input.kind === 'story' && current.pitch === undefined) o.pitch = STORY_PITCH;
+  if (['story', 'star'].includes(input.kind) && current.pitch === undefined) o.pitch = STORY_PITCH;
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
-  if (['memory', 'story'].includes(input.kind)) o.kind = input.kind;
+  if (['memory', 'story', 'star'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
-  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) {
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
   if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
+  if (o.kind !== 'memory') o.firstPerson = false;
+  // A real person never appears as if filmed, whatever the page asks for.
+  if (current.person) o.person = true;
+  if (o.person && !isDrawn(o)) o.look = PERSON_LOOK;
   if (typeof input.voice === 'string' && !input.voice.startsWith('-')) o.voice = text(input.voice, 80);
   return o;
 }
@@ -162,15 +198,26 @@ function period(year, visual) {
 }
 
 export function picturePrompt(scene, options, withReference) {
-  const reference = withReference && options.kind === 'story'
+  const reference = withReference && options.kind === 'star'
+    ? 'Image 1 shows the STAR. Keep the STAR exactly as recognisable as in image 1: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image 1. Create a completely new picture:'
+    : withReference && options.kind === 'story'
     ? 'Use image 1 only as the reference for the art style, the town and anyone described again here. Leave out everyone else from image 1. Create a completely new picture with a new camera position:'
     : withReference ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
     : '';
   // Anyone mentioned here turns up in the picture, so stories describe people only in their own shots.
-  const only = options.kind === 'story' ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
+  const only = options.kind !== 'memory' ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   return [reference, pointOfView(options, scene.visual), scene.visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
     .filter(Boolean).join(' ');
 }
+
+// The star of the user's picture, redrawn once in the chosen style. Every shot copies this one.
+export const starPrompt = (options) => [
+  options.person
+    ? 'Turn the person in image 1 into an original made character. Keep what makes them easy to recognise: hair colour and hairstyle, skin colour, glasses, beard, hat, and the colours and type of their clothes.'
+    : 'Show the main subject of image 1 again, easy to recognise: the same colours, markings, shape, clothes and details.',
+  'Only this one subject, the whole of it from top to bottom, in the middle, facing the viewer, on a plain light background.',
+  LOOKS[options.look].prompt, NO_TEXT,
+].join(' ');
 
 export const editPrompt = (instruction) =>
   `${instruction} Keep everything else in image 1 exactly the same: people, faces, hands, clothing, place, light and framing. ${NO_TEXT}`;
@@ -186,8 +233,8 @@ export const clipPrompt = (scene, options) => [
 
 // Fingerprints of what a picture or clip was made from. A changed one needs making again.
 export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
-export const pictureKey = (scene, o) => fingerprint(
-  scene.visual, o.people, o.look, o.firstPerson, o.sameLook,
+export const pictureKey = (scene, o, star) => fingerprint(
+  scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);

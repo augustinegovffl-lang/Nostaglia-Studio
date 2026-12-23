@@ -23,16 +23,32 @@ function fitting(versions, chosen, fits) {
   return picked && fits(picked) ? picked : versions.findLast(fits) || null;
 }
 
+// The picture every shot copies the star from: the user's own one for the real life look,
+// otherwise the star redrawn in the chosen style.
+const starKey = (project) => fingerprint('star 1', project.reference.file, project.options.look, project.options.person);
+export const starNeeded = (project) => project.options.kind === 'star' && !isStage(project.options) && !currentStar(project);
+export function currentStar(project) {
+  const { reference, star, options } = project;
+  if (options.kind !== 'star' || !reference) return null;
+  if (options.look === 'real') return reference;
+  return star?.key === starKey(project) ? star : null;
+}
+export function setStar(project, file, made) {
+  if (project.star) fs.rmSync(path.join(mediaDir(project.id), project.star.file), { force: true });
+  project.star = { file, key: starKey(made) };
+}
+const keyOfPicture = (project, scene) => pictureKey(scene, project.options, currentStar(project)?.file);
+
 export function currentPicture(project, scene) {
   const m = mediaOf(project, scene.id);
-  const key = pictureKey(scene, project.options);
+  const key = keyOfPicture(project, scene);
   return fitting(m.pictures, m.picture, (v) => v.own || v.key === key);
 }
 
 // The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
 export function speechPlan(project, scene) {
   const { kind, pitch } = project.options;
-  if (kind !== 'story') return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
+  if (kind === 'memory') return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
   return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
     { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
 }
@@ -61,8 +77,9 @@ export function stageSeconds(project, scene) {
 }
 const drawnKey = (project, scene) => stageKey(scene, project.options, project.cast, stageSeconds(project, scene));
 
-// A still shot is a picture that the app zooms. 3D shots always move.
-export const isStill = (project, scene) => scene.still && !isStage(project.options);
+// A still shot is a picture that the app zooms. 3D shots always move. A photo of a real person is
+// only ever zoomed, so nobody is shown doing something they never did.
+export const isStill = (project, scene) => !isStage(project.options) && (scene.still || currentPicture(project, scene)?.person === true);
 
 export function currentClip(project, scene) {
   if (isStage(project.options)) {
@@ -94,7 +111,7 @@ export function chooseVersion(project, scene, kind, file) {
   if (!version) return false;
   m[kind] = file;
   if (isStage(project.options)) version.key = drawnKey(project, scene);
-  else if (kind === 'picture') version.key = pictureKey(scene, project.options);
+  else if (kind === 'picture') version.key = keyOfPicture(project, scene);
   else version.key = clipKey(scene, project.options, currentPicture(project, scene)?.file);
   return true;
 }

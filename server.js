@@ -12,9 +12,10 @@ import * as budget from './src/budget.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
-import { addVersion, chooseVersion, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
-import { cleanMusic, cleanPicture, cleanVoice, probe } from './src/film.js';
+import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
+import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
 import { listVoices } from './src/voice.js';
+import { lookAtPicture } from './src/look.js';
 import { PICTURE } from './src/comfy.js';
 import { cleanCast } from './public/stage-words.js';
 import { drawingFailed, nextDrawing, takeFrames } from './src/draw.js';
@@ -82,7 +83,10 @@ function needScene(project, sceneId) {
   return scene;
 }
 
-const view = (project) => ({ ...project, shots: describeMedia(project), filmKey: filmKey(project) });
+const view = (project) => {
+  const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
+  return { ...project, shots: describeMedia(project), filmKey: filmKey(project), referenceUrl: url(project.reference), starUrl: url(currentStar(project)) };
+};
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
 async function takeUpload(req, id, { type, name, convert }) {
@@ -202,7 +206,8 @@ async function handle(req, res) {
         // 3D shots can be looked at straight away, without making anything first.
         if (ready && isStage(options) && body.then === 'pictures') return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: body.then === 'pictures' ? 'pictures' : 'video' });
-        else startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
+        // A star video waits for its picture, which is sent next.
+        else if (options.kind !== 'star') startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
         return send(res, 201, view(project));
       }
       if (b && !c) {
@@ -236,6 +241,22 @@ async function handle(req, res) {
         stopRun(b);
         return send(res, 200, { ok: true });
       }
+      if (b && c === 'reference' && m === 'POST') {
+        if (needProject(b).options.kind !== 'star') throw new HttpError(400, 'Only a video about a picture can use one.');
+        const file = await takeUpload(req, b, { type: 'image', name: `reference-${Date.now()}.png`, convert: cleanReference });
+        const seen = await lookAtPicture(path.join(mediaDir(b), file));
+        const project = needProject(b);
+        // When nobody could check the picture, treat it as a person, to be on the safe side.
+        const { face = true, ...looks } = seen || {};
+        if (face && !project.options.person) {
+          project.options = sanitizeOptions({ person: true }, project.options);
+          project.notice = 'There seems to be a person in your picture, so they become a made character. The real life look is only for animals, places, things and made-up characters.';
+        }
+        if (project.reference) fs.rmSync(path.join(mediaDir(b), project.reference.file), { force: true });
+        project.reference = { file };
+        project.looks = looks;
+        return send(res, 200, view(store.saveProject(project)));
+      }
       if (b && c === 'music') {
         let music = null;
         needProject(b);
@@ -259,7 +280,8 @@ async function handle(req, res) {
         let edit;
         if (e === 'picture' && m === 'POST') {
           const file = await takeUpload(req, b, { type: 'image', name: `picture-${short}-${Date.now()}.png`, convert: (raw, out) => cleanPicture(raw, out, PICTURE) });
-          edit = (p) => addVersion(p, d, 'picture', { file, own: true });
+          const person = (await lookAtPicture(path.join(mediaDir(b), file)))?.face !== false;
+          edit = (p) => addVersion(p, d, 'picture', { file, own: true, person });
         } else if (e === 'recording' && m === 'POST') {
           const file = await takeUpload(req, b, { type: 'audio', name: `voice-${short}-${Date.now()}.wav`, convert: cleanVoice });
           const { seconds } = await probe(path.join(mediaDir(b), file));
