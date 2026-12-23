@@ -81,10 +81,17 @@ function rescue(answer) {
   return data;
 }
 
-// The model sometimes puts a thing to hold among the props, or leaves a scene empty.
+// The model sometimes puts a thing to hold among the props or an animal among the people, or leaves a scene empty.
 function tidyStage(shot) {
-  const actors = (Array.isArray(shot.actors) ? shot.actors : []).map((a) => ({ ...a, who: slug(a?.who) })).filter((a) => a.who);
-  const props = Array.isArray(shot.props) ? shot.props : [];
+  const named = (Array.isArray(shot.actors) ? shot.actors : []).map((a) => ({ ...a, who: slug(a?.who) })).filter((a) => a.who);
+  // An animal is a thing on the stage, not somebody with clothes and hair.
+  const actors = named.filter((a) => !WORDS.prop.includes(a.who));
+  const animals = named.filter((a) => WORDS.prop.includes(a.who)).map((a) => a.who);
+  const listed = Array.isArray(shot.props) ? shot.props : [];
+  // What the line names has to be there to see.
+  const spoken = String(shot.line ?? '').toLowerCase().match(/[a-z]+/g) || [];
+  const mentioned = WORDS.prop.filter((p) => spoken.includes(p) || spoken.includes(p === 'goose' ? 'geese' : `${p}s`));
+  const props = [...listed, ...[...new Set([...animals, ...mentioned])].filter((p) => !listed.includes(p))];
   const crowd = shot.crowd && typeof shot.crowd === 'object' ? shot.crowd : { count: Number(shot.crowd) || 0, do: actors[0]?.do, face: actors[0]?.face };
   const thing = props.find((p) => WORDS.hold.includes(p) && !WORDS.prop.includes(p));
   if (thing && actors.length && !actors.some((a) => a.hold)) actors[0].hold = thing;
@@ -161,6 +168,10 @@ export function matchShots(answer, lines, look) {
   const spare = LOOKS[look].stage
     ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
     : { picture: 'NARRATOR looks straight at us with a calm face, in the main street of the odd little town.', motion: 'The kid blinks slowly.' };
+  // "My snail, Pip" makes Pip a snail in every scene, not a person.
+  const pets = Object.fromEntries([...lines.join(' ').matchAll(new RegExp(`\\b(${WORDS.prop.join('|')}),? (?:called |named )?([A-Z][a-z]+)`, 'g'))].map(([, animal, name]) => [slug(name), animal]));
+  for (const shot of matched) for (const actor of Array.isArray(shot?.actors) ? shot.actors : []) if (actor) actor.who = pets[slug(actor.who)] ?? actor.who;
+  for (const name of Object.keys(pets)) for (const who of Object.keys(data.cast ?? {})) if (slug(who) === name) delete data.cast[who];
   return parseShots(JSON.stringify({ ...data, shots: matched.map((s, i) => ({ ...(s ?? spare), line: lines[i] })) }), lines.length);
 }
 

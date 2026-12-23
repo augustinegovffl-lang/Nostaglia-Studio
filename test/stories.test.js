@@ -75,10 +75,11 @@ test('one wrong bracket does not cost the whole story', () => {
 });
 
 test('empty scenes get somebody in them, and a held thing gets a hand', () => {
-  const shots = [{ line: 'Oh.', set: 'gym', actors: [] }, { line: 'Rain.', set: 'square', actors: [{ who: 'narrator', do: 'look', face: 'sad' }], props: ['umbrella'] }];
-  const { scenes } = parseShots(JSON.stringify({ shots }), 2);
+  const shots = [{ line: 'Oh.', set: 'gym', actors: [] }, { line: 'Honk, says the snail.', set: 'square', actors: [{ who: 'Goose', do: 'stand' }, { who: 'narrator', do: 'look' }] }, { line: 'Rain.', set: 'square', actors: [{ who: 'narrator', do: 'look', face: 'sad' }], props: ['umbrella'] }];
+  const { scenes } = parseShots(JSON.stringify({ shots }), 3);
   assert.equal(scenes[0].stage.actors[0].who, 'narrator');
-  assert.equal(scenes[1].stage.actors[0].hold, 'umbrella');
+  assert.deepEqual([scenes[1].stage.actors.map((a) => a.who), scenes[1].stage.props], [['narrator'], ['goose', 'snail']]);
+  assert.equal(scenes[2].stage.actors[0].hold, 'umbrella');
 });
 
 test('the writer tells the story first and picks the scenes after', async () => {
@@ -98,4 +99,8 @@ test('the writer tells the story first and picks the scenes after', async () => 
   ]);
   assert.match(asked[1].user, /3\. "I like carrots!"/);
   assert.equal(matchShots('{"shots": []}', ['In this town, a.'], 'toys'), null);
+
+  const pet = matchShots(JSON.stringify({ cast: { pip: {} }, shots: [{ line: 1, set: 'home', actors: [{ who: 'pip', do: 'cheer' }] }, { line: 2, set: 'home', actors: [{ who: 'Pip', do: 'cheer' }] }] }), ['In this town, I trust my snail, Pip.', '"Me too."'], 'toys');
+  assert.deepEqual(pet.scenes.map((s) => s.stage.props), [['snail'], ['snail']]);
+  assert.deepEqual(Object.keys(pet.cast), ['narrator']);
 });

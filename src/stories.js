@@ -78,6 +78,7 @@ ${choices('props', WORDS.prop)}
 
 Rules for the scenes:
 - "actors": the one, two or three people the line is about, and what each is doing. Their names come from "cast". At most 3.
+- When a line is somebody's words, show the one who says them. An animal is never an actor, only a prop.
 - "crowd": how many other people are in the background, 0 to 20. Use it when the line is about everybody.
 - "props": animals and things that stand in the scene. When a line is about one of them, always put it in, once for each one there should be, up to 4: ["goose", "goose", "goose"].
 - "hold": one thing in an actor's hands. Leave out "hold" and "props" when nothing fits.
