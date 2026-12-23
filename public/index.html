@@ -6,6 +6,7 @@
   <title>Nostalgia Studio</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
+  <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
 </head>
 <body>
   <header class="topbar">
@@ -44,10 +45,10 @@
           </label>
           <label>Voice <select id="new-voice" class="voices"></select></label>
         </div>
-        <details>
+        <details class="for-ai">
           <summary>More choices</summary>
           <div class="fields">
-            <label class="for-story">Movement
+            <label class="for-story for-ai">Movement
               <select id="new-movement">
                 <option value="none">Zoom on every picture (fastest)</option>
                 <option value="few" selected>A few shots really move</option>
@@ -96,15 +97,22 @@
           <div id="shots" class="shots"></div>
           <button id="add-shot">Add a shot</button>
 
+          <details class="card for-3d">
+            <summary>Characters</summary>
+            <p class="hint">Change someone here and they change in every shot.</p>
+            <div id="cast" class="cast"></div>
+            <div class="row"><button id="add-character">Add a character</button></div>
+          </details>
+
           <details class="card">
             <summary>Voice, music and look</summary>
-            <label>What stays the same in every shot
+            <label class="for-ai">What stays the same in every shot
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
               <label class="for-memory">Year <input id="year" type="number" min="1900" max="2030"></label>
               <label>Look <select id="look" class="looks"></select></label>
-              <label>Clip quality
+              <label class="for-ai">Clip quality
                 <select id="quality">
                   <option value="full">Best</option>
                   <option value="draft">Quick draft</option>
@@ -113,7 +121,7 @@
               <label>Voice <select id="voice" class="voices"></select></label>
             </div>
             <label class="tick for-memory"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
-            <label class="tick"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
+            <label class="tick for-ai"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
             <label class="tick for-story"><input type="checkbox" id="effects"> Add whooshes, and a light tune if you have no music</label>
             <div class="row" id="music"></div>

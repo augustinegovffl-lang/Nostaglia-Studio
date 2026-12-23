@@ -1,4 +1,7 @@
 // Nostalgia Studio front end. Plain JS, no build step.
+import { drawWhile, preview, readyPreview } from './blocks.js';
+import { WORDS } from './stage-words.js';
+
 const $ = (sel) => document.querySelector(sel);
 
 let project = null;
@@ -18,7 +21,7 @@ async function api(path, { method = 'GET', body, raw, type } = {}) {
   }
   $('#offline').hidden = true;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Something went wrong (${res.status})`), { fromServer: true });
   return data;
 }
 
@@ -90,27 +93,37 @@ const FORMS = {
   },
 };
 let rules = [];
+let looks = [];
+const is3d = (look) => !!looks.find((l) => l.id === look)?.stage;
+const projectIs3d = () => is3d(project.options.look);
+const canMake = () => (projectIs3d() ? engine?.ready3d : engine?.ready);
+// The 3D looks tell stories. They are only listed for a memory that already uses one.
+const lookOptions = (kind, current) => looks.filter((l) => kind === 'story' || !l.stage || l.id === current).map((l) => el('option', { value: l.id, textContent: l.label }));
 const formKind = () => $('#new-form [name=kind]:checked').value;
 
-function showKind(kind) {
+function showKind(kind, look) {
   document.body.dataset.kind = kind;
+  document.body.dataset.maker = is3d(look) ? '3d' : 'ai';
 }
+const showForm = () => showKind(formKind(), $('#new-look').value);
 
 function setUpForm() {
   if ($('#idea').value.startsWith('In this town')) $('#idea').value = '';
   const kind = formKind();
   const form = FORMS[kind];
-  showKind(kind);
   $('#idea-title').textContent = form.title;
   $('#idea-hint').textContent = form.hint;
   $('#idea').placeholder = form.placeholder;
   $('#surprise-row').hidden = kind !== 'story';
   $('#scene-count').replaceChildren(...form.lengths.map(([value, label]) => el('option', { value, textContent: label })));
+  $('#new-look').replaceChildren(...lookOptions(kind));
   $('#new-look').value = form.look;
+  showForm();
   // A story needs a narrator, so start with the first Mac voice.
   $('#new-voice').selectedIndex = kind === 'story' && $('#new-voice').options.length > 1 ? 1 : 0;
 }
 for (const input of document.querySelectorAll('#new-form [name=kind]')) input.addEventListener('change', setUpForm);
+$('#new-look').addEventListener('change', showForm);
 $('#surprise').addEventListener('click', () => {
   const others = rules.filter((r) => !$('#idea').value.endsWith(r));
   $('#idea-hint').textContent = FORMS.story.hint;
@@ -151,8 +164,8 @@ async function flushSave() {
   if (!saveTimer || !project) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const { id, title, scenes, options } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options } });
+  const { id, title, scenes, options, cast } = project;
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options, cast } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -177,8 +190,10 @@ function render() {
   $('#new-form').hidden = !!project;
   $('#project').hidden = !project;
   cards = new Map();
-  showKind(project ? project.options.kind : formKind());
-  if (!project) return;
+  if (!project) return showForm();
+  project.cast ??= {};
+  showKind(project.options.kind, project.options.look);
+  $('#look').replaceChildren(...lookOptions(project.options.kind, project.options.look));
   $('#title').value = project.title;
   $('#idea-line').textContent = project.idea;
   for (const key of ['people', 'look', 'quality', 'voice']) $(`#${key}`).value = project.options[key];
@@ -191,6 +206,7 @@ function render() {
 function renderShots() {
   cards = new Map();
   $('#shots').replaceChildren(...project.scenes.map(shotCard));
+  renderCast();
 }
 
 function refresh() {
@@ -205,7 +221,7 @@ function refresh() {
     $('#progress-note').textContent = [
       run.total > 1 && `${run.done} of ${run.total} finished`,
       run.secondsLeft && `${duration(run.secondsLeft)} left`,
-      'You can close this page, but leave the Mac on.',
+      projectIs3d() ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
     ].filter(Boolean).join('. ').replace(/\.\./g, '.');
     $('#stop').disabled = run.step === 'Stopping';
   }
@@ -217,16 +233,17 @@ function refresh() {
 
   const states = project.scenes.map((s) => project.shots[s.id] || {});
   const clips = states.filter((s) => !s.ready).length;
-  const pictures = states.filter((s) => !s.picture).length;
+  const threeD = projectIs3d();
+  const pictures = threeD ? 0 : states.filter((s) => !s.picture).length;
   const film = (project.exports || []).find((x) => x.film);
   // One place always says what to do next. It goes away when there is nothing to do.
   $('#actions').hidden = busy || (!clips && film?.key === project.filmKey);
   $('#todo').textContent = film
     ? 'You made changes. Press the button to put them in your video.'
     : pictures ? 'Your shots are written. Next, turn them into a video.'
-      : clips ? 'Look at the pictures below. When you like them, make the video.' : 'Everything is ready to become a video.';
+      : clips ? threeD ? 'Look at your shots below. When you like them, make the video.' : 'Look at the pictures below. When you like them, make the video.' : 'Everything is ready to become a video.';
   $('#make').textContent = film ? 'Update my video' : 'Make my video';
-  $('#make').disabled = busy || !engine?.ready;
+  $('#make').disabled = busy || !canMake();
   $('#make-pictures').hidden = !pictures || !!film;
   $('#make-pictures').disabled = busy || !engine?.ready;
   $('#rewrite').disabled = busy;
@@ -283,6 +300,98 @@ const start = safely(async (body) => {
 });
 
 // ---------- One shot ----------
+const NAMES = {
+  'breathe-in': 'breathe in', 'breathe-out': 'breathe out', 'hold-breath': 'hold their breath', pop: 'pop out of thin air', whisper: 'whisper',
+  look: 'look up', 'blanket-ball': 'ball in a bed', medium: 'normal', low: 'from below', high: 'from above', wide: 'far away', close: 'close up',
+  hoop: 'on the hoop', balcony: 'on the balcony', van: 'driving the van', back: 'behind the others', tiptoe: 'tiptoe', none: 'none', puffed: 'puffed cheeks',
+};
+const nameOf = (word) => { const n = NAMES[word] || word.replaceAll('-', ' '); return n[0].toUpperCase() + n.slice(1); };
+
+// A list to choose from. An empty first choice is there when "none" is given.
+function choose(label, list, value, use, { none, names = nameOf } = {}) {
+  const options = list.map((w) => el('option', { value: w, textContent: names(w), selected: w === value }));
+  if (none) options.unshift(el('option', { value: '', textContent: none, selected: !value }));
+  return el('label', {}, [label, el('select', { onchange: (e) => use(e.target.value || null) }, options)]);
+}
+
+// What is in a 3D shot: the place, the camera and who does what.
+function stageControls(scene) {
+  const box = el('div');
+  const { stage } = scene;
+  const redraw = () => { changed(); cards.get(scene.id)(); };
+  const set = (thing, key) => (value) => {
+    if (value === null) delete thing[key];
+    else thing[key] = value;
+    redraw();
+  };
+  const fill = () => {
+    const people = Object.keys(project.cast);
+    const again = (edit) => () => { edit(); redraw(); fill(); };
+    const crowds = [...new Set([0, 5, 10, 20, stage.crowd?.count || 0])].sort((a, b) => a - b);
+    box.replaceChildren(
+      el('div', { class: 'fields' }, [
+        choose('Place', WORDS.set, stage.set, set(stage, 'set')),
+        choose('Camera', WORDS.camera, stage.camera, set(stage, 'camera')),
+        choose('People in the background', crowds, stage.crowd?.count || 0, (n) => {
+          stage.crowd = Number(n) ? { do: 'stand', face: 'calm', ...stage.crowd, count: Number(n) } : null;
+          redraw();
+          fill();
+        }, { names: (n) => (n ? String(n) : 'Nobody') }),
+        ...(stage.crowd ? [choose('What they do', WORDS.do, stage.crowd.do, set(stage.crowd, 'do')), choose('Their faces', WORDS.face, stage.crowd.face, set(stage.crowd, 'face'))] : []),
+        choose('Extra thing', WORDS.prop, stage.props[0], (p) => { stage.props = p ? [p, ...stage.props.slice(1)] : []; redraw(); }, { none: 'Nothing' }),
+      ]),
+      ...stage.actors.map((actor, n) => el('div', { class: 'person' }, [
+        el('div', { class: 'between' }, [el('strong', { textContent: `Person ${n + 1}` }), el('button', { class: 'quiet', textContent: 'Remove', onclick: again(() => stage.actors.splice(n, 1)) })]),
+        el('div', { class: 'fields' }, [
+          choose('Who', [...new Set([...people, actor.who])], actor.who, set(actor, 'who')),
+          choose('Does what', WORDS.do, actor.do, set(actor, 'do')),
+          choose('Face', WORDS.face, actor.face, set(actor, 'face')),
+          choose('Holds', WORDS.hold, actor.hold, set(actor, 'hold'), { none: 'Nothing' }),
+          choose('Where', WORDS.spot, actor.spot, set(actor, 'spot'), { none: 'Anywhere' }),
+        ]),
+      ])),
+      ...(stage.actors.length < 5 && people.length ? [el('div', { class: 'row' }, [el('button', {
+        textContent: 'Add a person',
+        onclick: again(() => stage.actors.push({ who: people.find((p) => !stage.actors.some((a) => a.who === p)) || people[0], do: 'stand', face: 'happy' })),
+      })])] : []),
+    );
+  };
+  fill();
+  return box;
+}
+
+const COLOURS = { skin: 'Skin', hairColour: 'Hair colour', topColour: 'Top colour', legs: 'Trousers' };
+function renderCast() {
+  if (!projectIs3d()) return;
+  $('#cast').replaceChildren(...Object.entries(project.cast).map(([who, look]) => {
+    const picture = el('img', { alt: '' });
+    const show = async () => {
+      const url = await preview({ set: 'street', camera: 'medium', actors: [{ who, do: 'wave', face: 'happy' }], props: [], crowd: null }, { [who]: look }, project.options.look);
+      if (url) picture.src = url;
+    };
+    const use = (key) => (value) => { look[key] = value; changed(); show(); for (const update of cards.values()) update(); };
+    show();
+    return el('div', { class: 'person' }, [picture, el('div', {}, [
+      el('strong', { textContent: nameOf(who) }),
+      el('div', { class: 'fields' }, [
+        choose('Hair', WORDS.hair, look.hair, use('hair')),
+        choose('Top', WORDS.top, look.top, use('top')),
+        choose('Wears', WORDS.extra, look.extras[0], (x) => use('extras')(x ? [x, ...look.extras.slice(1)] : []), { none: 'Nothing extra' }),
+        ...Object.entries(COLOURS).map(([key, label]) => el('label', {}, [label, el('input', { type: 'color', value: look[key], onchange: (e) => use(key)(e.target.value) })])),
+      ]),
+      el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: look.grown, onchange: (e) => use('grown')(e.target.checked) }), 'Grown-up']),
+    ])]);
+  }));
+}
+$('#add-character').addEventListener('click', () => {
+  let n = 1;
+  while (project.cast[`new-character-${n}`]) n += 1;
+  project.cast[`new-character-${n}`] = { skin: '#d99a6c', hair: 'curly', hairColour: '#3a2a22', top: 'stripes', topColour: '#e8413c', legs: '#34406b', extras: [], grown: false, wide: false };
+  changed();
+  renderShots();
+  refresh();
+});
+
 function shotCard(scene, i) {
   const media = el('div', { class: 'media' });
   const versions = el('div', { class: 'versions' });
@@ -320,16 +429,20 @@ function shotCard(scene, i) {
     const run = myRun();
     const busy = isActive(run);
     const working = busy && run.workingOn?.sceneId === scene.id ? run.workingOn.what : null;
-    const now = JSON.stringify([state.clip, state.picture, state.oldPicture, working]);
+    const threeD = projectIs3d();
+    const drawn = threeD ? readyPreview(scene.stage, project.cast, project.options.look) : undefined;
+    if (threeD && drawn === undefined) preview(scene.stage, project.cast, project.options.look).then(() => cards.get(scene.id)?.());
+    const picture = drawn || state.picture;
+    const now = JSON.stringify([state.clip, picture, state.oldPicture, working, threeD]);
     if (now !== shown) {
       shown = now;
-      const label = working ? working === 'clip' ? 'Making it move' : 'Making the picture' : !state.picture && state.oldPicture ? 'Will be made again' : state.picture && !state.ready && (project.exports || []).some((x) => x.film) ? 'Will move after you update' : '';
+      const label = working ? working === 'clip' ? threeD ? 'Drawing it' : 'Making it move' : 'Making the picture' : !picture && state.oldPicture ? 'Will be made again' : picture && !state.ready && (project.exports || []).some((x) => x.film) ? 'Will move after you update' : '';
       media.replaceChildren(
         state.clip && working !== 'picture'
-          ? el('video', { src: state.clip, poster: state.picture, controls: true, loop: true, playsInline: true, preload: 'metadata' })
-          : state.picture || state.oldPicture
-            ? el('img', { src: state.picture || state.oldPicture, alt: `Picture for shot ${i + 1}`, class: state.picture ? '' : 'old' })
-            : el('div', { class: 'blank', textContent: working ? '' : 'No picture yet' }),
+          ? el('video', { src: state.clip, poster: picture || '', controls: true, loop: true, playsInline: true, preload: 'metadata' })
+          : picture || state.oldPicture
+            ? el('img', { src: picture || state.oldPicture, alt: `Picture for shot ${i + 1}`, class: picture ? '' : 'old' })
+            : el('div', { class: 'blank', textContent: working || drawn === undefined ? '' : 'No picture yet' }),
       );
       if (label) media.append(el('span', { class: working ? 'tag working' : 'tag', textContent: label }));
     }
@@ -358,16 +471,18 @@ function shotCard(scene, i) {
       voice,
       el('details', {}, [
         el('summary', { textContent: 'Change this shot' }),
-        el('label', { textContent: 'What should be different in the picture?' }),
-        el('div', { class: 'row change' }, [change, applyChange]),
-        el('div', { class: 'row' }, [redoPicture, redoClip, ownPicture]),
-        el('label', { class: 'tick' }, [el('input', {
-          type: 'checkbox', checked: !scene.still, onchange: (e) => { scene.still = !e.target.checked; changed(); },
-        }), 'Really moves (off means a quick zoom on the picture)']),
-        field('Description of the picture', 'visual', 4),
-        field('Description of the movement and sound', 'motion', 2),
-      el('label', { class: 'inline' }, ['Clip length', el('select', { onchange: edit('durationSec', Number) },
-        [...new Set([2, 3, 4, 5, scene.durationSec])].sort((a, b) => a - b).map((n) => el('option', { value: n, textContent: `${n} seconds`, selected: n === scene.durationSec })))]),
+        ...(projectIs3d() ? [stageControls(scene)] : [
+          el('label', { textContent: 'What should be different in the picture?' }),
+          el('div', { class: 'row change' }, [change, applyChange]),
+          el('div', { class: 'row' }, [redoPicture, redoClip, ownPicture]),
+          el('label', { class: 'tick' }, [el('input', {
+            type: 'checkbox', checked: !scene.still, onchange: (e) => { scene.still = !e.target.checked; changed(); },
+          }), 'Really moves (off means a quick zoom on the picture)']),
+          field('Description of the picture', 'visual', 4),
+          field('Description of the movement and sound', 'motion', 2),
+        ]),
+        el('label', { class: 'inline' }, ['Clip length', el('select', { onchange: edit('durationSec', Number) },
+          [...new Set([2, 3, 4, 5, scene.durationSec])].sort((a, b) => a - b).map((n) => el('option', { value: n, textContent: `${n} seconds`, selected: n === scene.durationSec })))]),
         el('div', { class: 'row' }, [
           el('button', { textContent: 'Move earlier', disabled: i === 0, onclick: () => move(i, -1) }),
           el('button', { textContent: 'Move later', disabled: i === last, onclick: () => move(i, 1) }),
@@ -451,7 +566,7 @@ function removeShot(i) {
 
 $('#add-shot').addEventListener('click', () => {
   if (project.scenes.length >= 40) return alert('A video can have at most 40 shots.');
-  project.scenes.push({ id: crypto.randomUUID(), title: 'New shot', narration: '', visual: '', motion: '', durationSec: project.options.kind === 'story' ? 3 : 5, still: project.options.kind === 'story' });
+  project.scenes.push({ id: crypto.randomUUID(), title: 'New shot', narration: '', visual: '', motion: '', stage: { set: 'street', camera: 'medium', actors: [], props: [], crowd: null }, durationSec: project.options.kind === 'story' ? 3 : 5, still: project.options.kind === 'story' });
   changed();
   renderShots();
   refresh();
@@ -462,6 +577,7 @@ $('#title').addEventListener('input', (e) => { project.title = e.target.value; c
 for (const key of ['people', 'look', 'quality', 'voice']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
 for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
 $('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
+$('#look').addEventListener('change', render); // 3D shots have different controls
 $('#make').addEventListener('click', () => start({ kind: 'video' }));
 $('#make-pictures').addEventListener('click', () => start({ kind: 'pictures' }));
 $('#stop').addEventListener('click', safely(async () => {
@@ -504,11 +620,14 @@ window.addEventListener('beforeunload', (e) => {
 // ---------- Status ----------
 async function refreshStatus() {
   ({ engine, runs } = await api('/api/status'));
+  if (runs.some(isActive)) drawWhile(stillBusy, api);
   $('#engine').textContent = !engine.ready ? 'AI tools missing' : runs.some(isActive) ? 'Working' : 'Ready';
   $('#engine').classList.toggle('bad', !engine.ready);
   $('#missing').hidden = engine.ready;
   $('#missing').textContent = engine.ready ? '' : `Videos can't be made yet. Missing on this computer: ${engine.missing.join(', ')}.`;
 }
+
+const stillBusy = async () => { await refreshStatus(); return runs.some(isActive); };
 
 let polling = false;
 const poll = setInterval(async () => {
@@ -536,8 +655,8 @@ const poll = setInterval(async () => {
 }, 2000);
 
 (async function boot() {
-  const { looks, voices, rules: ideas } = await api('/api/choices');
-  for (const s of document.querySelectorAll('.looks')) s.append(...looks.map((l) => el('option', { value: l.id, textContent: l.label })));
+  const { looks: all, voices, rules: ideas } = await api('/api/choices');
+  looks = all;
   for (const s of document.querySelectorAll('.voices')) {
     s.append(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...voices.map((v) => el('option', { value: v.name, textContent: `Mac voice: ${v.name}` })));
   }

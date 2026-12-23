@@ -14,6 +14,7 @@ const SAY = () => process.env.SAY_PATH || 'say';
 // Seconds of quiet before and after the narration in each shot.
 const PACE = { memory: { lead: 0.25, tail: 0.35 }, story: { lead: 0.04, tail: 0.08 } };
 const ZOOM = 0.14;
+export const ENDING = 2.6;
 const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 
 // ffprobe sits next to ffmpeg.
@@ -109,7 +110,7 @@ function moveStill(i, frames) {
     + `zoompan=z='${zoom}':x='(iw-iw/zoom)*${side}':y='(ih-ih/zoom)*0.4':d=${frames}:s=${width}x${height}:fps=${fps}`;
 }
 
-async function videoCodec() {
+export async function videoCodec() {
   if ((await ffmpegCaps()).libx264) return ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
   if (process.platform === 'darwin') return ['-c:v', 'h264_videotoolbox', '-b:v', '14M'];
   return ['-c:v', 'mpeg4', '-q:v', '2'];
@@ -147,7 +148,8 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       const spoken = speech ? pace.lead + (await probe(speech)).seconds + pace.tail : 0;
       // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,
       // so there are no pauses between the sentences.
-      const length = story && speech ? spoken : Math.max(shot.still ? shot.seconds : clip.seconds, spoken);
+      // The last picture stays a moment, so the ending lands.
+      const length = story && speech ? Math.max(spoken, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken);
       const frames = Math.ceil(length * fps);
       const seconds = frames / fps;
       total += seconds;

@@ -1,4 +1,5 @@
 // "In this town" stories: a town with one strange rule, told fast and funny by a kid.
+import { cleanCast, WORDS } from '../public/stage-words.js';
 import { LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 
 export const RULES = [
@@ -26,10 +27,9 @@ export const RULES = [
 
 const seconds = (words) => words / 2.9;
 
-export function storyPrompt({ idea, count, look }) {
-  const system = `You write funny, weird short videos about a town with one strange rule. A kid who lives there tells the story quickly, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
+const TONE = (count, shows) => `You write funny, weird short videos about a town with one strange rule. A kid who lives there tells the story quickly, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
 
-A video is a row of ${count} very short shots. Every shot has one sentence of narration and one picture.
+A video is a row of ${count} very short shots. Every shot has one sentence of narration and ${shows}.
 
 The story, in this order:
 1. The first line starts with "In this town," and says the strange rule.
@@ -42,14 +42,53 @@ Rules for "line":
 - 5 to 10 words, one sentence, easy to say out loud. Exact, odd details are funnier than general ones.
 
 An example of the right tone, for another town. Do not reuse its rule or its jokes:
-"In this town, every time you say huss, a new kid pops out of thin air. So nobody runs. The gym teacher just whispers. The mayor said it once in 1998. He now has a very full minivan."
+"In this town, every time you say huss, a new kid pops out of thin air. So nobody runs. The gym teacher just whispers. The mayor said it once in 1998. He now has a very full minivan."`;
+const OWN = "- All characters, places and creatures are your own inventions with their own names. Never use names, characters, logos or places from existing games, shows, films or brands. If the idea names one, invent something new instead.";
+const request = (idea, count) => `Write exactly ${count} shots for this strange rule:\nIn this town, ${ruleOf(idea)}`;
+
+// For the 3D looks the writer picks from what the 3D stage can show.
+function stagePrompt({ idea, count }) {
+  const choices = (key, list) => `- "${key}": ${list.join(', ')}`;
+  const system = `${TONE(count, 'one 3D scene that shows the joke')}
+
+You build every scene from these choices. Use only words from the lists, spelled exactly the same.
+${choices('set', WORDS.set)}
+${choices('camera', WORDS.camera)}
+${choices('do', WORDS.do)}
+${choices('face', WORDS.face)}
+${choices('hold', WORDS.hold)}
+${choices('props', WORDS.prop)}
+
+Rules for the scenes:
+- "actors": the one, two or three people the line is about, and what each is doing. Their names come from "cast". At most 3.
+- "crowd": how many other people are in the background, 0 to 20. Use it when the line is about everybody.
+- Write the line so that these scenes can really show it. Change the place, camera and action often. Use "close" for a funny face.
+- "hold" and "props" are optional. Leave them out when nothing fits.
+
+Rules for "cast":
+- First "narrator", the kid who tells the story, then 3 to 6 others. Names are one or two lowercase words with a dash, such as "bus-driver".
+- Everyone looks clearly different. Colours are written like "#e8413c".
+${choices('hair', WORDS.hair)}
+${choices('top', WORDS.top)}
+${choices('extras', WORDS.extra)} (none, one or two)
+- "grown" is true for adults.
+${OWN}
+
+Answer with JSON only, in exactly this form:
+{"title": "...", "cast": {"narrator": {"skin": "#d99a6c", "hair": "messy", "hairColour": "#3a2a22", "top": "hoodie", "topColour": "#e8413c", "legs": "#34406b", "extras": ["cap"], "grown": false}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
+  return { system, user: request(idea, count) };
+}
+
+export function storyPrompt({ idea, count, look }) {
+  if (LOOKS[look].stage) return stagePrompt({ idea, count });
+  const system = `${TONE(count, 'one picture')}
 
 Rules for "picture":
 - One or two sentences: who is there, what they are doing, their expression, and the place. Make the joke visible.
 - The picture model remembers nothing between shots, so repeat how a character looks every time, in the same words. Give every character their own hair, skin colour and clothes.
 - When the narrator kid is in the picture, write the word NARRATOR instead of describing them. Leave the narrator out of most pictures.
-- The style is: ${LOOKS[look].writer}. Do not describe any other style.
-- All characters, places and creatures are your own inventions with their own names. Never use names, characters, logos or places from existing games, shows, films or brands. If the idea names one, invent something new instead.
+- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.
+${OWN}
 - No readable words in the picture.
 
 Rules for "motion": one short sentence with one simple, bouncy movement and its sound.
@@ -60,30 +99,44 @@ Rules for "same": one sentence with only what the town looks like. No people.
 
 Answer with JSON only, in exactly this form:
 {"title": "...", "narrator": "...", "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
-  return { system, user: `Write exactly ${count} shots for this strange rule:\nIn this town, ${ruleOf(idea)}` };
+  return { system, user: request(idea, count) };
 }
 
 export const ruleOf = (idea) => idea.replace(/^in this town[,:]?\s*/i, '').replace(/[.!?]+$/, '');
 
 // Used only when the AI writer isn't available.
+const as = (who, does, face, hold) => ({ who, do: does, face, hold });
 const BEATS = [
-  [(rule) => `In this town, ${rule}.`, 'the main street of the odd little town, with everyone obeying the rule'],
-  [() => 'Nobody knows why. We stopped asking.', 'a crowd shrugging together in the town square'],
-  [() => 'My teacher does it before every lesson.', 'a very serious teacher obeying the rule in front of a class'],
-  [() => 'Even the dogs are really good at it.', 'three proud dogs obeying the rule'],
-  [() => 'Then a new kid moved in next door.', 'a cheerful new kid with a huge suitcase outside a crooked house'],
-  [() => 'And nobody told him about the rule.', 'neighbours staring from their windows in horror at the new kid'],
-  [() => 'So he broke it. Before breakfast.', 'the new kid breaking the rule while everyone gasps'],
-  [() => 'The whole town went completely silent.', 'a frozen street, with a cup of tea stopped in mid air'],
-  [() => 'Then everything started going wrong at once.', 'total silly chaos in the main street'],
-  [() => 'The mayor hid inside a bin.', 'a small mayor peeking out of a bin'],
-  [() => 'But the new kid just smiled.', 'the new kid smiling calmly in the middle of the chaos'],
-  [() => 'Because in his town, it was our rule that was illegal.', 'the new kid holding up an enormous blank rule book, and everyone fainting'],
+  [(rule) => `In this town, ${rule}.`, 'the main street of the odd little town, with everyone obeying the rule',
+    { set: 'street', camera: 'wide', actors: [as('narrator', 'point', 'calm')], crowd: { count: 12, do: 'dance', face: 'happy' } }],
+  [() => 'Nobody knows why. We stopped asking.', 'a crowd shrugging together in the town square',
+    { set: 'square', actors: [as('narrator', 'shrug', 'calm')], crowd: { count: 8, do: 'shrug', face: 'calm' } }],
+  [() => 'My teacher does it before every lesson.', 'a very serious teacher obeying the rule in front of a class',
+    { set: 'classroom', actors: [as('teacher', 'dance', 'calm')] }],
+  [() => 'Even the dogs are really good at it.', 'three proud dogs obeying the rule',
+    { set: 'street', props: ['dog', 'cat', 'dog'] }],
+  [() => 'Then a new kid moved in next door.', 'a cheerful new kid with a huge suitcase outside a crooked house',
+    { set: 'street', actors: [as('new-kid', 'wave', 'happy')] }],
+  [() => 'And nobody told him about the rule.', 'neighbours staring from their windows in horror at the new kid',
+    { set: 'square', crowd: { count: 12, do: 'stand', face: 'shocked' } }],
+  [() => 'So he broke it. Before breakfast.', 'the new kid breaking the rule while everyone gasps',
+    { set: 'home', actors: [as('new-kid', 'jump', 'happy', 'sandwich')] }],
+  [() => 'The whole town went completely silent.', 'a frozen street, with a cup of tea stopped in mid air',
+    { set: 'street', crowd: { count: 16, do: 'stand', face: 'shocked' } }],
+  [() => 'Then everything started going wrong at once.', 'total silly chaos in the main street',
+    { set: 'street', camera: 'high', actors: [as('teacher', 'run', 'scared')], crowd: { count: 16, do: 'panic', face: 'scared' }, props: ['goose'] }],
+  [() => 'The mayor hid inside a bin.', 'a small mayor peeking out of a bin',
+    { set: 'square', actors: [as('mayor', 'panic', 'scared')], props: ['bin'] }],
+  [() => 'But the new kid just smiled.', 'the new kid smiling calmly in the middle of the chaos',
+    { set: 'street', camera: 'close', actors: [as('new-kid', 'stand', 'smug')] }],
+  [() => 'Because in his town, it was our rule that was illegal.', 'the new kid holding up an enormous blank rule book, and everyone fainting',
+    { set: 'square', actors: [as('new-kid', 'cheer', 'smug', 'book')], crowd: { count: 10, do: 'fall', face: 'shocked' } }],
 ];
 
 export function storyTemplate(idea, count) {
   const beats = count >= BEATS.length ? BEATS : [...BEATS.slice(0, count - 1), BEATS.at(-1)];
-  return paceStory(sanitizeScenes(beats.map(([line, visual], i) => ({
+  return paceStory(sanitizeScenes(beats.map(([line, visual, stage], i) => ({
+    stage,
     title: `Shot ${i + 1}`,
     narration: line(ruleOf(idea)),
     visual: `In a funny little town where ${ruleOf(idea)}: ${visual}.`,
@@ -102,3 +155,11 @@ export function paceStory(scenes, movement = 'few') {
     };
   });
 }
+
+const TEMPLATE_CAST = {
+  narrator: { skin: '#d99a6c', hair: 'curly', hairColour: '#3a2a22', top: 'dungarees', topColour: '#e8413c', legs: '#e8413c' },
+  'new-kid': { skin: '#ffdcb8', hair: 'fringe', hairColour: '#e6b84f', top: 'stripes', topColour: '#28b07a', legs: '#34406b' },
+  teacher: { skin: '#75462c', hair: 'bun', hairColour: '#2b211d', top: 'coat', topColour: '#2f8fe0', legs: '#54505e', extras: ['glasses'], grown: true },
+  mayor: { skin: '#f3c9a2', hair: 'none', hairColour: '#8d8d99', top: 'coat', topColour: '#7a3fc4', legs: '#3a3050', extras: ['tiny-hat', 'moustache'], grown: true, wide: true },
+};
+export const templateCast = () => cleanCast(TEMPLATE_CAST);

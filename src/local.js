@@ -46,7 +46,8 @@ export async function engineStatus() {
     if (!fs.existsSync(kleinDir())) missing.push('the picture model (FLUX.2 klein)');
     if (!fs.existsSync(path.join(ltxDir(), 'transformer-distilled-1.1.safetensors'))) missing.push('the video model (LTX-2.3)');
   }
-  return { ready: missing.length === 0, missing, running, writer: !!writerModelDir() && fs.existsSync(pythonPath()) };
+  // The 3D looks are drawn by the page and only need FFmpeg.
+  return { ready: missing.length === 0, ready3d: !missing.includes('FFmpeg'), missing, running, writer: !!writerModelDir() && fs.existsSync(pythonPath()) };
 }
 
 // Start ComfyUI if it isn't answering yet, and wait until it does.

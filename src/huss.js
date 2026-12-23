@@ -1,4 +1,5 @@
 // The first story, ready to make: Augustin's "huss" idea with its approved script.
+import { cleanCast } from '../public/stage-words.js';
 import { sanitizeScenes } from './storyboard.js';
 import { paceStory } from './stories.js';
 
@@ -31,8 +32,48 @@ const SHOTS = [
   ['And goes... "Huss."', 'The whole town seen from above, with hundreds of puffs of white smoke bursting open everywhere at once.', 'Smoke bursts open across the whole town. Hundreds of pops.'],
 ];
 
+// The same shots for the 3D looks.
+const look = (skin, hair, hairColour, top, topColour, legs, extras = [], more = {}) => ({ skin, hair, hairColour, top, topColour, legs, extras, ...more });
+const CAST = cleanCast({
+  narrator: look('#f3c9a2', 'messy', '#e8682c', 'hoodie', '#f0b323', '#34508a', ['glasses']),
+  'first-kid': look('#75462c', 'curly', '#1f1a1c', 'stripes', '#2f8fe0', '#2f8fe0'),
+  'bow-tie-kid': look('#ffdcb8', 'fringe', '#f3d264', 'plain', '#f7f7f2', '#54505e', ['bowtie']),
+  mayor: look('#eab38c', 'none', '#8d8d99', 'coat', '#7a3fc4', '#3a3050', ['tiny-hat', 'moustache'], { grown: true, wide: true }),
+  'gym-teacher': look('#a86b43', 'short', '#2b211d', 'plain', '#2f8fe0', '#e8413c', ['headband', 'whistle'], { grown: true, wide: true }),
+  'red-kid': look('#f3c9a2', 'plaits', '#c4381f', 'dungarees', '#2f8fe0', '#2f8fe0'),
+  'spiky-kid': look('#a86b43', 'mohican', '#1f1a26', 'plain', '#28b07a', '#54505e'),
+  'pineapple-kid': look('#d99a6c', 'bob', '#5b3a24', 'plain', '#e35aa0', '#34406b'),
+  cook: look('#eab38c', 'short', '#2b211d', 'coat', '#ffffff', '#54505e', ['chef-hat'], { grown: true }),
+});
+
+const a = (who, does = 'stand', face = 'calm', more = {}) => ({ who, do: does, face, ...more });
+const STAGES = [
+  { set: 'street', camera: 'medium', actors: [a('narrator', 'point', 'calm', { spot: 'left' }), a('first-kid', 'pop', 'shocked', { spot: 'right' })] },
+  { set: 'street', camera: 'medium', actors: [a('red-kid', 'tiptoe', 'scared'), a('spiky-kid', 'tiptoe', 'scared')], props: ['snail'] },
+  { set: 'field', camera: 'medium', props: ['blanket-ball'] },
+  { set: 'gym', camera: 'medium', actors: [a('gym-teacher', 'whisper', 'calm', { spot: 'right' }), a('pineapple-kid', 'stand', 'scared', { spot: 'left' })] },
+  { set: 'square', camera: 'close', actors: [a('mayor', 'breathe-out', 'shocked')] },
+  { set: 'street', camera: 'medium', actors: [a('mayor', 'stand', 'sleepy', { spot: 'van' })], props: ['minivan'] },
+  { set: 'hallway', camera: 'medium', actors: [a('narrator', 'wave', 'happy')] },
+  { set: 'gym', camera: 'low', actors: [a('narrator', 'stand', 'scared', { hold: 'ball', spot: 'left' })] },
+  { set: 'gym', camera: 'wide', actors: [a('narrator', 'throw', 'happy', { hold: 'ball' })] },
+  { set: 'gym', camera: 'close', actors: [a('narrator', 'breathe-out', 'shocked')] },
+  { set: 'gym', camera: 'medium', actors: [a('bow-tie-kid', 'sit', 'shocked', { spot: 'hoop' })] },
+  { set: 'gym', camera: 'medium', actors: [a('narrator', 'panic', 'scared')], props: ['smoke'] },
+  { set: 'gym', camera: 'medium', actors: [a('red-kid', 'cheer', 'happy'), a('spiky-kid', 'stand', 'smug'), a('bow-tie-kid', 'wave', 'happy'), a('pineapple-kid', 'stand', 'happy', { hold: 'pineapple' }), a('first-kid', 'cheer', 'happy')] },
+  { set: 'gym', camera: 'medium', actors: [a('first-kid', 'salute', 'happy', { spot: 'left' }), a('narrator', 'shrug', 'scared', { spot: 'middle' }), a('red-kid', 'salute', 'happy', { spot: 'right' })] },
+  { set: 'canteen', camera: 'medium', crowd: { count: 20, do: 'cheer', face: 'happy' } },
+  { set: 'shop', camera: 'medium', actors: [a('cook', 'cry', 'sad')], crowd: { count: 10, do: 'stand', face: 'sad' }, props: ['olive'] },
+  { set: 'square', camera: 'medium', actors: [a('mayor', 'shout', 'angry', { spot: 'balcony' })], crowd: { count: 15, do: 'stand', face: 'scared' } },
+  { set: 'street', camera: 'medium', crowd: { count: 20, do: 'hold-breath', face: 'puffed' } },
+  { set: 'street', camera: 'close', actors: [a('bow-tie-kid', 'look', 'calm')] },
+  { set: 'street', camera: 'medium', actors: [a('bow-tie-kid', 'breathe-in', 'calm', { spot: 'left' }), a('narrator', 'panic', 'shocked', { spot: 'right' })] },
+  { set: 'town', camera: 'high', props: ['smoke'] },
+];
+
 export const hussStory = (movement) => ({
   title: 'The Huss Town',
+  cast: CAST,
   people: TOWN,
-  scenes: paceStory(sanitizeScenes(SHOTS.map(([narration, visual, motion], i) => ({ title: `Shot ${i + 1}`, narration, visual, motion }))), movement),
+  scenes: paceStory(sanitizeScenes(SHOTS.map(([narration, visual, motion], i) => ({ title: `Shot ${i + 1}`, narration, visual, motion, stage: STAGES[i] }))), movement),
 });

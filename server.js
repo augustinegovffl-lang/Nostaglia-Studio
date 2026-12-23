@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
-import { sanitizeScenes, sanitizeOptions, cleanIdea, sceneTotal, LOOKS } from './src/storyboard.js';
+import { sanitizeScenes, sanitizeOptions, cleanIdea, isStage, sceneTotal, LOOKS } from './src/storyboard.js';
 import { hussStory } from './src/huss.js';
 import { RULES } from './src/stories.js';
 import * as budget from './src/budget.js';
@@ -13,8 +13,10 @@ import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
 import { addVersion, chooseVersion, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
-import { cleanMusic, cleanPicture, cleanVoice, listVoices } from './src/film.js';
+import { cleanMusic, cleanPicture, cleanVoice, listVoices, probe } from './src/film.js';
 import { PICTURE } from './src/comfy.js';
+import { cleanCast } from './public/stage-words.js';
+import { drawingFailed, nextDrawing, takeFrames } from './src/draw.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -147,12 +149,27 @@ async function handle(req, res) {
 
     if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
     if (a === 'choices' && m === 'GET') {
-      const looks = Object.entries(LOOKS).map(([id, { label }]) => ({ id, label }));
+      const looks = Object.entries(LOOKS).map(([id, { label, stage = false }]) => ({ id, label, stage }));
       return send(res, 200, { looks, rules: RULES, voices: await listVoices() });
     }
     if (a === 'quit' && m === 'POST') {
       send(res, 200, { ok: true });
       return shutDown();
+    }
+
+    // The open page draws the 3D shots, see src/draw.js.
+    if (a === 'draw') {
+      const page = url.searchParams.get('page') || '';
+      if (m === 'GET') return send(res, 200, { drawing: await nextDrawing(page) });
+      if (b && c === 'frames' && m === 'POST') {
+        const [from, count] = ['from', 'count'].map((k) => Number(url.searchParams.get(k)));
+        await takeFrames({ id: b, page, from, count, bytes: await readBytes(req, MAX_UPLOAD) });
+        return send(res, 200, { ok: true });
+      }
+      if (b && c === 'failed' && m === 'POST') {
+        drawingFailed({ id: b, page, message: (await readBody(req)).message });
+        return send(res, 200, { ok: true });
+      }
     }
 
     if (a === 'budget' && m === 'GET') {
@@ -177,9 +194,12 @@ async function handle(req, res) {
           idea,
           options: ready ? { ...options, people: ready.people } : options,
           scenes: ready ? ready.scenes : [],
+          cast: ready ? ready.cast : {},
           exports: [],
           createdAt: new Date().toISOString(),
         });
+        // 3D shots can be looked at straight away, without making anything first.
+        if (ready && isStage(options) && body.then === 'pictures') return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: body.then === 'pictures' ? 'pictures' : 'video' });
         else startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
         return send(res, 201, view(project));
@@ -193,6 +213,7 @@ async function handle(req, res) {
           if (body.title !== undefined) project.title = String(body.title).trim().slice(0, 80) || project.title;
           if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
           if (body.scenes !== undefined) project.scenes = sanitizeScenes(body.scenes);
+          if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
           return send(res, 200, view(store.saveProject(project)));
         }
@@ -240,7 +261,8 @@ async function handle(req, res) {
           edit = (p) => addVersion(p, d, 'picture', { file, own: true });
         } else if (e === 'recording' && m === 'POST') {
           const file = await takeUpload(req, b, { type: 'audio', name: `voice-${short}-${Date.now()}.wav`, convert: cleanVoice });
-          edit = (p) => setRecording(p, d, { file });
+          const { seconds } = await probe(path.join(mediaDir(b), file));
+          edit = (p) => setRecording(p, d, { file, seconds });
         } else if (e === 'recording' && m === 'DELETE') {
           edit = (p) => setRecording(p, d, null);
         } else if (e === 'version' && m === 'POST') {

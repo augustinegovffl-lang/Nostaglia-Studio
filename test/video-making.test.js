@@ -122,17 +122,15 @@ test('own photo, recorded voice and music are used', async () => {
 test('a strange rule becomes a fast story, mostly from moving pictures', async () => {
   tools.setAnswer(shotsAnswer(9));
   const from = comfy.log.length;
-  const { body } = await call('POST', '/api/projects', { idea: 'In this town, stairs need compliments', sceneCount: 14, then: 'video', options: { kind: 'story', look: 'toys', voice: 'Samantha', firstPerson: false } });
+  const { body } = await call('POST', '/api/projects', { idea: 'In this town, stairs need compliments', sceneCount: 14, then: 'video', options: { kind: 'story', look: 'cartoon', voice: 'Samantha', firstPerson: false } });
   const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   const p = await get(body.id);
   assert.equal(p.scenes.length, 9, 'a slightly short answer is still used');
   assert.equal(kinds(from).filter((k) => k === 'LTX2MLXGenerate').length, 2);
   const [first, second] = comfy.log.slice(from).map((g) => Object.values(g).find((n) => n.class_type === 'RunnerEdit')?.inputs);
-  assert.match(first.prompt, /^Image 1 is only an example/);
-  assert.equal(first.reference, undefined);
-  assert.match(second.prompt, /Image 2 shows/);
-  assert.ok(second.image && second.reference, 'later shots follow the example and the first picture');
+  assert.equal(first, undefined, 'the first picture has nothing to copy yet');
+  assert.match(second.prompt, /^Use image 1 only as the reference/);
   const [film] = p.exports;
   assert.deepEqual(film.warnings, []);
   // The fake voice speaks for 2.4 s per shot, and stories leave almost no pause.

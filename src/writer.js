@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { cleanCast } from '../public/stage-words.js';
 import { storyPrompt } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
@@ -23,7 +24,7 @@ Rules for "picture":
 - Describe every period object by how it looks, because the picture model draws modern ones otherwise: "a bulky tube television with a small curved screen", not "a TV". Avoid vague words like "nostalgic".
 - No readable words, logos or brand names. No famous people. Use original characters and designs, never ones from existing films, shows or games.
 ${firstPerson ? "- Everything is seen through the viewer's own eyes. In each shot, either the viewer's two hands hold or touch one named object in the lower middle of the picture, or leave the viewer's hands out completely. Never mention the viewer's legs or feet. Never show the viewer's face or body from outside." : '- The camera watches the scene from close by, like a film.'}
-${LOOKS[look].drawn ? `- The style is ${LOOKS[look].writer}. Do not describe any other style.` : ''}
+${LOOKS[look].drawn ? `- The style is ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.` : ''}
 
 Rules for "motion":
 - One or two sentences with one small, simple movement that fits in ${LIMITS.maxDuration} seconds, then the natural sounds. No speech and no cuts.
@@ -40,6 +41,8 @@ Answer with JSON only, in exactly this form:
   return { system, user: `Write exactly ${count} shots for this idea:\n${idea}` };
 }
 
+const slug = (v) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 31);
+
 // Find the JSON in the model's answer and check it. Returns null when it can't be used.
 export function parseShots(answer, count) {
   const start = answer.indexOf('{');
@@ -52,16 +55,31 @@ export function parseShots(answer, count) {
     return null;
   }
   const shots = (Array.isArray(data.shots) ? data.shots : [])
-    .filter((s) => typeof s?.picture === 'string' && s.picture.trim())
+    .filter((s) => (typeof s?.picture === 'string' && s.picture.trim()) || typeof s?.set === 'string')
     .slice(0, count);
   // Long stories can come out a little short, and that's fine.
   if (shots.length < Math.ceil(count * (count > 12 ? 0.6 : 1))) return null;
+  const title = typeof data.title === 'string' ? data.title.trim().slice(0, 80) : '';
+  if (shots.every((s) => s.set)) {
+    const cast = Object.entries(data.cast && typeof data.cast === 'object' ? data.cast : {}).map(([who, look]) => [slug(who), look]);
+    return {
+      title, year: null, people: '', cast: cleanCast(Object.fromEntries(cast)),
+      scenes: sanitizeScenes(shots.map((s) => ({
+        title: s.title, narration: s.line,
+        stage: {
+          ...s,
+          actors: (Array.isArray(s.actors) ? s.actors : []).map((a) => ({ ...a, who: slug(a?.who) })),
+          crowd: typeof s.crowd === 'object' ? s.crowd : { count: s.crowd, do: s.actors?.[0]?.do, face: s.actors?.[0]?.face },
+        },
+      }))),
+    };
+  }
   const narrator = typeof data.narrator === 'string' && data.narrator.trim() ? data.narrator.trim() : 'the narrator kid';
   return {
-    title: typeof data.title === 'string' ? data.title.trim().slice(0, 80) : '',
+    title,
     year: cleanYear(data.year),
     people: typeof data.same === 'string' ? data.same.trim() : '',
-    scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: s.picture.replace(/\bNARRATOR\b/g, () => narrator), motion: s.motion, narration: s.line }))),
+    scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: String(s.picture ?? '').replace(/\bNARRATOR\b/g, () => narrator), motion: s.motion, narration: s.line }))),
   };
 }
 

@@ -1,6 +1,7 @@
 // Storyboards: options, validation, prompts for the AI models, and a built-in template
 // for when the local AI writer isn't available. No network.
 import crypto from 'node:crypto';
+import { cleanStage } from '../public/stage-words.js';
 import { newId } from './storage.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
@@ -26,21 +27,11 @@ export const LOOKS = {
     writer: 'a hand-drawn 2D cartoon with big expressive faces',
     prompt: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, big expressive faces, simple painted background.',
   },
-  toys: {
-    label: 'Blocky toy world',
-    drawn: true,
-    writer: 'a 3D animated toy town where people are built from painted wooden blocks, with cube heads and box bodies',
-    prompt: 'Original 3D animation where the whole world is built from painted wooden blocks with straight edges. Every person has a big cube head, flat front face with two painted dot eyes and a straight painted line for a mouth, no nose and no ears, a box body, straight square arms and legs with plain block ends instead of fingers, wooden peg joints, and hair made of a few square blocks. Clothes are painted flat onto the blocks. Houses, stepped roofs, trees, clouds, hills, cars, furniture and animals are boxes too. Nothing is round, soft or puffy. Light wood grain, clear bright colours, sunny light.',
-    // Words alone gave round vinyl toys, so the picture model also gets an example to follow.
-    example: 'style-toys.png',
-  },
-  cubes: {
-    label: 'Cube world',
-    drawn: true,
-    writer: 'a 3D world built completely from cubes, where people, animals, trees and clouds are made of boxes',
-    prompt: 'Original 3D animation of a world made of painted wooden cubes with chunky pixel patterns: stepped hills, box-shaped trees and clouds, people and animals built from boxes, colours in teal, coral and mustard, warm low sun.',
-  },
+  // Built in 3D by the app itself (public/stage.js), so characters look the same in every shot.
+  toys: { label: 'Blocky 3D world', drawn: true, stage: true },
+  cubes: { label: 'Cube 3D world', drawn: true, stage: true },
 };
+export const isStage = (options) => LOOKS[options.look].stage === true;
 const isDrawn = (o) => LOOKS[o.look].drawn === true;
 const NO_TEXT = 'No text, no captions, no logos.';
 
@@ -110,6 +101,7 @@ export function sanitizeScenes(scenes) {
       narration: text(s?.narration, 400),
       visual: text(s?.visual, LIMITS.maxText),
       motion: text(s?.motion, LIMITS.maxText),
+      stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks
       still: s?.still === true, // a picture that the app zooms, instead of a clip
       durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
       color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
@@ -165,10 +157,7 @@ function period(year, visual) {
 }
 
 export function picturePrompt(scene, options, withReference) {
-  const { example } = LOOKS[options.look];
-  const reference = example
-    ? `Image 1 is only an example of how everything is built: the same block shapes, flat painted faces, joints, block houses, block trees and light. Do not copy its people, clothes or places. ${withReference ? 'Image 2 shows how the people and the town of this story look. Leave out anyone in it who is not described again here. ' : ''}Create a completely new picture with a new camera position, built exactly like image 1:`
-    : withReference && options.kind === 'story'
+  const reference = withReference && options.kind === 'story'
     ? 'Use image 1 only as the reference for the art style, the town and anyone described again here. Leave out everyone else from image 1. Create a completely new picture with a new camera position:'
     : withReference ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
     : '';
@@ -193,10 +182,12 @@ export const clipPrompt = (scene, options) => [
 // Fingerprints of what a picture or clip was made from. A changed one needs making again.
 export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
 export const pictureKey = (scene, o) => fingerprint(
-  scene.visual, o.people, LOOKS[o.look].example ? `${o.look} 2` : o.look, o.firstPerson, o.sameLook,
+  scene.visual, o.people, o.look, o.firstPerson, o.sameLook,
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);
+
+export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 1', scene.stage, cast, o.look, seconds);
 
 export function totalDuration(scenes) {
   return scenes.reduce((sum, s) => sum + s.durationSec, 0);

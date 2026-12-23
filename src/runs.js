@@ -1,17 +1,15 @@
 // The work queue. One job runs at a time, because one AI model fills a 24 GB Mac.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import * as store from './storage.js';
 import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
-import { addVersion, currentClip, currentPicture, dropUnusedMedia, filmKey, mediaDir, mediaOf } from './media.js';
-import { clipKey, clipPrompt, editPrompt, generateStoryboard, LOOKS, pictureKey, picturePrompt, yearIn } from './storyboard.js';
-import { paceStory, storyTemplate } from './stories.js';
+import { drawClip } from './draw.js';
+import { addVersion, currentClip, currentPicture, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, stageSeconds } from './media.js';
+import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKey, picturePrompt, stageKey, yearIn } from './storyboard.js';
+import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
-
-const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
 
 class Stopped extends Error {}
 
@@ -57,7 +55,8 @@ export function stopAll() {
 }
 
 export function publicRun(run) {
-  const { projectId, kind, sceneId, status, step, done, total, error, workingOn } = run;
+  const { projectId, kind, sceneId, status, step, total, error, workingOn } = run;
+  const done = run.done + (run.part || 0);
   // Count down between updates, but never promise that it's over.
   const passed = run.estimatedAt ? (Date.now() - run.estimatedAt) / 1000 : 0;
   const secondsLeft = run.secondsLeft === null ? null : Math.max(5, Math.round(run.secondsLeft - passed));
@@ -110,6 +109,7 @@ async function perform(run) {
   if (run.kind === 'picture') return makePicture(run, run.sceneId);
   if (run.kind === 'clip') {
     const project = store.getProject(run.projectId);
+    if (isStage(project.options)) return drawShot(run, run.sceneId);
     if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) await makePicture(run, run.sceneId);
     return makeClip(run, run.sceneId);
   }
@@ -117,11 +117,12 @@ async function perform(run) {
   while (run.kind !== 'join') {
     check(run)();
     const project = change(run, () => {});
-    const pictures = project.scenes.filter((s) => !currentPicture(project, s));
-    const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !s.still && !currentClip(project, s));
+    const stage = isStage(project.options);
+    const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
+    const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
     estimate(run, project, pictures, clips);
     if (pictures.length) await makePicture(run, pictures[0].id);
-    else if (clips.length) await makeClip(run, clips[0].id);
+    else if (clips.length) await (stage ? drawShot : makeClip)(run, clips[0].id);
     else break;
     run.done += 1;
   }
@@ -140,7 +141,7 @@ async function write(run) {
   } catch (err) {
     check(run)();
     console.error(err);
-    written = { title: '', people: '', year: yearIn(idea), scenes: story ? storyTemplate(idea, count) : generateStoryboard(idea, count) };
+    written = { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : generateStoryboard(idea, count) };
     notice = `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
   }
   run.kill = null;
@@ -150,6 +151,7 @@ async function write(run) {
     p.notice = notice;
     if (written.title) p.title = written.title;
     p.options.people = written.people;
+    if (written.cast) p.cast = written.cast;
     if (!story) p.options.year ??= written.year ?? yearIn(idea) ?? 1996;
     dropUnusedMedia(p);
   });
@@ -202,13 +204,9 @@ async function makePicture(run, sceneId) {
     }
     // Later shots copy the people and style from the first picture that is ready.
     const model = options.sameLook && project.scenes.slice(0, i).map((s) => currentPicture(project, s)).find(Boolean);
-    const { example } = LOOKS[options.look];
-    const images = [];
-    if (example) images.push(await uploadImage(path.join(ASSETS, example)));
-    if (model) images.push(await upload(model));
     return {
       label: `Making picture ${i + 1} of ${project.scenes.length}`,
-      job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: images[0], reference: images[1] }),
+      job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: model ? await upload(model) : undefined }),
     };
   }, target);
   remember('picture', (Date.now() - started) / 1000);
@@ -250,6 +248,27 @@ async function makeClip(run, sceneId) {
   });
 }
 
+async function drawShot(run, sceneId) {
+  const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
+  const target = path.join(mediaDir(run.projectId), file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const project = store.getProject(run.projectId);
+  const i = position(project, sceneId);
+  const scene = project.scenes[i];
+  const { options, cast = {} } = project;
+  const seconds = stageSeconds(project, scene);
+  const started = Date.now();
+  run.workingOn = { sceneId, what: 'clip' };
+  run.step = `Drawing shot ${i + 1} of ${project.scenes.length}`;
+  await drawClip({ stage: scene.stage, cast, look: options.look, seconds }, target, { check: check(run), onProgress: (part) => { run.part = part; } });
+  run.part = 0;
+  remember('drawing', (Date.now() - started) / 1000 / seconds);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === sceneId)) addVersion(p, sceneId, 'clip', { file, key: stageKey(scene, options, project.cast, seconds) });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
 async function join(run) {
   check(run)();
   run.workingOn = null;
@@ -258,14 +277,14 @@ async function join(run) {
   const project = store.getProject(run.projectId);
   const { options } = project;
   const at = (v) => (v ? path.join(mediaDir(project.id), v.file) : null);
-  const clips = project.scenes.map((scene) => (scene.still ? currentPicture : currentClip)(project, scene));
+  const clips = project.scenes.map((scene) => (isStill(project, scene) ? currentPicture : currentClip)(project, scene));
   const key = filmKey(project);
   if (clips.some((c) => !c)) throw new Error('Some shots are not finished yet.');
   const now = new Date().toISOString();
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(store.projectDir(project.id), 'exports', file);
   const { warnings, seconds } = await joinFilm({
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: scene.still, seconds: scene.durationSec, voice: at(mediaOf(project, scene.id).recording), narration: scene.narration })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(mediaOf(project, scene.id).recording), narration: scene.narration })),
     story: options.kind === 'story',
     effects: options.effects,
     captions: options.captions,
@@ -300,7 +319,7 @@ function estimate(run, project, pictures, clips) {
   const all = store.readJson(TIMINGS(), {});
   const usual = (name) => (all[name] ? [...all[name]].sort((a, b) => a - b)[Math.floor(all[name].length / 2)] : NaN);
   const left = (pictures.length ? pictures.length * usual('picture') : 0)
-    + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(`clip-${project.options.quality}`) : 0);
+    + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
 }

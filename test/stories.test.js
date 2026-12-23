@@ -24,10 +24,38 @@ test('the huss story is ready to make', async () => {
   assert.equal(scenes.length, 21);
   assert.ok(scenes.every((s) => s.narration && s.visual && s.motion));
   assert.equal(scenes.filter((s) => !s.still).length, 4);
-  const options = sanitizeOptions({ kind: 'story', look: 'toys', firstPerson: false, people: hussStory('few').people });
+  const options = sanitizeOptions({ kind: 'story', look: 'cartoon', firstPerson: false, people: hussStory('few').people });
   const withMayor = scenes.filter((s) => /mayor|moustache/i.test(picturePrompt(s, options, true)));
   assert.equal(withMayor.length, 3, 'the mayor is only mentioned in his own shots');
   assert.ok(hussStory('none').scenes.every((s) => s.still));
+});
+
+test('every person in the huss story is in its cast', async () => {
+  const { hussStory } = await import('../src/huss.js');
+  const { scenes, cast } = hussStory('few');
+  const people = scenes.flatMap((s) => s.stage.actors.map((a) => a.who));
+  assert.deepEqual([...new Set(people)].filter((who) => !cast[who]), []);
+  assert.equal(scenes[0].stage.actors[1].do, 'pop');
+});
+
+test('3D shots from the AI writer are checked', () => {
+  const { system } = storyPrompt({ idea: 'pigeons drive', count: 2, look: 'toys' });
+  assert.match(system, /"set": street, square/);
+  const { cast, scenes } = parseShots(JSON.stringify({
+    title: 'Pigeons',
+    cast: { Narrator: { hair: 'curly', topColour: 'red' }, 'Bus Driver': { hair: 'wig', grown: true, extras: ['cap', 'sword'] } },
+    shots: [
+      { line: 'In this town, pigeons drive.', set: 'street', camera: 'close', actors: [{ who: 'Bus Driver', do: 'cry', face: 'sad' }], crowd: 9, props: ['pigeon', 'rocket'] },
+      { line: 'So we walk.', set: 'the moon', actors: 'nobody', crowd: 500 },
+    ],
+  }), 2);
+  assert.deepEqual(Object.keys(cast), ['narrator', 'bus-driver']);
+  assert.equal(cast['bus-driver'].hair, 'short');
+  assert.deepEqual(cast['bus-driver'].extras, ['cap']);
+  assert.match(cast.narrator.topColour, /^#[0-9a-f]{6}$/);
+  assert.deepEqual(scenes[0].stage, { set: 'street', camera: 'close', actors: [{ who: 'bus-driver', do: 'cry', face: 'sad' }], crowd: { count: 9, do: 'cry', face: 'sad' }, props: ['pigeon'] });
+  assert.equal(scenes[1].stage.set, 'street');
+  assert.equal(scenes[1].stage.crowd.count, 40);
 });
 
 test('the narrator looks the same in every shot they are in', () => {

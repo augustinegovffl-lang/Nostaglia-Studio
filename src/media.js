@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectDir } from './storage.js';
-import { clipKey, fingerprint, pictureKey } from './storyboard.js';
+import { ENDING } from './film.js';
+import { clipKey, fingerprint, isStage, pictureKey, stageKey } from './storyboard.js';
 
 const KEEP = 4; // earlier versions kept per shot, so a worse redo can be undone
 
@@ -27,7 +28,23 @@ export function currentPicture(project, scene) {
   return fitting(m.pictures, m.picture, (v) => v.own || v.key === key);
 }
 
+// 3D shots last as long as their words, with a little to spare. The last one stays a moment longer.
+export function stageSeconds(project, scene) {
+  const recorded = mediaOf(project, scene.id).recording?.seconds || 0;
+  const words = recorded ? recorded + 0.3 : scene.durationSec;
+  return Math.max(words, scene === project.scenes.at(-1) ? ENDING : 0);
+}
+const drawnKey = (project, scene) => stageKey(scene, project.options, project.cast, stageSeconds(project, scene));
+
+// A still shot is a picture that the app zooms. 3D shots always move.
+export const isStill = (project, scene) => scene.still && !isStage(project.options);
+
 export function currentClip(project, scene) {
+  if (isStage(project.options)) {
+    const m = mediaOf(project, scene.id);
+    const key = drawnKey(project, scene);
+    return fitting(m.clips, m.clip, (v) => v.key === key);
+  }
   const picture = currentPicture(project, scene);
   if (!picture) return null;
   const m = mediaOf(project, scene.id);
@@ -51,7 +68,8 @@ export function chooseVersion(project, scene, kind, file) {
   const version = m[`${kind}s`].find((v) => v.file === file);
   if (!version) return false;
   m[kind] = file;
-  if (kind === 'picture') version.key = pictureKey(scene, project.options);
+  if (isStage(project.options)) version.key = drawnKey(project, scene);
+  else if (kind === 'picture') version.key = pictureKey(scene, project.options);
   else version.key = clipKey(scene, project.options, currentPicture(project, scene)?.file);
   return true;
 }
@@ -70,7 +88,7 @@ export function dropUnusedMedia(project) {
 
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => fingerprint(
-  project.scenes.map((s) => [(s.still ? currentPicture : currentClip)(project, s)?.file, s.still && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
+  project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
   project.options.voice, project.options.captions, project.options.effects, project.music?.file,
 );
 
@@ -79,16 +97,18 @@ export function describeMedia(project) {
   return Object.fromEntries(project.scenes.map((scene) => {
     const m = mediaOf(project, scene.id);
     const url = (v) => v && `/files/${project.id}/media/${v.file}`;
-    const picture = currentPicture(project, scene);
+    const stage = isStage(project.options);
+    const still = isStill(project, scene);
+    const picture = stage ? null : currentPicture(project, scene);
     const clip = currentClip(project, scene);
     return [scene.id, {
       picture: url(picture),
-      clip: scene.still ? null : url(clip),
-      ready: !!(scene.still ? picture : clip),
+      clip: still ? null : url(clip),
+      ready: !!(still ? picture : clip),
       // Shown greyed out while a changed shot waits to be made again.
-      oldPicture: picture ? null : url(m.pictures.at(-1)),
-      pictures: m.pictures.map((v) => ({ file: v.file, current: v === picture })),
-      clips: m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
+      oldPicture: picture || stage ? null : url(m.pictures.at(-1)),
+      pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
+      clips: stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
       recording: url(m.recording),
     }];
   }));
