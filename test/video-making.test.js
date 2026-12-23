@@ -185,3 +185,27 @@ test('requests from other websites are refused', async () => {
   });
   assert.equal(status, 403);
 });
+
+test('somebody in a picture becomes the star of a whole video', async () => {
+  tools.setAnswer(shotsAnswer(9));
+  const from = comfy.log.length;
+  const { body } = await call('POST', '/api/projects', { idea: 'My friend becomes the king of the ducks', sceneCount: 9, options: { kind: 'star', look: 'real', voice: 'Samantha' } });
+  const picture = path.join(dir, 'friend.jpg');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=orange:s=700x900', '-frames:v', '1', picture]);
+  const sent = (await call('POST', `/api/projects/${body.id}/reference`, fs.readFileSync(picture), 'image/jpeg')).body;
+  assert.ok(sent.referenceUrl);
+  // Nothing could check this picture for a person, so it is treated as one.
+  assert.equal(sent.options.person, true);
+  assert.equal(sent.options.look, 'film3d');
+  await call('POST', `/api/projects/${body.id}/runs`, { kind: 'write', then: 'video', count: 9 });
+  const run = await finished(body.id);
+  assert.equal(run.status, 'done', run.error);
+  const p = await get(body.id);
+  assert.ok(p.starUrl);
+  const edits = comfy.log.slice(from).flatMap((job) => Object.values(job)).filter((n) => n.class_type === 'RunnerEdit').map((n) => n.inputs.prompt);
+  assert.match(edits[0], /^Turn the person in image 1 into an original made character/);
+  assert.equal(edits.length, 1 + p.scenes.length, 'the star is drawn once, and every shot copies it');
+  assert.ok(edits.slice(1).every((e) => /^Image 1 shows the STAR/.test(e)));
+  const asked = (await call('PUT', `/api/projects/${body.id}`, { options: { look: 'real', person: false } })).body;
+  assert.equal(asked.options.look, 'film3d', 'a real person never gets the real life look');
+});
