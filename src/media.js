@@ -1,0 +1,94 @@
+// Which picture, clip and recording each shot uses. Kept in project.media, apart from the
+// scenes, so saving text in the page can never lose a finished clip.
+import fs from 'node:fs';
+import path from 'node:path';
+import { projectDir } from './storage.js';
+import { clipKey, fingerprint, pictureKey } from './storyboard.js';
+
+const KEEP = 4; // earlier versions kept per shot, so a worse redo can be undone
+
+export const mediaDir = (projectId) => path.join(projectDir(projectId), 'media');
+
+export function mediaOf(project, sceneId) {
+  project.media ??= {};
+  project.media[sceneId] ??= { pictures: [], clips: [] };
+  return project.media[sceneId];
+}
+
+// The chosen version if it still fits the text, otherwise the newest one that does.
+function fitting(versions, chosen, fits) {
+  const picked = versions.find((v) => v.file === chosen);
+  return picked && fits(picked) ? picked : versions.findLast(fits) || null;
+}
+
+export function currentPicture(project, scene) {
+  const m = mediaOf(project, scene.id);
+  const key = pictureKey(scene, project.options);
+  return fitting(m.pictures, m.picture, (v) => v.own || v.key === key);
+}
+
+export function currentClip(project, scene) {
+  const picture = currentPicture(project, scene);
+  if (!picture) return null;
+  const m = mediaOf(project, scene.id);
+  const key = clipKey(scene, project.options, picture.file);
+  return fitting(m.clips, m.clip, (v) => v.key === key);
+}
+
+export function addVersion(project, sceneId, kind, version) {
+  const m = mediaOf(project, sceneId);
+  const list = `${kind}s`;
+  m[list].push(version);
+  m[kind] = version.file;
+  for (const old of m[list].splice(0, Math.max(0, m[list].length - KEEP))) {
+    fs.rmSync(path.join(mediaDir(project.id), old.file), { force: true });
+  }
+}
+
+// Go back (or forward) to another version. It counts as right for the current text.
+export function chooseVersion(project, scene, kind, file) {
+  const m = mediaOf(project, scene.id);
+  const version = m[`${kind}s`].find((v) => v.file === file);
+  if (!version) return false;
+  m[kind] = file;
+  if (kind === 'picture') version.key = pictureKey(scene, project.options);
+  else version.key = clipKey(scene, project.options, currentPicture(project, scene)?.file);
+  return true;
+}
+
+// Forget shots that were removed from the storyboard, with their files.
+export function dropUnusedMedia(project) {
+  const ids = new Set(project.scenes.map((s) => s.id));
+  for (const [id, m] of Object.entries(project.media || {})) {
+    if (ids.has(id)) continue;
+    for (const file of [...m.pictures, ...m.clips, m.recording].map((v) => v?.file).filter(Boolean)) {
+      fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
+    }
+    delete project.media[id];
+  }
+}
+
+// Changes whenever a new video would come out different from the last one.
+export const filmKey = (project) => fingerprint(
+  project.scenes.map((s) => [currentClip(project, s)?.file, s.narration, mediaOf(project, s.id).recording?.file]),
+  project.options.voice, project.options.captions, project.music?.file,
+);
+
+// What the page needs to show for each shot.
+export function describeMedia(project) {
+  return Object.fromEntries(project.scenes.map((scene) => {
+    const m = mediaOf(project, scene.id);
+    const url = (v) => v && `/files/${project.id}/media/${v.file}`;
+    const picture = currentPicture(project, scene);
+    const clip = currentClip(project, scene);
+    return [scene.id, {
+      picture: url(picture),
+      clip: url(clip),
+      // Shown greyed out while a changed shot waits to be made again.
+      oldPicture: picture ? null : url(m.pictures.at(-1)),
+      pictures: m.pictures.map((v) => ({ file: v.file, current: v === picture })),
+      clips: m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
+      recording: url(m.recording),
+    }];
+  }));
+}

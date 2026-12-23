@@ -1,0 +1,115 @@
+// Sends picture and video jobs to the local ComfyUI and saves the results.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { comfyDir, comfyUrl, ltxDir } from './local.js';
+
+export const PICTURE = { width: 672, height: 1248 };
+// Sides must divide by 64, because the video model works at half size first.
+export const CLIP_SIZES = { full: { width: 448, height: 832 }, draft: { width: 320, height: 576 } };
+const FPS = 24;
+const PREFIX = 'nostalgia-studio';
+
+export const newSeed = () => crypto.randomInt(2 ** 31);
+
+// The video model only makes 8k+1 frames.
+export const framesFor = (seconds) => Math.max(1, Math.round((seconds * FPS) / 8)) * 8 + 1;
+
+export function pictureGraph({ prompt, seed, image, reference }) {
+  const inputs = { pipeline: ['1', 0], prompt, ...PICTURE, steps: 4, seed };
+  const graph = {
+    1: { class_type: 'RunnerKleinQ8', inputs: { model: 'FLUX.2-klein-4B-Q8' } },
+    3: { class_type: 'RunnerGenerate', inputs: { ...inputs, image_strength: 0.3 } },
+    4: { class_type: 'SaveImage', inputs: { images: ['3', 0], filename_prefix: `${PREFIX}/picture` } },
+  };
+  if (image) {
+    graph[2] = { class_type: 'LoadImage', inputs: { image } };
+    graph[3] = { class_type: 'RunnerEdit', inputs: { ...inputs, image: ['2', 0] } };
+    if (reference) {
+      graph[5] = { class_type: 'LoadImage', inputs: { image: reference } };
+      graph[3].inputs.reference = ['5', 0];
+    }
+  }
+  return { graph, node: '4' };
+}
+
+export function clipGraph({ prompt, seed, image, seconds, quality }) {
+  return {
+    graph: {
+      1: { class_type: 'LoadImage', inputs: { image } },
+      2: {
+        class_type: 'LTX2MLXModelLoader',
+        inputs: { model_dir: 'dgrauet/ltx-2.3-mlx-q8', pipeline_type: 'distilled', low_ram: true, custom_model_dir: ltxDir() },
+      },
+      3: {
+        class_type: 'LTX2MLXGenerate',
+        inputs: {
+          pipeline: ['2', 0], prompt, image: ['1', 0], ...(CLIP_SIZES[quality] || CLIP_SIZES.full),
+          num_frames: framesFor(seconds), seed, cfg_scale: 3.0, frame_rate: FPS, filename_prefix: `${PREFIX}/clip`,
+        },
+      },
+    },
+    node: '3',
+  };
+}
+
+async function call(route, options = {}) {
+  // ComfyUI can be slow to answer while a model is loading.
+  const res = await fetch(comfyUrl() + route, { signal: AbortSignal.timeout(60000), ...options });
+  if (!res.ok) {
+    const text = await res.text();
+    throw Object.assign(new Error(`The AI engine refused the job: ${text.slice(0, 600)}`), { refused: true });
+  }
+  return res;
+}
+
+const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+export async function uploadImage(file) {
+  const form = new FormData();
+  form.append('image', new Blob([fs.readFileSync(file)], { type: 'image/png' }), `${PREFIX}-${crypto.randomUUID()}.png`);
+  return (await (await call('/upload/image', { method: 'POST', body: form })).json()).name;
+}
+
+// Queue one job, wait for it, and save its file as target. checkStopped throws to stop waiting.
+export async function runJob({ graph, node }, target, checkStopped) {
+  const { prompt_id: id } = await (await call('/prompt', json({ prompt: graph }))).json();
+  let entry;
+  let failures = 0;
+  while (!entry) {
+    try {
+      checkStopped();
+    } catch (err) {
+      await call(`/api/jobs/${id}/cancel`, json({})).catch(() => {});
+      throw err;
+    }
+    await new Promise((r) => setTimeout(r, Number(process.env.NOSTALGIA_POLL_MS) || 1500));
+    try {
+      // Read the queue before the history, so a job that finishes in between isn't taken for lost.
+      const queue = await (await call('/queue')).json();
+      const waiting = [...queue.queue_running, ...queue.queue_pending].some((item) => item[1] === id);
+      entry = (await (await call(`/history/${id}`)).json())[id];
+      if (!entry && !waiting) throw Object.assign(new Error('lost'), { lost: true });
+      failures = 0;
+    } catch (err) {
+      failures += 1;
+      if (err.lost || failures >= 5) {
+        throw Object.assign(new Error('The AI engine stopped in the middle of the job. Your Mac may have run out of memory.'), { engineLost: true });
+      }
+    }
+  }
+  if (entry.status?.status_str === 'error') {
+    const info = (entry.status.messages || []).find(([kind]) => kind === 'execution_error')?.[1];
+    throw new Error(`The AI engine could not finish: ${(info?.exception_message || 'no reason given').trim().slice(0, 600)}`);
+  }
+  const file = entry.outputs?.[node]?.images?.[0];
+  if (!file) throw new Error('The AI engine finished but returned no file.');
+  const query = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder || '', type: file.type || 'output' });
+  const data = Buffer.from(await (await call(`/view?${query}`)).arrayBuffer());
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, data);
+  // The app now has its own copy, so remove ComfyUI's to save space.
+  if (file.subfolder === PREFIX && file.type === 'output') {
+    fs.rmSync(path.join(comfyDir(), 'output', PREFIX, path.basename(file.filename)), { force: true });
+  }
+}

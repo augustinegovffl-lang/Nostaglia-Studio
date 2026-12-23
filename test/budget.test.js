@@ -10,8 +10,8 @@ const project = (n = 5, id = 'p1') => ({ id, scenes: generateStoryboard('VHS tap
 
 test('estimate adds up per line in cents', () => {
   const est = budget.estimatePaid(project(5).scenes);
-  // 5 images * 0.04 + 14s * 0.10 + 1k chars * 0.30 = 0.20 + 1.40 + 0.30
-  assert.equal(est.totalUsd, 1.9);
+  // 5 images * 0.04 + 25s * 0.10 + 1k chars * 0.30 = 0.20 + 2.50 + 0.30
+  assert.equal(est.totalUsd, 3);
 });
 
 test('hard cap blocks an approval request over the cap', () => {

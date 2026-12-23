@@ -4,99 +4,125 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nostalgia Studio</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="topbar">
     <h1>Nostalgia Studio</h1>
-    <span class="badge" id="mode-badge">Local only · $0</span>
+    <span class="badge" id="engine">Checking the AI tools</span>
+    <button id="quit" class="quiet">Quit</button>
   </header>
+
+  <p id="offline" class="banner bad" hidden>Nostalgia Studio is not running. Open it again from its icon, then reload this page.</p>
+  <p id="missing" class="banner bad" hidden></p>
 
   <div class="layout">
     <aside class="sidebar">
-      <form id="new-form" class="card">
-        <label for="idea">Nostalgia idea</label>
-        <textarea id="idea" rows="3" maxlength="300" placeholder="e.g. Saturday morning cartoons in 1996" required></textarea>
-        <label for="scene-count">Scenes</label>
-        <select id="scene-count">
-          <option>3</option><option>4</option><option selected>5</option><option>6</option>
-        </select>
-        <button type="submit" class="primary">Create storyboard</button>
-      </form>
-      <h2>Projects</h2>
+      <button id="new" class="primary wide">New video</button>
       <ul id="project-list" class="project-list"></ul>
     </aside>
 
-    <main id="main">
-      <section id="empty" class="card empty">
-        <p>Enter a nostalgia idea to get a scene-by-scene storyboard. Everything runs on this computer and costs nothing.</p>
-      </section>
-
-      <section id="editor" hidden>
-        <div class="card project-head">
-          <input id="title" class="title-input" maxlength="80" aria-label="Project title">
-          <p class="muted" id="idea-line"></p>
-          <div class="row">
-            <button id="save" class="primary">Save</button>
-            <button id="add-scene">Add scene</button>
-            <button id="regenerate">Regenerate from idea</button>
-            <button id="delete" class="danger">Delete project</button>
-            <span id="save-state" class="muted"></span>
+    <main>
+      <form id="new-form" class="card new-form">
+        <h2>What do you remember?</h2>
+        <textarea id="idea" rows="5" maxlength="1500" required
+          placeholder="Building a blanket fort with my sister on a rainy Saturday in 1998, with torches and a stack of comics"></textarea>
+        <p class="hint">Say who was there, where you were and what happened. Small details make better shots.</p>
+        <div class="fields">
+          <label>Length
+            <select id="scene-count">
+              <option value="3">About 15 seconds</option>
+              <option value="6" selected>About 30 seconds</option>
+              <option value="9">About 45 seconds</option>
+              <option value="12">About 60 seconds</option>
+            </select>
+          </label>
+          <label>Voice <select id="new-voice" class="voices"></select></label>
+        </div>
+        <details>
+          <summary>More choices</summary>
+          <div class="fields">
+            <label>Look <select id="new-look" class="looks"></select></label>
+            <label>Camera
+              <select id="new-view">
+                <option value="yes">Through your own eyes</option>
+                <option value="no">Watching the scene</option>
+              </select>
+            </label>
           </div>
-        </div>
-
-        <h2>Storyboard</h2>
-        <div id="scenes" class="scenes"></div>
-
-        <h2>Preview <span class="muted small" id="total-duration"></span></h2>
+        </details>
         <div class="row">
-          <button id="play">Play preview</button>
+          <button class="primary big" name="go" value="video">Make my video</button>
+          <button class="big" name="go" value="pictures">Show me the pictures first</button>
         </div>
-        <div id="preview" class="preview-strip"></div>
+        <p class="hint">It's free and made on this Mac. You can change any part afterwards.</p>
+      </form>
 
-        <h2>Export</h2>
-        <div class="card">
-          <p>Makes a silent 720×1280 test MP4 from local placeholder images using FFmpeg. <strong>Cost: $0.</strong></p>
-          <button id="export" class="primary">Export free test video</button>
-          <span id="export-state" class="muted"></span>
-          <div id="exports"></div>
+      <section id="project" hidden>
+        <input id="title" class="title-input" maxlength="80" aria-label="Video title">
+        <p id="idea-line" class="hint"></p>
+        <p id="notice" class="banner" hidden></p>
+
+        <div class="card" id="progress" hidden>
+          <div class="between"><strong id="step" aria-live="polite"></strong><button id="stop">Stop</button></div>
+          <progress id="bar" max="1"></progress>
+          <p class="hint" id="progress-note"></p>
+        </div>
+        <p id="failed" class="banner bad" role="alert" hidden></p>
+
+        <div class="card" id="film" hidden></div>
+
+        <div id="workspace">
+          <div class="card actions" id="actions">
+            <p id="todo"></p>
+            <div class="row">
+              <button id="make" class="primary big">Make my video</button>
+              <button id="make-pictures" class="big">Make the pictures first</button>
+            </div>
+          </div>
+
+          <div class="between"><h2>Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
+          <div id="shots" class="shots"></div>
+          <button id="add-shot">Add a shot</button>
+
+          <details class="card">
+            <summary>Voice, music and look</summary>
+            <label>What stays the same in every shot
+              <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
+            </label>
+            <div class="fields">
+              <label>Look <select id="look" class="looks"></select></label>
+              <label>Clip quality
+                <select id="quality">
+                  <option value="full">Best</option>
+                  <option value="draft">Quick draft</option>
+                </select>
+              </label>
+              <label>Voice <select id="voice" class="voices"></select></label>
+            </div>
+            <label class="tick"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
+            <label class="tick"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
+            <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
+            <div class="row" id="music"></div>
+          </details>
+
+          <details class="card">
+            <summary>Start over, delete and cost</summary>
+            <div class="row">
+              <button id="rewrite">Write new shots from the idea</button>
+              <button id="test-export">Make a silent test with coloured cards</button>
+              <button id="delete" class="danger">Delete this video</button>
+            </div>
+            <div id="tests" class="hint"></div>
+            <h3>Cost</h3>
+            <p id="cost" class="hint"></p>
+          </details>
         </div>
       </section>
     </main>
-
-    <aside class="costbar">
-      <div class="card" id="cost-panel">
-        <h2>Cost</h2>
-        <dl class="money">
-          <dt>Hard cap</dt><dd id="cap"></dd>
-          <dt>Spent</dt><dd id="spent"></dd>
-          <dt>Reserved</dt><dd id="reserved"></dd>
-          <dt>Remaining</dt><dd id="remaining"></dd>
-        </dl>
-        <p class="small muted">The cap is set in <code>config/budget.json</code> and can't be raised from this page.</p>
-        <p class="small" id="paid-status"></p>
-
-        <h3>This storyboard</h3>
-        <table class="estimate">
-          <tbody>
-            <tr><td>Free test export</td><td class="num">$0.00</td></tr>
-          </tbody>
-        </table>
-        <p class="small muted">If generated with a paid AI service later (placeholder prices):</p>
-        <table class="estimate"><tbody id="estimate-rows"></tbody></table>
-        <button id="request-approval" disabled>Request approval for paid generation</button>
-
-        <h3>Approvals</h3>
-        <ul id="approvals" class="approvals"></ul>
-      </div>
-    </aside>
   </div>
-
-  <dialog id="player">
-    <div id="player-card" class="vcard big"></div>
-    <button id="player-close">Close</button>
-  </dialog>
-
+  <input type="file" id="file" hidden>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

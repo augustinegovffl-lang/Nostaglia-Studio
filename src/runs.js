@@ -1,0 +1,295 @@
+// The work queue. One job runs at a time, because one AI model fills a 24 GB Mac.
+import fs from 'node:fs';
+import path from 'node:path';
+import * as store from './storage.js';
+import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.js';
+import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
+import { addVersion, currentClip, currentPicture, dropUnusedMedia, filmKey, mediaDir, mediaOf } from './media.js';
+import { clipKey, clipPrompt, editPrompt, generateStoryboard, pictureKey, picturePrompt } from './storyboard.js';
+import { writeShots } from './writer.js';
+import { FILM, joinFilm } from './film.js';
+
+class Stopped extends Error {}
+
+const KINDS = ['write', 'pictures', 'video', 'picture', 'clip', 'join'];
+const runs = []; // oldest first; finished ones stay until the same project starts again
+let working = false;
+
+const active = (r) => r.status === 'queued' || r.status === 'running';
+export const activeRun = (projectId) => runs.find((r) => r.projectId === projectId && active(r));
+
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0 }) {
+  if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
+  if (!['video', 'pictures'].includes(then)) then = null;
+  if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
+  const project = store.getProject(projectId);
+  if (kind !== 'write' && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
+  if (['picture', 'clip'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
+    throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
+  }
+  for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
+  const run = {
+    projectId, kind, sceneId, then, count, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
+    instruction: String(instruction).trim().slice(0, 500), workingOn: null, stopping: false, kill: null,
+  };
+  runs.push(run);
+  next();
+  return publicRun(run);
+}
+
+export function stopRun(projectId) {
+  const run = activeRun(projectId);
+  if (!run) return;
+  run.stopping = true;
+  if (run.status === 'queued') run.status = 'stopped';
+  else {
+    run.step = 'Stopping';
+    run.kill?.();
+  }
+}
+
+export function stopAll() {
+  for (const run of runs) stopRun(run.projectId);
+}
+
+export function publicRun(run) {
+  const { projectId, kind, sceneId, status, step, done, total, error, workingOn } = run;
+  // Count down between updates, but never promise that it's over.
+  const passed = run.estimatedAt ? (Date.now() - run.estimatedAt) / 1000 : 0;
+  const secondsLeft = run.secondsLeft === null ? null : Math.max(5, Math.round(run.secondsLeft - passed));
+  return { projectId, kind, sceneId, status, step, done, total, error, workingOn, secondsLeft };
+}
+export const listRuns = () => runs.map(publicRun);
+
+async function next() {
+  if (working) return;
+  const run = runs.find((r) => r.status === 'queued');
+  if (!run) return keepAwake(false);
+  working = true;
+  keepAwake(true);
+  run.status = 'running';
+  try {
+    await perform(run);
+    run.status = run.stopping ? 'stopped' : 'done';
+  } catch (err) {
+    run.status = run.stopping || err instanceof Stopped ? 'stopped' : 'failed';
+    if (run.status === 'failed') {
+      console.error(err);
+      run.error = err.message;
+    }
+  }
+  run.kill = null;
+  run.workingOn = null;
+  run.secondsLeft = null;
+  working = false;
+  next();
+}
+
+const check = (run) => () => {
+  if (run.stopping) throw new Stopped();
+};
+
+// Change the saved project in one go, so edits made in the page meanwhile are never lost.
+function change(run, edit) {
+  const project = store.getProject(run.projectId);
+  if (!project) throw new Stopped();
+  edit(project);
+  return store.saveProject(project);
+}
+
+async function perform(run) {
+  if (run.kind === 'write') {
+    await write(run);
+    if (!run.then) return;
+    run.kind = run.then;
+  }
+  if (run.kind === 'picture') return makePicture(run, run.sceneId);
+  if (run.kind === 'clip') {
+    const project = store.getProject(run.projectId);
+    if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) await makePicture(run, run.sceneId);
+    return makeClip(run, run.sceneId);
+  }
+  // Look again after every job, so text changed in the page along the way is picked up.
+  while (run.kind !== 'join') {
+    check(run)();
+    const project = change(run, () => {});
+    const pictures = project.scenes.filter((s) => !currentPicture(project, s));
+    const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !currentClip(project, s));
+    estimate(run, project, pictures, clips);
+    if (pictures.length) await makePicture(run, pictures[0].id);
+    else if (clips.length) await makeClip(run, clips[0].id);
+    else break;
+    run.done += 1;
+  }
+  if (run.kind !== 'pictures') await join(run);
+}
+
+async function write(run) {
+  run.step = 'Writing the shots';
+  const { idea, options } = store.getProject(run.projectId);
+  const count = run.count;
+  let written;
+  let notice = null;
+  try {
+    written = await writeShots({ idea, count, firstPerson: options.firstPerson }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+  } catch (err) {
+    check(run)();
+    console.error(err);
+    written = { title: '', people: '', scenes: generateStoryboard(idea, count) };
+    notice = `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
+  }
+  run.kill = null;
+  check(run)();
+  change(run, (p) => {
+    p.scenes = written.scenes;
+    p.notice = notice;
+    if (written.title) p.title = written.title;
+    p.options.people = written.people;
+    dropUnusedMedia(p);
+  });
+  // Template shots are only a starting point, so don't spend an hour turning them into a video.
+  if (notice) run.then = null;
+}
+
+// Run one ComfyUI job. If the engine crashed and this app runs it, start it again and retry once.
+async function generate(run, build, target) {
+  for (let attempt = 0; ; attempt += 1) {
+    check(run)();
+    if (!(await comfyRunning())) run.step = 'Starting the AI engine';
+    await ensureComfy(check(run));
+    const { label, job } = await build();
+    check(run)();
+    run.step = label;
+    try {
+      return await runJob(job, target, check(run));
+    } catch (err) {
+      if (!err.engineLost || attempt > 0) throw err;
+      await stopComfy();
+    }
+  }
+}
+
+const position = (project, sceneId) => {
+  const i = project.scenes.findIndex((s) => s.id === sceneId);
+  if (i < 0) throw new Error('That shot no longer exists.');
+  return i;
+};
+const shortId = (id) => id.replaceAll('-', '').slice(0, 8);
+
+async function makePicture(run, sceneId) {
+  const file = `picture-${shortId(sceneId)}-${Date.now()}.png`;
+  const target = path.join(mediaDir(run.projectId), file);
+  const started = Date.now();
+  let key;
+  run.workingOn = { sceneId, what: 'picture' };
+  await generate(run, async () => {
+    const project = store.getProject(run.projectId);
+    const i = position(project, sceneId);
+    const scene = project.scenes[i];
+    const { options } = project;
+    key = pictureKey(scene, options);
+    const upload = (v) => uploadImage(path.join(mediaDir(project.id), v.file));
+    const seed = newSeed();
+    const current = currentPicture(project, scene);
+    if (run.kind === 'picture' && run.instruction && current) {
+      return { label: `Changing picture ${i + 1}`, job: pictureGraph({ prompt: editPrompt(run.instruction), seed, image: await upload(current) }) };
+    }
+    // Later shots copy the people and style from the first picture that is ready.
+    const model = options.sameLook && project.scenes.slice(0, i).map((s) => currentPicture(project, s)).find(Boolean);
+    return {
+      label: `Making picture ${i + 1} of ${project.scenes.length}`,
+      job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: model ? await upload(model) : null }),
+    };
+  }, target);
+  remember('picture', (Date.now() - started) / 1000);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === sceneId)) addVersion(p, sceneId, 'picture', { file, key });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
+async function makeClip(run, sceneId) {
+  const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
+  const target = path.join(mediaDir(run.projectId), file);
+  const started = Date.now();
+  let key;
+  let picture;
+  let size;
+  run.workingOn = { sceneId, what: 'clip' };
+  // The video model can't be interrupted, so stopping means stopping the engine that runs it.
+  run.kill = () => { if (ownsComfy()) stopComfy(); };
+  await generate(run, async () => {
+    const project = store.getProject(run.projectId);
+    const i = position(project, sceneId);
+    const scene = project.scenes[i];
+    const { options } = project;
+    picture = currentPicture(project, scene);
+    key = clipKey(scene, options, picture.file);
+    size = { quality: options.quality, seconds: scene.durationSec };
+    const image = await uploadImage(path.join(mediaDir(project.id), picture.file));
+    return {
+      label: `Making clip ${i + 1} of ${project.scenes.length}`,
+      job: clipGraph({ prompt: clipPrompt(scene, options), seed: newSeed(), image, ...size }),
+    };
+  }, target);
+  run.kill = null;
+  remember(`clip-${size.quality}`, (Date.now() - started) / 1000 / size.seconds);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === sceneId)) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
+async function join(run) {
+  check(run)();
+  run.workingOn = null;
+  run.secondsLeft = null;
+  run.step = 'Joining the video';
+  const project = store.getProject(run.projectId);
+  const { options } = project;
+  const at = (v) => (v ? path.join(mediaDir(project.id), v.file) : null);
+  const clips = project.scenes.map((scene) => currentClip(project, scene));
+  const key = filmKey(project);
+  if (clips.some((c) => !c)) throw new Error('Some shots have no clip yet.');
+  const now = new Date().toISOString();
+  const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(store.projectDir(project.id), 'exports', file);
+  const { warnings, seconds } = await joinFilm({
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), voice: at(mediaOf(project, scene.id).recording), narration: scene.narration })),
+    captions: options.captions,
+    voice: options.voice,
+    music: at(project.music),
+    workDir: path.join(store.projectDir(project.id), 'join'),
+    target,
+    onStep: (i) => {
+      check(run)();
+      run.step = i < clips.length ? `Joining shot ${i + 1} of ${clips.length}` : 'Finishing the sound';
+    },
+  });
+  change(run, (p) => {
+    p.exports = [
+      { file, url: `/files/${p.id}/exports/${file}`, bytes: fs.statSync(target).size, width: FILM.width, height: FILM.height, durationSec: seconds, warnings, costUsd: 0, film: true, key, createdAt: now },
+      ...(p.exports || []),
+    ].slice(0, 10);
+  });
+}
+
+// ---------- Time left, learned from earlier jobs on this Mac ----------
+const TIMINGS = () => path.join(store.dataDir(), 'timings.json');
+
+function remember(name, seconds) {
+  const all = store.readJson(TIMINGS(), {});
+  all[name] = [...(all[name] || []), seconds].slice(-5);
+  store.writeJson(TIMINGS(), all);
+}
+
+function estimate(run, project, pictures, clips) {
+  // A missing picture means that shot's clip is missing too, so clips already covers it.
+  run.total = run.done + pictures.length + clips.length;
+  const all = store.readJson(TIMINGS(), {});
+  const usual = (name) => (all[name] ? [...all[name]].sort((a, b) => a - b)[Math.floor(all[name].length / 2)] : NaN);
+  const left = (pictures.length ? pictures.length * usual('picture') : 0)
+    + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(`clip-${project.options.quality}`) : 0);
+  run.secondsLeft = Number.isFinite(left) ? left : null;
+  run.estimatedAt = Date.now();
+}

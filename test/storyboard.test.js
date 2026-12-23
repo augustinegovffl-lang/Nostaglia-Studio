@@ -16,8 +16,8 @@ test('rejects an empty idea', () => {
 
 test('sanitizes scenes from the browser', () => {
   const [s] = sanitizeScenes([{ title: '', durationSec: 99, color: 'red', narration: 'x'.repeat(1000) }]);
-  assert.equal(s.title, 'Scene 1');
-  assert.equal(s.durationSec, 15);
+  assert.equal(s.title, 'Shot 1');
+  assert.equal(s.durationSec, 5);
   assert.match(s.color, /^#/);
   assert.equal(s.narration.length, 400);
   assert.throws(() => sanitizeScenes(new Array(13).fill({})), /at most 12/);

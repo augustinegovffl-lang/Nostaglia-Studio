@@ -2,11 +2,17 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
-import { generateStoryboard, sanitizeScenes, cleanIdea } from './src/storyboard.js';
+import { sanitizeScenes, sanitizeOptions, cleanIdea, sceneTotal, LOOKS } from './src/storyboard.js';
 import * as budget from './src/budget.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
+import { engineStatus, stopComfy } from './src/local.js';
+import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
+import { addVersion, chooseVersion, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
+import { cleanMusic, cleanPicture, cleanVoice, listVoices } from './src/film.js';
+import { PICTURE } from './src/comfy.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -20,7 +26,9 @@ const MIME = {
   '.png': 'image/png',
   '.mp4': 'video/mp4',
   '.svg': 'image/svg+xml',
+  '.wav': 'audio/wav',
 };
+const MAX_UPLOAD = 200 * 1024 * 1024;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -34,17 +42,22 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function readBody(req) {
+async function readBytes(req, limit) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 256 * 1024) throw new HttpError(413, 'request body too large');
+    if (size > limit) throw new HttpError(413, 'That file is too large.');
     chunks.push(chunk);
   }
-  if (!chunks.length) return {};
+  return Buffer.concat(chunks);
+}
+
+async function readBody(req) {
+  const bytes = await readBytes(req, 256 * 1024);
+  if (!bytes.length) return {};
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(bytes.toString('utf8'));
   } catch {
     throw new HttpError(400, 'invalid JSON');
   }
@@ -53,18 +66,62 @@ async function readBody(req) {
 function needProject(id) {
   const p = store.getProject(id);
   if (!p) throw new HttpError(404, 'project not found');
+  // Projects from the first version have no options yet.
+  p.options = sanitizeOptions({}, p.options);
   return p;
 }
 
-function serveFile(res, file, root) {
+function needScene(project, sceneId) {
+  const scene = project.scenes.find((s) => s.id === sceneId);
+  if (!scene) throw new HttpError(404, 'That shot no longer exists.');
+  return scene;
+}
+
+const view = (project) => ({ ...project, shots: describeMedia(project), filmKey: filmKey(project) });
+
+// Save an uploaded photo or recording, convert it, and return the new file's name.
+async function takeUpload(req, id, { type, name, convert }) {
+  if (!String(req.headers['content-type']).startsWith(`${type}/`)) throw new HttpError(415, `Choose ${type === 'image' ? 'a picture' : 'a sound file'}.`);
+  const bytes = await readBytes(req, MAX_UPLOAD);
+  if (!bytes.length) throw new HttpError(400, 'That file is empty.');
+  const dir = mediaDir(id);
+  fs.mkdirSync(dir, { recursive: true });
+  const raw = path.join(dir, `upload-${store.newId()}`);
+  fs.writeFileSync(raw, bytes);
+  try {
+    await convert(raw, path.join(dir, name));
+  } catch (err) {
+    console.error(err);
+    throw new HttpError(400, 'That file could not be read. Try another one.');
+  } finally {
+    fs.rmSync(raw, { force: true });
+  }
+  return name;
+}
+
+function serveFile(req, res, file, root) {
   const resolved = path.resolve(file);
   if (!resolved.startsWith(path.resolve(root) + path.sep)) throw new HttpError(404, 'not found');
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) throw new HttpError(404, 'not found');
-  res.writeHead(200, {
-    'content-type': MIME[path.extname(resolved)] || 'application/octet-stream',
-    'content-length': fs.statSync(resolved).size,
-  });
-  fs.createReadStream(resolved).pipe(res);
+  const { size } = fs.statSync(resolved);
+  const headers = { 'content-type': MIME[path.extname(resolved)] || 'application/octet-stream', 'accept-ranges': 'bytes' };
+  // Safari only plays video from servers that can send part of a file.
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let start = 0;
+  let end = size - 1;
+  if (range && (range[1] || range[2])) {
+    start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    if (range[1] && range[2]) end = Math.min(end, Number(range[2]));
+    if (start > end) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` });
+      return res.end();
+    }
+    headers['content-range'] = `bytes ${start}-${end}/${size}`;
+  }
+  res.writeHead(headers['content-range'] ? 206 : 200, { ...headers, 'content-length': end - start + 1 });
+  if (size === 0) return res.end();
+  // pipeline() also closes the file when the browser stops listening halfway.
+  return pipeline(fs.createReadStream(resolved, { start, end }), res, () => {});
 }
 
 async function handle(req, res) {
@@ -72,15 +129,29 @@ async function handle(req, res) {
   const parts = url.pathname.split('/').filter(Boolean);
   const m = req.method;
 
-  // Only accept JSON writes from this page (blocks simple cross-site form posts).
-  if (m !== 'GET' && m !== 'HEAD' && !String(req.headers['content-type'] || '').startsWith('application/json')) {
+  // Another website could point its own name at this computer, so only answer to local names.
+  if (!['localhost', '127.0.0.1', HOST].includes(String(req.headers.host).replace(/:\d+$/, ''))) {
+    throw new HttpError(403, 'Open this page at http://127.0.0.1');
+  }
+  // Only accept writes that a form on another website can't send without the browser asking first.
+  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|image\/|audio\/)/.test(String(req.headers['content-type'] || ''))) {
     throw new HttpError(415, 'content-type must be application/json');
   }
 
   if (parts[0] === 'api') {
-    const [, a, b, c, d] = parts;
+    const [, a, b, c, d, e] = parts;
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
+
+    if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
+    if (a === 'choices' && m === 'GET') {
+      const looks = Object.entries(LOOKS).map(([id, { label }]) => ({ id, label }));
+      return send(res, 200, { looks, voices: await listVoices() });
+    }
+    if (a === 'quit' && m === 'POST') {
+      send(res, 200, { ok: true });
+      return shutDown();
+    }
 
     if (a === 'budget' && m === 'GET') {
       return send(res, 200, { ...budget.budgetStatus(), approvals: budget.listApprovals() });
@@ -96,37 +167,86 @@ async function handle(req, res) {
         const body = await readBody(req);
         const idea = cleanIdea(body.idea);
         if (!idea) throw new HttpError(400, 'Enter a nostalgia idea first.');
-        const project = {
+        const project = store.saveProject({
           id: store.newId(),
           title: idea.length > 48 ? idea.slice(0, 45) + '...' : idea,
           idea,
-          scenes: generateStoryboard(idea, body.sceneCount),
+          options: sanitizeOptions(body.options),
+          scenes: [],
           exports: [],
           createdAt: new Date().toISOString(),
-        };
-        return send(res, 201, store.saveProject(project));
+        });
+        startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
+        return send(res, 201, view(project));
       }
       if (b && !c) {
-        if (m === 'GET') return send(res, 200, needProject(b));
+        if (m === 'GET') return send(res, 200, view(needProject(b)));
         if (m === 'PUT') {
+          const body = await readBody(req); // before loading, so nothing can change in between
           const project = needProject(b);
-          const body = await readBody(req);
+          if (body.scenes !== undefined && activeRun(b)?.kind === 'write') throw new HttpError(409, 'The shots are still being written.');
           if (body.title !== undefined) project.title = String(body.title).trim().slice(0, 80) || project.title;
           if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
           if (body.scenes !== undefined) project.scenes = sanitizeScenes(body.scenes);
-          return send(res, 200, store.saveProject(project));
+          if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
+          return send(res, 200, view(store.saveProject(project)));
         }
         if (m === 'DELETE') {
           needProject(b);
+          if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
           store.deleteProject(b);
           return send(res, 200, { ok: true });
         }
       }
-      if (b && c === 'regenerate' && m === 'POST') {
-        const project = needProject(b);
+      if (b && c === 'runs' && m === 'POST') {
         const body = await readBody(req);
-        project.scenes = generateStoryboard(project.idea, body.sceneCount ?? project.scenes.length);
-        return send(res, 200, store.saveProject(project));
+        const project = needProject(b);
+        store.saveProject(project);
+        return send(res, 202, startRun(b, { ...body, count: sceneTotal(body.sceneCount ?? (project.scenes.length || 5)) }));
+      }
+      if (b && c === 'stop' && m === 'POST') {
+        needProject(b);
+        stopRun(b);
+        return send(res, 200, { ok: true });
+      }
+      if (b && c === 'music') {
+        let music = null;
+        needProject(b);
+        if (m === 'POST') {
+          let label;
+          try {
+            label = decodeURIComponent(url.searchParams.get('name') || '').slice(0, 120);
+          } catch {
+            label = '';
+          }
+          music = { file: await takeUpload(req, b, { type: 'audio', name: `music-${Date.now()}.wav`, convert: cleanMusic }), name: label || 'Your music' };
+        } else if (m !== 'DELETE') throw new HttpError(404, 'unknown endpoint');
+        const project = needProject(b);
+        if (project.music) fs.rmSync(path.join(mediaDir(b), project.music.file), { force: true });
+        project.music = music;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'shots' && d) {
+        needScene(needProject(b), d);
+        const short = d.replaceAll('-', '').slice(0, 8);
+        let edit;
+        if (e === 'picture' && m === 'POST') {
+          const file = await takeUpload(req, b, { type: 'image', name: `picture-${short}-${Date.now()}.png`, convert: (raw, out) => cleanPicture(raw, out, PICTURE) });
+          edit = (p) => addVersion(p, d, 'picture', { file, own: true });
+        } else if (e === 'recording' && m === 'POST') {
+          const file = await takeUpload(req, b, { type: 'audio', name: `voice-${short}-${Date.now()}.wav`, convert: cleanVoice });
+          edit = (p) => setRecording(p, d, { file });
+        } else if (e === 'recording' && m === 'DELETE') {
+          edit = (p) => setRecording(p, d, null);
+        } else if (e === 'version' && m === 'POST') {
+          const { kind, file } = await readBody(req);
+          edit = (p, scene) => {
+            if (!['picture', 'clip'].includes(kind) || !chooseVersion(p, scene, kind, file)) throw new HttpError(404, 'That version no longer exists.');
+          };
+        } else throw new HttpError(404, 'unknown endpoint');
+        const project = needProject(b); // read again, because an upload takes time
+        edit(project, needScene(project, d));
+        return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'estimate' && m === 'GET') {
         return send(res, 200, budget.estimatePaid(needProject(b).scenes));
@@ -152,17 +272,32 @@ async function handle(req, res) {
 
   if (parts[0] === 'files' && m === 'GET') {
     const [, id, folder, file] = parts;
-    if (!store.isValidId(id) || !['exports', 'frames'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
+    if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
       throw new HttpError(404, 'not found');
     }
-    return serveFile(res, path.join(store.projectDir(id), folder, file), store.dataDir());
+    return serveFile(req, res, path.join(store.projectDir(id), folder, file), store.dataDir());
   }
 
   if (m === 'GET') {
     const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-    return serveFile(res, path.join(PUBLIC, rel), PUBLIC);
+    return serveFile(req, res, path.join(PUBLIC, rel), PUBLIC);
   }
   throw new HttpError(404, 'not found');
+}
+
+function setRecording(project, sceneId, recording) {
+  const m = mediaOf(project, sceneId);
+  if (m.recording) fs.rmSync(path.join(mediaDir(project.id), m.recording.file), { force: true });
+  m.recording = recording;
+}
+
+let closing = false;
+async function shutDown() {
+  if (closing) return;
+  closing = true;
+  stopAll();
+  await stopComfy();
+  process.exit(0);
 }
 
 export function createServer() {
@@ -178,6 +313,7 @@ export function createServer() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   budget.loadConfig(); // fail fast on a broken budget config
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, shutDown);
   createServer().listen(PORT, HOST, () => {
     console.log(`Nostalgia Studio running at http://${HOST}:${PORT}`);
     console.log(`Data folder: ${store.dataDir()}`);

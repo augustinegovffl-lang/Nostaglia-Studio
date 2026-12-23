@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sandbox } from './helpers.js';
+import { fakeTools, shotsAnswer } from './fake-ai.js';
 
-sandbox({ hardCapUsd: 5 });
+fakeTools(sandbox({ hardCapUsd: 5 }), shotsAnswer(3));
 const { createServer } = await import('../server.js');
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
@@ -23,6 +24,17 @@ async function call(method, url, body) {
   return { status: res.status, body: await res.json() };
 }
 
+// Creating a project writes its shots in the background.
+async function create(idea) {
+  const created = await call('POST', '/api/projects', { idea, sceneCount: 3 });
+  assert.equal(created.status, 201);
+  for (;;) {
+    const { body } = await call('GET', `/api/projects/${created.body.id}`);
+    if (body.scenes.length) return body;
+    await new Promise((r) => setTimeout(r, 30));
+  }
+}
+
 test('serves the app page', async () => {
   const res = await fetch(base + '/');
   assert.equal(res.status, 200);
@@ -31,16 +43,15 @@ test('serves the app page', async () => {
 });
 
 test('create, edit and estimate a project', async () => {
-  const created = await call('POST', '/api/projects', { idea: 'Blowing into game cartridges', sceneCount: 3 });
-  assert.equal(created.status, 201);
-  assert.equal(created.body.scenes.length, 3);
+  const created = await create('Blowing into game cartridges');
+  assert.equal(created.scenes.length, 3);
 
-  const scenes = created.body.scenes;
+  const { scenes } = created;
   scenes[0].title = 'Edited';
-  const updated = await call('PUT', `/api/projects/${created.body.id}`, { scenes });
+  const updated = await call('PUT', `/api/projects/${created.id}`, { scenes });
   assert.equal(updated.body.scenes[0].title, 'Edited');
 
-  const est = await call('GET', `/api/projects/${created.body.id}/estimate`);
+  const est = await call('GET', `/api/projects/${created.id}/estimate`);
   assert.ok(est.body.totalUsd > 0);
 
   assert.equal((await call('POST', '/api/projects', { idea: '' })).status, 400);
@@ -53,7 +64,7 @@ test('rejects non-JSON writes', async () => {
 });
 
 test('exports a free vertical test video with FFmpeg', { skip: !hasFfmpeg && 'ffmpeg not installed' }, async () => {
-  const { body: p } = await call('POST', '/api/projects', { idea: "Grandma's kitchen radio", sceneCount: 3 });
+  const p = await create("Grandma's kitchen radio");
   const res = await call('POST', `/api/projects/${p.id}/export`, {});
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.costUsd, 0);

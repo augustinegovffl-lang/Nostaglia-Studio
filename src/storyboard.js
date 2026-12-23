@@ -1,86 +1,136 @@
-// Local, template-based storyboard generator. No network, no AI, no cost.
+// Storyboards: options, validation, prompts for the AI models, and a built-in template
+// for when the local AI writer isn't available. No network.
+import crypto from 'node:crypto';
 import { newId } from './storage.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
-
-const BEATS = [
-  {
-    title: 'The hook',
-    narration: (idea) => `Remember ${idea}?`,
-    visual: (idea) => `Close-up that instantly says "${idea}". Warm film grain, soft light.`,
-  },
-  {
-    title: 'The setting',
-    narration: () => 'It always started the same way.',
-    visual: () => 'Wide shot of the place where it happened. Faded colors, late afternoon sun.',
-  },
-  {
-    title: 'The details',
-    narration: () => 'The sounds. The smells. The little things nobody else noticed.',
-    visual: () => 'Quick cuts of small objects and textures from that era.',
-  },
-  {
-    title: 'The moment',
-    narration: () => 'And for a second, everything felt simple.',
-    visual: () => 'Slow push-in on the single most memorable moment.',
-  },
-  {
-    title: 'The return',
-    narration: (idea) => `We grew up. But ${idea} never really left.`,
-    visual: () => 'Match cut from then to now. Same framing, different era.',
-  },
-  {
-    title: 'Call back',
-    narration: () => 'Tag someone who was there.',
-    visual: () => 'Title card over a soft blur of the opening shot.',
-  },
-];
 
 export const LIMITS = {
   minScenes: 1,
   maxScenes: 12,
   minDuration: 1,
-  maxDuration: 15,
-  maxIdea: 300,
-  maxText: 400,
+  maxDuration: 5, // the longest clip planned for a 24 GB Mac
+  maxIdea: 1500,
+  maxText: 900,
 };
 
+export const LOOKS = {
+  film: { label: 'Realistic film', prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.' },
+  camcorder: { label: '90s home video', prompt: 'Looks like a frame from a 1990s family camcorder tape: soft focus, slightly washed colours, gentle video noise, natural room light.' },
+  super8: { label: 'Super 8', prompt: 'Looks like Super 8 home movie film: warm faded colours, heavy fine grain, soft edges, glowing highlights.' },
+  disposable: { label: 'Disposable camera', prompt: 'Looks like a late 1990s disposable camera photo: direct flash, strong colours, dark corners, visible grain.' },
+};
+const NO_TEXT = 'No text, no captions, no logos.';
+
+export const DEFAULTS = {
+  look: 'film',
+  firstPerson: true,
+  sameLook: true, // use the first picture as the reference for the others
+  people: '',
+  quality: 'full',
+  voice: '', // name of a Mac voice, or empty for none
+  captions: true,
+};
+
+const BEATS = [
+  ['The hook', (idea) => `Remember ${idea}?`, 'the first glimpse of it, up close', 'Hands slowly reach towards it. Quiet room sound.'],
+  ['The setting', () => 'It always started the same way.', 'the whole place where it happened, seen from the doorway', 'A slow step forward into the room. Soft footsteps.'],
+  ['The details', () => 'The little things nobody else noticed.', 'small worn objects from that time on a table', 'Dust drifts through the light. A clock ticks.'],
+  ['The moment', () => 'And for a second, everything felt simple.', 'the single most memorable moment', 'A slow push in. Warm, quiet sound.'],
+  ['The company', () => 'Someone was always there with you.', 'a friend sitting beside you, seen from the side', 'The friend turns and smiles. Soft laughter.'],
+  ['The ritual', () => 'You knew every step by heart.', 'hands in the middle of doing it', 'The hands move calmly and surely. Small clicks and rustles.'],
+  ['The light', () => 'The afternoon felt endless.', 'low sunlight through a window onto the floor', 'Curtains sway a little. Birds outside.'],
+  ['The sound', () => 'You could hear it from the next room.', 'a hallway leading to a glowing open door', 'A slow walk towards the glow. Muffled sound grows clearer.'],
+  ['The end of the day', () => 'Then somebody called you home.', 'the street outside at dusk with porch lights on', 'The lights flicker on one by one. Crickets.'],
+  ['The quiet', () => 'You never knew it was the last time.', 'the same place, now empty and still', 'Nothing moves except dust in the light. Silence.'],
+  ['The return', (idea) => `We grew up. But ${idea} never really left.`, 'the same thing today, a little faded', 'Hands pick it up gently. A soft breath.'],
+];
+const LAST = ['Call back', () => 'Who was there with you?', 'a wide last look back at the whole scene', 'The camera slowly drifts away. The sound fades.'];
+
 export function cleanIdea(raw) {
-  return String(raw ?? '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, LIMITS.maxIdea);
+  return String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.maxIdea);
 }
 
 export function generateStoryboard(rawIdea, sceneCount = 5) {
   const idea = cleanIdea(rawIdea);
   if (!idea) throw new Error('idea is required');
-  const count = clampInt(sceneCount, LIMITS.minScenes, Math.min(LIMITS.maxScenes, BEATS.length), 5);
-  // Always keep the hook first and the closing beat last.
-  const beats = count >= 2 ? [...BEATS.slice(0, count - 1), BEATS[BEATS.length - 1]] : [BEATS[0]];
-  return beats.map((beat, i) => ({
-    id: newId(),
-    title: beat.title,
-    narration: beat.narration(idea),
-    visual: beat.visual(idea),
-    durationSec: i === 0 ? 2 : 3,
-    color: PALETTE[i % PALETTE.length],
-  }));
+  const count = sceneTotal(sceneCount);
+  // The hook always comes first and the closing beat last.
+  const beats = count >= 2 ? [...BEATS.slice(0, count - 1), LAST] : [BEATS[0]];
+  const short = idea.length > 80 ? 'those days' : idea.replace(/[.!?]+$/, '');
+  return sanitizeScenes(beats.map(([title, narration, visual, motion]) => ({
+    title,
+    narration: narration(short),
+    visual: `${idea}: ${visual}.`,
+    motion,
+    durationSec: LIMITS.maxDuration,
+  })));
 }
 
-// Validate and normalise scenes coming from the browser.
+export const sceneTotal = (n) => clampInt(n, LIMITS.minScenes, LIMITS.maxScenes, 5);
+
+// Validate and normalise scenes coming from the browser or the AI writer.
 export function sanitizeScenes(scenes) {
   if (!Array.isArray(scenes)) throw new Error('scenes must be an array');
   if (scenes.length > LIMITS.maxScenes) throw new Error(`at most ${LIMITS.maxScenes} scenes`);
-  return scenes.map((s, i) => ({
-    id: typeof s?.id === 'string' && /^[a-z0-9-]{1,64}$/.test(s.id) ? s.id : newId(),
-    title: text(s?.title, 80) || `Scene ${i + 1}`,
-    narration: text(s?.narration, LIMITS.maxText),
-    visual: text(s?.visual, LIMITS.maxText),
-    durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, 3),
-    color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
-  }));
+  const seen = new Set();
+  return scenes.map((s, i) => {
+    let id = typeof s?.id === 'string' && /^[a-z0-9-]{1,64}$/.test(s.id) ? s.id : newId();
+    if (seen.has(id)) id = newId();
+    seen.add(id);
+    return {
+      id,
+      title: text(s?.title, 80) || `Shot ${i + 1}`,
+      narration: text(s?.narration, 400),
+      visual: text(s?.visual, LIMITS.maxText),
+      motion: text(s?.motion, LIMITS.maxText),
+      durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
+      color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
+    };
+  });
 }
+
+// Merge options from the browser over the current ones, ignoring anything invalid.
+export function sanitizeOptions(input = {}, current = {}) {
+  const o = { ...DEFAULTS, ...current };
+  if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
+  if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
+  for (const key of ['firstPerson', 'sameLook', 'captions']) {
+    if (typeof input[key] === 'boolean') o[key] = input[key];
+  }
+  if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
+  if (typeof input.voice === 'string' && !input.voice.startsWith('-')) o.voice = text(input.voice, 80);
+  return o;
+}
+
+// ---------- Prompts ----------
+const pointOfView = (o) => (o.firstPerson
+  ? "First-person view through the viewer's own eyes. The viewer's face is never seen."
+  : '');
+
+export function picturePrompt(scene, options, withReference) {
+  const reference = withReference
+    ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
+    : '';
+  return [reference, pointOfView(options), scene.visual, options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
+    .filter(Boolean).join(' ');
+}
+
+export const editPrompt = (instruction) =>
+  `${instruction} Keep everything else in image 1 exactly the same: people, faces, hands, clothing, place, light and framing. ${NO_TEXT}`;
+
+export const clipPrompt = (scene, options) => [
+  'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
+  'One continuous shot, no cuts, no scene change.',
+  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : 'Slow, steady camera.',
+  scene.motion || 'Very small natural movement. Quiet room sound.',
+  'Natural sound only, no speech, no music.',
+].join(' ');
+
+// Fingerprints of what a picture or clip was made from. A changed one needs making again.
+export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+export const pictureKey = (scene, o) => fingerprint(scene.visual, o.people, o.look, o.firstPerson, o.sameLook);
+export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);
 
 export function totalDuration(scenes) {
   return scenes.reduce((sum, s) => sum + s.durationSec, 0);

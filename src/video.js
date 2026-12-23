@@ -11,7 +11,7 @@ export const HEIGHT = 1280;
 const FPS = 30;
 const FADE = 0.3;
 
-const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
+export const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 
 export function run(cmd, args, { cwd, timeoutMs = 120000 } = {}) {
   return new Promise((resolve, reject) => {
