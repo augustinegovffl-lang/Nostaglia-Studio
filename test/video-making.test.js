@@ -43,6 +43,7 @@ test('one request turns an idea into a finished video', async () => {
   assert.equal(run.status, 'done', run.error);
   const p = await get(id);
   assert.equal(p.title, 'The blanket fort');
+  assert.equal(p.options.year, 1998);
   assert.equal(p.notice, null);
   assert.deepEqual(kinds(0), ['RunnerGenerate', 'RunnerEdit', 'RunnerEdit', 'LTX2MLXGenerate', 'LTX2MLXGenerate', 'LTX2MLXGenerate']);
   const [film] = p.exports;

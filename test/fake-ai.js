@@ -126,6 +126,7 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
 
 export const shotsAnswer = (count) => `Here you go:\n\`\`\`json\n${JSON.stringify({
   title: 'The blanket fort',
+  year: 1998,
   same: 'Two sisters in yellow pyjamas.',
   shots: Array.from({ length: count }, (_, i) => ({
     title: `Beat ${i + 1}`, picture: `A blanket fort in a living room, view ${i + 1}.`, motion: 'The blanket sways. Rain on the window.', line: `We built it from every blanket we had, number ${i + 1}.`,

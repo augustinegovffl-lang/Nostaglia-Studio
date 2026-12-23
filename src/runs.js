@@ -5,7 +5,7 @@ import * as store from './storage.js';
 import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { addVersion, currentClip, currentPicture, dropUnusedMedia, filmKey, mediaDir, mediaOf } from './media.js';
-import { clipKey, clipPrompt, editPrompt, generateStoryboard, pictureKey, picturePrompt } from './storyboard.js';
+import { clipKey, clipPrompt, editPrompt, generateStoryboard, pictureKey, picturePrompt, yearIn } from './storyboard.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
 
@@ -131,11 +131,11 @@ async function write(run) {
   let written;
   let notice = null;
   try {
-    written = await writeShots({ idea, count, firstPerson: options.firstPerson }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+    written = await writeShots({ idea, count, firstPerson: options.firstPerson, year: options.year }, (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
     console.error(err);
-    written = { title: '', people: '', scenes: generateStoryboard(idea, count) };
+    written = { title: '', people: '', year: yearIn(idea), scenes: generateStoryboard(idea, count) };
     notice = `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
   }
   run.kill = null;
@@ -145,6 +145,7 @@ async function write(run) {
     p.notice = notice;
     if (written.title) p.title = written.title;
     p.options.people = written.people;
+    p.options.year ??= written.year ?? yearIn(idea) ?? 1996;
     dropUnusedMedia(p);
   });
   // Template shots are only a starting point, so don't spend an hour turning them into a video.

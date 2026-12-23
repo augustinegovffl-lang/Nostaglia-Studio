@@ -4,20 +4,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
-import { LIMITS, sanitizeScenes } from './storyboard.js';
+import { cleanYear, LIMITS, sanitizeScenes } from './storyboard.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
-export function writerPrompt({ idea, count, firstPerson }) {
+export function writerPrompt({ idea, count, firstPerson, year }) {
   const words = Math.floor(LIMITS.maxDuration * 2.2);
   const system = `You write short vertical nostalgia videos. A video is a row of separate ${LIMITS.maxDuration} second AI clips. For each clip, a picture model first makes the opening picture, then a video model makes it move.
 
+Rules for "year":
+- ${year ? `It is ${year}.` : 'The year the memory happens. If the idea gives no year or age to work it out from, choose one between 1988 and 2002 that suits it.'} Every object, piece of clothing and piece of furniture must fit that year.
+
 Rules for "picture":
+- Show the memory's main activity happening right now, with the objects it needs in plain view and in use. For a memory of playing a video game, that is the switched-on television, the console and the controllers in people's hands. Never show people just sitting there.
 - Two or three plain sentences about one frozen moment: the place, the objects, the light, and who is where.
 - The picture model sees one shot at a time and remembers nothing, so describe the place and people in full every time.
-- Name real, ordinary details of the period (materials, furniture, toys, weather). Avoid vague words like "nostalgic".
+- Describe every period object by how it looks, because the picture model draws modern ones otherwise: "a bulky tube television with a small curved screen", not "a TV". Avoid vague words like "nostalgic".
 - No readable words, logos or brand names. No famous people. Use original characters and designs, never ones from existing films, shows or games.
-${firstPerson ? "- Everything is seen through the viewer's own eyes. The viewer's hands may reach in from the bottom of the frame. Never show the viewer's face or body from outside." : '- The camera watches the scene from close by, like a film.'}
+${firstPerson ? "- Everything is seen through the viewer's own eyes. In each shot, either the viewer's two hands hold or touch one named object in the lower middle of the picture, or leave the viewer's hands out completely. Never mention the viewer's legs or feet. Never show the viewer's face or body from outside." : '- The camera watches the scene from close by, like a film.'}
 
 Rules for "motion":
 - One or two sentences with one small, simple movement that fits in ${LIMITS.maxDuration} seconds, then the natural sounds. No speech and no cuts.
@@ -30,7 +34,7 @@ Rules for "same":
 - One or two sentences on what must look identical in every shot: the main people's age, hair and clothing, or the main object. Leave it empty if nothing repeats.
 
 Answer with JSON only, in exactly this form:
-{"title": "...", "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
+{"title": "...", "year": 1996, "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
   return { system, user: `Write exactly ${count} shots for this idea:\n${idea}` };
 }
 
@@ -51,16 +55,17 @@ export function parseShots(answer, count) {
   if (shots.length < count) return null;
   return {
     title: typeof data.title === 'string' ? data.title.trim().slice(0, 80) : '',
+    year: cleanYear(data.year),
     people: typeof data.same === 'string' ? data.same.trim() : '',
     scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: s.picture, motion: s.motion, narration: s.line }))),
   };
 }
 
-export async function writeShots({ idea, count, firstPerson }, onChild) {
+export async function writeShots({ idea, count, firstPerson, year }, onChild) {
   const model = writerModelDir();
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const answer = await ask({ model, ...writerPrompt({ idea, count, firstPerson }), max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
+    const answer = await ask({ model, ...writerPrompt({ idea, count, firstPerson, year }), max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
     const shots = parseShots(answer, count);
     if (shots) return shots;
   }

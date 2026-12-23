@@ -38,6 +38,9 @@
               <option value="12">About 60 seconds</option>
             </select>
           </label>
+          <label>Year, if you know it
+            <input id="new-year" type="number" min="1900" max="2030" placeholder="1997">
+          </label>
           <label>Voice <select id="new-voice" class="voices"></select></label>
         </div>
         <details>
@@ -92,6 +95,7 @@
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
+              <label>Year <input id="year" type="number" min="1900" max="2030"></label>
               <label>Look <select id="look" class="looks"></select></label>
               <label>Clip quality
                 <select id="quality">

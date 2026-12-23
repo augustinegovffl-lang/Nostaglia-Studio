@@ -85,7 +85,7 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
       idea: $('#idea').value,
       sceneCount: Number($('#scene-count').value),
       then: e.submitter?.value || 'video',
-      options: { look: $('#new-look').value, firstPerson: $('#new-view').value === 'yes', voice: $('#new-voice').value },
+      options: { year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: $('#new-view').value === 'yes', voice: $('#new-voice').value },
     },
   });
   $('#idea').value = '';
@@ -135,6 +135,7 @@ function render() {
   $('#title').value = project.title;
   $('#idea-line').textContent = project.idea;
   for (const key of ['people', 'look', 'quality', 'voice']) $(`#${key}`).value = project.options[key];
+  $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions']) $(`#${key}`).checked = project.options[key];
   renderShots();
   refresh();
@@ -409,6 +410,7 @@ $('#add-shot').addEventListener('click', () => {
 $('#title').addEventListener('input', (e) => { project.title = e.target.value; changed(); });
 for (const key of ['people', 'look', 'quality', 'voice']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
 for (const key of ['firstPerson', 'sameLook', 'captions']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
+$('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
 $('#make').addEventListener('click', () => start({ kind: 'video' }));
 $('#make-pictures').addEventListener('click', () => start({ kind: 'pictures' }));
 $('#stop').addEventListener('click', safely(async () => {

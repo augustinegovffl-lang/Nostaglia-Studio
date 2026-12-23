@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateStoryboard, sanitizeScenes, totalDuration } from '../src/storyboard.js';
+import { generateStoryboard, picturePrompt, pictureKey, sanitizeOptions, sanitizeScenes, totalDuration, yearIn } from '../src/storyboard.js';
 
 test('generates the requested number of scenes from an idea', () => {
   const scenes = generateStoryboard('  Saturday   morning cartoons ', 4);
@@ -22,4 +22,25 @@ test('sanitizes scenes from the browser', () => {
   assert.equal(s.narration.length, 400);
   assert.throws(() => sanitizeScenes(new Array(13).fill({})), /at most 12/);
   assert.equal(totalDuration([{ durationSec: 2 }, { durationSec: 3.5 }]), 5.5);
+});
+
+test('objects are described as they looked in that year', () => {
+  const scene = { visual: 'Two brothers play a video game. The hands of the viewer hold a controller in front of the TV.' };
+  const then = picturePrompt(scene, sanitizeOptions({ year: '1996' }), false);
+  assert.match(then, /The year is 1996/);
+  assert.match(then, /bulky tube set/);
+  assert.match(then, /made-up game/);
+  assert.match(then, /five fingers/);
+  const now = picturePrompt({ visual: 'A TV in a kitchen.' }, sanitizeOptions({ year: 2015 }), false);
+  assert.doesNotMatch(now, /tube set/);
+  assert.match(now, /None of the viewer's own body/);
+  assert.equal(sanitizeOptions({ year: 'soon' }).year, null);
+  assert.equal(yearIn('a rainy day in 1998.'), 1998);
+});
+
+test('pictures made before years existed stay valid', () => {
+  const scene = generateStoryboard('fort', 1)[0];
+  const { year, ...old } = sanitizeOptions();
+  assert.equal(pictureKey(scene, old), pictureKey(scene, sanitizeOptions()));
+  assert.notEqual(pictureKey(scene, old), pictureKey(scene, sanitizeOptions({ year: 1996 })));
 });
