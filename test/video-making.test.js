@@ -209,3 +209,22 @@ test('somebody in a picture becomes the star of a whole video', async () => {
   const asked = (await call('PUT', `/api/projects/${body.id}`, { options: { look: 'real', person: false } })).body;
   assert.equal(asked.options.look, 'film3d', 'a real person never gets the real life look');
 });
+
+test('a clip the person filmed keeps its length and gets music, even when nothing can listen', async () => {
+  const { body } = await call('POST', '/api/projects', { idea: 'My clip', options: { kind: 'own' } });
+  assert.equal(body.options.pitch, 1.4);
+  assert.equal((await call('POST', `/api/projects/${body.id}/runs`, { kind: 'own' })).status, 400);
+  const filmed = path.join(dir, 'filmed.mov');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=640x360:r=30:d=2', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', '-c:v', 'mpeg4', filmed]);
+  assert.equal((await call('POST', `/api/projects/${body.id}/clip`, 'not a video', 'video/mp4')).status, 400);
+  const sent = (await call('POST', `/api/projects/${body.id}/clip`, fs.readFileSync(filmed), 'video/quicktime')).body;
+  assert.ok(sent.clipUrl);
+  await call('POST', `/api/projects/${body.id}/runs`, { kind: 'own' });
+  const run = await finished(body.id);
+  assert.equal(run.status, 'done', run.error);
+  const p = await get(body.id);
+  const [film] = p.exports;
+  assert.ok(Math.abs(film.durationSec - 2) < 0.15, `still 2 seconds: ${film.durationSec}`);
+  assert.equal(film.key, p.filmKey);
+  assert.match(film.warnings[0], /no captions/);
+});

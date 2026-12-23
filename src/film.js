@@ -14,7 +14,7 @@ const CAPTION = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 's
 const PACE = { memory: { lead: 0.25, tail: 0.35 }, story: { lead: 0.04, tail: 0.08 } };
 const ZOOM = 0.14;
 export const ENDING = 2.6;
-const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
+export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 
 // ffprobe sits next to ffmpeg.
 const ffprobe = () => {
@@ -39,7 +39,7 @@ export function output(cmd, args, input, onChild = () => {}) {
 
 export async function probe(file) {
   const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file]));
-  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio') };
+  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: (info.streams || []).some((s) => s.codec_type === 'video') };
 }
 
 // Turn any recording the browser or phone makes into a clean, even voice track.
@@ -71,7 +71,8 @@ export const cleanPicture = (source, target, { width, height }) =>
 export const cleanReference = (source, target) =>
   convertPicture(source, target, "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=16");
 
-const drawCaption = (text, out, big) =>
+// big: false for a full sentence, true for story words in the middle, 'low' to keep them off a face.
+export const drawCaption = (text, out, big) =>
   output(pythonPath(), [CAPTION], JSON.stringify({ text, out, width: FILM.width, height: FILM.height, big }));
 
 // Stories show one or two words at a time. Each gets a share of the time by its length.

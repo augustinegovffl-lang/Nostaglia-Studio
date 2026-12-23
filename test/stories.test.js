@@ -104,3 +104,20 @@ test('the writer tells the story first and picks the scenes after', async () => 
   assert.deepEqual(pet.scenes.map((s) => s.stage.props), [['snail'], ['snail']]);
   assert.deepEqual(Object.keys(pet.cast), ['narrator']);
 });
+
+test('corrected captions keep the moments when the words are said', async () => {
+  const { captionsOf, correctLine, linesOf } = await import('../src/own.js');
+  const words = [['Look', 0, 0.3], ['at', 0.3, 0.4], ['my', 0.4, 0.6], ['dug.', 0.6, 1], ['He', 3, 3.2], ['sings', 3.2, 4]].map(([text, start, end]) => ({ text, start, end }));
+  const lines = linesOf(words);
+  assert.deepEqual(lines.map((l) => l.text), ['Look at my dug.', 'He sings']);
+  const fixed = correctLine(lines[0], 'Look at my dog.');
+  assert.deepEqual(fixed.words[3], { text: 'dog.', start: 0.6, end: 1 });
+  const longer = correctLine(lines[0], 'Look at my big old dog.');
+  assert.equal(longer.words.length, 6);
+  assert.ok(Math.abs(longer.words[5].end - 1) < 1e-9);
+  const back = correctLine(correctLine(longer, ''), 'Hey you');
+  assert.deepEqual([back.words[0].start, Math.round(back.words[1].end * 100) / 100], [0, 1], 'an emptied line can come back');
+  const shown = captionsOf(lines);
+  assert.equal(shown[0].text, 'Look at');
+  assert.ok(shown.find((c) => c.text === 'my dug.').end < 2, 'nothing is left on screen in a pause');
+});

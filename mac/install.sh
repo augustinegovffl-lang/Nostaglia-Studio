@@ -63,6 +63,27 @@ add_narrator() {
 }
 add_narrator || echo "The town narrator could not be added, so the app uses a Mac voice for now. Paste the same line again later to retry."
 
+# Hears the words in clips people film themselves, for the captions.
+add_listener() {
+  local ear="$VOICE/parakeet-110m-en" name="sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8" pack="$VOICE/ear.tar.bz2" try
+  [ -f "$ear/model.int8.onnx" ] && return 0
+  echo "Adding the part that hears words for captions. It's a free download of about 100 MB, and only happens once."
+  mkdir -p "$VOICE" || return 1
+  for try in $(seq 30); do
+    curl -fL --progress-bar -C - -o "$pack" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$name.tar.bz2" && break
+    [ $? = 22 ] && rm -f "$pack"
+    [ "$try" = 30 ] && return 1
+    sleep 2
+  done
+  rm -rf "$VOICE/new" && mkdir "$VOICE/new" && tar xjf "$pack" -C "$VOICE/new"
+  if [ "$(shasum -a 256 "$VOICE/new/$name/model.int8.onnx" 2>/dev/null | cut -d' ' -f1)" != "9177a9146cf32ee0cc8152276ef95116f312018d316be37ccf57f7efea81fc1a" ]; then
+    rm -rf "$pack" "$VOICE/new"
+    return 1
+  fi
+  mv "$VOICE/new/$name" "$ear" && rm -rf "$pack" "$VOICE/new"
+}
+add_listener || echo "Captions for your own videos could not be added. Paste the same line again later to retry."
+
 # Your own pictures are checked for people, so nobody real ends up in a real-looking video.
 add_picture_check() {
   local py="$VOICE/venv/bin/python"

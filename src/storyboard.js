@@ -68,7 +68,8 @@ const NO_TEXT = 'No text, no captions, no logos.';
 const STORY_PITCH = 1.4;
 const PERSON_LOOK = 'film3d';
 export const DEFAULTS = {
-  kind: 'memory', // or 'story': a funny "In this town" short, or 'star': a funny short about somebody in a picture
+  kind: 'memory', // or 'story': a funny "In this town" short, 'star': a funny short about somebody in a picture,
+  // or 'own': a clip the person filmed, with a high voice, captions and music
   person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
   effects: true, // stories only: whooshes and the built-in tune
@@ -147,9 +148,9 @@ export function sanitizeScenes(scenes) {
 export function sanitizeOptions(input = {}, current = {}) {
   const o = { ...DEFAULTS, ...current };
   // "In this town" shorts are known for a fast, high voice, so new stories start with one.
-  if (['story', 'star'].includes(input.kind) && current.pitch === undefined) o.pitch = STORY_PITCH;
+  if (['story', 'star', 'own'].includes(input.kind) && current.pitch === undefined) o.pitch = STORY_PITCH;
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
-  if (['memory', 'story', 'star'].includes(input.kind)) o.kind = input.kind;
+  if (['memory', 'story', 'star', 'own'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person']) {

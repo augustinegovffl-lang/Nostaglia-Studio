@@ -25,9 +25,11 @@ The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missi
 | FLUX.2 klein 4B (8-bit) | Pictures |
 | LTX-2.3 distilled (8-bit) | Clips with natural sound |
 | Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The town narrator. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
+| NVIDIA Parakeet 110M (CC BY 4.0) through sherpa-onnx | Hears the words in your own clips for the captions. The installer adds it, about 100 MB |
+| YuNet face finder (MIT) through OpenCV | Checks your pictures for people. Comes with the app |
 | Gemma 3 12B (4-bit) | Writes the shots. Without it, the app uses a simple template and says so |
 
-The app itself never downloads models; only the installer adds the narrator's voice. Check the LTX-2.3 licence before using it in a product for customers.
+The app itself never downloads models; only the installer adds the narrator's voice and the caption listener. Check the LTX-2.3 licence before using it in a product for customers.
 
 ## Run it from the source folder
 

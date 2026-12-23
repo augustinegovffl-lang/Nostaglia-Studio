@@ -15,6 +15,7 @@ import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
 import { listVoices } from './src/voice.js';
+import { cleanClip, correctLine, ownKey } from './src/own.js';
 import { lookAtPicture } from './src/look.js';
 import { PICTURE } from './src/comfy.js';
 import { cleanCast } from './public/stage-words.js';
@@ -35,6 +36,7 @@ const MIME = {
   '.wav': 'audio/wav',
 };
 const MAX_UPLOAD = 200 * 1024 * 1024;
+const MAX_CLIP = 800 * 1024 * 1024; // a few minutes from a phone
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -85,13 +87,13 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, shots: describeMedia(project), filmKey: filmKey(project), referenceUrl: url(project.reference), starUrl: url(currentStar(project)) };
+  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), referenceUrl: url(project.reference), starUrl: url(currentStar(project)) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
-async function takeUpload(req, id, { type, name, convert }) {
-  if (!String(req.headers['content-type']).startsWith(`${type}/`)) throw new HttpError(415, `Choose ${type === 'image' ? 'a picture' : 'a sound file'}.`);
-  const bytes = await readBytes(req, MAX_UPLOAD);
+async function takeUpload(req, id, { type, name, convert, limit = MAX_UPLOAD }) {
+  if (!String(req.headers['content-type']).startsWith(`${type}/`)) throw new HttpError(415, `Choose ${{ image: 'a picture', audio: 'a sound file', video: 'a video' }[type]}.`);
+  const bytes = await readBytes(req, limit);
   if (!bytes.length) throw new HttpError(400, 'That file is empty.');
   const dir = mediaDir(id);
   fs.mkdirSync(dir, { recursive: true });
@@ -100,6 +102,7 @@ async function takeUpload(req, id, { type, name, convert }) {
   try {
     await convert(raw, path.join(dir, name));
   } catch (err) {
+    if (err.status) throw err;
     console.error(err);
     throw new HttpError(400, 'That file could not be read. Try another one.');
   } finally {
@@ -143,7 +146,7 @@ async function handle(req, res) {
     throw new HttpError(403, 'Open this page at http://127.0.0.1');
   }
   // Only accept writes that a form on another website can't send without the browser asking first.
-  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|image\/|audio\/)/.test(String(req.headers['content-type'] || ''))) {
+  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|image\/|audio\/|video\/)/.test(String(req.headers['content-type'] || ''))) {
     throw new HttpError(415, 'content-type must be application/json');
   }
 
@@ -206,8 +209,8 @@ async function handle(req, res) {
         // 3D shots can be looked at straight away, without making anything first.
         if (ready && isStage(options) && body.then === 'pictures') return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: body.then === 'pictures' ? 'pictures' : 'video' });
-        // A star video waits for its picture, which is sent next.
-        else if (options.kind !== 'star') startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
+        // A star waits for its picture and an own video for its clip, which are sent next.
+        else if (!['star', 'own'].includes(options.kind)) startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
         return send(res, 201, view(project));
       }
       if (b && !c) {
@@ -220,6 +223,7 @@ async function handle(req, res) {
           if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
           if (body.scenes !== undefined) project.scenes = sanitizeScenes(body.scenes);
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
+          if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
           if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
           return send(res, 200, view(store.saveProject(project)));
         }
@@ -255,6 +259,16 @@ async function handle(req, res) {
         if (project.reference) fs.rmSync(path.join(mediaDir(b), project.reference.file), { force: true });
         project.reference = { file };
         project.looks = looks;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'clip' && m === 'POST') {
+        if (needProject(b).options.kind !== 'own') throw new HttpError(400, 'This video is not made from your own clip.');
+        const file = await takeUpload(req, b, { type: 'video', name: `own-${Date.now()}.mp4`, convert: cleanClip, limit: MAX_CLIP });
+        const { seconds } = await probe(path.join(mediaDir(b), file));
+        const project = needProject(b);
+        if (project.clip) fs.rmSync(path.join(mediaDir(b), project.clip.file), { force: true });
+        project.clip = { file, seconds };
+        delete project.lines;
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'music') {

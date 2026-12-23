@@ -29,6 +29,7 @@
         <div class="kinds" role="radiogroup" aria-label="What do you want to make?">
           <label><input type="radio" name="kind" value="story" checked> <span><strong>Funny weird story</strong> A town with one strange rule</span></label>
           <label><input type="radio" name="kind" value="star"> <span><strong>Use my picture</strong> Whoever is in it becomes the star</span></label>
+          <label><input type="radio" name="kind" value="own"> <span><strong>Use my video</strong> Adds a high voice, captions and music</span></label>
           <label><input type="radio" name="kind" value="memory"> <span><strong>A memory</strong> Something you remember</span></label>
         </div>
         <div class="for-star star-picture">
@@ -37,12 +38,20 @@
           <input type="file" id="star-file" accept="image/*" hidden>
           <p class="hint">Use a clear picture with only the star in it. A photo of a real person becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
         </div>
+        <div class="for-own star-picture">
+          <h2>Which video?</h2>
+          <button type="button" id="own-pick" class="star-pick"><video id="own-preview" muted playsinline hidden></video><span id="own-text">Choose a video you filmed</span></button>
+          <input type="file" id="own-file" accept="video/*,.mov,.mp4,.m4v" hidden>
+          <p class="hint">Up to 3 minutes. The app makes your voice high, writes what you say on the screen and adds a light tune. Your picture stays as you filmed it.</p>
+        </div>
+        <div class="not-own">
         <h2 id="idea-title">What do you remember?</h2>
         <textarea id="idea" rows="5" maxlength="1500" required
           placeholder="Building a blanket fort with my sister on a rainy Saturday in 1998, with torches and a stack of comics"></textarea>
         <div class="row" id="surprise-row"><button type="button" id="surprise">Surprise me</button><button type="button" id="huss">Use the huss story</button></div>
         <p class="hint" id="idea-hint"></p>
-        <div class="fields">
+        </div>
+        <div class="fields not-own">
           <label>Length
             <select id="scene-count"></select>
           </label>
@@ -52,7 +61,7 @@
           </label>
           <label>Voice <select id="new-voice" class="voices"></select></label>
         </div>
-        <details class="for-ai">
+        <details class="for-ai not-own">
           <summary>More choices</summary>
           <div class="fields">
             <label class="for-shorts for-ai">Movement
@@ -72,7 +81,7 @@
         </details>
         <div class="row">
           <button class="primary big" name="go" value="video">Make my video</button>
-          <button class="big" name="go" value="pictures">Show me the pictures first</button>
+          <button class="big not-own" name="go" value="pictures">Show me the pictures first</button>
         </div>
         <p class="hint">It's free and made on this Mac. You can change any part afterwards.</p>
       </form>
@@ -100,9 +109,13 @@
             </div>
           </div>
 
-          <div class="between"><h2>Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
+          <div class="between"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
+          <div class="for-own">
+            <p class="hint">Fix any word that was heard wrong. Empty a line to leave it out.</p>
+            <div id="lines" class="lines"></div>
+          </div>
           <div id="shots" class="shots"></div>
-          <button id="add-shot">Add a shot</button>
+          <button id="add-shot" class="not-own">Add a shot</button>
 
           <details class="card for-3d">
             <summary>Characters</summary>
@@ -113,19 +126,19 @@
 
           <details class="card">
             <summary>Voice, music and look</summary>
-            <label class="for-ai">What stays the same in every shot
+            <label class="for-ai not-own">What stays the same in every shot
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
               <label class="for-memory">Year <input id="year" type="number" min="1900" max="2030"></label>
-              <label>Look <select id="look" class="looks"></select></label>
-              <label class="for-ai">Clip quality
+              <label class="not-own">Look <select id="look" class="looks"></select></label>
+              <label class="for-ai not-own">Clip quality
                 <select id="quality">
                   <option value="full">Best</option>
                   <option value="draft">Quick draft</option>
                 </select>
               </label>
-              <label>Voice <select id="voice" class="voices"></select></label>
+              <label class="not-own">Voice <select id="voice" class="voices"></select></label>
               <label>How high the voice is
                 <select id="pitch">
                   <option value="1">Normal</option>
@@ -138,17 +151,17 @@
               </label>
             </div>
             <label class="tick for-memory"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
-            <label class="tick for-ai"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
+            <label class="tick for-ai not-own"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
-            <label class="tick for-shorts"><input type="checkbox" id="effects"> Add whooshes, and a light tune if you have no music</label>
+            <label class="tick for-shorts"><input type="checkbox" id="effects"> <span class="not-own">Add whooshes, and a light tune if you have no music</span><span class="for-own">Add a light tune if you have no music</span></label>
             <div class="row" id="music"></div>
           </details>
 
           <details class="card">
             <summary>Start over, delete and cost</summary>
             <div class="row">
-              <button id="rewrite">Write new shots from the idea</button>
-              <button id="test-export">Make a silent test with coloured cards</button>
+              <button id="rewrite" class="not-own">Write new shots from the idea</button>
+              <button id="test-export" class="not-own">Make a silent test with coloured cards</button>
               <button id="delete" class="danger">Delete this video</button>
             </div>
             <div id="tests" class="hint"></div>

@@ -11,10 +11,11 @@ import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKe
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
+import { canListen, dressClip, listen, ownKey } from './own.js';
 
 class Stopped extends Error {}
 
-const KINDS = ['write', 'star', 'pictures', 'video', 'picture', 'clip', 'join'];
+const KINDS = ['write', 'star', 'pictures', 'video', 'picture', 'clip', 'join', 'own'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -26,7 +27,8 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (!['video', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
   const project = store.getProject(projectId);
-  if (kind !== 'write' && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
+  if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
+  if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
   if (['picture', 'clip'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
     throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
   }
@@ -102,6 +104,7 @@ function change(run, edit) {
 }
 
 async function perform(run) {
+  if (run.kind === 'own') return dress(run);
   if (run.kind === 'write') {
     await write(run);
     if (!run.then) return;
@@ -363,6 +366,42 @@ async function join(run) {
     },
   });
   if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
+  addFilm(run, { file, target, seconds, warnings, key, now });
+}
+
+// A clip the person filmed. Its words are heard once, and can be corrected before making it again.
+async function dress(run) {
+  const project = store.getProject(run.projectId);
+  const dir = store.projectDir(project.id);
+  const clip = path.join(mediaDir(project.id), project.clip.file);
+  let { lines } = project;
+  let warning = null;
+  if (!lines && project.options.captions) {
+    run.step = 'Listening to what you say';
+    try {
+      if (!canListen()) throw new Error('the listener is not installed');
+      lines = await listen(clip, path.join(dir, 'listen'), (child) => { run.kill = () => child.kill('SIGKILL'); });
+      if (!lines.length) warning = 'No words were heard, so there are no captions.';
+    } catch (err) {
+      check(run)();
+      console.error(err);
+      warning = 'The words could not be written down, so there are no captions. Paste the install line again to add the part that listens.';
+    }
+    run.kill = null;
+    check(run)();
+    if (lines) change(run, (p) => { if (p.clip.file === project.clip.file) p.lines = lines; });
+  }
+  run.step = 'Making your video';
+  const now = new Date().toISOString();
+  const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(dir, 'exports', file);
+  const { options, music } = project;
+  const { seconds, warnings } = await dressClip({ clip, lines, options, music: music && path.join(mediaDir(project.id), music.file), workDir: path.join(dir, 'join'), target });
+  if (warning) warnings.push(warning);
+  addFilm(run, { file, target, seconds, warnings, key: ownKey({ ...project, lines }), now });
+}
+
+function addFilm(run, { file, target, seconds, warnings, key, now }) {
   change(run, (p) => {
     p.exports = [
       { file, url: `/files/${p.id}/exports/${file}`, bytes: fs.statSync(target).size, width: FILM.width, height: FILM.height, durationSec: seconds, warnings, costUsd: 0, film: true, key, createdAt: now },

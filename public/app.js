@@ -91,6 +91,7 @@ const FORMS = {
     placeholder: 'My cat Biscuit gets a job at a bank and becomes the boss', look: 'film3d',
     lengths: [[10, 'About 15 seconds'], [20, 'About 30 seconds'], [30, 'About 45 seconds']],
   },
+  own: { title: '', hint: '', placeholder: '', look: 'film', lengths: [[1, '']] },
   memory: {
     title: 'What do you remember?', hint: 'Say who was there, where you were and what happened. Small details make better shots.',
     placeholder: 'Building a blanket fort with my sister on a rainy Saturday, with torches and a stack of comics', look: 'film',
@@ -100,8 +101,9 @@ const FORMS = {
 let rules = [];
 let looks = [];
 const is3d = (look) => !!looks.find((l) => l.id === look)?.stage;
+const isOwn = () => project.options.kind === 'own';
 const projectIs3d = () => is3d(project.options.look);
-const canMake = () => (projectIs3d() ? engine?.ready3d : engine?.ready);
+const canMake = () => isOwn() || (projectIs3d() ? engine?.ready3d : engine?.ready);
 // The 3D looks tell stories. They are only listed for a memory that already uses one.
 const lookOptions = (kind, current) => looks.filter((l) => kind !== 'memory' || !l.stage || l.id === current).map((l) => el('option', { value: l.id, textContent: l.label }));
 const formKind = () => $('#new-form [name=kind]:checked').value;
@@ -116,6 +118,7 @@ function setUpForm() {
   if ($('#idea').value.startsWith('In this town')) $('#idea').value = '';
   const kind = formKind();
   const form = FORMS[kind];
+  $('#idea').required = kind !== 'own';
   $('#idea-title').textContent = form.title;
   $('#idea-hint').textContent = form.hint;
   $('#idea').placeholder = form.placeholder;
@@ -140,6 +143,39 @@ function setStar(file) {
   if (file) $('#star-preview').src = URL.createObjectURL(file);
   $('#star-text').textContent = file ? 'This is your star. Click to choose another picture.' : 'Choose a picture, or paste one here';
 }
+// A clip the person filmed only needs the clip itself.
+let ownClip = null;
+function setOwn(file) {
+  ownClip = file || null;
+  URL.revokeObjectURL($('#own-preview').src);
+  $('#own-preview').hidden = !file;
+  if (file) $('#own-preview').src = URL.createObjectURL(file);
+  $('#own-text').textContent = file ? `${file.name} is ready. Click to choose another one.` : 'Choose a video you filmed';
+}
+$('#own-pick').addEventListener('click', () => $('#own-file').click());
+$('#own-file').addEventListener('change', (e) => { if (e.target.files[0]) setOwn(e.target.files[0]); e.target.value = ''; });
+async function makeOwn() {
+  if (!ownClip) throw new Error('Choose a video first.');
+  const button = $('#new-form [name=go][value=video]');
+  const idea = ownClip.name.replace(/\.\w+$/, '') || 'My video';
+  button.disabled = true;
+  button.textContent = 'Getting your video ready';
+  let created;
+  try {
+    created = await api('/api/projects', { method: 'POST', body: { idea, options: { kind: 'own' } } });
+    await api(`/api/projects/${created.id}/clip`, { method: 'POST', raw: ownClip, type: ownClip.type || 'video/mp4' });
+    await api(`/api/projects/${created.id}/runs`, { method: 'POST', body: { kind: 'own' } });
+  } catch (err) {
+    if (created) await api(`/api/projects/${created.id}`, { method: 'DELETE', body: {} }).catch(() => {});
+    throw err;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Make my video';
+  }
+  setOwn(null);
+  await refreshStatus();
+  await openProject(created.id);
+}
 $('#star-pick').addEventListener('click', () => $('#star-file').click());
 $('#star-file').addEventListener('change', (e) => { if (e.target.files[0]) setStar(e.target.files[0]); e.target.value = ''; });
 document.addEventListener('paste', (e) => {
@@ -161,6 +197,7 @@ $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
   e.preventDefault();
+  if (formKind() === 'own') return makeOwn();
   const star = formKind() === 'star';
   if (star && !starPicture) throw new Error('Choose a picture of your star first.');
   const then = e.submitter?.value || 'video';
@@ -201,8 +238,8 @@ async function flushSave() {
   if (!saveTimer || !project) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const { id, title, scenes, options, cast } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options, cast } });
+  const { id, title, scenes, options, cast, lines } = project;
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options, cast, lines } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -219,6 +256,7 @@ async function flushSave() {
 function take(saved) {
   const { shots, exports, music, notice, filmKey } = saved;
   Object.assign(project, { shots, exports, music, notice, filmKey });
+  if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   refresh();
 }
 
@@ -232,12 +270,21 @@ function render() {
   showKind(project.options.kind, project.options.look);
   $('#look').replaceChildren(...lookOptions(project.options.kind, project.options.look));
   $('#title').value = project.title;
-  $('#idea-line').textContent = project.idea;
+  $('#idea-line').textContent = isOwn() ? '' : project.idea;
+  $('#parts-title').textContent = isOwn() ? 'Your captions' : 'Your shots';
+  renderLines();
   for (const key of ['people', 'look', 'quality', 'voice', 'pitch']) $(`#${key}`).value = project.options[key];
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
   renderShots();
   refresh();
+}
+
+// What was said in the person's own clip, line by line.
+function renderLines() {
+  $('#lines').replaceChildren(...(project.lines || []).map((line, i) => el('input', {
+    value: line.text, maxLength: 300, 'aria-label': `Caption ${i + 1}`, oninput: (e) => { line.text = e.target.value; changed(); },
+  })));
 }
 
 function renderShots() {
@@ -258,7 +305,7 @@ function refresh() {
     $('#progress-note').textContent = [
       run.total > 1 && `${run.done} of ${run.total} finished`,
       run.secondsLeft && `${duration(run.secondsLeft)} left`,
-      projectIs3d() ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
+      !isOwn() && projectIs3d() ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
     ].filter(Boolean).join('. ').replace(/\.\./g, '.');
     $('#stop').disabled = run.step === 'Stopping';
   }
@@ -266,7 +313,7 @@ function refresh() {
   $('#failed').textContent = run?.status === 'failed' ? `It stopped: ${run.error} Finished shots are safe, so you can press the button again to carry on.` : '';
   $('#notice').hidden = !project.notice;
   $('#notice').textContent = project.notice || '';
-  $('#workspace').hidden = !project.scenes.length;
+  $('#workspace').hidden = !project.scenes.length && !(isOwn() && project.clip && !busy);
 
   const states = project.scenes.map((s) => project.shots[s.id] || {});
   const clips = states.filter((s) => !s.ready).length;
@@ -297,12 +344,12 @@ function renderFilm(film) {
   if (!film || shownFilm === film.url) return;
   shownFilm = film.url;
   $('#film').replaceChildren(
-    el('video', { src: film.url, poster: project.shots[project.scenes[0]?.id]?.picture || '', controls: true, playsInline: true, preload: 'metadata' }),
+    el('video', { src: film.url, poster: project.shots?.[project.scenes[0]?.id]?.picture || '', controls: true, playsInline: true, preload: 'metadata' }),
     el('div', {}, [
       el('h2', { textContent: 'Your video is ready' }),
       el('p', { textContent: `${Math.round(film.durationSec)} seconds long` }),
       ...(film.warnings || []).map((w) => el('p', { class: 'warn', textContent: w })),
-      el('p', { class: 'hint', textContent: 'Want something different? Change any shot below.' }),
+      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : 'Want something different? Change any shot below.' }),
       el('a', { class: 'button primary big', href: film.url, download: `${project.title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}.mp4`, textContent: 'Save to Downloads' }),
     ]),
   );
@@ -617,7 +664,7 @@ for (const key of ['people', 'look', 'quality', 'voice', 'pitch']) $(`#${key}`).
 for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
 $('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
 $('#look').addEventListener('change', render); // 3D shots have different controls
-$('#make').addEventListener('click', () => start({ kind: 'video' }));
+$('#make').addEventListener('click', () => start({ kind: isOwn() ? 'own' : 'video' }));
 $('#make-pictures').addEventListener('click', () => start({ kind: 'pictures' }));
 $('#stop').addEventListener('click', safely(async () => {
   await api(`${base()}/stop`, { method: 'POST', body: {} });
