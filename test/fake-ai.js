@@ -30,14 +30,18 @@ export function fakeTools(dir, answer) {
   make(path.join(modules, 'mlx_lm/sample_utils.py'), 'def make_sampler(**k): return None\n');
   make(path.join(modules, 'answer.txt'), answer);
   make(path.join(modules, 'mlx_lm/__init__.py'), `
-import os
+import os, re
 class Tokenizer:
     def apply_chat_template(self, messages, add_generation_prompt): return messages[0]["content"]
 class Part:
     def __init__(self, text): self.text = text
 def load(model): return None, Tokenizer()
-def stream_generate(*a, **k):
-    yield Part(open(os.path.join(os.path.dirname(__file__), "..", "answer.txt")).read())
+def stream_generate(model, tokenizer, prompt, **k):
+    text = open(os.path.join(os.path.dirname(__file__), "..", "answer.txt")).read()
+    if "Write a plan" in prompt: # a story: first only its lines
+        lines = re.findall(r'"line":"([^"]*)"', text)
+        text = "\\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
+    yield Part(text)
 `);
   const say = path.join(dir, 'say');
   make(say, `#!/bin/sh

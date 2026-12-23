@@ -1,6 +1,5 @@
 // Storyboards: options, validation, prompts for the AI models, and a built-in template
 // for when the local AI writer isn't available. No network.
-import { BURSTS } from './delivery.js';
 import crypto from 'node:crypto';
 import { cleanStage } from '../public/stage-words.js';
 import { newId } from './storage.js';
@@ -36,7 +35,7 @@ export const isStage = (options) => LOOKS[options.look].stage === true;
 const isDrawn = (o) => LOOKS[o.look].drawn === true;
 const NO_TEXT = 'No text, no captions, no logos.';
 
-const STORY_PITCH = 1.3;
+const STORY_PITCH = 1.4;
 export const DEFAULTS = {
   kind: 'memory', // or 'story': a funny "In this town" short
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
@@ -48,7 +47,6 @@ export const DEFAULTS = {
   year: null, // when it happened; decides what the objects look like
   quality: 'full',
   voice: '', // name of a Mac voice, or empty for none
-  burst: 'crack', // how the special word of a story is shouted
   pitch: 1, // how much higher the voice is played, 1 to 2
   captions: true,
 };
@@ -125,7 +123,6 @@ export function sanitizeOptions(input = {}, current = {}) {
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
-  if (BURSTS.includes(input.burst)) o.burst = input.burst;
   if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);

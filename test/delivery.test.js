@@ -4,6 +4,7 @@ import { delivery, magicWord, moodOf, split } from '../src/delivery.js';
 
 test('the word in quotes in the first line is the magic word', () => {
   assert.equal(magicWord('In this town, every time you say "huss," a new kid pops out.'), 'huss');
+  assert.equal(magicWord('In this town, every time you say "huss, huss, huss," a new kid pops out.'), 'huss');
   assert.equal(magicWord('In this town, stairs need compliments.'), null);
   assert.equal(magicWord('In this town, "we are all very tired today" is a greeting.'), null);
 });
@@ -21,13 +22,20 @@ test('a line is split without losing any of its words', () => {
 test('the voice follows what happens in the shot', () => {
   assert.equal(moodOf('I drop my sandwich.', { actors: [{ do: 'panic', face: 'scared' }] }), 'panic');
   assert.equal(moodOf('She whispers to the goose.', { actors: [{ do: 'stand', face: 'happy' }] }), 'hush');
-  const place = { at: 4, count: 12, magic: 'huss', pitch: 1.3 };
+  const place = { at: 4, count: 12, magic: 'soup', pitch: 1.3 };
   const [calm] = delivery({ text: 'He sleeps.', stage: { actors: [{ do: 'sleep' }] } }, place);
-  const [told, magic] = delivery({ text: 'I run and say huss', stage: { actors: [{ do: 'run' }] } }, place);
+  const [told, magic] = delivery({ text: 'I run and say soup', stage: { actors: [{ do: 'run' }] } }, place);
   assert.ok(magic.pitch > told.pitch && told.pitch > calm.pitch);
   assert.ok(magic.speed > told.speed && told.speed > calm.speed);
-  const again = delivery({ text: 'I panic. "Huss, huss, huss!"' }, place);
-  assert.deepEqual(again.map((p) => p.text), ['I panic.', '"Huss,', 'huss,', 'huss!"']);
+  const again = delivery({ text: 'I panic. "Soup, soup, soup!"' }, place);
+  assert.deepEqual(again.map((p) => p.text), ['I panic.', '"Soup,', 'soup,', 'soup!"']);
   assert.ok(again[3].pitch > again[1].pitch);
   assert.ok(magic.gain > told.gain && told.gain > calm.gain);
+});
+
+test('"huss" is a sound of its own, in quick rows of three', () => {
+  const pieces = delivery({ text: 'I panic. "Huss, huss, huss! Huss, huss, huss!" Oh no.' }, { at: 4, count: 12, magic: 'huss', pitch: 1.4 });
+  assert.deepEqual(pieces.map((p) => p.sound || p.text), ['I panic.', ...Array(6).fill('huss'), 'Oh no.']);
+  assert.ok(pieces.slice(1, 7).every((p) => p.magic && p.pitch === 1));
+  assert.deepEqual(pieces.map((p) => p.pause > 0.1), [false, true, false, false, true, false, false, true]);
 });

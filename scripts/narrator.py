@@ -138,90 +138,12 @@ def save(name, samples):
         f.writeframes((samples * 32767).astype("<i2").tobytes())
 
 
-# Play at a changing speed: rate_at gets the place in the sound, from 0 to 1.
-def tape(samples, rate, speed_at):
-    curve = speed_at(np.linspace(0, 1, len(samples)))
-    heard = np.concatenate([[0], np.cumsum(1 / curve)]) / rate
-    times = np.arange(int(heard[-1] * OUT_RATE)) / OUT_RATE
-    finer = 4
+# The narrators of these shorts sound close and bright, so soften the low sounds and bring out the clear ones.
+def brighten(samples):
     spectrum = np.fft.rfft(samples)
-    fine = np.fft.irfft(np.pad(spectrum, (0, len(samples) * finer // 2 + 1 - len(spectrum))), len(samples) * finer) * finer
-    return np.interp(np.interp(times, heard, np.arange(len(heard))) * finer, np.arange(len(fine)), fine)
-
-
-# Longer or shorter without changing how high it is: overlapping pieces, each placed where it fits best.
-def stretch(samples, rate, times):
-    size, hop, seek = rate // 25, rate // 50, rate // 90
-    window = np.hanning(size)
-    padded = np.concatenate([samples, np.zeros(size + seek * 2)])
-    out = np.zeros(int(len(samples) * times) + size * 2)
-    weight = np.full(len(out), 1e-6)
-    last = 0
-    for n in range(int(len(samples) * times) // hop):
-        at = int(n * hop / times)
-        if n:
-            wanted = padded[last + hop:last + hop + size]
-            tries = range(max(0, at - seek), at + seek, 4)
-            at = max(tries, key=lambda t: float(np.dot(padded[t:t + size][:len(wanted)], wanted)))
-        piece = padded[at:at + size]
-        out[n * hop:n * hop + size] += piece * window
-        weight[n * hop:n * hop + size] += window
-        last = at
-    return (out / weight)[:int(len(samples) * times)]
-
-
-# The loudest stretch of the word, which is its vowel, as (start, end).
-def vowel(samples, rate):
-    step = rate // 100
-    heights = melody(samples, rate)
-    power = np.array([np.sqrt((samples[i * step:(i + 2) * step] ** 2).mean()) for i in range(len(heights))])
-    strong = np.flatnonzero(power > power.max() * 0.45)
-    return strong[0] * step, min(len(samples), (strong[-1] + 1) * step)
-
-
-def up(semitones):
-    return 2 ** (np.asarray(semitones) / 12)
-
-
-# The magic word of a story bursts out in one of these ways. say(speaker, speed) speaks the word.
-def burst(kind, say, speaker, rate, pitch):
-    word = say(speaker, 0.85)
-    start, end = vowel(word, rate)
-    # The hiss at the end is not raised as much, or nobody could hear it.
-    hiss = tape(word[end:], rate, lambda t: np.full(len(t), pitch * 0.8)) * 2
-    if kind == "crack":  # a scream that breaks
-        long = np.concatenate([word[:start], stretch(word[start:end], rate, 4)])
-        sound = tape(long, rate, lambda t: pitch * up(np.where(t < 0.3, t * 14, np.where(t < 0.42, -5, 9 + 2 * np.sin(t * 95)))))
-        return np.concatenate([np.tanh(sound / np.abs(sound).max() * 5) * np.abs(sound).max(), hiss])
-    if kind == "long":  # HUUUUUSSS, higher and higher
-        long = np.concatenate([word[:start], stretch(word[start:end], rate, 7)])
-        sound = tape(long, rate, lambda t: pitch * up(-4 + 13 * t ** 1.4 + np.sin(t * 70) * 0.7))
-        return np.concatenate([sound, tape(stretch(word[end:], rate, 2), rate, lambda t: np.full(len(t), pitch * 0.8)) * 2])
-    if kind == "stutter":  # hu-hu-hu-hu-HUSS
-        cut = word[:start + int((end - start) * 0.45)]
-        fade = np.minimum(1, np.arange(len(cut), 0, -1) / (rate * 0.012))
-        parts = []
-        for n in range(6):
-            parts += [tape(cut * fade, rate, lambda t, n=n: np.full(len(t), pitch * up(n * 1.6 - 3))), np.zeros(int(OUT_RATE * 0.02))]
-        return np.concatenate(parts + [tape(word[:end], rate, lambda t: pitch * up(8 + 4 * t)) * 1.5, hiss])
-    if kind == "crowd":  # a whole town of kids, with an echo
-        chance = np.random.default_rng(5)
-        voices = [say(s, 0.85) for s in (speaker, 2, 3, 14, 18)]
-        out = np.zeros(int(OUT_RATE * 2.2))
-        for n in range(16):
-            one = tape(voices[n % len(voices)], rate, lambda t, h=chance.uniform(-1, 9): pitch * up(h - 2 * t))
-            one /= np.abs(one).max()
-            at = int(OUT_RATE * chance.uniform(0, 0.16))
-            out[at:at + len(one)] += one[:len(out) - at]
-        dry = out.copy()
-        for n, delay in enumerate((0.24, 0.48, 0.72, 0.96)):
-            shift = int(OUT_RATE * delay)
-            out[shift:] += dry[:-shift] * 0.5 ** (n + 1)
-        return np.tanh(out / np.abs(out).max() * 2.5)
-    # a wobbly cartoon yelp
-    long = np.concatenate([word[:start], stretch(word[start:end], rate, 5)])
-    sound = tape(long, rate, lambda t: pitch * up(3 + 5 * np.sin(np.pi * t) + 6 * np.sin(2 * np.pi * (3 + 3 * t) * t * 1.4)))
-    return np.concatenate([sound, hiss])
+    pitches = np.fft.rfftfreq(len(samples), 1 / OUT_RATE)
+    boost = np.interp(pitches, [0, 300, 700, 1000, 2700, 4500, 7000], [-4, -3, 0, 5, 9, 5, 1])
+    return np.fft.irfft(spectrum * 10 ** (boost / 20), len(samples))
 
 
 def main():
@@ -236,15 +158,6 @@ def main():
     for line in job["lines"]:
         text = spell(line["text"])
         say = lambda words: voice.generate(words, sid=job["speaker"], speed=line["speed"])
-        if line.get("burst"):
-            def word(speaker, speed):
-                audio = voice.generate(LEAD + text.rstrip(".,!?"), sid=speaker, speed=speed)
-                sound = np.array(audio.samples)
-                cut = after_pause(sound, audio.sample_rate)
-                return trim(sound if cut is None else cut)
-            samples = burst(line["burst"], word, job["speaker"], voice.sample_rate, line["pitch"])
-            save(line["out"], samples)
-            continue
         samples = None
         if len(text.split()) < 4:
             audio = say(LEAD + text.rstrip(".,!?"))  # a mark at the end adds a mumble
@@ -256,7 +169,7 @@ def main():
         if not len(samples):
             sys.exit("the voice was silent")
         samples = perform(samples, audio.sample_rate, line["pitch"], line["swing"], line["lift"])
-        save(line["out"], samples)
+        save(line["out"], brighten(samples))
 
 
 if __name__ == "__main__":

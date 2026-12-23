@@ -131,7 +131,7 @@ $('#surprise').addEventListener('click', () => {
 });
 
 // The huss story is already written, so its shots go straight to the picture maker.
-const HUSS = 'In this town, every time you say "huss," a new kid pops out of thin air';
+const HUSS = 'In this town, every time you say "huss, huss, huss," a new kid pops out of thin air';
 $('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 21 shots, so you can ignore Length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS[formKind()].hint; });
 
@@ -196,7 +196,7 @@ function render() {
   $('#look').replaceChildren(...lookOptions(project.options.kind, project.options.look));
   $('#title').value = project.title;
   $('#idea-line').textContent = project.idea;
-  for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'burst']) $(`#${key}`).value = project.options[key];
+  for (const key of ['people', 'look', 'quality', 'voice', 'pitch']) $(`#${key}`).value = project.options[key];
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
   renderShots();
@@ -576,7 +576,7 @@ $('#add-shot').addEventListener('click', () => {
 
 // ---------- Whole video ----------
 $('#title').addEventListener('input', (e) => { project.title = e.target.value; changed(); });
-for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'burst']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
+for (const key of ['people', 'look', 'quality', 'voice', 'pitch']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
 for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
 $('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
 $('#look').addEventListener('change', render); // 3D shots have different controls

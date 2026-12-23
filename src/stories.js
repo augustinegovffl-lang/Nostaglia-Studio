@@ -27,33 +27,46 @@ export const RULES = [
 
 const seconds = (words) => words / 2.9;
 
-const TONE = (count, shows) => `You write funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
-
-A video is a row of ${count} very short shots. Every shot has one sentence of narration and ${shows}.
-
-This is a finished story for another town. Yours has the same shape and rhythm, but never its rule, its events or its jokes:
-"In this town, every time you say \\"huss,\\" a new kid pops out of thin air. / So nobody runs. / Nobody plays sports. / The gym teacher just whispers. / The mayor said it once in 1998. / He now has a very full minivan. / Then there's me. / I have basketball tryouts today. / I take one shot. / \\"Huss.\\" / A kid lands on the hoop. / I panic. \\"Huss, huss, huss.\\" / Now there's a full team. / And they all call me Coach. / By lunch, the school is out of chairs. / By dinner, the town is out of pizza. / The mayor yells, \\"Nobody breathe!\\" / The whole town holds its breath. / Then one of the new kids looks up at me. / Takes a deep breath... / And goes... \\"Huss.\\""
-
-Why it works:
-- The first line starts with "In this town," and gives the rule: what you do, and the silly thing that then really happens, where everyone can see it.
-- The next few lines show how people live with the rule. Each one follows from the rule, and one is about the mayor.
-- Then the narrator has an ordinary problem on an ordinary day, and makes one small mistake with the rule.
-- Trying to fix it makes it worse. Every line is caused by the line before it. It grows from one person, to the school, to the whole town.
-- The mayor shouts an order that ought to end it.
-- The last line breaks the rule once more, in the quietest moment, in the worst possible way.
-
-Rules for "line":
-- 3 to 10 words, one sentence, easy to say out loud. Short lines are funnier. No explaining, no comments such as "it was chaos".
-- Say exact things that somebody does: "He now has a very full minivan" is funny, "everybody was confused" is not.
-- When somebody says something out loud, put their words in double quotes at the end of the line. Do this in two to four lines.
-- If the rule is about one special word or sound, put it in double quotes every time, starting in the first line.`;
 const OWN = "- All characters, places and creatures are your own inventions with their own names. Never use names, characters, logos or places from existing games, shows, films or brands. If the idea names one, invent something new instead.";
-const request = (idea, count) => `Write exactly ${count} shots for this strange rule:\nIn this town, ${ruleOf(idea)}`;
 
-// For the 3D looks the writer picks from what the 3D stage can show.
-function stagePrompt({ idea, count }) {
+const numbered = (lines) => `The ${lines.length} lines:\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`;
+
+// The narration of a story is written on its own first. A small model tells much better jokes
+// when it doesn't have to think about pictures at the same time.
+const EXAMPLES = [
+  ['every time you say "huss," a new kid pops out of thin air', ['In this town, every time you say "huss," a new kid pops out of thin air.', 'So nobody runs.', 'Nobody plays sports.', 'The gym teacher just whispers.', 'The mayor said it once in 1998.', 'He now has a very full minivan.', "Then there's me.", 'I have basketball tryouts today.', 'I take one shot.', '"Huss."', 'A kid lands on the hoop.', 'I panic. "Huss, huss, huss."', "Now there's a full team.", 'And they all call me Coach.', 'By lunch, the school is out of chairs.', 'By dinner, the town is out of pizza.', 'The mayor yells, "Nobody breathe!"', 'The whole town holds its breath.', 'Then one of the new kids looks up at me.', 'And goes... "Huss."']],
+  ['if you sit down, your chair starts telling everyone your secrets', ['In this town, if you sit down, your chair tells everyone your secrets.', 'So nobody sits.', 'We eat soup standing up.', 'The bus has no seats and one very tired driver.', 'The mayor sat down once, in 2004.', "That's how we know about the wig.", 'Then came my big maths test.', 'Three hours. Standing.', 'My legs went first.', 'I sat down for one second.', 'My chair said, "He eats the glue."', 'The whole class turned around.', 'I grabbed another chair to hide behind.', 'It said, "He also eats the chalk."', 'So I ran home and fell on the sofa.', 'The sofa has known me for nine years.', 'By dinner, it had a microphone.', 'The mayor yelled, "Everybody stay standing!"', 'The whole town stood very still.', 'Then my grandma said, "My knees hurt."']],
+];
+
+export function linesPrompt({ idea, count }) {
+  const system = `You write the narration of funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
+
+Two finished stories:
+
+${EXAMPLES.map(([rule, lines]) => `Rule: In this town, ${rule}.\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`).join('\n\n')}
+
+Why they work:
+- Line 1 gives the rule. Lines 2 to 6 show exactly how people live with it: what they stopped doing, and what once happened to the mayor.
+- Then the kid has one ordinary problem on an ordinary day, and breaks the rule by accident.
+- Trying to fix it makes it worse. Every line is caused by the line before it. It grows from one person, to the school, to the whole town.
+- The mayor shouts an order that ought to end it, and everybody obeys.
+- The last line breaks the rule one more time, in the quietest moment, because of the last person you expect.
+
+Write a new story for the new rule, with the same shape and rhythm but with none of the events or jokes of these two.
+- 3 to 10 words in a line, easy to say out loud. Short lines are funnier.
+- Say exact things that somebody does, never what people feel: "He now has a very full minivan" is funny, "everybody was confused" is not. No explaining and no comments.
+- What the rule makes happen must really happen in the story, again and again, and more each time.
+- When somebody speaks, put their words in double quotes at the end of the line.
+${OWN}
+
+First write one line that starts with "Plan:" and says, in under 50 words, what the kid's ordinary problem is, how the kid breaks the rule, how the fix makes it worse, and who breaks it in the last line. Then write the numbered lines and nothing else.`;
+  return { system, user: `Rule: In this town, ${ruleOf(idea)}.\nWrite a plan and exactly ${count} lines.` };
+}
+
+// Then the writer picks, for every line, from what the 3D stage can show.
+function stagePrompt({ lines }) {
   const choices = (key, list) => `- "${key}": ${list.join(', ')}`;
-  const system = `${TONE(count, 'one 3D scene that shows the joke')}
+  const system = `You choose the pictures for a funny short video about a strange town. The narration is finished. For every numbered line you build one simple 3D scene that shows it. A bald kid, called "narrator", tells the story: "I" and "me" in the lines are the narrator.
 
 You build every scene from these choices. Use only words from the lists, spelled exactly the same.
 ${choices('set', WORDS.set)}
@@ -66,29 +79,28 @@ ${choices('props', WORDS.prop)}
 Rules for the scenes:
 - "actors": the one, two or three people the line is about, and what each is doing. Their names come from "cast". At most 3.
 - "crowd": how many other people are in the background, 0 to 20. Use it when the line is about everybody.
-- The scene shows exactly what the line says: the person in the line is an actor, and does that. There are no other things, animals or effects than the ones listed, so write lines that these can show. Never leave a scene empty.
-- When the line is about something that is not in the lists, show the person it happens to, with the right face.
-- Change the place, camera and action often. Use "close" for a funny face.
-- "hold" and "props" are optional. Leave them out when nothing fits.
+- "props": animals and things that stand in the scene. When a line is about one of them, always put it in, once for each one there should be, up to 4: ["goose", "goose", "goose"].
+- "hold": one thing in an actor's hands. Leave out "hold" and "props" when nothing fits.
+- The scene shows exactly what the line says. When the line is about something that is not in the lists, show the person it happens to, with the right face. Never leave a scene empty.
+- Stay in the same place while the story does, and change the camera and what people do. Use "close" for a funny face and "wide" for many people.
 
 Rules for "cast":
-- First "narrator", the bald kid with two big front teeth and a teal hoodie who tells the story, exactly as below. Then 3 to 6 others. Names are one or two lowercase words with a dash, such as "bus-driver".
+- Everybody in the lines except the narrator, and nobody else: 2 to 6 people. Names are one or two lowercase words with a dash, such as "bus-driver".
 - Everyone looks clearly different. Colours are written like "#e8413c".
 ${choices('hair', WORDS.hair)}
 ${choices('top', WORDS.top)}
 ${choices('extras', WORDS.extra)} (none, one or two)
-${choices('silly', WORDS.silly)} (a funny face, for the narrator and at most one other)
 - "grown" is true for adults.
-${OWN}
 
-Answer with JSON only, in exactly this form:
-{"title": "...", "mistake": "what the narrator does wrong", "twist": "how the last line breaks the rule again", "cast": {"narrator": {"skin": "#f3c9a2", "hair": "none", "top": "hoodie", "topColour": "#12a5a0", "legs": "#3b3f58", "silly": "teeth", "extras": []}, "bus-driver": {"skin": "#75462c", "hair": "mohican", "hairColour": "#e8413c", "top": "coat", "topColour": "#f2b632", "legs": "#34406b", "extras": ["whistle"], "grown": true}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
-  return { system, user: request(idea, count) };
+Answer with JSON only, in exactly this form, with one shot for every line, in order, and each shot on one line of text:
+{"title": "...", "cast": {"bus-driver": {"skin": "#75462c", "hair": "mohican", "hairColour": "#e8413c", "top": "coat", "topColour": "#f2b632", "legs": "#34406b", "extras": ["whistle"], "grown": true}}, "shots": [
+{"line": 1, "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
+  return { system, user: numbered(lines) };
 }
 
-export function storyPrompt({ idea, count, look }) {
-  if (LOOKS[look].stage) return stagePrompt({ idea, count });
-  const system = `${TONE(count, 'one picture')}
+export function storyPrompt({ look, lines }) {
+  if (LOOKS[look].stage) return stagePrompt({ lines });
+  const system = `You choose the pictures for a funny short video about a strange town. The narration is finished. For every numbered line you describe one picture that shows it. A kid tells the story: "I" and "me" in the lines are that kid.
 
 Rules for "picture":
 - One or two sentences: who is there, what they are doing, their expression, and the place. Make the joke visible.
@@ -104,9 +116,9 @@ Rules for "narrator": one phrase with the kid's hair, skin colour and clothes, s
 
 Rules for "same": one sentence with only what the town looks like. No people.
 
-Answer with JSON only, in exactly this form:
-{"title": "...", "narrator": "...", "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
-  return { system, user: request(idea, count) };
+Answer with JSON only, in exactly this form, with one shot for every line, in order:
+{"title": "...", "narrator": "...", "same": "...", "shots": [{"line": 1, "picture": "...", "motion": "..."}]}`;
+  return { system, user: numbered(lines) };
 }
 
 export const ruleOf = (idea) => idea.replace(/^in this town[,:]?\s*/i, '').replace(/[.!?]+$/, '');

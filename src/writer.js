@@ -6,7 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { STAR, storyPrompt } from './stories.js';
+import { linesPrompt, STAR, storyPrompt } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
@@ -129,13 +129,51 @@ export function parseShots(answer, count) {
 export async function writeShots({ idea, count, options }, onChild) {
   const model = writerModelDir();
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
-  const prompt = options.kind === 'story' ? storyPrompt({ idea, count, look: options.look }) : writerPrompt({ idea, count, ...options });
+  if (options.kind === 'story') return writeStory({ idea, count, look: options.look }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
+  const prompt = writerPrompt({ idea, count, ...options });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
     const shots = parseShots(answer, count);
     if (shots) return shots;
   }
-  throw new Error('the AI writer gave an answer that could not be read');
+  throw new Error(UNREADABLE);
+}
+
+const UNREADABLE = 'the AI writer gave an answer that could not be read';
+
+// The lines of a story from the numbered list that the model wrote.
+export function parseLines(answer, count) {
+  const lines = [...answer.matchAll(/^[ \t*]*\d+[.)][ \t]*(.+)$/gm)]
+    .map(([, line]) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*/g, '').trim())
+    .filter(Boolean).slice(0, count);
+  return lines.length >= Math.ceil(count * 0.6) && /^in this town/i.test(lines[0]) ? lines : null;
+}
+
+// Put the finished lines back with their scenes, by number. A line without a scene shows the narrator.
+export function matchShots(answer, lines, look) {
+  const start = answer.indexOf('{');
+  if (start < 0) return null;
+  const data = readJson(answer.slice(start, answer.lastIndexOf('}') + 1)) || rescue(answer);
+  const shots = (Array.isArray(data?.shots) ? data.shots : []).filter((s) => s && typeof s === 'object');
+  const numbered = shots.some((s) => Number(s.line) > 0);
+  const matched = lines.map((line, i) => (numbered ? shots.find((s) => Number(s.line) === i + 1) : shots[i]));
+  if (matched.filter(Boolean).length < lines.length * 0.6) return null;
+  const spare = LOOKS[look].stage
+    ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
+    : { picture: 'NARRATOR looks straight at us with a calm face, in the main street of the odd little town.', motion: 'The kid blinks slowly.' };
+  return parseShots(JSON.stringify({ ...data, shots: matched.map((s, i) => ({ ...(s ?? spare), line: lines[i] })) }), lines.length);
+}
+
+export async function writeStory({ idea, count, look }, tell) {
+  const twice = async (prompt, read) => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = read(await tell(prompt));
+      if (result) return result;
+    }
+    throw new Error(UNREADABLE);
+  };
+  const lines = await twice({ ...linesPrompt({ idea, count }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count));
+  return twice({ ...storyPrompt({ look, lines }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look));
 }
 
 function ask(job, onChild) {

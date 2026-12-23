@@ -9,6 +9,7 @@ import { narratorModel, narratorPython } from './local.js';
 import { FFMPEG, run } from './video.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'narrator.py');
+const SOUNDS = path.join(path.dirname(SCRIPT), 'sounds');
 const SAY = () => process.env.SAY_PATH || 'say';
 export const NARRATOR = 'Town narrator';
 const ADAM = 11; // speaker number in Kokoro
@@ -36,15 +37,19 @@ export async function speakLines(lines, { voice, pitch, story, workDir }, onChil
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   try {
+    const ending = voice === NARRATOR ? 'wav' : 'aiff';
+    const piece = (p, name) => (p.sound
+      ? { ...p, tape: 1, out: path.join(SOUNDS, `${p.sound}.wav`) }
+      : { ...p, tape: voice === NARRATOR ? 1 : p.pitch, out: path.join(workDir, `${name}.${ending}`) });
     const jobs = lines.map((line, i) => (line.recording
       ? [{ out: line.recording, tape: pitch }]
-      : line.pieces.map((p, n) => ({ ...p, tape: voice === NARRATOR ? 1 : p.pitch, out: path.join(workDir, `${i}-${n}.${voice === NARRATOR ? 'wav' : 'aiff'}`) }))));
-    const said = jobs.flat().filter((j) => j.text);
+      : line.pieces.map((p, n) => piece(p, `${i}-${n}`))));
+    const said = jobs.flat().filter((j) => j.text && !j.sound);
     if (voice === NARRATOR && said.length) {
       // Raising a voice also speeds it up, so a higher one starts out slower.
-      const pace = (j) => (story ? (1.3 / j.pitch) ** 0.72 : 1) * j.speed;
+      const pace = (j) => (story ? (1.25 / j.pitch) ** 0.72 : 1) * j.speed;
       await output(narratorPython(), [SCRIPT], JSON.stringify({
-        model: narratorModel(), speaker: ADAM, lines: said.map(({ text, out, pitch: height, swing, lift, burst, ...j }) => ({ text, out, pitch: height, swing, lift, burst, speed: pace({ ...j, pitch: height }) })),
+        model: narratorModel(), speaker: ADAM, lines: said.map(({ text, out, pitch: height, swing, lift, ...j }) => ({ text, out, pitch: height, swing, lift, speed: pace({ ...j, pitch: height }) })),
       }), onChild);
     } else {
       for (const j of said) {

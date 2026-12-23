@@ -15,11 +15,13 @@ const MOODS = {
   sad: { pitch: 0.92, speed: 0.86, gain: -2, swing: 0.66, lift: -2.8 },
   smug: { pitch: 0.96, speed: 0.92, gain: 0, swing: 0.72, lift: -2.1 },
 };
-const NORMAL = { pitch: 1, speed: 1, gain: 0, pause: 0, swing: 0.55, lift: 0 };
+const NORMAL = { pitch: 1, speed: 1, gain: 0, pause: 0, swing: 0.75, lift: 0 };
 // Lines without a mood still differ a little from the one before.
 const TURNS = [{ pitch: 1, lift: 0.7 }, { pitch: 1.05, speed: 1.05, lift: -1.4 }, { pitch: 0.96, speed: 0.96, lift: 1.4 }, { pitch: 1.03, speed: 1.08, lift: -2.1 }];
 const MAGIC = { pitch: 1.42, speed: 1.3, gain: 11, swing: 0.55, lift: 2.1 };
-export const BURSTS = ['crack', 'long', 'stutter', 'crowd', 'yelp'];
+// "Huss" is a quick, high pant that no voice reads well, so it is a sound of its own.
+const SOUNDS = { huss: 'huss' };
+const PANT = { pitch: 1, speed: 1, gain: 0, swing: 0, lift: 0 };
 const SPOKEN = 1.15; // somebody speaking is this much higher than the narrator
 
 const BY_WORDS = [
@@ -42,8 +44,11 @@ export function moodOf(text, stage) {
 
 // The word the rule is about, such as "huss", is the one the first line puts in quotes.
 export function magicWord(firstLine = '') {
-  const word = firstLine.match(/["“]([^"“”]+)["”]/)?.[1].replace(/[.,!?…]+/g, '').trim().toLowerCase();
-  return word && word.split(/\s+/).length <= 3 ? word : null;
+  const word = firstLine.match(/["“]([^"“”]+)["”]/)?.[1].replace(/[.,!?…]+/g, ' ').trim().toLowerCase();
+  if (!word) return null;
+  const words = word.split(/[\s,]+/);
+  if (words.every((w) => w === words[0])) return words[0]; // "huss, huss, huss" is one word
+  return words.length <= 3 ? word : null;
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -69,23 +74,26 @@ export function split(text, magic) {
 }
 
 // line: { text, stage }, at: its place in the story, count: the number of lines.
-export function delivery({ text, stage }, { at, count, magic, pitch, burst = 'crack' }) {
+export function delivery({ text, stage }, { at, count, magic, pitch }) {
   const mood = moodOf(text, stage);
   // Just before the end the voice goes slow and quiet, so the last line can surprise.
   const secret = count > 8 && (at === count - 2 || at === count - 3);
   const tone = { ...NORMAL, ...(mood === 'plain' ? TURNS[at % TURNS.length] : MOODS[mood]), ...(secret && MOODS.hush), ...(at === 0 && { speed: 1, gain: 1 }) };
-  // "Huss, huss, huss" is three bursts, each higher than the last.
+  // "Huss, huss, huss" is three shouts, each higher than the last.
   const pieces = split(text, magic).flatMap((p) => (p.kind === 'magic' ? (p.text.match(/["“]?[\p{L}\p{N}' -]+[^\p{L}\p{N}]*/gu) || [p.text]).map((t, n) => ({ kind: 'magic', text: t.trim(), again: n })) : [p]));
   return pieces.map((p, i) => {
     const waits = i > 0 && /(\.\.\.|…)["”]?$/.test(pieces[i - 1].text);
-    const how = p.kind === 'magic' ? { ...NORMAL, ...MAGIC, pitch: MAGIC.pitch * 1.08 ** p.again } : { ...tone };
+    const sound = p.kind === 'magic' && SOUNDS[magic];
+    const how = sound ? { ...NORMAL, ...PANT } : p.kind === 'magic' ? { ...NORMAL, ...MAGIC, pitch: MAGIC.pitch * 1.08 ** p.again } : { ...tone };
     if (p.kind === 'said') {
       how.pitch *= SPOKEN;
       how.gain += 2;
     }
     if (waits) how.pause = 0.35;
-    else if (i > 0) how.pause = 0.05;
-    how.pitch = Math.round(how.pitch * pitch * 1000) / 1000;
-    return { text: p.text, ...how, ...(p.kind === 'magic' && { magic: true, burst }) };
+    // Pants come in quick rows of three, with a breath before and after a row.
+    else if (sound) how.pause = p.again % 3 ? 0.01 : 0.2;
+    else if (i > 0) how.pause = SOUNDS[magic] && pieces[i - 1].kind === 'magic' ? 0.15 : 0.05;
+    how.pitch = sound ? 1 : Math.round(how.pitch * pitch * 1000) / 1000;
+    return { text: p.text, ...how, ...(p.kind === 'magic' && { magic: true, ...(sound && { sound }) }) };
   });
 }

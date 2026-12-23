@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { picturePrompt, sanitizeOptions } from '../src/storyboard.js';
-import { parseShots } from '../src/writer.js';
+import { matchShots, parseLines, parseShots, writeStory } from '../src/writer.js';
 import { captionPieces } from '../src/film.js';
-import { ruleOf, storyPrompt, storyTemplate } from '../src/stories.js';
+import { linesPrompt, ruleOf, storyPrompt, storyTemplate } from '../src/stories.js';
 
 test('captions show one or two words at a time and fill the narration', () => {
   const pieces = captionPieces('In this town, the mayor is a goose.', 0.1, 2.1);
@@ -14,7 +14,7 @@ test('captions show one or two words at a time and fill the narration', () => {
 
 test('the rule is not repeated when the idea already says "In this town"', () => {
   assert.equal(ruleOf('In this town, pigeons drive.'), 'pigeons drive');
-  assert.match(storyPrompt({ idea: 'In this town, pigeons drive.', count: 12, look: 'cubes' }).user, /\nIn this town, pigeons drive$/);
+  assert.match(linesPrompt({ idea: 'In this town, pigeons drive.', count: 12 }).user, /^Rule: In this town, pigeons drive\.\n/);
   assert.equal(storyTemplate('pigeons drive', 24)[0].narration, 'In this town, pigeons drive.');
 });
 
@@ -39,7 +39,7 @@ test('every person in the huss story is in its cast', async () => {
 });
 
 test('3D shots from the AI writer are checked', () => {
-  const { system } = storyPrompt({ idea: 'pigeons drive', count: 2, look: 'toys' });
+  const { system } = storyPrompt({ lines: ['In this town, pigeons drive.'], look: 'toys' });
   assert.match(system, /"set": street, square/);
   const { cast, scenes } = parseShots(JSON.stringify({
     title: 'Pigeons',
@@ -79,4 +79,23 @@ test('empty scenes get somebody in them, and a held thing gets a hand', () => {
   const { scenes } = parseShots(JSON.stringify({ shots }), 2);
   assert.equal(scenes[0].stage.actors[0].who, 'narrator');
   assert.equal(scenes[1].stage.actors[0].hold, 'umbrella');
+});
+
+test('the writer tells the story first and picks the scenes after', async () => {
+  const lines = ['Plan: my test goes wrong.', '', '1. In this town, every time you lie, a goose appears.', '2. **So nobody exaggerates.**', '3. “I like carrots!”'].join('\n');
+  assert.deepEqual(parseLines(lines, 3), ['In this town, every time you lie, a goose appears.', 'So nobody exaggerates.', '"I like carrots!"']);
+  assert.equal(parseLines('1. No rule here.\n2. Oh.', 2), null);
+
+  const scene = (line, set) => ({ line, set, actors: [{ who: 'mayor', do: 'shrug', face: 'calm' }] });
+  const answers = [lines, 'Sorry, I cannot.', JSON.stringify({ title: 'Geese', cast: { mayor: { hair: 'bun' } }, shots: [scene(1, 'gym'), scene(3, 'shop')] })];
+  const asked = [];
+  const story = await writeStory({ idea: 'every time you lie, a goose appears', count: 3, look: 'toys' }, async (prompt) => { asked.push(prompt); return answers.shift(); });
+  assert.equal(story.title, 'Geese');
+  assert.deepEqual(story.scenes.map((s) => [s.narration, s.stage.set, s.stage.actors[0].who]), [
+    ['In this town, every time you lie, a goose appears.', 'gym', 'mayor'],
+    ['So nobody exaggerates.', 'street', 'narrator'],
+    ['"I like carrots!"', 'shop', 'mayor'],
+  ]);
+  assert.match(asked[1].user, /3\. "I like carrots!"/);
+  assert.equal(matchShots('{"shots": []}', ['In this town, a.'], 'toys'), null);
 });

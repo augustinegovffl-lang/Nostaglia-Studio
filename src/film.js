@@ -159,7 +159,7 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       // The magic word hits the picture too: it jumps closer and shakes until the word is over.
       const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
       if (hits.length) {
-        picture += `,split[calm][copy];[copy]scale=${Math.round(width * 0.63) * 2}:-2,crop=${width}:${height}:x='(iw-ow)/2+70*sin(t*83)':y='(ih-oh)/2+60*cos(t*97)'[shaken];`
+        picture += `,split[calm][copy];[copy]scale=${Math.round(width * 0.59) * 2}:-2,crop=${width}:${height}:x='(iw-ow)/2+45*sin(t*70)':y='(ih-oh)/2+40*cos(t*81)'[shaken];`
           + `[calm][shaken]overlay=0:0:enable='${hits.join('+')}'`;
       }
       words.forEach((w, n) => {

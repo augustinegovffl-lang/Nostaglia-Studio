@@ -34,7 +34,7 @@ export function speechPlan(project, scene) {
   const { kind, pitch } = project.options;
   if (kind !== 'story') return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
   return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
-    { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch, burst: project.options.burst });
+    { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
 }
 export function speechKey(project, scene) {
   const { recording } = mediaOf(project, scene.id);
@@ -114,7 +114,7 @@ export function dropUnusedMedia(project) {
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
-  project.options.voice, project.options.pitch, project.options.burst, project.options.captions, project.options.effects, project.music?.file,
+  project.options.voice, project.options.pitch, project.options.captions, project.options.effects, project.music?.file,
 );
 
 // What the page needs to show for each shot.
