@@ -35,7 +35,7 @@ test('the voice follows what happens in the shot', () => {
 
 test('"huss" is a sound of its own, in quick rows of three', () => {
   const pieces = delivery({ text: 'I panic. "Huss, huss, huss! Huss, huss, huss!" Oh no.' }, { at: 4, count: 12, magic: 'huss', pitch: 1.4 });
-  assert.deepEqual(pieces.map((p) => p.sound || p.text), ['I panic.', ...Array(6).fill('huss'), 'Oh no.']);
+  assert.deepEqual(pieces.map((p) => p.sound || p.text), ['I panic.', 'huss-1', 'huss-2', 'huss-3', 'huss-1', 'huss-2', 'huss-3', 'Oh no.']);
   assert.ok(pieces.slice(1, 7).every((p) => p.magic && p.pitch === 1));
-  assert.deepEqual(pieces.map((p) => p.pause > 0.1), [false, true, false, false, true, false, false, true]);
+  assert.deepEqual(pieces.map((p) => p.pause > 0.05), [false, true, false, false, true, false, false, true]);
 });

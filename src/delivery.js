@@ -19,8 +19,9 @@ const NORMAL = { pitch: 1, speed: 1, gain: 0, pause: 0, swing: 0.75, lift: 0 };
 // Lines without a mood still differ a little from the one before.
 const TURNS = [{ pitch: 1, lift: 0.7 }, { pitch: 1.05, speed: 1.05, lift: -1.4 }, { pitch: 0.96, speed: 0.96, lift: 1.4 }, { pitch: 1.03, speed: 1.08, lift: -2.1 }];
 const MAGIC = { pitch: 1.42, speed: 1.3, gain: 11, swing: 0.55, lift: 2.1 };
-// "Huss" is a quick, high pant that no voice reads well, so it is a sound of its own.
-const SOUNDS = { huss: 'huss' };
+// "Huss" is a quick, excited shout. The narrator reads it too flatly, so it is a sound of its own, made from the narrator's voice.
+// Each of the three in a row is a little higher and more excited than the one before.
+const SOUNDS = { huss: ['huss-1', 'huss-2', 'huss-3'] };
 const PANT = { pitch: 1, speed: 1, gain: 0, swing: 0, lift: 0 };
 const SPOKEN = 1.15; // somebody speaking is this much higher than the narrator
 
@@ -83,7 +84,8 @@ export function delivery({ text, stage }, { at, count, magic, pitch }) {
   const pieces = split(text, magic).flatMap((p) => (p.kind === 'magic' ? (p.text.match(/["“]?[\p{L}\p{N}' -]+[^\p{L}\p{N}]*/gu) || [p.text]).map((t, n) => ({ kind: 'magic', text: t.trim(), again: n })) : [p]));
   return pieces.map((p, i) => {
     const waits = i > 0 && /(\.\.\.|…)["”]?$/.test(pieces[i - 1].text);
-    const sound = p.kind === 'magic' && SOUNDS[magic];
+    const row = p.kind === 'magic' && SOUNDS[magic];
+    const sound = row && row[p.again % row.length];
     const how = sound ? { ...NORMAL, ...PANT } : p.kind === 'magic' ? { ...NORMAL, ...MAGIC, pitch: MAGIC.pitch * 1.08 ** p.again } : { ...tone };
     if (p.kind === 'said') {
       how.pitch *= SPOKEN;
@@ -91,7 +93,7 @@ export function delivery({ text, stage }, { at, count, magic, pitch }) {
     }
     if (waits) how.pause = 0.35;
     // Pants come in quick rows of three, with a breath before and after a row.
-    else if (sound) how.pause = p.again % 3 ? 0.01 : 0.2;
+    else if (sound) how.pause = p.again % 3 ? 0.01 : 0.1;
     else if (i > 0) how.pause = SOUNDS[magic] && pieces[i - 1].kind === 'magic' ? 0.15 : 0.05;
     how.pitch = sound ? 1 : Math.round(how.pitch * pitch * 1000) / 1000;
     return { text: p.text, ...how, ...(p.kind === 'magic' && { magic: true, ...(sound && { sound }) }) };
