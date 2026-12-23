@@ -63,6 +63,19 @@ add_narrator() {
 }
 add_narrator || echo "The town narrator could not be added, so the app uses a Mac voice for now. Paste the same line again later to retry."
 
+# Your own pictures are checked for people, so nobody real ends up in a real-looking video.
+add_picture_check() {
+  local py="$VOICE/venv/bin/python"
+  "$py" -c 'import cv2' 2>/dev/null && return 0
+  echo "Adding the picture checker. It's a small free download, and only happens once."
+  if command -v uv >/dev/null; then
+    uv pip install -q --python "$py" opencv-python-headless
+  else
+    "$py" -m pip install -q --disable-pip-version-check opencv-python-headless
+  fi
+}
+add_picture_check || echo "The picture checker could not be added, so using your own picture won't work yet. Paste the same line again later to retry."
+
 # Close a running copy, so the new version is the one that opens.
 curl -fs --max-time 5 -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:5173/api/quit >/dev/null 2>&1 && sleep 2 || true
 mkdir -p "$HOME_DIR"
