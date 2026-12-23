@@ -1,8 +1,8 @@
 # Nostalgia Studio
 
-Type a memory, press one button, and get a finished vertical video. Everything is made on your own Mac with free AI models. **No paid services and no online services.**
+Type a strange rule for a funny "In this town" story, or a memory, press one button, and get a finished vertical video. Everything is made on your own Mac with free AI models. **No paid services and no online services.**
 
-1. Type what you remember and choose **Make my video**, or **Show me the pictures first** to check them before the slower part.
+1. Choose **Funny weird story** or **A memory**, type your idea, pick a look, and choose **Make my video**, or **Show me the pictures first** to check them before the slower part.
 2. The app writes the shots, makes a picture for each one, makes the pictures move with sound, and joins everything into a 1080×1920 MP4.
 3. Change any shot: ask for a change in plain words, try another picture, use your own photo, edit the words or record your voice. **Update my video** makes only what changed.
 4. **Save to Downloads** when you like it.
@@ -74,6 +74,9 @@ Put the provider call in `runPaidGeneration()` in `src/budget.js`, after all the
 server.js            HTTP server and API routes (Node built-ins only)
 src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
+src/stories.js       "In this town" stories: writing rules, ideas, pacing
+src/huss.js          The ready-made huss story
+src/sounds.js        Original background tune and whoosh
 src/comfy.js         Sends picture and clip jobs to ComfyUI
 src/local.js         Finds the AI tools, starts and stops ComfyUI
 src/media.js         Versions of each picture and clip, and what needs making again

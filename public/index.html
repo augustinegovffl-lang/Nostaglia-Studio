@@ -25,20 +25,21 @@
 
     <main>
       <form id="new-form" class="card new-form">
-        <h2>What do you remember?</h2>
+        <div class="kinds" role="radiogroup" aria-label="What do you want to make?">
+          <label><input type="radio" name="kind" value="story" checked> <span><strong>Funny weird story</strong> A town with one strange rule</span></label>
+          <label><input type="radio" name="kind" value="memory"> <span><strong>A memory</strong> Something you remember</span></label>
+        </div>
+        <h2 id="idea-title">What do you remember?</h2>
         <textarea id="idea" rows="5" maxlength="1500" required
           placeholder="Building a blanket fort with my sister on a rainy Saturday in 1998, with torches and a stack of comics"></textarea>
-        <p class="hint">Say who was there, where you were and what happened. Small details make better shots.</p>
+        <div class="row" id="surprise-row"><button type="button" id="surprise">Surprise me</button><button type="button" id="huss">Use the huss story</button></div>
+        <p class="hint" id="idea-hint"></p>
         <div class="fields">
           <label>Length
-            <select id="scene-count">
-              <option value="3">About 15 seconds</option>
-              <option value="6" selected>About 30 seconds</option>
-              <option value="9">About 45 seconds</option>
-              <option value="12">About 60 seconds</option>
-            </select>
+            <select id="scene-count"></select>
           </label>
-          <label>Year, if you know it
+          <label>Look <select id="new-look" class="looks"></select></label>
+          <label class="for-memory">Year, if you know it
             <input id="new-year" type="number" min="1900" max="2030" placeholder="1997">
           </label>
           <label>Voice <select id="new-voice" class="voices"></select></label>
@@ -46,8 +47,14 @@
         <details>
           <summary>More choices</summary>
           <div class="fields">
-            <label>Look <select id="new-look" class="looks"></select></label>
-            <label>Camera
+            <label class="for-story">Movement
+              <select id="new-movement">
+                <option value="none">Zoom on every picture (fastest)</option>
+                <option value="few" selected>A few shots really move</option>
+                <option value="all">Every shot really moves (slowest)</option>
+              </select>
+            </label>
+            <label class="for-memory">Camera
               <select id="new-view">
                 <option value="yes">Through your own eyes</option>
                 <option value="no">Watching the scene</option>
@@ -95,7 +102,7 @@
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
-              <label>Year <input id="year" type="number" min="1900" max="2030"></label>
+              <label class="for-memory">Year <input id="year" type="number" min="1900" max="2030"></label>
               <label>Look <select id="look" class="looks"></select></label>
               <label>Clip quality
                 <select id="quality">
@@ -105,9 +112,10 @@
               </label>
               <label>Voice <select id="voice" class="voices"></select></label>
             </div>
-            <label class="tick"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
+            <label class="tick for-memory"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
             <label class="tick"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
+            <label class="tick for-story"><input type="checkbox" id="effects"> Add whooshes, and a light tune if you have no music</label>
             <div class="row" id="music"></div>
           </details>
 

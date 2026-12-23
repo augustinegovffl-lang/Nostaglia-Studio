@@ -42,7 +42,8 @@ def stream_generate(*a, **k):
   const say = path.join(dir, 'say');
   make(say, `#!/bin/sh
 if [ "$2" = "?" ]; then echo "Samantha            en_US    # Hello"; echo "Thomas              fr_FR    # Bonjour"; exit; fi
-exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$4"
+while [ "$1" != "-o" ]; do shift; done
+exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$2"
 `, 0o755);
   process.env.NOSTALGIA_LOCAL_DIR = local;
   process.env.SAY_PATH = say;

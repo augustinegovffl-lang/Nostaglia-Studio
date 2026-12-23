@@ -4,11 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
-import { cleanYear, LIMITS, sanitizeScenes } from './storyboard.js';
+import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { storyPrompt } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
-export function writerPrompt({ idea, count, firstPerson, year }) {
+export function writerPrompt({ idea, count, firstPerson, year, look = 'film' }) {
   const words = Math.floor(LIMITS.maxDuration * 2.2);
   const system = `You write short vertical nostalgia videos. A video is a row of separate ${LIMITS.maxDuration} second AI clips. For each clip, a picture model first makes the opening picture, then a video model makes it move.
 
@@ -22,6 +23,7 @@ Rules for "picture":
 - Describe every period object by how it looks, because the picture model draws modern ones otherwise: "a bulky tube television with a small curved screen", not "a TV". Avoid vague words like "nostalgic".
 - No readable words, logos or brand names. No famous people. Use original characters and designs, never ones from existing films, shows or games.
 ${firstPerson ? "- Everything is seen through the viewer's own eyes. In each shot, either the viewer's two hands hold or touch one named object in the lower middle of the picture, or leave the viewer's hands out completely. Never mention the viewer's legs or feet. Never show the viewer's face or body from outside." : '- The camera watches the scene from close by, like a film.'}
+${LOOKS[look].drawn ? `- The style is ${LOOKS[look].writer}. Do not describe any other style.` : ''}
 
 Rules for "motion":
 - One or two sentences with one small, simple movement that fits in ${LIMITS.maxDuration} seconds, then the natural sounds. No speech and no cuts.
@@ -52,7 +54,8 @@ export function parseShots(answer, count) {
   const shots = (Array.isArray(data.shots) ? data.shots : [])
     .filter((s) => typeof s?.picture === 'string' && s.picture.trim())
     .slice(0, count);
-  if (shots.length < count) return null;
+  // Long stories can come out a little short, and that's fine.
+  if (shots.length < Math.ceil(count * (count > 12 ? 0.6 : 1))) return null;
   return {
     title: typeof data.title === 'string' ? data.title.trim().slice(0, 80) : '',
     year: cleanYear(data.year),
@@ -61,11 +64,12 @@ export function parseShots(answer, count) {
   };
 }
 
-export async function writeShots({ idea, count, firstPerson, year }, onChild) {
+export async function writeShots({ idea, count, options }, onChild) {
   const model = writerModelDir();
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
+  const prompt = options.kind === 'story' ? storyPrompt({ idea, count, look: options.look }) : writerPrompt({ idea, count, ...options });
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const answer = await ask({ model, ...writerPrompt({ idea, count, firstPerson, year }), max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
+    const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
     const shots = parseShots(answer, count);
     if (shots) return shots;
   }

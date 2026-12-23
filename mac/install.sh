@@ -8,6 +8,11 @@ APP="$HOME_DIR/app"
 ICON="$HOME/Desktop/Nostalgia Studio.app"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
+if curl -fs --max-time 5 http://127.0.0.1:5173/api/status 2>/dev/null | grep -q '"status":"\(running\|queued\)"'; then
+  echo "A video is being made right now. Wait until it's finished, or press Stop in the app, then paste this again."
+  exit 1
+fi
+
 for tool in node ffmpeg; do
   command -v "$tool" >/dev/null && continue
   command -v brew >/dev/null || { echo "Homebrew is missing. Install it from https://brew.sh, then try again."; exit 1; }
@@ -23,7 +28,7 @@ mkdir "$NEW/app"
 tar xzf "$NEW/app.tar.gz" -C "$NEW/app" --strip-components 1
 [ -f "$NEW/app/server.js" ] || { echo "The download is incomplete. Try again."; exit 1; }
 
-# Close a running copy, so the new version is the one that opens. This stops a video in progress.
+# Close a running copy, so the new version is the one that opens.
 curl -fs --max-time 5 -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:5173/api/quit >/dev/null 2>&1 && sleep 2 || true
 mkdir -p "$HOME_DIR"
 rm -rf "$APP"

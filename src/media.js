@@ -70,8 +70,8 @@ export function dropUnusedMedia(project) {
 
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => fingerprint(
-  project.scenes.map((s) => [currentClip(project, s)?.file, s.narration, mediaOf(project, s.id).recording?.file]),
-  project.options.voice, project.options.captions, project.music?.file,
+  project.scenes.map((s) => [(s.still ? currentPicture : currentClip)(project, s)?.file, s.still && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
+  project.options.voice, project.options.captions, project.options.effects, project.music?.file,
 );
 
 // What the page needs to show for each shot.
@@ -83,7 +83,8 @@ export function describeMedia(project) {
     const clip = currentClip(project, scene);
     return [scene.id, {
       picture: url(picture),
-      clip: url(clip),
+      clip: scene.still ? null : url(clip),
+      ready: !!(scene.still ? picture : clip),
       // Shown greyed out while a changed shot waits to be made again.
       oldPicture: picture ? null : url(m.pictures.at(-1)),
       pictures: m.pictures.map((v) => ({ file: v.file, current: v === picture })),

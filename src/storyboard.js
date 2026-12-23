@@ -7,7 +7,7 @@ export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '
 
 export const LIMITS = {
   minScenes: 1,
-  maxScenes: 12,
+  maxScenes: 40,
   minDuration: 1,
   maxDuration: 5, // the longest clip planned for a 24 GB Mac
   maxIdea: 1500,
@@ -19,10 +19,33 @@ export const LOOKS = {
   camcorder: { label: '90s home video', prompt: 'Looks like a frame from a 1990s family camcorder tape: soft focus, slightly washed colours, gentle video noise, natural room light.' },
   super8: { label: 'Super 8', prompt: 'Looks like Super 8 home movie film: warm faded colours, heavy fine grain, soft edges, glowing highlights.' },
   disposable: { label: 'Disposable camera', prompt: 'Looks like a late 1990s disposable camera photo: direct flash, strong colours, dark corners, visible grain.' },
+  // Drawn and built worlds. These are the app's own designs, not those of an existing game or show.
+  cartoon: {
+    label: 'Cartoon',
+    drawn: true,
+    writer: 'a hand-drawn 2D cartoon with big expressive faces',
+    prompt: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, big expressive faces, simple painted background.',
+  },
+  toys: {
+    label: 'Blocky toy world',
+    drawn: true,
+    writer: 'a 3D animated toy town where the people are chunky, blocky toy figures',
+    prompt: 'Original 3D animation of a toy town: chunky blocky toy figures with soft rounded edges, big square heads, mitten hands and round joints, simple friendly painted faces, glossy plastic houses in coral, teal and lemon yellow, bright sunny light.',
+  },
+  cubes: {
+    label: 'Cube world',
+    drawn: true,
+    writer: 'a 3D world built completely from cubes, where people, animals, trees and clouds are made of boxes',
+    prompt: 'Original 3D animation of a world made of painted wooden cubes with chunky pixel patterns: stepped hills, box-shaped trees and clouds, people and animals built from boxes, colours in teal, coral and mustard, warm low sun.',
+  },
 };
+const isDrawn = (o) => LOOKS[o.look].drawn === true;
 const NO_TEXT = 'No text, no captions, no logos.';
 
 export const DEFAULTS = {
+  kind: 'memory', // or 'story': a funny "In this town" short
+  movement: 'few', // in stories, how many shots use the slow video model: none, few or all
+  effects: true, // stories only: whooshes and the built-in tune
   look: 'film',
   firstPerson: true,
   sameLook: true, // use the first picture as the reference for the others
@@ -85,6 +108,7 @@ export function sanitizeScenes(scenes) {
       narration: text(s?.narration, 400),
       visual: text(s?.visual, LIMITS.maxText),
       motion: text(s?.motion, LIMITS.maxText),
+      still: s?.still === true, // a picture that the app zooms, instead of a clip
       durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
       color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
     };
@@ -95,8 +119,10 @@ export function sanitizeScenes(scenes) {
 export function sanitizeOptions(input = {}, current = {}) {
   const o = { ...DEFAULTS, ...current };
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
+  if (['memory', 'story'].includes(input.kind)) o.kind = input.kind;
+  if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
-  for (const key of ['firstPerson', 'sameLook', 'captions']) {
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
   if (input.year !== undefined) o.year = cleanYear(input.year);
@@ -116,7 +142,7 @@ function pointOfView(options, visual) {
   if (!options.firstPerson) return '';
   // Half-seen hands and legs come out misshapen, so show hands clearly or not at all.
   const hands = /\bhands?\b/i.test(visual)
-    ? "The viewer's own hands are in the lower middle of the picture, in sharp focus, natural and complete, with five fingers each and sleeves at the wrists."
+    ? `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`
     : "None of the viewer's own body is in the picture.";
   return `First-person view through the viewer's own eyes, at eye level. ${hands} The viewer's face and legs are never seen.`;
 }
@@ -150,10 +176,11 @@ export const editPrompt = (instruction) =>
 export const clipPrompt = (scene, options) => [
   'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
   'One continuous shot, no cuts, no scene change.',
+  isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
   options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : 'Slow, steady camera.',
   scene.motion || 'Very small natural movement. Quiet room sound.',
-  'Natural sound only, no speech, no music.',
-].join(' ');
+  isDrawn(options) ? 'Playful matching sounds, no speech, no music.' : 'Natural sound only, no speech, no music.',
+].filter(Boolean).join(' ');
 
 // Fingerprints of what a picture or clip was made from. A changed one needs making again.
 export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);

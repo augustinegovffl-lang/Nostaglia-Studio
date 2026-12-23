@@ -119,6 +119,22 @@ test('own photo, recorded voice and music are used', async () => {
   assert.ok(film.durationSec > 17 && film.durationSec < 18.5, `the 7 s recording holds its shot longer: ${film.durationSec}`);
 });
 
+test('a strange rule becomes a fast story, mostly from moving pictures', async () => {
+  tools.setAnswer(shotsAnswer(9));
+  const from = comfy.log.length;
+  const { body } = await call('POST', '/api/projects', { idea: 'In this town, stairs need compliments', sceneCount: 14, then: 'video', options: { kind: 'story', look: 'toys', voice: 'Samantha', firstPerson: false } });
+  const run = await finished(body.id);
+  assert.equal(run.status, 'done', run.error);
+  const p = await get(body.id);
+  assert.equal(p.scenes.length, 9, 'a slightly short answer is still used');
+  assert.equal(kinds(from).filter((k) => k === 'LTX2MLXGenerate').length, 2);
+  assert.match(Object.values(comfy.log[from]).find((n) => n.class_type === 'RunnerGenerate').inputs.prompt, /toy town/);
+  const [film] = p.exports;
+  assert.deepEqual(film.warnings, []);
+  // The fake voice speaks for 2.4 s per shot, and stories leave almost no pause.
+  assert.ok(Math.abs(film.durationSec - 9 * 2.55) < 0.8, String(film.durationSec));
+});
+
 test('an engine error is shown, and the next try carries on', async () => {
   tools.setAnswer(shotsAnswer(2));
   const { body } = await call('POST', '/api/projects', { idea: 'Fort two', sceneCount: 2 });

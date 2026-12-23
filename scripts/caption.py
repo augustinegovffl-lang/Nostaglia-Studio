@@ -1,4 +1,4 @@
-"""Draws one caption as a see-through PNG. Reads {text, out, width, height} as JSON on stdin.
+"""Draws one caption as a see-through PNG. Reads {text, out, width, height, big} as JSON on stdin.
 
 FFmpeg from Homebrew often can't draw text, so captions are drawn here instead.
 """
@@ -16,14 +16,19 @@ FONTS = [
 
 job = json.load(sys.stdin)
 width, height = job["width"], job["height"]
-size = round(width * 0.058)
+big = job.get("big")  # stories: one or two large words in the middle
+size = round(width * (0.125 if big else 0.058))
 path = next((p for p in FONTS if os.path.exists(p)), None)
 font = ImageFont.truetype(path, size) if path else ImageFont.load_default(size)
 image = Image.new("RGBA", (width, height))
 draw = ImageDraw.Draw(image)
 
+while big and draw.textlength(job["text"], font=font) > width * 0.88 and size > 40:
+    size -= 6
+    font = ImageFont.truetype(path, size) if path else ImageFont.load_default(size)
+
 lines, line = [], ""
-for word in job["text"].split():
+for word in ([job["text"]] if big else job["text"].split()):
     longer = f"{line} {word}".strip()
     if line and draw.textlength(longer, font=font) > width * 0.8:
         lines.append(line)
@@ -34,9 +39,9 @@ lines.append(line)
 
 step = round(size * 1.28)
 # Centred at 70% of the height, above the buttons that TikTok and Reels put on top.
-y = round(height * 0.70 - step * len(lines) / 2)
+y = round(height * (0.56 if big else 0.70) - step * len(lines) / 2)
 for text in lines:
     draw.text((width / 2, y), text, font=font, fill="white", anchor="ma",
-              stroke_width=max(2, size // 12), stroke_fill=(0, 0, 0, 210))
+              stroke_width=max(2, size // (8 if big else 12)), stroke_fill=(0, 0, 0, 210))
     y += step
 image.save(job["out"])

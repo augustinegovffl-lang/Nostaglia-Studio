@@ -20,7 +20,7 @@ test('sanitizes scenes from the browser', () => {
   assert.equal(s.durationSec, 5);
   assert.match(s.color, /^#/);
   assert.equal(s.narration.length, 400);
-  assert.throws(() => sanitizeScenes(new Array(13).fill({})), /at most 12/);
+  assert.throws(() => sanitizeScenes(new Array(41).fill({})), /at most 40/);
   assert.equal(totalDuration([{ durationSec: 2 }, { durationSec: 3.5 }]), 5.5);
 });
 

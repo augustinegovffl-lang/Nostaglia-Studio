@@ -6,6 +6,8 @@ import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
 import { sanitizeScenes, sanitizeOptions, cleanIdea, sceneTotal, LOOKS } from './src/storyboard.js';
+import { hussStory } from './src/huss.js';
+import { RULES } from './src/stories.js';
 import * as budget from './src/budget.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
@@ -146,7 +148,7 @@ async function handle(req, res) {
     if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
     if (a === 'choices' && m === 'GET') {
       const looks = Object.entries(LOOKS).map(([id, { label }]) => ({ id, label }));
-      return send(res, 200, { looks, voices: await listVoices() });
+      return send(res, 200, { looks, rules: RULES, voices: await listVoices() });
     }
     if (a === 'quit' && m === 'POST') {
       send(res, 200, { ok: true });
@@ -167,16 +169,19 @@ async function handle(req, res) {
         const body = await readBody(req);
         const idea = cleanIdea(body.idea);
         if (!idea) throw new HttpError(400, 'Enter a nostalgia idea first.');
+        const options = sanitizeOptions(body.options);
+        const ready = body.starter === 'huss' ? hussStory(options.movement) : null;
         const project = store.saveProject({
           id: store.newId(),
-          title: idea.length > 48 ? idea.slice(0, 45) + '...' : idea,
+          title: ready ? ready.title : idea.length > 48 ? idea.slice(0, 45) + '...' : idea,
           idea,
-          options: sanitizeOptions(body.options),
-          scenes: [],
+          options: ready ? { ...options, people: ready.people } : options,
+          scenes: ready ? ready.scenes : [],
           exports: [],
           createdAt: new Date().toISOString(),
         });
-        startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
+        if (ready) startRun(project.id, { kind: body.then === 'pictures' ? 'pictures' : 'video' });
+        else startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
         return send(res, 201, view(project));
       }
       if (b && !c) {

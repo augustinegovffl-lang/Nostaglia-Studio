@@ -77,6 +77,51 @@ $('#new').addEventListener('click', safely(async () => {
   $('#idea').focus();
 }));
 
+const FORMS = {
+  story: {
+    title: 'What is the strange rule in this town?', hint: 'Write one silly rule. The app invents the characters and the rest of the story.',
+    placeholder: 'In this town, everyone has to dance before opening a door', look: 'toys',
+    lengths: [[12, 'About 30 seconds'], [24, 'About 60 seconds'], [34, 'About 90 seconds']],
+  },
+  memory: {
+    title: 'What do you remember?', hint: 'Say who was there, where you were and what happened. Small details make better shots.',
+    placeholder: 'Building a blanket fort with my sister on a rainy Saturday, with torches and a stack of comics', look: 'film',
+    lengths: [[3, 'About 15 seconds'], [6, 'About 30 seconds'], [9, 'About 45 seconds'], [12, 'About 60 seconds']],
+  },
+};
+let rules = [];
+const formKind = () => $('#new-form [name=kind]:checked').value;
+
+function showKind(kind) {
+  document.body.dataset.kind = kind;
+}
+
+function setUpForm() {
+  if ($('#idea').value.startsWith('In this town')) $('#idea').value = '';
+  const kind = formKind();
+  const form = FORMS[kind];
+  showKind(kind);
+  $('#idea-title').textContent = form.title;
+  $('#idea-hint').textContent = form.hint;
+  $('#idea').placeholder = form.placeholder;
+  $('#surprise-row').hidden = kind !== 'story';
+  $('#scene-count').replaceChildren(...form.lengths.map(([value, label]) => el('option', { value, textContent: label })));
+  $('#new-look').value = form.look;
+  // A story needs a narrator, so start with the first Mac voice.
+  $('#new-voice').selectedIndex = kind === 'story' && $('#new-voice').options.length > 1 ? 1 : 0;
+}
+for (const input of document.querySelectorAll('#new-form [name=kind]')) input.addEventListener('change', setUpForm);
+$('#surprise').addEventListener('click', () => {
+  const others = rules.filter((r) => !$('#idea').value.endsWith(r));
+  $('#idea-hint').textContent = FORMS.story.hint;
+  $('#idea').value = `In this town, ${others[Math.floor(Math.random() * others.length)]}`;
+});
+
+// The huss story is already written, so its shots go straight to the picture maker.
+const HUSS = 'In this town, every time you say "huss," a new kid pops out of thin air';
+$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 21 shots, so you can ignore Length.'; });
+$('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS[formKind()].hint; });
+
 $('#new-form').addEventListener('submit', safely(async (e) => {
   e.preventDefault();
   const created = await api('/api/projects', {
@@ -85,7 +130,8 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
       idea: $('#idea').value,
       sceneCount: Number($('#scene-count').value),
       then: e.submitter?.value || 'video',
-      options: { year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: $('#new-view').value === 'yes', voice: $('#new-voice').value },
+      starter: formKind() === 'story' && $('#idea').value === HUSS ? 'huss' : undefined,
+      options: { kind: formKind(), movement: $('#new-movement').value, year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: formKind() === 'memory' && $('#new-view').value === 'yes', voice: $('#new-voice').value },
     },
   });
   $('#idea').value = '';
@@ -131,12 +177,13 @@ function render() {
   $('#new-form').hidden = !!project;
   $('#project').hidden = !project;
   cards = new Map();
+  showKind(project ? project.options.kind : formKind());
   if (!project) return;
   $('#title').value = project.title;
   $('#idea-line').textContent = project.idea;
   for (const key of ['people', 'look', 'quality', 'voice']) $(`#${key}`).value = project.options[key];
   $('#year').value = project.options.year ?? '';
-  for (const key of ['firstPerson', 'sameLook', 'captions']) $(`#${key}`).checked = project.options[key];
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
   renderShots();
   refresh();
 }
@@ -169,7 +216,7 @@ function refresh() {
   $('#workspace').hidden = !project.scenes.length;
 
   const states = project.scenes.map((s) => project.shots[s.id] || {});
-  const clips = states.filter((s) => !s.clip).length;
+  const clips = states.filter((s) => !s.ready).length;
   const pictures = states.filter((s) => !s.picture).length;
   const film = (project.exports || []).find((x) => x.film);
   // One place always says what to do next. It goes away when there is nothing to do.
@@ -276,7 +323,7 @@ function shotCard(scene, i) {
     const now = JSON.stringify([state.clip, state.picture, state.oldPicture, working]);
     if (now !== shown) {
       shown = now;
-      const label = working ? working === 'clip' ? 'Making it move' : 'Making the picture' : !state.picture && state.oldPicture ? 'Will be made again' : state.picture && !state.clip && (project.exports || []).some((x) => x.film) ? 'Will move after you update' : '';
+      const label = working ? working === 'clip' ? 'Making it move' : 'Making the picture' : !state.picture && state.oldPicture ? 'Will be made again' : state.picture && !state.ready && (project.exports || []).some((x) => x.film) ? 'Will move after you update' : '';
       media.replaceChildren(
         state.clip && working !== 'picture'
           ? el('video', { src: state.clip, poster: state.picture, controls: true, loop: true, playsInline: true, preload: 'metadata' })
@@ -287,6 +334,7 @@ function shotCard(scene, i) {
       if (label) media.append(el('span', { class: working ? 'tag working' : 'tag', textContent: label }));
     }
     for (const b of [redoPicture, redoClip]) b.disabled = busy || !engine?.ready;
+    redoClip.hidden = scene.still;
     applyChange.disabled = busy || !engine?.ready || !state.picture;
     ownPicture.disabled = busy;
 
@@ -313,6 +361,9 @@ function shotCard(scene, i) {
         el('label', { textContent: 'What should be different in the picture?' }),
         el('div', { class: 'row change' }, [change, applyChange]),
         el('div', { class: 'row' }, [redoPicture, redoClip, ownPicture]),
+        el('label', { class: 'tick' }, [el('input', {
+          type: 'checkbox', checked: !scene.still, onchange: (e) => { scene.still = !e.target.checked; changed(); },
+        }), 'Really moves (off means a quick zoom on the picture)']),
         field('Description of the picture', 'visual', 4),
         field('Description of the movement and sound', 'motion', 2),
       el('label', { class: 'inline' }, ['Clip length', el('select', { onchange: edit('durationSec', Number) },
@@ -399,8 +450,8 @@ function removeShot(i) {
 }
 
 $('#add-shot').addEventListener('click', () => {
-  if (project.scenes.length >= 12) return alert('A video can have at most 12 shots.');
-  project.scenes.push({ id: crypto.randomUUID(), title: 'New shot', narration: '', visual: '', motion: '', durationSec: 5 });
+  if (project.scenes.length >= 40) return alert('A video can have at most 40 shots.');
+  project.scenes.push({ id: crypto.randomUUID(), title: 'New shot', narration: '', visual: '', motion: '', durationSec: project.options.kind === 'story' ? 3 : 5, still: project.options.kind === 'story' });
   changed();
   renderShots();
   refresh();
@@ -409,7 +460,7 @@ $('#add-shot').addEventListener('click', () => {
 // ---------- Whole video ----------
 $('#title').addEventListener('input', (e) => { project.title = e.target.value; changed(); });
 for (const key of ['people', 'look', 'quality', 'voice']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
-for (const key of ['firstPerson', 'sameLook', 'captions']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
+for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
 $('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
 $('#make').addEventListener('click', () => start({ kind: 'video' }));
 $('#make-pictures').addEventListener('click', () => start({ kind: 'pictures' }));
@@ -485,11 +536,13 @@ const poll = setInterval(async () => {
 }, 2000);
 
 (async function boot() {
-  const { looks, voices } = await api('/api/choices');
+  const { looks, voices, rules: ideas } = await api('/api/choices');
   for (const s of document.querySelectorAll('.looks')) s.append(...looks.map((l) => el('option', { value: l.id, textContent: l.label })));
   for (const s of document.querySelectorAll('.voices')) {
     s.append(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...voices.map((v) => el('option', { value: v.name, textContent: `Mac voice: ${v.name}` })));
   }
+  rules = ideas;
+  setUpForm();
   await refreshStatus();
   const budget = await api('/api/budget');
   $('#cost').textContent = budget.paidGenerationEnabled && budget.paidProvider

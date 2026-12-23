@@ -6,6 +6,7 @@ import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.j
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { addVersion, currentClip, currentPicture, dropUnusedMedia, filmKey, mediaDir, mediaOf } from './media.js';
 import { clipKey, clipPrompt, editPrompt, generateStoryboard, pictureKey, picturePrompt, yearIn } from './storyboard.js';
+import { paceStory, storyTemplate } from './stories.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
 
@@ -114,7 +115,7 @@ async function perform(run) {
     check(run)();
     const project = change(run, () => {});
     const pictures = project.scenes.filter((s) => !currentPicture(project, s));
-    const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !currentClip(project, s));
+    const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !s.still && !currentClip(project, s));
     estimate(run, project, pictures, clips);
     if (pictures.length) await makePicture(run, pictures[0].id);
     else if (clips.length) await makeClip(run, clips[0].id);
@@ -128,24 +129,25 @@ async function write(run) {
   run.step = 'Writing the shots';
   const { idea, options } = store.getProject(run.projectId);
   const count = run.count;
+  const story = options.kind === 'story';
   let written;
   let notice = null;
   try {
-    written = await writeShots({ idea, count, firstPerson: options.firstPerson, year: options.year }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+    written = await writeShots({ idea, count, options }, (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
     console.error(err);
-    written = { title: '', people: '', year: yearIn(idea), scenes: generateStoryboard(idea, count) };
+    written = { title: '', people: '', year: yearIn(idea), scenes: story ? storyTemplate(idea, count) : generateStoryboard(idea, count) };
     notice = `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
   }
   run.kill = null;
   check(run)();
   change(run, (p) => {
-    p.scenes = written.scenes;
+    p.scenes = story ? paceStory(written.scenes, options.movement) : written.scenes;
     p.notice = notice;
     if (written.title) p.title = written.title;
     p.options.people = written.people;
-    p.options.year ??= written.year ?? yearIn(idea) ?? 1996;
+    if (!story) p.options.year ??= written.year ?? yearIn(idea) ?? 1996;
     dropUnusedMedia(p);
   });
   // Template shots are only a starting point, so don't spend an hour turning them into a video.
@@ -249,14 +251,16 @@ async function join(run) {
   const project = store.getProject(run.projectId);
   const { options } = project;
   const at = (v) => (v ? path.join(mediaDir(project.id), v.file) : null);
-  const clips = project.scenes.map((scene) => currentClip(project, scene));
+  const clips = project.scenes.map((scene) => (scene.still ? currentPicture : currentClip)(project, scene));
   const key = filmKey(project);
-  if (clips.some((c) => !c)) throw new Error('Some shots have no clip yet.');
+  if (clips.some((c) => !c)) throw new Error('Some shots are not finished yet.');
   const now = new Date().toISOString();
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(store.projectDir(project.id), 'exports', file);
   const { warnings, seconds } = await joinFilm({
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), voice: at(mediaOf(project, scene.id).recording), narration: scene.narration })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: scene.still, seconds: scene.durationSec, voice: at(mediaOf(project, scene.id).recording), narration: scene.narration })),
+    story: options.kind === 'story',
+    effects: options.effects,
     captions: options.captions,
     voice: options.voice,
     music: at(project.music),
@@ -285,7 +289,6 @@ function remember(name, seconds) {
 }
 
 function estimate(run, project, pictures, clips) {
-  // A missing picture means that shot's clip is missing too, so clips already covers it.
   run.total = run.done + pictures.length + clips.length;
   const all = store.readJson(TIMINGS(), {});
   const usual = (name) => (all[name] ? [...all[name]].sort((a, b) => a - b)[Math.floor(all[name].length / 2)] : NaN);
