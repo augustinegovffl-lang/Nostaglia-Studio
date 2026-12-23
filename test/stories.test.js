@@ -64,3 +64,19 @@ test('the narrator looks the same in every shot they are in', () => {
   const { scenes } = parseShots(JSON.stringify({ narrator: 'a girl in red dungarees', shots }), 2);
   assert.deepEqual(scenes.map((s) => s.visual), ['a girl in red dungarees waves.', 'A goose.']);
 });
+
+test('one wrong bracket does not cost the whole story', () => {
+  const shot = (n) => `{"line": "Line ${n} says \\"hi {\\".", "set": "gym", "actors": [{"who": "narrator", "do": "jump", "face": "happy"}], "crowd": 0}`;
+  const answer = `{"title": "Oops", "cast": {"baker": {"hair": "bun"}}, "shots": [${shot(1)}}, ${shot(2)}, ${shot(3)}, {"line": "cut o`;
+  const story = parseShots(answer, 3);
+  assert.equal(story.title, 'Oops');
+  assert.deepEqual(story.scenes.map((s) => s.narration), [1, 2, 3].map((n) => `Line ${n} says "hi {".`));
+  assert.equal(story.cast.baker.hair, 'bun');
+});
+
+test('empty scenes get somebody in them, and a held thing gets a hand', () => {
+  const shots = [{ line: 'Oh.', set: 'gym', actors: [] }, { line: 'Rain.', set: 'square', actors: [{ who: 'narrator', do: 'look', face: 'sad' }], props: ['umbrella'] }];
+  const { scenes } = parseShots(JSON.stringify({ shots }), 2);
+  assert.equal(scenes[0].stage.actors[0].who, 'narrator');
+  assert.equal(scenes[1].stage.actors[0].hold, 'umbrella');
+});

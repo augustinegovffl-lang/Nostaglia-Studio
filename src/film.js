@@ -156,6 +156,12 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       let picture = shot.still
         ? `[0:v]${moveStill(i, frames)},setsar=1`
         : `[0:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+      // The magic word hits the picture too: it jumps closer and shakes until the word is over.
+      const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
+      if (hits.length) {
+        picture += `,split[calm][copy];[copy]scale=${Math.round(width * 0.63) * 2}:-2,crop=${width}:${height}:x='(iw-ow)/2+70*sin(t*83)':y='(ih-oh)/2+60*cos(t*97)'[shaken];`
+          + `[calm][shaken]overlay=0:0:enable='${hits.join('+')}'`;
+      }
       words.forEach((w, n) => {
         picture += `[b${n}];[b${n}][${add('-i', w.file)}:v]overlay=0:0:enable='gte(t,${w.start.toFixed(3)})*lt(t,${w.end.toFixed(3)})'`;
       });

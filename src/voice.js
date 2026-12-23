@@ -44,7 +44,7 @@ export async function speakLines(lines, { voice, pitch, story, workDir }, onChil
       // Raising a voice also speeds it up, so a higher one starts out slower.
       const pace = (j) => (story ? (1.3 / j.pitch) ** 0.72 : 1) * j.speed;
       await output(narratorPython(), [SCRIPT], JSON.stringify({
-        model: narratorModel(), speaker: ADAM, lines: said.map(({ text, out, pitch: height, swing, lift, ...j }) => ({ text, out, pitch: height, swing, lift, speed: pace({ ...j, pitch: height }) })),
+        model: narratorModel(), speaker: ADAM, lines: said.map(({ text, out, pitch: height, swing, lift, burst, ...j }) => ({ text, out, pitch: height, swing, lift, burst, speed: pace({ ...j, pitch: height }) })),
       }), onChild);
     } else {
       for (const j of said) {
@@ -61,7 +61,7 @@ export async function speakLines(lines, { voice, pitch, story, workDir }, onChil
       for (const j of jobs[i]) {
         const pause = j.pause || 0;
         const seconds = (await probe(j.out)).seconds / j.tape;
-        if (j.text) parts.push({ text: j.text, start: at + pause, end: at + pause + seconds });
+        if (j.text) parts.push({ text: j.text, start: at + pause, end: at + pause + seconds, ...(j.magic && { magic: true }) });
         at += pause + seconds;
       }
       const raised = jobs[i].map((j, n) => `[${n}:a]aresample=48000,aformat=channel_layouts=mono,asetrate=${Math.round(48000 * j.tape)},aresample=48000,`

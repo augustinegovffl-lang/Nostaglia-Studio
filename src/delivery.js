@@ -19,6 +19,7 @@ const NORMAL = { pitch: 1, speed: 1, gain: 0, pause: 0, swing: 0.55, lift: 0 };
 // Lines without a mood still differ a little from the one before.
 const TURNS = [{ pitch: 1, lift: 0.7 }, { pitch: 1.05, speed: 1.05, lift: -1.4 }, { pitch: 0.96, speed: 0.96, lift: 1.4 }, { pitch: 1.03, speed: 1.08, lift: -2.1 }];
 const MAGIC = { pitch: 1.42, speed: 1.3, gain: 11, swing: 0.55, lift: 2.1 };
+export const BURSTS = ['crack', 'long', 'stutter', 'crowd', 'yelp'];
 const SPOKEN = 1.15; // somebody speaking is this much higher than the narrator
 
 const BY_WORDS = [
@@ -68,15 +69,16 @@ export function split(text, magic) {
 }
 
 // line: { text, stage }, at: its place in the story, count: the number of lines.
-export function delivery({ text, stage }, { at, count, magic, pitch }) {
+export function delivery({ text, stage }, { at, count, magic, pitch, burst = 'crack' }) {
   const mood = moodOf(text, stage);
   // Just before the end the voice goes slow and quiet, so the last line can surprise.
   const secret = count > 8 && (at === count - 2 || at === count - 3);
   const tone = { ...NORMAL, ...(mood === 'plain' ? TURNS[at % TURNS.length] : MOODS[mood]), ...(secret && MOODS.hush), ...(at === 0 && { speed: 1, gain: 1 }) };
-  const pieces = split(text, magic);
+  // "Huss, huss, huss" is three bursts, each higher than the last.
+  const pieces = split(text, magic).flatMap((p) => (p.kind === 'magic' ? (p.text.match(/["“]?[\p{L}\p{N}' -]+[^\p{L}\p{N}]*/gu) || [p.text]).map((t, n) => ({ kind: 'magic', text: t.trim(), again: n })) : [p]));
   return pieces.map((p, i) => {
     const waits = i > 0 && /(\.\.\.|…)["”]?$/.test(pieces[i - 1].text);
-    const how = p.kind === 'magic' ? { ...NORMAL, ...MAGIC } : { ...tone };
+    const how = p.kind === 'magic' ? { ...NORMAL, ...MAGIC, pitch: MAGIC.pitch * 1.08 ** p.again } : { ...tone };
     if (p.kind === 'said') {
       how.pitch *= SPOKEN;
       how.gain += 2;
@@ -84,6 +86,6 @@ export function delivery({ text, stage }, { at, count, magic, pitch }) {
     if (waits) how.pause = 0.35;
     else if (i > 0) how.pause = 0.05;
     how.pitch = Math.round(how.pitch * pitch * 1000) / 1000;
-    return { text: p.text, ...how };
+    return { text: p.text, ...how, ...(p.kind === 'magic' && { magic: true, burst }) };
   });
 }

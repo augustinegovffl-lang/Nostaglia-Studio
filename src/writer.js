@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
-import { cleanCast } from '../public/stage-words.js';
+import { cleanCast, WORDS } from '../public/stage-words.js';
 import { STAR, storyPrompt } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
@@ -43,17 +43,64 @@ Answer with JSON only, in exactly this form:
 
 const slug = (v) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 31);
 
-// Find the JSON in the model's answer and check it. Returns null when it can't be used.
-export function parseShots(answer, count) {
-  const start = answer.indexOf('{');
-  const end = answer.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let data;
+const readJson = (text) => {
   try {
-    data = JSON.parse(answer.slice(start, end + 1).replace(/,(\s*[\]}])/g, '$1'));
+    return JSON.parse(text.replace(/,(\s*[\]}])/g, '$1'));
   } catch {
     return null;
   }
+};
+
+// The end of the { } block that starts at a place in the text, or -1 when it is never closed.
+function blockEnd(text, from) {
+  let depth = 0;
+  let quoted = false;
+  for (let i = from; i < text.length; i += 1) {
+    if (quoted && text[i] === '\\') i += 1;
+    else if (text[i] === '"') quoted = !quoted;
+    else if (!quoted && text[i] === '{') depth += 1;
+    else if (!quoted && text[i] === '}' && (depth -= 1) === 0) return i + 1;
+  }
+  return -1;
+}
+
+// In a long answer the model sometimes closes a bracket too many or too few. Then every
+// shot is read on its own, so one slip does not cost the whole story.
+function rescue(answer) {
+  const block = (at) => (at < 0 || blockEnd(answer, at) < 0 ? null : readJson(answer.slice(at, blockEnd(answer, at))));
+  const list = answer.search(/"shots"\s*:/);
+  if (list < 0) return null;
+  const data = { shots: [] };
+  for (const key of ['title', 'same', 'narrator']) data[key] = readJson(answer.match(new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")`))?.[1] || 'null') ?? undefined;
+  const cast = answer.search(/"cast"\s*:\s*\{/);
+  data.cast = cast < 0 ? null : block(answer.indexOf('{', cast));
+  for (const start of answer.slice(list).matchAll(/\{\s*"(?:line|title|picture|set)"\s*:/g)) {
+    const shot = block(list + start.index);
+    if (shot) data.shots.push(shot);
+  }
+  return data;
+}
+
+// The model sometimes puts a thing to hold among the props, or leaves a scene empty.
+function tidyStage(shot) {
+  const actors = (Array.isArray(shot.actors) ? shot.actors : []).map((a) => ({ ...a, who: slug(a?.who) })).filter((a) => a.who);
+  const props = Array.isArray(shot.props) ? shot.props : [];
+  const crowd = shot.crowd && typeof shot.crowd === 'object' ? shot.crowd : { count: Number(shot.crowd) || 0, do: actors[0]?.do, face: actors[0]?.face };
+  const thing = props.find((p) => WORDS.hold.includes(p) && !WORDS.prop.includes(p));
+  if (thing && actors.length && !actors.some((a) => a.hold)) actors[0].hold = thing;
+  if (!actors.length && !(crowd.count > 0) && !props.some((p) => WORDS.prop.includes(p))) {
+    if (['town', 'street', 'square'].includes(shot.set)) Object.assign(crowd, { count: 14, do: 'look', face: 'shocked' });
+    else actors.push({ who: 'narrator', do: 'look', face: 'shocked' });
+  }
+  return { ...shot, actors, crowd, props };
+}
+
+// Find the JSON in the model's answer and check it. Returns null when it can't be used.
+export function parseShots(answer, count) {
+  const start = answer.indexOf('{');
+  if (start < 0) return null;
+  const data = readJson(answer.slice(start, answer.lastIndexOf('}') + 1)) || rescue(answer);
+  if (!data) return null;
   const shots = (Array.isArray(data.shots) ? data.shots : [])
     .filter((s) => (typeof s?.picture === 'string' && s.picture.trim()) || typeof s?.set === 'string')
     .slice(0, count);
@@ -66,11 +113,7 @@ export function parseShots(answer, count) {
       title, year: null, people: '', cast: cleanCast({ narrator: STAR, ...Object.fromEntries(cast.filter(([who]) => who !== 'narrator')) }),
       scenes: sanitizeScenes(shots.map((s) => ({
         title: s.title, narration: s.line,
-        stage: {
-          ...s,
-          actors: (Array.isArray(s.actors) ? s.actors : []).map((a) => ({ ...a, who: slug(a?.who) })),
-          crowd: typeof s.crowd === 'object' ? s.crowd : { count: s.crowd, do: s.actors?.[0]?.do, face: s.actors?.[0]?.face },
-        },
+        stage: tidyStage(s),
       }))),
     };
   }

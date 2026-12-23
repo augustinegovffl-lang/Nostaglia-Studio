@@ -26,5 +26,8 @@ test('the voice follows what happens in the shot', () => {
   const [told, magic] = delivery({ text: 'I run and say huss', stage: { actors: [{ do: 'run' }] } }, place);
   assert.ok(magic.pitch > told.pitch && told.pitch > calm.pitch);
   assert.ok(magic.speed > told.speed && told.speed > calm.speed);
+  const again = delivery({ text: 'I panic. "Huss, huss, huss!"' }, place);
+  assert.deepEqual(again.map((p) => p.text), ['I panic.', '"Huss,', 'huss,', 'huss!"']);
+  assert.ok(again[3].pitch > again[1].pitch);
   assert.ok(magic.gain > told.gain && told.gain > calm.gain);
 });

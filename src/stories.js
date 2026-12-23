@@ -27,24 +27,26 @@ export const RULES = [
 
 const seconds = (words) => words / 2.9;
 
-const TONE = (count, shows) => `You write funny, weird short videos about a town with one strange rule. A kid who lives there tells the story quickly, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
+const TONE = (count, shows) => `You write funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
 
 A video is a row of ${count} very short shots. Every shot has one sentence of narration and ${shows}.
 
-The story, in this order:
-1. The first line starts with "In this town," and says the strange rule.
-2. Three or four quick, sillier and sillier examples of people living with the rule.
-3. One kid the rule goes wrong for.
-4. It gets out of hand, and the whole town is in chaos because of the rule.
-5. A twist that uses the rule in a way nobody saw coming, and a last line that is a joke or a cliffhanger.
+This is a finished story for another town. Yours has the same shape and rhythm, but never its rule, its events or its jokes:
+"In this town, every time you say \\"huss,\\" a new kid pops out of thin air. / So nobody runs. / Nobody plays sports. / The gym teacher just whispers. / The mayor said it once in 1998. / He now has a very full minivan. / Then there's me. / I have basketball tryouts today. / I take one shot. / \\"Huss.\\" / A kid lands on the hoop. / I panic. \\"Huss, huss, huss.\\" / Now there's a full team. / And they all call me Coach. / By lunch, the school is out of chairs. / By dinner, the town is out of pizza. / The mayor yells, \\"Nobody breathe!\\" / The whole town holds its breath. / Then one of the new kids looks up at me. / Takes a deep breath... / And goes... \\"Huss.\\""
+
+Why it works:
+- The first line starts with "In this town," and gives the rule: what you do, and the silly thing that then really happens, where everyone can see it.
+- The next few lines show how people live with the rule. Each one follows from the rule, and one is about the mayor.
+- Then the narrator has an ordinary problem on an ordinary day, and makes one small mistake with the rule.
+- Trying to fix it makes it worse. Every line is caused by the line before it. It grows from one person, to the school, to the whole town.
+- The mayor shouts an order that ought to end it.
+- The last line breaks the rule once more, in the quietest moment, in the worst possible way.
 
 Rules for "line":
-- 5 to 10 words, one sentence, easy to say out loud. Exact, odd details are funnier than general ones.
-- When somebody says something out loud, put their words in double quotes at the end of the line, such as: The mayor yells, \\"Nobody breathe!\\" Do this in two to four lines.
-- If the rule is about one special word or sound, put it in double quotes every time, starting in the first line.
-
-An example of the right tone, for another town. Do not reuse its rule or its jokes:
-"In this town, every time you say \\"huss,\\" a new kid pops out of thin air. So nobody runs. The gym teacher just whispers. The mayor said it once in 1998. He now has a very full minivan."`;
+- 3 to 10 words, one sentence, easy to say out loud. Short lines are funnier. No explaining, no comments such as "it was chaos".
+- Say exact things that somebody does: "He now has a very full minivan" is funny, "everybody was confused" is not.
+- When somebody says something out loud, put their words in double quotes at the end of the line. Do this in two to four lines.
+- If the rule is about one special word or sound, put it in double quotes every time, starting in the first line.`;
 const OWN = "- All characters, places and creatures are your own inventions with their own names. Never use names, characters, logos or places from existing games, shows, films or brands. If the idea names one, invent something new instead.";
 const request = (idea, count) => `Write exactly ${count} shots for this strange rule:\nIn this town, ${ruleOf(idea)}`;
 
@@ -64,7 +66,9 @@ ${choices('props', WORDS.prop)}
 Rules for the scenes:
 - "actors": the one, two or three people the line is about, and what each is doing. Their names come from "cast". At most 3.
 - "crowd": how many other people are in the background, 0 to 20. Use it when the line is about everybody.
-- Write the line so that these scenes can really show it. Change the place, camera and action often. Use "close" for a funny face.
+- The scene shows exactly what the line says: the person in the line is an actor, and does that. There are no other things, animals or effects than the ones listed, so write lines that these can show. Never leave a scene empty.
+- When the line is about something that is not in the lists, show the person it happens to, with the right face.
+- Change the place, camera and action often. Use "close" for a funny face.
 - "hold" and "props" are optional. Leave them out when nothing fits.
 
 Rules for "cast":
@@ -78,7 +82,7 @@ ${choices('silly', WORDS.silly)} (a funny face, for the narrator and at most one
 ${OWN}
 
 Answer with JSON only, in exactly this form:
-{"title": "...", "cast": {"narrator": {"skin": "#f3c9a2", "hair": "none", "top": "hoodie", "topColour": "#12a5a0", "legs": "#3b3f58", "silly": "teeth", "extras": []}, "bus-driver": {"skin": "#75462c", "hair": "mohican", "hairColour": "#e8413c", "top": "coat", "topColour": "#f2b632", "legs": "#34406b", "extras": ["whistle"], "grown": true}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
+{"title": "...", "mistake": "what the narrator does wrong", "twist": "how the last line breaks the rule again", "cast": {"narrator": {"skin": "#f3c9a2", "hair": "none", "top": "hoodie", "topColour": "#12a5a0", "legs": "#3b3f58", "silly": "teeth", "extras": []}, "bus-driver": {"skin": "#75462c", "hair": "mohican", "hairColour": "#e8413c", "top": "coat", "topColour": "#f2b632", "legs": "#34406b", "extras": ["whistle"], "grown": true}}, "shots": [{"line": "...", "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
   return { system, user: request(idea, count) };
 }
 
