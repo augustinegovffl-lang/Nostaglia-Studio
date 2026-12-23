@@ -110,11 +110,12 @@ test('own photo, recorded voice and music are used', async () => {
   assert.equal(p.music.name, 'My song.webm');
   assert.equal((await call('POST', `/api/projects/${id}/shots/${sceneId}/picture`, 'not a picture', 'image/png')).status, 400);
 
+  // Nothing could check the photo for a person, so it is only zoomed and never made to move.
   const from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
   const run = await finished(id);
   assert.equal(run.status, 'done', run.error);
-  assert.deepEqual(kinds(from), ['LTX2MLXGenerate']);
+  assert.deepEqual(kinds(from), []);
   const [film] = (await get(id)).exports;
   assert.ok(film.durationSec > 17 && film.durationSec < 18.5, `the 7 s recording holds its shot longer: ${film.durationSec}`);
 });

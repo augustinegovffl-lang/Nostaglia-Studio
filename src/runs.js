@@ -358,6 +358,7 @@ async function join(run) {
     effects: options.effects,
     captions: options.captions,
     music: at(project.music),
+    musicLevel: options.musicLevel,
     workDir: path.join(store.projectDir(project.id), 'join'),
     target,
     onStep: (i) => {

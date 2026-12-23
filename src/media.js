@@ -131,7 +131,7 @@ export function dropUnusedMedia(project) {
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
-  project.options.voice, project.options.pitch, project.options.captions, project.options.effects, project.music?.file,
+  project.options.voice, project.options.pitch, project.options.captions, project.options.effects, project.options.musicLevel, project.music?.file,
 );
 
 // What the page needs to show for each shot.

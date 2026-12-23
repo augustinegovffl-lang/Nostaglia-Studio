@@ -47,7 +47,13 @@ export const cleanVoice = (source, target) =>
   run(FFMPEG(), [...quiet, '-i', source, '-vn', '-af', 'highpass=f=80,loudnorm=I=-16:TP=-2', '-ar', '48000', '-ac', '1', target]);
 
 export const cleanMusic = (source, target) =>
-  run(FFMPEG(), [...quiet, '-i', source, '-vn', '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', target]);
+  run(FFMPEG(), [...quiet, '-i', source, '-vn', '-af', 'loudnorm=I=-19:TP=-2', '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', target]);
+
+// Loops music under a voice, well below it. It dips a little more while somebody talks.
+const LEVELS = { quiet: 0.7, normal: 1.15, loud: 1.8 };
+export const underVoice = ({ voice, music, level, seconds }) =>
+  `${voice}asplit[voice][key];${music}aresample=48000,aformat=channel_layouts=stereo,volume=${LEVELS[level]},atrim=duration=${seconds},afade=t=in:d=0.4,afade=t=out:st=${Math.max(0, seconds - 1.5).toFixed(3)}:d=1.5[bed];`
+  + '[bed][key]sidechaincompress=threshold=0.03:ratio=3:attack=60:release=450[low];[voice][low]amix=inputs=2:normalize=0:duration=first';
 
 // Turn any photo into a PNG the tools can read, changed by an FFmpeg filter.
 async function convertPicture(source, target, filter) {
@@ -110,7 +116,7 @@ export async function videoCodec() {
 }
 
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
-export async function joinFilm({ shots, story = false, effects = false, captions, music, workDir, target, onStep = () => {} }) {
+export async function joinFilm({ shots, story = false, effects = false, captions, music, musicLevel = 'quiet', workDir, target, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
@@ -119,8 +125,8 @@ export async function joinFilm({ shots, story = false, effects = false, captions
   const pace = story ? PACE.story : PACE.memory;
   const whoosh = story && effects ? path.join(workDir, 'whoosh.wav') : null;
   if (whoosh) writeWhoosh(whoosh);
-  let tune = music;
-  if (!tune && story && effects) {
+  let tune = musicLevel === 'off' ? null : music;
+  if (!tune && story && musicLevel !== 'off') {
     tune = path.join(workDir, 'tune.wav');
     writeTune(tune);
   }
@@ -199,7 +205,7 @@ export async function joinFilm({ shots, story = false, effects = false, captions
     const args = [...quiet, '-f', 'concat', '-i', 'parts.txt'];
     if (tune) {
       args.push('-stream_loop', '-1', '-i', tune, '-filter_complex',
-        `[1:a]volume=${music ? 0.22 : 0.14},atrim=duration=${total},afade=t=in:d=1,afade=t=out:st=${Math.max(0, total - 2).toFixed(3)}:d=2[m];[0:a][m]amix=inputs=2:normalize=0:duration=first,${even}[a]`,
+        `[0:a]${even}[even];${underVoice({ voice: '[even]', music: '[1:a]', level: musicLevel, seconds: total })},alimiter=limit=0.85:level=false[a]`,
         '-map', '0:v', '-map', '[a]');
     } else {
       args.push('-map', '0:v', '-map', '0:a', '-af', even);

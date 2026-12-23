@@ -72,7 +72,8 @@ export const DEFAULTS = {
   // or 'own': a clip the person filmed, with a high voice, captions and music
   person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
-  effects: true, // stories only: whooshes and the built-in tune
+  effects: true, // stories only: whooshes
+  musicLevel: 'quiet', // off, quiet, normal or loud
   look: 'film',
   firstPerson: true,
   sameLook: true, // use the first picture as the reference for the others
@@ -152,6 +153,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
   if (['memory', 'story', 'star', 'own'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
+  if (['off', 'quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];

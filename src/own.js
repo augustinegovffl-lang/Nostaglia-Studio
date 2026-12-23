@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FILM, drawCaption, output, probe, quiet, videoCodec } from './film.js';
+import { FILM, drawCaption, output, probe, quiet, underVoice, videoCodec } from './film.js';
 import { listenerModel, narratorPython } from './local.js';
 import { writeTune } from './sounds.js';
 import { fingerprint } from './storyboard.js';
@@ -86,7 +86,7 @@ export async function listen(clip, workDir, onChild) {
 }
 
 export const ownKey = ({ clip, lines, options, music }) => fingerprint(
-  'own 1', clip?.file, options.captions && (lines || []).map((l) => l.text), options.pitch, options.effects, music?.file,
+  'own 1', clip?.file, options.captions && (lines || []).map((l) => l.text), options.pitch, options.musicLevel, music?.file,
 );
 
 export async function dressClip({ clip, lines, options, music, workDir, target }) {
@@ -134,15 +134,14 @@ export async function dressClip({ clip, lines, options, music, workDir, target }
     const voice = audio
       ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,${p > 1 ? `asetrate=${Math.round(48000 * p)},aresample=48000,atempo=${(1 / p).toFixed(5)},` : ''}loudnorm=I=-16:TP=-2:LRA=9,aresample=48000,apad,atrim=duration=${seconds}`
       : `anullsrc=r=48000:cl=stereo,atrim=duration=${seconds}`;
-    let tune = music;
-    if (!tune && options.effects) {
+    let tune = options.musicLevel === 'off' ? null : music;
+    if (!tune && options.musicLevel !== 'off') {
       tune = path.join(workDir, 'tune.wav');
       writeTune(tune);
     }
     if (tune) {
       args.push('-stream_loop', '-1', '-i', tune);
-      filters.push(`${voice}[s];[${inputs}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${music ? 0.22 : 0.14},atrim=duration=${seconds},afade=t=out:st=${Math.max(0, seconds - 1.5).toFixed(2)}:d=1.5[m];`
-        + '[s][m]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.85:level=false[a]');
+      filters.push(`${voice}[s];${underVoice({ voice: '[s]', music: `[${inputs}:a]`, level: options.musicLevel, seconds })},alimiter=limit=0.85:level=false[a]`);
     } else filters.push(`${voice}[a]`);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     await run(FFMPEG(), [...quiet, ...args, '-filter_complex', filters.join(';'), '-map', picture, '-map', '[a]', ...codec, '-t', String(seconds),

@@ -273,7 +273,7 @@ function render() {
   $('#idea-line').textContent = isOwn() ? '' : project.idea;
   $('#parts-title').textContent = isOwn() ? 'Your captions' : 'Your shots';
   renderLines();
-  for (const key of ['people', 'look', 'quality', 'voice', 'pitch']) $(`#${key}`).value = project.options[key];
+  for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'musicLevel']) $(`#${key}`).value = project.options[key];
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
   renderShots();
@@ -660,7 +660,7 @@ $('#add-shot').addEventListener('click', () => {
 
 // ---------- Whole video ----------
 $('#title').addEventListener('input', (e) => { project.title = e.target.value; changed(); });
-for (const key of ['people', 'look', 'quality', 'voice', 'pitch']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
+for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'musicLevel']) $(`#${key}`).addEventListener('input', (e) => { project.options[key] = e.target.value; changed(); });
 for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
 $('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
 $('#look').addEventListener('change', render); // 3D shots have different controls

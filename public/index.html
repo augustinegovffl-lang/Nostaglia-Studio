@@ -149,11 +149,19 @@
                   <option value="1.75">Very squeaky</option>
                 </select>
               </label>
+              <label>Background music
+                <select id="musicLevel">
+                  <option value="off">Off</option>
+                  <option value="quiet">Quiet</option>
+                  <option value="normal">Louder</option>
+                  <option value="loud">Loud</option>
+                </select>
+              </label>
             </div>
             <label class="tick for-memory"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
             <label class="tick for-ai not-own"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
-            <label class="tick for-shorts"><input type="checkbox" id="effects"> <span class="not-own">Add whooshes, and a light tune if you have no music</span><span class="for-own">Add a light tune if you have no music</span></label>
+            <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add whooshes between shots</label>
             <div class="row" id="music"></div>
           </details>
 

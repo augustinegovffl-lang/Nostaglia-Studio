@@ -1,4 +1,4 @@
-// A small original background tune and a whoosh, made from scratch so there is nothing to license.
+// An original background tune and a whoosh, made from scratch so there is nothing to license.
 import fs from 'node:fs';
 
 const RATE = 48000;
@@ -21,28 +21,59 @@ function writeWav(file, samples) {
   fs.writeFileSync(file, data);
 }
 
-// Eight bars of plucked notes that repeat without a gap.
+// A calm, dreamy piano piece, sixteen slow bars that repeat without a gap. The contrast with the
+// silly story is the joke, and long soft notes stay out of the way of the voice.
 export function writeTune(file) {
-  const beat = 60 / 126;
-  const chords = [[50, 57, 62, 66], [47, 54, 62, 66], [55, 59, 62, 67], [45, 57, 61, 64], [50, 57, 62, 69], [52, 55, 59, 67], [43, 55, 59, 62], [45, 52, 61, 67]];
-  const order = [2, null, 1, 3, null, 2, 3, null]; // eighth notes, with gaps so it skips along
+  const beat = 60 / 76;
+  const chords = [
+    [38, 57, 61, 66], [35, 54, 57, 62], [43, 54, 59, 62], [45, 52, 59, 61], [42, 57, 61, 64], [35, 57, 62, 64], [40, 55, 59, 66], [45, 55, 59, 64],
+    [43, 57, 59, 66], [42, 54, 57, 61], [40, 54, 55, 59], [45, 52, 57, 62], [38, 54, 57, 64], [47, 54, 57, 61], [43, 50, 59, 66], [45, 55, 57, 64],
+  ];
+  // [bar, beat, note]: a sparse melody with room to breathe.
+  const melody = [
+    [0, 1, 78], [0, 2.5, 76], [1, 0.5, 73], [2, 1, 71], [2, 2, 74], [2, 3.5, 78], [3, 1, 76], [4, 1.5, 81], [4, 3, 80], [5, 0.5, 78], [6, 1, 74], [6, 2.5, 71], [7, 1, 73],
+    [8, 1, 83], [8, 2.5, 81], [9, 1, 78], [10, 0.5, 79], [10, 2, 78], [10, 3, 74], [11, 1, 76], [12, 1.5, 78], [12, 2.5, 81], [13, 1, 85], [14, 0.5, 83], [14, 2.5, 78], [15, 1, 76],
+  ];
   const out = new Float32Array(Math.round(chords.length * 4 * beat * RATE));
-  const pluck = (note, at, volume, length) => {
+  const key = (note, at, volume, length) => {
     const f = 440 * 2 ** ((note - 69) / 12);
     const start = Math.round(at * RATE);
+    const partials = [1, 2, 3, 4].map((n) => ({ w: 2 * Math.PI * f * n * (1 + 0.0002 * n * n), level: [1, 0.32, 0.1, 0.04][n - 1], fade: 0.9 * n ** 1.3 * (f / 260) ** 0.4 }));
     for (let i = 0; i < length * RATE; i += 1) {
       const t = i / RATE;
-      const tone = Math.sin(2 * Math.PI * f * t) + 0.4 * Math.sin(4 * Math.PI * f * t) * Math.exp(-t * 9) + 0.15 * Math.sin(8 * Math.PI * f * t) * Math.exp(-t * 20);
-      out[(start + i) % out.length] += tone * volume * Math.min(1, t * 400) * Math.exp(-t * 7) * Math.min(1, (length - t) * 50);
+      let tone = 0;
+      for (const p of partials) tone += Math.sin(p.w * t) * p.level * Math.exp(-t * p.fade);
+      out[(start + i) % out.length] += tone * volume * Math.min(1, t * 90) * Math.min(1, (length - t) * 3);
     }
   };
-  chords.forEach((chord, bar) => {
+  chords.forEach(([low, ...high], bar) => {
     const at = bar * 4 * beat;
-    pluck(chord[0], at, 0.32, 0.8);
-    pluck(chord[0] + 7, at + 2 * beat, 0.24, 0.8);
-    order.forEach((n, i) => { if (n !== null) pluck(chord[n] + 12, at + (i * beat) / 2, 0.17, 0.6); });
+    key(low, at, 0.2, 5);
+    high.forEach((note, i) => key(note, at + (0.5 + i * 0.5) * beat, 0.1, 4));
+    key(high[1], at + 2.5 * beat, 0.07, 3.5);
   });
-  writeWav(file, out);
+  for (const [bar, at, note] of melody) key(note, (bar * 4 + at) * beat, 0.13, 4);
+  writeWav(file, room(out));
+}
+
+// Echoes that blur into each other, like a large quiet room. The end rings on into the start.
+function room(dry) {
+  const n = dry.length;
+  const wet = new Float32Array(n);
+  for (const [ms, keep] of [[43, 0.8], [53, 0.78], [67, 0.75], [79, 0.72]]) {
+    const gap = Math.round((ms / 1000) * RATE);
+    const line = new Float32Array(n);
+    let soft = 0;
+    for (let i = 0; i < 2 * n; i += 1) {
+      const k = i % n;
+      soft += 0.35 * (line[(k - gap + n) % n] - soft);
+      line[k] = dry[k] + soft * keep;
+      if (i >= n) wet[k] += (line[k] - dry[k]) * 0.2;
+    }
+  }
+  const mixed = dry.map((s, i) => s + wet[i]);
+  const top = mixed.reduce((m, s) => Math.max(m, Math.abs(s)), 0);
+  return mixed.map((s) => (s / top) * 0.7);
 }
 
 export function writeWhoosh(file) {
