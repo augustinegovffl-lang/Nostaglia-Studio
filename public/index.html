@@ -52,7 +52,7 @@
         <p class="hint" id="idea-hint"></p>
         </div>
         <div class="fields not-own">
-          <label>Length
+          <label class="not-film">Length
             <select id="scene-count"></select>
           </label>
           <label>Look <select id="new-look" class="looks"></select></label>
@@ -61,6 +61,10 @@
           </label>
           <label>Voice <select id="new-voice" class="voices"></select></label>
         </div>
+        <details class="for-film">
+          <summary id="usual-summary">Episode settings</summary>
+          <div id="usual-panel"></div>
+        </details>
         <details class="for-ai not-own">
           <summary>More choices</summary>
           <div class="fields">
@@ -83,6 +87,7 @@
           <button class="primary big" name="go" value="video">Make my video</button>
           <button class="big not-own" name="go" value="pictures">Show me the pictures first</button>
         </div>
+        <p class="hint for-film">First you get a small, quick preview. When you like it, one more button makes the full video.</p>
         <p class="hint">It's free and made on this Mac. You can change any part afterwards.</p>
       </form>
 
@@ -110,6 +115,7 @@
           </div>
 
           <div class="between"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
+          <div id="about" class="for-film"></div>
           <div class="for-own">
             <p class="hint">Fix any word that was heard wrong. Empty a line to leave it out.</p>
             <div id="lines" class="lines"></div>
@@ -124,8 +130,13 @@
             <div class="row"><button id="add-character">Add a character</button></div>
           </details>
 
+          <details class="card for-film">
+            <summary>Episode settings</summary>
+            <div id="episode-panel"></div>
+          </details>
+
           <details class="card">
-            <summary>Voice, music and look</summary>
+            <summary id="voice-title">Voice, music and look</summary>
             <label class="for-ai not-own">What stays the same in every shot
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
@@ -139,7 +150,7 @@
                 </select>
               </label>
               <label class="not-own">Voice <select id="voice" class="voices"></select></label>
-              <label>How high the voice is
+              <label class="not-film">How high the voice is
                 <select id="pitch">
                   <option value="1">Normal</option>
                   <option value="1.15">A bit higher</option>
@@ -149,7 +160,7 @@
                   <option value="1.75">Very squeaky</option>
                 </select>
               </label>
-              <label class="for-shorts" id="tune-choice">Background music
+              <label class="for-shorts not-film" id="tune-choice">Background music
                 <select id="tune">
                   <option value="none">No music</option>
                   <option value="piano">Calm piano</option>
@@ -174,7 +185,7 @@
             <summary>Start over, delete and cost</summary>
             <div class="row">
               <button id="rewrite" class="not-own">Write new shots from the idea</button>
-              <button id="test-export" class="not-own">Make a silent test with coloured cards</button>
+              <button id="test-export" class="not-own not-film">Make a silent test with coloured cards</button>
               <button id="delete" class="danger">Delete this video</button>
             </div>
             <div id="tests" class="hint"></div>

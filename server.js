@@ -6,10 +6,10 @@ import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
 import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, sceneTotal, LOOKS } from './src/storyboard.js';
-import { adjustSettings, episodeSettings, episodeView, lineCount, saveEpisodeSettings } from './src/town-episode.js';
+import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, planKey, saveEpisodeSettings } from './src/town-episode.js';
 import { hussStory } from './src/huss.js';
 import { READY } from './src/ready-stories.js';
-import { RULES } from './src/stories.js';
+import { RULES, ruleOf } from './src/stories.js';
 import * as budget from './src/budget.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
@@ -87,6 +87,12 @@ const withEpisode = (project) => {
   if (isFilm(project.options)) project.episode ??= episodeSettings().mine;
   return project;
 };
+// Every town story starts the same way, so in the film look its name is the rule itself.
+function titleOf(idea, options, ready) {
+  if (ready) return ready.title;
+  const name = isFilm(options) ? ruleOf(idea).replace(/^./u, (c) => c.toUpperCase()) : idea;
+  return name.length > 48 ? `${name.slice(0, 45)}...` : name;
+}
 const linesFor = (project, asked) => (isFilm(project.options) ? lineCount(withEpisode(project).episode) : sceneTotal(asked));
 
 // Music the person chose for all their short videos. Each new video gets its own copy.
@@ -109,7 +115,7 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)) };
+  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -227,7 +233,7 @@ async function handle(req, res) {
         const ready = body.starter === 'huss' ? hussStory(options.movement) : null;
         const project = store.saveProject(withEpisode({
           id: store.newId(),
-          title: ready ? ready.title : idea.length > 48 ? idea.slice(0, 45) + '...' : idea,
+          title: titleOf(idea, options, ready),
           idea,
           options: ready ? { ...options, people: ready.people } : options,
           scenes: ready ? ready.scenes : [],
@@ -238,7 +244,7 @@ async function handle(req, res) {
         }));
         if (options.kind !== 'memory' && !isFilm(options)) useUsualMusic(project);
         // 3D shots can be looked at straight away, without making anything first.
-        if (ready && isStage(options) && body.then === 'pictures') return send(res, 201, view(project));
+        if (ready && isStage(options) && ['pictures', 'write'].includes(body.then)) return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video' });
         // A star waits for its picture and an own video for its clip, which are sent next.
         else if (!['star', 'own'].includes(options.kind)) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });

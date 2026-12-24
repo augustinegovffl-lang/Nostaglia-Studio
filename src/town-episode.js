@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLOSENESS, CROWD, DOES, FEELS, LIGHT, MOMENT, PLACE, WHO } from '../public/film/choices.js';
 import { cleanStage } from '../public/stage-words.js';
 import { guessEpisode, merge, needsRecording, recordEpisode, refreshEpisode, settingsOf, standard } from './episode.js';
 import { output, quiet, videoCodec } from './film.js';
@@ -227,23 +228,56 @@ function safely(make, otherwise) {
     return otherwise;
   }
 }
+// A story of the older 3D looks can go back to them. One that was only written as lines can't, because nothing says what to draw.
+export const hasOldShots = (project) => project.scenes.some((s) => s.visual || JSON.stringify(s.stage) !== EMPTY);
 // Changes whenever a new video would come out different from the last one.
 export const episodeKey = (project) => fingerprint('film town', inputs(project), project.options.captions, project.options.effects, project.music?.file, project.music && project.options.musicLevel);
 
+// What the director decided for a line, in the names of the lists that the page shows.
+function decided({ where, place, mood, moment = 'none', people = [], animals = [], crowds = [], camera = {} }) {
+  const cameras = [camera, ...[camera.then || []].flat()];
+  const id = cameras.map((c) => c.on).find((on) => typeof on === 'string');
+  const all = [...people, ...animals];
+  const star = all.find((p) => (p.as || p.who || p.kind) === id) || all.find((p) => !p.extra) || {};
+  const others = people.filter((p) => p.extra).length + crowds.reduce((n, c) => n + (c.spots?.length ?? c.count ?? 8), 0);
+  const out = {
+    place: Object.keys(PLACE).find((key) => PLACE[key][0] === where && PLACE[key][1] === !!place),
+    light: mood, who: star.who || star.kind, do: star.do, feel: star.feel, camera: cameras.map((c) => c.size).find(Boolean), moment,
+    crowd: Object.keys(CROWD).sort((a, b) => Math.abs(a - others) - Math.abs(b - others))[0],
+  };
+  const lists = { place: PLACE, light: LIGHT, who: WHO, do: DOES, feel: FEELS, camera: CLOSENESS, moment: MOMENT, crowd: CROWD };
+  return Object.fromEntries(Object.entries(out).filter(([key, value]) => Object.hasOwn(lists[key], value)));
+}
+// Only what the person can do something about.
+function remarksOn(episode, settings) {
+  const words = episode.words.length;
+  return checkRules(episode, settings).flatMap(({ kind, shot }) => ({
+    opening: 'The first line has to start with "In this town".',
+    words: `The story has ${words} words. Your aim is ${settings.words.least} to ${settings.words.most}.`,
+    length: `It lasts ${Math.round(episode.seconds)} seconds. Your aim is ${settings.length.least} to ${settings.length.most}.`,
+    'worn-out words': `Line ${episode.shots[shot - 1]?.line + 1} says something that every video says. Say what happens instead.`,
+  }[kind] || []));
+}
+// Changes whenever the page needs the plan again.
+export const planKey = (project) => safely(() => forPage(project).episodeKey, null);
 // The plan with everything the page shows about it: a picture for every cut, and how the story measures up to the settings.
 export function episodeView(project) {
   if (!project.scenes.some((s) => /[\p{L}\p{N}]/u.test(s.narration))) return null;
   const { episode, episodeKey: key } = forPage(project);
+  const lines = Object.entries(partsOf(project)).map(([id, part]) => {
+    const at = project.scenes.findIndex((s) => s.id === id);
+    return [id, { key: part.key, stills: part.stills, decided: decided(episode.shots.find((s) => s.line === at)) }];
+  });
   return {
     key,
     episode,
-    lines: Object.fromEntries(Object.entries(partsOf(project)).map(([id, { key: line, stills }]) => [id, { key: line, stills }])),
+    lines: Object.fromEntries(lines),
     recorded: !episode.guessed,
     seconds: Math.round(episode.seconds),
     words: episode.words.length,
     shots: episode.shots.filter((s) => !s.continues).length,
     jokes: episode.jokes.length,
-    remarks: checkRules(episode, settingsFor(project)).filter((r) => ['opening', 'worn-out words', 'words', 'length', 'twist'].includes(r.kind)).map(({ kind, text, shot: at }) => ({ kind, text, line: at ? episode.shots[at - 1].line + 1 : null })),
+    remarks: remarksOn(episode, settingsFor(project)),
   };
 }
 

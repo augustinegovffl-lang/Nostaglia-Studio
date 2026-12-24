@@ -239,7 +239,13 @@ const nap = (k) => pose({ y: -0.32, crouch: 0.14, nod: 0.3, lid: 1, sq: 1 + 0.03
 const fright = (base) => (k, o = {}) => { const g = Math.exp(-max(0, k) * 3); return mixPose(base(k, o), pose({ y: 0.5 * max(0, sin(Math.min(1, k / 0.3) * PI)), sq: 1.12, eye: 1.5, mouth: 1, spread: 1, wing: 0.8 * sin(k * 28), ears: -0.2, tail: 0.6, reach: 0.6 }), Math.min(1, k / 0.05) * g); };
 const lookingUp = (base) => (k, o = {}) => ({ ...base(k, { ...o, calm: true }), nod: -0.6 * smooth(k / 0.25), look: 0 });
 
-const each = (idle, walk, run, more) => ({ stand: idle, walk, run, sit: sitting, sleep: nap, drive: driving, startled: fright(idle), 'look-up': lookingUp(idle), 'sky-fall': plunge, ...more });
+// Party tricks that every animal knows.
+const dancing = (base) => (k, o = {}) => { const f = (k + (o.seed || 0) * 0.13) * 7.4; const up = abs(sin(f)); return { ...base(k, o), look: 0.5 * sin(f / 2), roll: 0.24 * sin(f / 2), y: 0.34 * up, sq: 1 + 0.08 * up - 0.1 * (1 - up) ** 3, spread: 0.85, wing: 0.35 + 0.55 * sin(f), ears: 0.4 * sin(f), wag: 0.6 * sin(f * 1.5), a: 0.5 * sin(f), b: -0.5 * sin(f), mouth: 0.35, neck: 0.15 + 0.25 * sin(f), nod: 0.14 * sin(f) }; };
+const hopping = (base) => (k, o = {}) => { const c = ((k + (o.skip || 0)) % 0.56) / 0.56; const air = c < 0.7 ? sin((c / 0.7) * PI) : 0; return { ...base(k, o), y: 0.85 * air, sq: 1 + 0.1 * air - (c >= 0.7 ? 0.16 * sin(((c - 0.7) / 0.3) * PI) : 0), spread: air, wing: 0.2 + 0.7 * sin(k * 24), ears: 0.6 * air, mouth: 0.5, eye: 1.25, wag: 0.6 * sin(k * 15), a: 0.5 * air, b: 0.5 * air }; };
+// Stiff as a board, onto one side, with the legs in the air.
+const fainting = (base) => (k, o = {}) => { const f = smooth((k - 0.25) / 0.34); const bounce = k > 0.59 ? 0.12 * Math.exp(-(k - 0.59) * 7) * abs(sin((k - 0.59) * 16)) : 0; return mixPose(base(k, o), pose({ roll: 1.42, y: 0.34 + bounce, a: 0.5, b: -0.35, mouth: 0.4, lid: 1, neck: 0.1, ears: 0.5, spread: 0.2 }), f); };
+
+const each = (idle, walk, run, more) => ({ stand: idle, dance: dancing(idle), jump: hopping(idle), faint: fainting(idle), walk, run, sit: sitting, sleep: nap, drive: driving, startled: fright(idle), 'look-up': lookingUp(idle), 'sky-fall': plunge, ...more });
 export const TRICKS = {
   goose: each(birdIdle, waddle, sprint, { honk, steal, fly, peck, sit: (k, o) => ({ ...birdIdle(k, o), crouch: 0.52 }), hold: (k, o) => ({ ...birdIdle(k, o), mouth: 0.16, neck: 0.1 }) }),
   pigeon: each((k, o = {}) => birdIdle(k, { ...o, calm: true }), (k, o = {}) => { const p = waddle(k, o); const d = o.d ?? k * 0.8; return { ...p, reach: 0.9 * abs(sin((d / 0.34) * PI)), a: p.a, b: p.b }; }, sprint, { fly, peck, honk, sit: (k, o) => ({ ...birdIdle(k, { ...o, calm: true }), crouch: 0.2 }) }),
@@ -251,8 +257,16 @@ export const TRICKS = {
 };
 export const PACE = { walk: { goose: 1.1, pigeon: 0.8, rabbit: 1.3, dog: 1.8, cat: 1.4, cow: 1.6, snail: 0.3 }, run: { goose: 6, pigeon: 3.4, rabbit: 5.5, dog: 7, cat: 7, cow: 6, snail: 0.6 } };
 
+// How an animal feels: only what is different from its usual face.
+const FEELING = {
+  angry: { brow: 0.8, lid: 0.2, mouth: 0.1 }, yell: { brow: 0.8, mouth: 0.95 }, scream: { brow: -0.4, mouth: 1, eye: 1.4 }, stern: { brow: 0.6, lid: 0.24 }, suspicious: { brow: 0.45, lid: 0.42 }, smug: { brow: 0.2, lid: 0.45, tip: 0.14 },
+  shocked: { eye: 1.5, mouth: 0.75, ears: 0.2 }, scared: { eye: 1.45, brow: -0.6, ears: 0.9, crouch: 0.1 }, panic: { eye: 1.5, brow: -0.5, mouth: 0.8, ears: 0.6 }, worried: { brow: -0.6, eye: 1.12 }, sad: { brow: -0.8, lid: 0.3, nod: 0.24, ears: 0.8 }, cry: { brow: -0.9, lid: 0.36, mouth: 0.6, ears: 0.8 },
+  happy: { mouth: 0.5, brow: -0.15, ears: 0.1 }, laugh: { mouth: 0.95, lid: 0.45 }, sleepy: { lid: 0.62, nod: 0.18 }, bored: { lid: 0.5 }, dizzy: { eye: 1.3, tip: 0.3 }, hopeful: { brow: -0.5, eye: 1.2 }, sweet: { brow: -0.4, eye: 1.15 },
+};
+const MORE = ['mouth', 'eye', 'ears', 'crouch']; // these only ever grow, so a honk stays a honk
+
 // ---------- One animal in one shot ----------
-// spec: { kind, as, at, face, do, to, speed, look, beats: [{ at, do, to, look, face }], o, size, hold }. It answers the same questions as a person does.
+// spec: { kind, as, at, face, do, feel, to, speed, look, beats: [{ at, do, to, look, face }], o, size, hold }. It answers the same questions as a person does.
 export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, flat, seatOf }) {
   const { kind, make } = animal; const tricks = TRICKS[kind]; const home = spec.at || [0, 0]; const [x0, z0] = home.length > 2 ? [home[0], home[2]] : home; const fixed = home.length > 2 ? home[1] : null;
   const beats = [{ at: 0, do: spec.do, to: spec.to, speed: spec.speed, arrive: spec.arrive, look: spec.look, o: spec.o }, ...(spec.beats || [])].map((b, i) => ({ ...b, start: i ? when(b.at, 0) : 0 })).sort((a, b) => a.start - b.start);
@@ -270,10 +284,11 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
   const now = (k) => { let m = moves[0]; for (const n of moves) if (k >= n.start) m = n; return m; };
   return {
     id, spec, animal, person: null, placeAt, doing: (k) => now(k).name, clock: (k) => { const m = now(k); return { name: m.name, k: k - m.start + (m.o.skip || 0) }; },
-    spot(k) { const w = placeAt(k); const turn = facing(k, w); const [, y, z] = make.face; const s = animal.size; const p = now(k).name === 'fly' ? poseAt(k, w).y : 0; return { at: [w.x + sin(turn) * z * s, w.y + y * s + p, w.z + cos(turn) * z * s], turn, size: s * 0.6 }; },
+    spot(k) { const w = placeAt(k); const turn = facing(k, w); const [, y, z] = make.face; const s = animal.size; const p = now(k).name === 'fly' ? poseAt(k, w).y : now(k).name === 'faint' ? -0.45 * y * s : 0; return { at: [w.x + sin(turn) * z * s, w.y + y * s + p, w.z + cos(turn) * z * s], turn, size: s * 0.6 }; },
     show(k) {
       const w = placeAt(k); const turn = facing(k, w); const p = { ...poseAt(k, w) }; let to = null; for (const l of looks) if (k >= l.start) to = l;
       if (to && to.to !== 'nothing') { const at = to.to === 'camera' ? eye(k) : Array.isArray(to.to) ? to.to : find(to.to, k).at; const [, y, z] = make.face; const [dx, dy, dz] = [at[0] - w.x - sin(turn) * z, at[1] - w.y - y, at[2] - w.z - cos(turn) * z]; const yaw = clamp(Math.atan2(sin(Math.atan2(dx, dz) - turn), cos(Math.atan2(dx, dz) - turn)), -1.3, 1.3); const f = to.start <= 0 ? 1 : smooth((k - to.start) / 0.2); p.look = mix(p.look, yaw, f); p.nod += clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.6) * 0.7 * f; }
+      for (const [key, v] of Object.entries(FEELING[spec.feel] || {})) p[key] = MORE.includes(key) ? max(p[key] || 0, v) : key === 'nod' || key === 'tip' ? (p[key] || 0) + v : v;
       animal.root.position.set(w.x, w.y, w.z); animal.root.rotation.y = turn; animal.show(p); return p;
     },
   };

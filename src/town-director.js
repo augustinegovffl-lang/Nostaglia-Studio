@@ -80,7 +80,7 @@ function settle(facts) {
   return facts.map((f, i) => {
     let want = f.place && (f.place.name === '*' ? (now && !now.inside && !['square', 'forty-one house'].includes(now.name) && f.moment?.kind !== 'chase' && stayed < 5 ? now : next()) : f.place); const kind = f.moment?.kind; const family = f.who.find((id) => FAMILY.includes(id)) || (f.beasts.some((b) => b.kind === 'rabbit') && f.item === 'cabbage' && !f.place);
     if (!want && f.part) want = now; // the second half of a line stays where the first half was
-    if (kind === 'door') want = { name: 'home', inside: false }; else if (kind === 'ram') want = want?.inside ? want : WITHIN[want?.name] ? { name: WITHIN[want.name], inside: true } : { name: 'shop', inside: true }; else if (kind === 'climb') want = { name: 'water tower', inside: false }; else if (kind === 'drive') want = { name: ROADS[street % ROADS.length], inside: false }; else if (kind === 'moon') want = [want, now].find((p) => p && !p.inside && (ROADS.includes(p.name) || ['park', 'square', 'water tower'].includes(p.name))) || { name: ROADS[street % 3], inside: false }; else if (['lights', 'bump'].includes(kind)) want = (want || now)?.inside ? next() : want || now; else if (kind === 'press') want = want || now; else if (kind === 'bus') want = { name: 'bus stop', inside: false }; else if (kind === 'wall') want = { name: now?.name === 'street' && !now.inside ? 'crossing' : 'street', inside: false }; else if (!want && kind === 'chase') want = next(); else if (kind === 'launch' && want?.inside) want = open(want); else if (['launch', 'rain'].includes(kind) && !want && now?.inside) want = next(); else if (kind === 'rain' && want?.inside) want = next(); else if (kind === 'dive' && (want || now)?.inside && !want) want = { name: 'park', inside: false };
+    if (kind === 'door') want = { name: 'home', inside: false }; else if (kind === 'ram') want = want?.inside ? want : WITHIN[want?.name] ? { name: WITHIN[want.name], inside: true } : { name: 'shop', inside: true }; else if (kind === 'climb') want = { name: 'water tower', inside: false }; else if (kind === 'drive') want = f.byHand ? want : { name: ROADS[street % ROADS.length], inside: false }; else if (kind === 'moon') want = [want, now].find((p) => p && !p.inside && (ROADS.includes(p.name) || ['park', 'square', 'water tower'].includes(p.name))) || { name: ROADS[street % 3], inside: false }; else if (['lights', 'bump'].includes(kind)) want = (want || now)?.inside ? next() : want || now; else if (kind === 'press') want = want || now; else if (kind === 'bus') want = { name: 'bus stop', inside: false }; else if (kind === 'wall') want = f.byHand ? want : { name: now?.name === 'street' && !now.inside ? 'crossing' : 'street', inside: false }; else if (!want && kind === 'chase') want = next(); else if (kind === 'launch' && want?.inside) want = open(want); else if (['launch', 'rain'].includes(kind) && !want && now?.inside) want = next(); else if (kind === 'rain' && want?.inside) want = next(); else if (kind === 'dive' && (want || now)?.inside && !want) want = { name: 'park', inside: false };
     if (!want && family && !(now && ['home', 'kitchen', 'bedroom'].includes(now.name))) want = { name: used.home ? 'kitchen' : 'home', inside: true }; if (!want && f.star === 'mayor' && !['square', 'office'].includes(now?.name)) want = used.square ? { name: 'office', inside: true } : { name: 'square', inside: false };
     if (!want) want = now && !(stayed >= 7 && !f.quotes.length) ? now : next(); if (want.name === 'water tower' && ((kind && !['stare', 'climb', 'moon', 'press', 'grab', 'appear', 'crash', 'six-seven'].includes(kind)) || (f.crowd && !f.crowd.none) || f.act.go)) want = next(); if (want.inside && !ROOMS[want.name]) want = { name: 'street', inside: false }; if (!want.inside && !OUTSIDE[want.name]) want = next();
     const before = now; const moved = away || !same(want, now); away = false; if (moved) { scene += 1; stayed = 0; now = want; used[want.name] = (used[want.name] || 0) + 1; } stayed += 1;
@@ -109,7 +109,7 @@ const GAGS = [
 // ---------- One shot at a time ----------
 const REST = { kevin: 'deadpan', mike: 'happy', mom: 'stern', dad: 'smile', grandma: 'sweet', mayor: 'smug', greg: 'stern', chad: 'smug', dave: 'wise' };
 const REACT = { kevin: ['shocked', null], mike: ['grin', 'shrug'], mom: ['stern', 'folded'], dad: ['worried', 'hands-on-head'], grandma: ['sweet', null], mayor: ['suspicious', null], greg: ['stern', 'write'], chad: ['smug', null], dave: ['wise', 'nod'] };
-const TRICK = { run: 'run', walk: 'walk', creep: 'walk', march: 'walk', stand: 'stand', 'sky-fall': 'sky-fall', 'look-up': 'look-up', sit: 'sit', flinch: 'startled', gasp: 'startled', startled: 'startled', jump: 'startled', drive: 'drive', eat: 'peck', 'chew-slowly': 'chew-slowly' };
+const TRICK = { dance: 'dance', cheer: 'jump', faint: 'faint', trip: 'faint', slip: 'faint', rofl: 'faint', run: 'run', walk: 'walk', creep: 'walk', march: 'walk', stand: 'stand', 'sky-fall': 'sky-fall', 'look-up': 'look-up', sit: 'sit', flinch: 'startled', gasp: 'startled', startled: 'startled', jump: 'jump', drive: 'drive', eat: 'peck', 'chew-slowly': 'chew-slowly' };
 const NOISE = { goose: 'honk', pigeon: 'peck', rabbit: 'huss', dog: 'bark', cat: 'bark', cow: 'bark', snail: 'bark' };
 const TWO_HANDS = new Set(['clap', 'write', 'offer', 'hands-on-head', 'hands-up', 'carry', 'folded', 'cheer', 'six-seven', 'pant', 'shrug', 'rain-money', 'argue', 'wail', 'cower', 'hands-on-hips', 'cuffed', 'run', 'flinch']);
 const HATTED = { mayor: { kind: 'tiny', colour: '#5a2d94' }, king: { kind: 'crown', colour: '#f2c23a' }, greg: { kind: 'police', colour: '#27324f' }, doctor: { kind: 'cap', colour: '#ffffff' }, teacher: { kind: 'party', colour: '#5f9e6e' }, judge: { kind: 'hard', colour: '#23262e' } };
@@ -203,6 +203,24 @@ function angle(memory, role, on, s, r, { size, again = 0 } = {}) {
   const [chosen] = list.splice(again % list.length, 1); list.unshift(chosen); const { far, ...best } = chosen.v; void far; memory.used.set(mark(best), (memory.used.get(mark(best)) || 0) + 1); memory.last = best; const rest = list.slice(1, 5).map((x) => ({ side: x.v.side, up: x.v.up, size: x.v.size })); return { ...best, or: rest };
 }
 
+// Everybody at once, from above their heads. Asked for another way, it looks from the other side, from low down or from the corner.
+const OVER = [[-3, 3.4, 11, -1.6, 2.8, 9], [3.2, 5.4, 9.6, 1.8, 4.8, 8.2], [0.6, 1.4, 8.6, 0.3, 1.6, 7.2], [-5.4, 6.6, 8.6, -4, 5.8, 7.6]];
+const OVER_INSIDE = [[-3, 4.2, 8.5, -1.6, 3.8, 7.2], [3, 4.8, 7.8, 1.7, 4.3, 6.6], [0.6, 1.5, 7.4, 0.3, 1.7, 6.2], [-4, 5.2, 6.6, -3, 4.6, 5.8]];
+const SONS = [[-6.9, 7.2, 66.6, -3.6, 6, 65.8], [-3.5, 3.2, 56, -1.5, 3.4, 58], [-4.5, 11.5, 76, -2.5, 10, 74.5]]; // the whole family in front of their house
+function everybody(c, { size, again = 0 } = {}) {
+  const [x, y, z, x2, y2, z2] = (c.inside ? OVER_INSIDE : OVER)[again % OVER.length];
+  const aim = c.at3(0, 2.2, -2.5);
+  return nearer({ eye: c.at3(x, y, z), aim, eyeTo: c.at3(x2, y2, z2), aimTo: aim, lens: 46 }, size);
+}
+// The same view from closer by, or from further off.
+const DISTANCE = { eyes: 0.3, tight: 0.36, close: 0.48, medium: 0.66, full: 0.85, wide: 1.25 };
+function nearer(camera, size, aim = camera.aim) {
+  const f = DISTANCE[size];
+  if (!f || !camera.eye || !Array.isArray(aim)) return camera;
+  const to = (eye) => eye.map((v, i) => round(i === 1 ? Math.max(Math.min(v, 0.6), aim[i] + (v - aim[i]) * f) : aim[i] + (v - aim[i]) * f)); // never under the ground
+  return { ...camera, eye: to(camera.eye), ...(camera.eyeTo && { eyeTo: to(camera.eyeTo) }) };
+}
+
 const heading = (a, b) => (Math.atan2(b[0] - a[0], b[1] - a[1]) / RAD + 360) % 360; const flat = (at) => (at.length > 2 ? [at[0], at[2]] : at);
 const GESTURE = [[/\b(stop|don't|no\b|never)/i, 'stop'], [/\b(please|need|sorry|help)\b/i, 'offer'], [/\?/, 'shrug'], [/\b(you|that|he|she)\b/i, 'point']];
 
@@ -222,7 +240,7 @@ function quiet(c, scene, memory) {
       if (partner) { spec.look = partner; spec.face = round(heading(flat(spot.at), flat(placeOf(partner).at))); } else if (beasts.length && !said) spec.look = beasts[0];
       if (said && id === f.speaker) {
         const gesture = act.do || GESTURE.find(([sign]) => sign.test(said.text))?.[1]; spec.feel = REST[id] || 'calm'; if (act.do === 'pant') { spec.do = 'pant'; spec.o = { beats: act.beats.map((n) => wordTime(f.words, n)) }; spec.feel = 'huss'; } else if (gesture) spec.beats.push({ at: quoteAt[0], do: gesture, feel: act.feel || (pushy ? 'yell' : 'deadpan') }); else spec.beats.push({ at: quoteAt[0], feel: act.feel || 'deadpan' }); if (act.do !== 'pant' || !/huss/i.test(said.text)) spec.talk = [quoteAt]; else spec.talk = act.beats.map((n) => [wordTime(f.words, n), wordTime(f.words, n, true)]);
-      } else if (act.go && !f.crowd?.go) { const [a, b] = c.inside ? [[-2.6, 0.4], [2.6, 0.4]] : [[-4.4, 0.2], [5.6, 0.2]]; Object.assign(spec, { at: c.at(...a), face: c.face(90), do: act.do, to: c.at(...b), feel: act.feel || 'calm', look: undefined }); } else if (act.go) Object.assign(spec, { do: act.do, to: c.at(0, 26), face: c.face(0), feel: act.feel || 'calm', look: 'nothing' }); else if (act.do) { const early = typeof T !== 'string' || act.at < 2 || ['sit', 'slump', 'offer'].includes(act.do); if (seat) Object.assign(spec, { at: seat.at, face: seat.face, do: 'sit', o: { seat: seat.seat } }); else if (early) spec.do = act.do; else spec.beats.push({ at: T, do: act.do }); if (act.feel) { if (early) spec.feel = act.feel; else spec.beats.push({ at: T, feel: act.feel }); } } else if (act.feel) spec.feel = act.feel;
+      } else if (act.go && !f.crowd?.go) { const [a, b] = c.inside ? [[-2.6, 0.4], [2.6, 0.4]] : [[-4.4, 0.2], [5.6, 0.2]]; Object.assign(spec, { at: c.at(...a), face: c.face(90), do: act.do, to: c.at(...b), feel: act.feel || 'calm', look: undefined }); } else if (act.go) Object.assign(spec, { do: act.do, to: c.at(0, 26), face: c.face(0), feel: act.feel || 'calm', look: 'nothing' }); else if (act.do) { const early = typeof T !== 'string' || act.at < 2 || ['sit', 'slump', 'offer'].includes(act.do); if (seat) Object.assign(spec, { at: seat.at, face: seat.face, do: 'sit', o: { seat: seat.seat } }); else if (act.seat && early) Object.assign(spec, ON_THE_GROUND); else if (early) spec.do = act.do; else spec.beats.push({ at: T, do: act.do }); if (act.feel) { if (early) spec.feel = act.feel; else spec.beats.push({ at: T, feel: act.feel }); } } else if (act.feel) spec.feel = act.feel;
       if (post && f.item === 'switch') { spec.look = [post[0], post[1] + 1.8, post[2]]; if (!said) spec.do = 'point'; spec.face = c.face(30); } const held = act.hold || (f.item && !f.crowd && !(post && f.item === 'switch') ? f.item : null); if (held) { const list = [held].flat(); spec.hold = list.map((kind, n) => ({ kind, hand: n ? 'R' : list.length > 1 ? 'L' : 'R' })); const doing = spec.beats.find((b) => b.do)?.do || spec.do; if (list.length < 2 && TWO_HANDS.has(doing) && !['offer'].includes(doing)) spec.hold = undefined; else if (!act.do && spec.do === 'stand' && !said) spec.do = 'hold-up'; }
     } else {
       const given = f.actors.find((a) => a.who === id); spec.look = main && c.will.has(main) ? main : 'camera'; if (partner === id) { spec.face = round(heading(flat(spot.at), flat(placeOf(main).at))); const [feel, move] = REACT[id] || ['confused', null]; spec.beats.push({ at: `${quoteAt[1]}+0.1`, feel, ...(move && move !== 'write' && { do: move }) }); } if (given?.do && !['walk', 'run'].includes(given.do)) spec.do = given.do; if (given?.feel) spec.feel = given.feel; if (act.go && f.crowd?.go) Object.assign(spec, { do: act.do, at: c.at(-2, -1.6), to: c.at(-2, 24), face: c.face(0), feel: 'happy' });
@@ -230,19 +248,20 @@ function quiet(c, scene, memory) {
     if (f.act.arrest && id === main) { spec.do = 'cuffed'; spec.feel = 'scared'; if (!people.includes('greg') && main !== 'greg') { const p = c.at(-0.3, -1.25); c.put('greg', { at: p, face: c.face(12), do: 'cuffing', feel: 'stern', look: main }); } } if (kept?.do) { spec.do = kept.do; spec.o = kept.o; delete spec.to; if (spec.hold && spec.hold.length > 1) delete spec.hold; spec.beats = spec.beats.map(({ do: gone, ...b }) => { void gone; return b; }).filter((b) => b.feel || b.look !== undefined); } // whoever landed in a cake says it from the cake
     if (!spec.beats.length) delete spec.beats; if (!c.has(id)) c.put(id, { ...spec, ...(!kept && !(seat && id === main) && { room: 1.6 }) });
   }
-  for (const id of beasts) { const many = c.many(id); const spot = placeOf(id); const huss = f.speaker === id; const spec = { at: spot.at, face: spot.face, do: huss ? 'pant' : f.moment?.kind === 'stare' && id === 'rabbit' ? 'chew-slowly' : 'stand', look: huss || id === main ? 'camera' : main || 'camera' }; if (huss) spec.o = { beats: (act.beats || [0]).map((n) => wordTime(f.words, n)) }; if (!f.mayorIs[id] && (f.loot ? ['goose', 'pigeon', 'dog', 'cat', 'cow'].includes(c.kindOf(id)) : f.item && c.kindOf(id) === 'goose')) { spec.hold = { kind: f.loot || f.item, size: 0.66 }; spec.look = undefined; } /* it would hide its own face behind a cabbage */ c.put(id, spec); if (many) for (let i = 1; i < 7; i += 1) { const a = i * 2.4; c.put(id, { as: `${id}-${i}`, at: [round(spot.at[0] + Math.cos(a) * (1.6 + 0.5 * i)), round(spot.at[1] - 0.8 - Math.abs(Math.sin(a)) * (1 + 0.5 * i))], face: c.face(Math.round(c.r() * 80 - 40)), do: i % 3 ? 'stand' : 'peck', look: i % 2 ? 'camera' : undefined }); } }
+  for (const id of beasts) { const many = c.many(id); const spot = placeOf(id); const huss = f.speaker === id; const spec = { at: spot.at, face: spot.face, do: huss ? 'pant' : f.moment?.kind === 'stare' && id === 'rabbit' ? 'chew-slowly' : (id === main && f.hand?.does) || 'stand', look: huss || id === main ? 'camera' : main || 'camera' }; if (huss) spec.o = { beats: (act.beats || [0]).map((n) => wordTime(f.words, n)) }; if (!f.mayorIs[id] && (f.loot ? ['goose', 'pigeon', 'dog', 'cat', 'cow'].includes(c.kindOf(id)) : f.item && c.kindOf(id) === 'goose')) { spec.hold = { kind: f.loot || f.item, size: 0.66 }; spec.look = undefined; } /* it would hide its own face behind a cabbage */ c.put(id, spec); if (many) for (let i = 1; i < 7; i += 1) { const a = i * 2.4; c.put(id, { as: `${id}-${i}`, at: [round(spot.at[0] + Math.cos(a) * (1.6 + 0.5 * i)), round(spot.at[1] - 0.8 - Math.abs(Math.sin(a)) * (1 + 0.5 * i))], face: c.face(Math.round(c.r() * 80 - 40)), do: i % 3 ? 'stand' : 'peck', look: i % 2 ? 'camera' : undefined }); } }
 
   // The crowd does what the line says. Without one there are still neighbours with a life of their own.
   if (f.crowd?.sons) out.crowds.push({ of: 'sons', as: 'sons', spots: [[14.6, 62.2], [14, 64.4], [14.8, 68], [14.3, 70.2], [16.2, 60], [16.8, 71.6], [16.8, 62.6], [17, 69.4], [18.4, 60.6], [18.2, 64.6], [18.6, 67.8], [18.6, 71.8], [15.2, 58], [15, 73.6], [16.4, 57.6], [16.6, 74.6], [19.8, 69.8], [19.9, 73.4], [17.4, 66.6], [21.2, 0.93, 60.6], [21, 0.93, 62.4], [21.3, 0.93, 64.4]], do: ['cheer', 'dance', 'wave', 'jump'], feel: ['laugh', 'happy'], face: [245, 295], spread: 1.4 });
-  else if (f.crowd) { const go = c.inside && f.crowd.do === 'run' ? null : f.crowd.go; if (f.crowd.do === 'run' && !go) f.crowd = { ...f.crowd, do: ['panic', 'scream', 'panic', 'cower'], feel: ['panic', 'scream', 'scared'] }; const quirk = f.crowd.none && Object.entries(QUIRKS).find(([w]) => new RegExp(`\\b(nobody|no one) (${w.slice(0, -1)})`, 'i').test(f.text))?.[1]; const does = quirk || (f.crowd.none ? ['shake-head', 'stand', 'folded', 'shake-head'] : f.crowd.do === 'stand' || !f.crowd.do ? IDLE.slice(0, 5) : f.crowd.do === 'walk' && !go ? 'stand' : f.crowd.do); const count = Math.min(22, Math.max(9, f.crowd.count)); c.guests(count, { near: main || scene.spots.size ? -2.6 : 0.6, do: does, feel: f.crowd.none ? ['stern', 'worried', 'suspicious'] : f.crowd.feel === 'happy' ? ['happy', 'laugh', 'happy'] : f.crowd.feel || 'calm', ...(go || quirk === 'creep' ? { go: [Math.sin(place.turn * RAD), Math.cos(place.turn * RAD)], face: c.face(0), ...(quirk === 'creep' && { go: [Math.cos(place.turn * RAD), -Math.sin(place.turn * RAD)], face: c.face(90) }) } : { look: main || 'camera' }), spread: ['six-seven', 'hold-breath', 'salute'].includes(does) ? 0.05 : 1 }); }
+  else if (f.crowd) { const go = c.inside && f.crowd.do === 'run' ? null : f.crowd.go; if (f.crowd.do === 'run' && !go) f.crowd = { ...f.crowd, do: ['panic', 'scream', 'panic', 'cower'], feel: ['panic', 'scream', 'scared'] }; const quirk = f.crowd.none && Object.entries(QUIRKS).find(([w]) => new RegExp(`\\b(nobody|no one) (${w.slice(0, -1)})`, 'i').test(f.text))?.[1]; const does = quirk || (f.crowd.none ? ['shake-head', 'stand', 'folded', 'shake-head'] : f.crowd.do === 'stand' || !f.crowd.do ? IDLE.slice(0, 5) : f.crowd.do === 'walk' && !go ? 'stand' : f.crowd.do); const count = Math.min(22, Math.max(9, f.crowd.count)); c.guests(count, { near: main || scene.spots.size ? -2.6 : 0.6, do: does, feel: f.crowd.none ? ['stern', 'worried', 'suspicious'] : f.crowd.feel === 'happy' ? ['happy', 'laugh', 'happy'] : f.crowd.feel || 'calm', ...(f.crowd.hold && { hold: f.crowd.hold }), ...(f.crowd.o && { o: f.crowd.o }), ...(go || quirk === 'creep' ? { go: [Math.sin(place.turn * RAD), Math.cos(place.turn * RAD)], face: c.face(0), ...(quirk === 'creep' && { go: [Math.cos(place.turn * RAD), -Math.sin(place.turn * RAD)], face: c.face(90) }) } : { look: main || 'camera' }), spread: ['six-seven', 'hold-breath', 'salute'].includes(does) ? 0.05 : 1 }); }
   else if (place.inside && ['home', 'kitchen', 'bedroom'].includes(place.name)) { const kin = ['dad', 'grandma', 'mom'].filter((id) => !people.includes(id) && !f.who.includes(id)); const sits = place.seats.filter((q) => people.every((id) => Math.hypot(flat(placeOf(id).at)[0] - flat(q.at)[0], flat(placeOf(id).at)[1] - flat(q.at)[1]) > 1.6)); if (sits.length && kin.length && place.name !== 'bedroom') { const q = sits[Math.min(1, sits.length - 1)]; c.put(kin[0], { at: q.at, face: q.face, do: 'sit', o: { seat: q.seat }, arms: kin[0] === 'dad' ? 'hold-up' : undefined, hold: kin[0] === 'dad' ? { kind: 'newspaper', hand: 'R' } : undefined, feel: REST[kin[0]], look: main || 'camera' }); } }
   else if (!place.deck) { const rule = scene.rule; const n = c.inside ? 5 : 6; const list = [...(place.inside ? place.standing : place.standing.filter((q) => Math.hypot(q[0] - place.o[0], q[1] - place.o[1]) > 3.4))].slice(0, n); const does = list.map((_, i) => (rule && i % 2 ? rule : IDLE[(i * 3 + place.name.length) % IDLE.length])); list.forEach((q, i) => { if (![...people].some((id) => Math.hypot(flat(placeOf(id).at)[0] - q[0], flat(placeOf(id).at)[1] - q[1]) < 1.5)) c.extra(i, { at: q, face: Math.round(c.face(c.r() * 120 - 60)), do: does[i], feel: 'calm', hold: does[i] === 'phone' ? 'phone' : does[i] === 'drink' ? 'cup' : undefined }); }); if (place.inside) place.seats.filter((s) => people.every((id) => Math.hypot(flat(placeOf(id).at)[0] - flat(s.at)[0], flat(placeOf(id).at)[1] - flat(s.at)[1]) > 1.2)).slice(0, 7).forEach((s, i) => { if (seat === s) return; const young = ['classroom', 'canteen', 'gym'].includes(place.name); c.out.people.push({ who: young ? `kid-${i + 1}` : POOL[(place.name.length * 5 + 9 + i) % POOL.length], as: `seat-${i}`, extra: true, at: s.at, face: s.face, do: 'sit', o: { seat: s.seat, seed: i }, feel: i % 3 ? 'calm' : 'sleepy', look: i % 2 && main ? main : undefined }); }); }
 
   if (scene.left) { for (const o of scene.left.things) c.out.things.push(o); for (const o of scene.left.cars) c.car(o); if (!f.crowd && scene.left.crowds.length) { out.crowds.push(...scene.left.crowds); out.people = out.people.filter((p) => !/^(extra|seat)-/.test(p.as || '')); } }
 
   // The camera.
-  const on = main || (f.crowd ? null : people[0]); const body2 = act.do && !['nod', 'shake-head', 'think', 'whisper', 'sit', 'slump', 'shrug', 'stop'].includes(act.do); const role = !on ? 'many' : !said && body2 && !act.go && main && !beasts.includes(main) ? 'act' : animal || (main && beasts.includes(main)) ? 'beast' : said ? 'talk' : f.moment?.kind === 'stare' || c.punch ? 'joke' : f.crowd && !f.crowd.sons ? 'many' : act.do ? 'act' : 'meet'; const body = on && [...out.people, ...out.animals].find((p) => (p.as || p.who || p.kind) === on); const facing = typeof body?.face === 'number' ? body.face : c.face(0); let s = Math.sin((c.face(0) - facing) * RAD) >= 0 ? 1 : -1; if (Math.abs(Math.sin((c.face(0) - facing) * RAD)) < 0.35) s = c.r() < 0.5 ? -1 : 1;
-  let camera; if (f.crowd?.sons) camera = { eye: [-6.9, 7.2, 66.6], aim: [18, 4.6, 66.1], eyeTo: [-3.6, 6, 65.8], aimTo: [18, 4.9, 66.1], lens: 53 }; else if (!on) camera = { eye: c.at3(-3, c.inside ? 4.2 : 3.4, c.inside ? 8.5 : 11), aim: c.at3(0, 2.2, -2.5), eyeTo: c.at3(-1.6, c.inside ? 3.8 : 2.8, c.inside ? 7.2 : 9), aimTo: c.at3(0, 2.2, -2.5), lens: 46 }; else if (act.go && !said) camera = { on, size: 'full', from: Math.round(f.crowd?.go ? c.face(14) : c.face(memory.used.size % 2 ? 30 : -26)), up: f.crowd?.go ? 12 : 5, tall: f.crowd?.go ? 10 : 6.8, follow: true, move: 'track', by: 0.08, soft: 0.02, ...(f.hand?.size && { size: f.hand.size, tall: undefined }) }; else camera = angle(memory, role, on, s, c.r, f.hand);
+  const row = out.crowds.findIndex((x) => x.as === 'guests'); const face = !main && row >= 0 && f.hand?.size && f.hand.size !== 'wide' ? `guests-${row}-${Math.min(2, out.crowds[row].spots.length - 1)}` : null; // from close by, one of them stands for all
+  const on = main || face || (f.crowd ? null : people[0]); const body2 = act.do && !['nod', 'shake-head', 'think', 'whisper', 'sit', 'slump', 'shrug', 'stop'].includes(act.do); const role = !on ? 'many' : face || (f.hand?.does && beasts.includes(main)) ? 'act' : !said && body2 && !act.go && main && !beasts.includes(main) ? 'act' : animal || (main && beasts.includes(main)) ? 'beast' : said ? 'talk' : f.moment?.kind === 'stare' || c.punch ? 'joke' : f.crowd && !f.crowd.sons ? 'many' : act.do ? 'act' : 'meet'; const body = on && [...out.people, ...out.animals].find((p) => (p.as || p.who || p.kind) === on); const facing = typeof body?.face === 'number' ? body.face : c.face(0); let s = Math.sin((c.face(0) - facing) * RAD) >= 0 ? 1 : -1; if (Math.abs(Math.sin((c.face(0) - facing) * RAD)) < 0.35) s = c.r() < 0.5 ? -1 : 1;
+  let camera; if (f.crowd?.sons) { const [x, y, z, x2, y2, z2] = SONS[(f.hand?.again || 0) % SONS.length]; camera = nearer({ eye: [x, y, z], aim: [18, 4.6, 66.1], eyeTo: [x2, y2, z2], aimTo: [18, 4.9, 66.1], lens: 53 }, f.hand?.size); } else if (!on) camera = everybody(c, f.hand); else if (act.go && !said) camera = { on, size: 'full', from: Math.round(f.crowd?.go ? c.face([14, -20, 160][(f.hand?.again || 0) % 3]) : c.face([-26, 30, 152, 64][((memory.used.size % 2) + (f.hand?.again || 0)) % 4])), up: f.crowd?.go ? 12 : 5, tall: f.crowd?.go ? 10 : 6.8, follow: true, move: 'track', by: 0.08, soft: 0.02, ...(f.hand?.size && { size: f.hand.size, tall: undefined }) }; else camera = angle(memory, role, on, s, c.r, f.hand);
   if (camera.eye || act.go) memory.last = camera; const later = f.key > 1 ? wordTime(f.words, f.key) : null;
   if (camera.size && !camera.follow && !f.hand?.size) {
     if (scene.fresh && !said && c.seconds > 1.25 && !(f.hand?.again % 2)) { const w = c.wideView(); if (w) camera = { ...w, then: [{ at: later || 0.75, in: 0.2, on, size: 'medium', side: camera.side, up: camera.up }] }; } else if (partner && c.seconds > 1 && scene.whips < 3 && !c.isBeast(partner)) { scene.whips += 1; c.hold(0.62); camera.then = [{ at: `${quoteAt[1]}+0.14`, in: 0.13, on: partner, size: 'close', side: -14 * s, up: 2 }]; } else if (c.seconds > 2 && later) camera.then = [{ at: later, in: 0.17, size: body2 ? 'medium' : CLOSER[camera.size], side: Math.round(camera.side * 0.6), up: camera.up }]; if (role === 'beast' && (f.loot ? on !== 'rabbit' : f.item && on === 'goose')) camera.side = camera.side < 0 ? -58 : 58;
@@ -258,13 +277,21 @@ Shot.prototype.wideView = function wideView() { const p = this.f1; if (p.inside)
 // Place and light count for the lines after it too, just like they do in the words. Everything else is for this line only.
 const JUST_HERE = ['who', 'do', 'feel', 'hold', 'camera', 'moment', 'crowd', 'again'];
 const isChanged = (line) => !!line.notes && JUST_HERE.some((key) => line.notes[key] !== undefined);
+// Some big moments only work in some places. When somebody chooses another place, the moment makes way.
+const OPEN = [...ROADS, 'park', 'square', 'school', 'police', 'hospital', 'home', 'bus stop'];
+const ONLY = { door: ['home'], climb: ['water tower'], bus: ['bus stop'], drive: ROADS, wall: ROADS, moon: [...ROADS, 'park', 'square', 'water tower'], lights: OPEN, bump: OPEN, launch: OPEN, rain: OPEN };
 function setPlace(f, notes) {
-  if (notes?.place) f.place = { name: PLACE[notes.place][0], inside: PLACE[notes.place][1] };
+  if (notes?.place) {
+    const [name, inside] = PLACE[notes.place];
+    Object.assign(f, { place: { name, inside }, byHand: true });
+    if (ONLY[f.moment?.kind] && (inside || !ONLY[f.moment.kind].includes(name))) f.moment = null;
+  }
   if (notes?.light) f.light = notes.light;
   return f;
 }
-// main: this is the part of the line where the big moment happens.
-function follow(f, { who, do: does, feel, hold, moment, crowd, camera, again = 0 }, main) {
+// main: this is the part of the line where the big moment happens. there: who is around already.
+const ON_THE_GROUND = { do: 'sky-fall', o: { hit: -5, land: 'sit' } };
+function follow(f, { who, do: does, feel, hold, moment, crowd, camera, again = 0 }, main, there = 'kevin') {
   const out = { ...f, act: { ...f.act }, beasts: [...f.beasts], hand: { size: camera, again } };
   if (who && who !== f.star) {
     Object.assign(out, { star: who, actors: [], who: [who, ...f.who.filter((id) => id !== who && id !== f.star)] });
@@ -272,26 +299,64 @@ function follow(f, { who, do: does, feel, hold, moment, crowd, camera, again = 0
     if (f.chase) out.chase = { by: who, of: f.chase.of === who ? f.chase.by : f.chase.of };
     if (BEASTS.includes(who) && !f.beasts.some((b) => b.kind === who)) out.beasts.unshift({ kind: who, many: false });
   }
-  if (does) {
-    const [, face, more = {}] = DOES[does];
-    const beats = f.act.do === does ? f.act.beats : undefined;
-    out.act = { do: does, feel: face, ...more, ...(does === 'pant' && { beats: beats || [0, 1, 2].filter((n) => n < f.words.length) }) };
-    if (!moment) out.moment = null;
+  if (does && !moment) out.moment = null;
+  // A line about everybody is acted by everybody. One about nobody at all is acted by whoever is there.
+  const together = !out.star && !f.beasts.length && f.crowd && crowd !== 0;
+  if (!out.star && !together && !f.beasts.length) Object.assign(out, { star: there, who: [there, ...f.who.filter((id) => id !== there)] });
+  const [, face, more = {}] = DOES[does] || [];
+  if (together) {
+    out.crowd = { ...f.crowd, ...((does || feel || hold) && { none: false }) };
+    if (does) Object.assign(out.crowd, does === 'sit' ? ON_THE_GROUND : { do: does === 'cuffed' ? 'hands-up' : does, o: undefined }, { feel: face, go: !!more.go });
+    if (feel) out.crowd.feel = feel;
+    if (hold || more.hold) out.crowd.hold = hold === 'none' ? undefined : hold || [more.hold].flat()[0];
+  } else {
+    if (does) {
+      const beats = f.act.do === does ? f.act.beats : undefined;
+      out.act = { do: does, feel: face, ...more, ...(does === 'pant' && { beats: beats || [0, 1, 2].filter((n) => n < f.words.length) }) };
+      out.hand.does = does;
+    }
+    if (feel) out.act.feel = feel;
+    if (hold) { out.item = hold === 'none' ? null : hold; out.act.hold = out.item || undefined; }
   }
-  if (feel) out.act.feel = feel;
-  if (hold) { out.item = hold === 'none' ? null : hold; out.act.hold = out.item || undefined; }
   if (moment) out.moment = moment === 'none' || !main ? null : { at: f.key, ...(f.moment?.kind === moment ? f.moment : { kind: moment, ...(moment === 'rain' && { what: f.beasts[0]?.kind || 'kids' }) }) };
-  if (crowd !== undefined) out.crowd = crowd ? { count: crowd, do: 'stand', feel: 'calm' } : null;
+  if (crowd !== undefined) out.crowd = crowd ? { do: 'stand', feel: 'calm', ...(together && out.crowd), count: crowd } : null;
   return out;
 }
 // The big moments bring their own acting and cameras, so what was chosen is put in afterwards.
-function insist(shot, f, { feel, hold, crowd, again }, staged) {
-  const star = shot.people.find((p) => (p.as || p.who) === f.star);
+const starOf = (shot, f) => [...shot.people, ...shot.animals].find((p) => (p.as || p.who || p.kind) === f.star) || shot.people.find((p) => !p.extra) || shot.animals[0];
+function insist(shot, f, { feel, hold, crowd, camera, again }, staged) {
+  const star = starOf(shot, f);
   if (star && feel) { star.feel = feel; star.beats = star.beats?.map(({ feel: before, ...beat }) => { void before; return beat; }).filter((beat) => Object.keys(beat).length > 1); }
-  if (star && hold) star.hold = hold === 'none' ? undefined : [{ kind: hold, hand: 'R' }];
+  if (star && hold) star.hold = hold === 'none' ? undefined : star.who ? [{ kind: hold, hand: 'R' }] : { kind: hold, size: 0.66 };
   if (crowd === 0) { shot.people = shot.people.filter((p) => !p.extra); shot.crowds = []; }
+  if (!staged) return shot;
+  if (crowd && !shot.crowds.length) shot.fact.c.guests(crowd, { sides: !shot.place, do: ['gasp', 'stand', 'point', 'whisper'], feel: ['shocked', 'worried', 'deadpan'] });
+  else if (crowd) shot.crowds = shot.crowds.map((x) => (x.spots ? { ...x, spots: x.spots.slice(0, crowd), ...(Array.isArray(x.of) && { of: x.of.slice(0, crowd) }) } : { ...x, count: crowd }));
   const others = shot.camera.or || [];
-  if (staged && again && others.length) { const { or, ...now } = shot.camera; void or; shot.camera = { ...now, ...others[(again - 1) % others.length], or: [{ eye: now.eye, eyeTo: now.eyeTo, side: now.side, up: now.up, size: now.size }] }; }
+  if (again && others.length) { const { or, ...now } = shot.camera; void or; shot.camera = { ...now, ...others[(again - 1) % others.length], or: [{ eye: now.eye, eyeTo: now.eyeTo, side: now.side, up: now.up, size: now.size }] }; }
+  if (camera) {
+    const { then, or, ...first } = shot.camera;
+    const id = star && (star.as || star.who || star.kind);
+    // A face is looked for anew. From further away it is the same view with more in it.
+    const face = (side, up) => ({ on: id, size: camera, side, up });
+    const near = ['eyes', 'tight', 'close'].includes(camera) && id;
+    const sized = (v) => (!v.eye ? { ...v, size: camera, tall: undefined } : near ? { ...face(18, 2), at: v.at, in: v.in, move: 'push', by: 0.07 } : nearer(v, camera, v.aim || first.aim));
+    // With a few views in one shot, the last one is what it is about.
+    const steps = [then || []].flat();
+    const others = near && (steps.at(-1) || first).eye ? [face(-24, 4), face(40, 5), face(-46, 3), face(4, -6)] : null;
+    if (steps.length) shot.camera = { ...shot.camera, then: [...steps.slice(0, -1), { ...sized(steps.at(-1)), ...(others && { or: others }) }] };
+    else shot.camera = { ...sized(first), or: others || or?.map(sized) };
+  }
+  return shot;
+}
+// Can everything that was chosen be seen? Another way of filming (again) shows as a difference with the first way.
+function granted(shot, f, { who, feel, hold, again }, first) {
+  const star = starOf(shot, f);
+  const cast = [...shot.people, ...shot.animals];
+  if (who && !cast.some((p) => [p.as, p.who, p.kind].includes(who))) return false;
+  if ((feel || (hold && hold !== 'none')) && !star) return false;
+  const seen = ({ people, animals, camera }) => JSON.stringify([people, animals, camera]);
+  return !again || seen(shot) !== seen(first());
 }
 
 // ---------- The whole story ----------
@@ -341,7 +406,7 @@ function shoot(story, lines, settings) {
       f.who.forEach(seat);
     }
     const { out } = c;
-    Object.assign(out, { line: f.line, mood: out.mood || w.light, near: out.near || [Math.round(c.f1.o[0]), 0, Math.round(c.f1.o[1])], ...(w.place.inside && { place: w.place.name }), keys: [plainKey(f.words[f.key])].filter(Boolean) });
+    Object.assign(out, { line: f.line, where: w.place.name, mood: out.mood || w.light, near: out.near || [Math.round(c.f1.o[0]), 0, Math.round(c.f1.o[1])], ...(w.place.inside && { place: w.place.name }), ...(kind && { moment: kind }), keys: [plainKey(f.words[f.key])].filter(Boolean) });
     scene.fresh = false;
     out.fact = { ...f, scene: w.scene, kind, big: !quietly(f) && kind !== 'six-seven', seconds: c.seconds, c };
     lamps(out, c, f, w, kind);
@@ -353,9 +418,16 @@ function shoot(story, lines, settings) {
   const changed = new Map();
   const shots = facts.map((f, i) => {
     if (isChanged(lines[i])) {
-      const mine = follow(f, lines[i].notes, mainPart(f.line) === i);
-      const shot = picture(mine, i, settle(facts.map((x, k) => (k === i ? mine : x)))[i], structuredClone(state));
-      insist(shot, mine, lines[i].notes, !quietly(mine));
+      const make = (notes) => {
+        const there = state.scene?.id === where[i].scene ? [...state.scene.spots.keys()].find((id) => !BEASTS.includes(id)) : undefined;
+        const mine = follow(f, notes, mainPart(f.line) === i, there);
+        const shot = picture(mine, i, settle(facts.map((x, k) => (k === i ? mine : x)))[i], structuredClone(state));
+        return insist(shot, mine, notes, !quietly(mine));
+      };
+      const { notes } = lines[i];
+      let shot = make(notes);
+      // A big moment without room for one of the wishes makes way for them.
+      if (shot.fact.big && !notes.moment && !granted(shot, shot.fact, notes, () => make({ ...notes, again: undefined }))) shot = make({ ...notes, moment: 'none' });
       changed.set(i, shot);
     }
     return picture(f, i, where[i], state);

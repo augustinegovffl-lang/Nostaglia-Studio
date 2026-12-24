@@ -59,7 +59,7 @@ export const LOOKS = {
   },
   real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
   // Filmed in 3D by the app itself, by a director that reads the story (src/town-director.js) and the film engine in public/film.
-  town: { label: 'Film town', drawn: true, stage: true, film: true },
+  town: { label: 'Film town (best)', drawn: true, stage: true, film: true },
   // Built in 3D by the app itself (public/stage.js), so characters look the same in every shot.
   toys: { label: 'Blocky 3D world', drawn: true, stage: true },
   cubes: { label: 'Cube 3D world', drawn: true, stage: true },
