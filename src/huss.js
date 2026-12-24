@@ -90,7 +90,7 @@ const STAGES = [
   { set: 'square', camera: 'medium', crowd: { count: 20, do: 'hold-breath', face: 'puffed' } },
   { set: 'square', camera: 'medium', actors: [a('narrator', 'offer', 'happy', { hold: 'cabbage' })], props: ['rabbit'], crowd: { count: 12, do: 'hold-breath', face: 'puffed' } },
   { set: 'square', camera: 'close', moment: 'stare', actors: [], props: ['rabbit'], crowd: { count: 12, do: 'hold-breath', face: 'puffed' } },
-  { set: 'square', camera: 'close', actors: [], props: ['rabbit'] },
+  { set: 'square', camera: 'close', moment: 'stare', actors: [], props: ['rabbit'] },
   { set: 'street', camera: 'medium', moment: 'rain', actors: [a('narrator', 'cry', 'sad')], props: ['rabbit'] },
 ];
 

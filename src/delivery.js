@@ -103,6 +103,8 @@ export function delivery({ text, stage }, { at, count, magic, pitch }) {
       how.pitch *= SPOKEN;
       how.gain += 2;
     }
+    // Two shouted words get lost when they are very high.
+    if (p.kind === 'said' && !sweet && p.text.trim().split(/\s+/).length === 2) how.pitch = Math.min(how.pitch, 1.07);
     if (waits) how.pause = 0.35;
     // Pants come in quick rows of three, with a breath before and after a row.
     else if (sound) how.pause = p.again % 3 ? 0.01 : 0.25;

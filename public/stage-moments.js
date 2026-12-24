@@ -368,7 +368,8 @@ export function createMoments({ THREE, block, group, paint, person, stranger, ac
           actors.forEach((a, i) => put(a, t, pet ? { x: -0.95 - i * 1.6, z: -0.1, turn: 0.75 } : { x: i * 1.9 }));
         },
         aim(t) {
-          const p = smooth(t / Math.max(1.4, seconds * 0.95)) ** 1.2;
+          // In a short shot there is no time to creep up, so it starts close.
+          const p = seconds < 1.9 ? 0.75 + 0.25 * smooth(t / 1.2) : smooth(t / (seconds * 0.95)) ** 1.2;
           const eye = pet ? [pet.position.x - (pet.rotation.y < -0.5 ? 0.75 : 0), animal === 'goose' ? 2.4 : 1.45, 0.8] : [0, 2.45, 0.2];
           return { from: between([eye[0] * 0.4 + 0.2, eye[1] + 0.7, 7.6], [eye[0] - (pet && actors.length ? 0.35 : 0), eye[1] + 0.2, eye[2] + 3.1], p), to: between([0, 1.35, 0], eye, p) };
         },
