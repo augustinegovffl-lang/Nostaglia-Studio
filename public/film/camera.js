@@ -5,12 +5,9 @@
 // A shot with "continues" goes on from the last view of the shot before it, without a cut: one long take over two lines.
 import * as THREE from 'three';
 import { clamp, drift, easeOut, inOut, mix, smooth } from './kit.js';
+import { SIZES, tooAlike } from './framing.js';
 
-// How much of the world fits between the top and the bottom, the lens (degrees), where the face sits from the top, and how soft the background is.
-export const SIZES = {
-  vast: { tall: 58, lens: 40, face: 0.5, soft: 0 }, wide: { tall: 14, lens: 38, face: 0.42, soft: 0.02 }, full: { tall: 6.4, lens: 33, face: 0.3, soft: 0.05 }, medium: { tall: 4.5, lens: 31, face: 0.31, soft: 0.06 },
-  close: { tall: 3.1, lens: 27, face: 0.36, soft: 0.06 }, tight: { tall: 2.15, lens: 23, face: 0.4, soft: 0.05 }, eyes: { tall: 1.35, lens: 21, face: 0.4, soft: 0.04 },
-};
+export { SIZES, tooAlike };
 const RAD = Math.PI / 180; const HANDS = { still: 0, push: 0.16, pull: 0.18, orbit: 16, slide: 0.55, rise: 0.4, fall: 0.4, track: 0.05 };
 // Fast, then settled: how a hand slams a zoom. glide: a calm move. cut: at once.
 const EASE = { crash: (p) => (p >= 1 ? 1 : 1 - (1 - p) ** 4 * Math.cos(p * 5)), glide: inOut, soft: smooth, out: easeOut, cut: (p) => (p > 0 ? 1 : 0), line: clamp };
@@ -55,6 +52,3 @@ export function cameraMan(plan = {}, { when = (v, d) => v ?? d, seconds = 2, fin
   return Object.assign(man, { frame, seed, passed });
 }
 export function pointCamera(camera, view) { camera.fov = view.lens; camera.position.set(...view.eye); camera.up.set(0, 1, 0); camera.lookAt(...view.aim); if (view.roll) camera.rotateZ(view.roll); camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); return camera; }
-
-// Is this view too much like the last one? Two shots of the same person need a clearly different size or side.
-export function tooAlike(a, b) { const sizes = Object.keys(SIZES); if (!a || !b || a.eye || b.eye || JSON.stringify([a.on].flat()) !== JSON.stringify([b.on].flat())) return false; return Math.abs(sizes.indexOf(a.size) - sizes.indexOf(b.size)) < 2 && Math.abs((a.side ?? 24) - (b.side ?? 24)) < 30 && Math.abs((a.up ?? 4) - (b.up ?? 4)) < 14; }

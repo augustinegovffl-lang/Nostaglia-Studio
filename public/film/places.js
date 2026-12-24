@@ -6,6 +6,16 @@
 // spot: { at: [x, z] or [x, height, z], face: degrees (0 looks south, to the camera; 90 east; 180 north; 270 west), seat: height of a chair }
 export const SEAT = 1.05;
 export const TABLE = 1.72;
+export const ROAD = 13; // width of the road
+export const WALK = 4.6; // width of a pavement
+// How high the ground is outside: road, pavement, town square or lawn.
+export function ground(x, z) {
+  const [a, b, edge] = [Math.abs(x), Math.abs(z), ROAD / 2 + WALK];
+  if (a < 32 && z < -70 && z > -122) return 0.18;
+  if ((a < ROAD / 2 && b < 165) || (b < ROAD / 2 && a < 165)) return 0;
+  if ((a < edge && b < 165) || (b < edge && a < 165)) return 0.23;
+  return -0.12;
+}
 
 const chairs = (list, face, seat = SEAT) => list.map(([x, z]) => ({ at: [x, z], face, seat }));
 const grid = (xs, zs) => zs.flatMap((z) => xs.map((x) => [x, z]));

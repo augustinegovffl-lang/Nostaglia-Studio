@@ -1,6 +1,7 @@
 // The building blocks of the film look: small maths helpers, soft-edged boxes, drawn surfaces
 // (brick, wood, grass...) and a batch that melts thousands of boxes into a few fast meshes.
 import * as THREE from 'three';
+import { dice, hash, pick } from './chance.js';
 
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const mix = (a, b, p) => a + (b - a) * p;
@@ -10,9 +11,7 @@ export const easeIn = (t) => clamp(t) ** 3;
 export const inOut = (t) => { const x = clamp(t); return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2; };
 // Goes past its goal and settles, like a real body or a real camera.
 export const spring = (t, bounce = 14, calm = 7) => (t <= 0 ? 0 : 1 - Math.exp(-calm * t) * Math.cos(bounce * t));
-export const hash = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
-export const dice = (seed) => { let s = (seed * 2654435761 + 1013904223) >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
-export const pick = (list, r) => list[Math.floor(clamp(r, 0, 0.99999) * list.length)];
+export { hash, dice, pick };
 // Smooth wandering between -1 and 1, the same every time.
 export const drift = (t, seed = 0) => { const i = Math.floor(t); const f = t - i; return mix(hash(i + seed * 57.3) * 2 - 1, hash(i + 1 + seed * 57.3) * 2 - 1, f * f * (3 - 2 * f)); };
 

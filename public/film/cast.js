@@ -1,5 +1,5 @@
 // The people of the town. Every look is a short list, so a story can only ask for "Kevin" and always gets the same Kevin.
-import { dice, pick } from './kit.js';
+import { dice, pick } from './chance.js';
 
 export const CAST = {
   kevin: { name: 'Kevin', size: 1, skin: '#f3c9a2', face: { eyes: 'dots', buck: true, rest: { smile: 0.5 } }, hair: { style: 'none' }, top: { kind: 'hoodie', colour: '#12a5a0' }, legs: { kind: 'trousers', colour: '#3b3f58', on: 'denim' }, shoes: '#f2f0ea', flash: '#12a5a0', extras: ['plaster'] },

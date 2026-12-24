@@ -2,7 +2,7 @@
 // list of numbers, a move is a pure function of time, and any animal can do any of its moves in any episode.
 import * as THREE from 'three';
 import { Batch, ball, clamp, drift, easeOut, group, hash, mix, ring, smooth, tube } from './kit.js';
-import { bar, round } from './people.js';
+import { HATS, bar, round } from './people.js';
 import { RAD, route, turnTo } from './paths.js';
 import { ground } from './town.js';
 
@@ -44,12 +44,12 @@ const KINDS = {
       put(J.neck2, (b) => { b.geo('plain', coat, round(0.36, 0.56, 0.36, 0.16), [0, 0.2, 0]); });
       put(J.head, (b) => {
         b.geo('plain', coat, round(0.5, 0.46, 0.58, 0.19), [0, 0.12, 0.08]); b.geo('plain', beak, bar(0.3, 0.13, 0.42, { bevel: 0.05, rings: 3 }), [0, 0.09, 0.52], { tilt: 0.06 }); b.geo('plain', beak, round(0.24, 0.2, 0.18, 0.08), [0, 0.18, 0.36]);
-        for (const s of [-1, 1]) b.geo('plain', '#8a4a16', ball(0.022, 8), [s * 0.07, 0.17, 0.5]); EYES(b, 0.235, 0.21, 0.2, 0.075);
+        for (const s of [-1, 1]) b.geo('plain', '#8a4a16', ball(0.022, 8), [s * 0.07, 0.17, 0.5]); EYES(b, 0.205, 0.22, 0.29, 0.075);
       });
       put(J.mouth, (b) => { b.geo('plain', '#d9701a', bar(0.26, 0.07, 0.36, { bevel: 0.03, rings: 2 }), [0, 0, 0.18]); b.geo('plain', '#b8324a', bar(0.16, 0.03, 0.26, { bevel: 0.01, rings: 1 }), [0, 0.04, 0.17]); });
       for (const s of [-1, 1]) {
         const q = s < 0 ? 'R' : 'L';
-        put(J[`lid${q}`], (b) => { b.geo('plain', coat, bar(0.1, 0.13, 0.2, { bevel: 0.03, rings: 2 }), [0, 0.05, 0]); });
+        put(J[`lid${q}`], (b) => { b.geo('plain', coat, bar(0.2, 0.16, 0.12, { bevel: 0.03, rings: 2 }), [0, -0.08, 0]); });
         put(J[`wing${q}`], (b) => { b.geo('plain', shade, round(0.15, 0.52, 0.92, 0.07), [s * 0.03, -0.12, -0.2]); for (const n of [0, 1, 2]) b.geo('plain', n % 2 ? coat : shade, bar(0.09, 0.2, 0.52, { bevel: 0.03, rings: 2 }), [s * (0.05 + n * 0.012), 0.02 - n * 0.16, -0.62 + n * 0.05], { tilt: -0.1 }); });
         put(J[`span${q}`], (b) => { b.geo('plain', coat, round(0.9, 0.1, 0.72, 0.045), [s * 0.42, 0, -0.1]); for (const n of [0, 1, 2, 3]) b.geo('plain', n % 2 ? shade : coat, bar(0.2, 0.06, 0.66, { bevel: 0.02, rings: 1 }), [s * (0.34 + n * 0.2), -0.02, -0.42 + n * 0.06], { turn: s * -0.12 * n }); });
         put(J[`leg${q}`], (b) => { b.geo('plain', beak, tube(0.055, 0.05, 0.62, 10), [0, -0.31, 0]); b.geo('plain', coat, round(0.24, 0.22, 0.28, 0.09), [0, -0.02, 0]); });
@@ -130,17 +130,19 @@ export const ANIMALS = Object.keys(KINDS);
 
 // ---------- One animal ----------
 export class Animal {
-  constructor(scene, kind, { size = 1, tint, seed = 1 } = {}) {
+  constructor(scene, kind, { size = 1, tint, seed = 1, hat } = {}) {
     const make = KINDS[kind]; if (!make) throw new Error(`There is no animal called "${kind}". There is: ${ANIMALS.join(', ')}.`);
     this.kind = kind; this.make = make; this.seed = seed; this.size = size; this.root = group(scene); this.root.rotation.order = 'YXZ'; this.held = null;
     const J = {}; this.J = J; const bird = !make.four && kind !== 'rabbit'; J.all = group(this.root); J.all.rotation.order = 'YXZ'; J.body = group(J.all, 0, make.hip, 0); J.body.rotation.order = 'YXZ'; const [, fy, fz] = make.face; const up = make.hip;
     J.tail = group(J.body, ...{ goose: [0, 0.42, -0.62], rabbit: [0, 0.2, -0.68], dog: [0, 0.42, -0.72], cat: [0, 0.34, -0.6], pigeon: [0, 0.2, -0.42] }[kind]);
     if (bird) { const big = kind === 'goose'; J.neck = group(J.body, 0, big ? 0.62 : 0.4, big ? 0.56 : 0.28); J.neck2 = group(J.neck, 0, big ? 0.36 : 0.16, 0); J.head = group(J.neck2, 0, big ? 0.36 : 0.06, 0); } else J.head = group(J.body, 0, fy - up - 0.22, fz - 0.4);
     J.head.rotation.order = 'YXZ'; J.mouth = group(J.head, ...{ goose: [0, 0.02, 0.32], rabbit: [0, -0.04, 0.44], dog: [0, -0.1, 0.34], cat: [0, 0.0, 0.32], pigeon: [0, 0.03, 0.18] }[kind]);
-    const eyes = { goose: [0.235, 0.21, 0.2], rabbit: [0.27, 0.3, 0.42], dog: [0.21, 0.31, 0.4], cat: [0.2, 0.27, 0.33], pigeon: [0.185, 0.15, 0.08] }[kind]; const wide = { goose: 0.2, rabbit: 0.3, dog: 0.25, cat: 0.2, pigeon: 0.12 }[kind];
+    const eyes = { goose: [0.205, 0.22, 0.29], rabbit: [0.27, 0.3, 0.42], dog: [0.21, 0.31, 0.4], cat: [0.2, 0.27, 0.33], pigeon: [0.185, 0.15, 0.08] }[kind]; const wide = { goose: 0.2, rabbit: 0.3, dog: 0.25, cat: 0.2, pigeon: 0.12 }[kind];
     for (const s of [-1, 1]) { const q = s < 0 ? 'R' : 'L'; J[`lid${q}`] = group(J.head, s * eyes[0], eyes[1], eyes[2]); J[`leg${q}`] = group(J.all, s * wide, up, make.four ? -0.5 * (kind === 'dog' ? 1 : 0.8) : kind === 'rabbit' ? -0.2 : 0); J[`foot${q}`] = group(kind === 'rabbit' ? J.all : J[`leg${q}`], kind === 'rabbit' ? s * wide : 0, kind === 'rabbit' ? 0 : -up, kind === 'rabbit' ? 0.2 : 0);
       if (bird) { J[`wing${q}`] = group(J.body, s * (kind === 'goose' ? 0.48 : 0.29), kind === 'goose' ? 0.52 : 0.38, kind === 'goose' ? 0.24 : 0.08); J[`span${q}`] = group(J.body, s * (kind === 'goose' ? 0.44 : 0.26), kind === 'goose' ? 0.56 : 0.4, 0.1); } else { J[`ear${q}`] = group(J.head, ...{ rabbit: [s * 0.22, 0.52, -0.06], dog: [s * 0.4, 0.42, 0.02], cat: [s * 0.24, 0.46, 0] }[kind]); J[`paw${q}`] = group(J.all, s * (kind === 'rabbit' ? 0.24 : wide), kind === 'rabbit' ? 0.44 : up, kind === 'rabbit' ? 0.5 : kind === 'dog' ? 0.5 : 0.4); } }
     make.build(J, { tint }, (joint, work) => { const b = new Batch(); work(b); b.build(joint).forEach((m) => { m.matrixAutoUpdate = true; m.frustumCulled = false; }); }); this.root.scale.setScalar(size);
+    // Somebody important, in the body of a goose: { kind: 'goose', hat: { kind: 'tiny', colour: '#5a2d94' } }.
+    if (hat) { const g = group(J.head, ...{ goose: [0, -0.02, 0], rabbit: [0, 0.08, 0.02], dog: [0, 0.06, 0], cat: [0, 0.02, 0], pigeon: [0, -0.04, 0] }[kind]); g.scale.setScalar({ goose: 0.36, rabbit: 0.46, dog: 0.42, cat: 0.38, pigeon: 0.24 }[kind]); const b = new Batch(); HATS[hat.kind](b, hat.colour); b.build(g).forEach((m) => { m.matrixAutoUpdate = true; m.frustumCulled = false; }); }
   }
   // Something in the beak or between the teeth, such as a cabbage or a letter.
   hold(thing, at = this.kind === 'goose' ? [0, -0.36, 0.62] : [0, -0.1, 0.5]) { thing.position.set(...at); this.J.head.add(thing); this.held = thing; return thing; }
@@ -150,6 +152,7 @@ export class Animal {
     J.mouth.rotation.x = p.mouth * 0.62; J.mouth.position.y = { goose: 0.02, rabbit: -0.04, dog: -0.1, cat: 0, pigeon: 0.03 }[this.kind] - p.mouth * (this.kind === 'rabbit' ? 0.09 : 0.03); J.mouth.position.x = p.cheek * 0.05; J.tail.rotation.set((this.kind === 'dog' ? -0.7 : this.kind === 'cat' ? -0.35 : 0) + p.tail, 0, p.wag); if (!J.neck && this.kind === 'rabbit') J.tail.rotation.set(0, 0, 0);
     for (const [e, side] of [[-1, 'R'], [1, 'L']]) {
       const lid = J[`lid${side}`]; const shut = clamp(Math.max(p.lid, this.make.lid ?? 0) + (p.eye < 1 ? 1 - p.eye : 0) - Math.max(0, p.eye - 1) * 2); const r = { goose: 0.075, rabbit: 0.105, dog: 0.085, cat: 0.09, pigeon: 0.045 }[this.kind]; lid.position.y = { goose: 0.21, rabbit: 0.29, dog: 0.3, cat: 0.26, pigeon: 0.15 }[this.kind] + r * 1.25 - shut * r * 2.1; lid.rotation.set(this.kind === 'goose' || this.kind === 'pigeon' ? p.brow * 0.7 : 0, 0, this.kind === 'goose' || this.kind === 'pigeon' ? 0 : e * p.brow * -0.7); lid.visible = shut > 0.04 || abs(p.brow) > 0.05;
+      if (this.kind === 'goose') { lid.rotation.order = 'YXZ'; lid.rotation.set(0, e * 0.8, e * p.brow * 0.55); lid.position.set(e * 0.196, 0.325, 0.272); lid.scale.y = 0.34 + 0.72 * shut; } // a strip over the eye: tilted inwards it looks angry, slid down it is a blink
       if (J[`wing${side}`]) { const open = p.spread > 0.02; J[`wing${side}`].visible = !open; J[`span${side}`].visible = open; J[`wing${side}`].rotation.set(0, 0, e * p.wing * 0.5); J[`span${side}`].rotation.set(0, e * (1 - p.spread) * -1.2, e * p.wing); J[`span${side}`].scale.set(Math.max(0.2, p.spread), 1, 1); }
       if (J[`ear${side}`]) J[`ear${side}`].rotation.set(p.ears * (this.kind === 'rabbit' ? -1.1 : -0.4), 0, e * (this.kind === 'rabbit' ? -0.12 : this.kind === 'cat' ? -0.12 : 0.12) + e * p.ears * (this.kind === 'dog' ? 0.9 : 0.1));
       const one = side === 'R'; const leg = J[`leg${side}`]; const swing = one ? p.a : p.b; const lift = one ? p.la : p.lb; leg.rotation.x = -swing; if (this.kind === 'rabbit') { leg.position.y = hip - p.crouch * 0.5; J[`foot${side}`].position.set(e * 0.3, lift, 0.2 + swing * 0.4); J[`foot${side}`].rotation.x = -swing * 0.8; leg.rotation.x = 0; J[`paw${side}`].rotation.x = -(one ? p.b : p.a) * 0.8; } else { leg.position.y = hip + lift - (s ? p.crouch * 0.4 : 0); J[`foot${side}`].rotation.x = s ? 0 : swing; leg.scale.y = s ? 1 - p.crouch * 0.5 : Math.max(0.3, 1 - p.crouch / hip); }
@@ -200,12 +203,12 @@ export const PACE = { walk: { goose: 1.1, pigeon: 0.8, rabbit: 1.3, dog: 1.8, ca
 // spec: { kind, as, at, face, do, to, speed, look, beats: [{ at, do, to, look, face }], o, size, hold }. It answers the same questions as a person does.
 export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, flat }) {
   const { kind, make } = animal; const tricks = TRICKS[kind]; const home = spec.at || [0, 0]; const [x0, z0] = home.length > 2 ? [home[0], home[2]] : home; const fixed = home.length > 2 ? home[1] : null;
-  const beats = [{ at: 0, do: spec.do, to: spec.to, speed: spec.speed, look: spec.look, o: spec.o }, ...(spec.beats || [])].map((b, i) => ({ ...b, start: i ? when(b.at, 0) : 0 })).sort((a, b) => a.start - b.start);
+  const beats = [{ at: 0, do: spec.do, to: spec.to, speed: spec.speed, arrive: spec.arrive, look: spec.look, o: spec.o }, ...(spec.beats || [])].map((b, i) => ({ ...b, start: i ? when(b.at, 0) : 0 })).sort((a, b) => a.start - b.start);
   const travel = []; const moves = []; const looks = []; const turns = [{ start: -9, of: spec.face ?? 0 }]; let doing = 'stand';
   for (const b of beats) {
     const go = b.do || (b.to ? 'walk' : null); if (go && !tricks[go]) throw new Error(`A ${kind} can't "${go}". It can: ${Object.keys(tricks).join(', ')}.`);
     if (go) { const o = { seed, ...b.o }; for (const key of ['hit', 'at']) if (o[key] !== undefined) o[key] = when(o[key]) - b.start; if (o.beats) o.beats = o.beats.map((t) => when(t) - b.start); moves.push({ start: b.start, name: go, o, moving: !!b.to }); doing = go; }
-    if (b.to) { const before = travel[travel.length - 1]; const from = before ? before.points[before.points.length - 1] : [x0, z0]; const points = Array.isArray(b.to[0]) ? b.to : [b.to]; const speed = b.speed ?? PACE[doing]?.[kind] ?? 1.4; let long = 0; let p = from; for (const n of points) { long += Math.hypot(n[0] - p[0], n[1] - p[1]); p = n; } travel.push({ start: b.start, to: points, points, speed }); moves[moves.length - 1].o.speed = speed; const end = b.start + long / speed; if (end < seconds && !beats.some((c) => c.do && c.start > b.start && c.start <= end)) moves.push({ start: end, name: 'stand', o: { seed } }); turns.push({ start: b.start, path: true }); }
+    if (b.to) { const before = travel[travel.length - 1]; const from = before ? before.points[before.points.length - 1] : [x0, z0]; const points = Array.isArray(b.to[0]) ? b.to : [b.to]; let long = 0; let p = from; for (const n of points) { long += Math.hypot(n[0] - p[0], n[1] - p[1]); p = n; } const speed = b.arrive !== undefined ? long / Math.max(0.1, when(b.arrive) - b.start) : b.speed ?? PACE[doing]?.[kind] ?? 1.4; travel.push({ start: b.start, to: points, points, speed }); moves[moves.length - 1].o.speed = speed; const end = b.start + long / speed; if (end < seconds && !beats.some((c) => c.do && c.start > b.start && c.start <= end)) moves.push({ start: end, name: 'stand', o: { seed } }); turns.push({ start: b.start, path: true }); }
     if (b.face !== undefined) turns.push({ start: b.start, of: b.face }); if (b.look !== undefined) looks.push({ start: b.start, to: b.look });
   }
   moves.sort((a, b) => a.start - b.start); if (!moves.length) moves.push({ start: 0, name: 'stand', o: { seed } }); const path = route([x0, z0], travel);

@@ -223,7 +223,7 @@ export class Person {
     this.body.updateMatrixWorld(true); const still = this.body.matrixWorld.clone(); const bones = BONES.map((n) => J[n]); const inverse = bones.map((o) => new THREE.Matrix4().copy(o.matrixWorld).invert().multiply(still)); const skeleton = new THREE.Skeleton(bones, inverse);
     const b = new Tailor(S); dress(b, look, S); b.on('head', [0, S.hip + NECK, 0], () => headOf(b, look, dice(seed * 7 + 3)), S.head); this.meshes = b.sew(this.body, skeleton, new THREE.Matrix4());
     // Head things that move on their own, and the face itself.
-    this.headTop = group(J.head); this.headTop.scale.setScalar(S.head); const [cr, cg, cb] = new THREE.Color(look.skin || '#f3c9a2').toArray(); this.face = new Face({ whites: 0.2126 * cr + 0.7152 * cg + 0.0722 * cb < 0.26, ...look.face }, faceSize); /* dark eyes on dark skin need some white around them */ const mask = add(this.headTop, faceShape, this.face.material, [0, 0.66, 0], { cast: false }); mask.frustumCulled = false;
+    this.headTop = group(J.head); this.headTop.scale.setScalar(S.head); const [cr, cg, cb] = new THREE.Color(look.skin || '#f3c9a2').toArray(); this.face = new Face({ whites: 0.2126 * cr + 0.7152 * cg + 0.0722 * cb < 0.26, ...look.face }, faceSize); /* dark eyes on dark skin need some white around them */ this.mask = add(this.headTop, faceShape, this.face.material, [0, 0.66, 0], { cast: false }); this.mask.frustumCulled = false; this.mask.userData.face = true;
     this.swing = []; this.spin = []; this.held = []; this.extra(look);
   }
   // Loose parts swing a moment later than the body: ties, tags, bobbles, receipts.

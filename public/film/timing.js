@@ -47,7 +47,7 @@ export function cutsOf(shots, spoken, { early = 0.05, tail = 0.4 } = {}) {
   const cuts = []; let at = 0;
   shots.forEach((shot, i) => {
     const mine = spoken[i]; const next = spoken.slice(i + 1).find(Boolean); const from = at;
-    if (mine) at = i + 1 < shots.length && spoken[i + 1] ? Math.max(mine.end, spoken[i + 1].start - (shots[i + 1].early ?? early)) : mine.end + (shot.hold ?? tail);
+    if (mine) at = i + 1 < shots.length && spoken[i + 1] ? Math.max(mine.end, spoken[i + 1].start - (shots[i + 1].early ?? early)) : Math.max(mine.end + (shot.hold ?? tail), from + (shot.least ?? 0));
     else at = from + (shot.lasts ?? (next ? Math.max(0.5, next.start - from - early) : 1));
     cuts.push({ from: Math.round(from * 1000) / 1000, to: Math.round(at * 1000) / 1000 });
   });

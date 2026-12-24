@@ -67,7 +67,7 @@ function sunIn(g, o, deep) {
 // ---------- Four walls, a floor and a ceiling ----------
 // Every wall is its own piece, so it can step aside. holes: windows and doors, { on: 'N', x, y, w, h, kind }.
 function shell({ w, d, h, wall = '#f0e2c6', low = null, floor = ['wood', '#c08a57'], trim = '#ffffff', skin = 'plaster', holes = [], ceiling = '#f7f1e4' }, dark) {
-  const root = new THREE.Group(); const walls = []; const b0 = new Batch(); b0.box(floor[0], floor[1], [w + 0.6, 0.3, d + 0.6], [0, -0.15, 0], { bevel: 0 }); b0.build(root);
+  const root = new THREE.Group(); const walls = []; const b0 = new Batch(); b0.box(floor[0], floor[1], [w + 0.6, 0.3, d + 0.6], [0, -0.15, 0], { bevel: 0 }); b0.box(floor[0], floor[1], [w + 14, 0.3, 16], [0, -0.151, d / 2 + 8.3], { bevel: 0 }); /* a low camera never sees where the set ends */ b0.build(root);
   const glass = outside(dark); const lights = [];
   const sides = { N: { long: w, turn: 0, at: [0, 0, -d / 2] }, S: { long: w, turn: PI, at: [0, 0, d / 2] }, W: { long: d, turn: PI / 2, at: [-w / 2, 0, 0] }, E: { long: d, turn: -PI / 2, at: [w / 2, 0, 0] } };
   for (const [name, side] of Object.entries(sides)) {

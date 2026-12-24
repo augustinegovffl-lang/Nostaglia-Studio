@@ -126,6 +126,16 @@ function slip(k, o = {}) { const go = o.at ?? 0.2; const d = k - go; if (d < 0) 
 const faint = (k) => { const wob = pose({ sway: 0.2 * sin(k * 7) * smooth(k / 0.4), nod: -0.2, tip: 0.2, bend: -0.1 }); return keys(k, [[0, STAND], [0.45, wob], [0.95, BACK, easeIn], [9, BACK]]); };
 const getUp = (k, o = {}) => { const from = o.from === 'back' ? BACK : FLAT; const kneel = pose({ hy: -0.56, hz: -0.1, hp: 0.36, bend: 0.4, nod: -0.2, fRz: -0.55, fRp: 0.9, fLz: 0.36 }, pair([0.6, 0.0, 0.6])); return keys(k, [[0, from], [0.45, kneel, inOut], [0.62, kneel], [1, STAND, inOut]]); };
 
+// Diving at something: two steps, a leap with both arms out, then a slide on the belly. far: how far away it lands.
+function dive(k, o = {}) {
+  const hit = o.hit ?? 1; const far2 = o.far ?? 4.4; const go = Math.max(0.05, hit - 0.62); if (k < go) { const f = k / go; return plus(run(k, { ...o, d: k * 5 }), { z: 0, hy: -0.12 * f, bend: 0.16 * f }); }
+  const d = k - go; const f = clamp(d / (hit - go)); const leap = pose({ ...tumble(mix(0.55, 1.5, smooth(f)), { up: mix(0.1, -1.1, f * f) + 1.7 * 4 * f * (1 - f) * 0.55, h: 1.5 }), loose: 1, sR: -0.15, sL: -0.4, bR: 0.25, bL: 0.7, qR: 0.4, qL: 0.3, aR: 2.9, aL: 2.85, oR: 0.22, oL: 0.22, eR: 0.06, eL: 0.06, nod: -0.75, bend: -0.16 });
+  const p = f < 0.18 ? blend(run(go, { ...o, d: go * 5 }), leap, smooth(f / 0.18)) : leap; if (k < hit) return { ...p, z: p.z + far2 * f };
+  const e = k - hit; const slide = 1 - Math.exp(-e * 5); const kick = Math.exp(-e * 5) * sin(min(1, e / 0.2) * PI); return { ...FLAT, z: FLAT.z + far2 + 1.1 * slide, aR: 2.9, aL: 2.85, oR: 0.2, oL: 0.2, eR: 0.1, eL: 0.1, nod: -0.55, sR: -0.1 - 0.5 * kick, sL: -0.14 - 0.7 * kick, bR: 0.1 + 1.0 * kick, bL: 0.2 + 1.2 * kick, look: 0 };
+}
+// Blown into the sky. hit: the moment of the bang.
+function launch(k, o = {}) { const hit = o.hit ?? 0.6; if (k < hit) return cower(k, o); const d = k - hit; const p = flail(k * 1.3, o); const up = 30 * d - 5 * d * d; const lean = (o.seed || 1) % 2 ? 5.2 * d : -4.6 * d; return { ...p, ...tumble(lean, { up, h: 1.5 }), roll: 0.8 * sin(d * 4 + (o.seed || 1)), z: -1.5 * sin(lean) + 1.4 * d, sq: 1 + 0.3 * Math.exp(-d * 5) }; }
+
 // ---------- Sitting, eating, driving ----------
 // seat: how high the top of the seat is. On a grown-up's chair the legs of a kid just dangle.
 const seat = (h = 1.38, k = 0) => ({ hy: h + 0.33 - 1.16, hz: -0.1, loose: clamp((h - 0.2) / 0.25), fRz: 0.62, fLz: 0.62, sR: 1.44, sL: 1.44, bR: 1.3 + 0.12 * sin(k * 3.1), bL: 1.3 + 0.12 * sin(k * 3.1 + 2), qR: 0.06, qL: 0.06 });
@@ -172,11 +182,15 @@ const carry = on((k, o) => ({ ...armTo(o.side || 'R', [(o.side || 'R') === 'R' ?
 const stick = on((k) => ({ ...armTo('R', [-0.84, 0.36, 0.52]), bend: 0.12, nod: -0.06 + 0.02 * sin(k * 2) }));
 const stiff = on((k, o) => ({ bend: -0.09, hx: 0, hr: 0, sway: 0, aR: 0, aL: 0, eR: 0.06, eL: 0.06, look: 0.7 * smooth(0.5 + 1.8 * drift(k * 0.36 + (o.seed || 1), 3)) - 0.35, nod: 0.02, tip: 0 }), { e: 0.2 });
 const slump = on((k, o) => { const m = o.much ?? 1; return { bend: 0.3 * m, nod: (0.32 + 0.02 * sin(k * 1.6)) * m, uR: -0.07, uL: -0.07, aR: 0.2 * m, aL: 0.2 * m, eR: 0.08, eL: 0.08, hy: -0.05 * m }; }, { e: 0.5 });
+// Six, seven: both palms up, one goes up while the other goes down, like weighing two sandwiches.
+const sixSeven = on((k, o) => { const s = sin(TAU * (o.beat || 1.55) * k); return { ...armTo('R', [-0.6, 0.94 + 0.27 * s, 0.86], { pole: [0.7, -1, 0] }), ...armTo('L', [0.6, 0.94 - 0.27 * s, 0.86], { pole: [0.7, -1, 0] }), wR: 0.5, wL: 0.5, sway: 0.08 * s, tip: -0.1 * s, hx: 0.06 * s, hy: -0.05 * abs(s), nod: -0.04 }; });
+// Nobody breathes. Cheeks do the rest.
+const holdBreath = on((k) => { const g = smooth(k / 0.3); return { uR: 0.13 * g, uL: 0.13 * g, bend: -0.09 * g, aR: 0, aL: 0, oR: 0.16 * g, oL: 0.16 * g, eR: 0.1, eL: 0.1, look: 0, nod: -0.05 * g + 0.012 * sin(k * 31) * smooth((k - 0.7) / 1.4) }; }, { e: 0.1 });
 const lookUp = on((k) => { const g = smooth(k / 0.25); return { nod: -0.62 * g, bend: -0.1 * g }; });
 
 export const MOVES = {
   stand: idle, walk, run, tiptoe, creep, strut, march, 'sad-walk': drag, dance, cheer, laugh, rofl, cry, wail, scream, panic, gasp, cower, 'hands-on-head': clutch, pant, 'sky-fall': skyfall, 'sky-snack': skySnack, falling: flail, trip, slip, faint, 'get-up': getUp, 'lie-flat': () => FLAT, 'lie-back': () => BACK, sit, 'stand-up': standUp, drive, eat, drink,
-  point, argue, shrug, wave: waving, stop, salute, facepalm, clap, whisper, nod: nodding, 'shake-head': shaking, write, offer, think, folded, 'hands-on-hips': hipsPose, 'hands-behind': behind, 'hands-up': handsUp, cuffed, 'led-away': ledAway, leading, cuffing, 'rain-money': rainMoney, 'toss-money': tossMoney, transform, 'slow-no': nooo, jump, flinch, flex, phone, 'hold-up': holdUp, carry, stick, stiff, slump, 'look-up': lookUp,
+  point, argue, shrug, wave: waving, stop, salute, facepalm, clap, whisper, nod: nodding, 'shake-head': shaking, write, offer, think, folded, 'hands-on-hips': hipsPose, 'hands-behind': behind, 'hands-up': handsUp, cuffed, 'led-away': ledAway, leading, cuffing, 'rain-money': rainMoney, 'toss-money': tossMoney, transform, 'slow-no': nooo, jump, flinch, flex, phone, 'hold-up': holdUp, carry, stick, stiff, slump, 'look-up': lookUp, dive, launch, 'six-seven': sixSeven, 'hold-breath': holdBreath,
 };
 // How each of the regulars stands around when nobody asks them for anything.
 export const MANNER = {

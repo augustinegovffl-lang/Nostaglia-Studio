@@ -3,13 +3,11 @@
 // One unit is about half a metre: a kid is 3.1 tall, a door 4.7, a floor of a house 6.
 import * as THREE from 'three';
 import { softBeam } from './light.js';
+import { ROAD, WALK, ground } from './places.js';
 import { Batch, add, ball, block, clamp, dice, group, hash, mix, paint, pick, place, sign, surface, tube, wedge, wordPicture } from './kit.js';
 
-export const ROAD = 13; // width of the road
-export const WALK = 4.6; // width of a pavement
 const EDGE = ROAD / 2 + WALK;
-// How high the ground is: road, pavement, town square or lawn.
-export function ground(x, z) { const [a, b] = [Math.abs(x), Math.abs(z)]; if (Math.abs(x) < 32 && z < -70 && z > -122) return 0.18; if ((a < ROAD / 2 && b < 165) || (b < ROAD / 2 && a < 165)) return 0; if ((a < EDGE && b < 165) || (b < EDGE && a < 165)) return 0.23; return -0.12; }
+export { ROAD, WALK, ground };
 
 const WALLS = ['#d9694f', '#e8b23e', '#4f9fb5', '#8d78c9', '#e9dcc3', '#5f9e6e', '#c9596b', '#f0a35e', '#7fb7d9', '#b7c46a'];
 const ROOFS = ['#5b3f48', '#3f4a63', '#7a3b34', '#445a4d', '#4a4552'];
@@ -199,7 +197,7 @@ export function buildTown(scene, { near = [0, 0, 40], mood, tufts = 9000, only =
   b.at(place(9.7, 0, 24, 0, -Math.PI / 2), () => { b.box('metal', '#3b6f8f', [7.4, 0.24, 3], [0, 6, -0.3], { bevel: 0.08 }); for (const x of [-3.4, 3.4]) for (const z of [-1.5, 0.9]) b.box('metal', '#3b4a5d', [0.2, 6, 0.2], [x, 3, z]); b.box('glass', '#9fc4d8', [6.8, 3.8, 0.1], [0, 3.6, -1.5]); b.box('wood', '#a5683c', [5.6, 0.2, 1], [0, 1.4, -0.8]); for (const x of [-2.2, 2.2]) b.box('metal', '#3b4a5d', [0.2, 1.4, 0.8], [x, 0.7, -0.8]); }); nights.box('glow', '#dfeeff', [0.5, 0.1, 6.2], [9.9, 5.84, 24], { bevel: 0 });
   bits.roadSign(town, b, 8.1, 19, -Math.PI / 2 - 0.35, 'BUS\nSTOP', { back: '#2f6fb0', ink: '#ffffff', border: '#ffffff', w: 2, h: 2.1, tall: 6.2 }); bits.roadSign(town, b, -8, 58.6, Math.PI / 2 - 0.9, 'NO\nRUNNING', { w: 2.7, h: 2.2, tall: 6 }); bits.roadSign(town, b, 7.8, 60.4, -0.35, 'NO\nHUSS', { w: 2.4, h: 2.4, tall: 5.8 }); bits.roadSign(town, b, 7.8, -12.6, 0.2, 'MAX\nSPEED\nSTROLL', { w: 2.4, h: 2.6, tall: 5.8 });
   // Parked cars.
-  for (const [kind, tint, x, z, turn] of [['hatch', '#c4483a', 4.4, 82, 0], ['hatch', '#3f7fb0', -4.4, 33, Math.PI], ['hatch', '#e9e4d8', -4.4, 97, Math.PI], ['hatch', '#4d9a6a', 4.4, 104, 0], ['hatch', '#e2b23a', 4.4, -30, 0], ['hatch', '#7d6bb8', -4.4, -44, Math.PI], ['hatch', '#d98a4a', 31.6, 53.6, -Math.PI / 2]]) b.at(place(x, 0, z, 0, turn), () => { const at = cars[kind](b, tint); for (const p of at.wheels) wheel(b, ...p, at.r); });
+  for (const [kind, tint, x, z, turn] of [['hatch', '#c4483a', 4.4, 82, 0], ['hatch', '#3f7fb0', -4.4, 33, Math.PI], ['hatch', '#e9e4d8', -4.4, 97, Math.PI], ['hatch', '#4d9a6a', 4.4, 104, 0], ['hatch', '#e2b23a', 4.4, -57, 0], ['hatch', '#7d6bb8', -4.4, -44, Math.PI], ['hatch', '#d98a4a', 31.6, 53.6, -Math.PI / 2]]) b.at(place(x, 0, z, 0, turn), () => { const at = cars[kind](b, tint); for (const p of at.wheels) wheel(b, ...p, at.r); });
   landmarks(town, b, nights);
   // Hills with trees all around, so there's never an empty edge.
   const r = dice(77); for (let i = 0; i < 22; i += 1) { const a = (i / 22) * Math.PI * 2 + r() * 0.2; const far = 205 + 45 * r(); const [hx, hz, size] = [Math.cos(a) * far, Math.sin(a) * far, 46 + 30 * r()]; const tall = 0.28 + 0.2 * r(); b.geo('grass', pick(['#66a84a', '#5c9c48', '#72b252'], r()), ball(1, 36), [hx, -4, hz], { size: [size, size * tall, size] }); for (let k = 0; k < 9; k += 1) { const [u, v] = [(r() - 0.5) * 1.1, (r() - 0.5) * 1.1]; const up = Math.sqrt(Math.max(0, 1 - u * u - v * v)) * size * tall - 4.6; if (up < 1) continue; b.at(place(hx + u * size, up, hz + v * size), () => (r() < 0.5 ? bits.pine(b, 0, 0, 1.2 + r(), k + i * 9) : bits.tree(b, 0, 0, 1 + 0.6 * r(), k + i * 9))); } }
@@ -232,7 +230,7 @@ function landmarks(town, b, nights) {
   big(-34, -24, 26, 13, 14, 'brick', '#8a5a4a', '#77716a', 'POLICE', '#fff2cf', () => { nights.box('glow', '#5a9bff', [0.8, 0.8, 0.8], [-4.8, 5.4, 7.6]); nights.box('glow', '#5a9bff', [0.8, 0.8, 0.8], [4.8, 5.4, 7.6]); });
   big(64, -26, 44, 14, 18, 'brick', '#c4694a', '#8a4a3a', 'TOWN SCHOOL', '#fff6e6'); big(108, -26, 30, 20, 16, 'plaster', '#eef3f4', '#c9d3d6', 'HOSPITAL', '#d23b32', () => { b.box('plain', '#d23b32', [1.2, 4, 0.3], [0, 15.4, 8.1]); b.box('plain', '#d23b32', [4, 1.2, 0.3], [0, 15.4, 8.12]); });
   b.at(place(58, 0, -88), () => { for (const s of [-1, 1]) for (const e of [-1, 1]) { b.box('metal', '#1d8d88', [0.8, 26, 0.8], [s * 4, 13, e * 4], { roll: s * 0.05, tilt: -e * 0.05 }); } for (const y of [9, 18]) { for (const s of [-1, 1]) { b.box('metal', '#1d8d88', [8, 0.4, 0.4], [0, y, s * 4]); b.box('metal', '#1d8d88', [0.4, 0.4, 8], [s * 4, y, 0]); } } b.geo('metal', '#2bb5ad', tube(7, 7, 9.6, 28), [0, 30, 0]); b.geo('metal', '#1d8d88', tube(7.3, 7.3, 0.6, 28), [0, 27, 0]); b.geo('metal', '#1d8d88', new THREE.ConeGeometry(7.6, 4, 28), [0, 36.8, 0]); });
-  b.geo('glass', '#4fa3c9', tube(11, 11, 0.12, 40), [-72, -0.02, 44]); b.geo('concrete', '#bdb5a6', tube(12, 12, 0.1, 40), [-72, -0.07, 44]); for (let i = 0; i < 9; i += 1) bits.tree(b, -72 + Math.cos(i * 0.7) * 19, 44 + Math.sin(i * 0.7) * 17, 1.1 + 0.3 * hash(i), i + 60); bits.bench(b, -58, 42, -Math.PI / 2); bits.bench(b, -66, 30, 0);
+  b.geo('glass', '#4fa3c9', tube(11, 11, 0.12, 40), [-72, -0.02, 44]); b.geo('concrete', '#bdb5a6', tube(12, 12, 0.1, 40), [-72, -0.07, 44]); for (let i = 0; i < 8; i += 1) bits.tree(b, -72 + Math.cos(i * 0.7) * 19, 44 + Math.sin(i * 0.7) * 17, 1.1 + 0.3 * hash(i), i + 60); bits.bench(b, -58, 42, -Math.PI / 2); bits.bench(b, -66, 30, 0);
 }
 
 function clouds(parent, mood) {

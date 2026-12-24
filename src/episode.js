@@ -23,6 +23,7 @@ export function linesOf(shots) {
     if (!open) { open = { text: '', shots: [] }; lines.push(open); }
     open.text = `${open.text} ${text}`.trim(); open.shots.push([i, wordsOf(text).length]);
     if (shot.hold !== undefined) open.hold = shot.hold;
+    if (shot.least !== undefined) open.least = [shot.least, wordsOf(text).length]; // the last part of the line, and how many words it has
     if (/[.!?…]["”']?$/.test(text) || shot.hold !== undefined) open = null;
   });
   return lines;
@@ -37,7 +38,7 @@ async function loudnessOf(sound, workDir) {
 }
 
 // What the recording depends on. Everything else in a plan can change without saying a word again.
-const spokenKey = (plan) => JSON.stringify([plan.shots.map(({ says, hold, lasts, early, stage }) => [says, hold, lasts, early, stage]), settingsOf(plan).narrator, plan.magic]);
+const spokenKey = (plan) => JSON.stringify([plan.shots.map(({ says, hold, least, lasts, early, stage }) => [says, hold, least, lasts, early, stage]), settingsOf(plan).narrator, plan.magic]);
 export const needsRecording = (plan, ready) => ready.spoken !== spokenKey(plan) || !fs.existsSync(ready.voice?.file || '');
 // New pictures and sounds for words that are already recorded.
 export function refreshEpisode(plan, ready) {
@@ -51,7 +52,8 @@ export async function recordEpisode(plan, { workDir, voice = NARRATOR, onChild, 
   fs.mkdirSync(workDir, { recursive: true }); const magic = magicWord(lines[0].text) || plan.magic || null; const sounds = lines.map((_, i) => path.join(workDir, `line-${i}.wav`)); onStep('voice');
   const spoken = await speakLines(lines.map((line, i) => ({ pieces: delivery({ text: line.text, stage: line.stage }, { at: i, count: Math.max(lines.length, 12), magic, pitch }), target: sounds[i] })), { voice, pitch, rate, story: true, workDir: path.join(workDir, 'pieces') }, onChild);
   // Lay the lines one after another, with the pauses the plan asks for.
-  let at = before; for (const [i, line] of lines.entries()) { line.start = at; line.end = at + spoken[i].seconds; line.parts = spoken[i].parts.map((p) => ({ ...p, start: p.start + at, end: p.end + at })); at = line.end + (line.hold ?? pause); }
+  let at = before; for (const [i, line] of lines.entries()) { line.start = at; line.end = at + spoken[i].seconds; line.parts = spoken[i].parts.map((p) => ({ ...p, start: p.start + at, end: p.end + at })); const mine = line.least ? spoken[i].seconds * (line.least[1] / wordsOf(line.text).length) : 0; // a crash needs time to be seen, also when its line is short
+    line.wait = Math.max(line.hold ?? pause, line.least ? line.least[0] - mine : 0); at = line.end + line.wait; }
   const end = lines[lines.length - 1].end; const track = path.join(workDir, 'voice.wav');
   await run(FFMPEG(), [...quiet, ...sounds.flatMap((s) => ['-i', s]), '-filter_complex', `${sounds.map((_, i) => `[${i}:a]adelay=${Math.round(lines[i].start * 1000)}[d${i}]`).join(';')};${sounds.map((_, i) => `[d${i}]`).join('')}amix=inputs=${sounds.length}:normalize=0,apad=whole_dur=${(end + 0.3).toFixed(3)}[a]`, '-map', '[a]', '-ar', '48000', '-ac', '1', track]);
   onStep('words'); const LATE = 0.04; // the listener notices a word a little after it began
