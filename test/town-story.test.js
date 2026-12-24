@@ -18,20 +18,49 @@ const known = await names();
 
 const settings = settingsOf({});
 const huss = hussStory('few');
-const STORIES = [{ title: 'huss', cast: huss.cast, scenes: huss.scenes }, ...Object.entries(READY).map(([title, lines]) => ({ title, cast: {}, scenes: lines.map((narration) => ({ narration })) }))];
+const STORIES = [
+  { title: 'huss', cast: huss.cast, scenes: huss.scenes },
+  ...Object.entries(READY).map(([title, lines]) => ({ title, cast: {}, scenes: lines.map((narration) => ({ narration })) })),
+];
 const plans = STORIES.map((story) => directTown(story, { settings }));
-const withNotes = (story, line, notes) => directTown({ ...story, scenes: story.scenes.map((s, i) => (i === line ? { ...s, notes } : s)) }, { settings });
+const withNotes = (story, line, notes) =>
+  directTown({ ...story, scenes: story.scenes.map((s, i) => (i === line ? { ...s, notes } : s)) }, { settings });
 const nameOf = (p) => p.as || p.who || p.kind;
 const everybody = (shot) => [...(shot.people || []), ...(shot.animals || [])];
 
 // Every moment in a plan has to be a word that is really said in that shot, or a number.
-const MOMENTS = ['at', 'arrive', 'hit', 'pop', 'when', 'squashAt', 'hitAt', 'openAt', 'shutAt', 'onAt', 'tippedAt', 'ticketAt', 'appear', 'gone', 'from', 'until', 'start', 'lasts'];
+const MOMENTS = [
+  'at',
+  'arrive',
+  'hit',
+  'pop',
+  'when',
+  'squashAt',
+  'hitAt',
+  'openAt',
+  'shutAt',
+  'onAt',
+  'tippedAt',
+  'ticketAt',
+  'appear',
+  'gone',
+  'from',
+  'until',
+  'start',
+  'lasts',
+];
 function faults(plan) {
   const { shots, words } = guessEpisode(plan);
   const wrong = [];
   shots.forEach((shot, i) => {
     const when = clockOf({ from: shot.from, to: shot.to, words: words.filter((w) => w.shot === i) });
-    const check = (key, moment) => { try { assert.ok(Number.isFinite(when(moment))); } catch (err) { wrong.push(`shot ${i + 1}, ${key}: ${err.message}`); } };
+    const check = (key, moment) => {
+      try {
+        assert.ok(Number.isFinite(when(moment)));
+      } catch (err) {
+        wrong.push(`shot ${i + 1}, ${key}: ${err.message}`);
+      }
+    };
     const look = (thing) => {
       if (Array.isArray(thing)) thing.forEach(look);
       else if (thing && typeof thing === 'object') {
@@ -57,8 +86,21 @@ test('every finished story becomes a whole plan by itself', () => {
     assert.ok(cuts.length >= settings.shots.least && cuts.length <= settings.shots.most * 1.6, `${title}: ${cuts.length} camera shots`);
     assert.ok(plan.jokes.length >= settings.jokes.least, `${title}: ${plan.jokes.length} funny moments`);
     assert.ok(plan.twist > plan.shots.length / 2, `${title}: the twist comes late`);
-    assert.deepEqual(plan.shots.map((s) => s.says).join(' ').split(/\s+/), STORIES[n].scenes.map((s) => s.narration).join(' ').split(/\s+/), `${title}: every word is kept`);
-    assert.ok(plan.shots.every((s) => everybody(s).length || s.crowds?.length), `${title}: no empty places`);
+    assert.deepEqual(
+      plan.shots
+        .map((s) => s.says)
+        .join(' ')
+        .split(/\s+/),
+      STORIES[n].scenes
+        .map((s) => s.narration)
+        .join(' ')
+        .split(/\s+/),
+      `${title}: every word is kept`,
+    );
+    assert.ok(
+      plan.shots.every((s) => everybody(s).length || s.crowds?.length),
+      `${title}: no empty places`,
+    );
     assert.ok(new Set(plan.shots.map((s) => s.where)).size >= 5, `${title}: the story goes places`);
   });
 });
@@ -69,7 +111,8 @@ test('a plan only uses what the film engine has', () => {
     for (const [i, shot] of plan.shots.entries()) {
       for (const p of everybody(shot)) {
         for (const beat of [p, ...(p.beats || [])]) {
-          for (const key of ['do', 'feel']) if (beat[key]) assert.ok(lists[key].includes(beat[key]), `${STORIES[n].title}, shot ${i + 1}: ${key} "${beat[key]}"`);
+          for (const key of ['do', 'feel'])
+            if (beat[key]) assert.ok(lists[key].includes(beat[key]), `${STORIES[n].title}, shot ${i + 1}: ${key} "${beat[key]}"`);
         }
       }
       assert.ok(!shot.mood || lists.mood.includes(shot.mood), shot.mood);
@@ -83,7 +126,9 @@ test('a plan only uses what the film engine has', () => {
 test('two camera shots after each other never look the same', () => {
   plans.forEach((plan, n) => {
     const cuts = plan.shots.filter((s) => !s.continues);
-    const twins = cuts.filter((s, i) => i && s.where === cuts[i - 1].where && tooAlike(cuts[i - 1].camera, s.camera) && !s.camera.then && !cuts[i - 1].camera.then);
+    const twins = cuts.filter(
+      (s, i) => i && s.where === cuts[i - 1].where && tooAlike(cuts[i - 1].camera, s.camera) && !s.camera.then && !cuts[i - 1].camera.then,
+    );
     assert.ok(twins.length <= 1, `${STORIES[n].title}: ${twins.map((s) => s.says).join(' | ')}`);
   });
 });
@@ -92,7 +137,16 @@ test('a change by hand shows in its own line and leaves the other lines alone', 
   const story = STORIES[1];
   const usual = plans[1];
   const line = 4;
-  for (const notes of [{ do: 'dance' }, { feel: 'cry' }, { hold: 'pizza' }, { camera: 'eyes' }, { who: 'grandma' }, { moment: 'launch' }, { crowd: 20 }, { again: 1 }]) {
+  for (const notes of [
+    { do: 'dance' },
+    { feel: 'cry' },
+    { hold: 'pizza' },
+    { camera: 'eyes' },
+    { who: 'grandma' },
+    { moment: 'launch' },
+    { crowd: 20 },
+    { again: 1 },
+  ]) {
     const plan = withNotes(story, line, notes);
     const what = JSON.stringify(notes);
     const of = (p, i) => JSON.stringify(p.shots.filter((s) => s.line === i));
@@ -107,7 +161,17 @@ test('a change by hand shows in its own line and leaves the other lines alone', 
 });
 
 test('everything in the lists of the page can be chosen for any line', () => {
-  const lists = { who: choices.WHO, do: choices.DOES, feel: choices.FEELS, hold: choices.HOLDS, camera: choices.CLOSENESS, moment: choices.MOMENT, crowd: choices.CROWD, place: choices.PLACE, light: choices.LIGHT };
+  const lists = {
+    who: choices.WHO,
+    do: choices.DOES,
+    feel: choices.FEELS,
+    hold: choices.HOLDS,
+    camera: choices.CLOSENESS,
+    moment: choices.MOMENT,
+    crowd: choices.CROWD,
+    place: choices.PLACE,
+    light: choices.LIGHT,
+  };
   let turn = 0;
   for (const [key, list] of Object.entries(lists)) {
     for (const value of Object.keys(list)) {
@@ -123,14 +187,24 @@ test('everything in the lists of the page can be chosen for any line', () => {
 });
 
 test('strange, short and empty lines still make a plan', () => {
-  for (const lines of [['Hi.'], ['In this town, it rains.', '', '"', 'And?'], ['In this town, 404 geese owe me $5.', 'constructor.', 'Hé, señor Müller!'], ['x'.repeat(400)]]) {
+  for (const lines of [
+    ['Hi.'],
+    ['In this town, it rains.', '', '"', 'And?'],
+    ['In this town, 404 geese owe me $5.', 'constructor.', 'Hé, señor Müller!'],
+    ['x'.repeat(400)],
+  ]) {
     const scenes = lines.map((narration) => ({ narration }));
     assert.deepEqual(faults(directTown({ title: 't', cast: {}, scenes }, { settings })), [], lines.join('|'));
   }
 });
 
 test('moments can be words, numbers and both', () => {
-  const words = [['a', 1, 1.2], ['kid', 1.2, 1.5], ['falls', 1.6, 2], ['a', 2.1, 2.2]].map(([text, start, end]) => ({ text, start, end }));
+  const words = [
+    ['a', 1, 1.2],
+    ['kid', 1.2, 1.5],
+    ['falls', 1.6, 2],
+    ['a', 2.1, 2.2],
+  ].map(([text, start, end]) => ({ text, start, end }));
   const when = clockOf({ from: 1, to: 3, words });
   const near = (moment, seconds) => assert.ok(Math.abs(when(moment) - seconds) < 1e-9, `${moment} is ${when(moment)}`);
   near('kid', 0.2);
@@ -145,9 +219,18 @@ test('moments can be words, numbers and both', () => {
 });
 
 test('words that were heard wrong still get their time', () => {
-  const heard = [['In', 0.1, 0.2], ['this', 0.2, 0.4], ['town', 0.4, 0.8], ['us', 1, 1.2], ['falls', 1.6, 2]].map(([text, start, end]) => ({ text, start, end }));
+  const heard = [
+    ['In', 0.1, 0.2],
+    ['this', 0.2, 0.4],
+    ['town', 0.4, 0.8],
+    ['us', 1, 1.2],
+    ['falls', 1.6, 2],
+  ].map(([text, start, end]) => ({ text, start, end }));
   const words = matchWords(wordsOf('In this town, "huss" everybody falls.'), heard, 0, 2.2);
-  assert.deepEqual(words.map((w) => Number(w.start.toFixed(1))), [0.1, 0.2, 0.4, 1, 1.2, 1.6]);
+  assert.deepEqual(
+    words.map((w) => Number(w.start.toFixed(1))),
+    [0.1, 0.2, 0.4, 1, 1.2, 1.6],
+  );
   assert.ok(words.every((w, i) => w.end > w.start && (!i || w.start >= words[i - 1].start)));
   // Nothing heard at all: the time is shared.
   const guessed = matchWords(wordsOf('one two three'), [], 0, 1.5);
@@ -157,7 +240,11 @@ test('words that were heard wrong still get their time', () => {
 
 test('cuts follow the words', () => {
   const cuts = cutsOf([{ says: 'a' }, { says: 'b', hold: 0.6 }, { lasts: 1.5 }], [{ start: 0.1, end: 1 }, { start: 1.4, end: 2 }, null]);
-  assert.deepEqual(cuts, [{ from: 0, to: 1.35 }, { from: 1.35, to: 2.6 }, { from: 2.6, to: 4.1 }]);
+  assert.deepEqual(cuts, [
+    { from: 0, to: 1.35 },
+    { from: 1.35, to: 2.6 },
+    { from: 2.6, to: 4.1 },
+  ]);
 });
 
 test('captions come in small groups, and stay off faces', () => {
@@ -165,10 +252,22 @@ test('captions come in small groups, and stay off faces', () => {
   let at = 0;
   const words = said.map((text, i) => ({ text, start: at, end: (at += 0.25), shot: i < 10 ? 0 : 1 }));
   for (const most of [1, 2, 4]) {
-    const groups = groupWords(words.map((w) => ({ ...w })), { most, letters: Math.max(15, most * 4 - 1) });
-    assert.ok(groups.every((g) => g.words.length <= most), `at most ${most}`);
-    assert.deepEqual(groups.flatMap((g) => g.words.map((w) => w.text)).join(' '), 'In this town every time you lie a goose appears So nobody lies');
-    assert.ok(groups.every((g, i) => g.end > g.start && (!i || g.start >= groups[i - 1].end - 1e-6)), 'one group at a time');
+    const groups = groupWords(
+      words.map((w) => ({ ...w })),
+      { most, letters: Math.max(15, most * 4 - 1) },
+    );
+    assert.ok(
+      groups.every((g) => g.words.length <= most),
+      `at most ${most}`,
+    );
+    assert.deepEqual(
+      groups.flatMap((g) => g.words.map((w) => w.text)).join(' '),
+      'In this town every time you lie a goose appears So nobody lies',
+    );
+    assert.ok(
+      groups.every((g, i) => g.end > g.start && (!i || g.start >= groups[i - 1].end - 1e-6)),
+      'one group at a time',
+    );
   }
   const covers = (y, box) => y + 0.075 > box.top && y - 0.075 < box.bottom;
   const face = { left: 0.3, right: 0.7, top: 0.55, bottom: 0.75 };
@@ -180,7 +279,10 @@ test('captions come in small groups, and stay off faces', () => {
 
 test('episode settings follow each other and stay sensible', () => {
   const usual = adjustSettings({});
-  assert.deepEqual([usual.length.ideal, usual.words, usual.shots, usual.jokes, usual.narrator.wordsAMinute], [70, { least: 190, most: 220 }, { least: 15, most: 25 }, { least: 4, most: 6 }, 210]);
+  assert.deepEqual(
+    [usual.length.ideal, usual.words, usual.shots, usual.jokes, usual.narrator.wordsAMinute],
+    [70, { least: 190, most: 220 }, { least: 15, most: 25 }, { least: 4, most: 6 }, 210],
+  );
   assert.equal(usual.picture.fps, 30);
   assert.ok(lineCount(usual) >= 30 && lineCount(usual) <= 40, `${lineCount(usual)} lines`);
   const short = adjustSettings(usual, { length: { ideal: 35 } });
@@ -190,7 +292,14 @@ test('episode settings follow each other and stay sensible', () => {
   const slow = adjustSettings(usual, { narrator: { wordsAMinute: 180 } });
   assert.ok(slow.words.most < usual.words.most, 'a slower narrator says fewer words in the same time');
   assert.equal(slow.length.ideal, 70);
-  const wild = adjustSettings(usual, { length: { ideal: 9000 }, words: { least: 'x', most: -4 }, narrator: { pitch: 99, wordsAMinute: 'fast' }, captions: { most: 40 }, picture: { fps: 7 }, evil: true });
+  const wild = adjustSettings(usual, {
+    length: { ideal: 9000 },
+    words: { least: 'x', most: -4 },
+    narrator: { pitch: 99, wordsAMinute: 'fast' },
+    captions: { most: 40 },
+    picture: { fps: 7 },
+    evil: true,
+  });
   assert.equal(wild.length.ideal, 120);
   assert.ok(wild.words.least <= wild.words.most && wild.words.least >= 20);
   assert.ok(wild.narrator.pitch <= 2 && Number.isFinite(wild.narrator.wordsAMinute));

@@ -15,11 +15,14 @@ function serve() {
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(req.url.split('?')[0]);
     const file = name === '/' ? path.join(HERE, 'page.html') : path.join(PUBLIC, path.normalize(name));
-    if ((name !== '/' && !file.startsWith(PUBLIC + path.sep)) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return res.writeHead(404).end();
+    if ((name !== '/' && !file.startsWith(PUBLIC + path.sep)) || !fs.existsSync(file) || !fs.statSync(file).isFile())
+      return res.writeHead(404).end();
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
     return fs.createReadStream(file).pipe(res);
   });
-  return new Promise((resolve) => { server.listen(0, '127.0.0.1', () => resolve(server)); });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
 }
 
 function playwright() {
@@ -34,7 +37,9 @@ function playwright() {
 export async function openPage(plan, { size, small = false, onError = console.error } = {}) {
   const { chromium } = playwright();
   const server = await serve();
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  });
   const close = async () => {
     await browser.close();
     server.close();
@@ -42,7 +47,9 @@ export async function openPage(plan, { size, small = false, onError = console.er
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(0);
-    page.on('console', (m) => { if (m.type() === 'error') onError(m.text().slice(0, 600)); });
+    page.on('console', (m) => {
+      if (m.type() === 'error') onError(m.text().slice(0, 600));
+    });
     page.on('pageerror', (e) => onError(e.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => window.ready, null, { timeout: 20000 });

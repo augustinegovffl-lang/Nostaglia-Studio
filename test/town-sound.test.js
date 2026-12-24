@@ -27,14 +27,32 @@ test('every sound effect is there, free to use, and says where it comes from', (
 });
 
 test('a whole story gets its sounds at the right moments, and is as loud as it should be', async () => {
-  const lines = ['In this town, every time you lie, a goose appears.', 'So nobody lies.', 'My dad said, "I love this soup."', 'The goose came through the wall.'];
+  const lines = [
+    'In this town, every time you lie, a goose appears.',
+    'So nobody lies.',
+    'My dad said, "I love this soup."',
+    'The goose came through the wall.',
+  ];
   const settings = settingsOf({});
   const plan = guessEpisode(directTown({ title: 'geese', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings }));
   const cues = cuesOf(plan);
   assert.ok(cues.length >= 4, `${cues.length} sounds`);
   for (const c of cues) assert.ok(sounds[c.play] && (c.hit ?? c.at) >= 0 && (c.hit ?? c.at) < plan.seconds, JSON.stringify(c));
   const voice = path.join(dir, 'voice.wav');
-  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=320:duration=${plan.seconds - 0.5}`, '-ar', '48000', '-ac', '1', voice]);
+  spawnSync('ffmpeg', [
+    '-y',
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    `sine=frequency=320:duration=${plan.seconds - 0.5}`,
+    '-ar',
+    '48000',
+    '-ac',
+    '1',
+    voice,
+  ]);
   const out = path.join(dir, 'sound.wav');
   const made = await mixEpisode(plan, { out, voice, settings });
   assert.ok(Math.abs(made.loudness - settings.sound.loudness) < 1.5, `${made.loudness} LUFS`);
@@ -43,7 +61,10 @@ test('a whole story gets its sounds at the right moments, and is as loud as it s
   const sides = [0, 1].map((side) => heard.filter((_, i) => i % 2 === side));
   assert.ok(Math.abs(sides[0].length / 48000 - plan.seconds) < 0.1);
   assert.ok(Math.abs(loudness(sides) - made.loudness) < 0.3, 'measured again from the file');
-  assert.ok(sides[0].some((v, i) => Math.abs(v - sides[1][i]) > 0.01), 'left and right are not the same');
+  assert.ok(
+    sides[0].some((v, i) => Math.abs(v - sides[1][i]) > 0.01),
+    'left and right are not the same',
+  );
   // Without effects there is only the voice, just as loud.
   const quiet = await mixEpisode(plan, { out, voice, settings, effects: false });
   assert.equal(quiet.cues, 0);
@@ -52,7 +73,13 @@ test('a whole story gets its sounds at the right moments, and is as loud as it s
 
 test('the rules say what a story still misses', () => {
   const settings = settingsOf({});
-  const about = (lines) => checkRules(guessEpisode(directTown({ title: 't', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings })), settings).map((r) => r.text ?? r).join(' | ');
+  const about = (lines) =>
+    checkRules(
+      guessEpisode(directTown({ title: 't', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings })),
+      settings,
+    )
+      .map((r) => r.text ?? r)
+      .join(' | ');
   const short = about(['Hello there.', 'Bye.']);
   assert.match(short, /words/i);
   assert.match(short, /In this town/);
@@ -70,9 +97,20 @@ test('the skill pages name everything that exists, and nothing that does not', a
     assert.deepEqual(missing, [], `${list} that the pages don't mention`);
   }
   // Every file and command that the pages point to has to be there.
-  for (const [skill, files] of [['in-this-town-production', ['SKILL.md', 'references/engine.md', 'references/plan-format.md', 'references/review.md', 'references/library.md']], ['in-this-town-director', ['SKILL.md', 'references/shots.md', 'references/storytelling.md', 'references/cast.md', 'references/approved.md']]]) {
+  for (const [skill, files] of [
+    [
+      'in-this-town-production',
+      ['SKILL.md', 'references/engine.md', 'references/plan-format.md', 'references/review.md', 'references/library.md'],
+    ],
+    [
+      'in-this-town-director',
+      ['SKILL.md', 'references/shots.md', 'references/storytelling.md', 'references/cast.md', 'references/approved.md'],
+    ],
+  ]) {
     for (const file of files) {
-      for (const [, target] of page(skill, file).matchAll(/`((?:src|public|scripts|town|references)\/[\w./-]+\.(?:js|mjs|json|md|html|py))`/g)) {
+      for (const [, target] of page(skill, file).matchAll(
+        /`((?:src|public|scripts|town|references)\/[\w./-]+\.(?:js|mjs|json|md|html|py))`/g,
+      )) {
         const at = target.startsWith('references/') ? path.join(root, '.claude', 'skills', skill, target) : path.join(root, target);
         assert.ok(fs.existsSync(at), `${skill}/${file} points to ${target}`);
       }

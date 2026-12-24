@@ -21,7 +21,7 @@ export function merge(a, b) {
   return out;
 }
 let numbers = null;
-export const standard = () => structuredClone(numbers ||= JSON.parse(fs.readFileSync(FILE, 'utf8')));
+export const standard = () => structuredClone((numbers ||= JSON.parse(fs.readFileSync(FILE, 'utf8'))));
 
 // Measured on recorded stories: speed 1.1 with pauses of 0.27 seconds comes out at 210 words a minute.
 const MEASURED = { wordsAMinute: 210, rate: 1.1, pause: 0.27 };
@@ -50,7 +50,7 @@ export function linesOf(shots) {
       return;
     }
     if (open && open.own !== shot.own) open = null;
-    if (!open) lines.push(open = { text: '', shots: [], own: shot.own });
+    if (!open) lines.push((open = { text: '', shots: [], own: shot.own }));
     open.text = `${open.text} ${text}`.trim();
     open.shots.push(i);
     if (shot.hold !== undefined) open.hold = shot.hold;
@@ -75,7 +75,13 @@ function timed(plan, lines, { narrator: { pause, before }, picture, captions }) 
     const written = line.shots.flatMap((shot) => wordsOf(plan.shots[shot].says).map((text) => ({ shot, text })));
     written.forEach(({ shot, text }, i) => {
       const said = line.words[Math.min(i, line.words.length - 1)];
-      const word = { text, start: round(line.start + said.start, 4), end: round(line.start + said.end, 4), shot, ...(said.loud && { loud: true }) };
+      const word = {
+        text,
+        start: round(line.start + said.start, 4),
+        end: round(line.start + said.end, 4),
+        shot,
+        ...(said.loud && { loud: true }),
+      };
       words.push(word);
       // The first picture of a line comes with the line, not with the exact start of its first word. So a line that is said
       // anew doesn't make the one before it a picture longer or shorter. Somebody's own recording can begin with a silence.
@@ -101,12 +107,26 @@ function guessWords(text, rate) {
   const all = list.reduce((sum, w) => sum + size(w), 0);
   const seconds = saidIn(text, rate);
   let at = 0;
-  return { seconds, words: list.map((w) => { const start = at; at += (size(w) / all) * seconds; return { text: w, start: round(start), end: round(at) }; }) };
+  return {
+    seconds,
+    words: list.map((w) => {
+      const start = at;
+      at += (size(w) / all) * seconds;
+      return { text: w, start: round(start), end: round(at) };
+    }),
+  };
 }
 // For a first look before the narrator has spoken, and for a video with only words on the screen.
 export function guessEpisode(plan) {
   const settings = settingsOf(plan);
-  return { ...timed(plan, linesOf(plan.shots).map((line) => ({ ...line, ...guessWords(line.text, settings.narrator.rate) })), settings), guessed: true };
+  return {
+    ...timed(
+      plan,
+      linesOf(plan.shots).map((line) => ({ ...line, ...guessWords(line.text, settings.narrator.rate) })),
+      settings,
+    ),
+    guessed: true,
+  };
 }
 
 // ---------- Recording ----------
@@ -115,13 +135,31 @@ const keyOf = (...parts) => createHash('sha256').update(JSON.stringify(parts)).d
 // What the recording depends on. Everything else in a plan can change without saying a word again.
 function spokenKey(plan, voice) {
   const { narrator, picture } = settingsOf(plan);
-  return keyOf('spoken 2', voice, narrator, picture.fps, plan.magic, plan.shots.map(({ says, hold, least, lasts, early, stage, own }) => [says, hold, least, lasts, early, stage, own]));
+  return keyOf(
+    'spoken 2',
+    voice,
+    narrator,
+    picture.fps,
+    plan.magic,
+    plan.shots.map(({ says, hold, least, lasts, early, stage, own }) => [says, hold, least, lasts, early, stage, own]),
+  );
 }
-export const needsRecording = (plan, ready, voice = NARRATOR) => ready.spoken !== spokenKey(plan, voice) || !fs.existsSync(ready.voice?.file || '');
+export const needsRecording = (plan, ready, voice = NARRATOR) =>
+  ready.spoken !== spokenKey(plan, voice) || !fs.existsSync(ready.voice?.file || '');
 // New pictures and sounds for words that are already recorded.
 export function refreshEpisode(plan, { words, loud, voice, seconds, spoken, shots }) {
   const { picture, captions } = settingsOf(plan);
-  const fresh = { ...plan, ...picture, captions, seconds, words: words.map((w) => ({ ...w })), loud, voice, spoken, shots: plan.shots.map((shot, i) => ({ ...shot, from: shots[i].from, to: shots[i].to })) };
+  const fresh = {
+    ...plan,
+    ...picture,
+    captions,
+    seconds,
+    words: words.map((w) => ({ ...w })),
+    loud,
+    voice,
+    spoken,
+    shots: plan.shots.map((shot, i) => ({ ...shot, from: shots[i].from, to: shots[i].to })),
+  };
   markWords(fresh.words, fresh);
   return fresh;
 }
@@ -138,7 +176,10 @@ async function loudnessOf(sound, workDir) {
   for (let i = 0; i + step / 2 < samples.length; i += step) {
     let sum = 0;
     let n = 0;
-    for (let k = Math.max(0, i - 60); k < Math.min(samples.length, i + step + 60); k += 1) { sum += samples[k] ** 2; n += 1; }
+    for (let k = Math.max(0, i - 60); k < Math.min(samples.length, i + step + 60); k += 1) {
+      sum += samples[k] ** 2;
+      n += 1;
+    }
     values.push(Math.sqrt(sum / n) / 32768);
   }
   const top = [...values].sort((a, b) => a - b)[Math.floor(values.length * 0.95)] || 1;
@@ -146,15 +187,35 @@ async function loudnessOf(sound, workDir) {
 }
 
 // One sound from many, each at its own time. sounds: [{ file, start }].
-const layTrack = (sounds, seconds, target) => run(FFMPEG(), [...quiet, ...sounds.flatMap((s) => ['-i', s.file]), '-filter_complex',
-  `${sounds.map((s, i) => `[${i}:a]adelay=${Math.round(s.start * 1000)}[d${i}]`).join(';')};${sounds.map((_, i) => `[d${i}]`).join('')}amix=inputs=${sounds.length}:normalize=0,apad=whole_dur=${seconds.toFixed(3)}[a]`,
-  '-map', '[a]', '-ar', '48000', '-ac', '1', target], { timeoutMs: 120000 });
+const layTrack = (sounds, seconds, target) =>
+  run(
+    FFMPEG(),
+    [
+      ...quiet,
+      ...sounds.flatMap((s) => ['-i', s.file]),
+      '-filter_complex',
+      `${sounds.map((s, i) => `[${i}:a]adelay=${Math.round(s.start * 1000)}[d${i}]`).join(';')};${sounds.map((_, i) => `[d${i}]`).join('')}amix=inputs=${sounds.length}:normalize=0,apad=whole_dur=${seconds.toFixed(3)}[a]`,
+      '-map',
+      '[a]',
+      '-ar',
+      '48000',
+      '-ac',
+      '1',
+      target,
+    ],
+    { timeoutMs: 120000 },
+  );
 
 const LATE = 0.04; // the listener notices a word a little after it began
 const KEEP = 160; // recorded lines, also those of earlier versions of the text
 function tidyLines(dir, used) {
-  const old = fs.readdirSync(dir).filter((f) => f.endsWith('.wav') && !used.has(f.slice(0, -4))).map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at);
-  for (const { f } of old.slice(Math.max(0, KEEP - used.size))) for (const ending of ['.wav', '.json']) fs.rmSync(path.join(dir, f.replace('.wav', ending)), { force: true });
+  const old = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.wav') && !used.has(f.slice(0, -4)))
+    .map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.at - a.at);
+  for (const { f } of old.slice(Math.max(0, KEEP - used.size)))
+    for (const ending of ['.wav', '.json']) fs.rmSync(path.join(dir, f.replace('.wav', ending)), { force: true });
 }
 
 // The lines of a plan, how each of them is said, and the files that keep its recording and its words.
@@ -164,7 +225,9 @@ function spokenLines(plan, dir, voice) {
   const magic = magicWord(lines[0].text) || plan.magic || null;
   lines.forEach((line, i) => {
     line.pieces = delivery({ text: line.text, stage: null }, { at: i, count: Math.max(lines.length, 12), magic, pitch });
-    line.key = line.own ? keyOf('own line 1', line.own, fs.statSync(line.own).size, pitch, line.text) : keyOf('line 1', voice, rate, line.pieces);
+    line.key = line.own
+      ? keyOf('own line 1', line.own, fs.statSync(line.own).size, pitch, line.text)
+      : keyOf('line 1', voice, rate, line.pieces);
     line.file = path.join(dir, `${line.key}.wav`);
     line.notes = path.join(dir, `${line.key}.json`);
   });
@@ -180,7 +243,11 @@ export function timeEpisode(plan, { workDir, voice = NARRATOR }) {
   const lines = spokenLines(plan, linesDir(workDir), voice);
   const missing = lines.filter((line) => !wasSpoken(line));
   if (missing.length === lines.length) return guessEpisode(plan);
-  for (const line of lines) Object.assign(line, missing.includes(line) ? guessWords(line.text, settings.narrator.rate) : JSON.parse(fs.readFileSync(line.notes, 'utf8')));
+  for (const line of lines)
+    Object.assign(
+      line,
+      missing.includes(line) ? guessWords(line.text, settings.narrator.rate) : JSON.parse(fs.readFileSync(line.notes, 'utf8')),
+    );
   return { ...timed(plan, lines, settings), ...(missing.length && { guessed: true }), unmixed: true };
 }
 
@@ -196,10 +263,18 @@ export async function recordEpisode(plan, { workDir, voice = NARRATOR, onChild =
   const fresh = lines.filter((line, i) => !wasSpoken(line) && lines.findIndex((other) => other.key === line.key) === i);
   if (fresh.length) {
     onStep('voice');
-    const spoken = await speakLines(fresh.map((line) => ({ pieces: line.pieces, target: line.file, recording: line.own })), { voice, pitch, rate, story: true, workDir: path.join(workDir, 'pieces') }, onChild);
+    const spoken = await speakLines(
+      fresh.map((line) => ({ pieces: line.pieces, target: line.file, recording: line.own })),
+      { voice, pitch, rate, story: true, workDir: path.join(workDir, 'pieces') },
+      onChild,
+    );
     onStep('words');
     let at = 0.2;
-    const placed = fresh.map((line, i) => { const start = at; at += spoken[i].seconds + 0.45; return { file: line.file, start }; });
+    const placed = fresh.map((line, i) => {
+      const start = at;
+      at += spoken[i].seconds + 0.45;
+      return { file: line.file, start };
+    });
     const track = path.join(workDir, 'listen.wav');
     await layTrack(placed, at, track);
     const heard = await hear(track, path.join(workDir, 'hear'), onChild, 0.6).catch(() => []);
@@ -209,10 +284,22 @@ export async function recordEpisode(plan, { workDir, voice = NARRATOR, onChild =
       const words = spoken[i].parts.flatMap((part) => {
         const texts = wordsOf(part.text);
         if (part.magic) return texts.map((text) => ({ text, start: round(part.start), end: round(part.end), loud: true }));
-        return matchWords(texts, mine.filter((w) => w.start > part.start - 0.12 && w.start < part.end - 0.02), part.start, part.end);
+        return matchWords(
+          texts,
+          mine.filter((w) => w.start > part.start - 0.12 && w.start < part.end - 0.02),
+          part.start,
+          part.end,
+        );
       });
       // Somebody's own recording comes without parts.
-      const all = words.length ? words : matchWords(wordsOf(line.text), mine.filter((w) => w.start > -0.12 && w.start < spoken[i].seconds), 0, spoken[i].seconds);
+      const all = words.length
+        ? words
+        : matchWords(
+            wordsOf(line.text),
+            mine.filter((w) => w.start > -0.12 && w.start < spoken[i].seconds),
+            0,
+            spoken[i].seconds,
+          );
       fs.writeFileSync(line.notes, JSON.stringify({ seconds: spoken[i].seconds, words: all }));
     });
   }
@@ -228,6 +315,11 @@ export async function recordEpisode(plan, { workDir, voice = NARRATOR, onChild =
     ...ready,
     spoken: spokenKey(plan, voice),
     loud: await loudnessOf(track, workDir),
-    voice: { file: track, seconds: (await probe(track)).seconds, wordsAMinute: Math.round((count * 60) / (end - lines[0].start + settings.narrator.pause)), count },
+    voice: {
+      file: track,
+      seconds: (await probe(track)).seconds,
+      wordsAMinute: Math.round((count * 60) / (end - lines[0].start + settings.narrator.pause)),
+      count,
+    },
   };
 }

@@ -93,20 +93,29 @@ function pitchOf(sound, words) {
           other += (sound[from + i + d] || 0) ** 2;
         }
         const fit = same / Math.sqrt(power * other + 1e-9);
-        if (fit > best * 1.03) { best = fit; lag = d; }
+        if (fit > best * 1.03) {
+          best = fit;
+          lag = d;
+        }
       }
       if (best > 0.6) found.push(RATE / lag);
     }
   }
   found.sort((a, b) => a - b);
-  return found.length < 10 ? null : { usual: found[found.length >> 1], low: found[Math.floor(found.length * 0.1)], high: found[Math.floor(found.length * 0.9)] };
+  return found.length < 10
+    ? null
+    : { usual: found[found.length >> 1], low: found[Math.floor(found.length * 0.1)], high: found[Math.floor(found.length * 0.9)] };
 }
 
 async function soundOf(file, workDir) {
   const report = await new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG(), ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(FFMPEG(), ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'], {
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
     let text = '';
-    child.stderr.on('data', (d) => { text = (text + d).slice(-3000); });
+    child.stderr.on('data', (d) => {
+      text = (text + d).slice(-3000);
+    });
     child.on('error', reject);
     child.on('close', () => resolve(text.slice(text.lastIndexOf('Summary:'))));
   });
@@ -119,15 +128,34 @@ async function soundOf(file, workDir) {
   fs.rmSync(track, { force: true });
   const talking = words.length ? words.at(-1).end - words[0].start : 0;
   return {
-    loudness: number(/I:\s+(-?[\d.]+) LUFS/), range: number(/LRA:\s+([\d.]+) LU/), peak: number(/Peak:\s+(-?[\d.]+) dBFS/),
-    words: words.length, wordsAMinute: talking ? Math.round((words.length * 60) / talking) : null, pitch: pitchOf(sound, words), said: words.map((w) => w.text).join(' '),
+    loudness: number(/I:\s+(-?[\d.]+) LUFS/),
+    range: number(/LRA:\s+([\d.]+) LU/),
+    peak: number(/Peak:\s+(-?[\d.]+) dBFS/),
+    words: words.length,
+    wordsAMinute: talking ? Math.round((words.length * 60) / talking) : null,
+    pitch: pitchOf(sound, words),
+    said: words.map((w) => w.text).join(' '),
   };
 }
 
 export async function study(file, workDir) {
   fs.mkdirSync(workDir, { recursive: true });
   const { seconds, audio } = await probe(file);
-  const size = (await output(FFMPEG().includes('/') ? path.join(path.dirname(FFMPEG()), 'ffprobe') : 'ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,avg_frame_rate', '-of', 'csv=p=0', file])).trim().split(',');
+  const size = (
+    await output(FFMPEG().includes('/') ? path.join(path.dirname(FFMPEG()), 'ffprobe') : 'ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=width,height,avg_frame_rate',
+      '-of',
+      'csv=p=0',
+      file,
+    ])
+  )
+    .trim()
+    .split(',');
   const [{ light, change, alike }, sound] = await Promise.all([pictures(file), audio ? soundOf(file, workDir) : null]);
   const { cuts, slams } = cutsIn(change, alike);
   const edges = [0, ...cuts, change.length];
@@ -140,27 +168,64 @@ export async function study(file, workDir) {
   const wanted = shots.filter((_, i) => i % each === 0).map((s) => Math.round(((s.from + s.to) / 2) * FPS));
   const columns = Math.min(10, wanted.length);
   const sheet = path.join(workDir, 'sheet.jpg');
-  await run(FFMPEG(), [...quiet, '-i', file, '-vf', `fps=${FPS},select='${wanted.map((n) => `eq(n,${n})`).join('+')}',scale=200:-2,tile=${columns}x${Math.ceil(wanted.length / columns)}:padding=4:color=white`, '-frames:v', '1', '-fps_mode', 'passthrough', '-q:v', '3', sheet]);
+  await run(FFMPEG(), [
+    ...quiet,
+    '-i',
+    file,
+    '-vf',
+    `fps=${FPS},select='${wanted.map((n) => `eq(n,${n})`).join('+')}',scale=200:-2,tile=${columns}x${Math.ceil(wanted.length / columns)}:padding=4:color=white`,
+    '-frames:v',
+    '1',
+    '-fps_mode',
+    'passthrough',
+    '-q:v',
+    '3',
+    sheet,
+  ]);
   const found = {
-    seconds: round(seconds), size: `${size[0]}x${size[1]}`, fps: round(size[2].split('/').reduce((a, b) => a / b), 2),
-    cuts: cuts.length, slams: slams.length, shot: { usual: round(median(lengths), 2), average: round(mean(lengths), 2), shortest: round(Math.min(...lengths), 2), longest: round(Math.max(...lengths), 2) },
+    seconds: round(seconds),
+    size: `${size[0]}x${size[1]}`,
+    fps: round(
+      size[2].split('/').reduce((a, b) => a / b),
+      2,
+    ),
+    cuts: cuts.length,
+    slams: slams.length,
+    shot: {
+      usual: round(median(lengths), 2),
+      average: round(mean(lengths), 2),
+      shortest: round(Math.min(...lengths), 2),
+      longest: round(Math.max(...lengths), 2),
+    },
     newPictureEvery: round(seconds / (cuts.length + slams.length + 1), 2),
-    movement: round(mean(inside), 2), still: Math.round((100 * inside.filter((v) => v < 0.25).length) / inside.length),
-    light: { average: Math.round(mean(light)), darkest: Math.round(levels[Math.floor(levels.length * 0.05)]), brightest: Math.round(levels[Math.floor(levels.length * 0.95)]) },
-    sound, shots, sheet,
+    movement: round(mean(inside), 2),
+    still: Math.round((100 * inside.filter((v) => v < 0.25).length) / inside.length),
+    light: {
+      average: Math.round(mean(light)),
+      darkest: Math.round(levels[Math.floor(levels.length * 0.05)]),
+      brightest: Math.round(levels[Math.floor(levels.length * 0.95)]),
+    },
+    sound,
+    shots,
+    sheet,
   };
   fs.writeFileSync(path.join(workDir, 'study.json'), JSON.stringify(found, null, 1));
   return found;
 }
 
-export const report = (s) => [
-  `${s.seconds} seconds, ${s.size}, ${s.fps} pictures a second`,
-  `Cuts: ${s.cuts}, fast camera moves: ${s.slams}. Something new to see every ${s.newPictureEvery} s. Shots: usually ${s.shot.usual} s, from ${s.shot.shortest} to ${s.shot.longest} s`,
-  `Movement inside the shots: ${s.movement} (of 255). Standing quite still: ${s.still}% of the time`,
-  `Light: ${s.light.average} of 255 on average, darkest shots ${s.light.darkest}, brightest ${s.light.brightest}`,
-  ...(s.sound ? [
-    `Sound: ${s.sound.loudness} LUFS, peak ${s.sound.peak} dB, range ${s.sound.range} LU`,
-    s.sound.words ? `Voice: ${s.sound.words} words, ${s.sound.wordsAMinute} a minute${s.sound.pitch ? `, usually ${Math.round(s.sound.pitch.usual)} Hz (${Math.round(s.sound.pitch.low)} to ${Math.round(s.sound.pitch.high)})` : ''}` : 'Voice: no words heard',
-  ] : ['No sound']),
-  `One picture of every shot: ${s.sheet}`,
-].join('\n');
+export const report = (s) =>
+  [
+    `${s.seconds} seconds, ${s.size}, ${s.fps} pictures a second`,
+    `Cuts: ${s.cuts}, fast camera moves: ${s.slams}. Something new to see every ${s.newPictureEvery} s. Shots: usually ${s.shot.usual} s, from ${s.shot.shortest} to ${s.shot.longest} s`,
+    `Movement inside the shots: ${s.movement} (of 255). Standing quite still: ${s.still}% of the time`,
+    `Light: ${s.light.average} of 255 on average, darkest shots ${s.light.darkest}, brightest ${s.light.brightest}`,
+    ...(s.sound
+      ? [
+          `Sound: ${s.sound.loudness} LUFS, peak ${s.sound.peak} dB, range ${s.sound.range} LU`,
+          s.sound.words
+            ? `Voice: ${s.sound.words} words, ${s.sound.wordsAMinute} a minute${s.sound.pitch ? `, usually ${Math.round(s.sound.pitch.usual)} Hz (${Math.round(s.sound.pitch.low)} to ${Math.round(s.sound.pitch.high)})` : ''}`
+            : 'Voice: no words heard',
+        ]
+      : ['No sound']),
+    `One picture of every shot: ${s.sheet}`,
+  ].join('\n');

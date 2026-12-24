@@ -8,16 +8,33 @@ const THREE = pathToFileURL(path.join(ROOT, 'public', 'vendor', 'three', 'three.
 
 // In the page an import map says where "three" is. Node needs to be told as well.
 export async function engine(...files) {
-  register(`data:text/javascript,export const resolve = (name, context, next) => name === 'three' ? { url: '${THREE}', shortCircuit: true } : next(name, context);`);
-  return Object.assign({}, ...await Promise.all(files.map((f) => import(pathToFileURL(path.join(ROOT, 'public', 'film', `${f}.js`)).href))));
+  register(
+    `data:text/javascript,export const resolve = (name, context, next) => name === 'three' ? { url: '${THREE}', shortCircuit: true } : next(name, context);`,
+  );
+  return Object.assign(
+    {},
+    ...(await Promise.all(files.map((f) => import(pathToFileURL(path.join(ROOT, 'public', 'film', `${f}.js`)).href)))),
+  );
 }
 
 export async function names() {
   const e = await engine('moves', 'faces', 'things', 'animals', 'town', 'places', 'cast', 'light', 'framing', 'people');
   const { library } = await import('../../src/mix.js');
   return {
-    moves: Object.keys(e.MOVES), dances: Object.keys(e.DANCES), feelings: Object.keys(e.FEELINGS), people: Object.keys(e.CAST),
-    hats: Object.keys(e.HATS), hair: Object.keys(e.HAIR), things: e.THINGS, animals: e.ANIMALS, tricks: [...new Set(Object.values(e.TRICKS).flatMap((t) => Object.keys(t)))],
-    cars: Object.keys(e.cars), rooms: Object.keys(e.ROOMS), outside: Object.keys(e.OUTSIDE), light: Object.keys(e.MOODS), sizes: Object.keys(e.SIZES), sounds: Object.keys(library()),
+    moves: Object.keys(e.MOVES),
+    dances: Object.keys(e.DANCES),
+    feelings: Object.keys(e.FEELINGS),
+    people: Object.keys(e.CAST),
+    hats: Object.keys(e.HATS),
+    hair: Object.keys(e.HAIR),
+    things: e.THINGS,
+    animals: e.ANIMALS,
+    tricks: [...new Set(Object.values(e.TRICKS).flatMap((t) => Object.keys(t)))],
+    cars: Object.keys(e.cars),
+    rooms: Object.keys(e.ROOMS),
+    outside: Object.keys(e.OUTSIDE),
+    light: Object.keys(e.MOODS),
+    sizes: Object.keys(e.SIZES),
+    sounds: Object.keys(library()),
   };
 }
