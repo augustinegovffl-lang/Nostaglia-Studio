@@ -1,0 +1,13 @@
+{
+  "length": { "least": 65, "ideal": 70, "most": 75 },
+  "words": { "least": 190, "most": 220 },
+  "shots": { "least": 15, "most": 25 },
+  "jokes": { "least": 4, "most": 6 },
+  "twists": 1,
+  "hookWithin": 1,
+  "narrator": { "wordsAMinute": 210, "rate": 1.1, "pitch": 1.3, "pause": 0.27, "before": 0.08 },
+  "picture": { "width": 1080, "height": 1920, "fps": 30, "passes": 16, "shutter": 0.5 },
+  "preview": { "width": 540, "height": 960, "fps": 30, "passes": 4 },
+  "captions": { "most": 4, "letters": 15 },
+  "sound": { "loudness": -14, "peak": -1, "music": null, "musicBelowVoice": 16 }
+}

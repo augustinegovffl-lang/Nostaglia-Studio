@@ -33,7 +33,7 @@ export async function listVoices() {
 
 // lines: [{ pieces, target, recording }]; pieces come from delivery.js. Makes one sound file per
 // line, and returns its length and when each piece is heard.
-export async function speakLines(lines, { voice, pitch, story, workDir }, onChild = () => {}) {
+export async function speakLines(lines, { voice, pitch, story, rate = 1, workDir }, onChild = () => {}) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   try {
@@ -47,14 +47,14 @@ export async function speakLines(lines, { voice, pitch, story, workDir }, onChil
     const said = jobs.flat().filter((j) => j.text && !j.sound);
     if (voice === NARRATOR && said.length) {
       // Raising a voice also speeds it up, so a higher one starts out slower.
-      const pace = (j) => (story ? (1.21 / j.pitch) ** 0.72 : 1) * j.speed;
+      const pace = (j) => (story ? (1.21 / j.pitch) ** 0.72 : 1) * j.speed * rate;
       await output(narratorPython(), [SCRIPT], JSON.stringify({
         model: narratorModel(), speaker: ADAM, lines: said.map(({ text, out, pitch: height, swing, lift, ...j }) => ({ text, out, pitch: height, swing, lift, speed: pace({ ...j, pitch: height }) })),
       }), onChild);
     } else {
       for (const j of said) {
-        const rate = story ? ['-r', String(Math.round((j.pitch > 1 ? WORDS_PER_MINUTE / j.pitch : 198) * j.speed))] : [];
-        await output(SAY(), ['-v', voice, ...rate, '-o', j.out, '-f', '-'], j.text, onChild);
+        const speed = story ? ['-r', String(Math.round((j.pitch > 1 ? WORDS_PER_MINUTE / j.pitch : 198) * j.speed * rate))] : [];
+        await output(SAY(), ['-v', voice, ...speed, '-o', j.out, '-f', '-'], j.text, onChild);
       }
     }
     const made = [];

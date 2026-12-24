@@ -1,0 +1,1092 @@
+{
+ "licence": "CC0 1.0 (public domain): every sound here may be used for anything, also in videos that earn money.",
+ "source": "Freesound, through the FSD50K collection (Fonseca, Favory, Pons, Font, Serra; 2020). Only clips that their makers gave away under CC0 were taken.",
+ "sounds": {
+  "whoosh-1": {
+   "file": "whoosh-1.flac",
+   "what": "soft whoosh, a camera move",
+   "kind": "hit",
+   "seconds": 0.7,
+   "hit": 0.248,
+   "from": {
+    "freesound": 60011,
+    "title": "whoosh 24",
+    "by": "qubodup",
+    "cut": [
+     0,
+     0.7
+    ]
+   }
+  },
+  "whoosh-2": {
+   "file": "whoosh-2.flac",
+   "what": "clean short whoosh",
+   "kind": "hit",
+   "seconds": 0.42,
+   "hit": 0.042,
+   "from": {
+    "freesound": 60013,
+    "title": "Clean Whoosh Sound",
+    "by": "qubodup",
+    "cut": [
+     0,
+     0.42
+    ]
+   }
+  },
+  "whoosh-3": {
+   "file": "whoosh-3.flac",
+   "what": "airy whoosh",
+   "kind": "hit",
+   "seconds": 0.45,
+   "hit": 0.096,
+   "from": {
+    "freesound": 427823,
+    "title": "Whoosh #1",
+    "by": "Kinoton",
+    "cut": [
+     0.1,
+     0.55
+    ]
+   }
+  },
+  "whoosh-low": {
+   "file": "whoosh-low.flac",
+   "what": "deep whoosh",
+   "kind": "hit",
+   "seconds": 0.62,
+   "hit": 0.084,
+   "from": {
+    "freesound": 425704,
+    "title": "Woosh_Low_Short_01.wav",
+    "by": "moogy73",
+    "cut": [
+     0.08,
+     0.7
+    ]
+   }
+  },
+  "whip": {
+   "file": "whip.flac",
+   "what": "whip pan",
+   "kind": "hit",
+   "seconds": 0.32,
+   "hit": 0.052,
+   "from": {
+    "freesound": 60007,
+    "title": "Swipe Whoosh",
+    "by": "qubodup",
+    "cut": [
+     0,
+     0.32
+    ]
+   }
+  },
+  "impact-low": {
+   "file": "impact-low.flac",
+   "what": "deep boom under a big hit",
+   "kind": "hit",
+   "seconds": 2.4,
+   "hit": 0.004,
+   "from": {
+    "freesound": 430977,
+    "title": "Big impact.wav",
+    "by": "AudioPapkin",
+    "cut": [
+     0,
+     2.4
+    ]
+   }
+  },
+  "thud-1": {
+   "file": "thud-1.flac",
+   "what": "body hits the floor",
+   "kind": "hit",
+   "seconds": 0.37,
+   "hit": 0.075,
+   "from": {
+    "freesound": 346695,
+    "title": "Body fall_01.wav",
+    "by": "Adam_N",
+    "cut": [
+     0.58,
+     0.95
+    ]
+   }
+  },
+  "thud-2": {
+   "file": "thud-2.flac",
+   "what": "body hits the floor, heavier",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.053,
+   "from": {
+    "freesound": 346694,
+    "title": "Body fall_02.wav",
+    "by": "Adam_N",
+    "cut": [
+     0.45,
+     0.85
+    ]
+   }
+  },
+  "metal-smash": {
+   "file": "metal-smash.flac",
+   "what": "metal smash",
+   "kind": "hit",
+   "seconds": 1.45,
+   "hit": 0.022,
+   "from": {
+    "freesound": 340566,
+    "title": "Metallic_Smash.wav",
+    "by": "mickyman5000",
+    "cut": [
+     0.1,
+     1.55
+    ]
+   }
+  },
+  "car-hit": {
+   "file": "car-hit.flac",
+   "what": "car crash",
+   "kind": "hit",
+   "seconds": 1.75,
+   "hit": 0.101,
+   "from": {
+    "freesound": 346299,
+    "title": "Car Crash_EXT.wav",
+    "by": "PauliusI",
+    "cut": [
+     3.55,
+     5.3
+    ]
+   }
+  },
+  "glass-1": {
+   "file": "glass-1.flac",
+   "what": "glass shatters",
+   "kind": "hit",
+   "seconds": 1.15,
+   "hit": 0.014,
+   "from": {
+    "freesound": 203375,
+    "title": "glass-shattering_01.ogg",
+    "by": "C_Rogers",
+    "cut": [
+     0,
+     1.15
+    ]
+   }
+  },
+  "glass-2": {
+   "file": "glass-2.flac",
+   "what": "glass breaks and rings",
+   "kind": "hit",
+   "seconds": 1.98,
+   "hit": 0.041,
+   "from": {
+    "freesound": 321139,
+    "title": "Breaking glass",
+    "by": "jsbarrett",
+    "cut": [
+     0.12,
+     2.1
+    ]
+   }
+  },
+  "glass-3": {
+   "file": "glass-3.flac",
+   "what": "window breaks, pieces fall",
+   "kind": "hit",
+   "seconds": 2.28,
+   "hit": 0.012,
+   "from": {
+    "freesound": 173559,
+    "title": "002.wav",
+    "by": "gevaroy",
+    "cut": [
+     0.12,
+     2.4
+    ]
+   }
+  },
+  "car-alarm": {
+   "file": "car-alarm.ogg",
+   "what": "car alarm",
+   "kind": "loop",
+   "seconds": 7.98,
+   "hit": 0.0,
+   "from": {
+    "freesound": 185474,
+    "title": "Car Alarm.flac",
+    "by": "qubodup",
+    "cut": [
+     0.0,
+     8.0
+    ]
+   }
+  },
+  "car-horn": {
+   "file": "car-horn.flac",
+   "what": "car horn",
+   "kind": "hit",
+   "seconds": 1.2,
+   "hit": 0.02,
+   "from": {
+    "freesound": 51747,
+    "title": "Car Alarm in Parking Structure.wav",
+    "by": "erkanozan",
+    "cut": [
+     0,
+     1.2
+    ]
+   }
+  },
+  "bonk-1": {
+   "file": "bonk-1.flac",
+   "what": "pan on a head, long ring",
+   "kind": "hit",
+   "seconds": 1.6,
+   "hit": 0.005,
+   "from": {
+    "freesound": 202009,
+    "title": "pan hit7.wav",
+    "by": "ryancacophony",
+    "cut": [
+     0.1,
+     1.7
+    ]
+   }
+  },
+  "bonk-2": {
+   "file": "bonk-2.flac",
+   "what": "skillet hit",
+   "kind": "hit",
+   "seconds": 1.21,
+   "hit": 0.008,
+   "from": {
+    "freesound": 161657,
+    "title": "Skillet Hit",
+    "by": "tm1000",
+    "cut": [
+     0.29,
+     1.5
+    ]
+   }
+  },
+  "bonk-3": {
+   "file": "bonk-3.flac",
+   "what": "small pan",
+   "kind": "hit",
+   "seconds": 0.58,
+   "hit": 0.0,
+   "from": {
+    "freesound": 134816,
+    "title": "pan 1.wav",
+    "by": "zedkah",
+    "cut": [
+     0,
+     0.58
+    ]
+   }
+  },
+  "slap": {
+   "file": "slap.flac",
+   "what": "cartoon slap",
+   "kind": "hit",
+   "seconds": 0.35,
+   "hit": 0.038,
+   "from": {
+    "freesound": 383201,
+    "title": "Slap - Cartoony",
+    "by": "AdminMP",
+    "cut": [
+     0.25,
+     0.6
+    ]
+   }
+  },
+  "rattle-1": {
+   "file": "rattle-1.flac",
+   "what": "small hard pieces scatter",
+   "kind": "hit",
+   "seconds": 1.2,
+   "hit": 1.082,
+   "from": {
+    "freesound": 398893,
+    "title": "jelly beans 02.wav",
+    "by": "Anthousai",
+    "cut": [
+     15.6,
+     16.8
+    ]
+   }
+  },
+  "rattle-2": {
+   "file": "rattle-2.flac",
+   "what": "small pieces drop",
+   "kind": "hit",
+   "seconds": 0.8,
+   "hit": 0.253,
+   "from": {
+    "freesound": 398893,
+    "title": "jelly beans 02.wav",
+    "by": "Anthousai",
+    "cut": [
+     5.6,
+     6.4
+    ]
+   }
+  },
+  "crunch-1": {
+   "file": "crunch-1.flac",
+   "what": "bite of cereal",
+   "kind": "hit",
+   "seconds": 0.7,
+   "hit": 0.05,
+   "from": {
+    "freesound": 389655,
+    "title": "Eating cereal; close.wav",
+    "by": "TylerAM",
+    "cut": [
+     2.35,
+     3.05
+    ]
+   }
+  },
+  "crunch-2": {
+   "file": "crunch-2.flac",
+   "what": "bite of cereal",
+   "kind": "hit",
+   "seconds": 0.7,
+   "hit": 0.198,
+   "from": {
+    "freesound": 389655,
+    "title": "Eating cereal; close.wav",
+    "by": "TylerAM",
+    "cut": [
+     3.45,
+     4.15
+    ]
+   }
+  },
+  "crunch-3": {
+   "file": "crunch-3.flac",
+   "what": "loud bite",
+   "kind": "hit",
+   "seconds": 0.8,
+   "hit": 0.096,
+   "from": {
+    "freesound": 366970,
+    "title": "Eating cereal",
+    "by": "Caitlin_100",
+    "cut": [
+     3.1,
+     3.9
+    ]
+   }
+  },
+  "pencil-1": {
+   "file": "pencil-1.flac",
+   "what": "fast writing",
+   "kind": "hit",
+   "seconds": 1.55,
+   "hit": 0.1,
+   "from": {
+    "freesound": 376706,
+    "title": "Writing with pencil- energetic",
+    "by": "fthgurdy",
+    "cut": [
+     8.1,
+     9.65
+    ]
+   }
+  },
+  "pencil-2": {
+   "file": "pencil-2.flac",
+   "what": "writing",
+   "kind": "hit",
+   "seconds": 1.4,
+   "hit": 0.137,
+   "from": {
+    "freesound": 337089,
+    "title": "writing - pencil 01.wav",
+    "by": "Anthousai",
+    "cut": [
+     8.3,
+     9.7
+    ]
+   }
+  },
+  "rip-1": {
+   "file": "rip-1.flac",
+   "what": "quick paper rip",
+   "kind": "hit",
+   "seconds": 0.35,
+   "hit": 0.039,
+   "from": {
+    "freesound": 342541,
+    "title": "Fast Paper Rip",
+    "by": "sgrowe",
+    "cut": [
+     0.07,
+     0.42
+    ]
+   }
+  },
+  "rip-2": {
+   "file": "rip-2.flac",
+   "what": "long paper rip",
+   "kind": "hit",
+   "seconds": 1.15,
+   "hit": 0.134,
+   "from": {
+    "freesound": 317396,
+    "title": "Ripping/Tearing Paper",
+    "by": "junkfood2121",
+    "cut": [
+     0.15,
+     1.3
+    ]
+   }
+  },
+  "slime": {
+   "file": "slime.flac",
+   "what": "wet squelch",
+   "kind": "hit",
+   "seconds": 2.0,
+   "hit": 0.006,
+   "from": {
+    "freesound": 365844,
+    "title": "Eat_Slime_01.wav",
+    "by": "niittymaa",
+    "cut": [
+     2.2,
+     4.2
+    ]
+   }
+  },
+  "squeak-1": {
+   "file": "squeak-1.flac",
+   "what": "toy squeak",
+   "kind": "hit",
+   "seconds": 0.39,
+   "hit": 0.038,
+   "from": {
+    "freesound": 379233,
+    "title": "skiffy2.wav",
+    "by": "westington",
+    "cut": [
+     0.33,
+     0.72
+    ]
+   }
+  },
+  "squeak-2": {
+   "file": "squeak-2.flac",
+   "what": "longer toy squeak",
+   "kind": "hit",
+   "seconds": 0.62,
+   "hit": 0.028,
+   "from": {
+    "freesound": 24731,
+    "title": "SQUEAK3.WAV",
+    "by": "propthis",
+    "cut": [
+     0.18,
+     0.8
+    ]
+   }
+  },
+  "bus-pass": {
+   "file": "bus-pass.ogg",
+   "what": "a bus drives past",
+   "kind": "hit",
+   "seconds": 5.0,
+   "hit": 2.335,
+   "from": {
+    "freesound": 264309,
+    "title": "Bus Passing.aif",
+    "by": "olliehahn12",
+    "cut": [
+     5.2,
+     10.2
+    ]
+   }
+  },
+  "bus-stop": {
+   "file": "bus-stop.ogg",
+   "what": "a bus brakes and stops",
+   "kind": "hit",
+   "seconds": 5.1,
+   "hit": 0.02,
+   "from": {
+    "freesound": 54510,
+    "title": "slow_pull_up_and_stop.wav",
+    "by": "bketnick",
+    "cut": [
+     2.8,
+     7.9
+    ]
+   }
+  },
+  "air-brake": {
+   "file": "air-brake.flac",
+   "what": "air brakes",
+   "kind": "hit",
+   "seconds": 1.38,
+   "hit": 0.144,
+   "from": {
+    "freesound": 393663,
+    "title": "WaHi Airbrakes blast.mp3",
+    "by": "chripei",
+    "cut": [
+     0.42,
+     1.8
+    ]
+   }
+  },
+  "car-pass": {
+   "file": "car-pass.ogg",
+   "what": "a car drives past",
+   "kind": "hit",
+   "seconds": 3.9,
+   "hit": 1.125,
+   "from": {
+    "freesound": 336205,
+    "title": "Vehicle Drive-By.wav",
+    "by": "Anthousai",
+    "cut": [
+     4.7,
+     8.6
+    ]
+   }
+  },
+  "splash-1": {
+   "file": "splash-1.flac",
+   "what": "big splash",
+   "kind": "hit",
+   "seconds": 2.54,
+   "hit": 0.112,
+   "from": {
+    "freesound": 320330,
+    "title": "jump into water splash sound.wav",
+    "by": "NIkhill Kumar",
+    "cut": [
+     2.36,
+     4.9
+    ]
+   }
+  },
+  "splash-2": {
+   "file": "splash-2.flac",
+   "what": "short splash",
+   "kind": "hit",
+   "seconds": 0.83,
+   "hit": 0.022,
+   "from": {
+    "freesound": 404829,
+    "title": "Water splash",
+    "by": "nilbul",
+    "cut": [
+     0.02,
+     0.85
+    ]
+   }
+  },
+  "splash-3": {
+   "file": "splash-3.flac",
+   "what": "heavy splash",
+   "kind": "hit",
+   "seconds": 1.65,
+   "hit": 0.011,
+   "from": {
+    "freesound": 316744,
+    "title": "Big Splash.wav",
+    "by": "Bird_man",
+    "cut": [
+     0,
+     1.65
+    ]
+   }
+  },
+  "rain-heavy": {
+   "file": "rain-heavy.ogg",
+   "what": "heavy rain",
+   "kind": "loop",
+   "seconds": 12.9,
+   "hit": 0.0,
+   "from": {
+    "freesound": 320063,
+    "title": "Heavy rain",
+    "by": "macdaddyno1",
+    "cut": [
+     0.5,
+     14.6
+    ]
+   }
+  },
+  "rain-soft": {
+   "file": "rain-soft.ogg",
+   "what": "steady rain",
+   "kind": "loop",
+   "seconds": 14.8,
+   "hit": 0.0,
+   "from": {
+    "freesound": 380153,
+    "title": "Heavy rain.wav",
+    "by": "BonnyOrbit",
+    "cut": [
+     4,
+     20
+    ]
+   }
+  },
+  "thunder": {
+   "file": "thunder.ogg",
+   "what": "thunder",
+   "kind": "hit",
+   "seconds": 8.6,
+   "hit": 0.333,
+   "from": {
+    "freesound": 253763,
+    "title": "thunder.wav",
+    "by": "ullsokk",
+    "cut": [
+     0.4,
+     9
+    ]
+   }
+  },
+  "wind": {
+   "file": "wind.ogg",
+   "what": "strong wind",
+   "kind": "loop",
+   "seconds": 16.8,
+   "hit": 0.0,
+   "from": {
+    "freesound": 344887,
+    "title": "Sound Of Strong Wind.mp3",
+    "by": "thearxx08",
+    "cut": [
+     1,
+     19
+    ]
+   }
+  },
+  "crickets": {
+   "file": "crickets.ogg",
+   "what": "crickets at night",
+   "kind": "loop",
+   "seconds": 9.7,
+   "hit": 0.0,
+   "from": {
+    "freesound": 424871,
+    "title": "Sound of crickets at night",
+    "by": "joanaseabra",
+    "cut": [
+     0.3,
+     11.2
+    ]
+   }
+  },
+  "birds": {
+   "file": "birds.ogg",
+   "what": "morning birds",
+   "kind": "loop",
+   "seconds": 5.58,
+   "hit": 0.0,
+   "from": {
+    "freesound": 414710,
+    "title": "Morning birds",
+    "by": "fauzansensei",
+    "cut": [
+     0.4,
+     7.1
+    ]
+   }
+  },
+  "street": {
+   "file": "street.ogg",
+   "what": "a quiet street far away",
+   "kind": "loop",
+   "seconds": 22.8,
+   "hit": 0.0,
+   "from": {
+    "freesound": 380029,
+    "title": "Street.wav",
+    "by": "3dm0nd_M",
+    "cut": [
+     2,
+     26
+    ]
+   }
+  },
+  "town-morning": {
+   "file": "town-morning.ogg",
+   "what": "small town in the morning",
+   "kind": "loop",
+   "seconds": 13.7,
+   "hit": 0.0,
+   "from": {
+    "freesound": 405054,
+    "title": "small town early morning city haze distant rooster nearby bird chirp nice echo short Saravena, Colombia 2016.flac",
+    "by": "kyles",
+    "cut": [
+     0.5,
+     15.4
+    ]
+   }
+  },
+  "kids-play": {
+   "file": "kids-play.ogg",
+   "what": "children playing",
+   "kind": "loop",
+   "seconds": 18.0,
+   "hit": 0.0,
+   "from": {
+    "freesound": 190894,
+    "title": "children1.mp3",
+    "by": "yacou",
+    "cut": [
+     0.4,
+     19.6
+    ]
+   }
+  },
+  "playground": {
+   "file": "playground.ogg",
+   "what": "a whole playground",
+   "kind": "loop",
+   "seconds": 24.8,
+   "hit": 0.0,
+   "from": {
+    "freesound": 61503,
+    "title": "playground 1.wav",
+    "by": "cognito perceptu",
+    "cut": [
+     1,
+     27
+    ]
+   }
+  },
+  "kids-laugh": {
+   "file": "kids-laugh.ogg",
+   "what": "a group of children laughs",
+   "kind": "hit",
+   "seconds": 5.55,
+   "hit": 0.164,
+   "from": {
+    "freesound": 416703,
+    "title": "Laugh Group of Children.wav",
+    "by": "FunWithSound",
+    "cut": [
+     1.05,
+     6.6
+    ]
+   }
+  },
+  "kids-woah": {
+   "file": "kids-woah.flac",
+   "what": "children say woah",
+   "kind": "hit",
+   "seconds": 1.78,
+   "hit": 0.146,
+   "from": {
+    "freesound": 397317,
+    "title": "kids_WOAH.wav",
+    "by": "DesignDean",
+    "cut": [
+     0.42,
+     2.2
+    ]
+   }
+  },
+  "crowd-gasp": {
+   "file": "crowd-gasp.flac",
+   "what": "people gasp",
+   "kind": "hit",
+   "seconds": 1.25,
+   "hit": 0.3,
+   "from": {
+    "freesound": 324895,
+    "title": "Crowd gasp.wav",
+    "by": "Adam_N",
+    "cut": [
+     0.8,
+     2.05
+    ]
+   }
+  },
+  "crowd-cheer": {
+   "file": "crowd-cheer.ogg",
+   "what": "people cheer and clap",
+   "kind": "hit",
+   "seconds": 8.0,
+   "hit": 0.054,
+   "from": {
+    "freesound": 397434,
+    "title": "Crowd Cheer",
+    "by": "FoolBoyMedia",
+    "cut": [
+     1.5,
+     9.5
+    ]
+   }
+  },
+  "laugh-kid": {
+   "file": "laugh-kid.ogg",
+   "what": "one child laughs",
+   "kind": "hit",
+   "seconds": 3.05,
+   "hit": 0.221,
+   "from": {
+    "freesound": 371342,
+    "title": "D2_kidslaughing.mp3",
+    "by": "Iamgiorgio",
+    "cut": [
+     0.05,
+     3.1
+    ]
+   }
+  },
+  "scream-1": {
+   "file": "scream-1.flac",
+   "what": "man screams",
+   "kind": "hit",
+   "seconds": 1.68,
+   "hit": 0.019,
+   "from": {
+    "freesound": 222589,
+    "title": "MAN SCREAM",
+    "by": "queen_westeros",
+    "cut": [
+     0,
+     1.68
+    ]
+   }
+  },
+  "scream-2": {
+   "file": "scream-2.flac",
+   "what": "man screams, shorter",
+   "kind": "hit",
+   "seconds": 0.87,
+   "hit": 0.07,
+   "from": {
+    "freesound": 203594,
+    "title": "man scream.ogg",
+    "by": "insanity54",
+    "cut": [
+     0.08,
+     0.95
+    ]
+   }
+  },
+  "sigh": {
+   "file": "sigh.flac",
+   "what": "tired sigh",
+   "kind": "hit",
+   "seconds": 1.05,
+   "hit": 0.073,
+   "from": {
+    "freesound": 403937,
+    "title": "Sigh 2.mp3",
+    "by": "nikki bass",
+    "cut": [
+     0.05,
+     1.1
+    ]
+   }
+  },
+  "whistle-fall": {
+   "file": "whistle-fall.flac",
+   "what": "falling whistle",
+   "kind": "hit",
+   "seconds": 1.4,
+   "hit": 0.029,
+   "from": {
+    "freesound": 186933,
+    "title": "rocket-whistle.wav",
+    "by": "ReadeOnly",
+    "cut": [
+     0,
+     1.4
+    ]
+   }
+  },
+  "pop": {
+   "file": "pop.flac",
+   "what": "mouth pop",
+   "kind": "hit",
+   "seconds": 0.16,
+   "hit": 0.024,
+   "from": {
+    "freesound": 212974,
+    "title": "Pop.wav",
+    "by": "AnthonyRox",
+    "cut": [
+     0.5,
+     0.66
+    ]
+   }
+  },
+  "ding": {
+   "file": "ding.flac",
+   "what": "small bell",
+   "kind": "hit",
+   "seconds": 1.22,
+   "hit": 0.021,
+   "from": {
+    "freesound": 400695,
+    "title": "Pashley 'Ding Dong' type Bike bell.WAV",
+    "by": "dm103",
+    "cut": [
+     3.18,
+     4.4
+    ]
+   }
+  },
+  "coins": {
+   "file": "coins.flac",
+   "what": "coins fall",
+   "kind": "hit",
+   "seconds": 1.9,
+   "hit": 0.214,
+   "from": {
+    "freesound": 391942,
+    "title": "dropping coins",
+    "by": "ssierra1202",
+    "cut": [
+     0.3,
+     2.2
+    ]
+   }
+  },
+  "cash-register": {
+   "file": "cash-register.flac",
+   "what": "cash register rings",
+   "kind": "hit",
+   "seconds": 1.55,
+   "hit": 0.065,
+   "from": {
+    "freesound": 209578,
+    "title": "Cash Register Purchase",
+    "by": "Zott820",
+    "cut": [
+     0.05,
+     1.6
+    ]
+   }
+  },
+  "record-scratch": {
+   "file": "record-scratch.flac",
+   "what": "record scratch",
+   "kind": "hit",
+   "seconds": 0.52,
+   "hit": 0.042,
+   "from": {
+    "freesound": 431777,
+    "title": "Record Scratch #4",
+    "by": "musicvision31",
+    "cut": [
+     0.68,
+     1.2
+    ]
+   }
+  },
+  "drum-roll": {
+   "file": "drum-roll.ogg",
+   "what": "drum roll with a last hit",
+   "kind": "hit",
+   "seconds": 5.65,
+   "hit": 0.018,
+   "from": {
+    "freesound": 424927,
+    "title": "Drum Roll, Please!",
+    "by": "HoBoTrails",
+    "cut": [
+     0.05,
+     5.7
+    ]
+   }
+  },
+  "siren": {
+   "file": "siren.ogg",
+   "what": "police siren",
+   "kind": "loop",
+   "seconds": 7.08,
+   "hit": 0.0,
+   "from": {
+    "freesound": 156868,
+    "title": "Police Siren Yelp.mp3",
+    "by": "MultiMax2121",
+    "cut": [
+     0.3,
+     7.4
+    ]
+   }
+  },
+  "dog": {
+   "file": "dog.flac",
+   "what": "small dog barks once",
+   "kind": "hit",
+   "seconds": 0.4,
+   "hit": 0.042,
+   "from": {
+    "freesound": 372527,
+    "title": "Dog Shih Tzu Bark Single 06.wav",
+    "by": "Glitchedtones",
+    "cut": [
+     0.2,
+     0.6
+    ]
+   }
+  },
+  "goose": {
+   "file": "goose.flac",
+   "what": "goose honks",
+   "kind": "hit",
+   "seconds": 1.95,
+   "hit": 1.62,
+   "from": {
+    "freesound": 160686,
+    "title": "A squeaking goose",
+    "by": "antique98",
+    "cut": [
+     1.7,
+     3.65
+    ]
+   }
+  },
+  "huss-1": {
+   "file": "../../scripts/sounds/huss-1.wav",
+   "what": "\"huss\" in the voice of our own narrator",
+   "kind": "hit",
+   "seconds": 0.23,
+   "hit": 0.05,
+   "from": {
+    "own": "made for Nostalgia Studio"
+   }
+  },
+  "huss-2": {
+   "file": "../../scripts/sounds/huss-2.wav",
+   "what": "\"huss\" in the voice of our own narrator",
+   "kind": "hit",
+   "seconds": 0.21,
+   "hit": 0.05,
+   "from": {
+    "own": "made for Nostalgia Studio"
+   }
+  },
+  "huss-3": {
+   "file": "../../scripts/sounds/huss-3.wav",
+   "what": "\"huss\" in the voice of our own narrator",
+   "kind": "hit",
+   "seconds": 0.22,
+   "hit": 0.05,
+   "from": {
+    "own": "made for Nostalgia Studio"
+   }
+  }
+ }
+}

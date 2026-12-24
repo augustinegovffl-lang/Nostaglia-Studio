@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>In this town, drawing page</title>
+<body style="margin:0;background:#111">
+<canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
+<script type="module">
+// Opened by browser.mjs. It holds one episode and draws any picture of it when asked.
+import { createEpisode } from '/film/director.js';
+import { checkEpisode } from '/film/check.js';
+
+const canvas = document.getElementById('c');
+let episode = null;
+window.load = async (plan, options) => {
+  episode?.close();
+  episode = await createEpisode(canvas, plan, options);
+  return { frames: episode.frames, fps: episode.fps, shots: episode.shots.map((s) => [s.from, s.to]) };
+};
+window.frame = (n, { quality = 0.92, ...options } = {}) => {
+  episode.draw(n, options);
+  return canvas.toDataURL('image/jpeg', quality);
+};
+window.check = (options) => checkEpisode(episode, options);
+window.ready = true;
+</script>

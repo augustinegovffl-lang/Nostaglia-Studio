@@ -73,17 +73,21 @@ export function captionsOf(lines) {
 }
 
 export const canListen = () => fs.existsSync(path.join(listenerModel(), 'model.int8.onnx')) && fs.existsSync(narratorPython());
-export async function listen(clip, workDir, onChild) {
+// Every word in a recording and when it is said. A fast talker is played slower to the listener, which makes the moments much more exact.
+export async function hear(clip, workDir, onChild, tempo = 1) {
   if (!(await probe(clip)).audio) return [];
   fs.mkdirSync(workDir, { recursive: true });
   try {
     const sound = path.join(workDir, 'heard.wav');
-    await run(FFMPEG(), [...quiet, '-i', clip, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', sound]);
-    return linesOf(JSON.parse(await output(narratorPython(), [SCRIPT], JSON.stringify({ model: listenerModel(), sound }), onChild)));
+    await run(FFMPEG(), [...quiet, '-i', clip, '-vn', ...(tempo === 1 ? [] : ['-af', `atempo=${tempo}`]), '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', sound]);
+    const words = JSON.parse(await output(narratorPython(), [SCRIPT], JSON.stringify({ model: listenerModel(), sound }), onChild));
+    return words.map((w) => ({ ...w, start: w.start * tempo, end: w.end * tempo }));
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
 }
+
+export const listen = async (clip, workDir, onChild) => linesOf(await hear(clip, workDir, onChild));
 
 export const ownKey = ({ clip, lines, options, music }) => fingerprint(
   'own 1', clip?.file, options.captions && (lines || []).map((l) => l.text), options.pitch, !music && options.tune, options.musicLevel, music?.file,
