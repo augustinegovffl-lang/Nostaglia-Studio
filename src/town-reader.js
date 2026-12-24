@@ -131,7 +131,7 @@ const NEEDS_BEAST = ['grab', 'dive'];
 
 // Inside or outside, and where. The first that fits counts.
 const PLACES = [
-  ['water tower', false, /\b(water tower|the tower|climbed up)\b/i],
+  ['water tower', false, /\b(water tower|the tower)\b/i],
   ['home', false, /\b(be|go|goes|went|came|comes|walk(ed)?|ran|get|got|drove) (straight |back )?home\b/i],
   ['police', true, /\b(police station|jail|prison|cell|arrested|locked (me|him|her|them|us) up)\b/i], ['hospital', true, /\b(hospital|doctors?|nurse|surgery)\b/i],
   ['hallway', true, /\bhallway\b/i], ['office', true, /\b(mayor'?s office|town hall|city hall|court|judge|election|meeting|the king)\b/i], ['club', true, /\b(night ?club|disco|dance floor|birthday party)\b/i],
@@ -193,6 +193,7 @@ export function readStory({ scenes = [], cast = {} }) {
 
     // What happens, and on which word.
     let moment = null; for (const [kind, sign] of MOMENTS) { const m = sign.exec(told); if (m && !(NEEDS_BEAST.includes(kind) && !beasts.length && !memory.beast && !(kind === 'grab' && star && star !== 'kevin'))) { moment = { kind, at: where(m), to: where({ index: m.index + m[0].length - 1 }) }; break; } }
+    if (/\b(tower|ladder)\b/i.test(text)) memory.tower = i; if (moment?.kind === 'climb' && !(i - (memory.tower ?? -99) < 9)) moment = null; // without a tower there is nothing to climb
     const sixSeven = /\bsix[ ,.-]*seven\b|\b67\b/i.exec(text); if (sixSeven) moment = { kind: 'six-seven', at: Math.max(0, words.findIndex((w) => /six|67/i.test(w))) }; if (!moment && stage.moment) moment = { kind: stage.moment, at: Math.floor(words.length / 2), what: stage.moment === 'rain' ? beasts[0]?.kind || 'kids' : undefined };
     if (moment?.kind === 'rain' && !moment.what) { const what = /\brain(?:ed|ing|s)\s+(.+?)(\s+(for|until|all|in|on|from)\b|[.,!?]|$)/i.exec(told)?.[1] || ''; moment.what = BEASTS.find(([, any]) => any.test(what))?.[0] || (/feather/i.test(what) ? 'feathers' : /money|cash|bills|taxes/i.test(what) ? 'money' : /men|teachers|people|women|dads|moms/i.test(what) ? 'grown' : 'kids'); moment.striped = /stripes/i.test(what); }
     if (moonTalks) moment = { kind: 'moon', at: quotes[0].from, says: { from: quotes[0].from, to: quotes.at(-1).to } }; else if (moment?.kind === 'bump') moment.crowd = /\b(each other|one another|every(body|one))\b/i.test(told); else if (moment?.kind === 'moon') moment.on = /\bthe moon (came|comes) (on|out|back)\b/i.test(told);

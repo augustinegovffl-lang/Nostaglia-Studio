@@ -7,7 +7,7 @@ import { tooAlike } from './camera.js';
 import { CAPTION, drawCaption } from './captions.js';
 
 // In these moves the feet are meant to leave the ground, or the person is not standing at all.
-const LOOSE = new Set(['sky-fall', 'sky-snack', 'falling', 'trip', 'slip', 'faint', 'get-up', 'lie-flat', 'lie-back', 'rofl', 'jump', 'cheer', 'dance', 'run', 'panic', 'sit', 'stand-up', 'drive', 'transform', 'flinch', 'wail', 'cower']);
+const LOOSE = new Set(['sky-fall', 'sky-snack', 'falling', 'trip', 'slip', 'faint', 'get-up', 'lie-flat', 'lie-back', 'rofl', 'jump', 'cheer', 'dance', 'run', 'panic', 'sit', 'stand-up', 'drive', 'transform', 'flinch', 'wail', 'cower', 'gasp', 'climb', 'dive', 'launch', 'slow-no']);
 const round = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
 const corner = [[-0.3, 0.48], [0.3, 0.48], [-0.3, -0.34], [0.3, -0.34]]; const V = new THREE.Vector3();
 const sole = (person, side) => corner.map(([x, z]) => person.J[`foot${side}`].localToWorld(V.set(x, -SOLE, z)).toArray());

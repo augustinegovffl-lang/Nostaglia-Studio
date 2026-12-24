@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The whole production line for an "In this town" episode, one step at a time:
 //
+//   node scripts/town/town.mjs draft   town/episodes/x.json   a whole plan from a story: places, acting, cameras, sounds   --story story.txt (or 1 to 5, or huss)
 //   node scripts/town/town.mjs record  town/episodes/x.json   the narration, the time of every word and the cuts
 //   node scripts/town/town.mjs check   town/episodes/x.json   the rules of an episode, and faults such as floating feet
 //   node scripts/town/town.mjs sheet   town/episodes/x.json   a sheet of moments from every shot        --shots 3,4 --parts 0.1,0.5,0.9
@@ -17,7 +18,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hussStory } from '../../src/huss.js';
+import { READY } from '../../src/ready-stories.js';
 import { checkRules } from '../../src/rules.js';
+import { directTown } from '../../src/town-director.js';
 import { needsRecording, recordEpisode, refreshEpisode, settingsOf } from '../../src/episode.js';
 import { mixEpisode } from '../../src/mix.js';
 import { FFMPEG, run } from '../../src/video.js';
@@ -35,8 +39,32 @@ const only = flags.shots ? numbers(flags.shots) : null;
 const say = (...words) => console.log(...words);
 
 if (!step || !file) {
-  say(fs.readFileSync(ME, 'utf8').split('\n').slice(1, 14).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  say(fs.readFileSync(ME, 'utf8').split('\n').slice(1, 15).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(step ? 1 : 0);
+}
+
+// A story is a text file with one sentence or two on every line, a JSON file with { title, cast, scenes: [{ narration, stage }] },
+// or one of the finished stories of the app: 1 to 5, or huss.
+function storyOf(wanted) {
+  if (wanted === 'huss') return hussStory();
+  if (/^\d+$/.test(wanted)) {
+    const all = Object.entries(READY);
+    const [title, lines] = all[Number(wanted) - 1] || [];
+    if (!lines) throw new Error(`There are ${all.length} finished stories, so --story takes 1 to ${all.length}.`);
+    return { title, cast: {}, scenes: lines.map((narration) => ({ narration })) };
+  }
+  const text = fs.readFileSync(wanted, 'utf8');
+  if (wanted.endsWith('.json')) return JSON.parse(text);
+  return { title: path.basename(wanted).replace(/\.\w+$/, ''), cast: {}, scenes: text.split('\n').map((l) => l.trim()).filter(Boolean).map((narration) => ({ narration })) };
+}
+if (step === 'draft') {
+  if (!flags.story || flags.story === true) throw new Error('Say which story: --story story.txt, or 1 to 5, or huss.');
+  if (fs.existsSync(file) && !flags.again) throw new Error(`${file} is already there. Give another name, or add --again to write over it.`);
+  const plan = directTown(storyOf(String(flags.story)), { settings: settingsOf({}) });
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(plan, null, 1)}\n`);
+  say(`${file}: ${plan.shots.length} lines, ${plan.shots.filter((s) => !s.continues).length} cuts. Next: record, check, sheet.`);
+  process.exit(0);
 }
 
 const source = JSON.parse(fs.readFileSync(file, 'utf8'));

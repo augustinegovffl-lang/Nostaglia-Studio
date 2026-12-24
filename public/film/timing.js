@@ -33,8 +33,8 @@ export function clockOf({ from, to, words = [] }) {
   const find = (name, count) => { const goal = plain(name); let seen = 0; for (const w of words) if (plain(w.text) === goal) { seen += 1; if (seen === count) return w; } return null; };
   return function when(value, otherwise = 0) {
     if (value === undefined || value === null) return otherwise; if (typeof value === 'number') return value; if (/^\s*-?[\d.]+\s*$/.test(value)) return Number(value);
-    const found = /^\s*(.+?)(?:#(\d+))?(\.end)?\s*(?:([+-])\s*(\d*\.?\d+))?\s*$/.exec(value); if (!found) throw new Error(`Cannot read the moment "${value}".`);
-    const [, name, count, end, sign, more] = found; const move = sign ? Number(`${sign}${more}`) : 0;
+    const found = /^\s*(.+?)(?:#(\d+))?(\.end)?\s*((?:[+-]\s*\d*\.?\d+\s*)*)$/.exec(value); if (!found) throw new Error(`Cannot read the moment "${value}".`);
+    const [, name, count, end, moves] = found; const move = (moves.match(/[+-]\s*[\d.]+/g) || []).reduce((n, m) => n + Number(m.replace(/\s/g, '')), 0); // "sky+0.4-0.1" is fine too
     if (name === 'start') return move; if (name === 'end') return to - from + move;
     const w = find(name, Number(count) || 1); if (!w) throw new Error(`"${name}" is not said in this shot (${words.map((x) => x.text).join(' ')}).`);
     return (end ? w.end : w.start) - from + move;
