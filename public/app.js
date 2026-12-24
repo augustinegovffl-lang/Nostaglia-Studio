@@ -39,9 +39,9 @@ const myRun = () => runs.find((r) => r.projectId === project?.id);
 const isActive = (r) => r?.status === 'queued' || r?.status === 'running';
 
 function duration(seconds) {
-  if (seconds < 90) return 'about a minute';
+  if (seconds < 90) return 'About a minute';
   const minutes = Math.round(seconds / 60);
-  return minutes < 90 ? `about ${minutes} minutes` : `about ${(minutes / 60).toFixed(1)} hours`;
+  return minutes < 90 ? `About ${minutes} minutes` : `About ${(minutes / 60).toFixed(1)} hours`;
 }
 
 // ---------- Projects ----------
@@ -312,7 +312,7 @@ function refresh() {
     if (run.total > 1) $('#bar').value = run.done / run.total;
     else $('#bar').removeAttribute('value');
     $('#progress-note').textContent = [
-      run.total > 1 && `${run.done} of ${run.total} finished`,
+      run.total > 1 && `${Math.floor(run.done)} of ${run.total} finished`,
       run.secondsLeft && `${duration(run.secondsLeft)} left`,
       !isOwn() && projectIs3d() ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
     ].filter(Boolean).join('. ').replace(/\.\./g, '.');

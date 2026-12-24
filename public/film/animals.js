@@ -32,9 +32,10 @@ const EYES = (b, x, y, z, r, { gloss = '#1b171f' } = {}) => {
     b.geo('plain', '#ffffff', ball(r * 0.34, 8), [s * (x + r * 0.42), y + r * 0.42, z + r * 0.62]);
   }
 };
+// face: where the camera looks. head: how much higher its middle is, half its height and its width.
 const KINDS = {
   goose: {
-    hip: 0.7, face: [0, 1.98, 0.72], wide: 0.2, droop: 0, lids: [0.21, 0.075],
+    hip: 0.7, face: [0, 1.98, 0.72], head: [0.16, 0.27, 0.64], wide: 0.2, droop: 0, lids: [0.21, 0.075],
     at: { tail: [0, 0.42, -0.62], neck: [[0, 0.62, 0.56], [0, 0.36, 0], [0, 0.36, 0]], mouth: [0, 0.02, 0.32], eyes: [0.205, 0.22, 0.29], wing: [0.48, 0.52, 0.24], span: [0.44, 0.56, 0.1], hat: [0, -0.02, 0], held: [0, -0.36, 0.62] }, hat: 0.36,
     build(J, o, put) {
       const [coat, shade, beak] = [o.tint || '#fbf8f0', '#e4ddcf', '#f58a2c'];
@@ -61,7 +62,7 @@ const KINDS = {
     },
   },
   rabbit: {
-    hip: 0.34, face: [0, 1.26, 0.52], wide: 0.3, droop: 0, lid: 0.46, lids: [0.29, 0.105], hops: true,
+    hip: 0.34, face: [0, 1.26, 0.52], head: [0.02, 0.42, 0.8], wide: 0.3, droop: 0, lid: 0.46, lids: [0.29, 0.105], hops: true,
     at: { tail: [0, 0.2, -0.68], mouth: [0, -0.04, 0.44], eyes: [0.27, 0.3, 0.42], ear: [0.22, 0.52, -0.06], leg: -0.2, foot: 0.2, paw: [0.24, 0.44, 0.5], hat: [0, 0.08, 0.02], held: [0, -0.1, 0.5] }, hat: 0.46,
     build(J, o, put) {
       const [coat, light, pink] = [o.tint || '#cbbba6', '#fbf6ec', '#f0a4b2'];
@@ -82,7 +83,7 @@ const KINDS = {
     },
   },
   dog: {
-    hip: 0.62, face: [0, 1.5, 1.0], wide: 0.25, droop: -0.7, four: true, lids: [0.3, 0.085],
+    hip: 0.62, face: [0, 1.5, 1.0], head: [-0.05, 0.42, 0.88], wide: 0.25, droop: -0.7, four: true, lids: [0.3, 0.085],
     at: { tail: [0, 0.42, -0.72], mouth: [0, -0.1, 0.34], eyes: [0.21, 0.31, 0.4], ear: [0.4, 0.42, 0.02], leg: -0.5, paw: [0.25, 0.62, 0.5], hat: [0, 0.06, 0], held: [0, -0.1, 0.5] }, hat: 0.42,
     build(J, o, put) {
       const [coat, dark, light] = [o.tint || '#c98a4b', '#7b4a28', '#fbeedb'];
@@ -98,7 +99,7 @@ const KINDS = {
     },
   },
   cat: {
-    hip: 0.5, face: [0, 1.22, 0.76], wide: 0.2, droop: -0.35, four: true, lid: 0.34, lids: [0.26, 0.09],
+    hip: 0.5, face: [0, 1.22, 0.76], head: [0.04, 0.4, 0.8], wide: 0.2, droop: -0.35, four: true, lid: 0.34, lids: [0.26, 0.09],
     at: { tail: [0, 0.34, -0.6], mouth: [0, 0.0, 0.32], eyes: [0.2, 0.27, 0.33], ear: [0.24, 0.46, 0], leg: -0.4, paw: [0.2, 0.5, 0.4], hat: [0, 0.02, 0], held: [0, -0.1, 0.5] }, hat: 0.38,
     build(J, o, put) {
       const [coat, dark, light] = [o.tint || '#565266', '#3b3848', '#f6f2ea'];
@@ -114,7 +115,7 @@ const KINDS = {
     },
   },
   pigeon: {
-    hip: 0.3, face: [0, 0.98, 0.34], wide: 0.12, droop: 0, lid: 0.2, lids: [0.15, 0.045],
+    hip: 0.3, face: [0, 0.98, 0.34], head: [0.04, 0.2, 0.4], wide: 0.12, droop: 0, lid: 0.2, lids: [0.15, 0.045],
     at: { tail: [0, 0.2, -0.42], neck: [[0, 0.4, 0.28], [0, 0.16, 0], [0, 0.06, 0]], mouth: [0, 0.03, 0.18], eyes: [0.185, 0.15, 0.08], wing: [0.29, 0.38, 0.08], span: [0.26, 0.4, 0.1], hat: [0, -0.04, 0], held: [0, -0.1, 0.5] }, hat: 0.24,
     build(J, o, put) {
       const [coat, dark] = [o.tint || '#8b94a8', '#5d677f'];
@@ -133,7 +134,7 @@ const KINDS = {
     },
   },
   cow: {
-    hip: 1.02, face: [0, 2.42, 1.98], wide: 0.46, droop: 0.12, four: true, lid: 0.3, lids: [0.44, 0.105],
+    hip: 1.02, face: [0, 2.42, 1.98], head: [0, 0.58, 1.05], wide: 0.46, droop: 0.12, four: true, lid: 0.3, lids: [0.44, 0.105],
     at: { tail: [0, 1.0, -1.24], mouth: [0, -0.14, 0.4], eyes: [0.25, 0.45, 0.45], ear: [0.5, 0.5, -0.04], leg: -0.86, paw: [0.46, 1.02, 0.84], hat: [0, 0.16, -0.02], held: [0, -0.24, 0.66] }, hat: 0.56,
     build(J, o, put) {
       const [coat, patch, pink] = [o.tint || '#fbf6ec', '#33292c', '#f2a3aa'];
@@ -157,7 +158,7 @@ const KINDS = {
     },
   },
   snail: {
-    hip: 0.3, face: [0, 1.5, 0.94], wide: 0.1, droop: 0, four: true, lid: 0.42, lids: [0.92, 0.15],
+    hip: 0.3, face: [0, 1.5, 0.94], head: [0.3, 0.6, 1.25], wide: 0.1, droop: 0, four: true, lid: 0.42, lids: [0.92, 0.15],
     at: { tail: [0, 0, -1], mouth: [0, 0.02, 0.32], eyes: [0.21, 0.94, 0.24], ear: [0.1, 0.4, 0], leg: 0, paw: [0.1, 0.3, 0], hat: [0, -0.02, 0], held: [0, -0.3, 0.5] }, hat: 0.4,
     build(J, o, put) {
       const [coat, shell, line] = [o.tint || '#d9a86a', '#c4553a', '#f2b05c'];
@@ -284,7 +285,7 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
   const now = (k) => { let m = moves[0]; for (const n of moves) if (k >= n.start) m = n; return m; };
   return {
     id, spec, animal, person: null, placeAt, doing: (k) => now(k).name, clock: (k) => { const m = now(k); return { name: m.name, k: k - m.start + (m.o.skip || 0) }; },
-    spot(k) { const w = placeAt(k); const turn = facing(k, w); const [, y, z] = make.face; const s = animal.size; const p = now(k).name === 'fly' ? poseAt(k, w).y : now(k).name === 'faint' ? -0.45 * y * s : 0; return { at: [w.x + sin(turn) * z * s, w.y + y * s + p, w.z + cos(turn) * z * s], turn, size: s * 0.6 }; },
+    spot(k) { const w = placeAt(k); const turn = facing(k, w); const [, y, z] = make.face; const s = animal.size; const { name } = now(k); const p = name === 'fly' ? poseAt(k, w).y : { faint: -0.45 * y * s, jump: 0.34 * s }[name] || 0; return { at: [w.x + sin(turn) * z * s, w.y + y * s + p, w.z + cos(turn) * z * s], turn, size: s * (name === 'jump' ? 0.95 : 0.6), least: s * make.head[2] * 2.05 }; }, // the camera leaves room for a jump, and never comes closer than the whole face
     show(k) {
       const w = placeAt(k); const turn = facing(k, w); const p = { ...poseAt(k, w) }; let to = null; for (const l of looks) if (k >= l.start) to = l;
       if (to && to.to !== 'nothing') { const at = to.to === 'camera' ? eye(k) : Array.isArray(to.to) ? to.to : find(to.to, k).at; const [, y, z] = make.face; const [dx, dy, dz] = [at[0] - w.x - sin(turn) * z, at[1] - w.y - y, at[2] - w.z - cos(turn) * z]; const yaw = clamp(Math.atan2(sin(Math.atan2(dx, dz) - turn), cos(Math.atan2(dx, dz) - turn)), -1.3, 1.3); const f = to.start <= 0 ? 1 : smooth((k - to.start) / 0.2); p.look = mix(p.look, yaw, f); p.nod += clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.6) * 0.7 * f; }

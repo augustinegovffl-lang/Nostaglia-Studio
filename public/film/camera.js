@@ -23,7 +23,7 @@ export function cameraMan(plan = {}, { when = (v, d) => v ?? d, seconds = 2, fin
         const d = new THREE.Vector3(...eye).sub(new THREE.Vector3(...aim)); const dist = d.length(); return { aim, dist, az: Math.atan2(d.x, d.z), el: Math.asin(clamp(d.y / dist, -1, 1)), lens: o.lensTo ? mix(lens, o.lensTo, p) : lens, soft: o.soft ?? 0, face: aim, focus: o.focus ? find(o.focus, k).at : spot || aim };
       }
       const seen = on.map((id) => (Array.isArray(id) ? { at: id, turn: 0, size: 1 } : find(id, moment))); if (!seen.length) seen.push({ at: [0, 2.5, 0], turn: 0, size: 1 });
-      const mid = [0, 1, 2].map((i) => seen.reduce((n, s) => n + s.at[i], 0) / seen.length); const first = seen[0]; let tall = o.tall ?? size.tall * (seen.length > 1 ? 1 : mix(1, first.size, 0.7));
+      const mid = [0, 1, 2].map((i) => seen.reduce((n, s) => n + s.at[i], 0) / seen.length); const first = seen[0]; let tall = o.tall ?? (seen.length > 1 ? size.tall : Math.max(size.tall * mix(1, first.size, 0.7), first.least || 0));
       const base = o.from !== undefined ? o.from * RAD : first.turn + (o.side ?? 24) * RAD; const across = [Math.cos(base), -Math.sin(base)]; // to the right of the picture
       if (seen.length > 1) { const side = seen.map((s) => (s.at[0] - mid[0]) * across[0] + (s.at[2] - mid[2]) * across[1]); const need = (Math.max(...side) - Math.min(...side) + 2.6) * (16 / 9); tall = Math.max(tall, need); }
       const p = clamp((k - from) / Math.max(0.01, seconds - from)); const by = o.by ?? HANDS[o.move] ?? 0; let [zoom, az, el, slide, lift] = [1, base, (o.up ?? 4) * RAD, o.shift?.[0] || 0, o.shift?.[1] || 0];

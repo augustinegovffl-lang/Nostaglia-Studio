@@ -57,7 +57,15 @@ export function drawCaption(g, groups, t, { W, H, y = CAPTION.places[0] } = {}) 
   g.restore(); return { top: (top - size * 0.62) / H, bottom: (top + (set.lines.length - 1) * step + size * 0.62) / H, left: 0.5 - Math.min(wide, most) / W / 2, right: 0.5 + Math.min(wide, most) / W / 2, text: now.words.map((w) => w.text).join(' ') };
 }
 // The best height for a shot: the first one where the text covers no face. faces: boxes { left, right, top, bottom } in parts of the picture.
+// In a very close shot there is no such place. Then the text may go over the forehead, but not over the eyes or the mouth.
 export function placeCaption(faces, { tall = 0.075, wide = 0.42, places = CAPTION.places } = {}) {
-  let best = [places[0], Infinity]; for (const y of places) { let bad = 0; for (const f of faces) { const over = Math.max(0, Math.min(f.bottom, y + tall) - Math.max(f.top, y - tall)); const across = Math.max(0, Math.min(f.right, 0.5 + wide) - Math.max(f.left, 0.5 - wide)); bad += over * across * (f.weight ?? 1); } if (bad < best[1] - 1e-4) best = [y, bad]; if (bad < 1e-4) break; }
+  const over = (box, y) => Math.max(0, Math.min(box.bottom, y + tall) - Math.max(box.top, y - tall)) * Math.max(0, Math.min(box.right, 0.5 + wide) - Math.max(box.left, 0.5 - wide));
+  let best = [places[0], Infinity];
+  for (const y of places) {
+    let bad = 0;
+    for (const f of faces) bad += (0.25 * over(f, y) + 0.75 * over({ ...f, top: f.top + (f.bottom - f.top) * 0.36 }, y)) * (f.weight ?? 1);
+    if (bad < best[1] - 1e-4) best = [y, bad];
+    if (bad < 1e-4) break;
+  }
   return best[0];
 }

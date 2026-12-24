@@ -197,16 +197,20 @@ const VIEWS = {
 };
 const CLOSER = { wide: 'medium', full: 'close', medium: 'close', close: 'tight', tight: 'eyes', eyes: 'close' };
 
+// The same view from closer by or further away. Close to a face, a sliding camera would push it out of the picture.
+const SLIDE = { close: 0.2, tight: 0.12, eyes: 0.08 };
+const sizedAs = (v, size) => ({ ...v, size, ...(v.move === 'slide' && SLIDE[size] && { by: Math.sign(v.by) * Math.min(Math.abs(v.by), SLIDE[size]) }) });
+
 // The angle nobody has seen yet: not like the one before, and not used too often.
 function angle(memory, role, on, s, r, { size, again = 0 } = {}) {
-  const mark = (v) => `${v.size}|${Math.round(v.side / 22)}|${Math.round(v.up / 9)}`; const list = [...VIEWS[role](s), ...VIEWS[role](-s).map((v) => ({ ...v, far: 1 }))].map((v) => (size ? { ...v, size } : v)).map((v, i) => ({ v: { on, ...v }, cost: (memory.used.get(mark(v)) || 0) * 2 + (tooAlike(memory.last, { on, ...v }) ? 9 : 0) + (memory.last?.size === v.size ? 1.2 : 0) + (v.far ? 1.6 : 0) + i * 0.12 + r() * 0.5 })); list.sort((a, b) => a.cost - b.cost);
+  const mark = (v) => `${v.size}|${Math.round(v.side / 22)}|${Math.round(v.up / 9)}`; const list = [...VIEWS[role](s), ...VIEWS[role](-s).map((v) => ({ ...v, far: 1 }))].map((v) => (size ? sizedAs(v, size) : v)).map((v, i) => ({ v: { on, ...v }, cost: (memory.used.get(mark(v)) || 0) * 2 + (tooAlike(memory.last, { on, ...v }) ? 9 : 0) + (memory.last?.size === v.size ? 1.2 : 0) + (v.far ? 1.6 : 0) + i * 0.12 + r() * 0.5 })); list.sort((a, b) => a.cost - b.cost);
   const [chosen] = list.splice(again % list.length, 1); list.unshift(chosen); const { far, ...best } = chosen.v; void far; memory.used.set(mark(best), (memory.used.get(mark(best)) || 0) + 1); memory.last = best; const rest = list.slice(1, 5).map((x) => ({ side: x.v.side, up: x.v.up, size: x.v.size })); return { ...best, or: rest };
 }
 
 // Everybody at once, from above their heads. Asked for another way, it looks from the other side, from low down or from the corner.
 const OVER = [[-3, 3.4, 11, -1.6, 2.8, 9], [3.2, 5.4, 9.6, 1.8, 4.8, 8.2], [0.6, 1.4, 8.6, 0.3, 1.6, 7.2], [-5.4, 6.6, 8.6, -4, 5.8, 7.6]];
 const OVER_INSIDE = [[-3, 4.2, 8.5, -1.6, 3.8, 7.2], [3, 4.8, 7.8, 1.7, 4.3, 6.6], [0.6, 1.5, 7.4, 0.3, 1.7, 6.2], [-4, 5.2, 6.6, -3, 4.6, 5.8]];
-const SONS = [[-6.9, 7.2, 66.6, -3.6, 6, 65.8], [-3.5, 3.2, 56, -1.5, 3.4, 58], [-4.5, 11.5, 76, -2.5, 10, 74.5]]; // the whole family in front of their house
+const SONS = [[-6.9, 7.2, 66.6, -3.6, 6, 65.8], [-1, 3, 60.5, 1.5, 3.2, 61.5], [-4.5, 11.5, 76, -2.5, 10, 74.5]]; // the whole family in front of their house
 function everybody(c, { size, again = 0 } = {}) {
   const [x, y, z, x2, y2, z2] = (c.inside ? OVER_INSIDE : OVER)[again % OVER.length];
   const aim = c.at3(0, 2.2, -2.5);
@@ -340,7 +344,7 @@ function insist(shot, f, { feel, hold, crowd, camera, again }, staged) {
     // A face is looked for anew. From further away it is the same view with more in it.
     const face = (side, up) => ({ on: id, size: camera, side, up });
     const near = ['eyes', 'tight', 'close'].includes(camera) && id;
-    const sized = (v) => (!v.eye ? { ...v, size: camera, tall: undefined } : near ? { ...face(18, 2), at: v.at, in: v.in, move: 'push', by: 0.07 } : nearer(v, camera, v.aim || first.aim));
+    const sized = (v) => (!v.eye ? { ...sizedAs(v, camera), tall: undefined } : near ? { ...face(18, 2), at: v.at, in: v.in, move: 'push', by: 0.07 } : nearer(v, camera, v.aim || first.aim));
     // With a few views in one shot, the last one is what it is about.
     const steps = [then || []].flat();
     const others = near && (steps.at(-1) || first).eye ? [face(-24, 4), face(40, 5), face(-46, 3), face(4, -6)] : null;
