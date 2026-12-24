@@ -93,7 +93,7 @@ function crowdOf(c, n) {
 // ---------- The whole episode ----------
 export async function createEpisode(canvas, plan, { width = plan.width || 1080, height = plan.height || 1920, sunMap = 2048, skyMap = 1024, tufts = 6000 } = {}) {
   await loadCaptionFont(); const screen = canvas.getContext('2d', { willReadFrequently: true }); canvas.width = width; canvas.height = height; const paper = document.createElement('canvas'); const film = createFilm(paper, { width, height, sunMap, skyMap }); const fps = plan.fps || 30;
-  const shots = plan.shots; const seconds = plan.seconds ?? shots[shots.length - 1].to; const words = plan.words || []; const groups = groupWords(words); for (const g of groups) g.end = Math.min(g.end, shots[g.shot].to); // a new picture never starts with old words
+  const shots = plan.shots; const seconds = plan.seconds ?? shots[shots.length - 1].to; const words = plan.words || []; const groups = groupWords(words, plan.captions); for (const g of groups) g.end = Math.min(g.end, shots[g.shot].to); // a new picture never starts with old words
   const scene = new THREE.Scene(); const camera = new THREE.PerspectiveCamera(30, width / height, 0.25, 900); const people = new Map(); const towns = new Map(); const lit = new Map(); const sets = new Map(); let now = null; const scout = createScout(film.renderer, scene);
   if (plan.loud) plan.loudAt = (t) => { const x = t * plan.loud.fps; const i = Math.floor(x); const v = plan.loud.values; return mix(v[i] ?? 0, v[i + 1] ?? 0, x - i); };
   // The same person is made once and kept for the whole video.

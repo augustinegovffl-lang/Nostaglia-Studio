@@ -1,4 +1,4 @@
-// The 3D side of the page: small previews of each shot, and drawing shots for the finished video.
+// The 3D side of the page: small pictures of each shot, and drawing shots for the finished video.
 import { MOMENT_TIMES } from './stage-words.js';
 import { createStage } from './stage.js';
 
@@ -33,25 +33,78 @@ export function preview(shot, cast, look) {
   return line.then(() => previews.get(key));
 }
 
+// ---------- The film look ----------
+// Its engine builds a whole town, so it is only loaded when somebody uses it.
+const LESS = { sunMap: 1024, skyMap: 512, tufts: 2500 }; // small pictures don't show finer shadows and grass
+async function openEpisode(plan, { width, height }) {
+  const { createEpisode } = await import('./film/director.js');
+  const canvas = newCanvas();
+  return { canvas, episode: await createEpisode(canvas, plan, { width, height, ...(height < 1200 && LESS) }) };
+}
+
+// One picture for every cut of a line, so a story can be looked at before anything is filmed.
+const stills = new Map(); // what is in the line -> its pictures
+let table = null; // the episode they are taken from
+export const readyStills = (key) => stills.get(key);
+// film: { key, episode, lines } from the server. wanted() says if somebody is still waiting for them.
+export function takeStills(film, id, wanted) {
+  const { key, stills: frames } = film.lines[id];
+  line = line.then(async () => {
+    if (stills.has(key) || drawing || !wanted()) return;
+    if (table?.key !== film.key) {
+      clearTable();
+      table = { key: film.key, ...(await openEpisode(film.episode, { width: 360, height: 640 })) };
+    }
+    const pictures = [];
+    for (const frame of frames) {
+      await wait();
+      table.episode.draw(frame, { passes: 6, captions: false });
+      pictures.push(table.canvas.toDataURL('image/jpeg', 0.88));
+    }
+    if (stills.size > 400) stills.clear();
+    stills.set(key, pictures);
+  }).catch((err) => { console.error(err); stills.set(key, []); clearTable(); });
+  return line.then(() => stills.get(key));
+}
+function clearTable() {
+  table?.episode.close();
+  table = null;
+}
+
 // ---------- Drawing for the video ----------
 const BATCH = 8;
 const page = crypto.randomUUID();
 let drawing = false;
+// When the page is closed or loaded again, the next one can take over right away.
+window.addEventListener('pagehide', () => { if (drawing) navigator.sendBeacon(`/api/draw/left?page=${page}`, new Blob(['{}'], { type: 'application/json' })); });
+
+// Something that can draw any picture of a job: the whole episode in the film look, or the stage of the older 3D looks.
+async function openStudio(job) {
+  if (job.episode) {
+    const { canvas, episode } = await openEpisode(job.episode, job);
+    return { canvas, draw: (i, now) => episode.draw(now.first + i, now), close: () => episode.close() };
+  }
+  const canvas = newCanvas();
+  const stage = createStage(canvas, { theme: job.look, width: job.width, height: job.height });
+  return { canvas, begin: (now) => stage.show(now.stage, now.cast, now.seconds), draw: (i, now) => stage.draw(i / now.fps), close: () => stage.close() };
+}
+const studioKey = (job) => (job.episode ? `${job.episodeKey} ${job.width}` : job.look);
 
 // Runs while a video is being made. Waiting happens on the server, because browsers slow down timers in hidden tabs.
 export async function drawWhile(busy, api) {
   if (drawing) return;
   drawing = true;
   let big = null;
+  clearTable(); // one town at a time
   try {
     while (await busy()) {
       const { drawing: job } = await api(`/api/draw?page=${page}`);
       if (!job) continue;
       try {
-        if (big?.look !== job.look) {
-          big?.stage.close();
-          const canvas = newCanvas();
-          big = { look: job.look, canvas, stage: createStage(canvas, { theme: job.look, width: job.width, height: job.height }) };
+        if (big?.key !== studioKey(job)) {
+          big?.close();
+          big = null;
+          big = { key: studioKey(job), ...(await openStudio(job)) };
         }
         await drawShot(big, job, api);
       } catch (err) {
@@ -61,20 +114,20 @@ export async function drawWhile(busy, api) {
       }
     }
   } catch { /* the app was closed; the banner says so */ } finally {
-    big?.stage.close();
+    big?.close();
     drawing = false;
   }
 }
 
-async function drawShot({ canvas, stage }, job, api) {
-  stage.show(job.stage, job.cast, job.seconds);
+async function drawShot({ canvas, begin, draw }, job, api) {
+  begin?.(job);
   let sending = null;
   for (let from = 0; from < job.frames; from += BATCH) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
-      stage.draw(i / job.fps);
+      draw(i, job);
       pictures.push(await new Promise((resolve, reject) => {
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), 'image/jpeg', 0.93);
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), 'image/jpeg', 0.95);
       }));
     }
     await sending; // send one batch while drawing the next

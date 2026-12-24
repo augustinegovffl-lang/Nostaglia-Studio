@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { clockOf } from '../public/film/timing.js';
 import { FFMPEG } from './video.js';
 
@@ -79,8 +80,8 @@ function limit([L, R], ceiling) {
 }
 
 // ---------- The mix ----------
-// plan: a timed plan (from recordEpisode). music: a file, or nothing. Gives { file, loudness, peak, cues }.
-export async function mixEpisode(plan, { out, voice = plan.voice?.file, settings = {}, music = settings.sound?.music || null, onStep = () => {} }) {
+// plan: a timed plan (from recordEpisode). music: a file, or nothing. effects: false leaves only the voice and the music. Gives { file, loudness, peak, cues }.
+export async function mixEpisode(plan, { out, voice = plan.voice?.file, settings = {}, music = settings.sound?.music || null, effects = true, onStep = () => {} }) {
   const { loudness: goal = -14, peak = -1, musicBelowVoice = 16 } = settings.sound || {}; const n = Math.ceil(plan.seconds * RATE); const bus = () => [new Float32Array(n), new Float32Array(n)]; const buses = { effects: bus(), behind: bus() }; const far = new Float32Array(n); const cache = new Map();
   const load = async (file) => { if (!cache.has(file)) cache.set(file, await decode(file)); return cache.get(file); };
   onStep('Mixing the sound');
@@ -88,7 +89,7 @@ export async function mixEpisode(plan, { out, voice = plan.voice?.file, settings
   let talk = new Float32Array(n); if (voice) { const raw = await decode(voice); talk.set(raw.subarray(0, n)); talk = filter(talk, shape('highpass', 78)); talk = filter(talk, shape('bell', 3100, { q: 0.8, gain: 1.6 })); talk = filter(talk, shape('highshelf', 7600, { gain: 1.4 })); const before = loudness([talk, talk]); for (let i = 0; i < n; i += 1) talk[i] *= db(-19 - before); talk = squeeze(talk); const after = loudness([talk, talk]); for (let i = 0; i < n; i += 1) talk[i] *= db(-17 - after); }
   const talking = talkingOf(talk);
 
-  const cues = cuesOf(plan);
+  const cues = effects ? cuesOf(plan) : [];
   for (const c of cues) {
     const x = await load(c.file); const speed = c.pitch ?? 1; const first = c.hit !== undefined ? c.hit - c.hitAt / speed : c.at; const whole = (x.length / RATE - (c.skip || 0)) / speed; const cut = !c.loop && c.until !== undefined && c.until - first < whole; const long = c.loop ? c.lasts ?? c.until - first : cut ? c.until - first : whole; const gain = db(c.gain); const pan = clamp(c.pan || 0, -1, 1); const fall = c.fall; // fall: [speed at the start, speed at the end], for whistles
     const inn = c.in ?? 0; const end = c.out ?? (c.loop ? 0.06 : cut ? 0.16 : 0); const [L, R] = buses[c.bus]; const away = clamp(c.far || 0); const lp = away ? shape('lowpass', 9000 * (1 - away) ** 1.6 + 500) : null; const count = Math.floor(long * RATE); const piece = new Float32Array(count); const other = c.wide ? new Float32Array(count) : null; let pos = 0;
@@ -110,8 +111,18 @@ export async function mixEpisode(plan, { out, voice = plan.voice?.file, settings
   for (const w of plan.words || []) { let [a, b] = [0, 0]; for (let i = Math.round(w.start * RATE); i < Math.min(n, w.end * RATE); i += 1) { a += clear[i] ** 2; b += rest[i] ** 2; } const above = 10 * Math.log10((a + 1e-12) / (b + 1e-12)); w.above = Math.round(above * 10) / 10; if (above < 5) masked.push(`${w.text} (${w.above} dB)`); }
   // The ceiling is a little lower than asked, because the sound of a video file (AAC) adds almost a decibel to the highest peaks.
   // Bring the whole mix to the goal. A few rounds, because holding back the peaks changes the loudness a little.
-  let raise = goal - loudness(mix); let done = mix; for (let round = 0; round < 4; round += 1) { const g = db(raise); done = limit(mix.map((x) => { const y = new Float32Array(n); for (let i = 0; i < n; i += 1) y[i] = x[i] * g; return y; }), db(peak - 1.2)); const miss = goal - loudness(done); if (Math.abs(miss) < 0.1) break; raise += miss; }
+  // Without a voice the other sounds stay as loud as they would be behind one.
+  let raise = voice ? goal - loudness(mix) : 17 + goal; let done = mix; for (let round = 0; round < 4; round += 1) { const g = db(raise); done = limit(mix.map((x) => { const y = new Float32Array(n); for (let i = 0; i < n; i += 1) y[i] = x[i] * g; return y; }), db(peak - 1.2)); const miss = goal - loudness(done); if (!voice || Math.abs(miss) < 0.1) break; raise += miss; }
   const edge = Math.round(0.004 * RATE); const data = Buffer.alloc(44 + n * 4); data.write('RIFF', 0); data.writeUInt32LE(36 + n * 4, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(2, 22); data.writeUInt32LE(RATE, 24); data.writeUInt32LE(RATE * 4, 28); data.writeUInt16LE(4, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(n * 4, 40); let seed = 1; const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff - 0.5; }; let top = 0;
   for (let i = 0; i < n; i += 1) { const e = Math.min(1, i / edge, (n - i) / edge); for (const c of [0, 1]) { const v = done[c][i] * e; top = Math.max(top, Math.abs(v)); data.writeInt16LE(Math.round(clamp(v * 32767 + noise() + noise(), -32768, 32767)), 44 + i * 4 + c * 2); } }
   fs.writeFileSync(out, data); return { file: out, loudness: Math.round(loudness(done) * 10) / 10, peak: Math.round(200 * Math.log10(top + 1e-9)) / 10, cues: cues.length, masked };
 }
+
+// The same in a worker. onChild gets something with kill(), to stop halfway.
+export const mixAside = (plan, options, onChild = () => {}) => new Promise((resolve, reject) => {
+  const worker = new Worker(new URL('./mix-worker.js', import.meta.url), { workerData: { plan, options } });
+  onChild({ kill: () => worker.terminate() });
+  worker.on('message', resolve);
+  worker.on('error', reject);
+  worker.on('exit', (code) => { if (code) reject(new Error('The sound could not be mixed.')); });
+});

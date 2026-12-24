@@ -7,7 +7,8 @@ import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './lo
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
-import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKey, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
+import { clipKey, clipPrompt, editPrompt, generateStoryboard, isFilm, isStage, pictureKey, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
+import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
@@ -16,7 +17,8 @@ import { canListen, dressClip, listen, ownKey } from './own.js';
 
 class Stopped extends Error {}
 
-const KINDS = ['write', 'star', 'pictures', 'video', 'picture', 'clip', 'join', 'own'];
+// preview: a small, quick version of the whole video, for the film look only.
+const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -25,13 +27,17 @@ export const activeRun = (projectId) => runs.find((r) => r.projectId === project
 
 export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0 }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
-  if (!['video', 'pictures'].includes(then)) then = null;
+  if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
   const project = store.getProject(projectId);
   if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
   if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
   if (['picture', 'clip'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
     throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
+  }
+  if (!isFilm(project.options)) {
+    if (kind === 'preview') kind = 'video';
+    if (then === 'preview') then = 'video';
   }
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = {
@@ -111,6 +117,7 @@ async function perform(run) {
     if (!run.then) return;
     run.kind = run.then;
   }
+  if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
   if (run.kind === 'star') return makeStar(run);
   if (run.kind === 'picture') {
     if (starNeeded(store.getProject(run.projectId))) await makeStar(run);
@@ -146,14 +153,14 @@ async function perform(run) {
 }
 
 async function write(run) {
-  run.step = 'Writing the shots';
-  const { idea, options } = store.getProject(run.projectId);
+  const { idea, options, episode } = store.getProject(run.projectId);
+  run.step = isFilm(options) ? 'Writing the story' : 'Writing the shots';
   const count = run.count;
   const story = options.kind !== 'memory';
   let written;
   let notice = null;
   try {
-    written = await writeShots({ idea, count, options }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+    written = await writeShots({ idea, count, options, episode }, (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
     console.error(err);
@@ -339,6 +346,74 @@ async function drawShot(run, sceneId) {
   });
 }
 
+// ---------- The film look: the narrator first, then every line is filmed, then the sound ----------
+async function makeEpisode(run) {
+  // Its pictures are drawn by the page the moment somebody looks at them.
+  if (!['preview', 'video', 'clip', 'join'].includes(run.kind)) return;
+  const small = run.kind !== 'video';
+  const only = run.kind === 'clip' ? run.sceneId : null;
+  // Look again after every line, so text changed in the page along the way is picked up.
+  while (run.kind !== 'join') {
+    check(run)();
+    let project = change(run, () => {});
+    if (!run.mute && needsVoice(project)) {
+      await narrate(run, project);
+      project = store.getProject(run.projectId);
+    }
+    const todo = linesToFilm(project, small).filter((s) => !only || s.id === only);
+    estimateFilm(run, project, todo, small);
+    if (!todo.length) break;
+    await filmLine(run, project, todo[0], small);
+    run.done += 1;
+  }
+  if (only) return;
+  check(run)();
+  run.workingOn = null;
+  run.secondsLeft = null;
+  run.step = 'Mixing the sound';
+  const project = store.getProject(run.projectId);
+  const now = new Date().toISOString();
+  const file = `${small ? 'preview' : 'video'}-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(store.projectDir(project.id), 'exports', file);
+  const key = filmKey(project);
+  const { seconds, warnings } = await joinEpisode(project, { small, target, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); } });
+  run.kill = null;
+  // With a warning it doesn't count as finished, so the button to try again stays there.
+  addFilm(run, { file, target, seconds, warnings, plain: false, key: warnings.length ? null : key, now, preview: small, size: pictureOf(project, small) });
+}
+
+// A voice that fails is left out, with a warning, just like in the other looks.
+async function narrate(run, project) {
+  run.step = 'Recording the narrator';
+  try {
+    await recordVoice(project, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); }, onStep: (step) => { run.step = step === 'voice' ? 'Recording the narrator' : 'Listening for the time of every word'; } });
+  } catch (err) {
+    check(run)();
+    console.error(err);
+    run.mute = true;
+  } finally {
+    run.kill = null;
+  }
+  check(run)();
+}
+
+async function filmLine(run, project, scene, small) {
+  const file = `clip-${shortId(scene.id)}-${Date.now()}.mp4`;
+  const target = path.join(mediaDir(project.id), file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const { shot, version } = filmJob(project, scene, small);
+  const started = Date.now();
+  run.workingOn = { sceneId: scene.id, what: 'clip' };
+  run.step = `Filming line ${position(project, scene.id) + 1} of ${project.scenes.length}`;
+  await drawClip(shot, target, { check: check(run), codec: await clipCodec(small), onProgress: (part) => { run.part = part; } });
+  run.part = 0;
+  remember(small ? 'film-preview' : 'film', (Date.now() - started) / 1000 / shot.frames);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === scene.id)) addClip(p, scene.id, { file, ...version });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
 async function join(run) {
   check(run)();
   run.workingOn = null;
@@ -406,11 +481,14 @@ async function dress(run) {
 }
 
 const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
-function addFilm(run, { file, target, seconds, warnings, plain, key, now }) {
+function addFilm(run, { file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   change(run, (p) => {
+    // A preview is only there to be judged, so the newest one is enough.
+    const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
+    for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: FILM.width, height: FILM.height, durationSec: seconds, warnings, costUsd: 0, film: true, key, createdAt: now },
-      ...(p.exports || []),
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: 0, film: true, preview, key, createdAt: now },
+      ...(p.exports || []).filter((x) => !old.includes(x)),
     ].slice(0, 10);
   });
 }
@@ -424,10 +502,20 @@ function remember(name, seconds) {
   store.writeJson(TIMINGS(), all);
 }
 
+function usual(name) {
+  const list = store.readJson(TIMINGS(), {})[name];
+  return list ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : NaN;
+}
+function estimateFilm(run, project, todo, small) {
+  run.total = run.done + todo.length;
+  const parts = partsOf(project);
+  const left = todo.reduce((n, s) => n + parts[s.id].frames, 0) * usual(small ? 'film-preview' : 'film');
+  run.secondsLeft = Number.isFinite(left) ? left : null;
+  run.estimatedAt = Date.now();
+}
+
 function estimate(run, project, pictures, clips) {
   run.total = run.done + pictures.length + clips.length;
-  const all = store.readJson(TIMINGS(), {});
-  const usual = (name) => (all[name] ? [...all[name]].sort((a, b) => a - b)[Math.floor(all[name].length / 2)] : NaN);
   const left = (pictures.length ? pictures.length * usual('picture') : 0)
     + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;

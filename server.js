@@ -5,7 +5,8 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
-import { sanitizeScenes, sanitizeOptions, cleanIdea, isStage, sceneTotal, LOOKS } from './src/storyboard.js';
+import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, sceneTotal, LOOKS } from './src/storyboard.js';
+import { adjustSettings, episodeSettings, episodeView, lineCount, saveEpisodeSettings } from './src/town-episode.js';
 import { hussStory } from './src/huss.js';
 import { READY } from './src/ready-stories.js';
 import { RULES } from './src/stories.js';
@@ -20,7 +21,7 @@ import { cleanClip, correctLine, ownKey } from './src/own.js';
 import { lookAtPicture } from './src/look.js';
 import { PICTURE } from './src/comfy.js';
 import { cleanCast } from './public/stage-words.js';
-import { drawingFailed, nextDrawing, takeFrames } from './src/draw.js';
+import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -35,6 +36,7 @@ const MIME = {
   '.mp4': 'video/mp4',
   '.svg': 'image/svg+xml',
   '.wav': 'audio/wav',
+  '.woff2': 'font/woff2',
 };
 const MAX_UPLOAD = 200 * 1024 * 1024;
 const MAX_CLIP = 800 * 1024 * 1024; // a few minutes from a phone
@@ -79,6 +81,13 @@ function needProject(id) {
   p.options = sanitizeOptions({}, p.options);
   return p;
 }
+
+// A video in the film look keeps the episode settings it was made with, also when the usual ones change later.
+const withEpisode = (project) => {
+  if (isFilm(project.options)) project.episode ??= episodeSettings().mine;
+  return project;
+};
+const linesFor = (project, asked) => (isFilm(project.options) ? lineCount(withEpisode(project).episode) : sceneTotal(asked));
 
 // Music the person chose for all their short videos. Each new video gets its own copy.
 const usualMusic = () => path.join(store.dataDir(), 'usual-music.wav');
@@ -170,9 +179,12 @@ async function handle(req, res) {
 
     if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
     if (a === 'choices' && m === 'GET') {
-      const looks = Object.entries(LOOKS).map(([id, { label, stage = false }]) => ({ id, label, stage }));
+      const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
       return send(res, 200, { looks, rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
     }
+    // The numbers for every new episode in the film look: how long, how many words and shots, how fast the narrator talks.
+    if (a === 'episode-settings' && m === 'GET') return send(res, 200, episodeSettings());
+    if (a === 'episode-settings' && m === 'PUT') return send(res, 200, saveEpisodeSettings(await readBody(req)));
     if (a === 'quit' && m === 'POST') {
       send(res, 200, { ok: true });
       return shutDown();
@@ -185,6 +197,10 @@ async function handle(req, res) {
       if (b && c === 'frames' && m === 'POST') {
         const [from, count] = ['from', 'count'].map((k) => Number(url.searchParams.get(k)));
         await takeFrames({ id: b, page, from, count, bytes: await readBytes(req, MAX_UPLOAD) });
+        return send(res, 200, { ok: true });
+      }
+      if (b === 'left' && m === 'POST') {
+        pageLeft(page);
         return send(res, 200, { ok: true });
       }
       if (b && c === 'failed' && m === 'POST') {
@@ -209,22 +225,23 @@ async function handle(req, res) {
         if (!idea) throw new HttpError(400, 'Enter a nostalgia idea first.');
         const options = sanitizeOptions(body.options);
         const ready = body.starter === 'huss' ? hussStory(options.movement) : null;
-        const project = store.saveProject({
+        const project = store.saveProject(withEpisode({
           id: store.newId(),
           title: ready ? ready.title : idea.length > 48 ? idea.slice(0, 45) + '...' : idea,
           idea,
           options: ready ? { ...options, people: ready.people } : options,
           scenes: ready ? ready.scenes : [],
           cast: ready ? ready.cast : {},
+          ...(ready && { seed: ready.title }),
           exports: [],
           createdAt: new Date().toISOString(),
-        });
-        if (options.kind !== 'memory') useUsualMusic(project);
+        }));
+        if (options.kind !== 'memory' && !isFilm(options)) useUsualMusic(project);
         // 3D shots can be looked at straight away, without making anything first.
         if (ready && isStage(options) && body.then === 'pictures') return send(res, 201, view(project));
-        if (ready) startRun(project.id, { kind: body.then === 'pictures' ? 'pictures' : 'video' });
+        if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video' });
         // A star waits for its picture and an own video for its clip, which are sent next.
-        else if (!['star', 'own'].includes(options.kind)) startRun(project.id, { kind: 'write', count: sceneTotal(body.sceneCount), then: body.then });
+        else if (!['star', 'own'].includes(options.kind)) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
         return send(res, 201, view(project));
       }
       if (b && !c) {
@@ -239,6 +256,8 @@ async function handle(req, res) {
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
           if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
+          withEpisode(project);
+          if (body.episode !== undefined && isFilm(project.options)) project.episode = adjustSettings(project.episode, body.episode);
           return send(res, 200, view(store.saveProject(project)));
         }
         if (m === 'DELETE') {
@@ -250,9 +269,14 @@ async function handle(req, res) {
       }
       if (b && c === 'runs' && m === 'POST') {
         const body = await readBody(req);
-        const project = needProject(b);
+        const project = withEpisode(needProject(b));
         store.saveProject(project);
-        return send(res, 202, startRun(b, { ...body, count: sceneTotal(body.sceneCount ?? (project.scenes.length || 5)) }));
+        return send(res, 202, startRun(b, { ...body, count: linesFor(project, body.sceneCount ?? (project.scenes.length || 5)) }));
+      }
+      // The timed plan of a video in the film look, so the page can draw its shots.
+      if (b && c === 'film' && m === 'GET') {
+        const project = needProject(b);
+        return send(res, 200, { film: isFilm(project.options) ? episodeView(project) : null });
       }
       if (b && c === 'stop' && m === 'POST') {
         needProject(b);

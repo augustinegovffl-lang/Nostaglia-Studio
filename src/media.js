@@ -1,28 +1,14 @@
-// Which picture, clip and recording each shot uses. Kept in project.media, apart from the
-// scenes, so saving text in the page can never lose a finished clip.
+// Which picture, clip and recording each shot uses right now.
 import { MOMENT_SECONDS } from '../public/stage-words.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { projectDir } from './storage.js';
 import { delivery, magicWord } from './delivery.js';
 import { ENDING } from './film.js';
-import { clipKey, fingerprint, isStage, pictureKey, stageKey } from './storyboard.js';
+import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
+import { clipKey, fingerprint, isFilm, isStage, pictureKey, stageKey } from './storyboard.js';
+import { describeEpisode, episodeKey } from './town-episode.js';
 
-const KEEP = 4; // earlier versions kept per shot, so a worse redo can be undone
-
-export const mediaDir = (projectId) => path.join(projectDir(projectId), 'media');
-
-export function mediaOf(project, sceneId) {
-  project.media ??= {};
-  project.media[sceneId] ??= { pictures: [], clips: [] };
-  return project.media[sceneId];
-}
-
-// The chosen version if it still fits the text, otherwise the newest one that does.
-function fitting(versions, chosen, fits) {
-  const picked = versions.find((v) => v.file === chosen);
-  return picked && fits(picked) ? picked : versions.findLast(fits) || null;
-}
+export { addVersion, mediaDir, mediaOf };
 
 // The picture every shot copies the star from: the user's own one for the real life look,
 // otherwise the star redrawn in the chosen style.
@@ -95,16 +81,6 @@ export function currentClip(project, scene) {
   return fitting(m.clips, m.clip, (v) => v.key === key);
 }
 
-export function addVersion(project, sceneId, kind, version) {
-  const m = mediaOf(project, sceneId);
-  const list = `${kind}s`;
-  m[list].push(version);
-  m[kind] = version.file;
-  for (const old of m[list].splice(0, Math.max(0, m[list].length - KEEP))) {
-    fs.rmSync(path.join(mediaDir(project.id), old.file), { force: true });
-  }
-}
-
 // Go back (or forward) to another version. It counts as right for the current text.
 export function chooseVersion(project, scene, kind, file) {
   const m = mediaOf(project, scene.id);
@@ -130,13 +106,14 @@ export function dropUnusedMedia(project) {
 }
 
 // Changes whenever a new video would come out different from the last one.
-export const filmKey = (project) => fingerprint(
+export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
   project.options.voice, project.options.pitch, project.options.captions, project.options.effects, !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
-);
+));
 
 // What the page needs to show for each shot.
 export function describeMedia(project) {
+  if (isFilm(project.options)) return describeEpisode(project);
   return Object.fromEntries(project.scenes.map((scene) => {
     const m = mediaOf(project, scene.id);
     const url = (v) => v && `/files/${project.id}/media/${v.file}`;

@@ -8,6 +8,7 @@ import { FFMPEG } from './video.js';
 
 const WAIT_MS = 20000; // how long the page's question stays open when there is nothing to draw
 const HANDOVER_MS = 8000; // another page may take over a shot after this much silence
+const FILM_HANDOVER_MS = 90000; // building the whole town for the film look takes a while
 const GIVE_UP_MS = () => Number(process.env.NOSTALGIA_DRAW_WAIT_MS) || 5 * 60 * 1000;
 
 let job = null;
@@ -15,14 +16,16 @@ let waiting = []; // pages asking for work
 
 const problem = (status, message) => Object.assign(new Error(message), { status });
 
-// Draw one shot. shot: { stage, cast, look, seconds }. onProgress gets a number from 0 to 1.
-export async function drawClip(shot, target, { check, onProgress }) {
-  const codec = await videoCodec();
-  const frames = Math.ceil(shot.seconds * FILM.fps);
+// Draw one shot. shot: { stage, cast, look, seconds }, or for the film look { episode, first, frames, width, height, fps, ... }
+// from src/town-episode.js. codec: how FFmpeg saves it. onProgress gets a number from 0 to 1.
+export async function drawClip(shot, target, { check, onProgress, codec }) {
+  codec ||= [...await videoCodec(), '-pix_fmt', 'yuv420p'];
+  const whole = { ...FILM, ...shot };
+  const frames = whole.frames ??= Math.ceil(shot.seconds * whole.fps);
   try {
     await new Promise((resolve, reject) => {
       job = {
-        id: newId(), public: { ...shot, ...FILM, frames }, target, codec, frames, got: 0, page: null, seen: Date.now(), ffmpeg: null, onProgress, resolve, reject,
+        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, resolve, reject,
       };
       job.timer = setInterval(() => {
         try {
@@ -46,12 +49,13 @@ export async function drawClip(shot, target, { check, onProgress }) {
 
 function offer(page) {
   if (job?.got === job?.frames) return null; // nothing to draw, or FFmpeg is saving the last frames
-  if ((job.page && job.page !== page && Date.now() - job.seen < HANDOVER_MS)) return null;
+  if ((job.page && job.page !== page && Date.now() - job.seen < job.handover)) return null;
   Object.assign(job, { page, seen: Date.now(), got: 0 });
   // Always from the first frame, also when a page was reloaded halfway.
   job.ffmpeg?.kill('SIGKILL');
-  const ffmpeg = spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'mjpeg', '-framerate', String(FILM.fps), '-i', '-',
-    ...job.codec, '-pix_fmt', 'yuv420p', '-r', String(FILM.fps), job.target], { stdio: ['pipe', 'ignore', 'pipe'] });
+  const fps = String(job.public.fps);
+  const ffmpeg = spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'mjpeg', '-framerate', fps, '-i', '-',
+    ...job.codec, '-r', fps, job.target], { stdio: ['pipe', 'ignore', 'pipe'] });
   const mine = job;
   let err = '';
   ffmpeg.stderr.on('data', (d) => { err = (err + d).slice(-1000); });
@@ -100,4 +104,11 @@ export async function takeFrames({ id, page, from, count, bytes }) {
 
 export function drawingFailed({ id, page, message }) {
   if (job?.id === id && job.page === page) job.reject(new Error(`The browser could not draw this shot (${String(message).slice(0, 200)}). Try opening the app in Chrome or Safari.`));
+}
+
+// The page was closed or reloaded, so another one can go on right away.
+export function pageLeft(page) {
+  if (job?.page !== page) return;
+  job.page = null;
+  for (const wake of waiting.splice(0)) wake();
 }

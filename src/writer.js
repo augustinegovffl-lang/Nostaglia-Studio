@@ -180,10 +180,13 @@ export function parseShots(answer, count) {
   };
 }
 
-export async function writeShots({ idea, count, options }, onChild) {
+export async function writeShots({ idea, count, options, episode }, onChild) {
   const model = writerModelDir();
+  const film = LOOKS[options.look].film;
+  // The film look needs no more than the lines, so a finished script works without the AI writer.
+  if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
-  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
+  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
   const prompt = writerPrompt({ idea, count, ...options });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
@@ -229,7 +232,12 @@ export function matchShots(answer, lines, look, kind) {
   return story;
 }
 
-export async function writeStory({ idea, count, look, kind }, tell) {
+// The five finished scripts, for a story that is long enough.
+const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null;
+// In the film look a director works out the pictures (src/town-director.js).
+const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
+
+export async function writeStory({ idea, count, look, kind, words }, tell) {
   const twice = async (prompt, read) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = read(await tell(prompt));
@@ -237,8 +245,9 @@ export async function writeStory({ idea, count, look, kind }, tell) {
     }
     throw new Error(UNREADABLE);
   };
-  const ready = kind !== 'star' && count >= 28 && READY[ruleOf(idea)];
-  const lines = ready || await twice({ ...linesPrompt({ idea, count, kind }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
+  const film = LOOKS[look].film;
+  const lines = (kind !== 'star' && readyLines(idea, count)) || await twice({ ...linesPrompt({ idea, count, kind, film, words }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
+  if (film) return linesOnly(lines);
   return twice({ ...storyPrompt({ look, lines, kind }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
 }
 

@@ -2,6 +2,7 @@
 // for when the local AI writer isn't available. No network.
 import crypto from 'node:crypto';
 import { cleanStage } from '../public/stage-words.js';
+import { cleanNotes } from '../public/film/choices.js';
 import { newId } from './storage.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
@@ -57,16 +58,20 @@ export const LOOKS = {
     prompt: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges, simple characters.',
   },
   real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
+  // Filmed in 3D by the app itself, by a director that reads the story (src/town-director.js) and the film engine in public/film.
+  town: { label: 'Film town', drawn: true, stage: true, film: true },
   // Built in 3D by the app itself (public/stage.js), so characters look the same in every shot.
   toys: { label: 'Blocky 3D world', drawn: true, stage: true },
   cubes: { label: 'Cube 3D world', drawn: true, stage: true },
 };
 export const isStage = (options) => LOOKS[options.look].stage === true;
+export const isFilm = (options) => LOOKS[options.look].film === true;
 const isDrawn = (o) => LOOKS[o.look].drawn === true;
 const NO_TEXT = 'No text, no captions, no logos.';
 
 const STORY_PITCH = 1.4;
 const PERSON_LOOK = 'film3d';
+const OTHER_3D = 'toys'; // for videos that the film look can't make
 export const DEFAULTS = {
   kind: 'memory', // or 'story': a funny "In this town" short, 'star': a funny short about somebody in a picture,
   // or 'own': a clip the person filmed, with a high voice, captions and music
@@ -139,6 +144,7 @@ export function sanitizeScenes(scenes) {
       visual: text(s?.visual, LIMITS.maxText),
       motion: text(s?.motion, LIMITS.maxText),
       stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks
+      notes: cleanNotes(s?.notes), // what somebody changed by hand, for the film look
       still: s?.still === true, // a picture that the app zooms, instead of a clip
       durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
       color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
@@ -164,6 +170,8 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
   if (o.kind !== 'memory') o.firstPerson = false;
+  // The film town has its own people, so it only tells "In this town" stories.
+  if (isFilm(o) && o.kind !== 'story') o.look = o.kind === 'memory' ? DEFAULTS.look : OTHER_3D;
   // A real person never appears as if filmed, whatever the page asks for.
   if (current.person) o.person = true;
   if (o.person && !isDrawn(o)) o.look = PERSON_LOOK;

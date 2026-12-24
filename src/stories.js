@@ -74,7 +74,21 @@ First write one line that starts with "Plan:" and says, in under 50 words, what 
   return { system, user: `What should happen: ${idea}.\nWrite a plan and exactly ${count} lines.` };
 }
 
-export function linesPrompt({ idea, count, kind, memes = [...MEMES].sort(() => Math.random() - 0.5).slice(0, 2) }) {
+// The film town has regulars that viewers get to know, so stories should be about them.
+const REGULARS = `The town has people that viewers know. Two to five of them are in the story, by name, and each stays who they are:
+- Kevin is the kid who tells the story, so he is "I". Everything goes wrong for him.
+- Mike is his best friend. He is ridiculously stupid and very sure of himself.
+- Dad makes terrible decisions with money.
+- Mom takes everything extremely seriously.
+- Grandma is sweet, and far too powerful.
+- The mayor is corrupt and makes the strange laws.
+- Officer Greg gives everybody a ticket for breaking the rule.
+- Chad is rich and always showing off.
+- Homeless Dave knows everything before it happens, and nobody listens.
+The town also has a goose, a rabbit, a dog, a cat, a cow, pigeons and a snail, a school with a gym and a canteen, a supermarket, a diner, a nightclub, a hospital, a police station, the mayor's office, a park, a town square and a water tower. Let things happen there.
+`;
+
+export function linesPrompt({ idea, count, kind, film = false, words = null, memes = [...MEMES].sort(() => Math.random() - 0.5).slice(0, 2) }) {
   if (kind === 'star') return starLinesPrompt({ idea, count });
   const system = `You write the narration of funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
 
@@ -96,11 +110,11 @@ Write a new story for the new rule, built the same way but with none of the even
 - Say exact things that somebody does, never what people feel: "The last man who jogged has forty-one sons" is funny, "everybody was confused" is not. No explaining and no comments.
 - What the rule makes happen must really happen in the story, at least three times, and bigger each time.
 - At least four times somebody speaks, in double quotes at the end of the line. The line says who it is: The mayor yelled, "Stop doing that!" Nobody speaks to say what we already know.
-- Everybody is somebody we can picture: the mayor, a teacher, my grandma, a bus driver, a goose. No made-up names and no made-up noises.
+- Everybody is somebody we can picture: the mayor, a teacher, my grandma, a bus driver, a goose. ${film ? 'No other names than the ones below' : 'No made-up names'} and no made-up noises.
 - At least one chase, one crash and one thing that goes completely out of control.
 - If it fits, use one of these jokes in your own way: ${memes.join('; or ')}.
-${OWN}
-
+${words ? `- All lines together are ${words.least} to ${words.most} words.\n` : ''}${OWN}
+${film ? `\n${REGULARS}` : ''}
 First write a plan of six short lines:
 Want: the one small thing the kid wants.
 Trouble: who or what gets in the way, and where the kid runs or falls because of it.

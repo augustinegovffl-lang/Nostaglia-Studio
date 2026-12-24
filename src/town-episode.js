@@ -1,0 +1,276 @@
+// Episodes in the film look, inside the app: from the lines of a project to a timed plan, which pictures belong to which
+// line, and from the finished clips to a video. The same engine as scripts/town/town.mjs, with the open page as the camera.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanStage } from '../public/stage-words.js';
+import { guessEpisode, merge, needsRecording, recordEpisode, refreshEpisode, settingsOf, standard } from './episode.js';
+import { output, quiet, videoCodec } from './film.js';
+import { mixAside } from './mix.js';
+import { checkRules } from './rules.js';
+import { fitting, mediaDir, mediaOf } from './shot-files.js';
+import { dataDir, projectDir, readJson, writeJson } from './storage.js';
+import { fingerprint } from './storyboard.js';
+import { ruleOf } from './stories.js';
+import { directTown } from './town-director.js';
+import { FFMPEG } from './video.js';
+
+// ---------- Settings ----------
+// The standard is town/settings.json. What somebody changes in the app counts for all their new episodes, and every
+// project keeps the settings it was made with.
+const mineFile = () => path.join(dataDir(), 'episode-settings.json');
+const bounded = (value, [low, high], otherwise) => (Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.min(high, Math.max(low, Number(value))) : otherwise);
+const whole = (value, limits, otherwise) => Math.round(bounded(value, limits, otherwise));
+// "From" pushes "to" up when it has to, and the other way round.
+const range = (wanted, limits, now) => {
+  const [least, most] = [whole(wanted?.least, limits, now.least), whole(wanted?.most, limits, now.most)];
+  if (least <= most) return { least, most };
+  return wanted?.least === undefined ? { least: most, most } : { least, most: least };
+};
+// Only what makes sense to change in the app.
+function changeable({ length, words, shots, jokes, narrator, picture, captions }) {
+  return { length, words, shots, jokes, narrator: { wordsAMinute: narrator.wordsAMinute, pitch: narrator.pitch }, picture: { fps: picture.fps }, captions };
+}
+// A longer episode gets more words, shots and jokes, and a faster narrator more words.
+function scaled({ length, words, shots, jokes, narrator }, ideal, wordsAMinute) {
+  const long = ideal / length.ideal;
+  const by = (group, f, step = 1) => ({ least: Math.max(1, Math.round((group.least * f) / step) * step), most: Math.max(1, Math.round((group.most * f) / step) * step) });
+  return { length: { least: Math.round(length.least * long), ideal, most: Math.round(length.most * long) }, words: by(words, (long * wordsAMinute) / narrator.wordsAMinute, 5), shots: by(shots, long), jokes: by(jokes, long) };
+}
+export function adjustSettings(now, change = {}) {
+  const normal = changeable(standard());
+  if (change.standard === true) return normal;
+  const next = merge(normal, now);
+  const speed = whole(change.narrator?.wordsAMinute, [150, 240], next.narrator.wordsAMinute);
+  const ideal = whole(change.length?.ideal, [15, 120], next.length.ideal);
+  const fresh = scaled(normal, ideal, speed);
+  if (ideal !== next.length.ideal) Object.assign(next, fresh);
+  else if (speed !== next.narrator.wordsAMinute) next.words = fresh.words;
+  next.narrator = { wordsAMinute: speed, pitch: bounded(change.narrator?.pitch, [1, 2], next.narrator.pitch) };
+  next.words = range(change.words, [20, 450], next.words);
+  next.shots = range(change.shots, [3, 60], next.shots);
+  next.jokes = range(change.jokes, [1, 15], next.jokes);
+  next.picture = { fps: Number(change.picture?.fps ?? next.picture.fps) === 60 ? 60 : 30 };
+  const most = whole(change.captions?.most, [1, 5], next.captions.most);
+  next.captions = { most, letters: Math.max(normal.captions.letters, most * 4 - 1) };
+  return next;
+}
+export const episodeSettings = () => ({ standard: adjustSettings({}), mine: adjustSettings(readJson(mineFile(), {})) });
+export function saveEpisodeSettings(change) {
+  writeJson(mineFile(), adjustSettings(readJson(mineFile(), {}), change));
+  return episodeSettings();
+}
+// How many lines a story of this length has.
+export const lineCount = ({ words }) => Math.min(40, Math.max(5, Math.round((words.least + words.most) / 2 / 5.4)));
+
+// ---------- The plan ----------
+const dirOf = (project) => path.join(projectDir(project.id), 'episode');
+const readyFile = (project) => path.join(dirOf(project), 'ready.json');
+const settingsFor = (project) => settingsOf({ settings: project.episode });
+const EMPTY = JSON.stringify(cleanStage(null));
+const recordingOf = (project, scene) => mediaOf(project, scene.id).recording?.file || null;
+
+const storyOf = (project) => ({
+  title: project.seed || ruleOf(project.idea),
+  cast: project.cast || {},
+  // Stories of the older 3D look come with a stage for every line, which says who does what.
+  scenes: project.scenes.map(({ narration, stage, notes }) => ({ narration, notes, ...(JSON.stringify(stage) !== EMPTY && { stage }) })),
+});
+function planOf(project) {
+  const plan = directTown(storyOf(project), { settings: settingsFor(project) });
+  for (const shot of plan.shots) {
+    const file = recordingOf(project, project.scenes[shot.line]);
+    if (file) shot.own = path.join(mediaDir(project.id), file);
+  }
+  return { ...plan, settings: project.episode };
+}
+
+// The page asks for the same episode again and again, so the last few are kept.
+const kept = new Map();
+function remember(key, make) {
+  const found = kept.get(key) || make();
+  kept.delete(key);
+  kept.set(key, found);
+  if (kept.size > 8) kept.delete(kept.keys().next().value);
+  return found;
+}
+const inputs = (project) => [storyOf(project), project.episode, project.options.voice, project.scenes.map((s) => recordingOf(project, s))];
+const recordedAt = (project) => fs.statSync(readyFile(project), { throwIfNoEntry: false })?.mtimeMs || 0;
+const stampOf = (project) => fingerprint(project.id, recordedAt(project), inputs(project), project.scenes.map((s) => s.id));
+
+// The timed plan. Until the narrator has spoken, the times are guessed from the letters (guessed: true).
+export function episodeOf(project) {
+  return remember(`plan ${stampOf(project)}`, () => {
+    const plan = planOf(project);
+    const ready = project.options.voice ? readJson(readyFile(project), null) : null;
+    if (ready?.voice) ready.voice.file = path.join(dirOf(project), 'voice.wav');
+    return ready && !needsRecording(plan, ready, project.options.voice) ? refreshEpisode(plan, ready) : guessEpisode(plan);
+  });
+}
+export const needsVoice = (project) => !!project.options.voice && episodeOf(project).guessed === true;
+
+export async function recordVoice(project, { onChild, onStep }) {
+  const ready = await recordEpisode(planOf(project), { workDir: dirOf(project), voice: project.options.voice, onChild, onStep });
+  const part = `${readyFile(project)}.part`;
+  fs.writeFileSync(part, JSON.stringify(ready));
+  fs.renameSync(part, readyFile(project));
+}
+
+// ---------- Which pictures belong to which line ----------
+// Everything that can be seen in a line decides its key. When the key is the same, its clip can stay.
+export function partsOf(project) {
+  return remember(`parts ${stampOf(project)}`, () => {
+    const { fps, shots, words, captions, people } = episodeOf(project);
+    const picture = (t) => Math.round(t * fps);
+    const parts = {};
+    project.scenes.forEach((scene, line) => {
+      const first = shots.findIndex((s) => s.line === line);
+      if (first < 0) return;
+      const last = shots.findLastIndex((s) => s.line === line);
+      // A take is one long shot over several lines. When a part of it changes, all of it is filmed again.
+      let [from, to] = [first, last];
+      while (shots[from].continues) from -= 1;
+      while (shots[to + 1]?.continues) to += 1;
+      const start = shots[from].from;
+      const take = shots.slice(from, to + 1).map(({ sounds, ambience, quiet: silent, says, hold, least, own, line: of, ...look }) => ({ ...look, from: picture(look.from - start), to: picture(look.to - start) }));
+      const said = words.filter((w) => w.shot >= from && w.shot <= to).map((w) => [w.text, w.shot - from, Math.round((w.start - start) * 1000), Math.round((w.end - start) * 1000), !!w.key, !!w.fresh, !!w.loud]);
+      const text = JSON.stringify(take);
+      const [a, b] = [picture(shots[first].from), picture(shots[last].to)];
+      parts[scene.id] = {
+        first: a,
+        frames: b - a,
+        key: fingerprint('film town 1', take, said, Object.entries(people || {}).filter(([id]) => text.includes(`"${id}"`)), a - picture(start), b - a, captions, fps),
+        // One picture to look at for every cut in this line, from the middle of what happens.
+        stills: shots.map((s, i) => ({ s, i })).filter(({ s, i }) => s.line === line && (i === first || !s.continues)).map(({ s, i }) => {
+          let end = i;
+          while (end < last && shots[end + 1].continues) end += 1;
+          return picture(s.from + (shots[end].to - s.from) * 0.62);
+        }),
+      };
+    });
+    return parts;
+  });
+}
+
+// ---------- Clips ----------
+// small: the quick preview. Both kinds are kept, so a change in one line films only that line again.
+export function pictureOf(project, small) {
+  const { picture, preview } = settingsFor(project);
+  const { width, height, passes } = small ? preview : picture;
+  return { width, height, passes, shutter: picture.shutter, fps: picture.fps, captions: project.options.captions };
+}
+const clipKey = (project, part, small) => fingerprint(part.key, pictureOf(project, small));
+export function clipOf(project, scene, small) {
+  const part = partsOf(project)[scene.id];
+  if (!part) return null;
+  const key = clipKey(project, part, small);
+  return fitting(mediaOf(project, scene.id).clips, null, (v) => v.key === key);
+}
+const KEEP = 2; // clips of the same size per line, so a change can be taken back without filming again
+export function addClip(project, sceneId, version) {
+  const m = mediaOf(project, sceneId);
+  const same = m.clips.filter((v) => v.small === version.small);
+  for (const old of same.slice(0, Math.max(0, same.length + 1 - KEEP))) {
+    fs.rmSync(path.join(mediaDir(project.id), old.file), { force: true });
+    m.clips.splice(m.clips.indexOf(old), 1);
+  }
+  m.clips.push(version);
+  m.clip = version.file;
+}
+// A new version of the engine films everything again when a video is made. Until then the old clips are fine to look at.
+let engine = null;
+export function engineVersion() {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'film');
+  engine ||= fingerprint(fs.readdirSync(dir).filter((f) => f.endsWith('.js') && !['check.js', 'choices.js'].includes(f)).sort().map((f) => fs.readFileSync(path.join(dir, f), 'utf8')));
+  return engine;
+}
+// The lines that still have to be filmed, in order.
+export const linesToFilm = (project, small) => project.scenes.filter((scene) => partsOf(project)[scene.id] && clipOf(project, scene, small)?.engine !== engineVersion());
+// The timed plan without what only this computer needs to know, and a key that says if two of them are the same.
+const forPage = (project) => remember(`page ${stampOf(project)}`, () => {
+  const { voice, spoken, settings, ...episode } = episodeOf(project);
+  episode.shots = episode.shots.map(({ own, ...shot }) => shot);
+  return { episode, episodeKey: fingerprint(episode) };
+});
+// What the page needs to film one line, and what to write down about the clip.
+export function filmJob(project, scene, small) {
+  const part = partsOf(project)[scene.id];
+  return {
+    shot: { ...forPage(project), first: part.first, frames: part.frames, ...pictureOf(project, small) },
+    version: { key: clipKey(project, part, small), engine: engineVersion(), small },
+  };
+}
+// Pictures from a browser are full range and in the older colour system. Video apps expect the other one.
+const TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
+export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...TAGS];
+// Clips are only an in-between step, so they are saved quickly and almost without loss.
+export async function clipCodec(small) {
+  const [, name] = await videoCodec();
+  const how = { libx264: ['-preset', 'veryfast', '-crf', small ? '20' : '12'], h264_videotoolbox: ['-b:v', small ? '10M' : '60M'] }[name] || ['-q:v', small ? '4' : '1'];
+  return ['-c:v', name, ...how, ...COLOURS];
+}
+
+// ---------- For the page ----------
+export function describeEpisode(project) {
+  const has = safely(() => project.scenes.map((scene) => ({ full: clipOf(project, scene, false), small: clipOf(project, scene, true), part: partsOf(project)[scene.id] })), []);
+  return Object.fromEntries(project.scenes.map((scene, i) => {
+    const { full = null, small = null, part = null } = has[i] || {};
+    const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
+    return [scene.id, { picture: null, oldPicture: null, clip: url(full || small), ready: !part || !!full, previewed: !part || !!small || !!full, pictures: [], clips: [], recording: url(mediaOf(project, scene.id).recording) }];
+  }));
+}
+// A story without a single word has no plan yet.
+function safely(make, otherwise) {
+  try {
+    return make();
+  } catch {
+    return otherwise;
+  }
+}
+// Changes whenever a new video would come out different from the last one.
+export const episodeKey = (project) => fingerprint('film town', inputs(project), project.options.captions, project.options.effects, project.music?.file, project.music && project.options.musicLevel);
+
+// The plan with everything the page shows about it: a picture for every cut, and how the story measures up to the settings.
+export function episodeView(project) {
+  if (!project.scenes.some((s) => /[\p{L}\p{N}]/u.test(s.narration))) return null;
+  const { episode, episodeKey: key } = forPage(project);
+  return {
+    key,
+    episode,
+    lines: Object.fromEntries(Object.entries(partsOf(project)).map(([id, { key: line, stills }]) => [id, { key: line, stills }])),
+    recorded: !episode.guessed,
+    seconds: Math.round(episode.seconds),
+    words: episode.words.length,
+    shots: episode.shots.filter((s) => !s.continues).length,
+    jokes: episode.jokes.length,
+    remarks: checkRules(episode, settingsFor(project)).filter((r) => ['opening', 'worn-out words', 'words', 'length', 'twist'].includes(r.kind)).map(({ kind, text, shot: at }) => ({ kind, text, line: at ? episode.shots[at - 1].line + 1 : null })),
+  };
+}
+
+// ---------- The finished video ----------
+const MUSIC_BELOW = { quiet: 16, normal: 11, loud: 6 }; // dB under the voice
+export async function joinEpisode(project, { small, target, onChild }) {
+  const episode = episodeOf(project);
+  const settings = settingsFor(project);
+  settings.sound.musicBelowVoice = MUSIC_BELOW[project.options.musicLevel] ?? MUSIC_BELOW.quiet;
+  const media = mediaDir(project.id);
+  const clips = project.scenes.map((scene) => clipOf(project, scene, small)).filter(Boolean);
+  const work = path.join(projectDir(project.id), 'join');
+  fs.rmSync(work, { recursive: true, force: true });
+  fs.mkdirSync(work, { recursive: true });
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  try {
+    const sound = path.join(work, 'sound.wav');
+    const list = path.join(work, 'clips.txt');
+    fs.writeFileSync(list, clips.map((c) => `file '${path.join(media, c.file).replaceAll("'", "'\\''")}'`).join('\n'));
+    await mixAside(episode, { out: sound, voice: episode.guessed ? null : episode.voice.file, settings, music: project.music ? path.join(media, project.music.file) : null, effects: project.options.effects }, onChild);
+    // Every picture gets its place by counting, so the voice and the lips stay together to the last second.
+    const [codec, name, ...how] = await videoCodec();
+    await output(FFMPEG(), [...quiet, '-f', 'concat', '-safe', '0', '-i', list, '-i', sound, '-map', '0:v', '-map', '1:a', '-vf', `setpts=N/(${episode.fps}*TB)`, codec, name, ...(small && name === 'libx264' ? ['-preset', 'veryfast', '-crf', '22'] : how),
+      ...TAGS, '-r', String(episode.fps), '-c:a', 'aac', '-b:a', small ? '160k' : '256k', '-movflags', '+faststart', target], undefined, onChild);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+  const warnings = episode.guessed && project.options.voice ? ['The voice did not work, so this video has no spoken words. Press the button again to try once more.'] : [];
+  return { seconds: Math.round(episode.seconds * 10) / 10, warnings };
+}
