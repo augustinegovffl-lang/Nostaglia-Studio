@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pythonPath } from './local.js';
-import { writeTune, writeWhoosh } from './sounds.js';
+import { writeTune, writeNoise } from './sounds.js';
 import { FFMPEG, ffmpegCaps, run } from './video.js';
 
 export const FILM = { width: 1080, height: 1920, fps: 24 };
@@ -124,8 +124,12 @@ export async function joinFilm({ shots, story = false, effects = false, captions
   const { width, height, fps } = FILM;
   const codec = await videoCodec();
   const pace = story ? PACE.story : PACE.memory;
-  const whoosh = story && effects ? path.join(workDir, 'whoosh.wav') : null;
-  if (whoosh) writeWhoosh(whoosh);
+  const whoosh = story && effects;
+  const noises = {};
+  const noise = (name) => {
+    if (!noises[name]) writeNoise(noises[name] = path.join(workDir, `${name}.wav`), name);
+    return noises[name];
+  };
   let tune = music;
   if (!tune && story && builtIn !== 'none') {
     tune = path.join(workDir, 'tune.wav');
@@ -142,7 +146,7 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,
       // so there are no pauses between the sentences.
       // The last picture stays a moment, so the ending lands.
-      const length = story && speech ? Math.max(spoken, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken);
+      const length = story && speech ? Math.max(spoken, shot.least || 0, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken);
       const frames = Math.ceil(length * fps);
       const seconds = frames / fps;
       total += seconds;
@@ -189,10 +193,11 @@ export async function joinFilm({ shots, story = false, effects = false, captions
         filters.push(`[${add('-i', speech)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${pace.lead * 1000}:all=1,apad,atrim=duration=${seconds}[s]`);
         mix.push('[s]');
       }
-      if (whoosh && i > 0 && i % 2 === 0) {
-        filters.push(`[${add('-i', whoosh)}:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.35,apad,atrim=duration=${seconds}[w]`);
-        mix.push('[w]');
-      }
+      const sounds = !effects ? [] : shot.sounds?.length ? shot.sounds : whoosh && i > 0 && i % 2 === 0 ? [{ name: 'whoosh', at: 0, volume: 0.35 }] : [];
+      sounds.filter((s) => s.at < seconds).forEach((s, n) => {
+        filters.push(`[${add('-i', noise(s.name))}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${s.volume},adelay=${Math.round(s.at * 1000)}:all=1,apad,atrim=duration=${seconds}[w${n}]`);
+        mix.push(`[w${n}]`);
+      });
       filters.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first[a]`);
       const part = `part-${i}.mkv`;
       await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]',

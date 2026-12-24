@@ -16,6 +16,7 @@ test('a line is split without losing any of its words', () => {
   assert.deepEqual(kinds('One rule. "Nobody say huss, huss, huss!"', 'huss'), [['One rule.', 'told'], ['"Nobody say', 'said'], ['huss, huss, huss!"', 'magic']]);
   assert.deepEqual(kinds('He says huss.', 'huss'), [['He says', 'told'], ['huss.', 'magic']]);
   assert.deepEqual(kinds('The mayor yells, "Nobody breathe!"', 'huss'), [['The mayor yells,', 'told'], ['"Nobody breathe!"', 'said']]);
+  assert.deepEqual(kinds('I said, "I\'m nine."', 'huss'), [['I said, "I\'m nine."', 'told']], 'two words alone are hard to understand');
   assert.deepEqual(kinds('Who said "no"?', null), [['Who said', 'told'], ['"no"?', 'said']]);
   assert.deepEqual(kinds('...', null), []);
 });

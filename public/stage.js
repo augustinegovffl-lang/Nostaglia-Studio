@@ -2,6 +2,7 @@
 // played live on the page or drawn frame by frame for the finished video.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from './vendor/three/RoundedBoxGeometry.js';
+import { createMoments } from './stage-moments.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const smooth = (t) => { const x = clamp(t); return x * x * (3 - 2 * x); };
@@ -537,6 +538,36 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
         open = s > 0.35;
         break;
       }
+      case 'offer': // down on one knee, sweetly holding something out
+        up = -0.52;
+        legs[0].rotation.x = -1.5;
+        knees[0].rotation.x = 1.5;
+        legs[1].rotation.x = 0.15;
+        knees[1].rotation.x = 1.4;
+        L.rotation.set(-1.15, 0, 0.12);
+        R.rotation.set(-1.15, 0, -0.12);
+        body.rotation.x = 0.12;
+        head.rotation.z = 0.16 + w(2.4) * 0.05;
+        break;
+      case 'pant': { // bent over, hands on knees, out of breath
+        const breath = Math.max(0, w(15));
+        body.rotation.x = 0.62 + breath * 0.1;
+        head.rotation.x = -0.5 - breath * 0.12;
+        L.rotation.set(-0.95, 0, -0.1);
+        R.rotation.set(-0.95, 0, 0.1);
+        knees.forEach((k) => { k.rotation.x = 0.25; });
+        body.scale.setScalar(1 + breath * 0.04);
+        open = breath > 0.25;
+        break;
+      }
+      case 'six-seven': { // both palms up, one goes up when the other goes down
+        const s = w(9, -phase);
+        L.rotation.set(-0.5 - s * 0.5, 0, -0.18);
+        R.rotation.set(-0.5 + s * 0.5, 0, 0.18);
+        elbows.forEach((e) => { e.rotation.x = -1.15; });
+        head.rotation.z = s * 0.12;
+        break;
+      }
       case 'hold-breath': root.position.x += w(38) * 0.012; L.rotation.z = -0.3; R.rotation.z = 0.3; body.scale.set(1.08, 1.02, 1.12); break;
       default: break;
     }
@@ -646,6 +677,49 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     cloud(g) { block(g, [2.4, 0.8, 1], [0, 0, 0], '#ffffff'); block(g, [1.2, 0.7, 1], [0.2, 0.6, 0], '#ffffff'); },
     sofa(g) { block(g, [3.4, 0.7, 1.4], [0, 0.45, 0], '#6b5bd6'); block(g, [3.4, 1.2, 0.4], [0, 1.2, -0.6], '#6b5bd6'); for (const s of [-1, 1]) block(g, [0.4, 1, 1.4], [s * 1.7, 0.7, 0], '#5848bd'); },
     bell(g) { block(g, [1, 0.8, 1], [0, 3.6, 0], '#ffd34d'); block(g, [1.3, 0.2, 1.3], [0, 3.15, 0], '#ffd34d'); block(g, [0.3, 0.3, 0.3], [0, 2.95, 0], '#8a5a34'); },
+    rabbit(g) {
+      const [coat, inner] = ['#cdbfae', '#f0a9b4'];
+      block(g, [0.9, 0.8, 1.05], [0, 0.45, -0.1], coat);
+      block(g, [0.34, 0.34, 0.3], [0, 0.5, -0.72], '#ffffff');
+      for (const s of [-1, 1]) block(g, [0.28, 0.2, 0.5], [s * 0.26, 0.1, 0.5], '#ffffff');
+      const head = group(g, 0, 1.16, 0.3);
+      block(head, [0.86, 0.76, 0.74], [0, 0, 0], coat);
+      const jaw = block(head, [0.46, 0.26, 0.2], [0, -0.2, 0.38], '#ffffff');
+      const teeth = block(head, [0.17, 0.16, 0.06], [0, -0.34, 0.47], '#ffffff', 0.02);
+      block(head, [0.14, 0.09, 0.08], [0, -0.05, 0.49], inner);
+      for (const s of [-1, 1]) {
+        block(head, [0.15, 0.17, 0.05], [s * 0.26, 0.1, 0.37], '#1d1920', 0.02);
+        block(head, [0.24, 0.11, 0.1], [s * 0.26, 0.2, 0.37], coat, 0.02); // heavy eyelids: nothing impresses him
+        const ear = group(head, s * 0.22, 0.36, -0.08);
+        ear.rotation.z = s * -0.1;
+        block(ear, [0.24, 0.95, 0.16], [0, 0.42, 0], coat);
+        block(ear, [0.12, 0.7, 0.05], [0, 0.42, 0.08], inner, 0.02);
+      }
+      // He chews, slowly, whatever happens.
+      g.userData.live = (t) => {
+        const chew = Math.sin(t * 11);
+        jaw.position.set(chew * 0.035, -0.2 - Math.abs(chew) * 0.04, 0.38);
+        teeth.position.set(chew * 0.035, -0.34 - Math.abs(chew) * 0.05, 0.47);
+      };
+    },
+    cabbage(g) {
+      block(g, [0.5, 0.46, 0.5], [0, 0, 0], '#8fd06a', 0.14);
+      for (let i = 0; i < 5; i += 1) {
+        const a = (i / 5) * Math.PI * 2;
+        const leaf = block(g, [0.46, 0.4, 0.1], [Math.sin(a) * 0.29, -0.04, Math.cos(a) * 0.29], i % 2 ? '#5fb04c' : '#74c05a', 0.04);
+        leaf.rotation.set(0.28, a, 0, 'YXZ');
+      }
+    },
+    'big-cake'(g) {
+      return [[2.6, 1.1], [1.9, 0.95], [1.2, 0.85]].map(([w, h], i) => {
+        const layer = group(g, 0, [0, 1.1, 2.05][i], 0);
+        block(layer, [w, h, w], [0, h / 2, 0], i % 2 ? '#f7a8c4' : '#fff3df');
+        block(layer, [w + 0.12, 0.2, w + 0.12], [0, h - 0.06, 0], '#ffffff');
+        for (let n = 0; n < 5; n += 1) block(layer, [0.2, 0.3, 0.12], [(n - 2) * (w / 5), h - 0.28, w / 2 + 0.04], i % 2 ? '#ffffff' : '#f7a8c4');
+        if (i === 2) block(layer, [0.24, 0.24, 0.24], [0, h + 0.14, 0], '#e8413c');
+        return layer;
+      });
+    },
     smoke() {},
   };
   function animal(g, coat, other, ear) {
@@ -832,11 +906,11 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       tower(g, 9, -26);
     },
   };
-  const ANIMALS = ['goose', 'pigeon', 'dog', 'cat'];
+  const ANIMALS = ['goose', 'pigeon', 'dog', 'cat', 'rabbit'];
   // Where up to four animals stand, as [x, z]: next to one person, or in front of several people.
   const BY_ONE = [[1.15, 0.5], [0.35, 1.9], [2, -0.9], [-0.95, 2.3]];
   const IN_FRONT = [[-0.75, 2.3], [0.85, 2.5], [-2, 1.7], [2.1, 1.7]];
-  const BESIDE = ['snail', 'goose', 'pigeon', 'dog', 'cat', 'bin', 'chair', 'blanket-ball'];
+  const BESIDE = ['snail', 'goose', 'pigeon', 'dog', 'cat', 'rabbit', 'cabbage', 'big-cake', 'bin', 'chair', 'blanket-ball'];
   const INSIDE = ['gym', 'hallway', 'classroom', 'canteen', 'shop', 'home'];
 
   // ---------- Smoke: white blocks that burst out and shrink ----------
@@ -857,12 +931,27 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     };
   }
 
+  const moments = createMoments({ THREE, block, group, paint, person, stranger, act, things, puff, isInside: (set) => INSIDE.includes(set) });
+  // The people who see it happen, in a half circle at the back.
+  function bystanders(scene, { count, do: doing, face }) {
+    const people = Array.from({ length: count }, (_, i) => {
+      const row = Math.floor(i / 6);
+      const turn = ((i % 6) - 2.5) * 0.42;
+      return { body: person(scene, stranger(i + 3), i + 2), x: Math.sin(turn) * (4.4 + row * 1.6), z: -Math.cos(turn) * (4.4 + row * 1.6) + 0.6, turn: -turn };
+    });
+    return (t) => people.forEach((p) => {
+      p.body.root.rotation.y = p.turn;
+      const { up } = act(p.body, doing, face, t);
+      p.body.root.position.set(p.x, up, p.z);
+    });
+  }
+
   // ---------- One shot ----------
   function build(shot, cast, seconds) {
     // In a longer sentence, people pop up when it's about them, not in the first word.
     const popAt = seconds > 2.5 ? seconds * 0.45 : 0.25;
     const scene = new THREE.Scene();
-    const inside = INSIDE.includes(shot.set);
+    const inside = INSIDE.includes(shot.set) && shot.moment !== 'launch';
     scene.environment = environment;
     scene.environmentIntensity = 0.55;
     const sky = cubes ? '#ffd9a0' : '#5fb9f5';
@@ -884,10 +973,16 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     const rim = new THREE.DirectionalLight('#fff0c8', 1.5);
     rim.position.set(9, 8, -10);
     scene.add(rim);
-    sets[shot.set](group(scene));
+    sets[shot.moment === 'launch' && INSIDE.includes(shot.set) ? 'street' : shot.set](group(scene)); // nobody flies through a ceiling
 
     const updates = [];
     const actors = shot.actors.map((a, i) => ({ ...a, body: person(scene, cast[a.who] || stranger(a.who.length * 31 + i), i + 1) }));
+    if (shot.moment) {
+      const moment = moments[shot.moment]({ scene, shot, actors, seconds: seconds || 2 });
+      if (shot.crowd && !['rain', 'six-seven', 'chase'].includes(shot.moment)) updates.push(bystanders(scene, shot.crowd));
+      updates.push(moment.update);
+      return { scene, update: (t) => updates.forEach((u) => u(t)), aimAt: moment.aim };
+    }
     const van = shot.props.includes('minivan') ? group(scene, 0, 0, -1.2) : null;
     if (van) {
       things.minivan(van);
@@ -905,7 +1000,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       a.z = sorted.length > 2 ? (i % 2 ? 0.9 : -0.7) : 0;
       if (sorted.length === 1 && a.spot === 'left') a.x = -0.9;
       if (sorted.length === 1 && a.spot === 'right') a.x = 0.9;
-      a.turn = -a.x * 0.16;
+      a.turn = a.do === 'pant' ? 0.85 : a.do === 'offer' ? 0.6 : -a.x * 0.16;
     });
     // One person with an animal or a thing: make room, so both are in view.
     const beside = sorted.length === 1 && shot.props.some((p) => BESIDE.includes(p));
@@ -1029,6 +1124,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
       g.rotation.y = name === 'snail' ? 0.7 : name === 'sofa' ? 0 : name === 'blanket-ball' ? -0.5 : side * -0.35;
       const start = g.position.clone();
       updates.push((t) => {
+        g.userData.live?.(t);
         if (name === 'snail') { g.position.set(start.x - 1.6 + t * 0.6, 0, start.z - 0.4 + t * 0.75); g.scale.z = 1.35 * (1 + wave(t, 7) * 0.12); }
         else if (name === 'olive') { g.position.x = start.x + smooth(t / 2.4) * 1.6; g.rotation.z = -smooth(t / 2.4) * 4.7; }
         else if (name === 'cloud') g.position.x = start.x + wave(t, 0.8) * 0.3;
@@ -1102,6 +1198,14 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     draw(t, { blinks = true } = {}) {
       blinking = blinks;
       current.update(t);
+      if (current.aimAt) {
+        const { from, to, shake = 0, roll = 0 } = current.aimAt(t);
+        camera.position.set(from[0] + shake * 0.5, from[1] + shake, from[2]);
+        camera.lookAt(to[0], to[1] + shake * 0.4, to[2]);
+        camera.rotateZ(roll + shake * 0.05);
+        renderer.render(current.scene, camera);
+        return;
+      }
       const { from, to } = current.aim;
       // A quick settle right after the cut, then a slow push in.
       const push = 1.0 + 0.08 * Math.exp(-t * 9) - 0.022 * Math.min(t, 6);

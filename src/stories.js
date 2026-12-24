@@ -34,12 +34,17 @@ const numbered = (lines) => `The ${lines.length} lines:\n${lines.map((l, i) => `
 // The narration of a story is written on its own first. A small model tells much better jokes
 // when it doesn't have to think about pictures at the same time.
 const EXAMPLES = [
-  ['every time you say "huss," a new kid pops out of thin air', ['In this town, every time you say "huss," a new kid pops out of thin air.', 'So nobody runs.', 'Nobody plays sports.', 'The gym teacher just whispers.', 'The mayor said it once in 1998.', 'He now has a very full minivan.', "Then there's me.", 'I have basketball tryouts today.', 'I take one shot.', '"Huss."', 'A kid lands on the hoop.', 'I panic. "Huss, huss, huss."', "Now there's a full team.", 'And they all call me Coach.', 'By lunch, the school is out of chairs.', 'By dinner, the town is out of pizza.', 'The mayor yells, "Nobody breathe!"', 'The whole town holds its breath.', 'Then one of the new kids looks up at me.', 'And goes... "Huss."']],
-  ['if you sit down, your chair starts telling everyone your secrets', ['In this town, if you sit down, your chair tells everyone your secrets.', 'So nobody sits.', 'We eat soup standing up.', 'The bus has no seats and one very tired driver.', 'The mayor sat down once, in 2004.', "That's how we know about the wig.", 'Then came my big maths test.', 'Three hours. Standing.', 'My legs went first.', 'I sat down for one second.', 'My chair said, "He eats the glue."', 'The whole class turned around.', 'I grabbed another chair to hide behind.', 'It said, "He also eats the chalk."', 'So I ran home and fell on the sofa.', 'The sofa has known me for nine years.', 'By dinner, it had a microphone.', 'The mayor yelled, "Everybody stay standing!"', 'The whole town stood very still.', 'Then my grandma said, "My knees hurt."']],
+  ['every time somebody goes "huss, huss, huss," a kid falls out of the sky', ['In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky.', 'So nobody runs.', 'Not even for the bus.', 'The last man who jogged has forty-one sons.', 'I just wanted to feed my rabbit.', '"Patriiick."', 'Patrick did not care.', 'Then a goose stole the cabbage.', 'So I chased it.', 'Through the gym.', 'Through a wedding.', 'Through a wall.', 'And I ran out of breath. "Huss, huss, huss."', 'A kid landed in the wedding cake.', 'He looked at me and said, "Dad?"', 'I said, "I\'m nine."', 'So he helped me chase the goose.', 'And he ran out of breath. "Huss, huss, huss."', 'It rained kids until lunch.', 'The teacher counted them. "Sixty-five... sixty-six..."', '"SIX SEVEN!"', 'The mayor yelled, "Stop doing that!"', 'Then the mayor did it.', 'But I got the cabbage back.', 'The whole town went quiet.', '"Patriiick."', 'Patrick opened his mouth. "Huss, huss, huss."', 'Now we have a rabbit problem.']],
+  ['if you sit down, the chair tells everybody your secrets', ['In this town, if you sit down, the chair tells everybody your secrets.', 'So nobody sits.', 'We eat soup standing up.', "The mayor sat down once. That's how we know about the wig.", 'I just wanted to pass my maths test.', 'It was three hours long.', 'My legs started shaking.', 'So I sat down for one second.', 'The chair yelled, "He eats glue!"', 'I said, "It\'s lying."', 'The chair said, "Tuesday. Behind the gym. A whole stick."', 'So I grabbed the chair and ran.', 'Down the hallway.', 'Through the canteen.', 'Through a wall.', 'It kept yelling. "He says goodnight to his shoes!"', 'My teacher ran after me until his legs gave up.', 'He fell on a bench.', 'The bench said, "He can\'t do maths either."', 'The whole school exploded.', 'The mayor yelled, "Everybody stand still!"', 'Nobody moved.', 'Then my grandma said, "My knees hurt."', 'We all yelled, "Grandma, no!"', 'Grandma sat down.', 'The chair said nothing for a very long time.', 'Then it whispered, "She stole the moon."', "And that's why it's so dark here."]],
 ];
 
-// A one-minute story has a whole second act: the problem comes home, and every fix fails.
-const LONG_EXAMPLE = ['every time you say "huss, huss, huss," a new kid pops out of thin air', ['In this town, every time you say "huss, huss, huss," a new kid pops out of thin air.', 'So nobody runs.', 'Nobody plays sports.', 'The gym teacher just whispers.', 'The mayor said it once in 1998.', 'He now has a very full minivan.', "Then there's me.", 'I have basketball tryouts today.', 'I take one shot.', '"Huss, huss, huss."', 'A kid lands on the hoop.', 'I panic. "Huss, huss, huss!"', "Now there's a full team.", 'And they all call me Coach.', 'So I take them home.', 'My mom opens the door.', 'She closes the door.', 'I make one rule. "Nobody say huss, huss, huss!"', 'A kid lands in the soup.', 'He asks for seconds.', 'So we go to bed.', 'My bed is up fourteen stairs.', '"Huss, huss, huss."', "Now there's a line for my bed.", 'By lunch, the school is out of chairs.', 'The teacher is still calling names on Thursday.', 'By dinner, the town is out of pizza.', 'We all share one olive.', 'The mayor needs a second minivan.', 'So he yells, "Nobody breathe!"', 'The whole town holds its breath.', 'Ten seconds.', 'Twenty seconds.', 'The gym teacher turns purple.', "It's actually working.", 'Then one of the new kids looks up at me.', 'He takes a deep breath.', 'And goes... "Huss, huss, huss."']];
+// Jokes that everybody knows right now, retold with our own characters. A story gets offered two of them.
+const MEMES = [
+  'somebody calls an animal very sweetly, stretching its name, as in "Patriiick", and the animal does not care at all',
+  'somebody counts something out loud, it comes to sixty-seven, and everybody yells "SIX SEVEN!"',
+  'somebody says "According to a study I just made up," followed by something that helps only them',
+  'something enormous happens, and somebody answers with two bored words',
+];
 
 // Funny shorts about whoever is in the user's picture. The star tells it.
 const STAR_EXAMPLE = ['my cat Biscuit gets a job at a bank', ['I am a cat, and today I start work at the bank.', 'They gave me a tie.', 'I ate the tie.', 'My first customer wanted some money.', 'I pushed it off the counter.', 'She said, "That was mine."', 'I pushed her pen off too.', 'By ten, I was employee of the month.', 'By noon, I was the manager.', 'I sat on every important paper.', 'Nobody dared to move me.', 'Then a robber ran in.', 'He yelled, "Give me everything!"', 'I looked him straight in the eye.', 'And slowly pushed his bag off the counter.', 'He cried. He apologised. He left.', 'The whole bank cheered.', 'They gave me the key to the vault.', 'I have been asleep in there since Tuesday.', 'Nobody has any money.']];
@@ -68,31 +73,41 @@ First write one line that starts with "Plan:" and says, in under 50 words, what 
   return { system, user: `What should happen: ${idea}.\nWrite a plan and exactly ${count} lines.` };
 }
 
-export function linesPrompt({ idea, count, kind }) {
+export function linesPrompt({ idea, count, kind, memes = [...MEMES].sort(() => Math.random() - 0.5).slice(0, 2) }) {
   if (kind === 'star') return starLinesPrompt({ idea, count });
-  const long = count > 28;
-  const examples = long ? [LONG_EXAMPLE, EXAMPLES[1]] : EXAMPLES;
   const system = `You write the narration of funny, weird short videos about a town with one strange rule. A bald kid who lives there tells the story quickly, with a straight face, as if all of it is completely normal. It is silly and surprising, never scary, cruel or sad.
 
 Two finished stories:
 
-${examples.map(([rule, lines]) => `Rule: In this town, ${rule}.\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`).join('\n\n')}
+${EXAMPLES.map(([rule, lines]) => `Rule: In this town, ${rule}.\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`).join('\n\n')}
 
 Why they work:
-- Line 1 gives the rule. Lines 2 to 6 show exactly how people live with it: what they stopped doing, and what once happened to the mayor.
-- Then the kid has one ordinary problem on an ordinary day, and breaks the rule by accident.
-- Trying to fix it makes it worse. Every line is caused by the line before it. It grows from one person, to the school, to the whole town.${long ? '\n- The first story is long, so it has a second act: the kid takes the trouble home, and two clever fixes go wrong in two new ways, each with its own joke. Small things from the start come back later, bigger.' : ''}
-- The mayor shouts an order that ought to end it, and everybody obeys.
-- The last line breaks the rule one more time, in the quietest moment, because of the last person you expect.
+- It is one story, not a list of jokes. Every line happens because of the line before it. You could join the lines with "so", "but" or "then".
+- Line 1 gives the rule. Two or three lines show how people live with it. Then the kid says one small thing they want: "I just wanted to feed my rabbit."
+- Something silly gets in the way, and the kid runs, chases, grabs or falls. That is how the rule gets broken, by accident.
+- The first try to fix it makes it worse, and the next one makes it much worse. By the middle, the whole town is in it.
+- People and things talk back. The funniest lines are short answers: "Dad?" "I'm nine."
+- Most lines are something you can see move: things crash, break, fall from the sky, get stolen, explode or run away.
+- At the end it goes quiet, the kid nearly gets the small thing from the start, and then somebody nobody expected breaks the rule. The last line is what the town has to live with now.
 
-Write a new story for the new rule, with the same shape and rhythm but with none of the events or jokes of these two.
-- 3 to 10 words in a line, easy to say out loud. Short lines are funnier.
-- Say exact things that somebody does, never what people feel: "He now has a very full minivan" is funny, "everybody was confused" is not. No explaining and no comments.
-- What the rule makes happen must really happen in the story, again and again, and more each time.
-- When somebody speaks, put their words in double quotes at the end of the line.
+Write a new story for the new rule, built the same way but with none of the events, animals or jokes of these two.
+- 2 to 9 words in most lines, easy to say out loud. Short lines are funnier.
+- Say exact things that somebody does, never what people feel: "The last man who jogged has forty-one sons" is funny, "everybody was confused" is not. No explaining and no comments.
+- What the rule makes happen must really happen in the story, at least three times, and bigger each time.
+- At least four times somebody speaks, in double quotes at the end of the line. The line says who it is: The mayor yelled, "Stop doing that!" Nobody speaks to say what we already know.
+- Everybody is somebody we can picture: the mayor, a teacher, my grandma, a bus driver, a goose. No made-up names and no made-up noises.
+- At least one chase, one crash and one thing that goes completely out of control.
+- If it fits, use one of these jokes in your own way: ${memes.join('; or ')}.
 ${OWN}
 
-First write one line that starts with "Plan:" and says, in under 50 words, what the kid's ordinary problem is, how the kid breaks the rule, how the fix makes it worse, and who breaks it in the last line. Then write the numbered lines and nothing else.`;
+First write a plan of six short lines:
+Want: the one small thing the kid wants.
+Trouble: who or what gets in the way, and where the kid runs or falls because of it.
+Oops: how that makes the kid break the rule by accident, and what happens right then.
+Worse: how the first fix breaks the rule again, bigger.
+Chaos: how the whole town ends up in it, and what it looks like from far away.
+End: how it goes quiet, who breaks the rule last, somebody nobody expected, and the new problem.
+Then write the numbered lines and nothing else.`;
   return { system, user: `Rule: In this town, ${ruleOf(idea)}.\nWrite a plan and exactly ${count} lines.` };
 }
 
@@ -114,6 +129,16 @@ Rules for the scenes:
 - When a line is somebody's words, show the one who says them. An animal is never an actor, only a prop.
 - "crowd": how many other people are in the background, 0 to 20. Use it when the line is about everybody.
 - "props": animals and things that stand in the scene. When a line is about one of them, always put it in, once for each one there should be, up to 4: ["goose", "goose", "goose"].
+- "moment": a big moment that takes over the shot. Give one to every line where something falls, runs, breaks, gets stolen or goes wrong, and to at least a third of all lines. Leave it out for the others.
+  crash: the first actor falls out of the sky and hits the ground, or the "big-cake" when that is in props.
+  chase: the actors run after the first animal in props and knock everything over.
+  wall: the actors burst through a brick wall.
+  rain: it rains people, or the first animal in props, until the whole place is full.
+  grab: an animal in props snatches what the first actor holds.
+  dive: the first actor dives through the air and lands on the animal in props.
+  stare: silence, and the camera creeps up to one bored face, of the first animal in props or of the first actor.
+  six-seven: everybody does the "six, seven" hands.
+  launch: an explosion throws the actors high into the sky.
 - "hold": one thing in an actor's hands. Leave out "hold" and "props" when nothing fits.
 - The scene shows exactly what the line says. When the line is about something that is not in the lists, show the person it happens to, with the right face. Never leave a scene empty.
 - Stay in the same place while the story does, and change the camera and what people do. Use "close" for a funny face and "wide" for many people.
@@ -128,7 +153,8 @@ ${choices('extras', WORDS.extra)} (none, one or two)
 
 Answer with JSON only, in exactly this form, with one shot for every line, in order, and each shot on one line of text:
 {"title": "...", "cast": {"bus-driver": {"skin": "#75462c", "hair": "mohican", "hairColour": "#e8413c", "top": "coat", "topColour": "#f2b632", "legs": "#34406b", "extras": ["whistle"], "grown": true}}, "shots": [
-{"line": 1, "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]}]}`;
+{"line": 1, "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]},
+{"line": 2, "set": "street", "camera": "medium", "moment": "chase", "actors": [{"who": "narrator", "do": "run", "face": "angry"}], "crowd": 0, "props": ["goose"]}]}`;
   return { system, user: numbered(lines) };
 }
 

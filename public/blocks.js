@@ -1,4 +1,5 @@
 // The 3D side of the page: small previews of each shot, and drawing shots for the finished video.
+import { MOMENT_TIMES } from './stage-words.js';
 import { createStage } from './stage.js';
 
 const wait = (ms = 0) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -25,7 +26,7 @@ export function preview(shot, cast, look) {
       small = { look, canvas, stage: createStage(canvas, { theme: look, width: 360, height: 640 }) };
     }
     small.stage.show(frozenShot, frozenCast);
-    small.stage.draw(1, { blinks: false });
+    small.stage.draw(shot.moment ? (MOMENT_TIMES[shot.moment](2).at(-1) ?? 0.9) + 0.25 : 1, { blinks: false });
     if (previews.size > 300) previews.clear();
     previews.set(key, small.canvas.toDataURL('image/jpeg', 0.85));
   }).catch((err) => { console.error(err); previews.set(key, null); });

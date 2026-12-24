@@ -11,6 +11,7 @@ import { clipKey, clipPrompt, editPrompt, generateStoryboard, isStage, pictureKe
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
+import { soundsOf } from './sounds.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
 
 class Stopped extends Error {}
@@ -353,7 +354,7 @@ async function join(run) {
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(store.projectDir(project.id), 'exports', file);
   const { warnings, seconds, plain } = await joinFilm({
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: options.kind !== 'memory',
     effects: options.effects,
     captions: options.captions,

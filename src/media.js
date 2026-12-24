@@ -1,5 +1,6 @@
 // Which picture, clip and recording each shot uses. Kept in project.media, apart from the
 // scenes, so saving text in the page can never lose a finished clip.
+import { MOMENT_SECONDS } from '../public/stage-words.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectDir } from './storage.js';
@@ -54,7 +55,7 @@ export function speechPlan(project, scene) {
 }
 export function speechKey(project, scene) {
   const { recording } = mediaOf(project, scene.id);
-  return recording ? fingerprint('speech 2', recording.file, project.options.pitch) : fingerprint('speech 2', project.options.voice, speechPlan(project, scene));
+  return recording ? fingerprint('speech 6', recording.file, project.options.pitch) : fingerprint('speech 6', project.options.voice, speechPlan(project, scene));
 }
 export function currentSpeech(project, scene) {
   const { recording, speech } = mediaOf(project, scene.id);
@@ -73,7 +74,7 @@ export function setSpeech(project, sceneId, speech) {
 export function stageSeconds(project, scene) {
   const spoken = currentSpeech(project, scene)?.seconds;
   const words = spoken ? spoken + 0.15 : scene.durationSec;
-  return Math.max(words, scene === project.scenes.at(-1) ? ENDING : 0);
+  return Math.max(words, MOMENT_SECONDS[scene.stage?.moment] || 0, scene === project.scenes.at(-1) ? ENDING : 0);
 }
 const drawnKey = (project, scene) => stageKey(scene, project.options, project.cast, stageSeconds(project, scene));
 

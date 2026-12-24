@@ -21,12 +21,12 @@ test('the rule is not repeated when the idea already says "In this town"', () =>
 test('the huss story is ready to make', async () => {
   const { hussStory } = await import('../src/huss.js');
   const { scenes } = hussStory('few');
-  assert.equal(scenes.length, 38);
+  assert.equal(scenes.length, 29);
   assert.ok(scenes.every((s) => s.narration && s.visual && s.motion));
-  assert.equal(scenes.filter((s) => !s.still).length, 7);
+  assert.equal(scenes.filter((s) => !s.still).length, 5);
   const options = sanitizeOptions({ kind: 'story', look: 'cartoon', firstPerson: false, people: hussStory('few').people });
   const withMayor = scenes.filter((s) => /mayor|moustache/i.test(picturePrompt(s, options, true)));
-  assert.equal(withMayor.length, 5, 'the mayor is only mentioned in his own shots');
+  assert.equal(withMayor.length, 2, 'the mayor is only mentioned in his own shots');
   assert.ok(hussStory('none').scenes.every((s) => s.still));
 });
 
@@ -35,7 +35,7 @@ test('every person in the huss story is in its cast', async () => {
   const { scenes, cast } = hussStory('few');
   const people = scenes.flatMap((s) => s.stage.actors.map((a) => a.who));
   assert.deepEqual([...new Set(people)].filter((who) => !cast[who]), []);
-  assert.equal(scenes[0].stage.actors[1].do, 'pop');
+  assert.equal(scenes[0].stage.moment, 'crash');
 });
 
 test('3D shots from the AI writer are checked', () => {
@@ -120,4 +120,21 @@ test('corrected captions keep the moments when the words are said', async () => 
   const shown = captionsOf(lines);
   assert.equal(shown[0].text, 'Look at');
   assert.ok(shown.find((c) => c.text === 'my dug.').end < 2, 'nothing is left on screen in a pause');
+});
+
+test('lines where a lot happens get a big moment, also when the writer forgets it', () => {
+  const lines = ['In this town, geese are the police.', 'Then a goose stole my hat.', 'So I chased it.', 'Through a wall.', 'It rained hats.', 'I said, "Sorry."'];
+  const shots = lines.map((_, i) => ({ line: i + 1, set: 'street', actors: [{ who: 'narrator', do: 'run', face: 'angry' }], props: i === 1 ? ['goose'] : [] }));
+  const { scenes } = matchShots(JSON.stringify({ title: 'Geese', cast: {}, shots }), lines, 'toys');
+  assert.deepEqual(scenes.map((s) => s.stage.moment), [undefined, 'grab', 'chase', 'wall', 'rain', undefined]);
+  assert.deepEqual(scenes[3].stage.props, ['goose'], 'the goose is still being chased');
+});
+
+test('every big moment has sounds that fit in its shot', async () => {
+  const { WORDS } = await import('../public/stage-words.js');
+  const { soundsOf } = await import('../src/sounds.js');
+  for (const moment of WORDS.moment) for (const seconds of [1.3, 2, 5]) {
+    for (const s of soundsOf({ moment, props: ['goose'] }, seconds)) assert.ok(s.at >= 0 && s.volume > 0 && s.name, moment);
+  }
+  assert.deepEqual(soundsOf({ props: [] }, 2), []);
 });

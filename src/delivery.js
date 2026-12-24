@@ -13,6 +13,8 @@ const MOODS = {
   shock: { pitch: 1.1, speed: 0.95, gain: 2, swing: 0.77, lift: 2.1 },
   hush: { pitch: 0.92, speed: 0.84, gain: -4, swing: 0.39, lift: -0.7 },
   sad: { pitch: 0.92, speed: 0.86, gain: -2, swing: 0.66, lift: -2.8 },
+  // Calling somebody very, very sweetly: "Patriiick."
+  sweet: { pitch: 1.16, speed: 0.66, gain: 1, swing: 1, lift: 3.5 },
   smug: { pitch: 0.96, speed: 0.92, gain: 0, swing: 0.72, lift: -2.1 },
 };
 const NORMAL = { pitch: 1, speed: 1, gain: 0, pause: 0, swing: 0.75, lift: 0 };
@@ -74,6 +76,12 @@ export function split(text, magic) {
     if (hasWords(p.text)) lines.push({ ...p, text: p.text.trim() });
     else if (p.text.trim() && lines.length) lines.at(-1).text += p.text.trim();
   }
+  // "I said, "I'm nine."" is said in one go. A couple of words on their own are hard to understand.
+  const words = (p) => p.text.split(/\s+/).length;
+  for (let i = lines.length - 1; i > 0; i -= 1) {
+    const [before, said] = [lines[i - 1], lines[i]];
+    if (said.kind === 'said' && before.kind === 'told' && words(before) < 3 && words(said) < 4 && /,$/.test(before.text)) lines.splice(i - 1, 2, { text: `${before.text} ${said.text}`, kind: 'told' });
+  }
   return lines;
 }
 
@@ -89,7 +97,8 @@ export function delivery({ text, stage }, { at, count, magic, pitch }) {
     const waits = i > 0 && /(\.\.\.|…)["”]?$/.test(pieces[i - 1].text);
     const row = p.kind === 'magic' && SOUNDS[magic];
     const sound = row && row[p.again % row.length];
-    const how = sound ? { ...NORMAL, ...PANT } : p.kind === 'magic' ? { ...NORMAL, ...MAGIC, pitch: MAGIC.pitch * 1.08 ** p.again } : { ...tone };
+    const sweet = p.kind === 'said' && /([a-z])\1{2,}/i.test(p.text);
+    const how = sweet ? { ...NORMAL, ...MOODS.sweet } : sound ? { ...NORMAL, ...PANT } : p.kind === 'magic' ? { ...NORMAL, ...MAGIC, pitch: MAGIC.pitch * 1.08 ** p.again } : { ...tone };
     if (p.kind === 'said') {
       how.pitch *= SPOKEN;
       how.gain += 2;

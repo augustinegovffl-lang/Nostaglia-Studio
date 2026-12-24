@@ -220,7 +220,7 @@ export function picturePrompt(scene, options, withReference) {
 // The star of the user's picture, redrawn once in the chosen style. Every shot copies this one.
 export const starPrompt = (options) => [
   options.person
-    ? 'Turn the person in image 1 into an original made character. Keep what makes them easy to recognise: hair colour and hairstyle, skin colour, glasses, beard, hat, and the colours and type of their clothes.'
+    ? 'Turn the person in image 1 into an original made character. Keep what makes them easy to recognise: the same hairstyle and hair colour, the same skin colour, the same expression and the same clothes in the same colours. Add nothing to the face or head that image 1 does not show.'
     : 'Show the main subject of image 1 again, easy to recognise: the same colours, markings, shape, clothes and details.',
   'Only this one subject, the whole of it from top to bottom, in the middle, facing the viewer, on a plain light background.',
   LOOKS[options.look].prompt, NO_TEXT,
@@ -246,7 +246,7 @@ export const pictureKey = (scene, o, star) => fingerprint(
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);
 
-export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 2', scene.stage, cast, o.look, seconds);
+export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 3', scene.stage, cast, o.look, seconds);
 
 export function totalDuration(scenes) {
   return scenes.reduce((sum, s) => sum + s.durationSec, 0);

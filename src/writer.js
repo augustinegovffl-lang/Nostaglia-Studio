@@ -81,6 +81,29 @@ function rescue(answer) {
   return data;
 }
 
+// The big moment a line asks for, when the model forgot to give it one.
+const MOMENT_WORDS = [
+  ['six-seven', /\bsix[ ,-]*seven\b|\b67\b/i],
+  ['wall', /\bthrough (a|the|two|three|every) (\w+ )?(wall|door|fence|window)s?\b/i],
+  ['rain', /\b(rained|raining|rains|pours|poured|everywhere)\b/i],
+  ['launch', /\b(explod\w*|blew up|blows up|into the (sky|air|clouds)|to the moon)\b/i],
+  ['chase', /\b(chas\w+|ran after|runs? after|ran away|runs? away|got away)\b|^(then )?(through|down|past|across) (a|the|my)\b/i],
+  ['grab', /\b(stole|steals?|snatch\w*|grabbed|took) (my|the|his|her|a)\b/i],
+  ['dive', /\b(dived?|dove|tackl\w+|jumped on|caught)\b/i],
+  ['crash', /\b(crash\w*|fell|falls|lands|landed|dropped)\b/i],
+  ['stare', /\b(did not care|didn't care|said nothing|didn't blink|did not blink|stared|stares)\b/i],
+];
+const ANIMALS = ['rabbit', 'goose', 'pigeon', 'dog', 'cat', 'snail'];
+function momentOf(shot, actors, props) {
+  const animal = props.some((p) => ANIMALS.includes(p));
+  const told = String(shot.line ?? '').replace(/["“][^"”]*["”]/g, (said) => (/six/i.test(said) ? said : ''));
+  const moment = WORDS.moment.includes(shot.moment) ? shot.moment : MOMENT_WORDS.find(([, words]) => words.test(told))?.[0];
+  // These need an animal, or somebody to happen to.
+  if (['grab', 'dive'].includes(moment) && !animal) return undefined;
+  if (['crash', 'wall', 'launch', 'chase'].includes(moment) && !actors.length) return undefined;
+  return moment;
+}
+
 // The model sometimes puts a thing to hold among the props or an animal among the people, or leaves a scene empty.
 function tidyStage(shot) {
   const named = (Array.isArray(shot.actors) ? shot.actors : []).map((a) => ({ ...a, who: slug(a?.who) })).filter((a) => a.who);
@@ -101,7 +124,7 @@ function tidyStage(shot) {
     if (['town', 'street', 'square'].includes(shot.set)) Object.assign(crowd, { count: 14, do: 'look', face: 'shocked' });
     else actors.push({ who: 'narrator', do: 'look', face: 'shocked' });
   }
-  return { ...shot, actors, crowd, props };
+  return { ...shot, actors, crowd, props, moment: momentOf(shot, actors, props) };
 }
 
 // Find the JSON in the model's answer and check it. Returns null when it can't be used.
@@ -174,7 +197,14 @@ export function matchShots(answer, lines, look, kind) {
   const pets = Object.fromEntries([...lines.join(' ').matchAll(new RegExp(`\\b(${WORDS.prop.join('|')}),? (?:called |named )?([A-Z][a-z]+)`, 'g'))].map(([, animal, name]) => [slug(name), animal]));
   for (const shot of matched) for (const actor of Array.isArray(shot?.actors) ? shot.actors : []) if (actor) actor.who = pets[slug(actor.who)] ?? actor.who;
   for (const name of Object.keys(pets)) for (const who of Object.keys(data.cast ?? {})) if (slug(who) === name) delete data.cast[who];
-  return parseShots(JSON.stringify({ ...data, shots: matched.map((s, i) => ({ ...(s ?? spare), line: lines[i] })) }), lines.length);
+  const story = parseShots(JSON.stringify({ ...data, shots: matched.map((s, i) => ({ ...(s ?? spare), line: lines[i] })) }), lines.length);
+  // Whoever is being chased stays in the chase from one shot to the next.
+  const runs = (shot) => ['grab', 'chase', 'wall'].includes(shot?.stage?.moment);
+  story?.scenes.forEach((shot, i, all) => {
+    if (!runs(shot) || !runs(all[i - 1]) || shot.stage.props.some((p) => ANIMALS.includes(p))) return;
+    shot.stage.props = [...all[i - 1].stage.props.filter((p) => ANIMALS.includes(p) || p === 'cabbage'), ...shot.stage.props].slice(0, 4);
+  });
+  return story;
 }
 
 export async function writeStory({ idea, count, look, kind }, tell) {

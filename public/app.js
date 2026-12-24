@@ -84,7 +84,7 @@ const FORMS = {
   story: {
     title: 'What is the strange rule in this town?', hint: 'Write one silly rule. The app invents the characters and the rest of the story.',
     placeholder: 'In this town, everyone has to dance before opening a door', look: 'toys',
-    lengths: [[38, 'About 60 seconds'], [28, 'About 45 seconds'], [20, 'About 30 seconds']],
+    lengths: [[28, 'About 60 seconds'], [21, 'About 45 seconds'], [14, 'About 30 seconds']],
   },
   star: {
     title: 'What should they do?', hint: 'Say who or what it is, and one silly thing that happens. The app writes the rest.',
@@ -191,8 +191,8 @@ $('#surprise').addEventListener('click', () => {
 });
 
 // The huss story is already written, so its shots go straight to the picture maker.
-const HUSS = 'In this town, every time you say "huss, huss, huss," a new kid pops out of thin air';
-$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 38 shots, so you can ignore Length.'; });
+const HUSS = 'In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky';
+$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 29 shots, so you can ignore Length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS[formKind()].hint; });
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
@@ -398,6 +398,8 @@ const NAMES = {
   look: 'look up', 'blanket-ball': 'ball in a bed', medium: 'normal', low: 'from below', high: 'from above', wide: 'far away', close: 'close up',
   tongue: 'tongue out', teeth: 'big front teeth', wobbly: 'wobbly mouth',
   hoop: 'on the hoop', balcony: 'on the balcony', van: 'driving the van', back: 'behind the others', tiptoe: 'tiptoe', none: 'none', puffed: 'puffed cheeks',
+  crash: 'fall from the sky', chase: 'a chase', wall: 'through a wall', rain: 'it rains people or animals', grab: 'something gets stolen', dive: 'slow motion dive', stare: 'long bored stare',
+  'six-seven': '6 7 hands', launch: 'explosion', offer: 'kneel and hold it out', pant: 'out of breath', 'big-cake': 'giant cake',
 };
 const nameOf = (word) => { const n = NAMES[word] || word.replaceAll('-', ' '); return n[0].toUpperCase() + n.slice(1); };
 
@@ -432,6 +434,7 @@ function stageControls(scene) {
           fill();
         }, { names: (n) => (n ? String(n) : 'Nobody') }),
         ...(stage.crowd ? [choose('What they do', WORDS.do, stage.crowd.do, set(stage.crowd, 'do')), choose('Their faces', WORDS.face, stage.crowd.face, set(stage.crowd, 'face'))] : []),
+        choose('Big moment', WORDS.moment, stage.moment, set(stage, 'moment'), { none: 'None' }),
         choose('Extra thing', WORDS.prop, stage.props[0], (p) => { stage.props = p ? [p, ...stage.props.slice(1)] : []; redraw(); }, { none: 'Nothing' }),
       ]),
       ...stage.actors.map((actor, n) => el('div', { class: 'person' }, [
