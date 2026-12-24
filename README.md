@@ -4,7 +4,7 @@ Type a strange rule for a funny "In this town" story, or a memory, press one but
 
 1. Choose **Funny weird story** or **A memory**, type your idea, pick a look, and choose **Make my video**, or **Show me the pictures first** to check them before the slower part.
 2. The app writes the shots, makes each one, and joins everything with voice, captions and sound into a 1080×1920 MP4. The **Blocky 3D world** and **Cube 3D world** looks are real 3D scenes drawn by the page itself, so it has to stay open while they are drawn. The other looks use the AI picture and video models.
-3. Change any shot. In the 3D looks, choose another place, camera, action or face, and dress the characters. In the others, ask for a change in plain words, try another picture, use your own photo, edit the words or record your voice. Under **Voice, music and look** you can choose how high the voice is; new stories start with a fast, high one. **Update my video** makes only what changed.
+3. Change any shot. In the 3D looks, choose another place, camera, action or face, and dress the characters. In the others, ask for a change in plain words, try another picture, use your own photo, edit the words, or use your own voice instead of the narrator. Under **Voice, music and look** you can choose how high the voice is; new stories start with a fast, high one. **Update my video** makes only what changed.
 4. **Save to Downloads** when you like it.
 
 ## Install or update on a Mac
@@ -78,8 +78,10 @@ server.js            HTTP server and API routes (Node built-ins only)
 src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
-src/huss.js          The ready-made huss story
-src/sounds.js        Original background tune and whoosh
+src/huss.js          The ready-made huss story, with its scenes
+src/ready-stories.js Finished scripts behind "Surprise me"
+public/stage-moments.js  Big moments in 3D: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
+src/sounds.js        Piano tune and the sounds of the big moments, all made in code
 src/comfy.js         Sends picture and clip jobs to ComfyUI
 src/local.js         Finds the AI tools, starts and stops ComfyUI
 src/media.js         Versions of each picture and clip, and what needs making again

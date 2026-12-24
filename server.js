@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
 import { sanitizeScenes, sanitizeOptions, cleanIdea, isStage, sceneTotal, LOOKS } from './src/storyboard.js';
 import { hussStory } from './src/huss.js';
+import { READY } from './src/ready-stories.js';
 import { RULES } from './src/stories.js';
 import * as budget from './src/budget.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
@@ -170,7 +171,7 @@ async function handle(req, res) {
     if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
     if (a === 'choices' && m === 'GET') {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false }]) => ({ id, label, stage }));
-      return send(res, 200, { looks, rules: RULES, voices: await listVoices() });
+      return send(res, 200, { looks, rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
     }
     if (a === 'quit' && m === 'POST') {
       send(res, 200, { ok: true });

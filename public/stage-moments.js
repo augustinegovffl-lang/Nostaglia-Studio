@@ -360,6 +360,7 @@ export function createMoments({ THREE, block, group, paint, person, stranger, ac
       const animal = animalsOf(shot)[0];
       const pet = animal ? group(scene, actors.length ? 0.95 : 0, 0, 0.5) : null;
       if (pet) { things[animal](pet); pet.scale.setScalar(1.2); pet.rotation.y = actors.length ? -0.25 : 0; }
+      if (animal === 'goose' && shot.props.includes('cabbage')) { const g = group(pet, 0, 2.0, 1.25); things.cabbage(g); pet.rotation.y = -0.75; }
       if (actors[0]?.do === 'offer' && !actors[0].hold && shot.props.includes('cabbage')) heldBy(actors[0], 'cabbage');
       return {
         update(t) {
@@ -368,7 +369,7 @@ export function createMoments({ THREE, block, group, paint, person, stranger, ac
         },
         aim(t) {
           const p = smooth(t / Math.max(1.4, seconds * 0.95)) ** 1.2;
-          const eye = pet ? [pet.position.x, animal === 'goose' ? 2.4 : 1.45, 0.8] : [0, 2.45, 0.2];
+          const eye = pet ? [pet.position.x - (pet.rotation.y < -0.5 ? 0.75 : 0), animal === 'goose' ? 2.4 : 1.45, 0.8] : [0, 2.45, 0.2];
           return { from: between([eye[0] * 0.4 + 0.2, eye[1] + 0.7, 7.6], [eye[0] - (pet && actors.length ? 0.35 : 0), eye[1] + 0.2, eye[2] + 3.1], p), to: between([0, 1.35, 0], eye, p) };
         },
       };
@@ -393,6 +394,35 @@ export function createMoments({ THREE, block, group, paint, person, stranger, ac
           });
         },
         aim: (t) => ({ from: [0.3, 3.1, 9.4 - Math.abs(Math.sin(t * 9)) * 0.7], to: [0, 2.3, -1], roll: Math.sin(t * 9) * 0.05 }),
+      };
+    },
+
+    // Somebody opens their front door, sees who is there, and slams it shut.
+    door({ scene, actors, seconds, shot }) {
+      const [open, shut] = MOMENT_TIMES.door(seconds);
+      const [host, ...guests] = actors.length ? actors : [extra(scene, 21)];
+      const wall = '#4fc3c7';
+      for (const s of [-1, 1]) block(scene, [3.4, 5, 0.4], [s * 2.75, 2.5, 0], wall);
+      block(scene, [9, 2.6, 0.4], [0, 5.6, 0], wall);
+      block(scene, [9.6, 0.5, 1.4], [0, 7, 0.3], '#24788f');
+      block(scene, [9, 7, 0.1], [0, 3.5, -3.4], '#cfe6ff', 0);
+      block(scene, [9, 0.1, 3.4], [0, 0.05, -1.7], '#dcb98a', 0);
+      for (const s of [-1, 1]) block(scene, [0.24, 4.4, 0.6], [s * 1.08, 2.2, 0.02], '#ffffff');
+      block(scene, [2.4, 0.24, 0.6], [0, 4.4, 0.02], '#ffffff');
+      block(scene, [2.6, 0.2, 1], [0, 0.1, 0.7], '#e6dccb');
+      const hinge = group(scene, -0.96, 0, 0.1);
+      block(hinge, [1.92, 4.2, 0.2], [0.96, 2.2, 0], '#e8413c');
+      block(hinge, [0.2, 0.2, 0.3], [1.68, 2.1, 0.08], '#ffd34d');
+      for (const y of [1.2, 3.1]) block(hinge, [1.2, 1.2, 0.06], [0.96, y, 0.1], '#c93630');
+      const crowd = Array.from({ length: Math.min(10, shot.crowd?.count || 0) }, (_, i) => ({ ...extra(scene, 90 + i), i }));
+      return {
+        update(t) {
+          hinge.rotation.y = -1.9 * (smooth((t - open) / 0.35) - smooth((t - shut + 0.12) / 0.12)) + (t > shut ? Math.exp(-(t - shut) * 9) * Math.sin((t - shut) * 50) * 0.06 : 0);
+          put(host, t, { z: -1.1, face: t < open + 0.5 ? 'happy' : host.face });
+          guests.forEach((a, i) => put(a, t, { x: (i - (guests.length - 1) / 2) * 1.9, z: 2.6, turn: Math.PI }));
+          crowd.forEach((a) => put(a, t, { x: ((a.i % 5) - 2) * 1.5 + (Math.floor(a.i / 5) % 2) * 0.6, z: 4.2 + Math.floor(a.i / 5) * 1.4, turn: Math.PI, as: 'wave', face: 'happy' }));
+        },
+        aim: (t) => ({ from: [1.1, 5.2 - smooth(t / seconds) * 0.5, 15.6 - smooth(t / seconds) * 1.4], to: [0, 2.1, 0], shake: jolt(t, shut, 0.35) }),
       };
     },
 

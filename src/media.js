@@ -55,7 +55,7 @@ export function speechPlan(project, scene) {
 }
 export function speechKey(project, scene) {
   const { recording } = mediaOf(project, scene.id);
-  return recording ? fingerprint('speech 6', recording.file, project.options.pitch) : fingerprint('speech 6', project.options.voice, speechPlan(project, scene));
+  return recording ? fingerprint('speech 7', recording.file, project.options.pitch) : fingerprint('speech 7', project.options.voice, speechPlan(project, scene));
 }
 export function currentSpeech(project, scene) {
   const { recording, speech } = mediaOf(project, scene.id);

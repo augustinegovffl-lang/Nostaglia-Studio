@@ -21,9 +21,9 @@ test('the rule is not repeated when the idea already says "In this town"', () =>
 test('the huss story is ready to make', async () => {
   const { hussStory } = await import('../src/huss.js');
   const { scenes } = hussStory('few');
-  assert.equal(scenes.length, 29);
+  assert.equal(scenes.length, 32);
   assert.ok(scenes.every((s) => s.narration && s.visual && s.motion));
-  assert.equal(scenes.filter((s) => !s.still).length, 5);
+  assert.equal(scenes.filter((s) => !s.still).length, 6);
   const options = sanitizeOptions({ kind: 'story', look: 'cartoon', firstPerson: false, people: hussStory('few').people });
   const withMayor = scenes.filter((s) => /mayor|moustache/i.test(picturePrompt(s, options, true)));
   assert.equal(withMayor.length, 2, 'the mayor is only mentioned in his own shots');
@@ -137,4 +137,19 @@ test('every big moment has sounds that fit in its shot', async () => {
     for (const s of soundsOf({ moment, props: ['goose'] }, seconds)) assert.ok(s.at >= 0 && s.volume > 0 && s.name, moment);
   }
   assert.deepEqual(soundsOf({ props: [] }, 2), []);
+});
+
+test('an idea with a finished script skips the writing', async () => {
+  const { READY } = await import('../src/ready-stories.js');
+  for (const [rule, lines] of Object.entries(READY)) {
+    assert.ok(lines[0].startsWith('In this town, '), rule);
+    assert.ok(lines.length === 28 && lines.every((l) => l.length < 110), rule);
+    let asked = 0;
+    const story = await writeStory({ idea: `In this town, ${rule}`, count: 28, look: 'toys', kind: 'story' }, async () => {
+      asked += 1;
+      return JSON.stringify({ title: 'T', cast: {}, shots: lines.map((_, i) => ({ line: i + 1, set: 'street', actors: [{ who: 'narrator' }] })) });
+    });
+    assert.equal(asked, 1, 'only the pictures are asked for');
+    assert.deepEqual(story.scenes.map((s) => s.narration), lines);
+  }
 });

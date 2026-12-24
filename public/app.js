@@ -99,6 +99,7 @@ const FORMS = {
   },
 };
 let rules = [];
+let readyRules = [];
 let looks = [];
 const is3d = (look) => !!looks.find((l) => l.id === look)?.stage;
 const isOwn = () => project.options.kind === 'own';
@@ -185,14 +186,17 @@ document.addEventListener('paste', (e) => {
   setStar(file);
 });
 $('#surprise').addEventListener('click', () => {
-  const others = rules.filter((r) => !$('#idea').value.endsWith(r));
-  $('#idea-hint').textContent = FORMS.story.hint;
-  $('#idea').value = `In this town, ${others[Math.floor(Math.random() * others.length)]}`;
+  // Ideas with a finished script come first, each of them once.
+  const others = readyRules.length ? readyRules : rules.filter((r) => !$('#idea').value.endsWith(r));
+  const rule = others[Math.floor(Math.random() * others.length)];
+  $('#idea-hint').textContent = readyRules.length ? 'The script for this one is finished already. Change the idea and the app writes a new one.' : FORMS.story.hint;
+  readyRules = readyRules.filter((r) => r !== rule);
+  $('#idea').value = `In this town, ${rule}`;
 });
 
 // The huss story is already written, so its shots go straight to the picture maker.
 const HUSS = 'In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky';
-$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 29 shots, so you can ignore Length.'; });
+$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is ready with its 32 shots, so you can ignore Length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS[formKind()].hint; });
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
@@ -399,7 +403,7 @@ const NAMES = {
   tongue: 'tongue out', teeth: 'big front teeth', wobbly: 'wobbly mouth',
   hoop: 'on the hoop', balcony: 'on the balcony', van: 'driving the van', back: 'behind the others', tiptoe: 'tiptoe', none: 'none', puffed: 'puffed cheeks',
   crash: 'fall from the sky', chase: 'a chase', wall: 'through a wall', rain: 'it rains people or animals', grab: 'something gets stolen', dive: 'slow motion dive', stare: 'long bored stare',
-  'six-seven': '6 7 hands', launch: 'explosion', offer: 'kneel and hold it out', pant: 'out of breath', 'big-cake': 'giant cake',
+  'six-seven': '6 7 hands', launch: 'explosion', door: 'door slammed shut', offer: 'kneel and hold it out', pant: 'out of breath', 'big-cake': 'giant cake',
 };
 const nameOf = (word) => { const n = NAMES[word] || word.replaceAll('-', ' '); return n[0].toUpperCase() + n.slice(1); };
 
@@ -758,12 +762,13 @@ const poll = setInterval(async () => {
 }, 2000);
 
 (async function boot() {
-  const { looks: all, voices, rules: ideas } = await api('/api/choices');
+  const { looks: all, voices, rules: ideas, ready } = await api('/api/choices');
   looks = all;
   for (const s of document.querySelectorAll('.voices')) {
     s.append(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...voices.map((v) => el('option', { value: v.name, textContent: v.label })));
   }
   rules = ideas;
+  readyRules = ready;
   setUpForm();
   await refreshStatus();
   const budget = await api('/api/budget');

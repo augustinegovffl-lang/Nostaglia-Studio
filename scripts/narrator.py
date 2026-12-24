@@ -66,8 +66,8 @@ QUIET = 0.012
 OUT_RATE = 48000
 LOUDNESS = 0.08  # the same for every piece, so that only the delivery makes some louder
 LEAD = "And he goes... "
-FASTEST = 5.7  # syllables in a second
-FASTEST_SHORT = 4.6  # two or three words need more time to be understood
+FASTEST = 6.2  # syllables in a second
+FASTEST_SHORT = 5.2  # two or three words need more time to be understood
 
 
 def syllables(text):

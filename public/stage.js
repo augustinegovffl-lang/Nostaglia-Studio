@@ -979,7 +979,7 @@ export function createStage(canvas, { theme = 'toys', width = 1080, height = 192
     const actors = shot.actors.map((a, i) => ({ ...a, body: person(scene, cast[a.who] || stranger(a.who.length * 31 + i), i + 1) }));
     if (shot.moment) {
       const moment = moments[shot.moment]({ scene, shot, actors, seconds: seconds || 2 });
-      if (shot.crowd && !['rain', 'six-seven', 'chase'].includes(shot.moment)) updates.push(bystanders(scene, shot.crowd));
+      if (shot.crowd && !['rain', 'six-seven', 'chase', 'door'].includes(shot.moment)) updates.push(bystanders(scene, shot.crowd));
       updates.push(moment.update);
       return { scene, update: (t) => updates.forEach((u) => u(t)), aimAt: moment.aim };
     }

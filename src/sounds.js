@@ -124,6 +124,7 @@ export function soundsOf(stage, seconds) {
     rain: () => each('thud', 0.25),
     grab: () => [...each('whoosh', 0.45, 0.2), ...(goose.length ? each('honk', 0.22) : [])],
     dive: () => [{ name: 'whoosh', at: 0.05, volume: 0.6 }, ...each('thud', 0.8), ...(goose.length ? each('honk', 0.35, -0.08) : [])],
+    door: () => [{ name: 'thud', at: at[1], volume: 0.7 }],
     launch: () => [...each('boom', 0.85), ...each('rise', 0.25, -0.12)],
   }[moment]?.() || [];
 }

@@ -5,7 +5,7 @@ export const WORDS = {
   do: ['stand', 'walk', 'tiptoe', 'run', 'jump', 'dance', 'wave', 'point', 'panic', 'cry', 'shout', 'whisper', 'cheer', 'salute',
     'throw', 'pop', 'fall', 'sit', 'sleep', 'shrug', 'look', 'breathe-in', 'breathe-out', 'hold-breath', 'offer', 'pant', 'six-seven'],
   // A big moment takes over the whole shot: who moves how, and the camera.
-  moment: ['crash', 'chase', 'wall', 'rain', 'grab', 'dive', 'stare', 'six-seven', 'launch'],
+  moment: ['crash', 'chase', 'wall', 'rain', 'grab', 'dive', 'stare', 'six-seven', 'launch', 'door'],
   face: ['happy', 'calm', 'shocked', 'scared', 'sad', 'angry', 'smug', 'puffed', 'sleepy'],
   spot: ['left', 'middle', 'right', 'back', 'hoop', 'balcony', 'van'],
   hold: ['ball', 'pineapple', 'pizza', 'umbrella', 'book', 'phone', 'cake', 'sandwich', 'cabbage'],
@@ -26,11 +26,12 @@ export const MOMENT_TIMES = {
   dive: (seconds) => [Math.min(1.15, Math.max(0.8, seconds * 0.5))],
   stare: () => [],
   'six-seven': () => [],
+  door: (seconds) => [0.25, Math.max(1.1, seconds - 0.65)],
   launch: (seconds) => [seconds > 2 ? 0.7 : 0.4],
 };
 
 // A moment needs time to be seen, also when its line is short.
-export const MOMENT_SECONDS = { crash: 1.7, chase: 1.25, wall: 1.7, rain: 2.4, grab: 1.7, dive: 2.3, stare: 1.6, 'six-seven': 1.7, launch: 1.9 };
+export const MOMENT_SECONDS = { crash: 1.7, chase: 1.25, wall: 1.7, rain: 2.4, grab: 1.7, dive: 2.3, stare: 1.6, 'six-seven': 1.7, launch: 1.9, door: 2.3 };
 
 const pick = (list, value, fallback) => (list.includes(value) ? value : fallback);
 const colour = (value, fallback) => (/^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback);

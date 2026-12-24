@@ -7,6 +7,7 @@ export const RULES = [
   'the pigeons are in charge of the traffic',
   'you can only whisper on Tuesdays, or your hat grows',
   'every sandwich has to be introduced by name before you eat it',
+  'every time you lie, a goose appears',
   'the mayor is a goose, and nobody is allowed to mention it',
   'if you sneeze, you swap shoes with the nearest person',
   'homework is delivered by a very tired ghost',
@@ -138,6 +139,7 @@ Rules for the scenes:
   dive: the first actor dives through the air and lands on the animal in props.
   stare: silence, and the camera creeps up to one bored face, of the first animal in props or of the first actor.
   six-seven: everybody does the "six, seven" hands.
+  door: the first actor opens their front door, sees who is there, and slams it shut.
   launch: an explosion throws the actors high into the sky.
 - "hold": one thing in an actor's hands. Leave out "hold" and "props" when nothing fits.
 - The scene shows exactly what the line says. When the line is about something that is not in the lists, show the person it happens to, with the right face. Never leave a scene empty.

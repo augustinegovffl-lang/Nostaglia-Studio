@@ -6,7 +6,8 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { linesPrompt, STAR, storyPrompt } from './stories.js';
+import { READY } from './ready-stories.js';
+import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
@@ -83,6 +84,7 @@ function rescue(answer) {
 
 // The big moment a line asks for, when the model forgot to give it one.
 const MOMENT_WORDS = [
+  ['door', /\b(open\w*|clos\w+|slam\w*|shut) the door\b/i],
   ['six-seven', /\bsix[ ,-]*seven\b|\b67\b/i],
   ['wall', /\bthrough (a|the|two|three|every) (\w+ )?(wall|door|fence|window)s?\b/i],
   ['rain', /\b(rained|raining|rains|pours|poured|everywhere)\b/i],
@@ -100,7 +102,7 @@ function momentOf(shot, actors, props) {
   const moment = WORDS.moment.includes(shot.moment) ? shot.moment : MOMENT_WORDS.find(([, words]) => words.test(told))?.[0];
   // These need an animal, or somebody to happen to.
   if (['grab', 'dive'].includes(moment) && !animal) return undefined;
-  if (['crash', 'wall', 'launch', 'chase'].includes(moment) && !actors.length) return undefined;
+  if (['crash', 'wall', 'launch', 'chase', 'door'].includes(moment) && !actors.length) return undefined;
   return moment;
 }
 
@@ -215,7 +217,8 @@ export async function writeStory({ idea, count, look, kind }, tell) {
     }
     throw new Error(UNREADABLE);
   };
-  const lines = await twice({ ...linesPrompt({ idea, count, kind }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
+  const ready = kind !== 'star' && count >= 28 && READY[ruleOf(idea)];
+  const lines = ready || await twice({ ...linesPrompt({ idea, count, kind }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
   return twice({ ...storyPrompt({ look, lines, kind }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
 }
 
