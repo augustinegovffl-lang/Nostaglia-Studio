@@ -161,6 +161,8 @@ export function wordTime(words, i, end = false) {
   return `${name}#${words.slice(0, n + 1).filter((w) => plain(w) === name).length}${end ? '.end' : ''}`;
 }
 
+// The word that gets the colour. A small word is never the important one.
+const keyOf = (words, n, strong) => (/^(the|a|an|my|his|her|our|it|and|then|so|to|on|in|of|is|was)$/.test(plain(words[n] || '')) ? strong.find((k) => k >= n) ?? strong.at(-1) ?? n : n);
 const regular = (id) => ({ narrator: 'kevin', kevin: 'kevin', mayor: 'mayor', mom: 'mom', mother: 'mom', mum: 'mom', dad: 'dad', father: 'dad', grandma: 'grandma', granny: 'grandma', police: 'greg', officer: 'greg', policeman: 'greg', cop: 'greg', guard: 'greg', friend: 'mike', 'best-friend': 'mike', mike: 'mike', chad: 'chad', dave: 'dave', greg: 'greg' })[id] || id;
 
 export function readStory({ scenes = [], cast = {} }) {
@@ -223,7 +225,7 @@ export function readStory({ scenes = [], cast = {} }) {
     const strong = [...words.keys()].filter((n) => plain(words[n]).length > 3 && !/^(this|that|then|than|with|they|them|have|from|just|want|wanted|every|time|were|been|about|there|their|what|when|said|very|into|also|much|always|somebody|everybody|because|before|after|only|like|your|goes)$/.test(plain(words[n])));
     return {
       i, text, words, told, quotes, star, chase, who: [...new Set([star, ...mentions, ...actors.map((a) => a.who)].filter(Boolean))], speaker, listener, act, actors, moment, beasts, item, loot: loot || null, ride, crowd, place, light, mayorIs: { ...memory.goose },
-      cake: /\b(cake|wedding)\b/i.test(told) || (stage.props || []).includes('big-cake'), quiet: QUIET.test(told), dark: /\b(completely|totally|pitch|very|so|all) (dark|black)\b|\bno light\b|\bcould ?n[o']t see\b/i.test(told), bright: /\b(bright(er|est)?|on fire|burning)\b/i.test(told), perch: beasts.length && /\b(sitting|sat|sits|standing|stood|stands|asleep|sleeping|sleeps) on (it|the|top|my|his|her)\b/i.test(told) ? beasts[0].kind : null, turn: /^(but|then|turns out|suddenly)\b/i.test(told), key: moment?.at ?? act.at ?? strong.at(-1) ?? words.length - 1, strong, once: /^in this town/i.test(text),
+      cake: /\b(cake|wedding)\b/i.test(told) || (stage.props || []).includes('big-cake'), quiet: QUIET.test(told), dark: /\b(completely|totally|pitch|very|so|all) (dark|black)\b|\bno light\b|\bcould ?n[o']t see\b/i.test(told), bright: /\b(bright(er|est)?|on fire|burning)\b/i.test(told), perch: beasts.length && /\b(sitting|sat|sits|standing|stood|stands|asleep|sleeping|sleeps) on (it|the|top|my|his|her)\b/i.test(told) ? beasts[0].kind : null, turn: /^(but|then|turns out|suddenly)\b/i.test(told), key: keyOf(words, moment?.kind === 'moon' && !moonTalks ? moment.to : moment?.at ?? act.at ?? strong.at(-1) ?? words.length - 1, strong), strong, once: /^in this town/i.test(text),
     };
   });
 }
