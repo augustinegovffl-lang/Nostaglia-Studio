@@ -1026,6 +1026,150 @@
     ]
    }
   },
+  "cow": {
+   "file": "cow.flac",
+   "what": "a cow moos",
+   "kind": "hit",
+   "seconds": 1.76,
+   "hit": 0.633,
+   "from": {
+    "freesound": 233130,
+    "title": "Cow - Moo 1 - 96kHz.wav",
+    "by": "JarredGibb",
+    "cut": [
+     0.74,
+     2.5
+    ]
+   }
+  },
+  "cat": {
+   "file": "cat.flac",
+   "what": "a cat meows",
+   "kind": "hit",
+   "seconds": 0.58,
+   "hit": 0.04,
+   "from": {
+    "freesound": 262312,
+    "title": "Cat Meow1.wav",
+    "by": "steffcaffrey",
+    "cut": [
+     0,
+     0.58
+    ]
+   }
+  },
+  "pigeon": {
+   "file": "pigeon.flac",
+   "what": "a pigeon coos",
+   "kind": "hit",
+   "seconds": 1.35,
+   "hit": 0.309,
+   "from": {
+    "freesound": 319512,
+    "title": "pigeon.wav",
+    "by": "squashy555",
+    "cut": [
+     0.5,
+     1.85
+    ]
+   }
+  },
+  "tractor": {
+   "file": "tractor.ogg",
+   "what": "a tractor starts and runs",
+   "kind": "hit",
+   "seconds": 4.25,
+   "hit": 0.13,
+   "from": {
+    "freesound": 256808,
+    "title": "tractor-engine-start.wav",
+    "by": "radwoc",
+    "cut": [
+     0.15,
+     4.4
+    ]
+   }
+  },
+  "engine-start": {
+   "file": "engine-start.flac",
+   "what": "a car engine starts",
+   "kind": "hit",
+   "seconds": 2.4,
+   "hit": 0.644,
+   "from": {
+    "freesound": 401558,
+    "title": "SFX_Car_Engine_Outside_Start.wav",
+    "by": "GiocoSound",
+    "cut": [
+     0,
+     2.4
+    ]
+   }
+  },
+  "switch": {
+   "file": "switch.flac",
+   "what": "a big light switch",
+   "kind": "hit",
+   "seconds": 0.59,
+   "hit": 0.048,
+   "from": {
+    "freesound": 249931,
+    "title": "pressing a light toggle switch",
+    "by": "hintringer",
+    "cut": [
+     0.66,
+     1.25
+    ]
+   }
+  },
+  "lights-on": {
+   "file": "lights-on.flac",
+   "what": "big lights come on with a clunk",
+   "kind": "hit",
+   "seconds": 2.5,
+   "hit": 0.031,
+   "from": {
+    "freesound": 262510,
+    "title": "Gym Lights Powering Up",
+    "by": "OBXJohn",
+    "cut": [
+     7.1,
+     9.6
+    ]
+   }
+  },
+  "door-slam": {
+   "file": "door-slam.flac",
+   "what": "a door slams",
+   "kind": "hit",
+   "seconds": 0.65,
+   "hit": 0.095,
+   "from": {
+    "freesound": 413274,
+    "title": "Door Slam",
+    "by": "Timmeh515",
+    "cut": [
+     0.5,
+     1.15
+    ]
+   }
+  },
+  "knock": {
+   "file": "knock.flac",
+   "what": "knocking on a door",
+   "kind": "hit",
+   "seconds": 1.2,
+   "hit": 0.051,
+   "from": {
+    "freesound": 413270,
+    "title": "Door Knock",
+    "by": "Timmeh515",
+    "cut": [
+     0.5,
+     1.7
+    ]
+   }
+  },
   "dog": {
    "file": "dog.flac",
    "what": "small dog barks once",

@@ -3,8 +3,8 @@
 // One unit is about half a metre: a kid is 3.1 tall, a door 4.7, a floor of a house 6.
 import * as THREE from 'three';
 import { softBeam } from './light.js';
-import { ROAD, WALK, ground } from './places.js';
-import { Batch, add, ball, block, clamp, dice, group, hash, mix, paint, pick, place, sign, surface, tube, wedge, wordPicture } from './kit.js';
+import { ROAD, TOWER, WALK, ground } from './places.js';
+import { Batch, add, ball, block, clamp, dice, group, hash, mix, paint, pick, place, ring, sign, surface, tube, wedge, wordPicture } from './kit.js';
 
 const EDGE = ROAD / 2 + WALK;
 export { ROAD, WALK, ground };
@@ -54,11 +54,24 @@ export const cars = {
     b.box('gloss', tint, [4.1, 1.25, 8.6], [0, 1.45, 0], { bevel: 0.3 }); b.box('gloss', tint, [3.9, 0.5, 8.2], [0, 2.15, 0], { bevel: 0.22 }); b.box('glass', '#2b3a4d', [3.55, 1.45, 4.7], [0, 3, -0.7], { bevel: 0.34 }); b.box('gloss', tint, [3.5, 0.3, 3.9], [0, 3.78, -0.75], { bevel: 0.12 });
     for (const s of [-1, 1]) { for (const z of [-2.85, -0.75, 1.35]) b.box('gloss', tint, [0.2, 1.5, 0.3], [s * 1.68, 3, z], { tilt: z > 1 ? -0.35 : 0 }); b.box('gloss', tint, [0.55, 0.36, 0.3], [s * 2.2, 2.75, 1.5]); b.box('metal', '#c9ced6', [0.08, 0.14, 0.6], [s * 2.08, 2, -0.9]); b.box('plain', '#fff6d8', [0.9, 0.44, 0.16], [s * 1.38, 1.72, 4.28], { bevel: 0.06 }); b.box('plain', '#c8261f', [0.8, 0.4, 0.14], [s * 1.42, 1.8, -4.28], { bevel: 0.05 }); b.box('plain', '#20242c', [0.08, 0.08, 6.4], [s * 2.06, 1.0, 0]); }
     b.box('plain', '#23262e', [2, 0.44, 0.12], [0, 1.6, 4.3]); b.box('metal', '#c9ced6', [4.2, 0.36, 0.42], [0, 0.92, 4.2], { bevel: 0.12 }); b.box('metal', '#c9ced6', [4.2, 0.36, 0.42], [0, 0.92, -4.2], { bevel: 0.12 }); b.box('plain', '#f4f4ee', [1.3, 0.36, 0.06], [0, 0.98, 4.43]); b.box('plain', '#f4f4ee', [1.3, 0.36, 0.06], [0, 1.3, -4.36]);
-    return { wheels: [[-1.95, 0.82, 2.65], [1.95, 0.82, 2.65], [-1.95, 0.82, -2.65], [1.95, 0.82, -2.65]], r: 0.82, lights: [[-1.38, 1.72, 4.4], [1.38, 1.72, 4.4]] };
+    return { wheels: [[-1.95, 0.82, 2.65], [1.95, 0.82, 2.65], [-1.95, 0.82, -2.65], [1.95, 0.82, -2.65]], r: 0.82, lights: [[-1.38, 1.72, 4.4], [1.38, 1.72, 4.4]], seat: [0.92, 1.42, -0.7] };
   },
   sport(b, tint = '#e23b2f') {
     b.box('gloss', tint, [4.3, 0.9, 9], [0, 1.1, 0], { bevel: 0.3 }); b.box('gloss', tint, [4.1, 0.5, 4], [0, 1.6, 2.2], { tilt: 0.08, bevel: 0.2 }); b.box('glass', '#202a38', [3.3, 1, 3.5], [0, 2.1, -0.7], { bevel: 0.32 }); b.box('gloss', tint, [3.1, 0.24, 2.2], [0, 2.62, -0.9], { bevel: 0.1 }); b.box('gloss', tint, [4.2, 0.18, 1], [0, 2.7, -4.1]); for (const s of [-1, 1]) { b.box('gloss', tint, [0.16, 0.9, 0.5], [s * 1.6, 2.2, -4.1]); b.box('plain', '#fff6d8', [1, 0.24, 0.2], [s * 1.35, 1.45, 4.42]); b.box('plain', '#c8261f', [1.1, 0.24, 0.14], [s * 1.3, 1.5, -4.5]); b.box('metal', '#e9c45a', [0.1, 0.18, 6.2], [s * 2.16, 0.9, 0]); }
     return { wheels: [[-2, 0.8, 2.8], [2, 0.8, 2.8], [-2, 0.8, -2.8], [2, 0.8, -2.8]], r: 0.8, lights: [[-1.35, 1.45, 4.5], [1.35, 1.45, 4.5]] };
+  },
+  // No roof, so everybody sees who is driving. The seat for the driver is at [0.92, 1.42, -0.7].
+  open(b, tint = '#e23b2f') {
+    b.box('gloss', tint, [4.1, 0.6, 8.6], [0, 1.1, 0], { bevel: 0.22 }); b.box('gloss', tint, [4.1, 1.1, 3.1], [0, 1.85, 2.75], { bevel: 0.32 }); b.box('gloss', tint, [4.1, 1.1, 2.2], [0, 1.85, -3.2], { bevel: 0.32 }); for (const s of [-1, 1]) { b.box('gloss', tint, [0.4, 1.1, 4], [s * 1.85, 1.85, -0.6], { bevel: 0.16 }); b.box('metal', '#c9ced6', [0.08, 0.14, 0.6], [s * 2.08, 2.05, -0.9]); b.box('plain', '#fff6d8', [0.9, 0.44, 0.16], [s * 1.38, 1.82, 4.3], { bevel: 0.06 }); b.box('plain', '#c8261f', [0.8, 0.4, 0.14], [s * 1.42, 1.9, -4.3], { bevel: 0.05 }); b.box('leather', '#f2e6cf', [1.36, 0.5, 1.3], [s * 0.92, 1.2, -0.7], { bevel: 0.14 }); b.box('leather', '#f2e6cf', [1.36, 1.5, 0.4], [s * 0.92, 1.95, -1.5], { bevel: 0.14, tilt: -0.12 }); }
+    b.box('plain', '#2a2d36', [3.4, 0.3, 0.5], [0, 2.3, 1.35], { bevel: 0.1 }); b.box('glass', '#bcd8e8', [3.3, 0.8, 0.06], [0, 2.78, 1.3], { tilt: -0.42, bevel: 0.02 }); b.box('metal', '#c9ced6', [3.5, 0.1, 0.1], [0, 3.14, 1.14]); b.geo('leather', '#23262e', ring(0.42, 0.06, 22), [0.92, 2.42, 0.28], { tilt: -0.5 }); b.box('metal', '#8d94a1', [0.08, 0.08, 1], [0.92, 2.3, 0.74], { tilt: 0.3 });
+    b.box('plain', '#23262e', [2, 0.44, 0.12], [0, 1.7, 4.32]); for (const e of [-1, 1]) b.box('metal', '#c9ced6', [4.2, 0.36, 0.42], [0, 0.95, e * 4.2], { bevel: 0.12 }); b.box('plain', '#f4f4ee', [1.3, 0.36, 0.06], [0, 1.0, 4.43]);
+    return { wheels: [[-1.95, 0.82, 2.65], [1.95, 0.82, 2.65], [-1.95, 0.82, -2.65], [1.95, 0.82, -2.65]], r: 0.82, lights: [[-1.38, 1.82, 4.42], [1.38, 1.82, 4.42]], seat: [0.92, 1.42, -0.7] };
+  },
+  tractor(b, tint = '#4f9a3d') {
+    b.box('gloss', tint, [1.7, 1.5, 3.4], [0, 2.1, 1.7], { bevel: 0.2 }); b.box('plain', '#23262e', [1.3, 1, 0.12], [0, 2.1, 3.42]); for (let i = 0; i < 4; i += 1) b.box('metal', '#c9ced6', [1.2, 0.07, 0.06], [0, 1.78 + i * 0.22, 3.5]); b.box('gloss', '#f2b01e', [1.74, 0.16, 3.2], [0, 1.5, 1.7]); b.box('metal', '#3b414d', [1.1, 0.7, 5], [0, 1.3, 0.2]);
+    b.geo('metal', '#3b414d', tube(0.12, 0.12, 1.9, 12), [0.5, 3.6, 2.4]); b.geo('metal', '#3b414d', tube(0.17, 0.17, 0.3, 12), [0.5, 4.5, 2.4]); b.geo('leather', '#23262e', ring(0.44, 0.06, 22), [0, 3.4, -0.22], { tilt: -0.7 }); b.box('metal', '#8d94a1', [0.09, 0.09, 1.2], [0, 3.02, 0.16], { tilt: 0.85 });
+    b.box('leather', '#23262e', [1.3, 0.24, 1.1], [0, 2.3, -1.25], { bevel: 0.1 }); b.box('leather', '#23262e', [1.3, 0.9, 0.2], [0, 2.8, -1.78], { bevel: 0.08 }); for (const s of [-1, 1]) { b.box('gloss', tint, [0.86, 0.2, 2.9], [s * 1.75, 3.24, -1.3], { bevel: 0.08 }); b.box('gloss', tint, [0.86, 1.2, 0.2], [s * 1.75, 2.7, 0.1], { tilt: -0.3, bevel: 0.08 }); b.box('metal', '#3b414d', [0.3, 0.3, 0.3], [s * 0.98, 2.6, 3.3]); b.geo('plain', '#fff6d8', ball(0.24, 14), [s * 0.98, 2.62, 3.44]); }
+    return { wheels: [[-1.8, 1.55, -1.3, 1.55], [1.8, 1.55, -1.3, 1.55], [-1.3, 0.86, 2.6, 0.86], [1.3, 0.86, 2.6, 0.86]], r: 1.55, lights: [[-0.98, 2.62, 3.62], [0.98, 2.62, 3.62]], seat: [0, 2.42, -1.2] };
   },
   police(b) { const at = cars.hatch(b, '#f4f5f7'); for (const s of [-1, 1]) { b.box('gloss', '#27324a', [0.12, 1.3, 3.6], [s * 2.05, 1.55, -0.6]); } b.box('gloss', '#27324a', [3.94, 0.1, 2.6], [0, 2.42, 2.9]); b.box('metal', '#3b414d', [2.7, 0.16, 0.7], [0, 4, -0.7]); b.box('plain', '#e8362b', [1.2, 0.44, 0.6], [-0.7, 4.26, -0.7], { bevel: 0.12 }); b.box('plain', '#2c6bff', [1.2, 0.44, 0.6], [0.7, 4.26, -0.7], { bevel: 0.12 }); return at; },
   bus(b, tint = '#f2b01e') {
@@ -86,9 +99,9 @@ function passengers(parent, panes) {
 // A car that can drive: roll(distance) turns its wheels.
 export function drivable(parent, kind, tint) {
   const root = group(parent); const body = group(root); const b = new Batch(); const at = cars[kind](b, tint); b.build(body); body.children.forEach((m) => { m.matrixAutoUpdate = true; });
-  const wheels = at.wheels.map(([x, y, z]) => { const g = group(root, x, y, z); const w = new Batch(); wheel(w, 0, 0, 0, at.r, 0.66); w.build(g); return g; });
+  const wheels = at.wheels.map(([x, y, z, r = at.r]) => { const g = group(root, x, y, z); const w = new Batch(); wheel(w, 0, 0, 0, r, 0.66); w.build(g); g.userData.r = r; return g; });
   const beams = group(body); for (const p of at.lights) add(beams, ball(0.3, 10), paint('#fff1c2', 'glow', { power: 4 }), p, { cast: false }); if (at.panes) passengers(beams, at.panes); beams.visible = false;
-  return { root, body, wheels, beams, r: at.r, roll(d) { wheels.forEach((w) => { w.rotation.x = d / at.r; }); } };
+  return { root, body, wheels, beams, r: at.r, seat: at.seat || [0.92, 1.1, -0.7], roll(d) { wheels.forEach((w) => { w.rotation.x = d / w.userData.r; }); } };
 }
 
 // ---------- Houses ----------
@@ -159,7 +172,7 @@ export function shop(parent, b, nights, { x, z, turn = 0, w = 13, d = 12, h = 10
 // Places people can be, always at the same spot. face: which way the place looks.
 export const PLACES = {
   'main street': { at: [0, 0, 52], turn: 0 }, 'bus stop': { at: [ROAD / 2 + 2, 0, 22], turn: -Math.PI / 2 }, 'kevins house': { at: [-19, 0, 40], turn: Math.PI / 2 }, 'crossing': { at: [0, 0, 14], turn: 0 },
-  'shops': { at: [0, 0, -36], turn: 0 }, 'town square': { at: [0, 0, -84], turn: 0 }, 'police station': { at: [-34, 0, -14], turn: 0 }, 'school': { at: [64, 0, -14], turn: 0 }, 'hospital': { at: [104, 0, -14], turn: 0 }, 'park': { at: [-66, 0, 38], turn: 0 }, 'forty-one house': { at: [30, 0, 66], turn: -Math.PI / 2 },
+  'shops': { at: [0, 0, -36], turn: 0 }, 'town square': { at: [0, 0, -84], turn: 0 }, 'police station': { at: [-34, 0, -14], turn: 0 }, 'school': { at: [64, 0, -14], turn: 0 }, 'water tower': { at: [58, 0, -88], turn: 0 }, 'hospital': { at: [104, 0, -14], turn: 0 }, 'park': { at: [-66, 0, 38], turn: 0 }, 'forty-one house': { at: [30, 0, 66], turn: -Math.PI / 2 },
 };
 const HOMES = [ // x side, z, size and colours
   { side: -1, z: 40, wall: '#4f9fb5', roof: '#3f4a63', door: '#f2b632', seed: 2, floors: 2 }, { side: 1, z: 44, wall: '#d9694f', skin: 'brick', roof: '#5b3f48', door: '#2f6f5f', seed: 3, floors: 2, garage: true, w: 18 }, { side: -1, z: 62, wall: '#e8b23e', roof: '#7a3b34', door: '#7a3b34', seed: 4, floors: 2, w: 16 }, { side: 1, z: 88, wall: '#8d78c9', roof: '#3f4a63', door: '#f4efe2', seed: 5, floors: 2 },
@@ -229,7 +242,10 @@ function landmarks(town, b, nights) {
   const big = (x, z, w, h, d, skin, tint, top, words, ink, more) => { b.at(place(x, 0, z), () => nights.at(place(x, 0, z), () => { b.box(skin, tint, [w, h, d], [0, h / 2, 0]); b.box('concrete', '#d8d1c3', [w + 0.8, 0.8, d + 0.8], [0, h, 0]); b.box('concrete', top, [w - 1, 0.5, d - 1], [0, h + 0.4, 0]); const n = Math.floor(w / 5); for (let i = 0; i < n; i += 1) for (let y = 3.9; y < h - 2.2; y += 6) { const px = (i - (n - 1) / 2) * 5; if (Math.abs(px) < 3 && y < 5) continue; windowOn(b, nights, dice(i * 7 + Math.round(y) + Math.round(x)), [3, 3], [px, y, d / 2 + 0.02], { trim: '#f4efe2' }); } b.box('plain', '#f4efe2', [6, 5.6, 0.3], [0, 2.9, d / 2 + 0.06]); for (const s of [-1, 1]) b.box('glass', '#8db6d2', [2.5, 4.9, 0.2], [s * 1.35, 2.7, d / 2 + 0.22]); b.box('concrete', '#d8d1c3', [8.4, 0.6, 4], [0, 6, d / 2 + 1.9]); more?.(); })); const g = group(town, x, 0, z); sign(g, words, [Math.min(w - 2, words.length * 1.25), 1.8], [0, 7.4, d / 2 + 0.3], { ink, pad: 0.04 }); };
   big(-34, -24, 26, 13, 14, 'brick', '#8a5a4a', '#77716a', 'POLICE', '#fff2cf', () => { nights.box('glow', '#5a9bff', [0.8, 0.8, 0.8], [-4.8, 5.4, 7.6]); nights.box('glow', '#5a9bff', [0.8, 0.8, 0.8], [4.8, 5.4, 7.6]); });
   big(64, -26, 44, 14, 18, 'brick', '#c4694a', '#8a4a3a', 'TOWN SCHOOL', '#fff6e6'); big(108, -26, 30, 20, 16, 'plaster', '#eef3f4', '#c9d3d6', 'HOSPITAL', '#d23b32', () => { b.box('plain', '#d23b32', [1.2, 4, 0.3], [0, 15.4, 8.1]); b.box('plain', '#d23b32', [4, 1.2, 0.3], [0, 15.4, 8.12]); });
-  b.at(place(58, 0, -88), () => { for (const s of [-1, 1]) for (const e of [-1, 1]) { b.box('metal', '#1d8d88', [0.8, 26, 0.8], [s * 4, 13, e * 4], { roll: s * 0.05, tilt: -e * 0.05 }); } for (const y of [9, 18]) { for (const s of [-1, 1]) { b.box('metal', '#1d8d88', [8, 0.4, 0.4], [0, y, s * 4]); b.box('metal', '#1d8d88', [0.4, 0.4, 8], [s * 4, y, 0]); } } b.geo('metal', '#2bb5ad', tube(7, 7, 9.6, 28), [0, 30, 0]); b.geo('metal', '#1d8d88', tube(7.3, 7.3, 0.6, 28), [0, 27, 0]); b.geo('metal', '#1d8d88', new THREE.ConeGeometry(7.6, 4, 28), [0, 36.8, 0]); });
+  b.at(place(58, 0, -88), () => { for (const s of [-1, 1]) for (const e of [-1, 1]) { b.box('metal', '#1d8d88', [0.8, 26, 0.8], [s * 4, 13, e * 4], { roll: s * 0.05, tilt: -e * 0.05 }); } for (const y of [9, 18]) { for (const s of [-1, 1]) { b.box('metal', '#1d8d88', [8, 0.4, 0.4], [0, y, s * 4]); b.box('metal', '#1d8d88', [0.4, 0.4, 8], [s * 4, y, 0]); } } b.geo('plain', '#2bb5ad', tube(7, 7, 9.6, 28), [0, 30, 0]); b.geo('plain', '#1d8d88', tube(7.3, 7.3, 0.6, 28), [0, 27, 0]); b.geo('plain', '#1d8d88', new THREE.ConeGeometry(7.6, 4, 28), [0, 36.8, 0]);
+    b.geo('plain', '#2a5f66', tube(TOWER.reach, TOWER.reach, 0.5, 40), [0, TOWER.high - 0.25, 0]); b.geo('metal', '#1d8d88', tube(TOWER.reach + 0.12, TOWER.reach + 0.12, 0.22, 40), [0, TOWER.high - 0.1, 0]); for (let i = 0; i < 8; i += 1) { const a = (i / 8) * Math.PI * 2; b.box('metal', '#1d8d88', [0.3, 0.3, 4.6], [Math.sin(a) * 9.2, TOWER.high - 0.9, Math.cos(a) * 9.2], { turn: a, tilt: -0.28 }); }
+    for (let i = 0; i < 34; i += 1) { const a = (i / 34) * Math.PI * 2; if (Math.abs(a) < 0.1) continue; b.box('metal', '#e8f3f1', [0.12, 1.5, 0.12], [Math.sin(a) * (TOWER.reach - 0.2), TOWER.high + 0.75, Math.cos(a) * (TOWER.reach - 0.2)], { turn: a }); } for (const y of [0.8, 1.5]) b.geo('metal', '#e8f3f1', ring(TOWER.reach - 0.2, 0.07, 60), [0, TOWER.high + y, 0], { tilt: Math.PI / 2 });
+    for (const s of [-1, 1]) b.box('metal', '#c9ced6', [0.14, 27.4, 0.14], [5 + s * 0.8, 13.2, TOWER.reach + 0.1]); for (let y = 0.6; y < 26.4; y += 0.72) b.box('metal', '#c9ced6', [1.6, 0.1, 0.1], [5, y, TOWER.reach + 0.1]); });
   b.geo('glass', '#4fa3c9', tube(11, 11, 0.12, 40), [-72, -0.02, 44]); b.geo('concrete', '#bdb5a6', tube(12, 12, 0.1, 40), [-72, -0.07, 44]); for (let i = 0; i < 8; i += 1) bits.tree(b, -72 + Math.cos(i * 0.7) * 19, 44 + Math.sin(i * 0.7) * 17, 1.1 + 0.3 * hash(i), i + 60); bits.bench(b, -58, 42, -Math.PI / 2); bits.bench(b, -66, 30, 0);
 }
 

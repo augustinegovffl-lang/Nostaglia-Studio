@@ -8,9 +8,17 @@ export const SEAT = 1.05;
 export const TABLE = 1.72;
 export const ROAD = 13; // width of the road
 export const WALK = 4.6; // width of a pavement
-// How high the ground is outside: road, pavement, town square or lawn.
+// The water tower: a round deck runs around the tank, high above the roofs.
+export const TOWER = { at: [58, -88], tank: 7.3, reach: 12, high: 25.6 };
+// The nearest spot on the deck, so nobody steps off it by accident.
+export function onDeck(x, z) {
+  const [dx, dz] = [x - TOWER.at[0], z - TOWER.at[1]]; const far = Math.hypot(dx, dz) || 1; const f = Math.min(TOWER.reach - 1, Math.max(TOWER.tank + 0.8, far)) / far;
+  return [TOWER.at[0] + dx * f, TOWER.at[1] + dz * f];
+}
+// How high the ground is outside: road, pavement, town square, lawn, or the deck of the water tower.
 export function ground(x, z) {
   const [a, b, edge] = [Math.abs(x), Math.abs(z), ROAD / 2 + WALK];
+  if (Math.hypot(x - TOWER.at[0], z - TOWER.at[1]) <= TOWER.reach) return TOWER.high;
   if (a < 32 && z < -70 && z > -122) return 0.18;
   if ((a < ROAD / 2 && b < 165) || (b < ROAD / 2 && a < 165)) return 0;
   if ((a < edge && b < 165) || (b < edge && a < 165)) return 0.23;
@@ -105,6 +113,8 @@ export const OUTSIDE = {
   'forty-one house': { middle: [15, 66], spots: { star: { at: [12.5, 66], face: 270 }, second: { at: [11.6, 63], face: 290 }, third: { at: [11.8, 69], face: 250 }, boss: { at: [8.8, 61], face: 320 }, door: { at: [18.6, 66], face: 270 } }, wide: { eye: [-6.9, 7.2, 66.6], aim: [18, 4.6, 66.1], lens: 53 }, cars: [], path: [[9, 90], [9, 44]], standing: [[14, 60.6], [14, 71.4], [15.4, 63], [15.6, 69]] },
   school: { middle: [64, -10], spots: { star: { at: [64, -9.6], face: 0 }, second: { at: [61.2, -10.2], face: 30 }, third: { at: [66.9, -10.4], face: -30 }, boss: { at: [69.8, -9], face: 290 }, door: { at: [64, -15.4], face: 0 } }, wide: { eye: [58, 6.4, 12], aim: [64, 5.6, -20], lens: 50 }, cars: [[74, -3, 90]], path: [[44, -9], [86, -9]], standing: [[56.6, -10.6], [72.6, -10.8], [59, -9], [76, -9.4]] },
   police: { middle: [-34, -10], spots: { star: { at: [-34, -9.4], face: 0 }, second: { at: [-36.8, -10], face: 30 }, third: { at: [-31.2, -10.2], face: -30 }, boss: { at: [-28.4, -9], face: 290 }, door: { at: [-34, -15.4], face: 0 } }, wide: { eye: [-27, 5.6, 10], aim: [-34, 5, -18], lens: 50 }, cars: [[-24, -3.4, 90]], path: [[-14, -9], [-52, -9]], standing: [[-40.6, -9.6], [-26, -10.4]] },
+  // High up: the tank is behind everybody on the right, the sky and the whole town on the left. deck: the spots are on the ring.
+  'water tower': { middle: [51, -81], deck: true, spots: { star: { at: [50.2, -81.4], face: 0 }, second: { at: [48.3, -83.3], face: 40 }, third: { at: [55.9, -79], face: 300 }, boss: { at: [47.5, -86.4], face: 60 }, door: { at: [63, -78.4], face: 0 }, switch: { at: [52.7, -80.5], face: -12 } }, wide: { eye: [31, 34, -52], aim: [56, 28.6, -87], lens: 46 }, cars: [], path: [[47.6, -86], [57, -78.2]], standing: [[58.8, -78.4], [47.4, -87.6]] },
   hospital: { middle: [108, -10], spots: { star: { at: [108, -9.4], face: 0 }, second: { at: [105.2, -10], face: 30 }, third: { at: [110.8, -10.2], face: -30 }, boss: { at: [113.6, -9], face: 290 }, door: { at: [108, -15.4], face: 0 } }, wide: { eye: [101, 6, 12], aim: [108, 7, -20], lens: 52 }, cars: [[118, -3.4, 90]], path: [[90, -9], [126, -9]], standing: [[101.6, -9.6], [115.4, -10.4]] },
 };
 

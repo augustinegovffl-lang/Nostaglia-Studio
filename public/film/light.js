@@ -143,11 +143,11 @@ export function createFilm(canvas, { width = 1080, height = 1920, sunMap = 2048,
   function skyDome(scene, mood) {
     const v = mood.view; const dome = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 20), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
-      uniforms: { top: { value: rgb(v.top) }, low: { value: rgb(v.low) }, sunDir: { value: new THREE.Vector3(...mood.sun.from).normalize() }, sunTint: { value: rgb(mood.sun.tint) }, stars: { value: mood.stars }, disc: { value: mood.sun.power } },
+      uniforms: { top: { value: rgb(v.top) }, low: { value: rgb(v.low) }, sunDir: { value: new THREE.Vector3(...mood.sun.from).normalize() }, sunTint: { value: rgb(mood.sun.tint) }, stars: { value: mood.stars }, disc: { value: mood.sun.power }, seen: { value: mood.disc ?? 1 } },
       vertexShader: 'varying vec3 d; void main(){ d = normalize(position); vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-      fragmentShader: `precision highp float; varying vec3 d; uniform vec3 top, low, sunDir, sunTint; uniform float stars, disc; float h(vec3 p){ p = fract(p*.3183099+.1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      fragmentShader: `precision highp float; varying vec3 d; uniform vec3 top, low, sunDir, sunTint; uniform float stars, disc, seen; float h(vec3 p){ p = fract(p*.3183099+.1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         void main(){ vec3 n = normalize(d); float y = max(n.y, 0.); vec3 c = mix(low, top, pow(smoothstep(0., .62, y), .72)); float s = max(dot(n, sunDir), 0.); c += sunTint * (pow(s, 6.)*.12 + pow(s, 60.)*.3) * min(disc, 2.); if (stars > 0.) { vec3 q = floor(n*190.); float k = h(q); vec3 f = fract(n*190.)-.5; c += vec3(1.,.97,.9) * stars * step(.9965, k) * smoothstep(.42, .05, length(f)) * (.4 + 1.6*fract(k*733.)) * smoothstep(.04, .3, y); }
-        float edge = stars > .4 ? .99945 : .9994; c = mix(c, sunTint * (stars > .4 ? 2.4 : 5.), smoothstep(edge - .00012, edge, s)); gl_FragColor = vec4(c, 1.); }`,
+        float edge = stars > .4 ? .99945 : .9994; c = mix(c, sunTint * (stars > .4 ? 2.4 : 5.), seen * smoothstep(edge - .00012, edge, s)); gl_FragColor = vec4(c, 1.); }`,
     }));
     dome.frustumCulled = false; dome.renderOrder = -10; scene.add(dome); const fog = new THREE.Fog(v.haze, ...v.far); scene.fog = fog;
     // Reflections: the same sky, very soft.
