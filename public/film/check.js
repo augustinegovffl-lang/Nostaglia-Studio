@@ -5,6 +5,10 @@ import { SOLE } from './people.js';
 import { ground } from './town.js';
 import { tooAlike } from './camera.js';
 import { CAPTION, drawCaption } from './captions.js';
+import { DANCES, MANNER, MOVES } from './moves.js';
+import { FEELINGS } from './faces.js';
+import { THINGS } from './things.js';
+import { TRICKS } from './animals.js';
 
 // In these moves the feet are meant to leave the ground, or the person is not standing at all.
 const LOOSE = new Set(['sky-fall', 'sky-snack', 'falling', 'trip', 'slip', 'faint', 'get-up', 'lie-flat', 'lie-back', 'rofl', 'jump', 'cheer', 'dance', 'run', 'panic', 'sit', 'stand-up', 'drive', 'transform', 'flinch', 'wail', 'cower', 'gasp', 'climb', 'dive', 'launch', 'slow-no']);
@@ -12,11 +16,20 @@ const round = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
 const corner = [[-0.3, 0.48], [0.3, 0.48], [-0.3, -0.34], [0.3, -0.34]]; const V = new THREE.Vector3();
 const sole = (person, side) => corner.map(([x, z]) => person.J[`foot${side}`].localToWorld(V.set(x, -SOLE, z)).toArray());
 
+// Names the engine doesn't know. It would quietly show somebody who just stands there, or a paper bag instead of the thing.
+function strangeNames(shot, say) {
+  const know = (list, name, what) => { for (const n of [name].flat()) if (n !== undefined && !list.includes(n)) say(`there is no ${what} called "${n}"`); };
+  const moves = [...Object.keys(MOVES), ...Object.keys(MANNER)]; const feelings = Object.keys(FEELINGS); const held = (list) => [list || []].flat().forEach((h) => know(THINGS, typeof h === 'string' ? h : h.kind, 'thing'));
+  for (const p of [...(shot.people || []), ...(shot.crowds || [])]) { held(p.hold); for (const b of [p, ...(p.beats || [])]) { know(moves, b.do, 'move'); know(moves, b.top, 'move'); know(moves, b.arms, 'move'); know(feelings, b.feel, 'face'); know(Object.keys(DANCES), b.o?.style, 'dance'); } }
+  for (const a of [...(shot.animals || []), ...(shot.flocks || [])]) { const kind = a.kind || a.of || 'goose'; held(a.hold); for (const b of [a, ...(a.beats || [])]) know(Object.keys(TRICKS[kind] || {}), b.do, `trick of a ${kind}`); }
+  for (const t of shot.things || []) know(THINGS, t.kind, 'thing');
+}
+
 export function checkEpisode(episode, { every = 3, only = null } = {}) {
   const found = []; const say = (shot, at, kind, what, bad = 1) => { const same = found.find((f) => f.shot === shot && f.kind === kind && f.who === what.who); if (same) { if (bad > same.bad) Object.assign(same, { at: round(at), text: what.text, bad }); same.times += 1; } else found.push({ shot, at: round(at), kind, who: what.who, text: what.text, bad, times: 1 }); };
   const { plan, fps } = episode; const [W, H] = episode.size;
   plan.shots.forEach((shot, i) => {
-    if (only && !only.includes(i + 1)) return; const set = episode.setOf(i); const first = Math.ceil(shot.from * fps); const last = Math.ceil(shot.to * fps) - 1; const main = [shot.camera?.focus, shot.camera?.on].flat().filter((id) => typeof id === 'string' && set.actors.has(id)); const before = new Map(); const jumped = new Map(); let seen = 0; let hidden = 0; let covered = 0;
+    if (only && !only.includes(i + 1)) return; strangeNames(shot, (text) => say(i + 1, shot.from, 'unknown name', { who: text, text }, 2)); const set = episode.setOf(i); const first = Math.ceil(shot.from * fps); const last = Math.ceil(shot.to * fps) - 1; const main = [shot.camera?.focus, shot.camera?.on].flat().filter((id) => typeof id === 'string' && set.actors.has(id)); const before = new Map(); const jumped = new Map(); let seen = 0; let hidden = 0; let covered = 0;
     for (let f = first; f <= last; f += every) {
       const t = f / fps; const k = t - shot.from; const spots = [];
       for (const a of set.actors.values()) {

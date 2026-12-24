@@ -10,6 +10,9 @@
 //   node scripts/town/town.mjs motion  town/episodes/x.json   many small pictures in a row from the preview --shots 3 --every 3
 //   node scripts/town/town.mjs render  town/episodes/x.json   the video in full size
 //
+//   node scripts/town/town.mjs study   video.mp4              measures any video, to compare a reference with ours
+//   node scripts/town/town.mjs names                          every move, face, thing, animal, car, place and sound there is
+//
 // Everything goes into town/work/<name of the plan>/. A step does the steps it needs first, and only what changed:
 // the narration is recorded again when words or pauses change, and only the changed shots are drawn again.
 import { spawn } from 'node:child_process';
@@ -38,9 +41,19 @@ const numbers = (text) => String(text).split(',').map(Number);
 const only = flags.shots ? numbers(flags.shots) : null;
 const say = (...words) => console.log(...words);
 
+if (step === 'names') {
+  const { names } = await import('./names.mjs');
+  for (const [what, list] of Object.entries(await names())) say(`${what}: ${list.join(', ')}\n`);
+  process.exit(0);
+}
 if (!step || !file) {
-  say(fs.readFileSync(ME, 'utf8').split('\n').slice(1, 15).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  say(fs.readFileSync(ME, 'utf8').split('\n').slice(1, 18).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(step ? 1 : 0);
+}
+if (step === 'study') {
+  const { report, study } = await import('./study.mjs');
+  say(report(await study(path.resolve(file), path.resolve(flags.work || path.join(ROOT, 'town', 'work', 'study', path.basename(file).replace(/\.\w+$/, ''))))));
+  process.exit(0);
 }
 
 // A story is a text file with one sentence or two on every line, a JSON file with { title, cast, scenes: [{ narration, stage }] },
