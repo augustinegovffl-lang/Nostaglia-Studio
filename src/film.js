@@ -16,6 +16,10 @@ const ZOOM = 0.14;
 export const ENDING = 2.6;
 const FINISH = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
 export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
+// Pictures from a browser are full range and in the older colour system. Video apps expect the other one, so without this
+// the greens and blues of the film look come out too dark.
+export const COLOUR_TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
+export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...COLOUR_TAGS];
 
 // ffprobe sits next to ffmpeg.
 const ffprobe = () => {

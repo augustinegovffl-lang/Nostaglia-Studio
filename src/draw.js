@@ -71,15 +71,23 @@ function offer(page) {
 }
 
 // The page's question "is there anything to draw?". It is answered as soon as there is.
-export async function nextDrawing(page) {
+// gone: a signal for when the page closes while it waits, so that no shot is given to a page that isn't there.
+export async function nextDrawing(page, gone) {
   const found = offer(page);
   if (found) return found;
   await new Promise((resolve) => {
-    const timer = setTimeout(resolve, WAIT_MS);
+    const done = () => {
+      clearTimeout(timer);
+      gone?.removeEventListener('abort', done);
+      waiting = waiting.filter((wake) => wake !== done);
+      resolve();
+    };
+    const timer = setTimeout(done, WAIT_MS);
     timer.unref();
-    waiting.push(() => { clearTimeout(timer); resolve(); });
+    gone?.addEventListener('abort', done);
+    waiting.push(done);
   });
-  return offer(page);
+  return gone?.aborted ? null : offer(page);
 }
 
 export async function takeFrames({ id, page, from, count, bytes }) {

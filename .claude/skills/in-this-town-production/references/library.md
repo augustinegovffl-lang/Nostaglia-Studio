@@ -41,7 +41,7 @@ The nine regulars have their own way of standing (`MANNER`): `stand` is enough. 
 
 ## Animals
 
-`goose rabbit dog cat pigeon cow snail`. All of them: `stand walk run sit sleep drive startled look-up sky-fall`. Goose also `honk steal fly peck hold`, pigeon `fly peck honk`, rabbit `huss chew-slowly`, dog, cat, cow and snail `bark` (their own sound). `hat` makes a mayor of a goose.
+`goose rabbit dog cat pigeon cow snail`. All of them: `stand walk run sit sleep drive startled look-up sky-fall dance jump faint`, and most of the faces above through `feel` (eyelids, brows, mouth and ears). Goose also `honk steal fly peck hold`, pigeon `fly peck honk`, rabbit `huss chew-slowly`, dog, cat, cow and snail `bark` (their own sound). `hat` makes a mayor of a goose.
 
 ## Cars
 
@@ -79,7 +79,7 @@ Places never move: an episode may not put the school somewhere else.
 
 ## Light
 
-Outside `day morning golden dusk night rain`. Rooms follow the time of day, `club` has moving coloured beams. Night needs `fill` on faces.
+Outside `day morning golden dusk night rain`. Rooms follow the time of day by themselves: `room` by day, `evening` with the lamps on. `club` has moving coloured beams. Night needs `fill` on faces.
 
 ## Sounds
 

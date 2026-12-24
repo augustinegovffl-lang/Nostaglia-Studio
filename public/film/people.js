@@ -206,7 +206,7 @@ function headOf(b, look, r) {
 
 // ---------- Putting a person together ----------
 const faceShape = keep('face', () => { // the front of the head, with the face stretched over it like a mask
-  const g = new RoundedBoxGeometry(1.388, 1.348, 1.31, 6, 0.345).toNonIndexed(); const p = g.attributes.position; const n = g.attributes.normal; const pos = []; const nor = []; const uv = [];
+  const g = new RoundedBoxGeometry(1.388, 1.348, 1.31, 6, 0.345); const p = g.attributes.position; const n = g.attributes.normal; const pos = []; const nor = []; const uv = [];
   for (let i = 0; i < p.count; i += 3) { if (Math.max(n.getZ(i), n.getZ(i + 1), n.getZ(i + 2)) < 0.28 || Math.min(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) < 0.3) continue; for (let k = i; k < i + 3; k += 1) { pos.push(p.getX(k), p.getY(k), p.getZ(k)); nor.push(n.getX(k), n.getY(k), n.getZ(k)); uv.push(p.getX(k) / 1.388 + 0.5, p.getY(k) / 1.348 + 0.5); } }
   const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return out;
 });

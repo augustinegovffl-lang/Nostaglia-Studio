@@ -28,7 +28,7 @@ import { directTown } from '../../src/town-director.js';
 import { needsRecording, recordEpisode, refreshEpisode, settingsOf } from '../../src/episode.js';
 import { mixEpisode } from '../../src/mix.js';
 import { FFMPEG, run } from '../../src/video.js';
-import { probe, quiet } from '../../src/film.js';
+import { COLOURS, probe, quiet } from '../../src/film.js';
 import { openPage } from './browser.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -154,8 +154,8 @@ async function drawPart(plan) {
 
 // Pictures and sound become one video.
 async function join(frames, fps, sound, target, crf) {
-  const child = spawn(FFMPEG(), [...quiet, '-f', 'mjpeg', '-framerate', String(fps), '-i', '-', ...(sound ? ['-i', sound] : []), '-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf), '-pix_fmt', 'yuv420p',
-    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-r', String(fps), ...(sound ? ['-c:a', 'aac', '-b:a', '256k', '-shortest'] : []), '-movflags', '+faststart', target], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const child = spawn(FFMPEG(), [...quiet, '-f', 'mjpeg', '-framerate', String(fps), '-i', '-', ...(sound ? ['-i', sound] : []), '-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf),
+    ...COLOURS, '-r', String(fps), ...(sound ? ['-c:a', 'aac', '-b:a', '256k', '-shortest'] : []), '-movflags', '+faststart', target], { stdio: ['pipe', 'inherit', 'inherit'] });
   const closed = new Promise((resolve, reject) => { child.on('close', (code) => (code === 0 ? resolve() : reject(new Error('FFmpeg could not join the pictures.')))); });
   for (const f of frames) if (!child.stdin.write(fs.readFileSync(f.file))) await new Promise((resolve) => { child.stdin.once('drain', resolve); });
   child.stdin.end();

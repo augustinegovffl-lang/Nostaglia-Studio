@@ -199,7 +199,11 @@ async function handle(req, res) {
     // The open page draws the 3D shots, see src/draw.js.
     if (a === 'draw') {
       const page = url.searchParams.get('page') || '';
-      if (m === 'GET') return send(res, 200, { drawing: await nextDrawing(page) });
+      if (m === 'GET') {
+        const gone = new AbortController();
+        res.once('close', () => gone.abort());
+        return send(res, 200, { drawing: await nextDrawing(page, gone.signal) });
+      }
       if (b && c === 'frames' && m === 'POST') {
         const [from, count] = ['from', 'count'].map((k) => Number(url.searchParams.get(k)));
         await takeFrames({ id: b, page, from, count, bytes: await readBytes(req, MAX_UPLOAD) });

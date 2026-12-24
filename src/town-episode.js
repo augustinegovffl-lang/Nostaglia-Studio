@@ -5,8 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLOSENESS, CROWD, DOES, FEELS, LIGHT, MOMENT, PLACE, WHO } from '../public/film/choices.js';
 import { cleanStage } from '../public/stage-words.js';
-import { guessEpisode, merge, needsRecording, recordEpisode, refreshEpisode, settingsOf, standard } from './episode.js';
-import { output, quiet, videoCodec } from './film.js';
+import { guessEpisode, merge, needsRecording, recordEpisode, refreshEpisode, settingsOf, standard, timeEpisode } from './episode.js';
+import { COLOURS, COLOUR_TAGS, output, quiet, videoCodec } from './film.js';
 import { mixAside } from './mix.js';
 import { checkRules } from './rules.js';
 import { fitting, mediaDir, mediaOf } from './shot-files.js';
@@ -99,16 +99,19 @@ const inputs = (project) => [storyOf(project), project.episode, project.options.
 const recordedAt = (project) => fs.statSync(readyFile(project), { throwIfNoEntry: false })?.mtimeMs || 0;
 const stampOf = (project) => fingerprint(project.id, recordedAt(project), inputs(project), project.scenes.map((s) => s.id));
 
-// The timed plan. Until the narrator has spoken, the times are guessed from the letters (guessed: true).
+// The timed plan. For lines that the narrator hasn't said yet, the times are guessed from the letters (guessed: true).
 export function episodeOf(project) {
   return remember(`plan ${stampOf(project)}`, () => {
     const plan = planOf(project);
-    const ready = project.options.voice ? readJson(readyFile(project), null) : null;
+    const { voice } = project.options;
+    if (!voice) return guessEpisode(plan);
+    const ready = readJson(readyFile(project), null);
     if (ready?.voice) ready.voice.file = path.join(dirOf(project), 'voice.wav');
-    return ready && !needsRecording(plan, ready, project.options.voice) ? refreshEpisode(plan, ready) : guessEpisode(plan);
+    return ready && !needsRecording(plan, ready, voice) ? refreshEpisode(plan, ready) : timeEpisode(plan, { workDir: dirOf(project), voice });
   });
 }
-export const needsVoice = (project) => !!project.options.voice && episodeOf(project).guessed === true;
+const hasVoice = (episode) => !episode.guessed && !episode.unmixed;
+export const needsVoice = (project) => !!project.options.voice && !hasVoice(episodeOf(project));
 
 export async function recordVoice(project, { onChild, onStep }) {
   const ready = await recordEpisode(planOf(project), { workDir: dirOf(project), voice: project.options.voice, onChild, onStep });
@@ -201,9 +204,6 @@ export function filmJob(project, scene, small) {
     version: { key: clipKey(project, part, small), engine: engineVersion(), small },
   };
 }
-// Pictures from a browser are full range and in the older colour system. Video apps expect the other one.
-const TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
-export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...TAGS];
 // Clips are only an in-between step, so they are saved quickly and almost without loss.
 export async function clipCodec(small) {
   const [, name] = await videoCodec();
@@ -297,14 +297,14 @@ export async function joinEpisode(project, { small, target, onChild }) {
     const sound = path.join(work, 'sound.wav');
     const list = path.join(work, 'clips.txt');
     fs.writeFileSync(list, clips.map((c) => `file '${path.join(media, c.file).replaceAll("'", "'\\''")}'`).join('\n'));
-    await mixAside(episode, { out: sound, voice: episode.guessed ? null : episode.voice.file, settings, music: project.music ? path.join(media, project.music.file) : null, effects: project.options.effects }, onChild);
+    await mixAside(episode, { out: sound, voice: hasVoice(episode) ? episode.voice.file : null, settings, music: project.music ? path.join(media, project.music.file) : null, effects: project.options.effects }, onChild);
     // Every picture gets its place by counting, so the voice and the lips stay together to the last second.
     const [codec, name, ...how] = await videoCodec();
     await output(FFMPEG(), [...quiet, '-f', 'concat', '-safe', '0', '-i', list, '-i', sound, '-map', '0:v', '-map', '1:a', '-vf', `setpts=N/(${episode.fps}*TB)`, codec, name, ...(small && name === 'libx264' ? ['-preset', 'veryfast', '-crf', '22'] : how),
-      ...TAGS, '-r', String(episode.fps), '-c:a', 'aac', '-b:a', small ? '160k' : '256k', '-movflags', '+faststart', target], undefined, onChild);
+      ...COLOUR_TAGS, '-r', String(episode.fps), '-c:a', 'aac', '-b:a', small ? '160k' : '256k', '-movflags', '+faststart', target], undefined, onChild);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
-  const warnings = episode.guessed && project.options.voice ? ['The voice did not work, so this video has no spoken words. Press the button again to try once more.'] : [];
+  const warnings = !hasVoice(episode) && project.options.voice ? ['The voice did not work, so this video has no spoken words. Press the button again to try once more.'] : [];
   return { seconds: Math.round(episode.seconds * 10) / 10, warnings };
 }

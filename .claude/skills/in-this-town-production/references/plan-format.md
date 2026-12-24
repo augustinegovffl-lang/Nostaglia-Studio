@@ -8,7 +8,7 @@ A plan is one JSON file in `town/episodes/`. It says everything about an episode
   "keys": ["moon", "switch"],
   "people": { "jogger": { "name": "The jogger", "top": { "kind": "tee", "colour": "#e5413a" } } },
   "jokes": [4, 9, 15, 22], "twist": 33,
-  "settings": { "narrator": { "rate": 1.1 } },
+  "settings": { "narrator": { "wordsAMinute": 210 } },
   "shots": [
     { "says": "In this town, the moon has a switch.", "mood": "night", "near": [52, 26, -80],
       "camera": { "on": "kevin", "size": "medium", "side": 24, "move": "push" },

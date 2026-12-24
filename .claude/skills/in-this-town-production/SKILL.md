@@ -18,7 +18,7 @@ Everything here runs on Augustin's own computer or on this one. Nothing costs mo
 
 ## The standard episode
 
-The numbers live in `town/settings.json`. Change them there for every future episode, in the app under "Episode settings", or for one episode under `"settings"` in its plan.
+The numbers live in `town/settings.json`. In the app they are under "Episode settings": on the page for a new video they count for every new video from then on, inside a video only for that one. In a plan of your own they go under `"settings"`. What somebody changes in the app is kept apart from the standard, so "Back to the standard" always works.
 
 65 to 75 seconds (ideal 70), 190 to 220 words, 15 to 25 shots, 4 to 6 jokes, at least one twist, something to see and hear in the first second, no intro or outro, 1080x1920 at 30 pictures a second (60 works too: `"picture": { "fps": 60 }`), narrator at 210 words a minute and pitch 1.3, -14 LUFS with peaks under -1 dB. Never stretch a story to reach a number.
 
@@ -45,7 +45,14 @@ At least three rounds of 4 to 8 before anybody sees it. What to look for in each
 
 ## In the app
 
-The look "Film town" uses the same engine. The app writes or takes a story, the automatic director plans it, the narrator speaks, the open page draws every shot, and the sound is mixed: no AI picture models. `src/town-episode.js` holds that together. Details: `references/engine.md`.
+The look "Film town" uses the same engine. The app writes or takes a story, the automatic director plans it, the narrator speaks, the open page draws every line, and the sound is mixed: no AI picture models. `src/town-episode.js` holds that together.
+
+- "Make a quick preview" comes first: 540x960, 4 passes. The full video is one more press, after a yes.
+- Under every line are lists to change its shot: where, light, who, what they do, face, in their hand, how close, people around them, big moment, and "Film it another way". What isn't chosen stays the director's decision. In a project they are the `notes` of a scene (`public/film/choices.js`).
+- Only what changed is made again: a line keeps its recording as long as its words stay, and its clip as long as its picture stays.
+- Every choice in those lists has to be seen in the picture. When you add one, the tests try it on every kind of line.
+
+Details: `references/engine.md`.
 
 ## What it has to look and sound like
 
