@@ -398,6 +398,38 @@ export function createMoments({ THREE, block, group, paint, person, stranger, ac
       };
     },
 
+    // Animals pop out of thin air, right next to somebody.
+    appear({ scene, shot, actors, seconds }) {
+      const [first] = MOMENT_TIMES.appear(seconds);
+      const animals = animalsOf(shot);
+      const spots = actors.length ? [[0.95, 0.7], [-1.35, 2], [0.5, 2.4], [-1.9, 0.4]] : animals.map((_, i) => [(i - (animals.length - 1) / 2) * 1.5, (i % 2) * 0.8]);
+      const pets = animals.map((name, i) => {
+        const [x, z] = spots[i];
+        const at = first + i * 0.22;
+        const g = group(scene);
+        things[name](g);
+        return { g, x, z, at, dust: puff(scene, x, 1, z + 0.3, at - 0.1, 0.75, i + 2) };
+      });
+      return {
+        update(t) {
+          actors.forEach((a, i) => {
+            const hop = Math.max(0, Math.sin(clamp((t - first) / 0.3) * Math.PI)) * 0.35;
+            put(a, t, { x: (animals.length ? -0.85 : 0) - i * 1.4, y: hop, z: -0.2 - i * 0.5, turn: t > first ? 0.5 : 0, face: t > first ? 'shocked' : a.face });
+          });
+          for (const p of pets) {
+            p.dust(t);
+            const s = t - p.at;
+            p.g.visible = s > 0;
+            p.g.scale.setScalar(Math.max(0.01, smooth(s / 0.14) * (1 + 0.25 * Math.exp(-s * 6) * Math.sin(s * 24))));
+            p.g.position.set(p.x, Math.max(0, Math.sin(clamp(s / 0.35) * Math.PI)) * 0.9, p.z);
+            p.g.rotation.y = -0.45 * Math.sign(p.x || 1) + Math.sin(t * 3 + p.x) * 0.12;
+            p.g.userData.live?.(t);
+          }
+        },
+        aim: (t) => ({ from: [0.3, 2.7, 8.8 - 0.6 * smooth(t / seconds)], to: [0, 1.55, 0], shake: jolt(t, first, 0.16) }),
+      };
+    },
+
     // Somebody opens their front door, sees who is there, and slams it shut.
     door({ scene, actors, seconds, shot }) {
       const [open, shut] = MOMENT_TIMES.door(seconds);

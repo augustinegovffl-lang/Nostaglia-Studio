@@ -139,6 +139,7 @@ Rules for the scenes:
   dive: the first actor dives through the air and lands on the animal in props.
   stare: silence, and the camera creeps up to one bored face, of the first animal in props or of the first actor.
   six-seven: everybody does the "six, seven" hands.
+  appear: the animals in props pop out of thin air next to the actors.
   door: the first actor opens their front door, sees who is there, and slams it shut.
   launch: an explosion throws the actors high into the sky.
 - "hold": one thing in an actor's hands. Leave out "hold" and "props" when nothing fits.
@@ -155,7 +156,7 @@ ${choices('extras', WORDS.extra)} (none, one or two)
 
 Answer with JSON only, in exactly this form, with one shot for every line, in order, and each shot on one line of text:
 {"title": "...", "cast": {"bus-driver": {"skin": "#75462c", "hair": "mohican", "hairColour": "#e8413c", "top": "coat", "topColour": "#f2b632", "legs": "#34406b", "extras": ["whistle"], "grown": true}}, "shots": [
-{"line": 1, "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy", "hold": "cake"}], "crowd": 0, "props": ["pigeon"]},
+{"line": 1, "set": "street", "camera": "medium", "actors": [{"who": "narrator", "do": "wave", "face": "happy"}], "crowd": 6, "props": []},
 {"line": 2, "set": "street", "camera": "medium", "moment": "chase", "actors": [{"who": "narrator", "do": "run", "face": "angry"}], "crowd": 0, "props": ["goose"]}]}`;
   return { system, user: numbered(lines) };
 }

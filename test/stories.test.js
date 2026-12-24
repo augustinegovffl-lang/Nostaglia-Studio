@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { picturePrompt, sanitizeOptions } from '../src/storyboard.js';
-import { matchShots, parseLines, parseShots, writeStory } from '../src/writer.js';
+import { matchShots, parseLines, parseShots, tellApart, writeStory } from '../src/writer.js';
 import { captionPieces } from '../src/film.js';
 import { linesPrompt, ruleOf, storyPrompt, storyTemplate } from '../src/stories.js';
 
@@ -152,4 +152,11 @@ test('an idea with a finished script skips the writing', async () => {
     assert.equal(asked, 1, 'only the pictures are asked for');
     assert.deepEqual(story.scenes.map((s) => s.narration), lines);
   }
+});
+
+test('people in a story look different from each other', () => {
+  const same = { skin: '#f9e79f', topColour: '#34406b', legs: '#34406b' };
+  const cast = tellApart({ narrator: { topColour: '#1fb5ae' }, mom: { ...same }, mayor: { ...same }, teacher: { ...same } });
+  assert.equal(new Set(Object.values(cast).map((c) => c.topColour)).size, 4);
+  assert.ok(!Object.values(cast).some((c) => c.skin === '#f9e79f'));
 });

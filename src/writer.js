@@ -82,27 +82,47 @@ function rescue(answer) {
   return data;
 }
 
-// The big moment a line asks for, when the model forgot to give it one.
+// The model likes to dress everybody the same, and to make faces yellow.
+const TOPS = ['#e8413c', '#f2b632', '#2f8fe0', '#e35aa0', '#7a3fc4', '#28b07a', '#ff8a3c', '#f7f7f2'];
+const LEGS = ['#34406b', '#6b4a35', '#54505e', '#2f6b5c'];
+const SKINS = ['#ffdcb8', '#f3c9a2', '#eab38c', '#d99a6c', '#a86b43', '#75462c'];
+const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const apart = (a, b) => Math.hypot(...parts(a).map((v, i) => v - parts(b)[i]));
+export function tellApart(cast) {
+  const worn = [cast.narrator?.topColour].filter(Boolean);
+  Object.entries(cast).forEach(([who, look], n) => {
+    if (who === 'narrator') return;
+    look.skin = SKINS.reduce((best, s) => (apart(s, look.skin) < apart(best, look.skin) ? s : best));
+    if (worn.some((c) => apart(c, look.topColour) < 60) || apart(look.topColour, look.legs) < 40) look.topColour = TOPS.find((c) => worn.every((w) => apart(c, w) >= 60)) || TOPS[n % TOPS.length];
+    if (apart(look.topColour, look.legs) < 40) look.legs = LEGS.find((c) => apart(c, look.topColour) >= 40);
+    worn.push(look.topColour);
+  });
+  return cast;
+}
+
+// The big moment a line asks for.
 const MOMENT_WORDS = [
   ['door', /\b(open\w*|clos\w+|slam\w*|shut) the door\b/i],
   ['six-seven', /\bsix[ ,-]*seven\b|\b67\b/i],
   ['wall', /\bthrough (a|the|two|three|every) (\w+ )?(wall|door|fence|window)s?\b/i],
   ['rain', /\b(rained|raining|rains|pours|poured|everywhere)\b/i],
-  ['launch', /\b(explod\w*|blew up|blows up|into the (sky|air|clouds)|to the moon)\b/i],
+  ['launch', /\b(explod\w*|blew up|blows up|into the (sky|air|clouds)|to the moon|flew (away|off))\b/i],
   ['chase', /\b(chas\w+|ran after|runs? after|ran away|runs? away|got away)\b|^(then )?(through|down|past|across) (a|the|my)\b/i],
   ['grab', /\b(stole|steals?|snatch\w*|grabbed|took) (my|the|his|her|a)\b/i],
   ['dive', /\b(dived?|dove|tackl\w+|jumped on|caught)\b/i],
   ['crash', /\b(crash\w*|fell|falls|lands|landed|dropped)\b/i],
+  ['appear', /\bappear(s|ed)?\b|\bpop(s|ped) (up|out)\b/i],
   ['stare', /\b(did not care|didn't care|said nothing|didn't blink|did not blink|stared|stares)\b/i],
 ];
 const ANIMALS = ['rabbit', 'goose', 'pigeon', 'dog', 'cat', 'snail'];
 function momentOf(shot, actors, props) {
   const animal = props.some((p) => ANIMALS.includes(p));
   const told = String(shot.line ?? '').replace(/["“][^"”]*["”]/g, (said) => (/six/i.test(said) ? said : ''));
-  const moment = WORDS.moment.includes(shot.moment) ? shot.moment : MOMENT_WORDS.find(([, words]) => words.test(told))?.[0];
-  // These need an animal, or somebody to happen to.
-  if (['grab', 'dive'].includes(moment) && !animal) return undefined;
-  if (['crash', 'wall', 'launch', 'chase', 'door'].includes(moment) && !actors.length) return undefined;
+  // Some need an animal, and some need somebody they happen to.
+  const fits = (m) => WORDS.moment.includes(m) && !(['grab', 'dive', 'appear'].includes(m) && !animal) && !(['crash', 'launch', 'door'].includes(m) && !actors.length);
+  // What the line says counts more than what the model picked.
+  const moment = [...MOMENT_WORDS.filter(([, words]) => words.test(told)).map(([m]) => m), shot.moment].find(fits);
+  if (['chase', 'wall'].includes(moment) && !actors.length) actors.push({ who: 'narrator', do: 'run', face: 'scared' });
   return moment;
 }
 
@@ -144,7 +164,7 @@ export function parseShots(answer, count) {
   if (shots.every((s) => s.set)) {
     const cast = Object.entries(data.cast && typeof data.cast === 'object' ? data.cast : {}).map(([who, look]) => [slug(who), look]);
     return {
-      title, year: null, people: '', cast: cleanCast({ narrator: STAR, ...Object.fromEntries(cast.filter(([who]) => who !== 'narrator')) }),
+      title, year: null, people: '', cast: tellApart(cleanCast({ narrator: STAR, ...Object.fromEntries(cast.filter(([who]) => who !== 'narrator')) })),
       scenes: sanitizeScenes(shots.map((s) => ({
         title: s.title, narration: s.line,
         stage: tidyStage(s),

@@ -106,6 +106,7 @@ const NOISES = {
   fall: () => noiseOf(0.55, (t, { tone }) => { const v = tone(1500 - 1600 * t); return (v + 0.25 * v ** 3) * Math.min(1, t * 9) * 0.6; }),
   rise: () => noiseOf(0.7, (t, { tone }) => tone(420 + 1700 * t) * Math.exp(-t * 2.4) * 0.6),
   boom: () => noiseOf(1.2, (t, { soften, tone }) => Math.tanh(4 * (tone(32 + 75 * Math.exp(-t * 11)) * Math.exp(-t * 4) + soften(0.3 * Math.exp(-t * 3) + 0.02) * Math.exp(-t * 4.5) * 1.6))),
+  pop: () => noiseOf(0.12, (t, { soften, tone }) => (tone(280 + 3600 * t) + soften(0.4) * 0.5) * Math.exp(-t * 30)),
   honk: () => noiseOf(0.24, (t, { tone }) => { const v = tone(390 + 110 * Math.sin((Math.PI * t) / 0.24)); return Math.tanh(5 * (v + 0.35)) * Math.sin((Math.PI * t) / 0.24) ** 0.6 * (0.8 + 0.2 * Math.sin(t * 420)); }),
 };
 export const writeNoise = (file, name) => writeWav(file, NOISES[name]());
@@ -124,6 +125,7 @@ export function soundsOf(stage, seconds) {
     rain: () => each('thud', 0.25),
     grab: () => [...each('whoosh', 0.45, 0.2), ...(goose.length ? each('honk', 0.22) : [])],
     dive: () => [{ name: 'whoosh', at: 0.05, volume: 0.6 }, ...each('thud', 0.8), ...(goose.length ? each('honk', 0.35, -0.08) : [])],
+    appear: () => [...each('pop', 0.5), ...(goose.length ? each('honk', 0.22, -0.2) : [])],
     door: () => [{ name: 'thud', at: at[1], volume: 0.7 }],
     launch: () => [...each('boom', 0.85), ...each('rise', 0.25, -0.12)],
   }[moment]?.() || [];

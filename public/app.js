@@ -403,7 +403,7 @@ const NAMES = {
   tongue: 'tongue out', teeth: 'big front teeth', wobbly: 'wobbly mouth',
   hoop: 'on the hoop', balcony: 'on the balcony', van: 'driving the van', back: 'behind the others', tiptoe: 'tiptoe', none: 'none', puffed: 'puffed cheeks',
   crash: 'fall from the sky', chase: 'a chase', wall: 'through a wall', rain: 'it rains people or animals', grab: 'something gets stolen', dive: 'slow motion dive', stare: 'long bored stare',
-  'six-seven': '6 7 hands', launch: 'explosion', door: 'door slammed shut', offer: 'kneel and hold it out', pant: 'out of breath', 'big-cake': 'giant cake',
+  'six-seven': '6 7 hands', launch: 'explosion', door: 'door slammed shut', appear: 'animal pops up', offer: 'kneel and hold it out', pant: 'out of breath', 'big-cake': 'giant cake',
 };
 const nameOf = (word) => { const n = NAMES[word] || word.replaceAll('-', ' '); return n[0].toUpperCase() + n.slice(1); };
 
