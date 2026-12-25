@@ -251,13 +251,13 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
 
 async function writePictures({ idea, count, options, brief, people, uses = [], learned }, writer) {
   const hero = options.kind === 'nostalgia'; // see nostalgia.js. Its scenes say HERO where the hero is.
-  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, brought: broughtBy(idea, uses, nameIn) }) : writerPrompt({ idea, count, ...options, brief });
+  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, brought: broughtBy(idea, uses, nameIn), narrator: options.narrator }) : writerPrompt({ idea, count, ...options, brief });
   const extra = [...(hero && brief?.wishes.length ? ['What this video needs:', ...brief.wishes] : []), ...learned];
   if (extra.length) prompt.user += `\n\n${extra.join('\n')}`;
   const seen = hero ? ['HERO', ...(count > 2 ? uses.filter((u) => ['vehicle', 'prop'].includes(u.type)).map((u) => u.name) : [])] : people;
   const { story, found } = await write({ ...prompt, max_tokens: 600 + count * 350 }, (answer) => parseShots(answer, count),
     ({ scenes }) => (brief ? checkShots(scenes, { count, brief, people: seen }) : []), writer);
-  return { ...story, ...(hero && { scenes: inTakes(story.scenes) }), found };
+  return { ...story, ...(hero && { scenes: inTakes(story.scenes, options.narrator) }), found };
 }
 
 const UNREADABLE = 'the AI writer gave an answer that could not be read';

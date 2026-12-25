@@ -8,6 +8,7 @@ import { WORDS } from './stage-words.js';
 import { isScript, scriptLines } from './script-lines.js';
 import { nameIn, understand, wishOf } from './understand.js';
 import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-page.js';
+import { narratorWindow } from './narrator-page.js';
 
 let project = null;
 let chosen = null; // ids of the profiles for the new video, once the person chooses them; until then the text decides
@@ -258,6 +259,10 @@ $('#writer-open').addEventListener('click', () => writerWindow($('#writer'), {
   now: writer,
   save: async (change) => { showWriter(await api('/api/writer', { method: 'PUT', body: change })); return writer; },
 }));
+
+$('#narrator-open').addEventListener('click', safely(async () => narratorWindow($('#narrator'), {
+  now: await api('/api/narrator'), save: (change) => api('/api/narrator', { method: 'PUT', body: change }),
+})));
 
 function takeModes(all) {
   ({ modes, presets } = all);
@@ -1040,7 +1045,9 @@ function shotCard(scene, i) {
     scene[key] = cast(e.target.value);
     changed();
   };
-  const silent = project.options.kind === 'nostalgia' && !project.options.captions && !project.options.voice; // nobody talks
+  const said = el('div', { class: 'row' });
+  let shownTake = '';
+  const silent = project.options.kind === 'nostalgia' && !project.options.captions && !project.options.voice && !project.options.narrator; // nobody talks
   const field = (label, key, rows) => el('label', {}, [label, el('textarea', { value: scene[key], rows, maxLength: key === 'narration' ? 400 : 900, oninput: edit(key) })]);
   const shotRun = (body) => startWork({ sceneId: scene.id, ...body });
   const redoPicture = el('button', { textContent: 'Try a different picture', onclick: () => shotRun({ kind: 'picture' }) });
@@ -1119,10 +1126,14 @@ function shotCard(scene, i) {
       versions.replaceChildren(...['picture', 'clip'].map((kind) => versionPicker(scene, kind, state[`${kind}s`] || [], busy)).filter(Boolean));
     }
     const name = [...$('#voice').options].find((o) => o.value === project.options.voice && o.value)?.textContent;
-    reader.textContent = state.recording ? 'Your own recording says this line.' : name ? `${name} reads this line for you.` : 'No voice, only words on screen.';
+    reader.textContent = state.recording ? 'Your own recording says this line.' : project.options.narrator ? (!scene.narration.trim() ? 'He is silent here.' : state.take ? 'Recorded. If you change the words, all lines are recorded again.' : 'The narrator says this when the video is made. Words in [brackets] tell him how.') : name ? `${name} reads this line for you.` : 'No voice, only words on screen.';
     if (shownVoice !== (state.recording || '')) {
       shownVoice = state.recording || '';
       voice.replaceChildren(...voiceControls(scene, state.recording));
+    }
+    if (shownTake !== (state.take || '')) {
+      shownTake = state.take || '';
+      said.replaceChildren(...(shownTake ? [el('audio', { src: shownTake, controls: true, preload: 'metadata' })] : []));
     }
   });
 
@@ -1130,7 +1141,7 @@ function shotCard(scene, i) {
     el('div', {}, [media, versions, copied]),
     el('div', { class: 'shot-text' }, [
       el('input', { class: 'shot-title', value: scene.title, maxLength: 80, oninput: edit('title'), 'aria-label': `Title of shot ${i + 1}` }),
-      ...(silent && !scene.narration ? [] : [field('Words', 'narration', 2), reader]),
+      ...(silent && !scene.narration ? [] : [field('Words', 'narration', 2), reader, said]),
       el('details', {}, [
         el('summary', { textContent: 'Change this shot' }),
         ...(projectIs3d() ? [stageControls(scene)] : [

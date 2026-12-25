@@ -97,6 +97,7 @@ export const DEFAULTS = {
   voice: '', // name of a Mac voice, or empty for none
   pitch: 1, // how much higher the voice is played, 1 to 2
   captions: true,
+  narrator: false, // nostalgia only: the grown-up player talks to the hero (src/narration.js)
 };
 
 const BEATS = [
@@ -179,7 +180,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
   if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
-  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person']) {
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person', 'narrator']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
   if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
@@ -187,7 +188,10 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
   if (isShort(o)) o.firstPerson = false;
   if (o.kind === 'nostalgia') Object.assign(o, { look: 'blend', firstPerson: true });
-  else if (o.look === 'blend') o.look = DEFAULTS.look;
+  else {
+    o.narrator = false;
+    if (o.look === 'blend') o.look = DEFAULTS.look;
+  }
   // The film town has its own people, so it only tells "In this town" stories.
   if (isFilm(o) && o.kind !== 'story') o.look = o.kind === 'memory' ? DEFAULTS.look : OTHER_3D;
   // A real person never appears as if filmed, whatever the page asks for.
@@ -196,6 +200,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   // What a mode says about the style and the camera, for the picture and clip models.
   for (const key of ['style', 'camera']) if (input[key] !== undefined) o[key] = text(input[key], 500);
   if (typeof input.voice === 'string' && !input.voice.startsWith('-')) o.voice = text(input.voice, 80);
+  if (o.narrator) o.voice = ''; // one voice at a time
   return o;
 }
 

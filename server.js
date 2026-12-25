@@ -1,4 +1,5 @@
-// Nostalgia Studio: local-first server. The only paid service is Claude as the script writer (src/claude.js), and only with the user's own key.
+// Nostalgia Studio: local-first server. The only paid services are Claude as the script writer (src/claude.js) and an ElevenLabs voice
+// as the emotional narrator (src/elevenlabs.js), and each only with the user's own key.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,7 @@ import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
 import { listVoices } from './src/voice.js';
+import { changeNarrator, narratorStatus } from './src/elevenlabs.js';
 import { cleanClip, correctLine, ownKey } from './src/own.js';
 import { lookAtPicture } from './src/look.js';
 import { PICTURE } from './src/comfy.js';
@@ -203,6 +205,8 @@ async function handle(req, res) {
     // Who writes the scripts. The key only ever goes in, never out.
     if (a === 'writer' && m === 'GET') return send(res, 200, claudeStatus());
     if (a === 'writer' && m === 'PUT') return send(res, 200, await changeClaude(await readBody(req)));
+    if (a === 'narrator' && m === 'GET') return send(res, 200, narratorStatus());
+    if (a === 'narrator' && m === 'PUT') return send(res, 200, await changeNarrator(await readBody(req)));
     // What worked before in each mode.
     if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
     // The production modes, what each of them starts with, and what somebody saved.

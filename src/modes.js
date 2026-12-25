@@ -108,7 +108,7 @@ export const MODES = {
 };
 
 const TEXTS = ['characters', 'animation', 'places', 'camera', 'story', 'narration'];
-export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'effects', 'year', 'quality', 'sameLook'];
+export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'narrator', 'effects', 'year', 'quality', 'sameLook'];
 const LENGTH = { least: 5, most: 90 };
 const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -230,7 +230,7 @@ export function planShots({ seconds }, { kind, pace }) {
 
 // ---------- What the writer is told ----------
 const words = (seconds) => Math.max(3, Math.floor(seconds * 2.2));
-export const isSilent = (options) => !options.voice && !options.captions;
+export const isSilent = (options) => !options.voice && !options.captions && !options.narrator;
 export function writerBrief(setup, options, assets = []) {
   const { what, remembers = false } = MODES[setup.base] || MODES.custom;
   const { each } = planShots(setup, options);
@@ -238,6 +238,7 @@ export function writerBrief(setup, options, assets = []) {
   const wishes = [
     ['The characters', setup.characters], ['The style', setup.animation], ['The places', setup.places], ['The camera', setup.camera], ['The story', setup.story],
   ].filter(([, text]) => text).map(([name, text]) => `- ${name}: ${text}`);
+  if (options.narrator && setup.narration) wishes.push(`- How the narrator sounds: ${setup.narration}`);
   if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this in every "picture" they are in: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
-  return { what, remembers, seconds: each || 5, words: words(each || 5), silent: isSilent(options), voice: setup.narration, wishes };
+  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes };
 }
