@@ -30,6 +30,7 @@
           <label><input type="radio" name="kind" value="story" checked> <span><strong>Funny weird story</strong> A town with one strange rule</span></label>
           <label><input type="radio" name="kind" value="star"> <span><strong>Use my picture</strong> Whoever is in it becomes the star</span></label>
           <label><input type="radio" name="kind" value="own"> <span><strong>Use my video</strong> Adds a high voice and captions</span></label>
+          <label><input type="radio" name="kind" value="nostalgia"> <span><strong>Cinematic Gaming Nostalgia</strong> A cartoon hero in the real world</span></label>
           <label><input type="radio" name="kind" value="memory"> <span><strong>A memory</strong> Something you remember</span></label>
         </div>
         <div class="for-star star-picture">
@@ -51,21 +52,33 @@
         <div class="row" id="surprise-row"><button type="button" id="surprise">Surprise me</button><button type="button" id="huss">Use the huss story</button></div>
         <p class="hint" id="idea-hint"></p>
         </div>
+        <div class="for-nostalgia">
+          <div class="thumbs" id="hero-pictures"></div>
+          <p class="hint" id="found"></p>
+          <div class="row"><button type="button" id="add-pictures">Add pictures</button><input type="file" id="pictures-file" accept="image/*,.json,.nostalgia" multiple hidden><span class="hint">You can also drop or paste them here. New pictures become the hero of this video and are saved for the next one.</span></div>
+        </div>
+        <details class="for-nostalgia">
+          <summary>Saved characters and things</summary>
+          <p class="hint">Naming one in your text is enough. Tick them yourself only to choose something else.</p>
+          <div id="new-library"></div>
+          <div class="row"><button type="button" id="first-test">Make a test picture</button><span class="hint">One hillside scene with what you ticked, three versions to choose from. No idea needed.</span></div>
+        </details>
         <div class="fields not-own">
           <label class="not-film">Length
             <select id="scene-count"></select>
           </label>
-          <label>Look <select id="new-look" class="looks"></select></label>
+          <label class="not-nostalgia">Look <select id="new-look" class="looks"></select></label>
           <label class="for-memory">Year, if you know it
             <input id="new-year" type="number" min="1900" max="2030" placeholder="1997">
           </label>
-          <label>Voice <select id="new-voice" class="voices"></select></label>
+          <label class="for-nostalgia">Light <select id="new-light" class="lights"></select></label>
+          <label class="not-nostalgia">Voice <select id="new-voice" class="voices"></select></label>
         </div>
         <details class="for-film">
           <summary id="usual-summary">Episode settings</summary>
           <div id="usual-panel"></div>
         </details>
-        <details class="for-ai not-own">
+        <details class="for-ai not-own not-nostalgia">
           <summary>More choices</summary>
           <div class="fields">
             <label class="for-shorts for-ai">Movement
@@ -123,6 +136,12 @@
           <div id="shots" class="shots"></div>
           <button id="add-shot" class="not-own">Add a shot</button>
 
+          <details class="card for-nostalgia">
+            <summary>Characters and things from your game</summary>
+            <p class="hint">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. A place that is the only one is used in every scene.</p>
+            <div id="library"></div>
+          </details>
+
           <details class="card for-3d">
             <summary>Characters</summary>
             <p class="hint">Change someone here and they change in every shot.</p>
@@ -137,12 +156,13 @@
 
           <details class="card">
             <summary id="voice-title">Voice, music and look</summary>
-            <label class="for-ai not-own">What stays the same in every shot
+            <label class="for-ai not-own"><span id="people-title">What stays the same in every shot</span>
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
               <label class="for-memory">Year <input id="year" type="number" min="1900" max="2030"></label>
               <label class="not-own">Look <select id="look" class="looks"></select></label>
+              <label class="for-nostalgia">Light <select id="light" class="lights"></select></label>
               <label class="for-ai not-own">Clip quality
                 <select id="quality">
                   <option value="full">Best</option>
@@ -179,6 +199,7 @@
             <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
             <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add sound effects</label>
             <div class="row" id="music"></div>
+            <div class="row for-memory"><button id="to-nostalgia">Turn this into Cinematic Gaming Nostalgia</button><span class="hint">Your pictures stay.</span></div>
           </details>
 
           <details class="card">

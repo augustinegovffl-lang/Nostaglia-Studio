@@ -5,7 +5,8 @@ import path from 'node:path';
 import { delivery, magicWord } from './delivery.js';
 import { ENDING } from './film.js';
 import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
-import { clipKey, fingerprint, isFilm, isStage, pictureKey, stageKey } from './storyboard.js';
+import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
+import { usedIn } from './library.js';
 import { describeEpisode, episodeKey } from './town-episode.js';
 
 export { addVersion, mediaDir, mediaOf };
@@ -24,7 +25,18 @@ export function setStar(project, file, made) {
   if (project.star) fs.rmSync(path.join(mediaDir(project.id), project.star.file), { force: true });
   project.star = { file, key: starKey(made) };
 }
-const keyOfPicture = (project, scene) => pictureKey(scene, project.options, currentStar(project)?.file);
+
+// The clip that a shot carries on from, when both are part of one long take. A picture that is only zoomed has no last frame to use.
+export function shotBefore(project, scene) {
+  const before = scene.follows && !isStage(project.options) && project.scenes[project.scenes.indexOf(scene) - 1];
+  if (!before || before.still) return null;
+  const { pictures, picture } = mediaOf(project, before.id);
+  return pictures.find((v) => v.file === picture)?.person ? null : before;
+}
+export function keyOfPicture(project, scene) {
+  const before = shotBefore(project, scene);
+  return before ? fingerprint('last frame', currentClip(project, before)?.file) : pictureKey(scene, project.options, currentStar(project)?.file, project.options.kind === 'nostalgia' ? usedIn(project, scene) : []);
+}
 
 export function currentPicture(project, scene) {
   const m = mediaOf(project, scene.id);
@@ -34,8 +46,8 @@ export function currentPicture(project, scene) {
 
 // The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
 export function speechPlan(project, scene) {
-  const { kind, pitch } = project.options;
-  if (kind === 'memory') return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
+  const { pitch } = project.options;
+  if (!isShort(project.options)) return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
   return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
     { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
 }
@@ -93,6 +105,13 @@ export function chooseVersion(project, scene, kind, file) {
   return true;
 }
 
+// Go on with a memory in Cinematic Gaming Nostalgia. The pictures on screen stay, so a hero who came out well can be kept.
+export function turnIntoNostalgia(project) {
+  const kept = project.scenes.map((scene) => [scene, currentPicture(project, scene)?.file]);
+  project.options = sanitizeOptions({ kind: 'nostalgia', captions: false, voice: '', year: null }, project.options);
+  for (const [scene, file] of kept) if (file) chooseVersion(project, scene, 'picture', file);
+}
+
 // Forget shots that were removed from the storyboard, with their files.
 export function dropUnusedMedia(project) {
   const ids = new Set(project.scenes.map((s) => s.id));
@@ -127,6 +146,9 @@ export function describeMedia(project) {
       ready: !!(still ? picture : clip),
       // Shown greyed out while a changed shot waits to be made again.
       oldPicture: picture || stage ? null : url(m.pictures.at(-1)),
+      made: { picture: picture?.made, clip: still ? undefined : clip?.made },
+      uses: project.options.kind === 'nostalgia' ? usedIn(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })) : [],
+      waits: !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
       clips: stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
       recording: url(m.recording),

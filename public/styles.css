@@ -64,7 +64,7 @@ label .between strong { color: var(--ink); }
 .project-list { list-style: none; margin: 0.9rem 0 0; padding: 0; }
 .link { width: 100%; text-align: left; border: none; background: none; overflow: hidden; text-overflow: ellipsis; }
 .link.active { background: var(--card); font-weight: 600; }
-body:not([data-kind='memory']) .for-memory, body:not([data-kind='story']) .for-story, body:not([data-kind='star']) .for-star, body:not([data-kind='own']) .for-own, body[data-kind='own'] .not-own, body[data-kind='memory'] .for-shorts, body[data-maker='3d'] .for-ai, body[data-maker='ai'] .for-3d, body[data-maker='film'] :is(.for-ai, .for-3d, .not-film), body:not([data-maker='film']) .for-film { display: none; }
+body:not([data-kind='memory']) .for-memory, body:not([data-kind='story']) .for-story, body:not([data-kind='star']) .for-star, body:not([data-kind='own']) .for-own, body:not([data-kind='nostalgia']) .for-nostalgia, body[data-kind='nostalgia'] .not-nostalgia, body[data-kind='own'] .not-own, body:is([data-kind='memory'], [data-kind='nostalgia']) .for-shorts, body[data-maker='3d'] .for-ai, body[data-maker='ai'] .for-3d, body[data-maker='film'] :is(.for-ai, .for-3d, .not-film), body:not([data-maker='film']) .for-film { display: none; }
 .person { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem 0.8rem; margin-top: 0.6rem; }
 .person .between { min-height: 2rem; }
 .person .fields { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
@@ -126,3 +126,17 @@ audio { height: 34px; max-width: 230px; }
   .shot > div:first-child { max-width: 220px; }
   #film { flex-direction: column; }
 }
+.recipe p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.library > .hint { margin: 0.2rem 0 0; }
+.profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.75rem; margin-top: 0.5rem; }
+.profile { padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 8px; }
+.profile.adding { margin-top: 0.5rem; }
+.profile .tick { margin-top: 0; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+.thumbs button { padding: 0; border: 0; background: none; }
+.thumbs img { display: block; width: 58px; height: 74px; object-fit: contain; border-radius: 6px; background: #d9d9d9; }
+.copied { margin-top: 0.5rem; }
+dialog.card { width: min(720px, 94vw); }
+.cropping { position: relative; width: fit-content; margin: 0 auto; cursor: crosshair; touch-action: none; user-select: none; }
+.cropping img { display: block; max-width: 100%; max-height: 62vh; }
+.frame { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 2px #fff; pointer-events: none; }
