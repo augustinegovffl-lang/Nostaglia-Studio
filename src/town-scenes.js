@@ -82,8 +82,8 @@ function curb(c) {
 const BOX = 1.06;
 const HAT = 3.62; // the top of a hat when somebody sits on it
 function throne(c) {
-  const at = c.at(3.6, -1.5);
-  const face = c.face(-28);
+  const at = c.at(3.9, 2.2);
+  const face = c.face(-32);
   return { at, face, spec: { at, face, do: 'sit', o: { seat: BOX, from: 'seat' } }, box: { kind: 'crate', at: [at[0], c.height(at), at[1]], turn: face } };
 }
 function sitting(c, who, more = {}) {
@@ -93,6 +93,17 @@ function sitting(c, who, more = {}) {
   // and from now on that is where he sits
   c.scene.left = { things: [t.box], cars: [], crowds: [], stays: new Map([[who, { at: t.at, face: t.face, do: 'sit', o: t.spec.o }]]) };
   return t;
+}
+// A place around his box: how many degrees from where he looks, how far away, how high, and how much to his left.
+function around(c, t, deg, far, y, side = 0) {
+  const [x, z] = ahead(t.face + deg);
+  const [a, b] = ahead(t.face + 90);
+  return [round(t.at[0] + x * far + a * side), round(c.height(t.at) + y), round(t.at[1] + z * far + b * side)];
+}
+// Whoever wants something from him is on the ground in front of the box.
+function kneel(t) {
+  const [x, z] = ahead(t.face);
+  return [round(t.at[0] + x * 2.7 + z * 1.1), round(t.at[1] + z * 2.7 - x * 1.1)];
 }
 const secretsOf = (c, who) => c.facts.filter((f) => f.aside && f.i < c.f.i && (!who || f.star === who)).map((f) => f.name);
 
@@ -213,16 +224,15 @@ export const SCENES = {
       c.sound('ding', 0.05, { gain: -14 });
       c.sound('crowd-gasp', told, { gain: -14 });
       return c.film({
-        eye: D.at3(4.7, 3.6, 1.75),
-        aim: D.at3(-3.6, 2.15, 0.35),
-        eyeTo: D.at3(4.5, 3.5, 1.65),
-        aimTo: D.at3(-0.6, 2.5, 0.1),
-        lens: 38,
+        eye: D.at3(4.6, 3.7, 2.3),
+        eyeTo: D.at3(4.2, 3.5, 2.25),
+        aimAt: who,
+        aim: [0, -0.34, 0],
+        lens: 36,
         fixed: true,
         focus: who,
         soft: 0.015,
         then: [
-          { at: `${T}-0.1`, in: 0.16, eye: D.at3(0.4, 3.5, 5.6), aim: D.at3(1.6, 2.75, 0), lens: 37 },
           { at: told, in: 0.13, on: c.seller, size: 'close', side: 18, up: 3 },
         ],
       });
@@ -304,7 +314,7 @@ export const SCENES = {
     const n = had.length;
     const secrets = secretsOf(c);
     const proof = /\b(pictures?|photos?|photographs?)\b/i.test(c.text) && secrets.length > 0;
-    const row = proof ? [[1.72, 0.95], [1.24, 1.3], [2.12, 1.5]] : [[2.2, 1.85], [1.42, 1.9], [1.8, 1.3]];
+    const row = proof ? [[1.72, 0.95], [1.24, 1.3], [2.12, 1.5]] : [[2.08, 1.5], [1.6, 1.35], [1.9, 0.7]];
     const spot = (i) => D.at3(row[i % 3][0], TOP, row[i % 3][1]);
     had.forEach((kind, i) => c.thing(kind, { at: spot(i), turn: 24 - 30 * i, size: BIG[kind] || 1 }));
     c.thing(what, { at: D.at3(D.far - 0.5, 2.7, -0.5), turn: 24 - 30 * n, size: BIG[what] || 1, fly: { at: `${T}-0.14`, in: 0.18, height: 0.3, to: spot(n), flip: 0, hidden: true } });
@@ -462,49 +472,59 @@ export const SCENES = {
   // One points at the other, or everybody does.
   'point-at'(c) {
     const { of, by } = c.f.moment;
-    const T = c.word;
     if (by === 'crowd') {
-      const t = sitting(c, of, { feel: 'calm', look: 'nothing', beats: [{ at: `${c.last}-0.1`, feel: 'wise', look: 'camera' }] });
+      const T = `${c.word}-0.22`; // a finger is faster than the word for it
+      const near = c.find(/^(homeless|dave)/i, true) || c.last;
+      const t = sitting(c, of, { feel: 'calm', look: 'nothing', beats: [{ at: near, feel: 'wise', look: 'camera' }] });
+      const round3 = (deg, far, y, side = 0) => around(c, t, deg, far, y, side);
       c.hold(0.6, 1.9);
       onlookers(
         c,
         [
-          [-2.4, 1.5],
-          [-5, 1.7],
-          [-1.1, -0.3],
-          [-3.7, -0.2],
-          [-6.3, 0],
-          [-2.3, -2.1],
-          [-4.9, -2],
-          [-7.4, -1.8],
-          [-0.2, -3.8],
-          [-3.6, -3.9],
-          [-6.2, -3.8],
-        ].map((q) => c.at(...q)),
+          [-88, 2.6],
+          [88, 2.6],
+          [-124, 2.7],
+          [124, 2.7],
+          [-160, 3.1],
+          [160, 3.1],
+          [-52, 3.4],
+          [52, 3.4],
+          [-107, 4.5],
+          [107, 4.5],
+          [-136, 4.7],
+          [136, 4.7],
+          [-164, 5.1],
+          [164, 5.1],
+        ].map(([deg, far]) => {
+          const [x, , z] = round3(deg, far, 0);
+          return [x, z];
+        }),
         (i) => ({
-          face: c.face(10 + 8 * (i % 3)),
-          do: 'stand',
+          face: of,
+          do: ['stand', 'folded', 'stand', 'think'][i % 4],
           feel: 'calm',
           look: 'camera',
-          beats: [{ at: `${T}${i % 4 ? `+${(0.04 * (i % 4)).toFixed(2)}` : ''}`, do: 'point', o: { side: 'R', high: 1.2 }, feel: i % 3 ? 'deadpan' : 'shocked', look: of, face: of, quick: true }],
+          beats: [{ at: `${c.word}-${(0.22 - 0.05 * (i % 4)).toFixed(2)}`, do: 'point', o: { side: i % 2 ? 'L' : 'R' }, feel: ['deadpan', 'shocked', 'stern'][i % 3], look: of, quick: true }],
         }),
-        ['kevin', 'mom', 'mayor', 'grandma', 'dad', 'greg', 'chad'],
+        ['mom', 'chad', 'grandma', 'mayor', 'dad', 'greg', 'mike'],
       );
       c.sound('whoosh-2', T, { gain: -8 });
-      c.sound('crowd-gasp', `${T}+0.1`, { gain: -12 });
-      const near = c.find(/^(homeless|dave)/i) || `${c.last}-0.3`;
+      c.sound('crowd-gasp', c.word, { gain: -12 });
+      c.out.lights = [{ at: round3(10, 3, 8), tint: '#ffdcae', power: 90, reach: 22 }];
       return c.film({
-        eye: c.at3(-3, 4.6, 12.8),
-        aim: c.at3(-3.2, 2.3, -0.4),
-        eyeTo: c.at3(-2.6, 4.4, 12),
-        aimTo: c.at3(-2.8, 2.3, -0.4),
-        lens: 42,
-        focus: c.at3(-3, 2, 1),
-        soft: 0.008,
-        then: [{ at: near, in: 0.16, on: of, size: 'medium', from: t.face + 14, up: -2 }],
+        eye: round3(5, 10.6, 9.4),
+        aim: round3(0, -0.9, 1.7),
+        eyeTo: round3(3, 9.6, 8.6),
+        aimTo: round3(0, -0.8, 1.8),
+        lens: 44,
+        fixed: true,
+        focus: of,
+        soft: 0,
+        then: [{ at: `${near}-0.12`, in: 0.18, on: of, size: 'medium', tall: 5.6, from: t.face + 8, up: 3, soft: 0.01 }],
       });
     }
     // Look, that one there. His secrets are better than mine.
+    const T = c.word;
     c.f.on = true;
     const desk = c.inside && c.f1.spots.till && deskOf(c);
     const [me, him] = desk ? [desk.at(0.3), desk.at(-3.1, 1.2)] : [c.at(0, 0), c.at(-3.4, -2)];
@@ -548,7 +568,7 @@ export const SCENES = {
     c.put(who, { at: V, face: 176, do: 'stand', feel: 'sad', look: 'nothing', beats: [{ at: `${P}+0.5`, do: 'stiff', feel: 'deadpan', look: 'camera' }] });
     c.put(driver, {
       at: [5.45, round(c.floor + 2.3), round(front + 2.85)],
-      face: 104,
+      face: 126,
       do: 'lean-out',
       feel: 'laugh',
       look: who,
@@ -582,7 +602,7 @@ export const SCENES = {
       soft: 0.01,
       shake: [[stops, 0.3]],
       then: [
-        { at: `${P}-0.1`, in: 0.18, eye: [10.2, round(y + 2.4), round(z - 6.4)], aim: [7.2, round(y + 3.75), round(z + 0.2)], lens: 46 },
+        { at: `${P}-0.1`, in: 0.18, eye: [10.2, round(y + 2.4), round(z - 6.4)], aim: [6.7, round(y + 3.8), round(z + 0.2)], lens: 46 },
         { at: `${P}+0.72`, in: 0.13, on: who, size: 'close', from: 172, up: 1 },
       ],
     });
@@ -600,10 +620,10 @@ export const SCENES = {
     c.put(who, { rides: 'their-car', at: road.from, face: road.face, do: 'drive', feel: 'smug', look: 'camera', beats: [{ at: `${stops}+0.15`, do: 'drive', top: 'flex', feel: 'smug' }] });
     const things = [];
     if (what) {
-      const q = c.at(3.6, 1.2);
+      const q = c.at(3.4, -1.5);
       things.push({ kind: 'forsale', at: [q[0], round(c.height(q)), q[1]], turn: c.face(-12), text: 'FOR SALE', price: c.price ? `5 ${c.price}S` : undefined });
       c.thing('forsale', things[0]);
-      const m = c.at(6.6, 0.4);
+      const m = c.at(5.7, 0.5);
       c.put('mayor', { at: m, face: c.face(-40), do: 'offer', feel: 'smug', look: who });
     }
     c.scene.left = { things, cars: [{ ...car, at: road.to, face: road.face }], crowds: [], stays: new Map() };
@@ -640,8 +660,8 @@ export const SCENES = {
       return c.film({ ...heads(desk), fixed: true, focus: who, soft: 0.02, then: [{ at: `${end}-0.15`, in: 0.13, on: c.seller, size: 'close', side: 18, up: 3 }] });
     }
     const [a, b] = [c.at(1.25, 0.9), c.at(3.15, 0.8)];
-    c.put(who, { at: a, face: to, do: 'stand', feel: 'smug', look: 'nothing', talk: [[from, end]], beats: [{ at: `${from}-0.2`, do: 'lean-in', o: { side: 'L' }, feel: 'worried' }] });
-    c.put(to, { at: b, face: who, do: 'folded', feel: 'smug', look: who, beats: [{ at: `${from}-0.1`, do: 'listen', o: { side: 'R' }, feel: 'suspicious' }, { at: `${end}-0.12`, do: 'laugh', feel: 'laugh', look: 'camera' }] });
+    c.put(who, { at: a, face: to, do: 'stand', feel: 'smug', look: 'nothing', talk: [[from, end]], beats: [{ at: `${from}-0.2`, do: 'whisper', o: { side: 'L' }, feel: 'worried' }] });
+    c.put(to, { at: b, face: who, do: 'folded', feel: 'smug', look: who, beats: [{ at: `${from}-0.1`, do: 'listen', o: { side: 'R' }, feel: 'suspicious' }, { at: `${end}-0.12`, do: 'laugh', feel: 'laugh', look: 'camera', face: c.face(8) }] });
     if (c.scene.left) for (const key of ['things', 'cars']) c.out[key].push(...c.scene.left[key]);
     c.sound('kids-woah', `${end}-0.1`, { gain: -14 });
     return c.film({
@@ -650,10 +670,10 @@ export const SCENES = {
       eyeTo: c.at3(2.9, 4.1, 9.2),
       aimTo: c.at3(2.2, 2.6, 0.8),
       lens: 37,
+      fixed: true,
       focus: who,
-      see: [who],
-      soft: 0.015,
-      then: [{ at: `${end}-0.14`, in: 0.13, on: to, size: 'close', from: c.face(-30), up: 2 }],
+      soft: 0.01,
+      then: [{ at: `${end}-0.14`, in: 0.13, on: to, size: 'close', from: c.face(14), up: 2 }],
     });
   },
   // Nobody at the wheel. It knows the way.
@@ -664,12 +684,13 @@ export const SCENES = {
     const who = c.f.moment.of;
     const T = c.word;
     const [x, z] = ahead(car.face);
-    const side = c.at(-0.4, 0.2);
+    const side = c.at(1.25, 0.9);
+    c.f.on = c.earlier?.moment?.kind === 'confess';
     c.hold(0.7, 2.2);
     c.car({ ...car, to: on, start: T, speed: 7, engine: true });
     c.put(who, { at: side, face: c.face(20), do: 'stand', feel: 'smug', look: 'their-car', beats: [{ at: T, do: 'flinch', feel: 'shocked', ease: 0.06 }, { at: `${T}+0.5`, do: 'slow-no', feel: 'scream' }] });
     if (c.scene.left) for (const o of c.scene.left.things) c.out.things.push(o);
-    c.put('mayor', { at: c.at(5.4, 0.6), face: c.face(-30), do: 'stand', feel: 'smug', look: who, beats: [{ at: `${T}+0.5`, do: 'laugh', feel: 'laugh' }] });
+    c.put('mayor', { at: c.at(3.15, 0.8), face: c.face(-12), do: 'stand', feel: 'smug', look: who, beats: [{ at: `${T}+0.5`, do: 'laugh', feel: 'laugh' }] });
     c.scene.left = null;
     c.sound('car-horn', 0.02, { gain: -14 });
     c.sound('engine-start', `${T}-0.3`, { gain: -10 });
@@ -883,7 +904,7 @@ export const SCENES = {
     c.animal({ kind: 'pigeon', as: 'spy', at: [round(t.at[0] - x * 0.1), round(h + HAT), round(t.at[1] - z * 0.1)], face: t.face + 24, do: 'peck', size: 0.95 });
     c.sound('pigeon', 0.1, { gain: -9 });
     c.sound('pigeon', `${T}+0.3`, { gain: -13, pitch: 1.1 });
-    return c.film({ on: who, size: 'medium', from: t.face - 16, up: 1, move: 'push', by: 0.3, soft: 0.02, or: [{ from: t.face + 14 }, { from: t.face, up: 6 }] });
+    return c.film({ on: who, size: 'medium', tall: 5.2, from: t.face - 16, up: 1, move: 'push', by: 0.16, soft: 0.02, or: [{ from: t.face + 14 }, { from: t.face, up: 6 }] });
   },
   // The same face with the same coffee, in front of everything there is.
   owns(c) {
@@ -895,14 +916,33 @@ export const SCENES = {
     c.sound('whoosh-low', T, { gain: -10 });
     c.sound('thud-1', `${T}+0.05`, { gain: -9 });
     if (what === 'moon') {
+      // He moved in this morning. The moon was not asked.
+      const [size, up] = [3.7, 46];
+      const [x, z] = c.at(0, 0);
+      const at = (dx, y, dz) => [round(x + dx), round(up + y), round(z + dz)];
+      const face = 12;
       c.out.mood = 'night';
-      c.out.sky = { disc: 0, sun: { from: [0.2, 0.7, -0.7], power: 2.1 } };
-      const at = (x, y, z) => c.at3(x - 5, y, z);
-      const [px, , pz] = at(-1.1, 0, 1.4);
-      Object.assign(c.out.people.at(-1), { at: [px, pz] });
-      c.thing('moon', { at: at(1.5, 21, -40), size: 7.4, hat: '#5f7f52', flag: `${name}'S`, feel: 'proud' });
-      c.sound('ding', `${T}+0.1`, { gain: -12, pitch: 0.7 });
-      return c.film({ eye: at(-0.2, 1.7, 9.4), aim: at(0.6, 7.4, -6), eyeTo: at(-0.2, 1.7, 8.8), aimTo: at(0.6, 7.7, -6), lens: 56, fixed: true, focus: who, soft: 0 });
+      c.out.sky = { disc: 0 };
+      c.out.lights = [{ at: at(1.5, size + 1.2, 5), tint: '#ffefc2', power: 60, reach: 16 }];
+      c.out.people.pop();
+      const top = (deg, y = 0) => at(Math.sin(deg * RAD) * size, Math.cos(deg * RAD) * size - 0.06 + y, 0);
+      c.out.captionAt = 0.53; // on its forehead, where it can read it too
+      c.thing('moon', {
+        at: at(0, 0, 0),
+        size,
+        bob: 0,
+        flag: `${name}'S`,
+        pole: [0.36, 0.9, -0.1, 0.6],
+        feel: 'bored',
+        wakeAt: T,
+        wake: 'stern',
+        gaze: { from: [0, 0.1], to: [-0.2, 0.7], at: `${T}-0.1`, in: 0.3 },
+      });
+      c.thing('crate', { at: top(-13), turn: face });
+      c.put(who, { at: top(-13), face, do: 'sit', o: { seat: BOX, from: 'seat' }, arms: 'hold-up', hold: { kind: 'cup', hand: 'R' }, feel: 'wise', look: 'camera' });
+      c.animal({ kind: 'pigeon', as: 'spy', at: top(-13, HAT), face: face + 30, do: 'peck', size: 0.95 });
+      c.sound('pigeon', `${T}+0.45`, { gain: -11 });
+      return c.film({ eye: at(0.4, 3.4, 19.5), aim: at(0.1, 2.2, 0), eyeTo: at(0.2, 3.6, 18.2), aimTo: at(0.1, 2.4, 0), lens: 45, fixed: true, focus: who, soft: 0 });
     }
     c.thing('banner', { at: c.at3(0.8, c.inside ? 6.6 : 8.6, c.inside ? -3 : -4.6), turn: c.face(0), text: `${name}'S`, wide: 5.4, high: 1.9, back: '#5f7f52', ink: '#fff3c4', dropAt: `${T}-0.1` });
     return c.film({
@@ -923,10 +963,10 @@ export const SCENES = {
     const said = c.f.quotes[0];
     const [from, to] = [wordAt(c, said.from), wordAt(c, said.to, true)];
     const t = sitting(c, of, { look: who, feel: 'calm' });
-    const [x, z] = ahead(t.face);
-    const at = [round(t.at[0] + x * 2.9), round(t.at[1] + z * 2.9)];
+    const at = kneel(t);
     c.hold(0.45, 2.2);
     c.put(who, { at, face: of, do: 'beg', feel: 'sad', look: of, talk: [[from, to]], beats: [{ at: from, do: 'beg', feel: 'cry' }] });
+    c.scene.left.stays.set(who, { at, face: of, do: 'beg' });
     c.sound('thud-2', 0.06, { gain: -10 });
     c.sound('crickets', 0, { gain: -20, lasts: 'end' });
     return c.film({
@@ -942,6 +982,17 @@ export const SCENES = {
       then: [{ at: from, in: 0.16, on: who, size: 'medium', from: t.face + 192, up: 20 }],
     });
   },
+  // He has waited for that question all evening.
+  answer(c) {
+    const who = c.star;
+    const { of } = c.f.moment;
+    const t = sitting(c, who, { feel: 'wise', look: of, beats: [{ at: c.word, feel: 'sweet', look: 'camera', ease: 0.16 }] });
+    c.f.on = true;
+    c.hold(0.3, 1.3);
+    c.put(of, { at: kneel(t), face: who, do: 'beg', feel: 'hopeful', look: who });
+    c.sound('ding', c.word, { gain: -12, pitch: 1.3 });
+    return c.film({ on: who, size: 'close', from: t.face - 20, up: 0, move: 'push', by: 0.08, soft: 0.02 });
+  },
   // It was him all along. The last picture of the evening is of whoever just found out.
   reveal(c) {
     const who = c.star;
@@ -953,24 +1004,29 @@ export const SCENES = {
     const names = [...new Set(secretsOf(c))].slice(-5);
     const click = `${to}+0.5`;
     const t = sitting(c, who, {
-      feel: 'smug',
+      feel: 'sweet',
       look: of,
       talk: [[from, to]],
       hold: [
-        ...(names.length ? [{ kind: 'photos', hand: 'R', of: names, from: `${shows}-0.1`, size: 1.25 }] : []),
+        { kind: 'cup', hand: 'R', until: `${shows}-0.1` },
+        ...(names.length ? [{ kind: 'photos', hand: 'R', of: names, from: `${shows}-0.1`, size: 0.8 }] : []),
         { kind: 'photocamera', hand: 'L', from: `${to}+0.1` },
       ],
-      beats: [{ at: `${shows}-0.1`, do: 'sit', arms: 'hold-up', feel: 'grin' }],
+      beats: [{ at: `${shows}-0.1`, do: 'sit', arms: 'hold-low', feel: 'sweet', look: 'camera' }],
     });
-    const [x, z] = ahead(t.face);
-    const at = [round(t.at[0] + x * 2.9), round(t.at[1] + z * 2.9)];
-    c.put(of, { at, face: who, do: 'beg', feel: 'hopeful', look: who, beats: [{ at: `${shows}+0.1`, do: 'stand', feel: 'confused' }, { at: `${to}-0.2`, do: 'stand', feel: 'shocked', look: 'camera' }] });
+    const at = kneel(t);
+    const away = t.face + 180 + 38; // past his box, so that nothing is in front of the last face of the evening
+    const see = (deg, far, y, side = 0) => around(c, t, deg, far, y, side);
+    c.put(of, { at, face: who, do: 'beg', feel: 'hopeful', look: who, beats: [{ at: `${shows}+0.1`, do: 'stand', feel: 'confused' }, { at: `${to}-0.2`, do: 'stand', face: away - 6, feel: 'shocked', look: 'camera' }] });
     c.hold(1.9, 3);
     c.sound('whoosh-1', `${shows}-0.1`, { gain: -10 });
     c.sound('record-scratch', to, { gain: -13 });
     c.sound('switch', click, { gain: -2, pitch: 1.3 });
     c.sound('thud-2', `${click}+0.62`, { gain: -3 });
     c.sound('cash-register', `${click}+0.66`, { gain: -8 });
+    // the flash of his camera
+    const [fx, fz] = ahead(away - 12);
+    c.out.lights = [{ at: [round(at[0] + fx * 3.6), round(c.height(at) + 3.6), round(at[1] + fz * 3.6)], tint: '#fff6e6', power: 46, reach: 14, from: `${click}-0.03` }];
     c.out.still = { at: click, note: `${of.toUpperCase()}, JUST NOW` };
     c.out.stamps = [{ text: 'SOLD', at: `${click}+0.62`, y: 0.5 }];
     return c.film(
@@ -983,8 +1039,8 @@ export const SCENES = {
         by: 0.08,
         soft: 0.02,
         then: [
-          { at: `${shows}-0.12`, in: 0.16, on: who, size: 'medium', from: t.face - 30, up: 2, fixed: true },
-          { at: `${to}-0.12`, in: 0.14, on: of, size: 'close', from: t.face + 180 + 14, up: 2 },
+          { at: `${shows}-0.12`, in: 0.16, eye: see(-14, 6.6, 3.8), aim: see(0, 0.3, 2.2), lens: 41, fixed: true },
+          { at: `${to}-0.12`, in: 0.14, on: of, size: 'close', from: away, up: 1 },
         ],
       },
     );
@@ -1087,9 +1143,10 @@ const NEEDS = {
   'laugh-at': (c) => !c.f1.deck,
   'point-at': (c) => (c.f.moment.by === 'crowd' ? open(c) : !c.f1.deck),
   gets: (c) => !c.f1.deck,
-  owns: open,
+  owns: (c) => open(c) || c.f.moment.what === 'moon',
   knows: open,
   beg: open,
+  answer: open,
   reveal: open,
   hug: (c) => !c.f1.deck,
 };

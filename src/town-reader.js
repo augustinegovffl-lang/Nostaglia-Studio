@@ -338,7 +338,7 @@ const OWNED = {
   'police station': ['police', false],
   mansion: ['mansion', false],
   park: ['park', false],
-  moon: ['park', false],
+  moon: ['square', false],
 };
 const SHE = new Set(['mom', 'grandma', 'aunt', 'girl', 'woman', 'cashier']);
 // Who works where. They stand behind the counter, and everybody else in front of it.

@@ -1067,6 +1067,7 @@ class Shot {
         ],
       };
     }
+    if (camera.fixed && camera.then) camera = { ...camera, then: camera.then.map((v) => (v.eye ? { fixed: true, ...v } : v)) };
     this.out.camera = camera;
     if (flashes?.length) this.out.flashes = flashes;
     return this.out;
@@ -1968,6 +1969,7 @@ function shoot(story, lines, settings) {
     const before = facts[i - 1];
     const soon = nouns.find((x) => x.i > i + 1);
     Object.assign(c, { scene, gadget, label, soon: soon ? `SOON:\n${soon.word.toUpperCase()}` : 'I TOLD\nYOU' });
+    if (!f.moment && before?.moment?.kind === 'beg' && f.star === before.moment.of && f.act.feel) f.moment = { kind: 'answer', of: before.star };
     if (f.moment?.kind in SCENES && !possible(c)) f.moment = null; // not in this place, or not with these people
     const kind = f.moment?.kind;
     queue(c);
@@ -2289,7 +2291,8 @@ function waiting({ talk, beats, chew, blink, to, arrive, fly, slide, spin, alarm
 // What somebody had in their hands stays there in the next line, unless that line is about something else.
 function carried(own, before, line) {
   const had = [before?.hold || []].flat().filter((h) => typeof h === 'string' || h.until === undefined);
-  if (!had.length || (own.hold && line.item) || JSON.stringify([own.hold].flat()) === JSON.stringify(had)) return own;
+  const fresh = [own.hold || []].flat().some((h) => h.from !== undefined); // they take something else out in this very line
+  if (!had.length || fresh || (own.hold && line.item) || JSON.stringify([own.hold].flat()) === JSON.stringify(had)) return own;
   const busy = [own, ...(own.beats || [])].some((b) => TWO_HANDS.has(b.do) || TWO_HANDS.has(b.top) || TWO_HANDS.has(b.arms));
   if (busy && !own.hold) return own;
   const hold = had.map((h) => (typeof h === 'string' ? h : Object.fromEntries(Object.entries(h).filter(([key]) => key !== 'from'))));
@@ -2324,14 +2327,18 @@ function together(shots, a, b) {
     });
   }
   // One light for the whole take: the fire of an explosion burns on, and a bright night begins with it.
-  const lights = [...(all[0].lights || [])];
-  const { from } = lights.find((l) => l.from) || {};
-  for (const l of all.slice(1).flatMap((s) => s.lights || []))
-    if (lights.every((old) => String(old.at) !== String(l.at))) lights.push({ ...l, ...(from && { from }) });
+  // A lamp that goes on in a later line is only there from that line on.
+  const lights = (all[0].lights || []).map((l) => [l, 0]);
+  const { from } = all[0].lights?.find((l) => l.from) || {};
+  all.slice(1).forEach((s, n) => {
+    for (const l of s.lights || [])
+      if (lights.every(([old]) => String(old.at) !== String(l.at))) lights.push(l.from ? [l, n + 1] : [{ ...l, ...(from && { from }) }, 0]);
+  });
   const { fill } = all.find((s) => s.fact.bright) || all[0];
   all.forEach((s, n) => {
     if (fill) s.fill = fill;
-    if (lights.length) s.lights = lights.map((l) => (n && l.from ? { ...l, began: n } : l));
+    const on = lights.filter(([, first]) => first <= n);
+    if (on.length) s.lights = on.map(([l, first]) => (n > first && l.from ? { ...l, began: n - first } : l));
   });
   const known = all.flatMap((s) => s.people.filter((p) => !p.extra).map((p) => flat(p.at)));
   const since = all.findIndex((s) => s.crowds.length);

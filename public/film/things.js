@@ -476,8 +476,9 @@ const make = {
       };
   },
   // The moon, with a face. It hangs in the sky (radius 1, so give it a size). onAt: when it is switched on. talkAt, hushAt: when it speaks.
-  // hat: the colour of a woolly hat. flag: who has bought it.
-  moon(g, { onAt = -9, talkAt = 99, hushAt = 99, feel = 'sleepy', wakeAt = 99, wake = 'stern', asleep = false, gaze, hat, flag }) {
+  // hat: the colour of a woolly hat. flag: who has bought it. pole: where its flag stands: [x, y, lean, size].
+  // bob: how much it floats up and down (0 when somebody sits on it).
+  moon(g, { onAt = -9, talkAt = 99, hushAt = 99, feel = 'sleepy', wakeAt = 99, wake = 'stern', asleep = false, gaze, hat, flag, pole: spotOf = [0.86, 0.42, -0.42, 1], bob = 0.03 }) {
     const skin = new THREE.MeshStandardMaterial({ color: '#8f8a78', emissive: '#ffefc2', emissiveIntensity: 0, roughness: 1, fog: false });
     const spot = new THREE.MeshStandardMaterial({ color: '#7d7866', emissive: '#e3cf98', emissiveIntensity: 0, roughness: 1, fog: false });
     const still = { cast: false, receive: false };
@@ -507,8 +508,10 @@ const make = {
       add(top, ball(0.2, 18), own(pale), [0, 1.5, 0], still);
     }
     if (flag) {
-      const pole = group(g, 0.86, 0.42, 0.1);
-      pole.rotation.z = -0.42;
+      const [px, py, lean, much] = spotOf;
+      const pole = group(g, px, py, 0.1);
+      pole.rotation.z = lean;
+      pole.scale.setScalar(much);
       add(pole, new THREE.CylinderGeometry(0.022, 0.022, 1.5, 10), own('#e9e4d8', 0.6), [0, 0.7, 0], still);
       add(pole, new THREE.BoxGeometry(1.0, 0.42, 0.03), own('#5a2d94', 0.5), [0.51, 1.2, 0], still);
       for (const s of [1, -1]) {
@@ -546,7 +549,7 @@ const make = {
         f.round = Math.max(f.round, m.round);
       }
       face.show(f);
-      g.position.y = (g.userData.base ??= g.position.y) + 0.03 * g.scale.y * Math.sin(t * 1.1);
+      g.position.y = (g.userData.base ??= g.position.y) + bob * g.scale.y * Math.sin(t * 1.1);
     };
   },
   // The front of a house with a door that really opens. openAt, shutAt: when. tint: the door. The hall behind it is lit.

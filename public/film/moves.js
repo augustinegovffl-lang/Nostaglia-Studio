@@ -414,7 +414,9 @@ const leanOut = on((k) => {
     hp: 0.42 * g,
     bend: 0.4 * g + 0.07 * ha,
     neck: 0.08 * g,
-    nod: -0.58 * g - 0.12 * ha,
+    nod: -0.72 * g - 0.12 * ha,
+    fRz: -0.9,
+    fLz: -0.9,
     tip: 0.08 * sin(k * 4.3),
     sway: 0.05 * sin(k * 4.3),
     hy: -0.04 * ha,
@@ -1343,6 +1345,12 @@ const flex = on((k, o) => {
 });
 const phone = on(() => ({ ...armTo('R', [-0.56, 1.44, 0.18], { pole: [1, -0.7, 0.2] }), tip: -0.12, look: -0.1 }));
 const holdUp = on((k) => ({ ...pair([0.5, 0.78 + 0.02 * sin(k * 2), 0.78], { pole: [0.9, -0.8, 0] }), bend: -0.03 }));
+// Low in front of the belly, so that a fan of photos or a hand of cards does not cover the face behind it.
+const holdLow = on((k) => ({
+  ...hands([-0.14, 0.16 + 0.015 * sin(k * 2), 0.92], [0.42, 0.12, 0.8], { pole: [0.9, -0.8, 0] }),
+  bend: 0.04,
+  nod: 0.05,
+}));
 const carry = on((k, o) => ({
   ...armTo(o.side || 'R', [(o.side || 'R') === 'R' ? -0.72 : 0.72, 0.62 + 0.015 * sin(k * 2), 0.74], { pole: [0.6, -1, -0.2] }),
 }));
@@ -1494,6 +1502,7 @@ export const MOVES = {
   flex,
   phone,
   'hold-up': holdUp,
+  'hold-low': holdLow,
   carry,
   stick,
   stiff,
