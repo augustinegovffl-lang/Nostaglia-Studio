@@ -1696,7 +1696,9 @@ function quiet(c, scene, memory) {
   else if (f.crowd?.sons) {
     const [x, y, z, x2, y2, z2] = SONS[(f.hand?.again || 0) % SONS.length];
     camera = nearer({ eye: [x, y, z], aim: [18, 4.6, 66.1], eyeTo: [x2, y2, z2], aimTo: [18, 4.9, 66.1], lens: 53 }, f.hand?.size);
-  } else if (!on || (f.crowd?.gift && !f.hand?.size)) camera = everybody(c, f.hand);
+  } else if (!on) camera = everybody(c, f.hand);
+  else if (f.crowd?.gift && !f.hand?.size)
+    camera = { on, size: 'wide', from: c.face(-9), up: 8, move: 'push', by: 0.16, or: [{ from: c.face(16), up: 10 }] };
   else if (act.go && !said)
     camera = {
       on,
@@ -1719,7 +1721,7 @@ function quiet(c, scene, memory) {
   if (FURNITURE.has(camera.on) && camera.side !== undefined)
     for (const v of [camera, ...(camera.or || [])]) if (v.side !== undefined) v.side = Math.round(v.side * 0.6);
   if (camera.eye || act.go) memory.last = camera;
-  if (camera.size && !camera.follow && !camera.then && !f.hand?.size) {
+  if (camera.size && !camera.follow && !camera.then && !f.hand?.size && !f.crowd?.gift) {
     const two = both &&
       !said &&
       people.includes(main) && { on: [main, both], size: 'full', tall: 9.6, from: Math.round(c.face(9 * s)), up: 4 };

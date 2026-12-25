@@ -303,6 +303,37 @@ export const SHOWS = {
     });
     return c.film({ ...now, eyeTo: closer.eye, aimTo: closer.aim, focus: who, soft: 0.006, shake: times.map((t) => [t, 0.4]) });
   },
+  // Everybody lies where they fell asleep, seen from above.
+  asleep(c) {
+    const known = ['grandma', 'dad', 'mom', 'mike', 'chad', 'mayor', 'greg'].filter((id) => !c.isBeast(id));
+    const deep = c.inside ? 4.4 : 5.6;
+    const spots = [-1, 0, 1].flatMap((row) => [-3.7, -1.3, 1.2, 3.6].map((x, i) => [x + row * 0.5, row * deep + (i % 2) * 1.5]));
+    // The ones in the middle are those everybody knows.
+    [5, 6, 4, 7, 9, 10, 1, 2, 8, 11, 0, 3].slice(0, c.inside ? 7 : 12).forEach((n, i) => {
+      const [x, z] = spots[n];
+      const spec = {
+        at: c.at(x, z),
+        face: c.face([4, -9, 12, -5][i % 4]),
+        do: i % 4 === 3 ? 'lie-flat' : 'lie-back',
+        feel: 'sleepy',
+        look: 'nothing',
+      };
+      if (i < known.length) c.put(known[i], spec);
+      else c.extra(i, spec);
+    });
+    c.hold(0.5, 2);
+    c.sound('sigh', 0.25, { gain: -12, pitch: 0.7 });
+    c.sound('sigh', c.last, { gain: -10, pitch: 0.6 });
+    return c.film({
+      eye: c.at3(-1.4, c.inside ? 5.8 : 8.6, c.inside ? 7 : 8.4),
+      aim: c.at3(0, 0.4, -0.6),
+      eyeTo: c.at3(-0.4, c.inside ? 6 : 13.6, c.inside ? 7.6 : 9.4),
+      aimTo: c.at3(0, 0.4, -0.8),
+      lens: 46,
+      soft: 0.004,
+      fixed: true,
+    });
+  },
   // The same face again and again, as far as anybody can see. front: somebody else, who has no idea what is behind them.
   twins(c) {
     const { of: who, count } = c.f.moment;

@@ -708,7 +708,7 @@ const ROOMS = {
     m.build(s.root);
     add(s.top, new THREE.ConeGeometry(0.8, 0.6, 24, 1, true), paint('#e8413c', 'plain', { twoSided: true }), [0, -1.6, 1]);
     add(s.top, ball(0.2, 12), paint('#fff1c2', 'glow', { power: 4 }), [0, -1.75, 1], { cast: false });
-    lights.push([0, 3.9, 1]);
+    lights.push([0, 4.8, 1, 0.75]); // high and soft enough that the table does not burn out
     return { ...s, lights };
   },
   bedroom(dark) {

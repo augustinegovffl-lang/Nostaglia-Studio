@@ -1702,6 +1702,7 @@ const NEEDS = {
   show: (c) => !c.f1.deck,
   ban: (c) => !c.f1.deck,
   twins: (c) => !c.f1.deck,
+  asleep: (c) => !c.f1.deck,
 };
 export function possible(c) {
   const { kind } = c.f.moment;

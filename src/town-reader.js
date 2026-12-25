@@ -104,8 +104,8 @@ const VERBS = [
   [/\bbeg(s|ged|ging)?\b/i, { do: 'beg', feel: 'sad' }],
   [/\bhug(s|ged|ging)?\b/i, { do: 'hug', feel: 'sweet' }],
   [/\b(hungry|starving)\b/i, { do: 'hungry', feel: 'hopeful' }],
-  [/\bsneez(es|ed|e|ing)\b/i, { do: 'sneeze', feel: 'sneeze', sound: ['slap', -9] }],
-  [/\byawn\w*\b/i, { do: 'yawn', feel: 'yawn', sound: ['sigh', -9] }],
+  [/(?<!\b(?:\w+n't|not|never|nobody) )\bsneez(es|ed|e|ing)\b/i, { do: 'sneeze', feel: 'sneeze', sound: ['slap', -9] }],
+  [/(?<!\b(?:\w+n't|not|never|nobody) )\byawn\w*\b/i, { do: 'yawn', feel: 'yawn', sound: ['sigh', -9] }],
   [/\b(vibrat\w+|shiver\w*|trembl\w+|shak(es|ing)|freez(es|ing)|froze to)\b/i, { do: 'shiver', feel: 'panic', sound: ['rattle-2', -14] }],
   [/\bh(eld|olds?|olding) (his|her|their|my|your|its) (breath|nose)s?\b/i, { do: 'hold-breath', feel: 'puffed' }],
   [/\bknock\w*\b/i, { do: 'flinch', feel: 'suspicious', sound: ['thud-2', -7], times: 3 }],
@@ -452,6 +452,8 @@ const WHEELS = [
   ['police', /\bpolice cars?\b/i],
   ['open', /\b(cars?|taxis?|trucks?|vans?|limo(usine)?|convertible)\b/i],
 ];
+const ASLEEP =
+  /\b(?:the (?:whole|entire) (?:town|school|class|street|city)|every(?:body|one)|all of them|they all)\b.*\b(?:asleep|slept|sleeps?|sleeping|snor\w+)\b/i;
 const FOR_ALL = /\bfor (everybody|everyone|all of us|the (whole|entire) (town|school|class|street))\b/i;
 const CROWDS =
   /\b(everybody|everyone|the whole (town|school|class|street)|people|guests|guards|kids|children|students|teachers|sons|men|women|neighbou?rs|they all|all of them|nobody|crowd|class)\b/i;
@@ -787,7 +789,9 @@ export function readStory({ scenes = [], cast = {} }) {
         const named2 = Object.entries(memory.goose || {}).find(([, kind]) => kind === id)?.[0];
         return /\b(somebody|someone|nobody|they)\b/i.test(line) ? null : named2 || id || or;
       };
-      if (signs.length) moment = { kind: 'ban', at: signs[0].at, signs, by: lawmaker(told, star) };
+      const nap = !quotes.length && ASLEEP.exec(told);
+      if (nap) moment = { kind: 'asleep', at: where({ index: nap.index + nap[0].length - 1 }) };
+      else if (signs.length) moment = { kind: 'ban', at: signs[0].at, signs, by: lawmaker(told, star) };
       else if (same) moment = { kind: 'twins', at: where(same), of: same.who, count: same.count };
     }
     // What somebody owns is worth more than whatever else happens in the line: "Nobody argued, because Grandma owns a tank."
