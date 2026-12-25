@@ -3,6 +3,8 @@
 //
 // Scenes write HERO where the hero is in the picture. The word is swapped for the hero's description
 // only there, because a picture model paints everybody it reads about.
+import { NARRATOR_RULES } from './narration.js';
+
 export const HERO = 'HERO';
 const heroWord = /(\bthe )?\bHERO\b/g;
 export const hasHero = (text) => /\bHERO\b/.test(text);
@@ -157,9 +159,9 @@ export const heroClipPrompt = ({ motion, visual }) => [
 // One long take is made of clips that each start on the last frame of the one before. Small faults add up
 // from clip to clip, so every third scene starts from a fresh picture.
 const TAKE = 3;
-export const inTakes = (scenes) => scenes.map((s, i) => ({ ...s, narration: '', follows: i % TAKE !== 0 }));
+export const inTakes = (scenes, narrated = false) => scenes.map((s, i) => ({ ...s, narration: narrated ? s.narration : '', follows: i % TAKE !== 0 }));
 
-export function heroWriterPrompt({ idea, count, seconds, uses = [], brought }) {
+export function heroWriterPrompt({ idea, count, seconds, uses = [], brought, narrator = false }) {
   const [hero, ...others] = [uses.find((u) => u.type === 'character'), ...uses].filter((u, i, all) => all.indexOf(u) === i && (u || i === 0));
   const about = (u) => `${u.name}${u.description ? `, ${u.description}` : ''}`;
   const given = [
@@ -170,7 +172,7 @@ export function heroWriterPrompt({ idea, count, seconds, uses = [], brought }) {
   const system = `You write short vertical videos in which somebody meets a cartoon hero like those from their childhood games, out in the real world. The viewer sees everything through their own eyes. A video is a row of ${seconds} second AI clips. A picture model makes the opening picture of a clip, then a video model makes it move.
 
 The story:
-- It is told only with pictures. No narrator, no speech, no writing.
+- ${narrator ? 'It is told with pictures and one narrator. Nobody in the pictures speaks, and there is no writing.' : 'It is told only with pictures. No narrator, no speech, no writing.'}
 - It is one meeting with one small problem, like a task in an old game. The first scene shows something wonderful and strange at once. Then the viewer walks up, finds the problem, helps with their own hands, and the hero is grateful. The last scene is a quiet, touching goodbye.
 - With few scenes, tell less: with one scene, only the meeting.
 
@@ -190,9 +192,9 @@ ${hero ? '- HERO is in every picture. While the viewer handles an object, HERO w
 Rules for "motion":
 - One or two sentences with one simple movement that fits in ${seconds} seconds, such as walking three steps closer, reaching out, lifting an object or turning the head. Then what the hero does, written with HERO. Then the natural sounds.
 - The movement ends where the next scene begins, because the scenes flow into each other.
-
+${narrator ? `\n${NARRATOR_RULES(seconds)}\n` : ''}
 Answer with JSON only, in exactly this form:
-{"title": "...", "same": "the hero's description", "shots": [{"title": "...", "picture": "...", "motion": "..."}]}`;
+{"title": "...", "same": "the hero's description", "shots": [{"title": "...", "picture": "...", "motion": "..."${narrator ? ', "line": "..."' : ''}}]}`;
   return { system, user: `Write exactly ${count} scenes for this idea:\n${idea}` };
 }
 

@@ -68,7 +68,12 @@ export function understand(text, { modes, presets = [], people = [] }) {
   if (look && mode.base !== 'town') options.look = look;
   if (has(said, 'pov|first[- ]person|through my (own )?eyes')) options.firstPerson = true;
   if (has(said, 'third[- ]person')) options.firstPerson = false;
-  if (has(said, '(no|without( a| any)?) (narrat(or|ion)|voice ?over|voice|talking|speaking|words)|silent')) options.voice = '';
+  const quiet = has(said, '(no|without( a| any)?) (narrat(or|ion)|voice ?over|voice|talking|speaking|words)|silent');
+  // In a game hero's world the narrator is the grown-up player, who talks to the hero.
+  if (mode.base === 'gaming') {
+    if (quiet) options.narrator = false;
+    else if (has(said, "narrat(or|ed|ion|es)|voice ?over|emotional voice|i('m| am)? (talk|speak)(ing)? to|i tell (him|her|them)|(talks|speaks|talking|speaking) to (him|her|them|the (hero|character))")) options.narrator = true;
+  } else if (quiet) options.voice = '';
   else if (has(said, 'narrat(or|ed|ion)|voice ?over')) options.voice = 'first';
   if (has(said, '(no|without( any)?) (captions?|subtitles?|words|text)|silent')) options.captions = false;
   else if (has(said, 'captions?|subtitles?')) options.captions = true;
