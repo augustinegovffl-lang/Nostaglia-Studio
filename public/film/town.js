@@ -3,7 +3,7 @@
 // One unit is about half a metre: a kid is 3.1 tall, a door 4.7, a floor of a house 6.
 import * as THREE from 'three';
 import { softBeam } from './light.js';
-import { ROAD, TOWER, WALK, ground } from './places.js';
+import { PARKED, ROAD, TOWER, WALK, ground } from './places.js';
 import {
   Batch,
   add,
@@ -913,17 +913,8 @@ export function buildTown(scene, { near = [0, 0, 40], mood, tufts = 9000, only =
   bits.roadSign(town, b, -8, 58.6, Math.PI / 2 - 0.9, 'NO\nRUNNING', { w: 2.7, h: 2.2, tall: 6 });
   bits.roadSign(town, b, 7.8, 60.4, -0.35, 'NO\nHUSS', { w: 2.4, h: 2.4, tall: 5.8 });
   bits.roadSign(town, b, 7.8, -12.6, 0.2, 'MAX\nSPEED\nSTROLL', { w: 2.4, h: 2.6, tall: 5.8 });
-  // Parked cars.
-  for (const [kind, tint, x, z, turn] of [
-    ['hatch', '#c4483a', 4.4, 82, 0],
-    ['hatch', '#3f7fb0', -4.4, 33, Math.PI],
-    ['hatch', '#e9e4d8', -4.4, 97, Math.PI],
-    ['hatch', '#4d9a6a', 4.4, 104, 0],
-    ['hatch', '#e2b23a', 4.4, -57, 0],
-    ['hatch', '#7d6bb8', -4.4, -44, Math.PI],
-    ['hatch', '#d98a4a', 31.6, 53.6, -Math.PI / 2],
-  ])
-    b.at(place(x, 0, z, 0, turn), () => {
+  for (const [kind, tint, x, z, face] of PARKED)
+    b.at(place(x, 0, z, 0, (face * Math.PI) / 180), () => {
       const at = cars[kind](b, tint);
       for (const p of at.wheels) wheel(b, ...p, at.r);
     });

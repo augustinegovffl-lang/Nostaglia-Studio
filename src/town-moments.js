@@ -1077,7 +1077,7 @@ export const STAGED = {
         [-4.1, -1.2, 0.22],
         [5.6, -3.2, 0.3],
         [0.4, -4.4, 0.36],
-        [-5.8, 2.4, 0.44],
+        [-7.2, 2.4, 0.44],
       ].forEach(([x, z, late], n) => {
         for (const s of [-1, 1])
           c.extra(n * 2 + (s > 0 ? 1 : 0), {
@@ -1305,6 +1305,66 @@ export const STAGED = {
       lens: 44,
       focus: star,
       soft: 0.006,
+    });
+  },
+
+  // Nobody runs. The police have just stopped somebody who went too fast.
+  slow(c) {
+    const T = c.word;
+    const [stop, stare] = [`${T}+0.12`, `${T}+0.5`];
+    c.hold(0.4, 1.4);
+    c.put('greg', {
+      at: c.at(0.9, -1),
+      face: c.face(-35),
+      do: 'write',
+      hold: [
+        { kind: 'tickets', hand: 'L' },
+        { kind: 'pen', hand: 'R' },
+      ],
+      feel: 'stern',
+      look: c.at3(-1, 1.2, 1.8),
+      beats: [
+        { at: stop, do: 'hands-on-hips', ease: 0.22 },
+        { at: stare, do: 'shake-head', top: 'hands-on-hips', ease: 0.2 },
+      ],
+    });
+    c.thing('snail', {
+      at: c.at3(-0.75, 0, 1.7),
+      turn: c.face(78),
+      size: 0.92,
+      slide: [0.22, 0, 0.05],
+      ticket: c.turn % 2 ? 'TOO FAST\nAGAIN' : 'TOO\nFAST',
+      ticketAt: `${T}+0.05`,
+    });
+    c.thing('ticket', {
+      at: c.at3(0.65, 2.35, -0.05),
+      size: 0.9,
+      fly: { at: `${T}-0.1`, in: 0.15, to: c.at3(-1, 0.95, 2.35), height: 0.25, flip: 1, hidden: true, gone: true },
+    });
+    // Everybody else crosses the road as slowly as they can.
+    const walkers = [...new Set([c.star, ...c.others, 'dave', 'n4', 'mike'])].filter((id) => id && id !== 'greg' && !c.isBeast(id));
+    [
+      [-2.7, -3.8, 'scared', 'greg'],
+      [-1.3, -4.8, 'worried', 'camera'],
+      [3, -4.4, 'panic', 'greg'],
+    ].forEach(([x, z, feel, look], i) =>
+      c.put(walkers[i], { at: c.at(x, z), face: c.face(90), do: 'creep', to: c.at(x + 8, z), feel, look }),
+    );
+    c.sound('pencil-1', 0.1, { gain: -19, pan: 0.35 });
+    c.sound('slime', 0.05, { gain: -20, pan: -0.35, hit: false });
+    c.sound('rip-1', `${T}-0.12`, { gain: -13, pan: 0.3 });
+    c.sound('slap', `${T}+0.05`, { gain: -14, pan: -0.2 });
+    c.sound('squeak-1', `${T}+0.45`, { gain: -20, pan: -0.3 });
+    c.out.captionAt = 0.73;
+    return c.film({
+      eye: c.at3(1.2, 2.9, 11.9),
+      aim: c.at3(-0.28, 0.9, 0.2),
+      eyeTo: c.at3(0.5, 2.8, 11.2),
+      aimTo: c.at3(-0.23, 0.9, 0.2),
+      lens: 38,
+      ease: 'line',
+      focus: 'greg',
+      soft: 0.02,
     });
   },
 

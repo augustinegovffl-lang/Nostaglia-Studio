@@ -15,8 +15,8 @@ import * as stuff from './things.js';
 import { rain, snow, snowOver } from './weather.js';
 import { cameraMan, pointCamera } from './camera.js';
 import { createScout } from './scout.js';
-import { clockOf } from './timing.js';
-import { RAD, SPEED, route, turnTo, wrap } from './paths.js';
+import { JOIN, SPEED, clockOf } from './timing.js';
+import { RAD, route, turnTo, wrap } from './paths.js';
 import { drawCaption, groupWords, loadCaptionFont, placeCaption } from './captions.js';
 
 const TAU = Math.PI * 2;
@@ -45,7 +45,8 @@ const BUSY = new Set([
 const FALLS = new Set(['sky-fall', 'falling', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl', 'jump', 'cheer', 'dance']);
 
 // ---------- One person in one shot ----------
-function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from, flat, seatOf }) {
+// was: the same person in the line before, when both lines are one take. They never jump from one pose into another.
+function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from, flat, seatOf, was }) {
   const first = { at: 0 };
   for (const key of ['do', 'feel', 'look', 'to', 'speed', 'arrive', 'top', 'arms', 'o', 'f'])
     if (spec[key] !== undefined) first[key] = spec[key];
@@ -211,7 +212,6 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
     });
     return { head, eyes, dip, on };
   };
-  let look = [0, 0];
   const heads = new Map();
   const V = new THREE.Vector3();
   // Where the middle of the face is during a move, measured from the feet. Averaged over the move, so the camera never bobs along with every step.
@@ -290,9 +290,69 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
     p.fLy += (feet[1] - y) / size;
     return y;
   };
+  // Whoever turns on the spot lifts their feet.
+  const step = (p, k, turning) => {
+    if (turning < 0.25) return;
+    const f = Math.sin(k * 26);
+    p.fRy += 0.09 * Math.max(0, f);
+    p.fLy += 0.09 * Math.max(0, -f);
+  };
+  const poseOf = (k) => {
+    const w = placeAt(k);
+    const [turn, turning] = facing(k, w);
+    const p = alive({ ...poseAt(k, w) }, from + k);
+    w.y = climb(p, w, turn, k);
+    if (!w.moving) step(p, k, turning);
+    const g = gaze(k, p, [w.x, w.y + headAt, w.z], turn);
+    if (g.on > 0.01 && !BUSY.has(nowDoing(k))) {
+      p.look = g.head.yaw;
+      p.nod = g.head.pitch + g.dip;
+    }
+    const look =
+      g.on > 0.01 ? [clamp((g.eyes.yaw - p.look) / 0.5, -1.15, 1.15) * g.on, clamp((g.eyes.pitch - p.nod) / 0.6, -1, 1) * g.on] : [0, 0];
+    return { p, w, turn, look };
+  };
+  // Where a foot stands in the town, and which way it points.
+  const footOf = ({ p, w, turn }, s, q) => {
+    const [a, b] = turned((s * person.S.leg + p[`f${q}x`]) * size, p[`f${q}z`] * size, p.turn);
+    const [x, z] = turned(a + p.x, b + p.z, turn);
+    return [w.x + x, w.z + z, turn + p.turn + s * p[`f${q}t`]];
+  };
+  // Every foot stays where it is until it takes its step, first the right one and then the left one. So nobody turns like a statue.
+  const stepOver = (now, old, mine, part) => {
+    const { p, w, turn } = now;
+    for (const [s, q, from] of [
+      [-1, 'R', 0],
+      [1, 'L', 0.4],
+    ]) {
+      const f = smooth((part - from) / 0.6);
+      const [a, b] = [footOf(old, s, q), footOf(mine, s, q)];
+      const [x, z] = turned(mix(a[0], b[0], f) - w.x, mix(a[1], b[1], f) - w.z, -turn);
+      const [u, v] = turned(x - p.x, z - p.z, -p.turn);
+      const far = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      p[`f${q}x`] = u / size - s * person.S.leg;
+      p[`f${q}z`] = v / size;
+      p[`f${q}t`] = s * wrap(turnTo(a[2], b[2], f) - turn - p.turn);
+      p[`f${q}y`] = mix(old.p[`f${q}y`], mine.p[`f${q}y`], f) + (far > 0.05 ? Math.sin(f * Math.PI) * Math.min(0.2, 0.05 + far * 0.3) : 0);
+    }
+  };
+  let join = null; // a big turn takes a little longer
+  const joinOf = () => (join ??= JOIN + 0.24 * Math.min(1, Math.abs(wrap(poseOf(0).turn - was.actor.pose(was.long).turn)) / 2.4));
+  const poseAll = (k) => {
+    if (!was || k >= joinOf()) return poseOf(k);
+    const [mine, old] = [poseOf(k), was.actor.pose(was.long + k)];
+    const part = Math.max(0, k / joinOf());
+    const f = smooth(part);
+    const now = { p: { ...blend(old.p, mine.p, f) }, w: { ...mine.w }, turn: turnTo(old.turn, mine.turn, f) };
+    for (const n of ['x', 'y', 'z']) now.w[n] = mix(old.w[n], mine.w[n], f);
+    if (!old.w.moving && !mine.w.moving && Math.max(old.p.loose, mine.p.loose) < 0.5) stepOver(now, old, mine, part);
+    return { ...now, look: mine.look.map((v, i) => mix(old.look[i], v, f)) };
+  };
+  const moodAt = (k) => (was && k < JOIN ? blendFeelings(was.actor.feels(was.long + k), faceAt(k), smooth(k / JOIN)) : faceAt(k));
   return {
     id,
     spec,
+    seed,
     person,
     moves,
     path,
@@ -305,6 +365,7 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
     },
     // The middle of the face without the bobbing, for the camera and for people who look at this person.
     spot(k) {
+      if (was && k < 0) return was.actor.spot(was.long + k);
       const w = placeAt(k);
       const [turn] = facing(k, w);
       const p = spec.steady === false ? poseAt(k, w) : null;
@@ -312,35 +373,16 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
       const [c, q] = [Math.cos(turn), Math.sin(turn)];
       return { at: [w.x + hx * c + hz * q, w.y + hy + (p ? p.y : 0) + (spec.lift || 0), w.z - hx * q + hz * c], turn, size };
     },
-    pose(k) {
-      const w = placeAt(k);
-      const [turn, turning] = facing(k, w);
-      const p = alive({ ...poseAt(k, w) }, from + k);
-      w.y = climb(p, w, turn, k);
-      const busy = BUSY.has(nowDoing(k));
-      if (turning > 0.25 && !w.moving) {
-        const f = Math.sin(k * 26);
-        p.fRy += 0.09 * Math.max(0, f);
-        p.fLy += 0.09 * Math.max(0, -f);
-      }
-      const g = gaze(k, p, [w.x, w.y + headAt, w.z], turn);
-      if (g.on > 0.01 && !busy) {
-        p.look = g.head.yaw;
-        p.nod = g.head.pitch + g.dip;
-      }
-      look =
-        g.on > 0.01 ? [clamp((g.eyes.yaw - p.look) / 0.5, -1.15, 1.15) * g.on, clamp((g.eyes.pitch - p.nod) / 0.6, -1, 1) * g.on] : [0, 0];
-      return { p, w, turn };
-    },
+    feels: moodAt,
+    pose: poseAll,
     show(k, faceK) {
-      const { p, w, turn } = this.pose(k);
+      const { p, w, turn } = poseAll(k);
       person.root.position.set(w.x, w.y, w.z);
       person.root.rotation.y = turn;
-      const before = this.pose(k - 0.07);
-      person.show(p, { t: k + from, before: before.p });
+      person.show(p, { t: k + from, before: poseAll(k - 0.07).p });
       if (faceK === null) return p;
-      this.pose(faceK);
-      const f = faceAt(faceK);
+      const { look } = poseAll(faceK);
+      const f = moodAt(faceK);
       const T = from + faceK;
       if (!f.lookX) f.lookX = look[0];
       if (!f.lookY) f.lookY = look[1];
@@ -535,6 +577,31 @@ export async function createEpisode(
     const updates = [];
     const cars = new Map();
     const old = shot.continues && index ? setOf(index - 1) : null;
+    // { began: 1 }: this began one line earlier in the same take, and goes on from there. So it lives by the clock of that line.
+    // k + ahead is the time on that clock, and all it finds and looks at is asked for the time of this shot.
+    const clocks = new Map();
+    const clockFor = ({ began = 0 }) => {
+      if (!clocks.has(began)) {
+        const { from, to } = shots[index - began];
+        const ahead = shot.from - from;
+        clocks.set(began, {
+          ahead,
+          from,
+          when: began ? clockOf({ from, to, words: words.filter((w) => w.shot === index - began) }) : when,
+          seconds: ahead + long,
+          find: (id, k) => find(id, k - ahead),
+          eye: (k) => eye(k - ahead),
+          seatOf: (o, k) => seatOf(o, k - ahead),
+        });
+      }
+      return clocks.get(began);
+    };
+    const onClock = (actor, { ahead }) => {
+      if (!ahead) return actor;
+      const out = { ...actor, show: (k, faceK) => actor.show(k + ahead, faceK === null ? null : faceK + ahead) };
+      for (const name of ['doing', 'clock', 'placeAt', 'spot', 'pose', 'feels']) if (actor[name]) out[name] = (k) => actor[name](k + ahead);
+      return out;
+    };
     const find = (id, k) => {
       if (Array.isArray(id)) return { at: id, turn: 0, size: 1 };
       if (actors.has(id)) return actors.get(id).spot(k);
@@ -560,9 +627,9 @@ export async function createEpisode(
       };
     };
     // Something in a hand or a beak only for a while: { kind: 'cabbage', until: 'stole' }.
-    const passing = (g, since, until) => {
+    const passing = (g, since, until, clock) => {
       if (since === undefined && until === undefined) return g;
-      const [a, b] = [when(since, -99), when(until, 999)];
+      const [a, b] = [clock.when(since, -99), clock.when(until, 999)].map((v) => v - clock.ahead);
       updates.push((k) => {
         g.visible = k >= a && k < b;
       });
@@ -572,14 +639,16 @@ export async function createEpisode(
     // An episode is made on machines without a screen too, so everything that can go wrong says which shot it is.
     for (let [n, spec] of list.entries()) {
       const id = spec.id || spec.as || spec.who;
-      const was = old?.actors.get(id)?.clock(old.long);
-      if (was?.name === (spec.do || 'stand')) spec = { ...spec, o: { ...spec.o, skip: was.k } };
+      const clock = clockFor(spec);
+      const before = old?.actors.get(id);
+      const did = before && !spec.began ? before.clock(old.long) : null;
+      if (did?.name === (spec.do || 'stand')) spec = { ...spec, o: { ...spec.o, skip: did.k } };
       if (actors.has(id)) throw new Error(`"${id}" is twice in shot ${index + 1}. Give one of them another "as".`);
       const copy = seen.get(spec.who) || 0;
       seen.set(spec.who, copy + 1);
       const person = personOf(spec, copy);
-      const beats = (spec.beats || []).map((b) => (b.late ? { ...b, at: when(b.at) + b.late } : b));
-      const seed = spec.seed ?? 1 + Math.floor(hash(n * 3.7 + id.length) * 60);
+      const beats = (spec.beats || []).map((b) => (b.late ? { ...b, at: clock.when(b.at) + b.late } : b));
+      const seed = spec.seed ?? before?.seed ?? 1 + Math.floor(hash(n * 3.7 + id.length) * 60);
       person.held.forEach((h) => {
         h.thing.visible = false;
       });
@@ -588,9 +657,10 @@ export async function createEpisode(
         const key = JSON.stringify(o);
         person.bag ||= new Map();
         if (!person.bag.has(key)) person.bag.set(key, stuff.give(person, o.kind, o));
-        return passing(person.bag.get(key), since, until);
+        return passing(person.bag.get(key), since, until, clock);
       });
-      const actor = actorOf({ ...spec, beats }, { person, id, when, seconds: long, seed, find, eye, plan, from: shot.from, flat, seatOf });
+      const was = did && before.person === person ? { actor: before, long: old.long } : null;
+      const actor = onClock(actorOf({ ...spec, beats }, { ...clock, person, id, seed, plan, flat, was }), clock);
       actor.things = mine;
       actors.set(id, actor);
     }
@@ -601,32 +671,35 @@ export async function createEpisode(
       ),
     ].entries()) {
       const id = spec.id || spec.as || spec.kind;
+      const clock = clockFor(spec);
+      const before = old?.actors.get(id);
       if (actors.has(id)) throw new Error(`"${id}" is twice in shot ${index + 1}. Give one of them another "as".`);
       const animal = beastOf(spec, id);
-      const beats = (spec.beats || []).map((b) => (b.late ? { ...b, at: when(b.at) + b.late } : b));
-      const actor = animalOf(
-        { ...spec, beats },
-        { animal, id, when, seconds: long, seed: spec.seed ?? 1 + Math.floor(hash(n * 2.9 + id.length) * 40), find, eye, flat, seatOf },
-      );
+      const beats = (spec.beats || []).map((b) => (b.late ? { ...b, at: clock.when(b.at) + b.late } : b));
+      const seed = spec.seed ?? before?.seed ?? 1 + Math.floor(hash(n * 2.9 + id.length) * 40);
+      const was = !spec.began && before?.animal === animal ? { actor: before, long: old.long } : null;
+      const actor = onClock(animalOf({ ...spec, beats }, { ...clock, animal, id, seed, flat, was }), clock);
       animal.bag ||= new Map();
       actor.things = [spec.hold || []].flat().map((h) => {
         const { from: since, until, ...o } = typeof h === 'string' ? { kind: h } : h;
         const name = JSON.stringify(o);
         if (!animal.bag.has(name)) animal.bag.set(name, animal.hold(stuff.thing(animal.J.head, o.kind, o), o.at));
-        return passing(animal.bag.get(name), since, until);
+        return passing(animal.bag.get(name), since, until, clock);
       });
       actors.set(id, actor);
     }
     // People and animals that turn up out of thin air (appear), or are gone all of a sudden (gone).
     for (const a of actors.values())
       if (a.spec.appear !== undefined || a.spec.gone !== undefined) {
-        const [from, to] = [when(a.spec.appear, -99), when(a.spec.gone, 999)];
+        const clock = clockFor(a.spec);
+        const [from, to] = [clock.when(a.spec.appear, -99), clock.when(a.spec.gone, 999)].map((v) => v - clock.ahead);
         updates.push((k) => {
           rig(a).root.visible = k >= from && k < to && !a.away;
         });
       }
     for (const [n, c] of (shot.cars || []).entries()) {
       const car = drivable(root, c.kind || 'hatch', c.tint);
+      const { when, ahead } = clockFor(c);
       const start = when(c.start, -20);
       let here = c.at;
       const legs = [{ ...c, start }, ...(c.beats || []).map((b) => ({ ...b, start: when(b.at) }))]
@@ -641,7 +714,8 @@ export async function createEpisode(
             accel: b.accel,
           };
         });
-      const path = route(c.at, legs);
+      const way = route(c.at, legs);
+      const path = { ...way, at: (k) => way.at(k + ahead) };
       const y = c.y ?? 0;
       const squash = c.squash !== undefined ? when(c.squash) : null;
       const alarm = c.alarm !== undefined ? when(c.alarm) : null;
@@ -659,8 +733,9 @@ export async function createEpisode(
           return { at: [p.x, y + 2.4, p.z], turn: p.heading ?? (c.face || 0) * RAD, size: 1 };
         },
       });
-      updates.push((k) => {
-        const p = path.at(k);
+      updates.push((now) => {
+        const p = path.at(now);
+        const k = now + ahead;
         car.root.position.set(p.x, y, p.z);
         car.root.rotation.y = c.face !== undefined && !p.moving && p.d <= 0 ? c.face * RAD : (p.heading ?? (c.face || 0) * RAD);
         car.roll(p.d);
@@ -686,18 +761,20 @@ export async function createEpisode(
       });
     }
     for (const o of shot.things || []) {
-      const { kind, at = [0, 0, 0], turn = 0, size = 1, fly, stick, spin, slide, ...more } = o;
+      const { kind, at = [0, 0, 0], turn = 0, size = 1, fly, stick, spin, slide, began, ...more } = o;
+      const { when, ahead } = clockFor(o);
       for (const key of Object.keys(more)) if (/At$/.test(key)) more[key] = when(more[key]);
       const g = stuff.thing(root, kind, { ...more, at, turn: turn * RAD, size });
       const base = new THREE.Vector3(...at);
       const hop = fly && { start: when(fly.at), seconds: fly.in ?? 0.7, height: fly.height ?? 2, to: fly.to };
       if (hop || stick || spin || slide || g.userData.live)
-        updates.push((k, t) => {
+        updates.push((now, t) => {
+          const k = now + ahead;
           if (slide) g.position.set(base.x + slide[0] * k, base.y + slide[1] * k, base.z + slide[2] * k);
           g.userData.live?.(t, k);
           if (spin) g.rotation.y = turn * RAD + k * spin;
           if (hop) {
-            const q = stick ? find(stick.to, k) : null;
+            const q = stick ? find(stick.to, now) : null;
             const to = hop.to || [q.at[0], q.at[1] + 0.6, q.at[2]];
             const f = clamp((k - hop.start) / hop.seconds);
             g.position.set(mix(base.x, to[0], f), mix(base.y, to[1], f) + hop.height * 4 * f * (1 - f), mix(base.z, to[2], f));
@@ -758,7 +835,9 @@ export async function createEpisode(
       });
     }
     for (const e of shot.effects || []) {
-      const { kind, who, ...o } = e;
+      const { kind, who, began, ...o } = e;
+      const { when, ahead, find } = clockFor(e);
+      const add = (run) => updates.push(ahead ? (k, t) => run(k + ahead, t) : run);
       const from = when(o.from, 0);
       const facing = (k) => {
         const q = find(who, k);
@@ -766,29 +845,27 @@ export async function createEpisode(
       };
       if (kind === 'floaters') {
         const actor = actors.get(who);
-        updates.push(
-          stuff.floaters(root, { ...o, at: () => actor.person.J[o.near || 'handL'].getWorldPosition(new THREE.Vector3()).toArray() }),
-        );
+        add(stuff.floaters(root, { ...o, at: () => actor.person.J[o.near || 'handL'].getWorldPosition(new THREE.Vector3()).toArray() }));
       } else if (kind === 'breath') {
         const times = o.times.map((t) => when(t));
         const [fx, fz] = facing(times[0]);
-        updates.push(
+        add(
           stuff.puffs(root, {
             ...o,
             times,
             dir: [fx, o.up ?? 0.12, fz],
             at: (k) => {
-              const m = mouthOf(actors.get(who), k);
+              const m = mouthOf(actors.get(who), k - ahead);
               return [m[0] + fx * 0.2, m[1], m[2] + fz * 0.2];
             },
           }),
         );
       } else if (kind === 'looming') {
         const sun = shot.sky?.sun?.from || MOODS[mood].sun.from;
-        updates.push(stuff.looming(root, { ...o, from, sun, at: (k) => find(who, k).at }));
-      } else if (kind === 'rain') updates.push(rain(root, { ...o, at: (k) => (o.low === 'air' ? view(k).eye : view(0).aim) }));
-      else if (kind === 'snow') updates.push(snow(root, { ...o, view: (k) => view(k) }));
-      else if (stuff[kind]) updates.push(stuff[kind](root, { ...o, from }));
+        add(stuff.looming(root, { ...o, from, sun, at: (k) => find(who, k).at }));
+      } else if (kind === 'rain') add(rain(root, { ...o, at: (k) => (o.low === 'air' ? view(k - ahead).eye : view(0).aim) }));
+      else if (kind === 'snow') add(snow(root, { ...o, view: (k) => view(k - ahead) }));
+      else if (stuff[kind]) add(stuff[kind](root, { ...o, from }));
       else throw new Error(`There is no effect called "${kind}" (shot ${index + 1}).`);
     }
     const near = shot.near || view(long / 2).aim;

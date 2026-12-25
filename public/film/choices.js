@@ -202,6 +202,7 @@ export const MOMENT = {
   ram: 'A car drives into a shop',
   drive: 'Drives a car',
   bus: 'Runs for the bus',
+  slow: 'A snail gets a speeding ticket',
   climb: 'Climbs the water tower',
   press: 'Pushes the switch',
   lights: 'All the lights go on',

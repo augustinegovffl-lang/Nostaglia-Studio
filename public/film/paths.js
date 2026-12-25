@@ -4,19 +4,6 @@ import { clamp, mix } from './kit.js';
 export const RAD = Math.PI / 180;
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // the short way round
 export const turnTo = (a, b, p) => a + wrap(b - a) * p;
-// How fast everybody moves when a plan does not say so (units a second, about half a metre each).
-export const SPEED = {
-  walk: 1.75,
-  run: 6.4,
-  panic: 6,
-  creep: 0.5,
-  tiptoe: 1.15,
-  strut: 1.7,
-  march: 1.7,
-  'sad-walk': 0.9,
-  'led-away': 1.2,
-  leading: 1.2,
-};
 
 // steps: [{ start, to: [x, z] or a list of them, speed, accel }]. at(k) gives the place, the way they face and the distance gone.
 export function route(from, steps) {

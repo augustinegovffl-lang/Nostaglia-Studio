@@ -47,6 +47,24 @@ export function slope(x, z) {
   return heights.reduce((sum, h) => sum + (Math.abs(h - here) < STEP ? h : here), 0) / heights.length;
 }
 
+// How wide and how long every kind of car is, and the ones that are always parked: [kind, colour, x, z, degrees].
+export const CARS = { hatch: [4.2, 8.9], police: [4.2, 8.9], open: [4.2, 8.9], sport: [4.4, 9.1], tractor: [4.4, 6.2], bus: [5.8, 17.8] };
+export const PARKED = [
+  ['hatch', '#c4483a', 4.4, 82, 0],
+  ['hatch', '#3f7fb0', -4.4, 33, 180],
+  ['hatch', '#e9e4d8', -4.4, 97, 180],
+  ['hatch', '#4d9a6a', 4.4, 104, 0],
+  ['hatch', '#e2b23a', 4.4, -57, 0],
+  ['hatch', '#7d6bb8', -4.4, -44, 180],
+  ['hatch', '#d98a4a', 31.6, 53.6, -90],
+];
+// How far a spot is inside a car. Below zero it is next to it. turn: where the car looks, in radians.
+export function inCar(x, z, kind, [cx, cz], turn) {
+  const [wide, long] = CARS[kind];
+  const [dx, dz, cos, sin] = [x - cx, z - cz, Math.cos(turn), Math.sin(turn)];
+  return Math.min(wide / 2 - Math.abs(dx * cos - dz * sin), long / 2 - Math.abs(dx * sin + dz * cos));
+}
+
 const chairs = (list, face, seat = SEAT) => list.map(([x, z]) => ({ at: [x, z], face, seat }));
 const grid = (xs, zs) => zs.flatMap((z) => xs.map((x) => [x, z]));
 
@@ -428,7 +446,7 @@ export const OUTSIDE = {
       [8.8, -26.4],
       [-8.8, -38],
       [8.7, -41],
-      [-3, -42],
+      [-1.3, -42],
       [3.4, -45],
     ],
   },

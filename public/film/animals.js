@@ -4,6 +4,7 @@ import { Batch, ball, clamp, drift, easeOut, group, hash, mix, ring, smooth, tub
 import { HATS, bar, round } from './people.js';
 import { RAD, route, turnTo } from './paths.js';
 import { ground } from './town.js';
+import { JOIN } from './timing.js';
 
 const { sin, cos, max, abs, PI } = Math;
 const TAU = PI * 2;
@@ -1114,7 +1115,8 @@ const MORE = ['mouth', 'eye', 'ears', 'crouch']; // these only ever grow, so a h
 // ---------- One animal in one shot ----------
 // spec: { kind, as, at, face, do, feel, to, speed, look, beats: [{ at, do, to, look, face }], o, size, hold }.
 // It answers the same questions as a person does.
-export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, flat, seatOf }) {
+// was: the same animal in the line before, when both lines are one take.
+export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, flat, seatOf, was }) {
   const { kind, make } = animal;
   const tricks = TRICKS[kind];
   const home = spec.at || [0, 0];
@@ -1199,18 +1201,49 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
     for (const n of moves) if (k >= n.start) m = n;
     return m;
   };
+  const poseOf = (k) => {
+    const w = placeAt(k);
+    const turn = facing(k, w);
+    const p = { ...poseAt(k, w) };
+    let to = null;
+    for (const l of looks) if (k >= l.start) to = l;
+    if (to && to.to !== 'nothing') {
+      const at = to.to === 'camera' ? eye(k) : Array.isArray(to.to) ? to.to : find(to.to, k).at;
+      const [, y, z] = make.face;
+      const [dx, dy, dz] = [at[0] - w.x - sin(turn) * z, at[1] - w.y - y, at[2] - w.z - cos(turn) * z];
+      const yaw = clamp(Math.atan2(sin(Math.atan2(dx, dz) - turn), cos(Math.atan2(dx, dz) - turn)), -1.3, 1.3);
+      const f = to.start <= 0 ? 1 : smooth((k - to.start) / 0.2);
+      p.look = mix(p.look, yaw, f);
+      p.nod += clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.6) * 0.7 * f;
+    }
+    for (const [key, v] of Object.entries(FEELING[spec.feel] || {}))
+      p[key] = MORE.includes(key) ? max(p[key] || 0, v) : key === 'nod' || key === 'tip' ? (p[key] || 0) + v : v;
+    return { p, w, turn };
+  };
+  const poseAll = (k) => {
+    const mine = poseOf(k);
+    if (!was || k >= JOIN) return mine;
+    const old = was.actor.pose(was.long + k);
+    const f = smooth(k / JOIN);
+    const w = { ...mine.w };
+    for (const n of ['x', 'y', 'z']) w[n] = mix(old.w[n], mine.w[n], f);
+    return { p: mixPose(old.p, mine.p, f), w, turn: turnTo(old.turn, mine.turn, f) };
+  };
   return {
     id,
     spec,
+    seed,
     animal,
     person: null,
     placeAt,
+    pose: poseAll,
     doing: (k) => now(k).name,
     clock: (k) => {
       const m = now(k);
       return { name: m.name, k: k - m.start + (m.o.skip || 0) };
     },
     spot(k) {
+      if (was && k < 0) return was.actor.spot(was.long + k);
       const w = placeAt(k);
       const turn = facing(k, w);
       const [, y, z] = make.face;
@@ -1225,22 +1258,7 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
       };
     }, // the camera leaves room for a jump, and never comes closer than the whole face
     show(k) {
-      const w = placeAt(k);
-      const turn = facing(k, w);
-      const p = { ...poseAt(k, w) };
-      let to = null;
-      for (const l of looks) if (k >= l.start) to = l;
-      if (to && to.to !== 'nothing') {
-        const at = to.to === 'camera' ? eye(k) : Array.isArray(to.to) ? to.to : find(to.to, k).at;
-        const [, y, z] = make.face;
-        const [dx, dy, dz] = [at[0] - w.x - sin(turn) * z, at[1] - w.y - y, at[2] - w.z - cos(turn) * z];
-        const yaw = clamp(Math.atan2(sin(Math.atan2(dx, dz) - turn), cos(Math.atan2(dx, dz) - turn)), -1.3, 1.3);
-        const f = to.start <= 0 ? 1 : smooth((k - to.start) / 0.2);
-        p.look = mix(p.look, yaw, f);
-        p.nod += clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.6) * 0.7 * f;
-      }
-      for (const [key, v] of Object.entries(FEELING[spec.feel] || {}))
-        p[key] = MORE.includes(key) ? max(p[key] || 0, v) : key === 'nod' || key === 'tip' ? (p[key] || 0) + v : v;
+      const { p, w, turn } = poseAll(k);
       animal.root.position.set(w.x, w.y, w.z);
       animal.root.rotation.y = turn;
       animal.show(p);

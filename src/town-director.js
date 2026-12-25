@@ -4,8 +4,8 @@ import { dice, hash, pick } from '../public/film/chance.js';
 import { tooAlike } from '../public/film/framing.js';
 import { CAST, neighbour } from '../public/film/cast.js';
 import { DOES, PLACE } from '../public/film/choices.js';
-import { OUTSIDE, ROOMS, ground, onDeck } from '../public/film/places.js';
-import { wordsOf } from '../public/film/timing.js';
+import { OUTSIDE, PARKED, ROOMS, ground, inCar, onDeck } from '../public/film/places.js';
+import { SPEED, wordsOf } from '../public/film/timing.js';
 import { STAGED } from './town-moments.js';
 import { readStory, wordTime } from './town-reader.js';
 
@@ -342,7 +342,7 @@ function settle(facts) {
     else if (['lights', 'bump'].includes(kind)) want = (want || now)?.inside ? next() : want || now;
     else if (kind === 'press') want = want || now;
     else if (kind === 'bus') want = { name: 'bus stop', inside: false };
-    else if (kind === 'wall')
+    else if (['wall', 'slow'].includes(kind))
       want = f.byHand ? want : { name: now?.name === 'street' && !now.inside ? 'crossing' : 'street', inside: false };
     else if (!want && kind === 'chase') want = next();
     else if (kind === 'launch' && want?.inside) want = open(want);
@@ -420,6 +420,7 @@ const GAGS = [
   {
     who: 'greg',
     where: 'outside',
+    instead: 'slow',
     play: (c) => {
       const q = c.at3(3.7, 0, -4.4);
       c.put('greg', {
@@ -589,6 +590,7 @@ const TWO_HANDS = new Set([
   'run',
   'flinch',
 ]);
+const DOWN = new Set(['sit', 'slump', 'sky-fall', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl']); // off their feet
 const HATTED = {
   mayor: { kind: 'tiny', colour: '#5a2d94' },
   king: { kind: 'crown', colour: '#f2c23a' },
@@ -709,7 +711,7 @@ class Shot {
     if (!id || this.has(spec.as || id)) return null;
     if (spec.room) {
       const { room, ...rest } = spec;
-      spec = { ...rest, at: this.room(spec.at, room) };
+      spec = { ...rest, ...this.room(spec, room) };
     }
     if (!this.isBeast(id)) {
       const o = { who: id, ...spec };
@@ -735,14 +737,65 @@ class Shot {
       ...(named && { hat: HATTED[id] || HATTED.mayor, size: kind === 'pigeon' ? 2.4 : 1.35 }),
     });
   }
-  // The nearest place where nobody stands yet.
-  room(at, wide = 1.7) {
+  // Is this spot in a car, or in the way of one that drives?
+  blocked(x, z, room = 0.7) {
+    const near = (kind, at, turn) => inCar(x, z, kind, at, turn) > -room;
+    if (!this.inside && PARKED.some(([kind, , a, b, face]) => near(kind, [a, b], face * RAD))) return true;
+    return [...(this.wrecks || []), ...this.out.cars].some(({ kind = 'hatch', at, y = 0, face = 0, to, beats = [] }) => {
+      if (y > 1.5 + this.height([x, z])) return false; // somebody carries it over their head
+      if (near(kind, at, face * RAD)) return true;
+      let here = at;
+      return [to, ...beats.map((b) => b.to)].filter(Boolean).some((next) => {
+        const [from, turn] = [here, Math.atan2(next[0] - here[0], next[1] - here[1])];
+        here = next;
+        const steps = Math.ceil(Math.hypot(next[0] - from[0], next[1] - from[1]) / 3);
+        return Array.from({ length: steps }, (_, i) => (i + 1) / steps).some((n) =>
+          near(kind, [from[0] + (next[0] - from[0]) * n, from[1] + (next[1] - from[1]) * n], turn),
+        );
+      });
+    });
+  }
+  // Can somebody walk from here to there without going through a car?
+  open([x, z], to) {
+    const steps = Math.ceil(Math.hypot(to[0] - x, to[1] - z) / 1.2);
+    return Array.from({ length: steps + 1 }, (_, i) => i / (steps || 1)).every(
+      (n) => !this.blocked(x + (to[0] - x) * n, z + (to[1] - z) * n),
+    );
+  }
+  // Everywhere somebody is during this shot. Those who walk are in more than one place.
+  get taken() {
+    return [...this.out.people, ...this.out.animals].flatMap(({ at, to }) => {
+      const [x, z] = at.length > 2 ? [at[0], at[2]] : at;
+      const steps = Array.isArray(to) && !Array.isArray(to[0]) ? Math.min(12, Math.ceil(Math.hypot(to[0] - x, to[1] - z) / 1.2)) : 0;
+      return Array.from({ length: steps + 1 }, (_, i) => (steps ? [x + ((to[0] - x) * i) / steps, z + ((to[1] - z) * i) / steps] : [x, z]));
+    });
+  }
+  // The nearest place where nobody stands yet, and no car. Somebody who walks gets a lane of their own.
+  room({ at, to }, wide = 1.7) {
     const [c, s] = [Math.cos(this.f1.turn * RAD), Math.sin(this.f1.turn * RAD)];
-    const taken = [...this.out.people, ...this.out.animals].map((q) => (q.at.length > 2 ? [q.at[0], q.at[2]] : q.at));
+    const { taken } = this;
     const [x0, z0] = at.length > 2 ? [at[0], at[2]] : at;
-    const free = (x, z) => taken.every((q) => Math.hypot(q[0] - x, q[1] - z) >= wide);
+    const alone = (x, z, far) => taken.every((q) => Math.hypot(q[0] - x, q[1] - z) >= far);
+    const lane = (x, z) => {
+      const [a, b] = [to[0] + x - x0, to[1] + z - z0];
+      const steps = Math.ceil(Math.hypot(a - x, b - z) / 0.6) || 1;
+      return (
+        this.open([x, z], [a, b]) &&
+        Array.from({ length: steps + 1 }, (_, i) => i / steps).every((n) => alone(x + (a - x) * n, z + (b - z) * n, 1.3))
+      );
+    };
+    const free = to ? lane : (x, z) => alone(x, z, wide) && !this.blocked(x, z);
     for (const [a, b] of [
       [0, 0],
+      ...(to
+        ? [
+            [0, 1.4],
+            [0, -1.8],
+            [0, 2.6],
+            [0, 5.6],
+            [0, 8],
+          ]
+        : []),
       [1.9, 0],
       [-1.9, 0],
       [1.6, -1.4],
@@ -752,16 +805,20 @@ class Shot {
       [-2.9, 0.4],
       [3.6, -1],
       [-3.6, -1],
+      [-5, 1],
+      [5, 1],
     ]) {
-      const [x, z] = [x0 + a * c + b * s, z0 - a * s + b * c];
-      if (free(x, z)) return at.length > 2 ? [round(x), at[1], round(z)] : [round(x), round(z)];
+      const [x, z] = [round(x0 + a * c + b * s), round(z0 - a * s + b * c)];
+      if (free(x, z))
+        return { at: at.length > 2 ? [x, at[1], z] : [x, z], ...(to && { to: [round(to[0] + x - x0), round(to[1] + z - z0)] }) };
     }
-    return at;
+    return { at };
   }
   known(id) {
     return ['camera', 'nothing'].includes(id) || this.has(id) || this.will?.has(id);
   }
   extra(i, spec) {
+    if (spec.at.length < 3 && this.blocked(...spec.at, 0.2)) return;
     this.out.people.push({ who: POOL[(this.f1.name.length * 5 + i) % POOL.length], as: `extra-${i}`, extra: true, ...spec });
   }
   // Whoever stands around: neighbours, a class, wedding guests.
@@ -769,7 +826,10 @@ class Shot {
     const p = this.f1;
     let spots;
     const taken = this.out.people.map((q) => (q.at.length > 2 ? [q.at[0], q.at[2]] : q.at));
-    const free = (q) => taken.every((t) => Math.hypot(t[0] - q[0], t[1] - q[1]) > 1.35);
+    const far = more.go ? (SPEED[[more.do].flat()[0]] ?? SPEED.walk) * (this.seconds + 0.6) : 0;
+    const free = (q) =>
+      taken.every((t) => Math.hypot(t[0] - q[0], t[1] - q[1]) > 1.35) &&
+      (far ? this.open(q, [q[0] + more.go[0] * far, q[1] + more.go[1] * far]) : !this.blocked(...q));
     if (sides)
       spots = [
         [-4.3, -0.4],
@@ -1059,6 +1119,7 @@ function quiet(c, scene, memory) {
   const out = c.out;
   const star = f.star;
   const said = f.quotes[0];
+  c.wrecks = scene.left?.cars; // what the lines before left in the street
   const names = ['star', 'second', 'third', 'boss'];
   const animal = star && c.isBeast(star) ? star : !star ? f.beasts[0]?.kind : null;
   const main = star || animal || null;
@@ -1194,7 +1255,7 @@ function quiet(c, scene, memory) {
       spec.beats = spec.beats.map(({ do: gone, ...b }) => b).filter((b) => b.feel || b.look !== undefined);
     }
     if (!spec.beats.length) delete spec.beats;
-    if (!c.has(id)) c.put(id, { ...spec, ...(!kept && !(seat && id === main) && { room: 1.6 }) });
+    if (!c.has(id)) c.put(id, { ...spec, ...((spec.to || (!kept && !(seat && id === main))) && { room: 1.6 }) });
   }
   for (const id of beasts) {
     const many = c.many(id);
@@ -1356,7 +1417,9 @@ function quiet(c, scene, memory) {
     for (const o of scene.left.things) c.out.things.push(o);
     for (const o of scene.left.cars) c.car(o);
     if (!f.crowd && scene.left.crowds.length) {
-      out.crowds.push(...scene.left.crowds);
+      const here = out.people.filter((p) => !p.extra).map((p) => flat(p.at));
+      const free = (q) => here.every((k) => Math.hypot(k[0] - flat(q)[0], k[1] - flat(q)[1]) > 1.35);
+      out.crowds.push(...scene.left.crowds.map((x) => (x.spots ? { ...x, spots: x.spots.filter(free) } : x)));
       out.people = out.people.filter((p) => !/^(extra|seat)-/.test(p.as || ''));
     }
   }
@@ -1478,6 +1541,7 @@ const ONLY = {
   bus: ['bus stop'],
   drive: ROADS,
   wall: ROADS,
+  slow: OPEN.filter((name) => name !== 'bus stop'), // the bench would hide half of it
   moon: [...ROADS, 'park', 'square', 'water tower'],
   lights: OPEN,
   bump: OPEN,
@@ -1827,7 +1891,8 @@ function play(s, gag) {
   );
 }
 function joke(shots, order) {
-  const left = [...order];
+  // Somebody who already has a big moment of that kind doesn't do it again in the background.
+  const left = order.filter((g) => !GAGS[g].instead || !shots.some((s) => s.fact.kind === GAGS[g].instead));
   const told = new Map();
   let last = -9;
   shots.forEach((s, i) => {
@@ -1865,6 +1930,18 @@ function join(shots, most) {
       [...a.people.filter((p) => !p.extra), ...a.animals].some((p) => (p.as || p.who || p.kind) === star)
     );
   }; // a new face deserves a cut of its own
+  // So does somebody who has gone somewhere else, sat down, or has something else in their hands all of a sudden.
+  const steady = (a, b) => {
+    const hands = (p) => JSON.stringify([p.hold || []].flat().map((h) => h.kind || h));
+    const old = new Map([...a.people, ...a.animals].map((p) => [p.as || p.who || p.kind, p]));
+    return [...b.people, ...b.animals].every((p) => {
+      const was = old.get(p.as || p.who || p.kind);
+      if (!was || p.extra) return true;
+      const [[x, z], [x0, z0]] = [flat(p.at), flat(was.at)];
+      const near = Math.hypot(x - x0, z - z0) < (p.to || p.o?.seat !== was.o?.seat ? 0.3 : 2);
+      return near && !was.to && (!p.hold || hands(p) === hands(was));
+    });
+  };
   const watched = (s) => s.fact.kind === 'moon'; // nobody looks away while the moon is talking
   const same = (i) => shots[i].fact.scene === shots[i - 1].fact.scene;
   const fits = (i, strict) =>
@@ -1876,6 +1953,7 @@ function join(shots, most) {
     !shots[i].fact.act.go &&
     !shots[i - 1].fact.act.go &&
     !shots[i].fact.crowd?.sons &&
+    steady(shots[i - 1], shots[i]) &&
     (!strict || known(shots[i - 1], shots[i]));
   const cost = (i) => {
     const [a] = takeOf(i - 1);
@@ -1883,7 +1961,7 @@ function join(shots, most) {
     return long(a, b) - (shots[i].fact.line === shots[i - 1].fact.line ? 3 : 0) + (b - a) * 0.8;
   };
   shots.forEach((s, i) => {
-    if (!i || i === shots.length - 1 || !watched(s) || !watched(shots[i - 1]) || !same(i)) return;
+    if (!i || i === shots.length - 1 || !watched(s) || !watched(shots[i - 1]) || !same(i) || !steady(shots[i - 1], s)) return;
     const [a] = takeOf(i - 1);
     if (i - a > 2) return;
     s.continues = true;
@@ -1922,31 +2000,48 @@ function joinAgain(shots, joins, alone) {
     }
   }
 }
-// Everybody who is in one part of a take is in all of it, and the camera glides or snaps from one view to the next.
+// Somebody who only has something to do in a later line of a take. They are there from the start, and wait.
+function waiting({ talk, beats, chew, blink, to, arrive, fly, slide, spin, alarm, ...rest }) {
+  if (rest.appear !== undefined || fly?.hidden) return null; // nobody knows about this one yet
+  const out = { ...rest };
+  if (SPEED[out.do]) out.do = 'stand';
+  for (const key of Object.keys(out)) if (/At$/.test(key)) out[key] = 99;
+  return out;
+}
+// What somebody had in their hands stays there in the next line, unless that line is about something else.
+function carried(own, before, line) {
+  const had = [before?.hold || []].flat().filter((h) => typeof h === 'string' || h.until === undefined);
+  if (!had.length || (own.hold && line.item) || JSON.stringify([own.hold].flat()) === JSON.stringify(had)) return own;
+  const busy = [own, ...(own.beats || [])].some((b) => TWO_HANDS.has(b.do) || TWO_HANDS.has(b.top) || TWO_HANDS.has(b.arms));
+  if (busy && !own.hold) return own;
+  const hold = had.map((h) => (typeof h === 'string' ? h : Object.fromEntries(Object.entries(h).filter(([key]) => key !== 'from'))));
+  return { ...own, hold };
+}
+// Everybody and everything in one part of a take is in all of it, and the camera glides or snaps from one view to the next.
+// Who has no part in a later line goes on with what they were doing: { began: 1 } means that it began one line earlier.
 function together(shots, a, b) {
   const all = shots.slice(a, b + 1);
-  for (const key of ['people', 'animals', 'things', 'cars']) {
-    const id = (p) => p.as || p.who || `${p.kind}|${p.at}`;
+  const beasts = new Set(all.flatMap((s) => s.animals.map((p) => p.as || p.kind)));
+  for (const s of all) s.people = s.people.filter((p) => !beasts.has(p.as || p.who)); // a mayor who turns out to be a goose is one all along
+  const id = (p) => p.as || p.who || `${p.kind}|${p.at}`;
+  for (const key of ['people', 'animals', 'things', 'cars', 'effects']) {
     const first = new Map();
     for (const s of all) for (const p of s[key]) if (!first.has(id(p))) first.set(id(p), p);
     all.forEach((s, n) => {
       const mine = new Map(s[key].map((p) => [id(p), p]));
-      s[key] = [...first].map(([name, p]) => {
-        const own = mine.get(name);
-        if (own) return key === 'people' || key === 'animals' ? { ...own, at: p.at } : own;
-        const before = all
-          .slice(0, n)
-          .reverse()
-          .map((x) => x[key].find((y) => id(y) === name))
-          .find(Boolean);
-        const { talk, beats, chew, blink, ...rest } = before || p;
-        const end = before ? [...(beats || [])].reverse().find((x) => x.do) : null;
-        return {
-          ...rest,
-          ...(end && { do: end.do }),
-          ...(before && [...(beats || [])].reverse().find((x) => x.feel) && { feel: [...beats].reverse().find((x) => x.feel).feel }),
-        };
-      });
+      const past = new Map((n ? all[n - 1][key] : []).map((p) => [id(p), p]));
+      s[key] = [...first]
+        .map(([name, p]) => {
+          const [own, before] = [mine.get(name), past.get(name)];
+          const idle = own?.extra && !own.beats?.length && own.do === before?.do; // nobody turns round for no reason
+          if (before && (!own || idle)) return { ...before, began: (before.began || 0) + 1 };
+          if (own && (key === 'people' || key === 'animals')) {
+            const still = before && (own.extra || DOWN.has(before.do)); // whoever sits only turns their head
+            return carried({ ...own, at: p.at, ...(still && { face: before.face }) }, before, s.fact);
+          }
+          return own || (key === 'effects' ? null : waiting(p));
+        })
+        .filter(Boolean);
     });
   }
   const known = all.flatMap((s) => s.people.filter((p) => !p.extra).map((p) => flat(p.at)));
@@ -1957,13 +2052,13 @@ function together(shots, a, b) {
       const spots = x.spots.filter((q) => known.every((k) => Math.hypot(k[0] - flat(q)[0], k[1] - flat(q)[1]) > 1.6));
       return spots.length ? { ...x, spots, ...(Array.isArray(x.of) && { of: x.of.slice(0, spots.length) }) } : x;
     });
-  if (crowds) for (const s of all) if (s.crowds.length) s.crowds = crowds;
-  if (crowds)
-    for (const s of all)
-      if (!s.crowds.length) {
-        s.crowds = crowds;
-        s.people = s.people.filter((p) => !/^(extra|seat)-/.test(p.as || ''));
-      }
+  if (crowds) {
+    const full = crowds.flatMap((x) => x.spots || []).map(flat);
+    for (const s of all) {
+      s.crowds = crowds;
+      s.people = s.people.filter((p) => !p.extra || full.every((q) => Math.hypot(q[0] - flat(p.at)[0], q[1] - flat(p.at)[1]) > 1.4));
+    }
+  }
   for (const s of all)
     // A neighbour makes room for whoever has something to do.
     s.people = s.people.filter((p) => !p.extra || known.every((k) => Math.hypot(k[0] - flat(p.at)[0], k[1] - flat(p.at)[1]) > 1.5));

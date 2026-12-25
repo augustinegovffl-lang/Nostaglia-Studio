@@ -146,17 +146,11 @@ function framesOf(plan, look) {
   const made = engine();
   const list = [];
   plan.shots.forEach((shot, i) => {
-    const words = plan.words.filter((w) => w.shot === i);
-    const key = hash([
-      made,
-      look,
-      looks(shot),
-      shot.continues && i ? looks(plan.shots[i - 1]) : null,
-      words,
-      plan.people,
-      plan.habit,
-      plan.captions,
-    ]);
+    let first = i; // a line that goes on in the same take also depends on the lines before it
+    while (first && plan.shots[first].continues) first -= 1;
+    const take = plan.shots.slice(first, i + 1).map(looks);
+    const words = plan.words.filter((w) => w.shot >= first && w.shot <= i);
+    const key = hash([made, look, take, words, plan.people, plan.habit, plan.captions]);
     const dir = path.join(work, 'frames', key);
     const last = i === plan.shots.length - 1 ? Math.round(plan.seconds * plan.fps) : Math.ceil(shot.to * plan.fps - 1e-6);
     for (let n = Math.ceil(shot.from * plan.fps - 1e-6); n < last; n += 1)

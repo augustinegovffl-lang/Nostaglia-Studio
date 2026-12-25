@@ -2,6 +2,22 @@
 // A moment in a plan is a number (seconds since the shot began) or a word: "sky", "sky.end", "huss#2", "sky+0.1", "end-0.3".
 // So the same plan still fits when the narrator talks faster, slower or in another voice. Works in Node and in the page.
 
+// How fast everybody moves when a plan does not say so (units a second, about half a metre each).
+export const SPEED = {
+  walk: 1.75,
+  run: 6.4,
+  panic: 6,
+  creep: 0.5,
+  tiptoe: 1.15,
+  strut: 1.7,
+  march: 1.7,
+  'sad-walk': 0.9,
+  'led-away': 1.2,
+  leading: 1.2,
+};
+// How long somebody takes to get from what they did in one line of a take to what they do in the next.
+export const JOIN = 0.26;
+
 const plain = (text) =>
   String(text)
     .toLowerCase()

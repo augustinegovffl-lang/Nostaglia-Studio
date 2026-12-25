@@ -15,9 +15,7 @@ export const SIZES = {
 export function tooAlike(a, b) {
   const sizes = Object.keys(SIZES);
   if (!a || !b || a.eye || b.eye || JSON.stringify([a.on].flat()) !== JSON.stringify([b.on].flat())) return false;
-  return (
-    Math.abs(sizes.indexOf(a.size) - sizes.indexOf(b.size)) < 2 &&
-    Math.abs((a.side ?? 24) - (b.side ?? 24)) < 30 &&
-    Math.abs((a.up ?? 4) - (b.up ?? 4)) < 14
-  );
+  const key = a.from !== undefined && b.from !== undefined ? 'from' : 'side'; // a direction on the map, or seen from the person
+  const turned = Math.abs((((((a[key] ?? 24) - (b[key] ?? 24)) % 360) + 540) % 360) - 180);
+  return Math.abs(sizes.indexOf(a.size) - sizes.indexOf(b.size)) < 2 && turned < 30 && Math.abs((a.up ?? 4) - (b.up ?? 4)) < 14;
 }

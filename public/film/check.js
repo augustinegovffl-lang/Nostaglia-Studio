@@ -2,6 +2,7 @@
 // found before a single big picture is drawn. A check never changes anything; it says which shot, when, and what is wrong.
 import * as THREE from 'three';
 import { SOLE } from './people.js';
+import { PARKED, inCar } from './places.js';
 import { ground } from './town.js';
 import { tooAlike } from './camera.js';
 import { CAPTION, drawCaption } from './captions.js';
@@ -40,6 +41,8 @@ const LOOSE = new Set([
   'launch',
   'slow-no',
 ]);
+// Whoever does this may well be on top of a car, or go right through one.
+const ON_CARS = new Set(['sky-fall', 'sky-snack', 'falling', 'drive', 'dive', 'launch', 'climb', 'transform']);
 const round = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
 const corner = [
   [-0.3, 0.48],
@@ -48,6 +51,8 @@ const corner = [
   [0.3, -0.34],
 ];
 const V = new THREE.Vector3();
+const joints = (person) => ['chest', 'head', 'handR', 'handL'].map((n) => person.J[n].getWorldPosition(new THREE.Vector3()));
+const lowest = (person) => Math.min(...['R', 'L'].map((q) => person.J[`foot${q}`].getWorldPosition(V).y));
 const sole = (person, side) => corner.map(([x, z]) => person.J[`foot${side}`].localToWorld(V.set(x, -SOLE, z)).toArray());
 
 // Names the engine doesn't know. It would quietly show somebody who just stands there, or a paper bag instead of the thing.
@@ -93,9 +98,36 @@ export function checkEpisode(episode, { every = 3, only = null } = {}) {
     const first = Math.ceil(shot.from * fps);
     const last = Math.ceil(shot.to * fps) - 1;
     const main = [shot.camera?.focus, shot.camera?.on].flat().filter((id) => typeof id === 'string' && set.actors.has(id));
+    const ago = shot.continues && i ? episode.setOf(i - 1) : null;
+    // Two lines of one take: nobody jumps, vanishes or is suddenly there when the second one begins.
+    if (ago) {
+      for (const [id, a] of ago.actors) {
+        const b = set.actors.get(id);
+        const size = a.spec.extra ? 0.5 : 1;
+        if (!b && a.spec.gone === undefined)
+          say(i + 1, shot.from, 'take', { who: id, text: `${id} is gone in the middle of a take` }, size);
+        if (!b || a.animal || a.away || LOOSE.has(a.doing(ago.long)) || LOOSE.has(b.doing(0))) continue;
+        a.show(ago.long - 1 / fps, null);
+        const was = joints(a.person);
+        b.show(0, null);
+        const far = Math.max(...joints(b.person).map((p, n) => p.distanceTo(was[n]) * (n < 2 ? 1 : 0.5)));
+        if (far > 0.45)
+          say(
+            i + 1,
+            shot.from,
+            'take',
+            { who: id, text: `${id} jumps in the middle of a take (${a.doing(ago.long)}, ${b.doing(0)})` },
+            size,
+          );
+      }
+      for (const [id, b] of set.actors)
+        if (!ago.actors.has(id) && b.spec.appear === undefined)
+          say(i + 1, shot.from, 'take', { who: id, text: `${id} is suddenly there in the middle of a take` }, b.spec.extra ? 0.5 : 1);
+    }
     const before = new Map();
-    const jumped = new Map();
     const latest = new Map();
+    const jumped = new Map(); // who is in the air, or was a moment ago in the same take
+    if (ago) for (const [id, a] of ago.actors) if (LOOSE.has(a.doing(ago.long))) jumped.set(id, 0);
     let seen = 0;
     let hidden = 0;
     for (let f = first; f <= last; f += every) {
@@ -111,7 +143,7 @@ export function checkEpisode(episode, { every = 3, only = null } = {}) {
         const chest = a.person.J.chest.getWorldPosition(new THREE.Vector3());
         spots.push([a, chest, move]);
         // Nobody stands as still as a photo, and nobody is suddenly somewhere else.
-        const body = ['chest', 'head', 'handR', 'handL'].map((n) => a.person.J[n].getWorldPosition(new THREE.Vector3()));
+        const body = joints(a.person);
         const old = latest.get(a.id);
         const still = old && body.every((p, n) => p.distanceTo(old.body[n]) < 0.006);
         latest.set(a.id, { chest, move, body: still ? old.body : body, since: still ? old.since : k });
@@ -169,6 +201,22 @@ export function checkEpisode(episode, { every = 3, only = null } = {}) {
               (room - gap) * (a.spec.extra && b.spec.extra ? 0.4 : 1),
             );
         }
+      // Nobody stands in a car, unless they sit in it or lie on it.
+      const cars = [...set.cars]
+        .filter(([, c]) => c.y < 1.5) // Grandma may be carrying it
+        .map(([id, c]) => {
+          const p = c.path.at(k);
+          return [id, c.spec.kind || 'hatch', [p.x, p.z], c.turnAt(p)];
+        });
+      if (!shot.place) for (const [kind, , x, z, face] of PARKED) cars.push(['a parked car', kind, [x, z], (face * Math.PI) / 180]);
+      for (const [a, p, move] of spots) {
+        if (a.spec.rides || ON_CARS.has(move)) continue;
+        for (const [id, kind, at, turn] of cars) {
+          const deep = inCar(p.x, p.z, kind, at, turn);
+          if (deep > 0.1 && lowest(a.person) < 0.9)
+            say(i + 1, t, 'in a car', { who: `${a.id}+${id}`, text: `${a.id} stands inside ${id} (${move})` }, a.spec.extra ? 0.5 : 1.2);
+        }
+      }
       // The face the shot is about has to be in the picture, and no caption may lie over it.
       if (main.length) {
         seen += 1;

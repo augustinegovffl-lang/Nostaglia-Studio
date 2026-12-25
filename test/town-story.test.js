@@ -11,7 +11,7 @@ const { guessEpisode, settingsOf } = await import('../src/episode.js');
 const { adjustSettings, lineCount } = await import('../src/town-episode.js');
 const { clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/timing.js');
 const { tooAlike } = await import('../public/film/framing.js');
-const { TOWER, ground, slope } = await import('../public/film/places.js');
+const { PARKED, TOWER, ground, inCar, slope } = await import('../public/film/places.js');
 const choices = await import('../public/film/choices.js');
 const { engine, names } = await import('../scripts/town/names.mjs');
 const { groupWords, placeCaption } = await engine('captions');
@@ -53,26 +53,28 @@ const MOMENTS = [
 function faults(plan) {
   const { shots, words } = guessEpisode(plan);
   const wrong = [];
+  const clocks = shots.map(({ from, to }, i) => clockOf({ from, to, words: words.filter((w) => w.shot === i) }));
   shots.forEach((shot, i) => {
-    const when = clockOf({ from: shot.from, to: shot.to, words: words.filter((w) => w.shot === i) });
-    const check = (key, moment) => {
+    const check = (key, moment, when) => {
       try {
         assert.ok(Number.isFinite(when(moment)));
       } catch (err) {
         wrong.push(`shot ${i + 1}, ${key}: ${err.message}`);
       }
     };
-    const look = (thing) => {
-      if (Array.isArray(thing)) thing.forEach(look);
+    const look = (thing, clock) => {
+      if (Array.isArray(thing)) for (const x of thing) look(x, clock);
       else if (thing && typeof thing === 'object') {
+        const when = thing.began ? clocks[i - thing.began] : clock; // it goes on from an earlier line of the same take
         for (const [key, value] of Object.entries(thing)) {
-          if (key === 'talk' || key === 'chew') (value || []).flat().forEach((moment) => check(key, moment));
-          else if (MOMENTS.includes(key) && typeof value === 'string' && !(key === 'from' && /^[a-z]+$/.test(value))) check(key, value);
-          else look(value);
+          if (key === 'talk' || key === 'chew') for (const moment of (value || []).flat()) check(key, moment, when);
+          else if (MOMENTS.includes(key) && typeof value === 'string' && !(key === 'from' && /^[a-z]+$/.test(value)))
+            check(key, value, when);
+          else look(value, when);
         }
       }
     };
-    look(shot);
+    look(shot, clocks[i]);
     const all = everybody(shot).map(nameOf);
     if (new Set(all).size !== all.length) wrong.push(`shot ${i + 1}: somebody is there twice`);
   });
@@ -124,6 +126,14 @@ test('a plan only uses what the film engine has', () => {
   });
 });
 
+test('cameras are compared by where they look from', () => {
+  const kevin = { on: 'kevin', size: 'full' };
+  assert.ok(tooAlike({ ...kevin, from: 10 }, { ...kevin, from: 350 }), 'around north');
+  assert.ok(!tooAlike({ ...kevin, from: 10 }, { ...kevin, from: 100 }));
+  assert.ok(tooAlike(kevin, { ...kevin, side: 30, up: 6 }));
+  assert.ok(!tooAlike(kevin, { ...kevin, on: 'mike' }) && !tooAlike(undefined, kevin));
+});
+
 test('two camera shots after each other never look the same', () => {
   plans.forEach((plan, n) => {
     const cuts = plan.shots.filter((s) => !s.continues);
@@ -132,6 +142,75 @@ test('two camera shots after each other never look the same', () => {
     );
     assert.ok(twins.length <= 1, `${STORIES[n].title}: ${twins.map((s) => s.says).join(' | ')}`);
   });
+});
+
+test('a take over several lines is one piece: nobody vanishes, jumps or starts over', () => {
+  const id = (p) => p.as || p.who || `${p.kind}|${p.at}`;
+  const flat = (at) => (at.length > 2 ? [at[0], at[2]] : at);
+  let lines = 0;
+  plans.forEach((plan, n) => {
+    plan.shots.forEach((shot, i) => {
+      if (!shot.continues) return;
+      lines += 1;
+      const before = plan.shots[i - 1];
+      const where = `${STORIES[n].title}, shot ${i + 1}`;
+      assert.deepEqual(shot.crowds, before.crowds, where);
+      for (const key of ['people', 'animals', 'things', 'cars', 'effects']) {
+        const now = new Map((shot[key] || []).map((p) => [id(p), p]));
+        for (const old of before[key] || []) {
+          const p = now.get(id(old));
+          assert.ok(p, `${where}: ${id(old)} is gone`);
+          if (p.began) {
+            const { began: _, ...same } = p;
+            const { began = 0, ...first } = old;
+            assert.deepEqual([p.began, same], [began + 1, first], `${where}: ${id(old)} goes on`);
+          } else if (key === 'people' || key === 'animals') {
+            assert.ok(!old.to, `${where}: ${id(old)} was on the way somewhere`);
+            assert.deepEqual(flat(p.at), flat(old.at), `${where}: ${id(old)} stays where they are`);
+          }
+        }
+      }
+    });
+  });
+  assert.ok(lines > 40);
+});
+
+test('nobody stands in a car', () => {
+  const flat = (at) => (at.length > 2 ? [at[0], at[2]] : at);
+  plans.forEach((plan, n) => {
+    plan.shots.forEach((shot, i) => {
+      const cars = (shot.cars || []).filter((c) => !(c.y > 1.5)).map((c) => [c.kind || 'hatch', c.at, c.face || 0]);
+      if (!shot.place) cars.push(...PARKED.map(([kind, , x, z, face]) => [kind, [x, z], face]));
+      for (const p of [
+        ...(shot.people || []),
+        ...(shot.crowds || []).flatMap((c) => (c.spots || []).map((at) => ({ who: 'a guest', at }))),
+      ]) {
+        if (p.rides || p.do === 'sky-fall') continue;
+        for (const [kind, at, face] of cars)
+          assert.ok(inCar(...flat(p.at), kind, at, (face * Math.PI) / 180) <= 0.2, `${STORIES[n].title}, shot ${i + 1}: ${p.as || p.who}`);
+      }
+    });
+  });
+});
+
+test('when nobody runs, the police stop a snail', () => {
+  const tell = (...lines) => directTown({ title: 't', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings });
+  const plan = tell('In this town, running is illegal.', 'So nobody runs.', 'I was late for school.');
+  const snails = plan.shots.flatMap((s) => (s.things || []).filter((t) => t.kind === 'snail'));
+  assert.deepEqual(
+    snails.map((t) => t.ticket.replace(/\n/g, ' ')),
+    ['TOO FAST', 'TOO FAST AGAIN'],
+  );
+  assert.deepEqual(faults(plan), []);
+});
+
+test('a mayor who turns out to be a goose is there once', () => {
+  const plan = directTown(
+    { title: 't', cast: {}, scenes: ['Then the mayor did it.', 'In this town, the mayor is a goose,'].map((narration) => ({ narration })) },
+    { settings: { ...settings, shots: { least: 1, most: 2 } } },
+  );
+  assert.deepEqual(faults(plan), []);
+  assert.equal(plan.shots.at(-1).animals.filter((a) => a.as === 'mayor').length, 1);
 });
 
 test('a change by hand shows in its own line and leaves the other lines alone', () => {

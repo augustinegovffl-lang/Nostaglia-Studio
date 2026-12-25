@@ -193,6 +193,10 @@ const MOMENTS = [
   ['appear', /\bappear(s|ed)?\b|\bpop(s|ped) (up|out)\b/i],
   ['stare', /\b(did not care|didn't care|said nothing|did(n't| not) blink|stared|stares)\b/i],
   ['bus', /\b(for|the|a|my|last) (school )?bus\b(?! stop)/i],
+  [
+    'slow',
+    /\b(nobody|no one) (ever |here |dares? to |may |can |is allowed to )*runs?\b|\b(running|speeding|speed limit)\b.*\b(illegal|forbidden|against the law|banned|not allowed)\b|\b(illegal|forbidden|against the law|not allowed) to run\b/i,
+  ],
 ];
 const NEEDS_BEAST = ['grab', 'dive'];
 
