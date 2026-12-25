@@ -143,7 +143,7 @@ const short = (text) => {
 };
 export function banned(text) {
   const is =
-    /^(.*?)\b(?:is|are|was|were|became) (?:now |completely |totally |strictly |officially )?(?:illegal|forbidden|banned|outlawed|against the law|not allowed)\b/i.exec(
+    /^(.*?)\b(?:is|are|was|were|been|became|gets|got) (?:now |completely |totally |strictly |officially )?(?:illegal|forbidden|banned|outlawed|against the law|not allowed)\b/i.exec(
       text,
     );
   const doing = /\b(?:illegal|forbidden|against the law|not allowed|a crime) to (\w+)([^,.!?]*)/i.exec(text);
@@ -157,7 +157,7 @@ export function banned(text) {
     return [{ text: (both.includes('ing') ? both : `${ing}ing`).toUpperCase(), index, end: index + doing[1].length }];
   }
   const made = /\b(?:made|declared) (.+?) (?:illegal|forbidden|against the law)\b/i.exec(text);
-  const did = /\b(?:banned|outlawed|forbade) (.+?)(?:[.!?]|$)/i.exec(text);
+  const did = /\b(?:banned|outlawed|forbade) (.+?)(?: (?:again|forever|twice|(?:\w+ )?more times?|from .*|for .*))?(?:[.!?]|$)/i.exec(text);
   const list = is ? [is[1].split(',').at(-1)] : made ? [made[1]] : did ? did[1].split(/,\s*(?:and\s+)?|\s+and\s+/i) : [];
   return list
     .filter((part) => /\w/.test(part))

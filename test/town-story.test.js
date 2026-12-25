@@ -476,6 +476,8 @@ test('signs, numbers and crowds of twins are read from plain words', () => {
   assert.deepEqual(signs('The cat banned Mondays, vacuum cleaners, and Dad.'), ['MONDAYS', 'VACUUM CLEANERS', 'DAD']);
   assert.deepEqual(signs('Somebody made the moon illegal.'), ['MOON']);
   assert.deepEqual(signs('It is against the law to run.'), ['RUNNING']);
+  assert.deepEqual(signs('Dad got banned three more times.'), ['DAD']);
+  assert.deepEqual(signs('The mayor banned Dad again.'), ['DAD']);
   assert.deepEqual(signs('The mayor smiled.'), []);
   assert.deepEqual(
     ['two ', 'forty bags of ', 'a ', 'the whole box was full of '].map((words) => howMany(words, false)),

@@ -272,6 +272,7 @@ export const SHOWS = {
     const { signs, by } = c.f.moment;
     const who = by || 'greg';
     const small = c.isBeast(who);
+    const me = signs.some((s) => s.text.toLowerCase().split(' ').at(-1) === who); // "Dad got banned", and Dad has to read it
     const size = c.inside ? 0.8 : 1;
     const x = c.inside ? 1.05 : 1.2;
     const times = signs.map((s, i) => {
@@ -288,12 +289,17 @@ export const SHOWS = {
       at: c.at(-1.3, 0.5),
       face: c.face(10),
       do: 'stand',
-      feel: 'stern',
+      feel: me ? 'happy' : 'stern',
       look: 'camera',
-      beats: [
-        { at: `${times[0]}-0.02`, do: 'point', o: { side: 'L' }, feel: 'stern', look: c.at3(x, 4.6, -1.6), ease: 0.08 },
-        { at: `${times.at(-1)}+0.6`, do: 'folded', feel: 'smug', look: 'camera' },
-      ],
+      beats: me
+        ? [
+            { at: `${times[0]}+0.04`, do: 'gasp', feel: 'shocked', look: c.at3(x, 4.6, -1.6), ease: 0.08 },
+            { at: `${times.at(-1)}+0.75`, do: 'stand', feel: 'deadpan', look: 'camera' },
+          ]
+        : [
+            { at: `${times[0]}-0.02`, do: 'point', o: { side: 'L' }, feel: 'stern', look: c.at3(x, 4.6, -1.6), ease: 0.08 },
+            { at: `${times.at(-1)}+0.6`, do: 'folded', feel: 'smug', look: 'camera' },
+          ],
     });
     c.hold(0.4, 1.9);
     const { now, closer } = wideShot(c, {
