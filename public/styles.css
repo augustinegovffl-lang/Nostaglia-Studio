@@ -83,6 +83,8 @@ input[type='color'] { height: 2.4rem; padding: 0.2rem; cursor: pointer; }
 .starts input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); }
 .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
 .part { border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 0.9rem 0.9rem; }
+.part textarea { field-sizing: content; min-height: 4.2rem; max-height: 14rem; }
+#setup-buttons button { white-space: normal; text-align: left; }
 .part h3 { margin: 0; }
 .save-box .change { margin-top: 0.6rem; }
 #project-save { margin-top: 1rem; }

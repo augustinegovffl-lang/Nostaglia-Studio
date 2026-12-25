@@ -107,6 +107,7 @@ let voices = [];
 let mode = null; // the chosen one
 let start = 'story'; // options.kind
 let settings = null; // { setup, options } of the video that is being thought up, or null for the town and own videos
+let usualHint = '';
 let added = []; // pictures, videos and characters for it, sent once it exists
 const formKind = () => start;
 const looksOf = (kind) => looks.filter((l) => mode.looks.includes(l.id) || (kind === 'star' && l.stage && !l.film));
@@ -234,7 +235,8 @@ function setUpForm() {
   const form = mode.base === 'town' || kind === 'star' || kind === 'own' ? FORMS[kind] : { ...FORMS.memory, title: mode.ask, placeholder: mode.example, hint: mode.base === 'pov' ? FORMS.memory.hint : 'Say who is in it, where it is and what happens. The app writes the shots.' };
   $('#idea').required = kind !== 'own';
   $('#idea-title').textContent = form.title;
-  $('#idea-hint').textContent = form.hint;
+  usualHint = form.hint;
+  $('#idea-hint').textContent = usualHint;
   $('#idea').placeholder = form.placeholder;
   $('#surprise-row').hidden = kind !== 'story';
   $('#scene-count').replaceChildren(...form.lengths.map(([value, label]) => el('option', { value, textContent: label })));
@@ -318,7 +320,7 @@ $('#surprise').addEventListener('click', () => {
 // The huss story is already written, so its shots go straight to the picture maker.
 const HUSS = 'In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky';
 $('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
-$('#idea').addEventListener('input', () => { $('#idea-hint').textContent = FORMS[formKind()].hint; });
+$('#idea').addEventListener('input', () => { $('#idea-hint').textContent = usualHint; });
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
   e.preventDefault();

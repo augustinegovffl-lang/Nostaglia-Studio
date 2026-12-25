@@ -2,7 +2,7 @@
 import { el, pick } from './dom.js';
 
 const TALK = [['voice', 'Somebody speaks'], ['text', 'Only words on screen'], ['none', 'No words at all']];
-const MOVEMENT = [['all', 'Every shot really moves (slowest)'], ['few', 'A few shots really move'], ['none', 'Zoom on every picture (fastest)']];
+const MOVEMENT = [['all', 'Every shot moves (slowest)'], ['few', 'A few shots move'], ['none', 'Only zooms (fastest)']];
 const PACE = [['calm', 'Calm: shots play to their end'], ['quick', 'Quick: cuts follow the voice']];
 const VIEW = [['yes', 'Through your own eyes'], ['no', 'Watching the scene']];
 const PITCHES = [[1, 'Normal'], [1.15, 'A bit higher'], [1.3, 'High'], [1.4, 'Higher'], [1.5, 'Squeaky'], [1.75, 'Very squeaky']];
@@ -132,7 +132,7 @@ export function assetBox(box, { list, add, change, remove, pickFile }) {
     a.kind === 'video' && a.url ? el('video', { src: a.url, controls: true, muted: true, playsInline: true, preload: 'metadata' }) : a.url ? el('img', { src: a.url, alt: a.name }) : el('div', { class: 'blank', textContent: a.name.slice(0, 1).toUpperCase() }),
     el('div', {}, [
       el('div', { class: 'between' }, [el('strong', { textContent: a.name }), el('button', { type: 'button', class: 'quiet', textContent: 'Remove', onclick: () => act('Removing it', remove)(a.id) })]),
-      a.kind === 'character' ? el('p', { class: 'hint', textContent: [a.description, `In every shot whose picture description says "${a.name}".`, a.person ? 'Redrawn as a made character.' : ''].filter(Boolean).join(' ') }) : null,
+      a.kind === 'character' ? el('p', { class: 'hint', textContent: [a.description && a.description.replace(/[.!]*$/, '.'), `In every shot whose picture description says "${a.name}".`, a.person ? 'Redrawn as a made character.' : ''].filter(Boolean).join(' ') }) : null,
       a.kind === 'image' && a.file ? styleTick(a, a.file, 'Copy the style, light and colours') : null,
       a.kind === 'video' && a.stills ? el('p', { class: 'hint', textContent: aboutVideo(a) }) : null,
       a.stills ? el('div', { class: 'stills' }, a.stills.map((s, i) => el('div', {}, [el('img', { src: s.url, alt: `Moment ${i + 1}` }), styleTick(a, s.file, 'Copy style')]))) : null,
