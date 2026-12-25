@@ -813,7 +813,6 @@ export const SCENES = {
   'pull-up'(c) {
     const road = curb(c);
     const who = c.star;
-    const T = c.word;
     const what = c.f.moment.what;
     const stops = `${wordAt(c, c.f.moment.to, true)}+0.1`;
     const car = { kind: 'open', tint: '#e23b2f', as: 'their-car' };
@@ -1297,7 +1296,6 @@ export const SCENES = {
   knows(c) {
     const who = c.star;
     c.f.on = c.earlier?.moment?.by === 'crowd';
-    const T = c.word;
     const t = sitting(c, who, {
       feel: 'wise',
       look: 'nothing',

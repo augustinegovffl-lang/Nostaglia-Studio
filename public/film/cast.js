@@ -167,10 +167,11 @@ const TOPS = [
   '#8fd14f',
 ];
 const LEGS = ['#34406b', '#3b3f58', '#5c5a52', '#7a5a3c', '#2f5f5a', '#59435f', '#9a7f5c', '#23262e'];
-export function neighbour(seed, { kid = null, party = false, top = null } = {}) {
+export function neighbour(seed, { kid = null, party = false, top = null, lady = null } = {}) {
   const r = dice(seed * 101 + 13);
   const young = kid ?? r() < 0.35;
-  const long = r() < 0.5;
+  const either = r() < 0.5;
+  const long = lady ?? either;
   const c = top || pick(TOPS, r());
   const second = pick(TOPS, r());
   const kind = pick(

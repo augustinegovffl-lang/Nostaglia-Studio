@@ -188,6 +188,7 @@ export const KNOWN = {
   },
   king: {
     kid: false,
+    lady: false,
     look: {
       hat: { kind: 'crown', colour: '#f2c23a' },
       top: { kind: 'coat', colour: '#b3202c', shirt: '#fff6e6', buttons: '#ffce45', long: 0.6 },
@@ -205,6 +206,7 @@ export const KNOWN = {
   },
   baker: {
     kid: false,
+    lady: false,
     look: {
       hat: { kind: 'beanie', colour: '#ffffff' },
       top: { kind: 'shirt', colour: '#ffffff' },
@@ -214,6 +216,7 @@ export const KNOWN = {
   },
   uncle: {
     kid: false,
+    lady: false,
     look: {
       top: { kind: 'vest', colour: '#8a5a3c', shirt: '#f4d35e' },
       hat: { kind: 'cap', colour: '#5f7f52' },
@@ -276,13 +279,14 @@ export const KNOWN = {
       extras: [],
     },
   },
-  man: { kid: false, look: { beard: undefined } },
-  woman: { kid: false, look: { hair: { style: 'long', colour: '#7a4a2b' }, beard: undefined, hat: undefined } },
-  aunt: { kid: false, look: { hair: { style: 'bun', colour: '#c9562c' }, extras: ['pearls'], beard: undefined } },
+  man: { kid: false, lady: false, look: { beard: undefined } },
+  woman: { kid: false, lady: true, look: { hair: { style: 'long', colour: '#7a4a2b' }, beard: undefined, hat: undefined } },
+  aunt: { kid: false, lady: true, look: { hair: { style: 'bun', colour: '#c9562c' }, extras: ['pearls'], beard: undefined } },
   neighbour: { kid: false, look: {} },
   kid: { kid: true, look: { top: { kind: 'shirt', colour: '#f7f7f2' }, bow: '#3cb371', extras: ['bow'], hat: undefined } },
   girl: {
     kid: true,
+    lady: true,
     look: { hair: { style: 'plaits', colour: '#c4381f' }, top: { kind: 'dungarees', colour: '#2f8fe0' }, hat: undefined },
   },
 };
@@ -295,7 +299,7 @@ function peopleFor(story, facts) {
   for (const id of need)
     if (!CAST[id] && !people[id] && !BEASTS.includes(id)) {
       const known = KNOWN[id] || KNOWN.man;
-      const base = neighbour(100 + (number(id + (story.title || '')) % 800), { kid: known.kid });
+      const base = neighbour(100 + (number(id + (story.title || '')) % 800), { kid: known.kid, lady: known.lady });
       people[id] = tidy({
         ...base,
         ...known.look,
@@ -450,6 +454,10 @@ function settle(facts) {
     else if (kind === 'dive' && (want || now)?.inside && !want) want = { name: 'park', inside: false };
     if (!want && family && !(now && ['home', 'kitchen', 'bedroom'].includes(now.name)))
       want = { name: used.home ? 'kitchen' : 'home', inside: true };
+    // Somebody new who does something somewhere in the next line is there already. Whoever runs away starts from here.
+    const [last, then] = [facts[i - 1], facts[i + 1]];
+    if (!want && f.star && !f.act.go && last && !last.who.includes(f.star) && then?.star === f.star && then.place?.name !== '*')
+      want = then.place;
     if (!want && f.star === 'mayor' && !['square', 'office'].includes(now?.name))
       want = used.square ? { name: 'office', inside: true } : { name: 'square', inside: false };
     if (!want) want = now && !(stayed >= 7 && !f.quotes.length) ? now : next();

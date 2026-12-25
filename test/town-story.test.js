@@ -135,12 +135,16 @@ test('cameras are compared by where they look from', () => {
 });
 
 test('two camera shots after each other never look the same', () => {
+  // What the camera shows just before the cut: where it went last in that line, or where it was all along.
+  const lastView = ({ then, ...camera }) => ({ ...camera, ...[then || []].flat().at(-1) });
   plans.forEach((plan, n) => {
-    const cuts = plan.shots.filter((s) => !s.continues);
-    const twins = cuts.filter(
-      (s, i) => i && s.where === cuts[i - 1].where && tooAlike(cuts[i - 1].camera, s.camera) && !s.camera.then && !cuts[i - 1].camera.then,
-    );
-    assert.ok(twins.length <= 1, `${STORIES[n].title}: ${twins.map((s) => s.says).join(' | ')}`);
+    plan.shots.forEach((s, i) => {
+      const before = plan.shots[i - 1];
+      if (!i || s.continues || s.where !== before.where) return;
+      const view = lastView(before.camera);
+      if ((view.from === undefined) !== (s.camera.from === undefined)) return; // one from a side of the town, one from somebody's side
+      assert.ok(!tooAlike(view, s.camera), `${STORIES[n].title}: ${before.says} | ${s.says}`);
+    });
   });
 });
 
