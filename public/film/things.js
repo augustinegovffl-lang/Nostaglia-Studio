@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Batch, add, ball, clamp, dice, drift, group, hash, mix, paint, pick, place, ring, sign, smooth, tube } from './kit.js';
 import { Face, feeling, talking } from './faces.js';
 import { bar, lock, round } from './people.js';
+import { PROPS, PROP_GRIP } from './props.js';
 
 const TAU = Math.PI * 2;
 // A ticket from the police, or any other bit of paper with a few big words on it.
@@ -18,6 +19,7 @@ function fine(parent, text) {
 }
 
 const make = {
+  ...PROPS,
   // Breakfast for the way down.
   cereal(g) {
     const b = new Batch();
@@ -474,7 +476,8 @@ const make = {
       };
   },
   // The moon, with a face. It hangs in the sky (radius 1, so give it a size). onAt: when it is switched on. talkAt, hushAt: when it speaks.
-  moon(g, { onAt = -9, talkAt = 99, hushAt = 99, feel = 'sleepy', wakeAt = 99, wake = 'stern', asleep = false, gaze }) {
+  // hat: the colour of a woolly hat. flag: who has bought it.
+  moon(g, { onAt = -9, talkAt = 99, hushAt = 99, feel = 'sleepy', wakeAt = 99, wake = 'stern', asleep = false, gaze, hat, flag }) {
     const skin = new THREE.MeshStandardMaterial({ color: '#8f8a78', emissive: '#ffefc2', emissiveIntensity: 0, roughness: 1, fog: false });
     const spot = new THREE.MeshStandardMaterial({ color: '#7d7866', emissive: '#e3cf98', emissiveIntensity: 0, roughness: 1, fog: false });
     const still = { cast: false, receive: false };
@@ -492,6 +495,26 @@ const make = {
       const m = add(g, new THREE.SphereGeometry(r, 20, 12), spot, d.toArray(), still);
       m.scale.z = 0.1;
       m.lookAt(m.position.clone().multiplyScalar(2).applyMatrix4(g.matrixWorld));
+    }
+    const own = (tint, glow = 0.32) =>
+      new THREE.MeshStandardMaterial({ color: tint, emissive: tint, emissiveIntensity: glow, roughness: 1, fog: false });
+    if (hat) {
+      const top = group(g, 0.1, 0.05, 0);
+      top.rotation.set(0.06, 0, -0.16);
+      const pale = new THREE.Color(hat).lerp(new THREE.Color('#ffffff'), 0.4);
+      add(top, new THREE.SphereGeometry(0.86, 40, 18, 0, TAU, 0, Math.PI / 2), own(hat), [0, 0.56, 0], still).scale.y = 0.98;
+      add(top, ring(0.84, 0.13, 48), own(new THREE.Color(hat).multiplyScalar(0.66)), [0, 0.58, 0], still).rotation.x = Math.PI / 2;
+      add(top, ball(0.2, 18), own(pale), [0, 1.5, 0], still);
+    }
+    if (flag) {
+      const pole = group(g, 0.86, 0.42, 0.1);
+      pole.rotation.z = -0.42;
+      add(pole, new THREE.CylinderGeometry(0.022, 0.022, 1.5, 10), own('#e9e4d8', 0.6), [0, 0.7, 0], still);
+      add(pole, new THREE.BoxGeometry(1.0, 0.42, 0.03), own('#5a2d94', 0.5), [0.51, 1.2, 0], still);
+      for (const s of [1, -1]) {
+        const look = { ink: '#ffe08a', pad: 0.02, lit: 1, turn: s < 0 ? Math.PI : 0 };
+        sign(pole, flag, [0.94, 0.36], [0.51, 1.2, s * 0.018], look).material.fog = false;
+      }
     }
     const face = new Face({ eyes: 'big', eyeSize: [54, 86], gap: 92, brow: '#6b5f45', mouthWide: 92 }, 512);
     face.material.fog = false;
@@ -669,6 +692,7 @@ export function thing(parent, kind, { at = [0, 0, 0], turn = 0, size = 1, ...o }
 }
 // How each thing sits in a hand: [place next to the hand, how it is tipped].
 const GRIP = {
+  ...PROP_GRIP,
   cereal: [[0, 0.1, 0.36]],
   spoon: [
     [0, 0.08, 0.12],

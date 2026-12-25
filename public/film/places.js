@@ -302,6 +302,41 @@ export const ROOMS = {
       [5.6, -0.8],
     ],
   },
+  bank: {
+    size: [18, 15, 7.6],
+    spots: {
+      star: { at: [-0.6, 2.6], face: 0 },
+      second: { at: [-3.4, 1.8], face: 40 },
+      third: { at: [2.4, 2.2], face: -40 },
+      boss: { at: [0, -4.3], face: 0 },
+      till: { at: [0, -1.4], face: 180 },
+      door: { at: [-7.6, 4.2], face: 90 },
+      vault: { at: [5.8, -4.6], face: 0 },
+    },
+    seats: chairs([[7.6, 1.6]], 270),
+    standing: [
+      [-6.2, -0.6],
+      [6.4, -1.2],
+      [-5.6, 4.4],
+      [5.4, 3.8],
+    ],
+  },
+  // Cars drive through it from north to south, between the brushes.
+  'car wash': {
+    size: [15, 26, 8],
+    spots: {
+      star: { at: [0, 0.6], face: 0 },
+      second: { at: [-3.4, 4.6], face: 30 },
+      third: { at: [3.4, 4.4], face: -30 },
+      boss: { at: [5, 7], face: 300 },
+      door: { at: [5.6, 9], face: 270 },
+    },
+    seats: [],
+    standing: [
+      [-5.8, 7.6],
+      [5.9, 5],
+    ],
+  },
   club: {
     size: [22, 18, 9],
     spots: {
@@ -563,6 +598,27 @@ export const OUTSIDE = {
     standing: [
       [-40.6, -9.6],
       [-26, -10.4],
+    ],
+  },
+  // The biggest house in town, at the quiet end of Maple Street.
+  mansion: {
+    middle: [-78, -10],
+    spots: {
+      star: { at: [-78, -9.2], face: 0 },
+      second: { at: [-80.8, -9.8], face: 30 },
+      third: { at: [-75.2, -10], face: -30 },
+      boss: { at: [-72.8, -9], face: 290 },
+      door: { at: [-78, -20.4], face: 0 },
+    },
+    wide: { eye: [-71, 5.4, 11], aim: [-79, 6, -20], lens: 54 },
+    cars: [[-70, -3.4, 90]],
+    path: [
+      [-58, -9],
+      [-98, -9],
+    ],
+    standing: [
+      [-85.4, -9.6],
+      [-70.4, -10.2],
     ],
   },
   // High up: the tank is behind everybody on the right, the sky and the whole town on the left. deck: the spots are on the ring.

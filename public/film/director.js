@@ -18,6 +18,7 @@ import { createScout } from './scout.js';
 import { JOIN, SPEED, clockOf } from './timing.js';
 import { RAD, route, turnTo, wrap } from './paths.js';
 import { drawCaption, groupWords, loadCaptionFont, placeCaption } from './captions.js';
+import { drawPrint, drawStamp } from './overlay.js';
 
 const TAU = Math.PI * 2;
 // In these moves the head has its own job, so it does not turn to what somebody looks at. The eyes still do.
@@ -1035,6 +1036,23 @@ export async function createEpisode(
     if (!sets.has(i)) sets.set(i, setUp(shots[i], i));
     return sets.get(i);
   };
+  // Photos are really taken: { kind: 'photo', of: 'mop', taken: 0.6 } is the shot called "mop" as it was a bit after its middle.
+  // The first time somebody holds one up, that moment is drawn once more and put on the paper.
+  function develop(set) {
+    const photos = [];
+    const look = (g) => g.traverse((m) => m.userData.photo && photos.push(m.userData.photo));
+    look(set.root);
+    for (const a of set.actors.values()) a.things.forEach(look);
+    for (const photo of photos) {
+      if (photo.done) continue;
+      photo.done = true;
+      const i = typeof photo.of === 'number' ? photo.of - 1 : shots.findIndex((s) => s.name === photo.of);
+      if (!shots[i]) throw new Error(`There is no shot called "${photo.of}" for the photo in shot ${set.index + 1}.`);
+      const { from, to } = shots[i];
+      picture(enter(i), mix(from, to, photo.taken), { passes: 6 });
+      photo.show(paper);
+    }
+  }
   // Shows the people, things and houses of one shot and hides everything else.
   function expose(set) {
     if (now) {
@@ -1064,6 +1082,7 @@ export async function createEpisode(
   function enter(i) {
     if (now?.index === i) return now;
     const set = setOf(i);
+    develop(set);
     expose(set);
     const key = `${set.mood}|${JSON.stringify(set.sky || '')}`;
     for (const l of lit.values()) l.show(false);
@@ -1090,6 +1109,34 @@ export async function createEpisode(
     set.town.update(t, { near: set.mid.aim, eye: view.eye });
     pointCamera(camera, view);
     set.lights?.frame(set.shot.reach ? set.mid.aim : view.aim, set.reach);
+  }
+
+  // One drawing of a shot at time t, on the hidden paper.
+  function picture(set, t, { passes = 12, shutter = 0.5 } = {}) {
+    const k = t - set.shot.from;
+    act(set, t, true);
+    const g = set.shot.grade || {};
+    const flash = (set.shot.flashes || []).reduce((n, [at, power = 0.6]) => {
+      const d = k - set.when(at);
+      return d >= 0 && d < 0.3 ? Math.max(n, power * Math.exp(-d * 22)) : n;
+    }, 0);
+    // The lights are out until somebody finds the switch: { until: 'on', how: 0.8 }. from: the other way round.
+    const { dark } = set.shot;
+    const out = dark
+      ? (dark.until !== undefined ? 1 - smooth((k - set.when(dark.until)) / 0.1) : smooth((k - set.when(dark.from, 0)) / 0.1)) *
+        (dark.how ?? 0.8)
+      : 0;
+    film.draw(t, {
+      scene,
+      camera,
+      update: (time) => act(set, time),
+      lights: set.lights,
+      passes,
+      shutter: passes > 1 ? shutter / fps : 0,
+      aperture: passes > 1 ? view.soft : 0,
+      focus: () => view.focus,
+      grade: { ...g, flash, ...(dark && { fade: Math.max(g.fade || 0, out) }) },
+    });
   }
 
   const episode = {
@@ -1161,33 +1208,17 @@ export async function createEpisode(
     draw(frame, { passes = 12, shutter = 0.5, captions = true } = {}) {
       const t = Math.min(seconds - 1e-4, frame / fps);
       const set = enter(shotAt(t));
-      const k = t - set.shot.from;
+      const { from, still, stamps = [] } = set.shot;
+      const k = t - from;
+      const size = { W: width, H: height };
       const y = captions && words.length ? episode.captionAt(set.index) : 0;
-      act(set, t, true);
-      const g = set.shot.grade || {};
-      const flash = (set.shot.flashes || []).reduce((n, [at, power = 0.6]) => {
-        const d = k - set.when(at);
-        return d >= 0 && d < 0.3 ? Math.max(n, power * Math.exp(-d * 22)) : n;
-      }, 0);
-      // The lights are out until somebody finds the switch: { until: 'on', how: 0.8 }. from: the other way round.
-      const { dark } = set.shot;
-      const out = dark
-        ? (dark.until !== undefined ? 1 - smooth((k - set.when(dark.until)) / 0.1) : smooth((k - set.when(dark.from, 0)) / 0.1)) *
-          (dark.how ?? 0.8)
-        : 0;
-      film.draw(t, {
-        scene,
-        camera,
-        update: (time) => act(set, time),
-        lights: set.lights,
-        passes,
-        shutter: passes > 1 ? shutter / fps : 0,
-        aperture: passes > 1 ? view.soft : 0,
-        focus: () => view.focus,
-        grade: { ...g, flash, ...(dark && { fade: Math.max(g.fade || 0, out) }) },
-      });
-      screen.drawImage(paper, 0, 0);
-      if (captions) drawCaption(screen, groups, t, { W: width, H: height, y });
+      // From here on nothing moves any more, because the picture has become a photo.
+      const stop = still ? set.when(still.at) : Infinity;
+      picture(set, from + Math.min(k, stop), { passes, shutter });
+      if (k < stop) screen.drawImage(paper, 0, 0);
+      else drawPrint(screen, paper, still, k - stop, size);
+      for (const s of stamps) if (k < set.when(s.until, 999)) drawStamp(screen, s, k - set.when(s.at, 0), size);
+      if (captions) drawCaption(screen, groups, t, { ...size, y });
       return { t, shot: set.index };
     },
     close() {

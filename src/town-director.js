@@ -147,7 +147,7 @@ function dressed(id, c) {
   });
 }
 // People the words bring in, with one thing that says at once who they are.
-const KNOWN = {
+export const KNOWN = {
   teacher: {
     kid: false,
     look: {
@@ -194,6 +194,62 @@ const KNOWN = {
       top: { kind: 'vest', colour: '#8a5a3c', shirt: '#f4d35e' },
       hat: { kind: 'cap', colour: '#5f7f52' },
       beard: { kind: 'moustache', colour: '#8b8b96' },
+    },
+  },
+  cashier: {
+    kid: false,
+    look: {
+      size: 1.06,
+      tall: 1.1,
+      wide: 0.96,
+      belly: 0,
+      skin: '#dfa678',
+      face: { eyes: 'big', eyeSize: [46, 72], gap: 84, brow: '#2b1d18', lashes: true, mouthWide: 66 },
+      hair: { style: 'ponytail', colour: '#2b1d18' },
+      hat: { kind: 'cap', colour: '#2f9e5b' },
+      top: { kind: 'shirt', colour: '#fff3d6' },
+      print: { text: 'SLOW MART', ink: '#ffffff', size: [0.92, 0.24], y: 0.84 },
+      legs: { kind: 'trousers', colour: '#3b3f58', on: 'denim' },
+      shoes: '#f2f0ea',
+      extras: ['apron', 'earrings'],
+      beard: undefined,
+    },
+  },
+  banker: {
+    kid: false,
+    look: {
+      size: 1.08,
+      tall: 1.16,
+      wide: 0.96,
+      belly: 0,
+      skin: '#f0c39a',
+      face: { eyes: 'big', eyeSize: [40, 62], gap: 82, brow: '#1c1c24', mouthWide: 60 },
+      hair: { style: 'slick', colour: '#1c1c24' },
+      top: { kind: 'blazer', colour: '#2b3350', shirt: '#ffffff', buttons: '#e8c45a' },
+      legs: { kind: 'trousers', colour: '#2b3350', on: 'fabric', crease: true },
+      shoes: '#14161c',
+      shoe: 'smart',
+      hat: undefined,
+      beard: { kind: 'moustache', colour: '#1c1c24' },
+      bow: '#c8261f',
+      extras: ['round-glasses', 'bow'],
+    },
+  },
+  driver: {
+    kid: false,
+    look: {
+      size: 1.08,
+      tall: 1.08,
+      wide: 1.16,
+      belly: 0.7,
+      skin: '#c98a5c',
+      face: { eyes: 'big', eyeSize: [42, 64], gap: 84, brow: '#8b8b96', browThick: 17, mouthWide: 78 },
+      hair: { style: 'short', colour: '#8b8b96' },
+      hat: { kind: 'driver', colour: '#2f5fae' },
+      top: { kind: 'shirt', colour: '#a9cdf0', tie: ['#2f5fae', '#2f5fae'] },
+      legs: { kind: 'trousers', colour: '#2b3350', on: 'fabric' },
+      beard: { kind: 'brush', colour: '#a9abb5' },
+      extras: [],
     },
   },
   man: { kid: false, look: { beard: undefined } },

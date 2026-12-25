@@ -352,9 +352,9 @@ export const HAIR = {
     HAIR.bob(b, c, r);
     b.geo('hair', dark(c, 0.93), bar(1.42, 1.5, 0.3, { bevel: 0.1, rings: 3 }), [0, -0.4, -0.72], { tilt: 0.1 });
   },
-  ponytail(b, c, r) {
+  ponytail(b, c, r, hat) {
     cap(b, c, 0.4);
-    for (let i = 0; i < 5; i += 1)
+    for (let i = 0; i < (hat ? 0 : 5); i += 1)
       b.geo('hair', i % 2 ? c : light(c, 0.08), lock(0.42, 0.62, 0.2, 1.4, 0.3), [-0.44 + i * 0.2, 1.34, 0.46], {
         turn: -0.9 + i * 0.12,
         tilt: 0.5,
@@ -488,14 +488,17 @@ export const HATS = {
     b.geo('fabric', c, round(1.56, 0.62, 1.5, 0.3), [0, 1.26, -0.03]);
     b.geo('fabric', dark(c, 0.86), round(1.5, 0.12, 0.9, 0.05, 3), [0, 1.06, more.back ? -0.98 : 0.98], { tilt: more.back ? -0.12 : 0.12 });
     b.geo('plain', dark(c, 0.7), ball(0.09, 10), [0, 1.58, -0.03]);
-    for (const s of [-1, 1]) b.box('plain', dark(c, 0.8), [0.025, 0.34, 1.44], [s * 0.3, 1.42, -0.03], { bevel: 0 });
+    for (const s of [-1, 1]) b.box('plain', dark(c, 0.8), [0.025, 0.02, 0.9], [s * 0.3, 1.566, -0.03], { bevel: 0 });
   },
   police(b, c) {
+    HATS.driver(b, c, { band: '#15171d' });
+    b.geo('metal', '#ffce45', star(0.24, 0.1), [0, 1.42, 0.8], { tilt: -0.1 });
+  },
+  driver(b, c, { band = '#e8c45a' } = {}) {
     b.geo('fabric', c, round(1.5, 0.34, 1.44, 0.12), [0, 1.2, -0.02]);
     b.geo('fabric', c, round(1.86, 0.34, 1.76, 0.16), [0, 1.5, -0.04], { tilt: -0.08 });
-    b.box('leather', '#15171d', [1.54, 0.13, 1.48], [0, 1.1, -0.02], { bevel: 0.03 });
+    b.box('leather', band, [1.54, 0.13, 1.48], [0, 1.1, -0.02], { bevel: 0.03 });
     b.geo('leather', '#15171d', round(1.36, 0.09, 0.6, 0.04, 3), [0, 1.04, 0.86], { tilt: 0.36 });
-    b.geo('metal', '#ffce45', star(0.24, 0.1), [0, 1.42, 0.8], { tilt: -0.1 });
   },
   beanie(b, c) {
     b.geo('knit', c, round(1.56, 0.8, 1.48, 0.36), [0, 1.26, -0.03]);
@@ -773,7 +776,7 @@ function dress(b, look, S) {
       b.geo(
         printed(`${q.text}${q.ink}`, text),
         '#ffffff',
-        drape(...(q.size || [0.86, 0.5]), [0, q.y ?? 0.66], 0, 0.012, q.back),
+        drape(...(q.size || [0.86, 0.5]), [0, q.y ?? 0.66], 0, has('apron') ? 0.085 : 0.012, q.back),
         [0, 0, 0],
       );
     }
@@ -791,6 +794,15 @@ function dress(b, look, S) {
         drape(1.02, 0.24, [0.02, 0.675], tilt, 0.085),
         [0, 0, 0],
       );
+    }
+    if (has('apron')) {
+      const tint = look.apron || '#2f9e5b';
+      b.geo('fabric', tint, bar(0.98, 0.66, 0.07, { bevel: 0.03, rings: 3 }), [0, 0.76, f + 0.04]);
+      b.geo('fabric', tint, bar(1.28 * W, 0.86, 0.08, { bevel: 0.03, rings: 3 }), [0, 0.06, f + 0.05]);
+      b.geo('fabric', dark(tint, 0.8), bar(1.35 * W, 0.12, D + 0.08, { bevel: 0.03, rings: 2 }), [0, 0.44, 0]);
+      b.geo('fabric', dark(tint, 0.86), bar(0.8, 0.26, 0.04, { bevel: 0.015, rings: 2 }), [0, 0.1, f + 0.1]);
+      for (const e of [-1, 1])
+        b.geo('fabric', dark(tint, 0.86), bar(0.1, 0.26, 0.05, { bevel: 0.02, rings: 2 }), [e * 0.42, 1.12, f + 0.02], { roll: e * -0.2 });
     }
     if (has('belt') || ['shirt', 'shirt-short', 'uniform'].includes(top.kind)) {
       b.geo(

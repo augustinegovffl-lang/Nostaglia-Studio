@@ -1086,11 +1086,55 @@ function landmarks(town, b, nights) {
     for (const s of [-1, 1]) b.box('metal', '#c9ced6', [0.14, 27.4, 0.14], [5 + s * 0.8, 13.2, TOWER.reach + 0.1]);
     for (let y = 0.6; y < 26.4; y += 0.72) b.box('metal', '#c9ced6', [1.6, 0.1, 0.1], [5, y, TOWER.reach + 0.1]);
   });
+  mansion(town, b, nights);
   b.geo('glass', '#4fa3c9', tube(11, 11, 0.12, 40), [-72, -0.02, 44]);
   b.geo('concrete', '#bdb5a6', tube(12, 12, 0.1, 40), [-72, -0.07, 44]);
   for (let i = 0; i < 8; i += 1) bits.tree(b, -72 + Math.cos(i * 0.7) * 19, 44 + Math.sin(i * 0.7) * 17, 1.1 + 0.3 * hash(i), i + 60);
   bits.bench(b, -58, 42, -Math.PI / 2);
   bits.bench(b, -66, 30, 0);
+}
+
+// For people who want everybody to know: columns, a gold gate, a fountain, and hedges cut into balls.
+function mansion(town, b, nights) {
+  const [white, gold] = ['#fbf6ea', '#e9c45a'];
+  b.at(place(-78, 0, -29), () =>
+    nights.at(place(-78, 0, -29), () => {
+      b.box('concrete', '#d8d1c3', [33, 1, 15], [0, 0.4, 0]);
+      b.box('plaster', white, [32, 13, 13], [0, 7, 0]);
+      b.box('concrete', '#e6decd', [33.4, 0.8, 14.4], [0, 13.4, 0], { bevel: 0.12 });
+      b.box('shingle', '#3f4a63', [31.6, 2.6, 12.4], [0, 14.9, 0], { bevel: 0.9 });
+      for (const s of [-1, 1]) b.box('brick', '#a5503c', [1.8, 4, 1.8], [s * 10.6, 16.4, -2]);
+      for (const x of [-13, -9, 9, 13])
+        for (const y of [3.9, 9.8]) windowOn(b, nights, dice(Math.round(x * 5 + y)), [2.5, 3.6], [x, y, 6.52], { trim: '#ffffff', shutters: '#3f7d62' });
+      for (const x of [-4.4, 0, 4.4]) windowOn(b, nights, dice(Math.round(x * 7 + 3)), [2.3, 3.2], [x, 10, 6.52], { trim: '#ffffff' });
+      for (let i = 0; i < 4; i += 1) b.box('concrete', '#e6decd', [15 - i * 0.8, 0.32, 6.4 - i * 1.1], [0, 0.18 + i * 0.3, 9.6 - i * 0.55]);
+      for (const x of [-6, -3.1, 3.1, 6]) {
+        b.geo('concrete', '#ffffff', tube(0.62, 0.7, 11, 20), [x, 6.7, 9.4]);
+        b.box('concrete', '#ffffff', [1.7, 0.5, 1.7], [x, 12.3, 9.4]);
+        b.box('concrete', '#ffffff', [1.7, 0.5, 1.7], [x, 1.3, 9.4]);
+      }
+      b.box('concrete', '#ffffff', [15.4, 1, 4.4], [0, 13, 8.4]);
+      b.geo('plaster', white, wedge(15.4, 3.6, 4.2), [0, 13.5, 8.4]);
+      b.box('plain', gold, [4.8, 7, 0.3], [0, 4.7, 6.56], { bevel: 0.05 });
+      for (const s of [-1, 1]) {
+        b.box('wood', '#5b2f22', [2, 6.4, 0.3], [s * 1.04, 4.5, 6.72], { bevel: 0.05 });
+        b.geo('metal', gold, ball(0.2, 14), [s * 0.34, 4.2, 6.98]);
+      }
+      // the drive, the fountain and the gate
+      b.box('concrete', '#d9d2c4', [7, 0.12, 11.4], [0, 0.0, 17.2]);
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 3; i += 1) {
+          b.geo('leaf', '#3f8a3a', ball(1.15, 18), [s * (6 + i * 4.4), 1.5, 13]);
+          b.box('wood', '#6b4630', [0.3, 1.1, 0.3], [s * (6 + i * 4.4), 0.4, 13]);
+        }
+        b.box('brick', '#c9b79a', [1.5, 4.6, 1.5], [s * 5, 2.2, 18.4]);
+        b.geo('metal', gold, ball(0.62, 18), [s * 5, 5.1, 18.4]);
+        b.box('metal', gold, [11.6, 0.14, 0.14], [s * 11.6, 3.1, 18.4]);
+        b.box('metal', gold, [11.6, 0.14, 0.14], [s * 11.6, 0.7, 18.4]);
+        for (let i = 0; i < 16; i += 1) b.box('metal', gold, [0.12, 3.4, 0.12], [s * (6.1 + i * 0.74), 1.8, 18.4]);
+      }
+    }),
+  );
 }
 
 function clouds(parent, mood) {

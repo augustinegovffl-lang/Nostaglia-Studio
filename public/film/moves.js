@@ -370,6 +370,105 @@ const write = on(
 );
 const offer = on((k) => ({ ...pair([0.36, 0.72, 0.95]), bend: 0.12 * spring(k, 10, 7) }));
 
+// Over the counter, one hand next to the mouth. side: where the hand is, so it hides the mouth from everybody else.
+const leanIn = on((k, o) => {
+  const q = o.side || 'R';
+  const x = q === 'R' ? -1 : 1;
+  const g = spring(k, 11, 7);
+  return {
+    ...armTo(q, [0.5 * x, mix(0.5, 1.36, g), mix(0.3, 0.86, g)], { pole: [1, -0.5, 0.1] }),
+    ...armTo(q === 'R' ? 'L' : 'R', [-0.62 * x, mix(0.3, 0.34, g), mix(0.3, 0.92, g)], { pole: [0.9, -0.6, 0] }),
+    hp: 0.24 * g,
+    bend: 0.36 * g,
+    hz: -0.16 * g,
+    neck: 0.1 * g,
+    nod: -0.36 * g + 0.02 * sin(k * 9),
+    tip: 0.1 * x * g,
+    look: 0,
+    [`f${q}z`]: -0.44 * g,
+    [`f${q}p`]: 0.5 * g,
+  };
+});
+// An ear for a secret. It is given with the whole body.
+const listen = on((k, o) => {
+  const q = o.side || 'L';
+  const x = q === 'R' ? -1 : 1;
+  const g = spring(k, 11, 7);
+  return {
+    ...armTo(q, [0.8 * x, mix(0.4, 1.46, g), mix(0.2, 0.14, g)], { pole: [1, -0.5, -0.2] }),
+    hp: 0.12 * g,
+    bend: 0.24 * g,
+    neck: 0.06 * g,
+    nod: -0.16 * g,
+    look: -0.52 * x * g,
+    tip: 0.14 * x * g,
+  };
+});
+// Into the microphone, with an arm for the people at the back.
+const announce = on((k) => {
+  const g = spring(k, 13, 8);
+  const push = 0.05 * max(0, sin(k * 13));
+  const wide = 0.5 + 0.5 * sin(k * 3.3);
+  return {
+    ...armTo('R', [mix(-0.6, -0.26, g), mix(0.4, 1.05, g), mix(0.4, 0.78, g)], { pole: [1, -0.9, 0] }),
+    ...armTo('L', [mix(0.8, 1.24, g), mix(0.4, 1.02 + 0.4 * wide, g), mix(0.3, 0.6, g)], { pole: [1, -0.5, 0] }),
+    wL: 0.7 * g,
+    bend: 0.06 * g + push,
+    nod: -0.1 * g + push,
+    hy: -0.05 * abs(sin(k * 6.5)),
+    sway: 0.05 * sin(k * 3.3),
+    twist: -0.12 * g * wide,
+  };
+});
+// Both arms around it, a cheek against it, and rocking from side to side.
+const hug = on(
+  (k) => {
+    const g = spring(k + 0.4, 9, 6);
+    const s = sin(k * 1.9);
+    return {
+      ...armTo('R', [0.12 * g, 1.08, 0.84], { pole: [1, -0.5, 0.4] }),
+      ...armTo('L', [-0.1 * g, 0.72, 0.88], { pole: [1, -0.6, 0.4] }),
+      bend: 0.1 * g,
+      nod: 0.05,
+      tip: 0.24 * g + 0.03 * s,
+      look: 0.12,
+      sway: 0.09 * s,
+      hx: 0.06 * s,
+      hr: 0.04 * s,
+      uR: 0.05,
+      uL: 0.05,
+    };
+  },
+  { e: 0.2 },
+);
+// On both knees, with folded hands that ask for more with every word.
+const KNEEL = { hy: -0.72, hz: -0.06, fRz: -0.86, fLz: -0.8, fRp: 1.35, fLp: 1.35, fRy: 0.1, fLy: 0.1 };
+const beg = (k, o = {}) => {
+  const g = spring(k, 10, 7);
+  const ask = max(0, sin(k * 8.4));
+  const e = idle(k, { ...o, e: 0.4 });
+  return blend(
+    STAND,
+    pose(KNEEL, pair([0.13, 1.02 + 0.16 * ask, 0.72], { pole: [0.9, -1, 0] }), {
+      bend: -0.04 + 0.1 * ask,
+      nod: -0.34 - 0.08 * ask,
+      look: e.look * 0.5,
+      sway: 0.04 * sin(k * 3.1),
+      uR: 0.06 * ask,
+      uL: 0.06 * ask,
+    }),
+    max(0, min(1.06, g)),
+  );
+};
+// Somebody hears their own stomach.
+const hungry = on((k) => ({
+  ...armTo('R', [-0.16 + 0.17 * cos(k * 7), 0.4 + 0.15 * sin(k * 7), 0.72], { pole: [0.9, -0.6, 0] }),
+  ...armTo('L', [0.3 + 0.12 * cos(k * 7 + 2), 0.3 + 0.12 * sin(k * 7 + 2), 0.7], { pole: [0.9, -0.6, 0] }),
+  bend: -0.08,
+  nod: 0.05 + 0.03 * sin(k * 3.5),
+  sway: 0.03 * sin(k * 3.5),
+}));
+
 // ---------- Big feelings ----------
 function laugh(k, o = {}) {
   const g = spring(k, 11, 6);
@@ -935,6 +1034,19 @@ const drive = (k, o = {}) => {
     { hy: (o.seat ?? 1.3) - 0.83 + bump, bend: 0.03, sway: -0.1 * turn, look: 0.24 * turn, nod: -0.02 + bump },
   );
 };
+// Paddling, sitting down: deep on one side, over the lap, deep on the other. It does not get you anywhere without water.
+const row = (k, o = {}) => {
+  const f = k * (o.pace ?? 4.4);
+  const side = sin(f * 0.5) >= 0 ? 1 : -1;
+  const s = abs(sin(f * 0.5));
+  const dig = sin(f);
+  return pose(
+    seat(o.seat ?? 0.9, 0),
+    armTo('R', [mix(-0.34, side > 0 ? 0.24 : -0.86, s), side > 0 ? 1.12 : 0.56 - 0.1 * s, 0.7 + 0.2 * dig * side], { pole: [1, -0.7, 0] }),
+    armTo('L', [mix(0.34, side > 0 ? 0.86 : -0.24, s), side > 0 ? 0.56 - 0.1 * s : 1.12, 0.7 + 0.2 * dig * side], { pole: [1, -0.7, 0] }),
+    { bend: 0.16 + 0.12 * dig, twist: 0.26 * side * s, look: -0.2 * side * s, sway: -0.14 * side * s, nod: -0.08, bR: 0.5, bL: 0.5, sR: 1.3, sL: 1.3 },
+  );
+};
 const bite = (k) => {
   const c = (k % 1.7) / 1.7;
   return smooth(c / 0.18) * (1 - smooth((c - 0.3) / 0.16));
@@ -1325,6 +1437,7 @@ export const MOVES = {
   sit,
   'stand-up': standUp,
   drive,
+  row,
   eat,
   drink,
   point,
@@ -1340,6 +1453,12 @@ export const MOVES = {
   'shake-head': shaking,
   write,
   offer,
+  'lean-in': leanIn,
+  listen,
+  announce,
+  hug,
+  beg,
+  hungry,
   think,
   folded,
   'hands-on-hips': hipsPose,
