@@ -39,15 +39,24 @@ export function shotBefore(project, scene) {
   const { pictures, picture } = mediaOf(project, before.id);
   return pictures.find((v) => v.file === picture)?.person ? null : before;
 }
+// The first scene of the long take that a scene is part of.
+export function takeHead(project, scene) {
+  let head = scene;
+  for (let before; (before = shotBefore(project, head)); ) head = before;
+  return head;
+}
 export function keyOfPicture(project, scene) {
   const before = shotBefore(project, scene);
   // In gaming nostalgia, every scene has a picture of its own: what the film looks like when it gets there.
-  if (project.options.kind === 'nostalgia') return pictureKey(scene, project.options, null, usedIn(project, scene), !!before);
+  if (project.options.kind === 'nostalgia') return pictureKey(scene, project.options, null, usedIn(project, scene), before && placeOf(project, takeHead(project, scene)));
   if (before) return fingerprint('last frame', currentClip(project, before)?.file);
   if (isScenes(project.options)) return sceneKey(project, scene);
   const [star, added] = [currentStar(project)?.file, assetsKey(project, scene)];
   return pictureKey(scene, project.options, added ? [star, added] : star);
 }
+
+// What the later scenes of a take depend on: the place in the first picture.
+const placeOf = (project, head) => { const first = currentPicture(project, head); return first ? first.place ?? first.file : 'none'; };
 
 export function currentPicture(project, scene) {
   const m = mediaOf(project, scene.id);

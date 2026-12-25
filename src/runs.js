@@ -14,10 +14,11 @@ import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
 import { changeMotion, linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
-import { FILM, joinFilm, lastFrame, layCanOver, referenceSheet, skyOf } from './film.js';
+import { FILM, joinFilm, lastFrame, layCanOver, layOver, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
-import { broughtBy, carriesCan, hasHero, HERO, heroTemplate, inTakes, laterPrompt, putRight, realCanPrompt, withoutCan } from './nostalgia.js';
+import { broughtBy, carriesCan, hasHero, HERO, heroTemplate, inTakes, putRight, realCanPrompt, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
+import { inTake, takePicture } from './take.js';
 import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { isScenes, placeByReaction, setStarts } from './direct.js';
@@ -513,11 +514,7 @@ const uploadFrom = (project, file) => {
   return uploadImage(full);
 };
 
-// Once the can is in a picture, the pictures after it keep it.
-const inTwoSteps = (project, scene) => {
-  const before = shotBefore(project, scene);
-  return project.options.kind === 'nostalgia' && carriesCan(scene.visual) && !(before && carriesCan(before.visual));
-};
+const inTwoSteps = (project, scene) => project.options.kind === 'nostalgia' && carriesCan(scene.visual);
 async function makePicture(run, sceneId) {
   for (;;) {
     const project = store.getProject(run.projectId);
@@ -540,6 +537,22 @@ async function makePicture(run, sceneId) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     await lastFrame(path.join(mediaDir(project.id), clip.file), target, PICTURE);
     return savePicture(run, sceneId, target, { file, key });
+  }
+  if (inTake(project, project.scenes[i]) && !run.again && !(run.instruction && currentPicture(project, project.scenes[i]))) {
+    let jobs = 0;
+    const paint = async (says, { prompt, from }, name) => {
+      let made;
+      await generate(run, async () => {
+        const [image, reference] = await Promise.all(from.map((f) => uploadFrom(project, f)));
+        made = { ...pictureGraph({ prompt, seed: newSeed(), image, reference }), from };
+        return { label: says, job: made };
+      }, path.join(mediaDir(project.id), name));
+      jobs += 1;
+      return keepRecipe(run, sceneId, 'picture', name, made);
+    };
+    const parts = await takePicture({ project, scene: project.scenes[i], file, paint, references: (scene) => referencesFor(project, i, scene) });
+    remember('picture', (Date.now() - started) / 1000 / jobs);
+    return savePicture(run, sceneId, target, { file, key: keyOfPicture(project, project.scenes[i]), ...parts });
   }
   let key;
   let job;
@@ -586,14 +599,6 @@ async function makePicture(run, sceneId) {
     });
     if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: added.files });
     const { files, sheets } = await referencesFor(project, i, scene);
-    // A scene of one long take is the picture before it, a few seconds later. Next to that there is room for one sheet.
-    const earlier = options.kind === 'nostalgia' && shotBefore(project, project.scenes[i]);
-    if (earlier) {
-      const first = currentPicture(project, earlier);
-      if (!first) throw new Error('This scene carries on from the one before, so that one needs its picture first.');
-      const sheet = sheets[0]?.kind === 'scene' ? null : sheets[0];
-      return make(label, { prompt: laterPrompt({ visual: scene.visual, before: earlier.visual, hero: options.people, sheet, nameIn, noText: NO_TEXT }), from: [first.file, ...(sheet ? [files[0]] : [])] });
-    }
     return make(label, { prompt: picturePrompt(scene, options, files.length > 0, sheets), from: files });
   }, inTwo ? path.join(mediaDir(run.projectId), without) : target);
   if (inTwo) {
@@ -601,8 +606,18 @@ async function makePicture(run, sceneId) {
     await layCanOver(path.join(mediaDir(run.projectId), without), path.join(mediaDir(run.projectId), `held-${file}`), project.options.light);
     await generate(run, canStep, target);
   }
+  const old = run.again && recipeOf(project, 'picture', sceneId, run.again);
+  if (old?.over) {
+    const bare = path.join(mediaDir(run.projectId), `without-${file}`);
+    fs.renameSync(target, bare);
+    await layOver(bare, target, { file: path.join(mediaDir(run.projectId), old.over), x: 0, y: 0, width: PICTURE.width });
+  }
   remember('picture', (Date.now() - started) / (inTwo ? 2000 : 1000));
-  savePicture(run, sceneId, target, { file, key, without, made: keepRecipe(run, sceneId, 'picture', file, job) });
+  // A changed or repeated picture still belongs to the same place.
+  const last = (run.again ? mediaOf(project, sceneId).pictures.find((v) => v.file === run.again) : run.instruction && currentPicture(project, project.scenes[i])) || null;
+  const kept = last?.place && { place: last.place, ...(last.fist && !run.instruction && { fist: last.fist }) };
+  const made = keepRecipe(run, sceneId, 'picture', file, job);
+  savePicture(run, sceneId, target, { file, key, without, ...kept, made: old?.over ? { ...made, over: old.over } : made });
 }
 
 function savePicture(run, sceneId, target, version) {
@@ -863,7 +878,7 @@ function estimateFilm(run, project, todo, small) {
 
 function estimate(run, project, pictures, clips) {
   run.total = run.done + pictures.length + clips.length;
-  const left = (pictures.length ? pictures.filter((s) => ownPicture(project, s)).reduce((n, s) => n + (inTwoSteps(project, s) ? 2 : 1), 0) * run.tries * usual('picture') : 0)
+  const left = (pictures.length ? pictures.filter((s) => ownPicture(project, s)).reduce((n, s) => n + (inTake(project, s) ? (shotBefore(project, s) ? 1 : 4) : inTwoSteps(project, s) ? 2 : 1), 0) * run.tries * usual('picture') : 0)
     + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();

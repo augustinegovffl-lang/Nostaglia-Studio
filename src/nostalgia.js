@@ -94,30 +94,54 @@ function throughTheirEyes(visual) {
   };
 }
 
-// The picture of a scene that flows on from another: the same photograph a few seconds later, made from the one before (image 1).
-// sheet: image 2, the characters or things that it shows.
-export function laterPrompt({ visual, before, hero, sheet, noText, nameIn }) {
-  const shows = sheet?.shows ?? [];
-  const names = (text) => shows.reduce((t, s) => (s.name && s.type !== 'character' ? t : t.replace(s.name ? nameIn(s.name) : /$^/, 'the cartoon character from image 2')), text.replace(heroWord, 'the cartoon hero'));
+// ---------- The parts of one long take, see take.js ----------
+// FLUX makes a drink out of a "fuel can". This is what it is.
+const JERRY = 'big red metal jerry can with a handle on top';
+const jerry = (text) => text.replace(new RegExp(CAN, 'giu'), (all) => `${/^(a|an) /i.test(all) ? 'a' : 'the'} ${JERRY}`);
+export const heroHoldsCan = (visual) => /\bHERO\b[^.]*\b(hold|hug|carr|clutch|cradle|tilt|lift)/i.test(visual) && sentences(visual).some((s) => hasHero(s) && CAN.test(s) && !/\b(on the (grass|ground|track)|beside HERO)\b/.test(s));
+
+// The words of a scene that are about the place, or nothing when it is only told together with the hero.
+export function placeOnly(visual, uses = []) {
+  const all = sentences(visual).filter((s) => !BODY.test(s) && s.search(HANDS) < 0 && !CAN.test(s));
+  const rest = all.filter((s) => !hasHero(s)).join('').trim();
+  const [vehicle] = anyVehicle(uses).exec(visual) ?? [];
+  if (hasHero(visual) && !rest) return '';
+  const place = rest || visual;
+  const missing = [...(vehicle ? [vehicle] : []), ...uses.filter((u) => u.type === 'place').map((u) => u.name)].filter((name) => new RegExp(`\\b${name.replace(/[^\p{L}\d ]/gu, '.')}\\b`, 'iu').test(visual) && !place.toLowerCase().includes(name.toLowerCase()));
+  return [place, ...missing.map((name) => (name === vehicle ? `The ${name} stands there, seen from the side.` : `Behind it are the ${name}.`))].join(' ');
+}
+// What the place shows already isn't told again, or it is painted twice.
+export const heroOnly = (visual) => (hasHero(visual) ? sentences(visual).filter((s) => hasHero(s) || s.search(HANDS) >= 0).join('').trim() : visual);
+export const noHeroPrompt = (noText) => `Remove the cartoon character from image 1, and a can and a hand in the foreground if there are any. What was behind them is seen instead: the same ground, grass, hills and sky. Everything else stays exactly the same, sharp and clean. ${noText}`;
+
+export const heroAlonePrompt = ({ star, views, people, noText }) => [
+  star && `Image 1 shows ${star.person ? 'a person' : 'a cartoon character'}${views > 1 ? `, the same one in ${COUNTS[views]}` : ''}${star.description ? ` (${star.description})` : ''}.`,
+  star?.person ? 'Turn this person into a clearly made-up cartoon character with exaggerated, simple shapes, never a lifelike human, and keep the hairstyle, colours and clothes.'
+    : star ? 'Keep this character exactly: the same face, nose, beard, hair, headwear, body proportions, clothes and colours.' : `A cartoon character: ${people || PLAIN_HERO}.`,
+  'Show the character once, alone, the whole body from the top of the head to the shoes, standing upright in the middle, seen from the front, with both arms hanging down and a calm face, on a plain light grey background.',
+  star?.drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`,
+  noText,
+].filter(Boolean).join(' ');
+export const heroWithCanPrompt = (noText) => `The cartoon character in image 1 now holds the ${JERRY}: both arms are wrapped around it, and the hands and fingers lie on its front. The can stays exactly as large as in image 1, as wide as the whole chest, and in the same place in front of the body. It is old painted steel. The character is exactly the same: the same face, hair, headwear, clothes, colours and style, once, on the same plain light grey background. ${noText}`;
+
+// image 1 is the empty place, image 2 the hero, with others beside the hero.
+export function intoPlacePrompt({ visual, holds, drawn, others = [], nameIn, noText }) {
+  const named = (text) => others.reduce((t, s) => t.replace(nameIn(s.name), s.type === 'character' ? 'the other cartoon character from image 2' : s.name.toLowerCase()), text.replace(/(^|[.!?]\s+)(?:the )?HERO\b/g, '$1The cartoon hero').replace(heroWord, 'the cartoon hero'));
   const { rest, view } = throughTheirEyes(visual);
-  const now = carriesCan(visual);
-  const then = carriesCan(before);
-  const toHero = /\bHERO\b/.test(visual) && CAN.test(rest);
-  const hands = now && then ? 'In the foreground, the big fuel can and the fist that holds it stay exactly as in image 1, just as large and in the same place.'
-    : then ? `The big fuel can and the fist in the foreground are gone from there, and the grass behind them is free.${toHero ? ' There is only this one fuel can, the same big one, and it is as wide as the hero\'s whole chest.' : ''}`
-    : !now && visual.search(HANDS) >= 0 ? view.replace(/^.*?straight ahead\.\s*/, '') : '';
-  const star = shows.find((s) => s.hero);
+  const hands = visual.search(HANDS) >= 0 ? view.replace(/^.*?straight ahead\.\s*/, '') : '';
+  const shown = hasHero(visual);
+  const [vehicle] = anyVehicle([]).exec(visual) ?? [];
   return [
-    'Image 1 is one frame of a film that was shot in a single take. Make the frame a few seconds later.',
-    capital(names(rest)),
+    `Image 1 is a photograph of a place with nobody in it.${shown ? ` Put the cartoon hero from image 2 into it, exactly once${holds ? ', together with the can' : ''}.` : ' Make the same photograph again, with this:'}`,
+    jerry(named(rest)),
     hands,
-    !hasHero(visual) && hasHero(before) && 'The cartoon hero has gone out of the picture, and only the place is left.',
-    hasHero(visual) && 'The feeling is easy to read in the whole face: the eyes, the eyebrows and the mouth.',
-    `${hasHero(visual) ? 'Only the hero has moved. ' : ''}The camera is in the same spot, and the place, the hills, the sky, the clouds, the sun, the light and all things are exactly the same as in image 1, in the same positions.`,
-    hasHero(visual) && `The cartoon hero is the same one as in image 1${star ? ' and image 2' : hero ? `: ${hero.replace(/[.\s]+$/, '')}` : ''}. Keep the same face, head shape, hair, clothes, colours and proportions, without a new hat, bag or anything else that was not there.`,
-    ...shows.filter((s) => !s.hero).map((s) => `Image 2 also shows ${s.type === 'character' ? 'another cartoon character' : `the ${s.name.toLowerCase()}`}. Keep its shape and colours.`),
-    shows.length && 'Leave out the background of image 2.',
-    'Photorealistic surroundings, soft film grain.',
+    shown && 'The feeling is easy to read in the whole face: the eyes, the eyebrows and the mouth.',
+    shown && `The hero is exactly the one from image 2: the same face, nose, beard, hair, headwear, body proportions, clothes and colours. Only the pose and the expression are new. ${drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`}`,
+    vehicle && `There is exactly one ${vehicle.toLowerCase()}, the one from image 1.`,
+    holds && 'The can is the one from image 2, just as large next to the hero as there: as wide as the whole chest, square, with a handle on top.',
+    ...others.map((s) => `Image 2 also shows ${s.type === 'character' ? 'the other cartoon character' : `the ${s.name.toLowerCase()}`}. Keep the same shape and colours.`),
+    'The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun, the colours and all things, in the same positions, sharp and clean. Leave out the grey background of image 2.',
+    shown && 'The light of the place falls on the hero too, with a bright edge on the side of the sun and a real shadow on the ground.',
     noText,
   ].filter(Boolean).join(' ');
 }

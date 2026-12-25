@@ -295,11 +295,11 @@ export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneCl
 
 // Fingerprints of what a picture or clip was made from. A changed one needs making again.
 export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
-export const pictureKey = (scene, o, star, uses = [], later = false) => fingerprint(
+export const pictureKey = (scene, o, star, uses = [], place = null) => fingerprint(
   scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
   ...(o.style ? [{ style: o.style }] : []),
-  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(later ? ['later'] : [])] : []),
+  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(place ? [{ place }] : [])] : []),
 );
 // next: the picture that the clip ends on, in one long take.
 export const clipKey = (scene, o, pictureFile, next) => fingerprint(pictureFile, ...(next ? [{ next }] : []), scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []), ...(isScenes(o) ? [directKey(scene)] : []));
