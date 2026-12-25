@@ -5,6 +5,7 @@ Read this before every creative choice. Add to it whenever they react to somethi
 ## Yes, keep it like this
 
 - **The quality of the 10-second test**, 24 December 2026: "quality id good yes". That is `town/episodes/goose-opening.json`. Nothing that looks or moves worse than this gets shown.
+- **The sample made without any work by hand** (23 seconds), 25 December 2026: "looks good".
 - **The nine characters**, 24 December 2026: "looks goood". Designs in `public/film/cast.js`.
 - **The look**: blocky, rounded, bevelled people with small heads, bending limbs, soft light and shadows. Kevin's eyes are small, black and plain.
 - **The storyteller's voice**, 23 December 2026: "the voice is good". Leave it alone: Kokoro am_adam at pitch 1.3.
@@ -18,6 +19,7 @@ Read this before every creative choice. Add to it whenever they react to somethi
 
 - Big heads and toy-brick people: "head way to big and he looks like a lego charcter".
 - Stories that are a list of one-liners: "there not funny tbh also there not muhc action in there".
+- Something short in place of what was asked for: "it ust made some bs 28 second long video which wasnt funny or instresting at all", 25 December 2026. An example story of the program had been filmed instead of a real one. A finished script is said and filmed word for word, and a story that is too short is never filmed.
 - Talking "superrr fast". Fast is good, a blur is not.
 - Homemade music: "awful background music". Never compose music again. "lets have no music for now", 24 December 2026: no music in any video, and no questions about it until Augustin brings it up. If they do, HoliznaCC0's retro songs came closest: "retros not bad".
 - Invented sounds. Effects are real recordings; the old made-up ones were called "bad".

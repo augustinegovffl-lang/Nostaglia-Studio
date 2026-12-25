@@ -1,7 +1,7 @@
 // The director. It plays a plan: who is where, what they do and feel, what drives by, where the camera is and what is said.
 // Every picture is worked out from the time alone, so any frame can be drawn at any moment, twice, or on another computer.
 import * as THREE from 'three';
-import { clamp, dice, drift, hash, mix, smooth } from './kit.js';
+import { clamp, dice, drift, hash, mix, smooth, spring } from './kit.js';
 import { createFilm, MOODS } from './light.js';
 import { buildTown, drivable } from './town.js';
 import { buildRoom } from './rooms.js';
@@ -18,6 +18,7 @@ import { createScout } from './scout.js';
 import { JOIN, SPEED, clockOf } from './timing.js';
 import { RAD, route, turnTo, wrap } from './paths.js';
 import { drawCaption, groupWords, loadCaptionFont, placeCaption } from './captions.js';
+import { drawPrint, drawStamp } from './overlay.js';
 
 const TAU = Math.PI * 2;
 // In these moves the head has its own job, so it does not turn to what somebody looks at. The eyes still do.
@@ -41,8 +42,33 @@ const BUSY = new Set([
   'transform',
   'cower',
   'look-up',
+  'listen',
 ]);
 const FALLS = new Set(['sky-fall', 'falling', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl', 'jump', 'cheer', 'dance']);
+
+// Moves that begin on two feet and end somewhere else.
+const DOWN = new Set(['sit', 'slump', 'beg', 'lie-flat', 'lie-back', 'faint', 'trip', 'slip', 'cower']);
+
+// ---------- A thing that turns up ----------
+// How a thing turns up on its word. drop: it falls out of the sky and hits the ground at that moment. pop: it is there, a bit too eagerly.
+const FALL = 0.34;
+function arrival({ how = 'drop', high = 15 }, at, size) {
+  return (k) => {
+    const d = k - at;
+    if (how === 'pop') {
+      const s = size * Math.max(0.001, spring(d, 20, 9));
+      return { here: d > 0, up: 0, size: [s, s, s] };
+    }
+    const f = clamp(1 + d / FALL);
+    const press = d > 0 ? 0.24 * Math.exp(-d * 9) * Math.cos(d * 25) : 0;
+    const hop = d > 0 ? 0.4 * Math.abs(Math.sin(d * 12)) * Math.exp(-d * 8) : 0;
+    return {
+      here: d > -FALL,
+      up: high * (1 - f * f) + hop,
+      size: [size * (1 + press * 0.6), size * (1 - press), size * (1 + press * 0.6)],
+    };
+  };
+}
 
 // ---------- One person in one shot ----------
 // was: the same person in the line before, when both lines are one take. They never jump from one pose into another.
@@ -94,7 +120,19 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
     }
     if (b.face !== undefined) faces.push({ start: b.start, of: faceOf(b.face), quick: b.quick });
     if (go) {
-      moves.push({ start: b.start, name: go, o: timed(b.o || {}, b.start), top: b.top, arms: b.arms, ease: b.ease, moving: !!b.to });
+      const last = moves.at(-1);
+      const o = timed(b.o || {}, b.start);
+      // Whoever sits or kneels already does not get up to do it again.
+      if (last?.name === go && DOWN.has(go) && b.o?.skip === undefined)
+        moves.push({
+          ...last,
+          start: b.start,
+          o: { ...last.o, ...o, skip: b.start - last.start + (last.o.skip || 0) },
+          top: b.top,
+          arms: b.arms,
+          ease: b.ease,
+        });
+      else moves.push({ start: b.start, name: go, o, top: b.top, arms: b.arms, ease: b.ease, moving: !!b.to });
       doing = go;
       if (b.to) {
         const t = travel[travel.length - 1];
@@ -410,7 +448,9 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
           f.smile = -0.12;
           f.blush = Math.max(f.blush, 0.25);
         }
+      if (f.tears > 0.05) f.flow = (T * 1.8) % 1;
       person.face.show(f);
+      person.curl(f.smile);
       return p;
     },
   };
@@ -765,16 +805,23 @@ export async function createEpisode(
       });
     }
     for (const o of shot.things || []) {
-      const { kind, at = [0, 0, 0], turn = 0, size = 1, fly, stick, spin, slide, began, ...more } = o;
+      const { kind, at = [0, 0, 0], turn = 0, size = 1, fly, stick, spin, slide, enter, began, ...more } = o;
       const { when, ahead } = clockFor(o);
       for (const key of Object.keys(more)) if (/At$/.test(key)) more[key] = when(more[key]);
       const g = stuff.thing(root, kind, { ...more, at, turn: turn * RAD, size });
       const base = new THREE.Vector3(...at);
       const hop = fly && { start: when(fly.at), seconds: fly.in ?? 0.7, height: fly.height ?? 2, to: fly.to };
-      if (hop || stick || spin || slide || g.userData.live)
+      const come = enter && arrival(enter, when(enter.at), size);
+      if (hop || stick || spin || slide || come || g.userData.live)
         updates.push((now, t) => {
           const k = now + ahead;
           if (slide) g.position.set(base.x + slide[0] * k, base.y + slide[1] * k, base.z + slide[2] * k);
+          if (come) {
+            const q = come(k);
+            g.visible = q.here;
+            g.position.y = base.y + q.up;
+            g.scale.set(...q.size);
+          }
           g.userData.live?.(t, k);
           if (spin) g.rotation.y = turn * RAD + k * spin;
           if (hop) {
@@ -790,13 +837,14 @@ export async function createEpisode(
             const land = hop ? hop.start + hop.seconds : 0;
             if (k >= land) {
               const bone = rig(actor).J[stick.bone || 'head'];
+              const fit = (stick.fit && actor.person?.S.head) || 1; // a hat is as large as the head it is on
               const d = k - land;
               const wob = 0.16 * Math.exp(-d * 7) * Math.sin(d * 34);
               g.matrix
                 .compose(
-                  new THREE.Vector3(...(stick.at || [0, 0.9, 0])),
+                  new THREE.Vector3(...(stick.at || [0, 0.9, 0])).multiplyScalar(fit),
                   new THREE.Quaternion().setFromEuler(new THREE.Euler(...(stick.tip || [0, 0, 0]).map((v, i) => v + (i === 2 ? wob : 0)))),
-                  new THREE.Vector3().setScalar(size),
+                  new THREE.Vector3().setScalar(size * fit),
                 )
                 .premultiply(bone.matrixWorld);
               g.matrixAutoUpdate = false;
@@ -874,6 +922,27 @@ export async function createEpisode(
       else if (stuff[kind]) add(stuff[kind](root, { ...o, from }));
       else throw new Error(`There is no effect called "${kind}" (shot ${index + 1}).`);
     }
+    for (const p of shot.people || []) {
+      const clock = clockFor(p);
+      const moods = [
+        { feel: p.feel, at: -99 },
+        ...(p.beats || []).filter((b) => b.feel).map((b) => ({ feel: b.feel, at: clock.when(b.at) })),
+      ];
+      const actor = actors.get(p.as || p.who);
+      moods.forEach(({ feel, at }, i) => {
+        if (feel !== 'asleep' || !actor?.person) return;
+        const head = new THREE.Vector3();
+        const run = stuff.snores(root, {
+          from: at,
+          until: moods[i + 1]?.at,
+          clock: clock.from,
+          side: p.snores,
+          at: () => actor.person.J.head.localToWorld(head.set(0, 0.66 * actor.person.S.head, 0)).toArray(),
+          eye: (k) => view(k - clock.ahead).eye,
+        });
+        updates.push((k) => run(k + clock.ahead));
+      });
+    }
     const near = shot.near || view(long / 2).aim;
     const town = shot.place ? roomOf(shot.place, mood) : townOf(mood, near);
     const set = {
@@ -934,7 +1003,7 @@ export async function createEpisode(
       steps.forEach((s, i) => {
         full = {
           ...full,
-          ...(i ? { eye: undefined, eyeTo: undefined, tall: undefined, see: undefined, back: undefined } : null),
+          ...(i ? { eye: undefined, eyeTo: undefined, aimTo: undefined, tall: undefined, see: undefined, back: undefined } : null),
           ...s.own,
         };
         const kept = shot.continues && set.index && !i && (thens.length || (best.on === undefined && !best.eye));
@@ -1035,6 +1104,23 @@ export async function createEpisode(
     if (!sets.has(i)) sets.set(i, setUp(shots[i], i));
     return sets.get(i);
   };
+  // Photos are really taken: { kind: 'photo', of: 'mop', taken: 0.6 } is the shot called "mop" as it was a bit after its middle.
+  // The first time somebody holds one up, that moment is drawn once more and put on the paper.
+  function develop(set) {
+    const photos = [];
+    const look = (g) => g.traverse((m) => m.userData.photo && photos.push(m.userData.photo));
+    look(set.root);
+    for (const a of set.actors.values()) a.things.forEach(look);
+    for (const photo of photos) {
+      if (photo.done) continue;
+      photo.done = true;
+      const i = typeof photo.of === 'number' ? photo.of - 1 : shots.findIndex((s) => s.name === photo.of);
+      if (!shots[i]) throw new Error(`There is no shot called "${photo.of}" for the photo in shot ${set.index + 1}.`);
+      const { from, to } = shots[i];
+      picture(enter(i), mix(from, to, photo.taken), { passes: 6 });
+      photo.show(paper);
+    }
+  }
   // Shows the people, things and houses of one shot and hides everything else.
   function expose(set) {
     if (now) {
@@ -1064,6 +1150,7 @@ export async function createEpisode(
   function enter(i) {
     if (now?.index === i) return now;
     const set = setOf(i);
+    develop(set);
     expose(set);
     const key = `${set.mood}|${JSON.stringify(set.sky || '')}`;
     for (const l of lit.values()) l.show(false);
@@ -1090,6 +1177,34 @@ export async function createEpisode(
     set.town.update(t, { near: set.mid.aim, eye: view.eye });
     pointCamera(camera, view);
     set.lights?.frame(set.shot.reach ? set.mid.aim : view.aim, set.reach);
+  }
+
+  // One drawing of a shot at time t, on the hidden paper.
+  function picture(set, t, { passes = 12, shutter = 0.5 } = {}) {
+    const k = t - set.shot.from;
+    act(set, t, true);
+    const g = set.shot.grade || {};
+    const flash = (set.shot.flashes || []).reduce((n, [at, power = 0.6]) => {
+      const d = k - set.when(at);
+      return d >= 0 && d < 0.3 ? Math.max(n, power * Math.exp(-d * 22)) : n;
+    }, 0);
+    // The lights are out until somebody finds the switch: { until: 'on', how: 0.8 }. from: the other way round.
+    const { dark } = set.shot;
+    const out = dark
+      ? (dark.until !== undefined ? 1 - smooth((k - set.when(dark.until)) / 0.1) : smooth((k - set.when(dark.from, 0)) / 0.1)) *
+        (dark.how ?? 0.8)
+      : 0;
+    film.draw(t, {
+      scene,
+      camera,
+      update: (time) => act(set, time),
+      lights: set.lights,
+      passes,
+      shutter: passes > 1 ? shutter / fps : 0,
+      aperture: passes > 1 ? view.soft : 0,
+      focus: () => view.focus,
+      grade: { ...g, flash, ...(dark && { fade: Math.max(g.fade || 0, out) }) },
+    });
   }
 
   const episode = {
@@ -1119,6 +1234,7 @@ export async function createEpisode(
       }
       const faces = [];
       for (const f of [0.1, 0.5, 0.9]) faces.push(...episode.facesAt(set.shot.from + f * set.long));
+      for (const { y = 0.27 } of set.shot.stamps || []) faces.push({ left: 0.2, right: 0.8, top: y - 0.07, bottom: y + 0.07, weight: 2 });
       set.captionY = placeCaption(faces);
       return set.captionY;
     },
@@ -1161,33 +1277,17 @@ export async function createEpisode(
     draw(frame, { passes = 12, shutter = 0.5, captions = true } = {}) {
       const t = Math.min(seconds - 1e-4, frame / fps);
       const set = enter(shotAt(t));
-      const k = t - set.shot.from;
+      const { from, still, stamps = [] } = set.shot;
+      const k = t - from;
+      const size = { W: width, H: height };
       const y = captions && words.length ? episode.captionAt(set.index) : 0;
-      act(set, t, true);
-      const g = set.shot.grade || {};
-      const flash = (set.shot.flashes || []).reduce((n, [at, power = 0.6]) => {
-        const d = k - set.when(at);
-        return d >= 0 && d < 0.3 ? Math.max(n, power * Math.exp(-d * 22)) : n;
-      }, 0);
-      // The lights are out until somebody finds the switch: { until: 'on', how: 0.8 }. from: the other way round.
-      const { dark } = set.shot;
-      const out = dark
-        ? (dark.until !== undefined ? 1 - smooth((k - set.when(dark.until)) / 0.1) : smooth((k - set.when(dark.from, 0)) / 0.1)) *
-          (dark.how ?? 0.8)
-        : 0;
-      film.draw(t, {
-        scene,
-        camera,
-        update: (time) => act(set, time),
-        lights: set.lights,
-        passes,
-        shutter: passes > 1 ? shutter / fps : 0,
-        aperture: passes > 1 ? view.soft : 0,
-        focus: () => view.focus,
-        grade: { ...g, flash, ...(dark && { fade: Math.max(g.fade || 0, out) }) },
-      });
-      screen.drawImage(paper, 0, 0);
-      if (captions) drawCaption(screen, groups, t, { W: width, H: height, y });
+      // From here on nothing moves any more, because the picture has become a photo.
+      const stop = still ? set.when(still.at) : Infinity;
+      picture(set, from + Math.min(k, stop), { passes, shutter });
+      if (k < stop) screen.drawImage(paper, 0, 0);
+      else drawPrint(screen, paper, still, k - stop, size);
+      for (const s of stamps) if (k < set.when(s.until, 999)) drawStamp(screen, s, k - set.when(s.at, 0), size);
+      if (captions) drawCaption(screen, groups, t, { ...size, y });
       return { t, shot: set.index };
     },
     close() {

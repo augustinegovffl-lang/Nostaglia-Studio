@@ -52,6 +52,9 @@ Good spots, chairs and paths for every place are in `public/film/places.js`: use
 | `dark`, `flashes` | `{ "until": "switch" }` or `{ "from": "off" }` for lights out; moments of lightning. |
 | `sky`, `grade` | Small changes of the light and the colours in this shot only. |
 | `captionAt` | Height of the words, 0 top to 1 bottom. Leave it out: the free height is found by itself. |
+| `stamps` | A rubber stamp that slams down on the picture: `[{ "text": "SOLD", "at": "mop#1.end+0.1", "y": 0.52, "tint": "#2f9e58" }]`. |
+| `still` | From this moment the picture is a printed photo with a line under it: `{ "at": "end-1.4", "note": "KEVIN, JUST NOW" }`. |
+| `name` | A name for this shot, so that a `photo` can show it later. |
 
 ## People
 
@@ -84,7 +87,7 @@ Good spots, chairs and paths for every place are in `public/film/places.js`: use
 - `side`: degrees around the person's face: 0 from the front, 90 their left, 150 to 165 over the shoulder of the one who listens. `from`: a compass direction instead, so the camera stays put while they turn. `up`: above or below the face in degrees.
 - `move`: `still push pull orbit slide rise fall track`, `by`: how much. `follow: true` keeps them in the picture while they move.
 - `then`: what changes on a word: `{ "at": "sky", "in": 0.12, "size": "close", "on": "mom" }`. Under 0.3 seconds it slams and is heard, `ease: "glide"` floats, `ease: "cut"` jumps.
-- `eye`, `aim` (with `eyeTo`, `aimTo`): a view given by hand, for a drone over the roofs. `aimAt`: a person.
+- `eye`, `aim` (with `eyeTo`, `aimTo`): a view given by hand, for a drone over the roofs. `aimAt`: a person, with `aim` as how far next to them; `"aimAt": null` in a later step lets go of them.
 - `tall`: units from the top to the bottom of the picture, `lens`: degrees, `face`: how high the face sits (0.3 is the upper third), `shift`, `soft` (blur behind), `focus`.
 - `hand`: how much the hand trembles (0 to 2). `shake`: `[["lands", 0.25]]` for a crash, nowhere else.
 - `or`: other views for the scout to try. `see`: what must stay visible. `fixed: true`: hands off.
@@ -92,6 +95,8 @@ Good spots, chairs and paths for every place are in `public/film/places.js`: use
 ## Traps
 
 - A car, a doorway or a classmate in front of the lens: set `scout: true` or give an `or`.
+- A step in `then` keeps everything it does not mention from the view before it.
+- A lamp with `from` in a later line of a take is only there from that line on.
 - Somebody who lands, dives or flies leaves the picture unless the camera has `follow: true` and the person `steady: false`.
 - Two people closer than 1.1 units stand in each other.
 - A `continues` shot carries on somebody's move only when the first `do` is the same as the last one before.

@@ -105,6 +105,7 @@ export function cameraMan(plan = {}, { when = (v, d) => v ?? d, seconds = 2, fin
       ...last,
       eye: undefined,
       eyeTo: undefined,
+      aimTo: undefined,
       then: undefined,
       move: 'still',
       shift: undefined,

@@ -708,7 +708,7 @@ const ROOMS = {
     m.build(s.root);
     add(s.top, new THREE.ConeGeometry(0.8, 0.6, 24, 1, true), paint('#e8413c', 'plain', { twoSided: true }), [0, -1.6, 1]);
     add(s.top, ball(0.2, 12), paint('#fff1c2', 'glow', { power: 4 }), [0, -1.75, 1], { cast: false });
-    lights.push([0, 3.9, 1]);
+    lights.push([0, 4.8, 1, 0.75]); // high and soft enough that the table does not burn out
     return { ...s, lights };
   },
   bedroom(dark) {
@@ -772,8 +772,8 @@ const ROOMS = {
       F.shelf(m, x, -1.7, { turn: PI, w: 3.6, h: 2.9, rows: 3, seed: i + 17, tint: '#e9dcc0' });
     }
     F.counter(m, 6.4, 2.6, { turn: PI / 2, w: 4.4, h: 2, tint: '#4fae5b' });
-    m.box('plain', '#4a5160', [0.9, 0.5, 0.8], [6.4, 2.25, 2.6]);
-    m.box('plain', '#7fd4a0', [0.6, 0.3, 0.05], [6.0, 2.62, 2.6], { turn: PI / 2, tilt: 0.2 });
+    m.box('plain', '#4a5160', [0.9, 0.5, 0.8], [6.4, 2.25, 0.95]); // the till is at the far end, so there is room to lean over
+    m.box('plain', '#7fd4a0', [0.6, 0.3, 0.05], [6.0, 2.62, 0.95], { turn: PI / 2, tilt: 0.2 });
     for (let i = 0; i < 5; i += 1)
       m.geo('plain', '#f08a2c', ball(0.24, 12), [4.4 + 0.42 * (i % 3), 1.3 + 0.36 * (i > 2 ? 1 : 0), 6 + 0.1 * i]);
     m.box('wood', '#a8703f', [2, 1.1, 1.4], [4.8, 0.55, 6]);
@@ -787,6 +787,124 @@ const ROOMS = {
       [-4, 3],
       [4, 3],
     ]);
+    return { ...s };
+  },
+  // The mayor's own bank. The sign says what he thinks of it.
+  bank(dark) {
+    const s = shell(
+      {
+        w: 18,
+        d: 15,
+        h: 7.6,
+        wall: '#efe4c8',
+        low: ['wood', '#7a4a2c', 2.2],
+        trim: '#e9c45a',
+        floor: ['tile', '#e6dccb'],
+        holes: [
+          { on: 'W', kind: 'window', x: 3.4, y: 4.6, w: 3.4, h: 3.4, curtain: '#5a2d94' },
+          { on: 'W', kind: 'door', x: -4.2, w: 2.6, h: 4.8, tint: '#5a2d94', glass: true },
+        ],
+      },
+      dark,
+    );
+    const m = new Batch();
+    const gold = '#e9c45a';
+    F.rug(m, 0, 2.4, 7, 6, ['#5a2d94', gold]);
+    // The counter, with a gold rail and one open window in the middle.
+    m.box('wood', '#6b3f26', [11.4, 1.86, 1.3], [0, 0.93, -2.9], { bevel: 0.06 });
+    m.box('plain', '#f4eedf', [11.8, 0.18, 1.7], [0, 1.94, -2.9], { bevel: 0.06 });
+    for (const x of [-4.4, -2.2, 2.2, 4.4]) m.box('wood', '#7f5030', [1.7, 1.2, 0.08], [x, 0.98, -2.23]);
+    for (const x of [-5.6, -1.9, 1.9, 5.6]) {
+      m.geo('metal', gold, tube(0.09, 0.09, 2.7, 12), [x, 3.38, -2.7]);
+      m.geo('metal', gold, ball(0.17, 14), [x, 4.8, -2.7]);
+    }
+    for (const e of [-1, 1]) {
+      m.box('metal', gold, [3.7, 0.12, 0.12], [e * 3.75, 4.5, -2.7]);
+      for (let i = 0; i < 5; i += 1) m.geo('metal', gold, tube(0.045, 0.045, 2.4, 8), [e * (2.5 + i * 0.62), 3.26, -2.7]);
+    }
+    m.geo('metal', gold, ball(0.2, 14), [1.35, 2.12, -2.7], { size: [1, 0.7, 1] }); // the bell nobody may ring
+    // The vault is always a little bit open.
+    m.geo('metal', '#8b929e', tube(2.3, 2.3, 0.5, 40), [5.9, 2.7, -7.2], { tilt: PI / 2 });
+    m.geo('metal', '#4a5160', tube(1.95, 1.95, 0.62, 40), [5.9, 2.7, -7.18], { tilt: PI / 2 });
+    m.at(place(3.8, 2.7, -6.7, 0, -0.9, 0), () => {
+      m.geo('metal', '#aeb4bf', tube(2.05, 2.05, 0.4, 40), [2.05, 0, 0], { tilt: PI / 2 });
+      m.geo('metal', gold, ring(0.7, 0.09, 26), [2.05, 0, 0.34]);
+      for (let i = 0; i < 4; i += 1) m.box('metal', gold, [1.5, 0.12, 0.12], [2.05, 0, 0.34], { roll: (i * PI) / 4 });
+      for (let i = 0; i < 10; i += 1)
+        m.geo('metal', '#5a5f6b', ball(0.12, 10), [2.05 + cos((i * PI) / 5) * 1.7, sin((i * PI) / 5) * 1.7, 0.22]);
+    });
+    for (let i = 0; i < 16; i += 1)
+      m.box(
+        'plain',
+        i % 3 ? '#7fbf82' : '#f2cf5a',
+        [0.8, 0.24, 0.42],
+        [4.7 + 0.86 * (i % 4), 0.13 + 0.25 * Math.floor(i / 8), -6 + 0.5 * (Math.floor(i / 4) % 2)],
+        { turn: 0.3 * (hash(i) - 0.5) },
+      );
+    for (const e of [-1, 1]) {
+      m.geo('concrete', '#f4eedf', tube(0.5, 0.56, 7.2, 20), [e * 8.2, 3.7, -6.6]);
+      m.box('concrete', '#f4eedf', [1.4, 0.4, 1.4], [e * 8.2, 7.3, -6.6]);
+      m.box('concrete', '#f4eedf', [1.4, 0.5, 1.4], [e * 8.2, 0.25, -6.6]);
+    }
+    F.chair(m, 7.6, 1.6, { turn: -PI / 2, tint: '#5a2d94' });
+    F.plant(m, 7.8, 5.4, { s: 1.2 });
+    F.plant(m, -8, -4.4, { s: 1.1 });
+    m.build(s.root);
+    sign(s.on.N, "MAYOR'S BANK", [7.6, 1.1], [-2.2, 6.2, 0.08], { ink: '#ffe08a', back: '#5a2d94', pad: 0.1 });
+    poster(s.on.N, 'ME', -5.6, 4.3, { back: gold, ink: '#5a2d6a', w: 1.8, h: 2.1 });
+    poster(s.on.N, 'YOUR\nMONEY\nIS FINE', -2.6, 4.3, { back: '#ffffff', ink: '#d23b32', w: 1.9, h: 2.1 });
+    poster(s.on.E, 'NO\nREFUNDS', -1, 4.6, { h: 2 });
+    tubes(
+      s,
+      [
+        [-4.6, 0.6],
+        [0, 0.6],
+        [4.6, 0.6],
+        [0, -5],
+      ],
+      { w: 2.6 },
+    );
+    return { ...s };
+  },
+  // A tunnel with wet walls. The brushes are things of the shot, because they turn.
+  'car wash'(dark) {
+    const s = shell(
+      { w: 15, d: 26, h: 8, wall: '#bfe3f2', low: ['tile', '#2f8fc4', 3], floor: ['concrete', '#8d9aa6'], ceiling: '#dff1f8', holes: [] },
+      dark,
+    );
+    const m = new Batch();
+    for (const e of [-1, 1]) {
+      m.box('metal', '#f2b632', [0.3, 0.34, 25], [e * 2.7, 0.17, 0], { bevel: 0.08 }); // the rails that hold the wheels
+      m.box('metal', '#5a5f6b', [0.24, 0.24, 25], [e * 6.9, 6.6, 0]);
+      for (let i = 0; i < 6; i += 1) {
+        const z = -10 + i * 4;
+        m.box('metal', '#e8ecef', [0.5, 7.6, 0.5], [e * 7, 3.8, z], { bevel: 0.08 });
+        for (const y of [1.6, 3.2, 4.8]) m.geo('metal', '#5a5f6b', tube(0.09, 0.14, 0.4, 10), [e * 6.62, y, z], { roll: (e * PI) / 2 });
+      }
+    }
+    for (const z of [-11, 9]) {
+      m.box('metal', '#e23b2f', [15, 0.9, 0.7], [0, 7.2, z], { bevel: 0.1 });
+      for (let i = 0; i < 17; i += 1)
+        m.box('fabric', i % 2 ? '#3a8fe0' : '#ffffff', [0.8, 1.6, 0.1], [-6.6 + i * 0.825, 6.1, z], { bevel: 0.03 });
+    }
+    m.box('metal', '#4a5160', [2.6, 0.06, 23], [0, 0.03, 0], { bevel: 0 }); // the drain
+    for (let i = 0; i < 28; i += 1) m.box('metal', '#2f3540', [2.3, 0.03, 0.2], [0, 0.07, -11 + i * 0.8], { bevel: 0 });
+    m.build(s.root);
+    sign(s.on.N, 'WASH & CRY', [9, 1.6], [0, 5.2, 0.08], { ink: '#ffffff', back: '#e23b2f', pad: 0.1 });
+    poster(s.on.W, 'NO\nTALKING\nTO THE\nFOAM', 3, 5.2, { h: 2.6, w: 2.1 });
+    poster(s.on.E, 'TEARS\nARE\nEXTRA', -3.5, 5.2, { back: '#f2b632', ink: '#3b2d1c', h: 2.4 });
+    tubes(
+      s,
+      [
+        [-3.4, -7],
+        [3.4, -7],
+        [-3.4, 1],
+        [3.4, 1],
+        [-3.4, 7],
+        [3.4, 7],
+      ],
+      { w: 2.4, tint: '#e6f6ff' },
+    );
     return { ...s };
   },
   diner(dark) {

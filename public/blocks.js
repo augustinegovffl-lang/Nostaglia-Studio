@@ -58,6 +58,7 @@ export function takeStills(film, id, wanted) {
     const pictures = [];
     for (const frame of frames) {
       await wait();
+      if (drawing) return clearTable(); // a video goes first, and these pictures come when it is done
       table.episode.draw(frame, { passes: 6, captions: false });
       pictures.push(table.canvas.toDataURL('image/jpeg', 0.88));
     }

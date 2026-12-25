@@ -13,6 +13,7 @@ const { clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/ti
 const { tooAlike } = await import('../public/film/framing.js');
 const { PARKED, TOWER, ground, inCar, slope } = await import('../public/film/places.js');
 const choices = await import('../public/film/choices.js');
+const { STOCK, banned, howMany, inStock, twins } = await import('../src/town-stock.js');
 const { engine, names } = await import('../scripts/town/names.mjs');
 const { groupWords, placeCaption } = await engine('captions');
 const known = await names();
@@ -135,12 +136,16 @@ test('cameras are compared by where they look from', () => {
 });
 
 test('two camera shots after each other never look the same', () => {
+  // What the camera shows just before the cut: where it went last in that line, or where it was all along.
+  const lastView = ({ then, ...camera }) => ({ ...camera, ...[then || []].flat().at(-1) });
   plans.forEach((plan, n) => {
-    const cuts = plan.shots.filter((s) => !s.continues);
-    const twins = cuts.filter(
-      (s, i) => i && s.where === cuts[i - 1].where && tooAlike(cuts[i - 1].camera, s.camera) && !s.camera.then && !cuts[i - 1].camera.then,
-    );
-    assert.ok(twins.length <= 1, `${STORIES[n].title}: ${twins.map((s) => s.says).join(' | ')}`);
+    plan.shots.forEach((s, i) => {
+      const before = plan.shots[i - 1];
+      if (!i || s.continues || s.where !== before.where) return;
+      const view = lastView(before.camera);
+      if ((view.from === undefined) !== (s.camera.from === undefined)) return; // one from a side of the town, one from somebody's side
+      assert.ok(!tooAlike(view, s.camera), `${STORIES[n].title}: ${before.says} | ${s.says}`);
+    });
   });
 });
 
@@ -434,6 +439,150 @@ test('whoever says something to me looks at me, whatever name is in it', () => {
   const people = everybody(plan.shots.find((s) => s.says.includes('Dad?')));
   assert.equal(people.find((p) => p.talk).look, 'kevin');
   assert.ok(!people.some((p) => p.who === 'dad'), 'so nobody sends for the real one');
+});
+
+test('things turn up on their word, next to the right person', () => {
+  const plan = directLines(
+    'In this town, it is illegal to smile.',
+    'Nobody argued, because Grandma owns a tank.',
+    'Chad bought forty bags of pepper.',
+    "Mom put a bucket on Kevin's head.",
+    'He bought a burger.',
+    'By lunch, the town had two hundred mayors.',
+    'Mike got ten years.',
+    'It was the mayor, in his pajamas, with a teddy bear.',
+  );
+  const shot = (words) => plan.shots.find((s) => s.says.includes(words));
+  const things = (words, kind) => (shot(words).things || []).filter((o) => o.kind === kind);
+  const people = (words) => everybody(shot(words)).map(nameOf);
+  assert.equal(things('smile', 'nosign')[0].text, 'SMILING');
+  const [tank] = things('tank', 'tank');
+  assert.match(tank.enter.at, /^tank/, 'it lands on its own word');
+  assert.deepEqual(people('tank'), ['grandma']);
+  assert.ok(things('pepper', 'shaker').length > 6, 'forty is a heap');
+  assert.equal(things('bucket', 'bucket')[0].stick.to, 'kevin');
+  assert.ok(people('bucket').includes('mom'));
+  assert.equal(everybody(shot('burger')).find((p) => p.hold)?.hold.kind, 'burger');
+  assert.equal(things('burger', 'bucket').length, 1, 'and the bucket is still on his head');
+  assert.ok(everybody(shot('hundred mayors')).filter((p) => p.who === 'mayor').length > 6);
+  assert.equal(shot('ten years').stamps[0].text, 'TEN YEARS');
+  assert.ok(people('ten years').includes('mike'));
+  assert.equal(things('pajamas', 'hat')[0].stick.to, 'mayor');
+  assert.deepEqual(people('teddy'), ['mayor']);
+});
+
+test('signs, numbers and crowds of twins are read from plain words', () => {
+  const signs = (text) => banned(text).map((x) => x.text);
+  assert.deepEqual(signs('The cat banned Mondays, vacuum cleaners, and Dad.'), ['MONDAYS', 'VACUUM CLEANERS', 'DAD']);
+  assert.deepEqual(signs('Somebody made the moon illegal.'), ['MOON']);
+  assert.deepEqual(signs('It is against the law to run.'), ['RUNNING']);
+  assert.deepEqual(signs('Dad got banned three more times.'), ['DAD']);
+  assert.deepEqual(signs('The mayor banned Dad again.'), ['DAD']);
+  assert.deepEqual(signs('The mayor smiled.'), []);
+  assert.deepEqual(
+    ['two ', 'forty bags of ', 'a ', 'the whole box was full of '].map((words) => howMany(words, false)),
+    [2, 16, 1, 16],
+  );
+  assert.equal(twins('Behind Kevin, two hundred mayors went home.').who, 'mayor');
+  assert.equal(twins('The mayor went home.'), null);
+  assert.equal(inStock('He hid under his bed.'), null, 'that one is in his bedroom already');
+  assert.equal(inStock('Dad sold the car for a horse.').what, 'horse');
+});
+
+test('the whole town meets outside, because it does not fit in a room', () => {
+  const plan = directLines('In this town, it is illegal to smile.', 'Kevin walked into the bank.', 'The whole town held their breath.');
+  const [bank, town] = ['bank', 'whole town'].map((words) => plan.shots.find((s) => s.says.includes(words)));
+  assert.equal(bank.place, 'bank');
+  assert.ok(!town.place, town.place);
+});
+
+test('whoever is asleep stays asleep, and a surprise stays in the room where it was found', () => {
+  const plan = directLines(
+    'In this town, sleeping is illegal.',
+    'Mike sleeps standing up, in the middle of the road.',
+    'Cars drive around him.',
+    'One night, Kevin hid under his bed.',
+    'Somebody was already there.',
+    'It was the mayor.',
+    'The mayor whispered, "I made the law so I could have the quiet."',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const does = (words, who) => about(words).people.find((p) => p.who === who)?.do;
+  for (const words of ['Mike sleeps', 'middle of the road', 'Cars drive']) assert.equal(does(words, 'mike'), 'slump', words);
+  assert.equal(does('already there', 'kevin'), 'gasp');
+  assert.ok(!about('already there').people.some((p) => p.who === 'mike'), 'nobody knows yet who it is');
+  for (const words of ['It was the mayor', 'made the law']) assert.equal(about(words).place, 'bedroom', words);
+  assert.equal(about('made the law').mood, 'night');
+});
+
+test('a town that fell asleep sleeps on, until somebody wakes it', () => {
+  const plan = directLines(
+    'In this town, sleeping is illegal.',
+    'Mike sleeps standing up, in the middle of the road.',
+    'Cars drive around him.',
+    'The whole town fell asleep in the street.',
+    'Even Officer Greg was snoring standing up, just like Mike.',
+    'Only Homeless Dave was awake.',
+    'The next morning, everybody woke up.',
+    'Kevin went to the park.',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const person = (words, who) => about(words).people.find((p) => p.who === who);
+  assert.equal(about('Mike sleeps').where, 'street', 'the first half of the line happens on the road too');
+  assert.equal(about('Cars drive').moment, 'swerve');
+  assert.equal(about('Cars drive').cars.length, 2);
+  for (const [words, who] of [
+    ['Cars drive', 'mike'],
+    ['Greg was snoring', 'greg'],
+    ['just like Mike', 'mike'],
+  ])
+    assert.equal(person(words, who).feel, 'asleep', words);
+  for (const words of ['Greg was snoring', 'Only Homeless Dave'])
+    for (const p of about(words).people.filter((x) => x.extra)) assert.equal(p.feel, 'asleep', words);
+  assert.notEqual(person('Only Homeless Dave', 'dave').feel, 'asleep');
+  assert.ok(!about('to the park').people.some((p) => p.feel === 'asleep'), 'the next day they are up again');
+});
+
+test('whoever sleeps in a bed stays in it, and is filmed from above', () => {
+  const plan = directLines(
+    'In this town, sleeping is illegal.',
+    'Chad bought a robot to sleep for him.',
+    'Kevin ran home, but somebody was already in his bed.',
+    'The mayor was sleeping in it with a teddy bear.',
+    'The mayor whispered, "I made the law so I could have some quiet."',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const mayor = (words) => about(words).people.find((p) => p.who === 'mayor');
+  assert.ok(!about('Chad bought').people.some((p) => p.feel === 'asleep'), 'the robot was for that');
+  assert.equal(about('already in his bed').people.find((p) => p.who === 'kevin').do, 'gasp');
+  assert.equal(about('teddy bear').moment, 'sleep');
+  assert.deepEqual([mayor('teddy bear').do, mayor('teddy bear').feel], ['lie-back', 'asleep']);
+  assert.deepEqual(mayor('made the law').at, mayor('teddy bear').at);
+  assert.equal(mayor('made the law').do, 'lie-back');
+  assert.ok(mayor('made the law').talk);
+  const kinds = about('made the law').things.map((o) => o.kind);
+  for (const kind of ['teddy', 'blanket', 'hat']) assert.ok(kinds.includes(kind), kind);
+  const { eye } = about('made the law').camera;
+  assert.ok(eye[1] > 5, 'over the blanket');
+});
+
+test('somebody without secrets goes on thinking until he points at somebody else', () => {
+  const plan = directLines(
+    'In this town, you pay for everything with secrets.',
+    'Mike wanted a soda.',
+    'The cashier said, "That\'ll be one secret."',
+    "But Mike didn't have any secrets, so he used Kevin's.",
+  );
+  const [before, now] = ["didn't", 'used'].map((word) =>
+    plan.shots.find((s) => s.says.includes(word)).people.find((p) => p.who === 'mike'),
+  );
+  assert.equal(before.beats.at(-1).do, 'think');
+  assert.equal(now.do, 'think');
+  assert.equal(now.beats[0].do, 'point');
+});
+
+test('everything in the storeroom has words, and everything with words is in the storeroom', () => {
+  for (const { what, hat } of STOCK) assert.ok(known.things.includes(what), `${what} ${hat || ''}`);
 });
 
 test('nobody moves their lips when a thing without a face talks', () => {

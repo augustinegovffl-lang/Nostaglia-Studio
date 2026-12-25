@@ -7,7 +7,8 @@ import { DOES, PLACE } from '../public/film/choices.js';
 import { OUTSIDE, PARKED, ROOMS, ground, inCar, onDeck } from '../public/film/places.js';
 import { SPEED, wordsOf } from '../public/film/timing.js';
 import { STAGED } from './town-moments.js';
-import { readStory, wordTime } from './town-reader.js';
+import { AT_THE_COUNTER, POSTS, readStory, wordTime } from './town-reader.js';
+import { SCENES, decorate, possible, queue, stamp } from './town-scenes.js';
 
 const RAD = Math.PI / 180;
 const round = (v) => Math.round(v * 100) / 100;
@@ -20,14 +21,18 @@ export const saidIn = (text, rate = 1.1) => ((0.26 + 0.047 * String(text).replac
 
 // ---------- Cutting the text ----------
 // A line is one breath for the narrator, but not always one picture: a long one is cut at a comma, a full stop or a quote.
+const wordsIn = (text) => String(text).replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().split(' ');
 export function cutLine(text, long = 8) {
-  const words = String(text).replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().split(' ');
+  const words = wordsIn(text);
   const parts = [];
   let part = [];
   let quoted = false;
+  // "He owns the school, the hospital, and the moon": one picture for each of them.
+  const least = /^(\S+ ){1,2}(owns|owned|bought|sold|stole) /i.test(text) && words.filter((w) => /,$/.test(w)).length > 1 ? 1 : 2;
   words.forEach((w, i) => {
     const opens = /^"/.test(w);
-    if (opens && !quoted && part.length > 2 && words.length > long) {
+    const soThat = /^that$/i.test(w) && /^so$/i.test(words[i - 2]); // "Mom screamed so loud | that Officer Greg arrested the canoe."
+    if ((opens || soThat) && !quoted && part.length > 2 && words.length > long) {
       parts.push(part);
       part = [];
     }
@@ -41,7 +46,7 @@ export function cutLine(text, long = 8) {
     const comma = /,"?$/.test(w) || closes;
     if (
       (stop && (part.length > 2 || words.length > 5)) ||
-      (comma && words.length > long && part.length > 2 && more > 1 && !/^in this town,?$/i.test(part.join(' ')))
+      (comma && words.length > long && part.length > least && more > 1 && !/^in this town,?$/i.test(part.join(' ')))
     ) {
       parts.push(part);
       part = [];
@@ -50,12 +55,30 @@ export function cutLine(text, long = 8) {
   if (part.length) parts.push(part);
   return parts.map((p) => p.join(' '));
 }
+// Where somebody tells a secret, it is cut in two: who tells it, and what they tell. The second half gets a picture of its own.
+function tellTale(text) {
+  const words = wordsIn(text);
+  const quote = words.findIndex((w) => /^"/.test(w));
+  const long = words.length;
+  const cut = (n) => [words.slice(0, n).join(' '), words.slice(n).join(' ')];
+  if (quote > 0)
+    return /^(whispered|admitted|confessed|revealed)[,:]?$/i.test(words[quote - 1]) &&
+      long - quote > 3 &&
+      /^"(I|I'm|I've|my|we|our)$/i.test(words[quote])
+      ? cut(quote)
+      : null;
+  const n = words.findIndex((w, i) => i && /^(said|admitted|revealed|whispered)$/i.test(w));
+  return n > 0 && long - n > 4 && /^([A-Z][a-z]+|that|he|she|his|her|my|the)$/.test(words[n + 1]) ? cut(n + 1) : null;
+}
 function linesFor(story) {
-  return (story.scenes || []).flatMap((scene, line) => {
+  const scenes = story.scenes || [];
+  const secrets = /\bsecrets?\b/i.test(scenes.map((scene) => scene.narration).join(' '));
+  return scenes.flatMap((scene, line) => {
     const text = String(scene.narration || '').trim();
     if (!wordsOf(text).length) return [];
     const { stage, notes } = scene;
-    const parts = stage?.moment === 'door' || /\bdoor\b.*\bdoor\b/i.test(text) ? [text] : cutLine(text);
+    const tale = secrets && !stage?.moment ? tellTale(text) : null;
+    const parts = tale || (stage?.moment === 'door' || /\bdoor\b.*\bdoor\b/i.test(text) ? [text] : cutLine(text));
     // What the writer staged belongs to the part where it is said.
     const big =
       stage?.moment && parts.length > 1
@@ -73,6 +96,7 @@ function linesFor(story) {
       notes,
       part: k,
       parts: parts.length,
+      aside: !!tale && k === 1,
       stage: stage?.moment && parts.length > 1 && k !== Math.max(0, big) ? { set: stage.set } : stage,
     }));
   });
@@ -147,7 +171,7 @@ function dressed(id, c) {
   });
 }
 // People the words bring in, with one thing that says at once who they are.
-const KNOWN = {
+export const KNOWN = {
   teacher: {
     kid: false,
     look: {
@@ -164,6 +188,7 @@ const KNOWN = {
   },
   king: {
     kid: false,
+    lady: false,
     look: {
       hat: { kind: 'crown', colour: '#f2c23a' },
       top: { kind: 'coat', colour: '#b3202c', shirt: '#fff6e6', buttons: '#ffce45', long: 0.6 },
@@ -181,6 +206,7 @@ const KNOWN = {
   },
   baker: {
     kid: false,
+    lady: false,
     look: {
       hat: { kind: 'beanie', colour: '#ffffff' },
       top: { kind: 'shirt', colour: '#ffffff' },
@@ -190,19 +216,77 @@ const KNOWN = {
   },
   uncle: {
     kid: false,
+    lady: false,
     look: {
       top: { kind: 'vest', colour: '#8a5a3c', shirt: '#f4d35e' },
       hat: { kind: 'cap', colour: '#5f7f52' },
       beard: { kind: 'moustache', colour: '#8b8b96' },
     },
   },
-  man: { kid: false, look: { beard: undefined } },
-  woman: { kid: false, look: { hair: { style: 'long', colour: '#7a4a2b' }, beard: undefined, hat: undefined } },
-  aunt: { kid: false, look: { hair: { style: 'bun', colour: '#c9562c' }, extras: ['pearls'], beard: undefined } },
+  cashier: {
+    kid: false,
+    look: {
+      size: 1.06,
+      tall: 1.1,
+      wide: 0.96,
+      belly: 0,
+      skin: '#dfa678',
+      face: { eyes: 'big', eyeSize: [46, 72], gap: 84, brow: '#2b1d18', lashes: true, mouthWide: 66 },
+      hair: { style: 'ponytail', colour: '#2b1d18' },
+      hat: { kind: 'cap', colour: '#2f9e5b' },
+      top: { kind: 'shirt', colour: '#fff3d6' },
+      print: { text: 'SLOW MART', ink: '#ffffff', size: [0.92, 0.24], y: 0.84 },
+      legs: { kind: 'trousers', colour: '#3b3f58', on: 'denim' },
+      shoes: '#f2f0ea',
+      extras: ['apron', 'earrings'],
+      beard: undefined,
+    },
+  },
+  banker: {
+    kid: false,
+    look: {
+      size: 1.08,
+      tall: 1.16,
+      wide: 0.96,
+      belly: 0,
+      skin: '#f0c39a',
+      face: { eyes: 'big', eyeSize: [40, 62], gap: 82, brow: '#1c1c24', mouthWide: 60 },
+      hair: { style: 'slick', colour: '#1c1c24' },
+      top: { kind: 'blazer', colour: '#2b3350', shirt: '#ffffff', buttons: '#e8c45a' },
+      legs: { kind: 'trousers', colour: '#2b3350', on: 'fabric', crease: true },
+      shoes: '#14161c',
+      shoe: 'smart',
+      hat: undefined,
+      beard: { kind: 'moustache', colour: '#1c1c24' },
+      bow: '#c8261f',
+      extras: ['round-glasses', 'bow'],
+    },
+  },
+  driver: {
+    kid: false,
+    look: {
+      size: 1.08,
+      tall: 1.08,
+      wide: 1.16,
+      belly: 0.7,
+      skin: '#c98a5c',
+      face: { eyes: 'big', eyeSize: [42, 64], gap: 84, brow: '#8b8b96', browThick: 17, mouthWide: 78 },
+      hair: { style: 'short', colour: '#8b8b96' },
+      hat: { kind: 'driver', colour: '#2f5fae' },
+      top: { kind: 'shirt', colour: '#a9cdf0', tie: ['#2f5fae', '#2f5fae'] },
+      legs: { kind: 'trousers', colour: '#2b3350', on: 'fabric' },
+      beard: { kind: 'brush', colour: '#a9abb5' },
+      extras: [],
+    },
+  },
+  man: { kid: false, lady: false, look: { beard: undefined } },
+  woman: { kid: false, lady: true, look: { hair: { style: 'long', colour: '#7a4a2b' }, beard: undefined, hat: undefined } },
+  aunt: { kid: false, lady: true, look: { hair: { style: 'bun', colour: '#c9562c' }, extras: ['pearls'], beard: undefined } },
   neighbour: { kid: false, look: {} },
   kid: { kid: true, look: { top: { kind: 'shirt', colour: '#f7f7f2' }, bow: '#3cb371', extras: ['bow'], hat: undefined } },
   girl: {
     kid: true,
+    lady: true,
     look: { hair: { style: 'plaits', colour: '#c4381f' }, top: { kind: 'dungarees', colour: '#2f8fe0' }, hat: undefined },
   },
 };
@@ -215,7 +299,7 @@ function peopleFor(story, facts) {
   for (const id of need)
     if (!CAST[id] && !people[id] && !BEASTS.includes(id)) {
       const known = KNOWN[id] || KNOWN.man;
-      const base = neighbour(100 + (number(id + (story.title || '')) % 800), { kid: known.kid });
+      const base = neighbour(100 + (number(id + (story.title || '')) % 800), { kid: known.kid, lady: known.lady });
       people[id] = tidy({
         ...base,
         ...known.look,
@@ -310,14 +394,18 @@ function settle(facts) {
     return { name, inside: false };
   };
   const same = (a, b) => a && b && a.name === b.name && a.inside === b.inside;
+  const road = () => (now && !now.inside && ROADS.includes(now.name) ? now : { name: ROADS[street % ROADS.length], inside: false });
+  let scenes = 0;
   let scene = -1;
   let light = 'morning';
   let said = null; // the last time of day in the text
+  let met = null; // "It was the mayor." Whoever turned out to be here stays here.
   const always = facts
     .slice(0, 2)
     .map((f) => f.light)
     .find((l) => l && l !== 'rain');
   let away = false; // a rule about the night is a story at night
+  let asleep = false; // "The whole town fell asleep." Out in the street nobody gets up again before somebody wakes them.
   const open = (w) => (w?.inside ? { name: OUTSIDE_OF[w.name] || 'street', inside: false } : w);
   return facts.map((f, i) => {
     let want =
@@ -328,9 +416,18 @@ function settle(facts) {
           : next()
         : f.place);
     const kind = f.moment?.kind;
+    // A secret that somebody tells, or a building that belongs to somebody, is a quick look at somewhere else. After that the
+    // story goes on where it was.
+    if (f.aside || kind === 'owns') {
+      const there = !want || (want.inside ? !ROOMS[want.name] : !OUTSIDE[want.name]) ? { name: 'street', inside: false } : want;
+      if (kind === 'owns') light = f.light || light;
+      return { place: there, light: f.light || (there.inside && light !== 'night' ? 'day' : light), scene: (scenes += 1) - 1, moved: true };
+    }
+    if (want?.name === 'outside') want = now?.inside ? open(now) : now || next();
     const family =
       f.who.find((id) => FAMILY.includes(id)) || (f.beasts.some((b) => b.kind === 'rabbit') && f.item === 'cabbage' && !f.place);
-    if (!want && f.part) want = now; // the second half of a line stays where the first half was
+    if (f.here || kind === 'sleep') met = f.star;
+    if (!want && (f.part || f.here)) want = now; // the second half of a line stays where the first half was, and so does a surprise
     if (kind === 'door') want = { name: 'home', inside: false };
     else if (kind === 'ram')
       want = want?.inside ? want : WITHIN[want?.name] ? { name: WITHIN[want.name], inside: true } : { name: 'shop', inside: true };
@@ -343,6 +440,13 @@ function settle(facts) {
       };
     else if (['lights', 'bump'].includes(kind)) want = (want || now)?.inside ? next() : want || now;
     else if (kind === 'press') want = want || now;
+    else if (AT_THE_COUNTER.has(kind)) want = want || (now?.inside && POSTS[now.name] ? now : { name: 'shop', inside: true });
+    else if (['dry', 'stop-for', 'swerve'].includes(kind)) want = f.byHand ? want : road();
+    else if (kind === 'trade') want = want || { name: 'home', inside: false };
+    else if (kind === 'jail') want = want || { name: 'police', inside: true };
+    else if (kind in SCENES) want = want || now;
+    else if (!want && facts[i + 1]?.moment?.by === 'crowd')
+      want = { name: 'square', inside: false }; // "Who is it?" And everybody points.
     else if (kind === 'bus') want = { name: 'bus stop', inside: false };
     else if (['wall', 'slow'].includes(kind))
       want = f.byHand ? want : { name: now?.name === 'street' && !now.inside ? 'crossing' : 'street', inside: false };
@@ -353,7 +457,11 @@ function settle(facts) {
     else if (kind === 'dive' && (want || now)?.inside && !want) want = { name: 'park', inside: false };
     if (!want && family && !(now && ['home', 'kitchen', 'bedroom'].includes(now.name)))
       want = { name: used.home ? 'kitchen' : 'home', inside: true };
-    if (!want && f.star === 'mayor' && !['square', 'office'].includes(now?.name))
+    // Somebody new who does something somewhere in the next line is there already. Whoever runs away starts from here.
+    const [last, then] = [facts[i - 1], facts[i + 1]];
+    if (!want && f.star && !f.act.go && last && !last.who.includes(f.star) && then?.star === f.star && then.place?.name !== '*')
+      want = then.place;
+    if (!want && f.star === 'mayor' && met !== 'mayor' && !['square', 'office'].includes(now?.name))
       want = used.square ? { name: 'office', inside: true } : { name: 'square', inside: false };
     if (!want) want = now && !(stayed >= 7 && !f.quotes.length) ? now : next();
     if (
@@ -369,7 +477,8 @@ function settle(facts) {
     const moved = away || !same(want, now);
     away = false;
     if (moved) {
-      scene += 1;
+      scene = scenes;
+      scenes += 1;
       stayed = 0;
       now = want;
       used[want.name] = (used[want.name] || 0) + 1;
@@ -378,18 +487,21 @@ function settle(facts) {
     // The day goes by while the story does. The light only changes when the place does.
     const f1 = i / Math.max(1, n - 1);
     const base = order[f1 < 0.14 ? 0 : f1 < 0.42 ? 1 : f1 < 0.6 ? 2 : f1 < 0.78 ? 3 : 4];
-    if (f.light) said = { light: f.light, i };
+    if (f.light) said = { light: f.light, i, lasts: /\b(one|that|the same) night\b/i.test(f.told) ? 16 : 8 }; // "One night, Kevin yawned."
     if (moved || f.light)
       light =
         f.light ||
         always ||
-        (said && i - said.i < 8 && said.light !== 'rain' ? said.light : null) ||
+        (['dry', 'shriek', 'self-drive'].includes(kind) && light) || // still the same afternoon
+        (said && i - said.i < said.lasts && said.light !== 'rain' ? said.light : null) ||
         (['night', 'dusk'].includes(light) && order.indexOf(base) < 3 && !moved ? light : base);
     if (kind === 'ram' && before) {
       now = before;
-      away = true;
+      away = true; // a quick look at somewhere else
     }
-    /* a quick look at somewhere else */ return { place: want, light, scene, moved };
+    if (kind === 'asleep') asleep = /\b(fell|fall|were|was) (fast )?asleep\b/i.test(f.told);
+    else if (['morning', 'day'].includes(f.light) || /\b(woke|wakes?|got up|alarm)\b/i.test(f.told)) asleep = false;
+    return { place: want, light, scene, moved, asleep: asleep && kind !== 'asleep' && !want.inside };
   });
 }
 
@@ -588,6 +700,12 @@ const NOISE = {
   toilet: 'bark',
 };
 const WOODS = ['#8a5a3a', '#d9a86a', '#6f7f8f', '#a5532f']; // no two staircases are the same
+// A thing to hold: its name, or everything the storeroom knows about it.
+const heldAs = (o) => {
+  if (typeof o === 'string') return { kind: o };
+  const { what, way, words, index, end, count, wide, tall, out, ...look } = o;
+  return { kind: what, ...look };
+};
 const TWO_HANDS = new Set([
   'clap',
   'write',
@@ -608,8 +726,13 @@ const TWO_HANDS = new Set([
   'cuffed',
   'run',
   'flinch',
+  'hug',
+  'beg',
+  'row',
+  'lean-in',
+  'listen',
 ]);
-const DOWN = new Set(['sit', 'slump', 'sky-fall', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl']); // off their feet
+const DOWN = new Set(['sit', 'slump', 'sky-fall', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl', 'beg', 'row']); // off their feet
 const HATTED = {
   mayor: { kind: 'tiny', colour: '#5a2d94' },
   king: { kind: 'crown', colour: '#f2c23a' },
@@ -964,6 +1087,7 @@ class Shot {
         ],
       };
     }
+    if (camera.fixed && camera.then) camera = { ...camera, then: camera.then.map((v) => (v.eye ? { fixed: true, ...v } : v)) };
     this.out.camera = camera;
     if (flashes?.length) this.out.flashes = flashes;
     return this.out;
@@ -1158,7 +1282,8 @@ function quiet(c, scene, memory) {
   ].filter((id) => id !== 'man' || id === main);
   for (const id of [...(scene.behind ? scene.left.stays : scene.spots).keys()])
     // nobody stands in front of the open door
-    if (!mine.includes(id) && mine.length < (place.deck ? 1 : 4) && !(f.crowd && !c.isBeast(id))) mine.push(id);
+    if (!mine.includes(id) && mine.length < (place.deck ? 1 : 4) && !(f.crowd && !c.isBeast(id)) && !(scene.asleep && id !== 'kevin'))
+      mine.push(id);
   // A whole crowd of stairs needs all the room there is.
   const alone = FURNITURE.has(main) && c.many(main);
   const person = (id) => !c.isBeast(id) || f.mayorIs[id];
@@ -1264,7 +1389,7 @@ function quiet(c, scene, memory) {
       const held = act.hold || (f.item && !f.crowd && !(post && f.item === 'switch') ? f.item : null);
       if (held) {
         const list = [held].flat();
-        spec.hold = list.map((kind, n) => ({ kind, hand: n ? 'R' : list.length > 1 ? 'L' : 'R' }));
+        spec.hold = list.map((kind, n) => ({ ...heldAs(kind), hand: n ? 'R' : list.length > 1 ? 'L' : 'R' }));
         const doing = spec.beats.find((b) => b.do)?.do || spec.do;
         if (list.length < 2 && TWO_HANDS.has(doing) && !['offer'].includes(doing)) spec.hold = undefined;
         else if (!act.do && spec.do === 'stand' && !said) spec.do = 'hold-up';
@@ -1292,6 +1417,7 @@ function quiet(c, scene, memory) {
     }
     // Whoever landed in a cake says it from the cake.
     if (kept?.do) {
+      if (scene.left.view) spec.face = kept.face; // nobody turns round in a bed
       spec.do = kept.do;
       spec.o = kept.o;
       delete spec.to;
@@ -1421,7 +1547,7 @@ function quiet(c, scene, memory) {
         : f.crowd.feel === 'happy'
           ? ['happy', 'laugh', 'happy']
           : f.crowd.feel || 'calm',
-      ...(f.crowd.hold && { hold: f.crowd.hold }),
+      ...(f.crowd.hold && { hold: { ...heldAs(f.crowd.hold), hand: 'R' } }),
       ...(f.crowd.o && { o: f.crowd.o }),
       ...(go || quirk === 'creep'
         ? {
@@ -1456,15 +1582,18 @@ function quiet(c, scene, memory) {
     const list = [
       ...(place.inside ? place.standing : place.standing.filter((q) => Math.hypot(q[0] - place.o[0], q[1] - place.o[1]) > 3.4)),
     ].slice(0, n);
-    const does = list.map((_, i) => (rule && i % 2 ? rule : IDLE[(i * 3 + place.name.length) % IDLE.length]));
+    const does = list.map((_, i) =>
+      scene.asleep ? ['lie-back', 'lie-flat'][i % 2] : rule && i % 2 ? rule : IDLE[(i * 3 + place.name.length) % IDLE.length],
+    );
     list.forEach((q, i) => {
       if (![...people].some((id) => Math.hypot(flat(placeOf(id).at)[0] - q[0], flat(placeOf(id).at)[1] - q[1]) < 1.5))
         c.extra(i, {
           at: q,
           face: Math.round(c.face(c.r() * 120 - 60)),
           do: does[i],
-          feel: 'calm',
+          feel: scene.asleep ? 'asleep' : 'calm',
           hold: does[i] === 'phone' ? 'phone' : does[i] === 'drink' ? 'cup' : undefined,
+          look: scene.asleep ? 'nothing' : undefined,
         });
     });
     if (place.inside)
@@ -1578,6 +1707,8 @@ function quiet(c, scene, memory) {
     const [x, y, z, x2, y2, z2] = SONS[(f.hand?.again || 0) % SONS.length];
     camera = nearer({ eye: [x, y, z], aim: [18, 4.6, 66.1], eyeTo: [x2, y2, z2], aimTo: [18, 4.9, 66.1], lens: 53 }, f.hand?.size);
   } else if (!on) camera = everybody(c, f.hand);
+  else if (f.crowd?.gift && !f.hand?.size)
+    camera = { on, size: 'wide', from: c.face(-9), up: 8, move: 'push', by: 0.16, or: [{ from: c.face(16), up: 10 }] };
   else if (act.go && !said)
     camera = {
       on,
@@ -1595,12 +1726,31 @@ function quiet(c, scene, memory) {
       soft: 0.02,
       ...(f.hand?.size && { size: f.hand.size, tall: undefined }),
     };
-  else camera = angle(memory, role, on, s, c.r, f.hand);
+  else if (scene.left?.view?.who === on) {
+    const { who, ...view } = scene.left.view; // somebody in a bed is seen from above
+    camera = view;
+  } else camera = angle(memory, role, on, s, c.r, f.hand);
+  // What somebody holds up is in front of them, seen from the side of that hand. From the other side it leaves the picture.
+  const shown = body?.do === 'hold-up' && [body.hold].flat()[0]?.hand;
+  if (shown && camera.side !== undefined) {
+    for (const v of [camera, ...camera.or]) if (Math.abs(v.side) > 15) v.side = Math.abs(v.side) * (shown === 'L' ? 1 : -1);
+    memory.last = { ...memory.last, side: camera.side };
+  }
   // A face that is painted on the front cannot be seen from the side.
   if (FURNITURE.has(camera.on) && camera.side !== undefined)
     for (const v of [camera, ...(camera.or || [])]) if (v.side !== undefined) v.side = Math.round(v.side * 0.6);
   if (camera.eye || act.go) memory.last = camera;
-  if (camera.size && !camera.follow && !camera.then && !f.hand?.size) {
+  // The camera runs along, so nobody in the background may stand where it comes to a stop.
+  if (camera.follow && body?.to) {
+    const way = [Math.sin(camera.from * RAD), Math.cos(camera.from * RAD)];
+    out.people = out.people.filter((p) => {
+      if (!p.extra) return true;
+      const [x, z] = [flat(p.at)[0] - body.to[0], flat(p.at)[1] - body.to[1]];
+      const near = Math.min(11, Math.max(0, x * way[0] + z * way[1]));
+      return Math.hypot(x - near * way[0], z - near * way[1]) > 2.6;
+    });
+  }
+  if (camera.size && !camera.follow && !camera.then && !f.hand?.size && !f.crowd?.gift) {
     const two = both &&
       !said &&
       people.includes(main) && { on: [main, both], size: 'full', tall: 9.6, from: Math.round(c.face(9 * s)), up: 4 };
@@ -1623,7 +1773,10 @@ function quiet(c, scene, memory) {
     else if (partner && c.seconds > 1 && scene.whips < 3 && !c.isBeast(partner)) {
       scene.whips += 1;
       c.hold(0.62);
-      camera.then = [{ at: `${quoteAt[1]}+0.14`, in: 0.13, on: partner, size: 'close', side: -14 * s, up: 2 }];
+      const { who: lies, ...view } = scene.left?.view || {};
+      camera.then = [
+        { at: `${quoteAt[1]}+0.14`, in: 0.13, ...(lies === partner ? view : { on: partner, size: 'close', side: -14 * s, up: 2 }) },
+      ];
     } else if (c.seconds > 2 && later)
       camera.then = [
         { at: later, in: 0.17, size: body2 ? 'medium' : CLOSER[camera.size], side: Math.round(camera.side * 0.6), up: camera.up },
@@ -1820,6 +1973,7 @@ function shoot(story, lines, settings) {
   const facts = readStory({ scenes: lines, cast: story.cast }).map((f, i) =>
     setPlace({ ...f, line: lines[i].line, part: lines[i].part }, lines[i].notes),
   );
+  facts.filter((f) => f.aside).forEach((f, i) => Object.assign(f, { name: `secret-${i + 1}` }));
   const mainPart = (line) => {
     const mine = facts.filter((f) => f.line === line);
     return (mine.find((f) => f.moment) || [...mine].sort((a, b) => b.words.length - a.words.length)[0]).i;
@@ -1843,8 +1997,10 @@ function shoot(story, lines, settings) {
 
   function picture(f, i, w, state) {
     const { memory, turns } = state;
-    if (!state.scene || state.scene.id !== w.scene) state.scene = { id: w.scene, spots: new Map(), whips: 0, fresh: true, rule };
-    const { scene } = state;
+    if (!state.scenes.has(w.scene)) state.scenes.set(w.scene, { id: w.scene, spots: new Map(), whips: 0, fresh: true, rule });
+    const scene = state.scenes.get(w.scene);
+    scene.asleep = w.asleep;
+    state.scene = scene;
     const again = f.hand?.again || 0;
     const c = new Shot({
       f,
@@ -1860,10 +2016,24 @@ function shoot(story, lines, settings) {
           .find((x) => x.beasts.length)?.beasts[0].kind,
       },
     });
-    const kind = f.moment?.kind;
     const before = facts[i - 1];
     const soon = nouns.find((x) => x.i > i + 1);
-    Object.assign(c, { gadget, label, soon: soon ? `SOON:\n${soon.word.toUpperCase()}` : 'I TOLD\nYOU' });
+    Object.assign(c, { scene, gadget, label, soon: soon ? `SOON:\n${soon.word.toUpperCase()}` : 'I TOLD\nYOU' });
+    if (!f.moment && before?.moment?.kind === 'beg' && f.star === before.moment.of && f.act.feel)
+      f.moment = { kind: 'answer', of: before.star };
+    const next = facts[i + 1]?.moment;
+    if (
+      !f.moment &&
+      f.star &&
+      next?.kind === 'point-at' &&
+      next.by === 'crowd' &&
+      f.quotes.length &&
+      f.words[f.quotes.at(-1).to].includes('?')
+    )
+      f.moment = { kind: 'ask', of: next.of };
+    if (f.moment?.kind in SCENES && !possible(c)) f.moment = null; // not in this place, or not with these people
+    const kind = f.moment?.kind;
+    queue(c);
     c.punch = !f.quotes.length && f.words.length <= 5 && i > 0;
     if (c.punch && !(before.words.length > f.words.length + 3) && !f.quiet) c.punch = f.turn;
 
@@ -1881,7 +2051,7 @@ function shoot(story, lines, settings) {
     else {
       c.turn = (turns[kind] || 0) + again;
       turns[kind] = (turns[kind] || 0) + 1;
-      STAGED[kind](c);
+      (SCENES[kind] || STAGED[kind])(c);
       memory.last = c.out.camera;
       // Whoever was in it stays where they are for the next lines.
       if (['crash', 'appear', 'rain'].includes(kind) || f.behind) scene.left = c.leaves();
@@ -1895,6 +2065,11 @@ function shoot(story, lines, settings) {
       f.who.forEach(seat);
     }
     const { out } = c;
+    decorate(c);
+    if (f.aside) {
+      stamp(c);
+      out.name = f.name; // a photo of this one can turn up later
+    }
     Object.assign(out, {
       line: f.line,
       where: w.place.name,
@@ -1905,13 +2080,13 @@ function shoot(story, lines, settings) {
       keys: [plainKey(f.words[f.key])].filter(Boolean),
     });
     scene.fresh = false;
-    out.fact = { ...f, scene: w.scene, kind, big: !quietly(f) && kind !== 'six-seven', seconds: c.seconds, c };
+    out.fact = { ...f, scene: w.scene, asleep: w.asleep, kind, big: !quietly(f) && kind !== 'six-seven', seconds: c.seconds, c };
     lamps(out, c, f, w, kind);
     return out;
   }
 
   const where = settle(facts);
-  const state = { scene: null, memory: { used: new Map(), last: null }, turns: {} };
+  const state = { scenes: new Map(), scene: null, memory: { used: new Map(), last: null }, turns: {} };
   const changed = new Map();
   const shots = facts.map((f, i) => {
     if (isChanged(lines[i])) {
@@ -1929,6 +2104,10 @@ function shoot(story, lines, settings) {
       changed.set(i, shot);
     }
     return picture(f, i, where[i], state);
+  });
+  // When the whole town answers in the next line, nobody else does.
+  shots.forEach((s, i) => {
+    if (shots[i + 1]?.fact.moment?.by === 'crowd') delete s.camera.then;
   });
   const everybody = [...facts, ...[...changed.values()].map((s) => s.fact)];
   const gags = [...GAGS.keys()].sort((a, b) => hash(a * 7.7 + number(name)) - hash(b * 7.7 + number(name)));
@@ -1948,7 +2127,11 @@ function lamps(out, c, f, w, kind) {
         ...(out.lights || []),
         { at: c.f1.deck ? c.at3(-6, 4.5, 3) : c.at3(4.5, 5, -4.5), tint: '#8fb4ff', power: out.mood === 'night' ? 34 : 18, reach: 18 },
       ];
-  } else if (w.place.inside && ['night', 'dusk'].includes(out.mood)) out.fill = { power: 0.7, tint: '#ffe2bd' };
+  } else if (w.place.inside && ['night', 'dusk'].includes(out.mood)) {
+    out.fill = { power: 0.7, tint: '#ffe2bd' };
+    if (out.lamps) out.lights = [...(out.lights || []), ...out.lamps]; // what a room switches on in the evening
+  }
+  delete out.lamps;
   // What falls from the sky, for the lights called rain and snow.
   if (['rain', 'snow'].includes(w.light) && !w.place.inside && kind !== 'bus') out.effects.push({ kind: w.light });
 }
@@ -2018,8 +2201,8 @@ export function directTown(story, { settings: wanted } = {}) {
 // One joke in the background of every wide enough picture, until they are used up. Gives back which joke is in which shot.
 const sizeOf = (s) => (s.camera.eye ? 'wide' : s.camera.size);
 function fitsIn(s, gag) {
-  const { c, star, who, big, crowd, act } = s.fact;
-  if (big || c.f1.deck || crowd || act.go || !['wide', 'full', 'medium'].includes(sizeOf(s))) return false;
+  const { c, star, who, big, crowd, act, asleep } = s.fact;
+  if (big || asleep || c.f1.deck || crowd || act.go || !['wide', 'full', 'medium'].includes(sizeOf(s))) return false;
   return !(gag.where === 'outside' && c.inside) && !who.includes(gag.who) && !c.has(gag.who) && star !== gag.who;
 }
 function play(s, gag) {
@@ -2113,6 +2296,14 @@ function join(shots, most) {
     s.continues = true;
     tie(a, i);
   });
+  // Some moments are made to go on in one take: whoever just heard the secret faints, and so on.
+  shots.forEach((s, i) => {
+    if (!i || !s.fact.on || s.continues || !same(i) || s.mood !== shots[i - 1].mood) return;
+    const [a] = takeOf(i - 1);
+    if (long(a, i) > 10 || i - a > 3) return;
+    s.continues = true;
+    tie(a, i);
+  });
   for (const [strict, lines, seconds] of [
     [true, 2, 7.4],
     [false, 2, 7.4],
@@ -2169,7 +2360,8 @@ function waiting({ talk, beats, chew, blink, to, arrive, fly, slide, spin, alarm
 // What somebody had in their hands stays there in the next line, unless that line is about something else.
 function carried(own, before, line) {
   const had = [before?.hold || []].flat().filter((h) => typeof h === 'string' || h.until === undefined);
-  if (!had.length || (own.hold && line.item) || JSON.stringify([own.hold].flat()) === JSON.stringify(had)) return own;
+  const fresh = [own.hold || []].flat().some((h) => h.from !== undefined); // they take something else out in this very line
+  if (!had.length || fresh || (own.hold && line.item) || JSON.stringify([own.hold].flat()) === JSON.stringify(had)) return own;
   const busy = [own, ...(own.beats || [])].some((b) => TWO_HANDS.has(b.do) || TWO_HANDS.has(b.top) || TWO_HANDS.has(b.arms));
   if (busy && !own.hold) return own;
   const hold = had.map((h) => (typeof h === 'string' ? h : Object.fromEntries(Object.entries(h).filter(([key]) => key !== 'from'))));
@@ -2195,7 +2387,8 @@ function together(shots, a, b) {
           if (before && (!own || idle)) return { ...before, began: (before.began || 0) + 1 };
           if (own && (key === 'people' || key === 'animals')) {
             const still = before && (own.extra || DOWN.has(before.do)); // whoever sits only turns their head
-            return carried({ ...own, at: p.at, ...(still && { face: before.face }) }, before, s.fact);
+            const at = before?.to ? own.at : before?.at || p.at; // whoever walked is where they went
+            return carried({ ...own, at, ...(still && { face: before.face }) }, before, s.fact);
           }
           return own || (key === 'effects' ? null : waiting(p));
         })
@@ -2203,14 +2396,18 @@ function together(shots, a, b) {
     });
   }
   // One light for the whole take: the fire of an explosion burns on, and a bright night begins with it.
-  const lights = [...(all[0].lights || [])];
-  const { from } = lights.find((l) => l.from) || {};
-  for (const l of all.slice(1).flatMap((s) => s.lights || []))
-    if (lights.every((old) => String(old.at) !== String(l.at))) lights.push({ ...l, ...(from && { from }) });
+  // A lamp that goes on in a later line is only there from that line on.
+  const lights = (all[0].lights || []).map((l) => [l, 0]);
+  const { from } = all[0].lights?.find((l) => l.from) || {};
+  all.slice(1).forEach((s, n) => {
+    for (const l of s.lights || [])
+      if (lights.every(([old]) => String(old.at) !== String(l.at))) lights.push(l.from ? [l, n + 1] : [{ ...l, ...(from && { from }) }, 0]);
+  });
   const { fill } = all.find((s) => s.fact.bright) || all[0];
   all.forEach((s, n) => {
     if (fill) s.fill = fill;
-    if (lights.length) s.lights = lights.map((l) => (n && l.from ? { ...l, began: n } : l));
+    const on = lights.filter(([, first]) => first <= n);
+    if (on.length) s.lights = on.map(([l, first]) => (n > first && l.from ? { ...l, began: n - first } : l));
   });
   const known = all.flatMap((s) => s.people.filter((p) => !p.extra).map((p) => flat(p.at)));
   const since = all.findIndex((s) => s.crowds.length);

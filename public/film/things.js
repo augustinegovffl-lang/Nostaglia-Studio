@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { Batch, add, ball, clamp, dice, drift, group, hash, mix, paint, pick, place, ring, sign, smooth, tube } from './kit.js';
 import { Face, feeling, talking } from './faces.js';
 import { bar, lock, round } from './people.js';
+import { PROPS, PROP_GRIP } from './props.js';
+import { STOCK, STOCK_GRIP } from './stock.js';
 
 const TAU = Math.PI * 2;
 // A ticket from the police, or any other bit of paper with a few big words on it.
@@ -18,6 +20,8 @@ function fine(parent, text) {
 }
 
 const make = {
+  ...PROPS,
+  ...STOCK,
   // Breakfast for the way down.
   cereal(g) {
     const b = new Batch();
@@ -474,7 +478,25 @@ const make = {
       };
   },
   // The moon, with a face. It hangs in the sky (radius 1, so give it a size). onAt: when it is switched on. talkAt, hushAt: when it speaks.
-  moon(g, { onAt = -9, talkAt = 99, hushAt = 99, feel = 'sleepy', wakeAt = 99, wake = 'stern', asleep = false, gaze }) {
+  // hat: the colour of a woolly hat. flag: who has bought it. pole: where its flag stands: [x, y, lean, size].
+  // bob: how much it floats up and down (0 when somebody sits on it).
+  moon(
+    g,
+    {
+      onAt = -9,
+      talkAt = 99,
+      hushAt = 99,
+      feel = 'sleepy',
+      wakeAt = 99,
+      wake = 'stern',
+      asleep = false,
+      gaze,
+      hat,
+      flag,
+      pole: spotOf = [0.86, 0.42, -0.42, 1],
+      bob = 0.03,
+    },
+  ) {
     const skin = new THREE.MeshStandardMaterial({ color: '#8f8a78', emissive: '#ffefc2', emissiveIntensity: 0, roughness: 1, fog: false });
     const spot = new THREE.MeshStandardMaterial({ color: '#7d7866', emissive: '#e3cf98', emissiveIntensity: 0, roughness: 1, fog: false });
     const still = { cast: false, receive: false };
@@ -492,6 +514,28 @@ const make = {
       const m = add(g, new THREE.SphereGeometry(r, 20, 12), spot, d.toArray(), still);
       m.scale.z = 0.1;
       m.lookAt(m.position.clone().multiplyScalar(2).applyMatrix4(g.matrixWorld));
+    }
+    const own = (tint, glow = 0.32) =>
+      new THREE.MeshStandardMaterial({ color: tint, emissive: tint, emissiveIntensity: glow, roughness: 1, fog: false });
+    if (hat) {
+      const top = group(g, 0.1, 0.05, 0);
+      top.rotation.set(0.06, 0, -0.16);
+      const pale = new THREE.Color(hat).lerp(new THREE.Color('#ffffff'), 0.4);
+      add(top, new THREE.SphereGeometry(0.86, 40, 18, 0, TAU, 0, Math.PI / 2), own(hat), [0, 0.56, 0], still).scale.y = 0.98;
+      add(top, ring(0.84, 0.13, 48), own(new THREE.Color(hat).multiplyScalar(0.66)), [0, 0.58, 0], still).rotation.x = Math.PI / 2;
+      add(top, ball(0.2, 18), own(pale), [0, 1.5, 0], still);
+    }
+    if (flag) {
+      const [px, py, lean, much] = spotOf;
+      const pole = group(g, px, py, 0.1);
+      pole.rotation.z = lean;
+      pole.scale.setScalar(much);
+      add(pole, new THREE.CylinderGeometry(0.022, 0.022, 1.5, 10), own('#e9e4d8', 0.6), [0, 0.7, 0], still);
+      add(pole, new THREE.BoxGeometry(1.0, 0.42, 0.03), own('#5a2d94', 0.5), [0.51, 1.2, 0], still);
+      for (const s of [1, -1]) {
+        const look = { ink: '#ffe08a', pad: 0.02, lit: 1, turn: s < 0 ? Math.PI : 0 };
+        sign(pole, flag, [0.94, 0.36], [0.51, 1.2, s * 0.018], look).material.fog = false;
+      }
     }
     const face = new Face({ eyes: 'big', eyeSize: [54, 86], gap: 92, brow: '#6b5f45', mouthWide: 92 }, 512);
     face.material.fog = false;
@@ -523,7 +567,7 @@ const make = {
         f.round = Math.max(f.round, m.round);
       }
       face.show(f);
-      g.position.y = (g.userData.base ??= g.position.y) + 0.03 * g.scale.y * Math.sin(t * 1.1);
+      g.position.y = (g.userData.base ??= g.position.y) + bob * g.scale.y * Math.sin(t * 1.1);
     };
   },
   // The front of a house with a door that really opens. openAt, shutAt: when. tint: the door. The hall behind it is lit.
@@ -669,6 +713,8 @@ export function thing(parent, kind, { at = [0, 0, 0], turn = 0, size = 1, ...o }
 }
 // How each thing sits in a hand: [place next to the hand, how it is tipped].
 const GRIP = {
+  ...PROP_GRIP,
+  ...STOCK_GRIP,
   cereal: [[0, 0.1, 0.36]],
   spoon: [
     [0, 0.08, 0.12],
@@ -941,6 +987,65 @@ export function puffs(
       });
     });
     pieces.done();
+  };
+}
+// "Z z z": letters that rise from somebody who is fast asleep, each a little bigger than the one before.
+// at: where the head is. eye: where the camera is, because letters are read from the front.
+// clock: what time it is when k is 0, so the letters go on rising through a cut. side: right (1) or left (-1) of the head.
+const LETTER = [
+  [-0.5, 0.5],
+  [0.5, 0.5],
+  [0.5, 0.26],
+  [-0.14, -0.26],
+  [0.5, -0.26],
+  [0.5, -0.5],
+  [-0.5, -0.5],
+  [-0.5, -0.26],
+  [0.14, 0.26],
+  [-0.5, 0.26],
+];
+export function snores(parent, { at, eye, from = 0, until = Infinity, clock = 0, side = 1, every = 0.42, count = 4, size = 0.7 } = {}) {
+  const shape = new THREE.Shape(LETTER.map(([x, y]) => new THREE.Vector2(x, y)));
+  const cut = (wider) =>
+    new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: wider, bevelSegments: 2 });
+  const white = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#e8eeff', emissiveIntensity: 0.55, roughness: 0.6 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#27304f', roughness: 0.9 });
+  const layers = [
+    { back: 0, pieces: new Pieces(parent, cut(0.02), white, count) },
+    { back: 0.13, pieces: new Pieces(parent, cut(0.13), dark, count) }, // an outline, for in front of something bright
+  ];
+  for (const { pieces } of layers) pieces.e.order = 'YXZ';
+  const life = every * count;
+  return (k) => {
+    const [x, y, z] = at(k);
+    const [ex, ey, ez] = eye(k);
+    const turn = Math.atan2(ex - x, ez - z);
+    const tilt = -Math.atan2(ey - y - 1.5, Math.hypot(ex - x, ez - z));
+    const far = clamp(Math.hypot(ex - x, ey - y, ez - z) / 9, 0.4, 1); // from close by, small letters are big enough
+    for (let i = 0; i < count; i += 1) {
+      const f = ((((clock + k) / life + i / count) % 1) + 1) % 1;
+      const born = k - f * life;
+      const s = born < from || k > until ? 0 : far * size * (0.42 + 0.62 * f) * smooth(f / 0.14) * (1 - smooth((f - 0.8) / 0.2));
+      // From the cheek up past the corner of the hat, in front of it, so they fit in a close-up too.
+      const [right, near] = [side * (0.72 + 0.3 * f + 0.1 * Math.sin(f * 7 + i)), 0.95];
+      const px = x + right * Math.cos(turn) + near * Math.sin(turn);
+      const pz = z - right * Math.sin(turn) + near * Math.cos(turn);
+      const py = y + 0.1 + 2 * f;
+      for (const { back, pieces } of layers) {
+        const b = back * s;
+        pieces.set(
+          i,
+          px - b * Math.sin(turn) * Math.cos(tilt),
+          py + b * Math.sin(tilt),
+          pz - b * Math.cos(turn) * Math.cos(tilt),
+          Math.max(0.0001, s),
+          tilt,
+          turn,
+          0.2 * Math.sin(f * 6 + i * 2),
+        );
+      }
+    }
+    for (const { pieces } of layers) pieces.done();
   };
 }
 // Small things that float next to somebody who is falling: loops of cereal, a teddy, a slipper.
