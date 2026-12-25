@@ -243,7 +243,7 @@ export const STAGED = {
         c.sound(['rattle-2', 'bonk-3', 'pop'][i % 3], t, { gain: -14 });
       }
     });
-    if (c.isBeast(lead) && c.kindOf(lead) === 'goose') c.sound('goose', 0.08, { gain: -9 });
+    if (c.isBeast(lead) && c.kindOf(lead) === 'goose') c.sound('goose', 0.08, { gain: -12 });
     c.sound(n % 2 ? 'scream-2' : 'crowd-gasp', 0.3, { gain: -20 });
     const on = lead && !c.crowdOf(by) ? [by, lead] : lead || by;
     const hero = lead && (!c.isBeast(lead) || c.crowdOf(by)) ? lead : by;

@@ -12,7 +12,7 @@ import { MANNER, arms, layer, move } from './moves.js';
 import { Animal, animalOf } from './animals.js';
 import { blendFeelings, feeling, talking } from './faces.js';
 import * as stuff from './things.js';
-import { rain } from './weather.js';
+import { rain, snow, snowOver } from './weather.js';
 import { cameraMan, pointCamera } from './camera.js';
 import { createScout } from './scout.js';
 import { clockOf } from './timing.js';
@@ -127,6 +127,18 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
       const f = (k - moves[i].start) / Math.max(0.001, e);
       p = f >= 1 ? own(moves[i], k, where) : blend(p, own(moves[i], k, where), smooth(f));
     }
+    return p;
+  };
+  // Everybody breathes and shifts a little, also in the middle of a pose. It goes by the time of the episode, so a cut never shows.
+  const phase = 40 * hash([...id].reduce((n, c) => n * 1.7 + c.charCodeAt(0), 0));
+  const alive = (p, t) => {
+    const breath = Math.sin(t * 2.4 + phase);
+    p.bend += 0.011 * breath;
+    p.uR += 0.01 * breath;
+    p.uL += 0.01 * breath;
+    p.sway += 0.016 * drift(t * 0.6 + phase, 31);
+    p.twist += 0.022 * drift(t * 0.5 + phase, 32);
+    p.tip += 0.022 * drift(t * 0.7 + phase, 33);
     return p;
   };
   const nowDoing = (k) => {
@@ -269,7 +281,7 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
     pose(k) {
       const w = placeAt(k);
       const [turn, turning] = facing(k, w);
-      const p = { ...poseAt(k, w) };
+      const p = alive({ ...poseAt(k, w) }, from + k);
       const busy = BUSY.has(nowDoing(k));
       if (turning > 0.25 && !w.moving) {
         const f = Math.sin(k * 26);
@@ -454,10 +466,13 @@ export async function createEpisode(
     return people.get(key);
   };
   const townOf = (mood, near) => {
-    const key = `${mood === 'golden' || mood === 'dusk' ? 'warm' : mood === 'night' || mood === 'club' ? 'night' : mood === 'rain' ? 'grey' : 'day'}|${near.map((v) => Math.round(v / 30)).join()}`;
+    const kind = { golden: 'warm', dusk: 'warm', night: 'night', club: 'night', rain: 'grey', snow: 'white' }[mood] || 'day';
+    const key = `${kind}|${near.map((v) => Math.round(v / 30)).join()}`;
     if (!towns.has(key)) {
-      towns.set(key, buildTown(scene, { mood, near, tufts }));
-      towns.get(key).root.visible = false;
+      const town = buildTown(scene, { mood, near, tufts });
+      if (mood === 'snow') snowOver(town.root);
+      town.root.visible = false;
+      towns.set(key, town);
     }
     return towns.get(key);
   };
@@ -572,7 +587,7 @@ export async function createEpisode(
       if (a.spec.appear !== undefined || a.spec.gone !== undefined) {
         const [from, to] = [when(a.spec.appear, -99), when(a.spec.gone, 999)];
         updates.push((k) => {
-          rig(a).root.visible = k >= from && k < to;
+          rig(a).root.visible = k >= from && k < to && !a.away;
         });
       }
     for (const [n, c] of (shot.cars || []).entries()) {
@@ -737,6 +752,7 @@ export async function createEpisode(
         const sun = shot.sky?.sun?.from || MOODS[mood].sun.from;
         updates.push(stuff.looming(root, { ...o, from, sun, at: (k) => find(who, k).at }));
       } else if (kind === 'rain') updates.push(rain(root, { ...o, at: (k) => (o.low === 'air' ? view(k).eye : view(0).aim) }));
+      else if (kind === 'snow') updates.push(snow(root, { ...o, view: (k) => view(k) }));
       else if (stuff[kind]) updates.push(stuff[kind](root, { ...o, from }));
       else throw new Error(`There is no effect called "${kind}" (shot ${index + 1}).`);
     }
@@ -790,7 +806,8 @@ export async function createEpisode(
         for (const u of set.updates) u(k, shot.from + k);
         const v = next(k);
         set.town.update(shot.from + k, { near: set.mid.aim, eye: v.eye });
-        bad += scout.rate(v, stars, points) / times.length;
+        const there = stars.filter((star) => star.root.visible); // whoever turns up later cannot be seen yet
+        bad += scout.rate(v, there, points) / times.length;
       }
       return bad;
     };
@@ -813,29 +830,36 @@ export async function createEpisode(
         if (see) full.back = full.back ?? true;
         const stars = ids.map((id) => {
           const a = set.actors.get(id);
+          const star = { root: rig(a).root, back: full.back };
           return a.person
-            ? { meshes: [a.person.mask], head: a.person.headTop, back: full.back }
-            : { meshes: a.animal.J.head.children.filter((m) => m.isMesh), head: a.animal.J.head, back: full.back, beast: true };
+            ? { ...star, meshes: [a.person.mask], head: a.person.headTop }
+            : { ...star, meshes: a.animal.J.head.children.filter((m) => m.isMesh), head: a.animal.J.head, beast: true };
         });
         const times = s.end - s.start < 0.5 ? [mix(s.start, s.end, 0.6)] : [0.12, 0.5, 0.88].map((f) => mix(s.start, s.end, f));
         const first = look(man, times, stars, points);
         let [lowest, chosen, tries] = [first, null, 0];
         if (first <= scout.GOOD) return;
-        const list = [...((i ? s.own.or : or) || []), ...(plan.scout || shot.scout ? scout.around(full) : [])];
         const apply = (other) => {
           if (!i) return { ...best, ...other, or: undefined };
           const then = thens.map((t, n) => (n === i - 1 ? { ...t, ...other, or: undefined } : t));
           return { ...best, then };
         };
-        for (const other of list) {
-          tries += 1;
-          const next = film1(apply(other));
-          const bad = look(next, times, stars, points) + 0.006 * tries;
-          if (bad < lowest - 0.03) {
-            lowest = bad;
-            chosen = other;
+        const walk = (list, enough) => {
+          for (const other of list) {
+            if (lowest <= enough) return;
+            tries += 1;
+            const next = film1(apply(other));
+            const bad = look(next, times, stars, points) + 0.006 * tries;
+            if (bad < lowest - 0.03) {
+              lowest = bad;
+              chosen = other;
+            }
           }
-          if (lowest <= scout.GOOD) break;
+        };
+        walk((i ? s.own.or : or) || [], scout.GOOD);
+        if (plan.scout || shot.scout) {
+          walk(scout.around(full), scout.GOOD);
+          walk(scout.beyond(full), scout.POOR);
         }
         if (chosen) {
           if (i) Object.assign(thens[i - 1], chosen, { or: undefined });
@@ -843,7 +867,25 @@ export async function createEpisode(
           Object.assign(full, chosen);
           man = film1(best);
         }
-        set.scouted.push({ step: i, before: first, after: lowest, tries, chosen });
+        // Extras who still stand in front of the face are sent home, unless another shot of the same take shows them too.
+        let away = [];
+        if (lowest > scout.POOR && ids.length && !shot.continues && !shots[set.index + 1]?.continues) {
+          const send = (home) => {
+            for (const a of away) {
+              a.away = home;
+              rig(a).root.visible = !home;
+            }
+          };
+          away = between(set, set.actors.get(ids[0]), man, times);
+          send(true);
+          const bad = away.length ? look(man, times, stars, points) : 1;
+          if (bad < lowest - 0.05) lowest = bad;
+          else {
+            send(false);
+            away = [];
+          }
+        }
+        set.scouted.push({ step: i, before: first, after: lowest, tries, chosen, away: away.map((a) => a.id) });
       });
     });
     set.root.visible = false;
@@ -851,6 +893,20 @@ export async function createEpisode(
     now = null;
     return man;
   }
+  // The extras who stand between the camera and somebody, seen from above.
+  const between = (set, star, man, times) =>
+    [...set.actors.values()].filter(
+      (a) =>
+        a.spec.extra &&
+        !a.away &&
+        times.some((k) => {
+          const [from, to, at] = [man(k).eye, star.spot(k).at, a.spot(k).at];
+          const [x, z] = [to[0] - from[0], to[2] - from[2]];
+          const [px, pz] = [at[0] - from[0], at[2] - from[2]];
+          const along = (px * x + pz * z) / (x * x + z * z);
+          return along > 0 && along < 0.97 && Math.hypot(px - x * along, pz - z * along) < 1.4;
+        }),
+    );
   const mouthOf = (actor, k) => {
     if (actor.animal) return actor.spot(k).at;
     actor.show(k, null);
@@ -881,7 +937,7 @@ export async function createEpisode(
     set.root.visible = true;
     set.town.root.visible = true;
     for (const a of set.actors.values()) {
-      rig(a).root.visible = true;
+      rig(a).root.visible = !a.away;
       a.things.forEach((g) => {
         g.visible = true;
       });
@@ -958,6 +1014,7 @@ export async function createEpisode(
       cam.updateProjectionMatrix();
       const out = [];
       for (const a of set.actors.values()) {
+        if (a.away) continue;
         if (a.person) a.show(k, null);
         const [lift, half] = a.person ? [] : a.animal.make.head.map((v) => v * a.animal.size);
         const s = a.person ? ((0.46 * a.person.S.head) / 0.64) * (a.person.look.size ?? 1) : half;

@@ -12,6 +12,7 @@ const { guessEpisode, settingsOf } = await import('../src/episode.js');
 const { directTown } = await import('../src/town-director.js');
 const { checkRules } = await import('../src/rules.js');
 const { READY } = await import('../src/ready-stories.js');
+const { hussStory } = await import('../src/huss.js');
 const { names } = await import('../scripts/town/names.mjs');
 const root = path.join(import.meta.dirname, '..');
 const sounds = library();
@@ -69,6 +70,23 @@ test('a whole story gets its sounds at the right moments, and is as loud as it s
   const quiet = await mixEpisode(plan, { out, voice, settings, effects: false });
   assert.equal(quiet.cues, 0);
   assert.ok(Math.abs(quiet.loudness - made.loudness) < 1.5);
+});
+
+test('no story has a sound that comes after its shot, however fast it is told', () => {
+  const stories = [
+    hussStory(),
+    ...Object.values(READY).map((lines) => ({ title: 't', cast: {}, scenes: lines.map((narration) => ({ narration })) })),
+  ];
+  for (const wordsAMinute of [150, 210, 260])
+    for (const story of stories) {
+      const plan = { ...directTown(story, { settings: settingsOf({}) }), settings: { narrator: { wordsAMinute } } };
+      const timed = guessEpisode(plan);
+      for (const c of cuesOf(timed)) {
+        const from = c.hit === undefined ? c.at : c.hit - c.hitAt / (c.pitch ?? 1);
+        const long = c.loop ? (c.lasts ?? c.until - from) : (c.until ?? Infinity) - from;
+        assert.ok(long > 0 && (c.hit ?? c.at) < timed.seconds, `${story.title} at ${wordsAMinute}: ${JSON.stringify(c)}`);
+      }
+    }
 });
 
 test('the rules say what a story still misses', () => {

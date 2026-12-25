@@ -53,7 +53,7 @@ Held or on the ground: `ticket cereal spoon clipboard tickets pen cardboard plac
 
 ## Effects
 
-`dust chips bills confetti breath floaters splash looming` (the shadow of somebody who is coming down), `shade` (a shadow that grows on the ground), `rain`. All have `from`: when.
+`dust chips bills confetti breath floaters splash looming` (the shadow of somebody who is coming down), `shade` (a shadow that grows on the ground), `rain`, `snow`. All have `from`: when.
 
 ## The town
 
@@ -79,7 +79,7 @@ Places never move: an episode may not put the school somewhere else.
 
 ## Light
 
-Outside `day morning golden dusk night rain`. Rooms follow the time of day by themselves: `room` by day, `evening` with the lamps on. `club` has moving coloured beams. Night needs `fill` on faces.
+Outside `day morning golden dusk night rain snow`. In `snow` the roofs, gardens and hedges are white and the roads half cleared; add the effect `snow` for the flakes. Rooms follow the time of day by themselves: `room` by day, `evening` with the lamps on. `club` has moving coloured beams. Night needs `fill` on faces.
 
 ## Sounds
 
@@ -95,7 +95,7 @@ Outside `day morning golden dusk night rain`. Rooms follow the time of day by th
 - Small things: `crunch-1..3 pencil-1..2 rip-1..2 slime squeak-1..2 ding coins cash-register switch lights-on door-slam knock`
 - Comedy: `whistle-fall record-scratch drum-roll`
 
-A cue: `{ "play": "thud-1", "at": "lands", "gain": -6 }`. The loudest moment lands on `at`; `"hit": false` starts there instead. More: `pan` (-1 left to 1 right), `pitch`, `far` (0 to 1), `lasts`, `loop`, `in`, `out`, `over` (rings on into the next shot), `fall` and `swell` (gain from, to), `skip`.
+A cue: `{ "play": "thud-1", "at": "lands", "gain": -6 }`. The loudest moment lands on `at`; `"hit": false` starts there instead. More: `pan` (-1 left to 1 right), `pitch`, `far` (0 to 1), `lasts`, `loop`, `in`, `out`, `over` (rings on into the next shot), `fall` and `swell` (gain from, to), `skip`. A cue that comes after the end of its shot is left out.
 
 `ambience`: `[["crickets", -8]]` replaces the background that comes with the light. Fewer sounds are better: two or three that matter in a shot, and silence around the punchline.
 

@@ -235,10 +235,11 @@ const SETS = {
 };
 const LIGHTS = [
   ['night', /\b(night|midnight|dark|moon|asleep|stars)\b/i],
-  ['rain', /\b(storm|thunder|umbrella|raining)\b/i],
+  ['snow', /\b(snow(s|ed|ing|y|man|men|balls?|flakes?|storm)?|blizzard|winter|christmas|santa)\b/i],
+  ['rain', /\b(storm|thunder|umbrella|rainy|raining|rain(s|ed)?(?=[.,!?]|$| (all|every|again|on|for|until)\b))\b/i],
   ['dusk', /\b(evening|sunset|after dinner)\b/i],
   ['morning', /\b(morning|breakfast|woke up|sunrise)\b/i],
-  ['day', /\b(lunch|noon|afternoon)\b/i],
+  ['day', /\b(lunch|noon|afternoon|sunny|sun (came|comes) out|melt(s|ed))\b/i],
 ];
 // What people drive. Everything else is a car without a roof, so the driver can be seen.
 const WHEELS = [

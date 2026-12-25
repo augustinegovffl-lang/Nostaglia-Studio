@@ -1732,7 +1732,7 @@ function shoot(story, lines, settings) {
 }
 // After dark a lamp travels with the camera, and a cold one behind everybody draws their outline.
 function lamps(out, c, f, w, kind) {
-  const dim = { golden: 0.9, dusk: 1.5, night: 1.2, rain: 0.8 }[out.mood];
+  const dim = { golden: 0.9, dusk: 1.5, night: 1.2, rain: 0.8, snow: 0.6 }[out.mood];
   if (dim && !w.place.inside && kind !== 'bus') {
     out.fill = { power: dim, tint: out.mood === 'dusk' ? '#ffdcc0' : '#ffe6c8' };
     if (f.bright) {
@@ -1745,8 +1745,8 @@ function lamps(out, c, f, w, kind) {
         { at: c.f1.deck ? c.at3(-6, 4.5, 3) : c.at3(4.5, 5, -4.5), tint: '#8fb4ff', power: out.mood === 'night' ? 34 : 18, reach: 18 },
       ];
   } else if (w.place.inside && ['night', 'dusk'].includes(out.mood)) out.fill = { power: 0.7, tint: '#ffe2bd' };
-  // Rain from the sky, for the light called rain.
-  if (w.light === 'rain' && !w.place.inside && kind !== 'bus') out.effects.push({ kind: 'rain' });
+  // What falls from the sky, for the lights called rain and snow.
+  if (['rain', 'snow'].includes(w.light) && !w.place.inside && kind !== 'bus') out.effects.push({ kind: w.light });
 }
 const plainKey = (w) => {
   const p = (w || '').replace(/[^\p{L}\p{N}'-]/gu, '');

@@ -22,7 +22,7 @@ A plan is one JSON file in `town/episodes/`. It says everything about an episode
 - `jokes`, `twist`: shot numbers, starting at 1, so the check can tell when a stretch has nothing funny.
 - `habit`: how everybody walks when nothing else is said (`"creep"` in a town where nobody may run).
 - `settings`: only what is different from `town/settings.json`. `test: true` switches the length rules off.
-- `scout: true`: the camera looks for a free view by itself in every shot.
+- `scout: true`: the camera looks for a free view by itself in every shot. Extras who still stand in front of the face are left out of that shot.
 
 ## Moments
 
@@ -43,7 +43,7 @@ Good spots, chairs and paths for every place are in `public/film/places.js`: use
 | `least` | The shot lasts at least this long, for a crash with a short line. |
 | `continues` | Goes on from the shot before without a cut: one long take over two lines. |
 | `place` | A room. Leave it out for outside. |
-| `mood` | `day morning golden dusk night rain`. Rooms turn into evening rooms by themselves, the club has its own light. |
+| `mood` | `day morning golden dusk night rain snow`. Rooms turn into evening rooms by themselves, the club has its own light. |
 | `near` | The middle of what is seen, `[x, height, z]`: decides which part of town is built in detail. Always set it outside. |
 | `people`, `animals`, `crowds`, `flocks`, `cars`, `things`, `effects` | Who and what is there. See below. |
 | `camera` | See below. |

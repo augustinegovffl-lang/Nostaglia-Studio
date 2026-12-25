@@ -7,6 +7,7 @@ import { SIZES } from './framing.js';
 
 const [W, H, NEAR, FAR, FACE] = [54, 96, 0.25, 900, 5]; // FACE: the layer of the faces that are looked for
 const GOOD = 0.14; // a view this good is taken without looking any further
+const POOR = 0.25; // a view worse than this is worth a longer walk
 const CLOSER = { vast: 'wide', wide: 'full', full: 'medium', medium: 'close', close: 'tight', tight: 'tight', eyes: 'eyes' };
 
 export function createScout(renderer, scene) {
@@ -176,7 +177,26 @@ export function createScout(renderer, scene) {
         { side: side * 0.5, up: 3, size: SIZES[size] ? 'tight' : size, tall: undefined },
       ];
     },
+    // Places further from the plan, for when nothing near it will do: in front of what is in the way (closer, with a wider
+    // lens, so just as much is seen), from the other side of the street, or from above.
+    beyond(o) {
+      if (o.from === undefined) return [];
+      const lens = o.lens ?? SIZES[o.size]?.lens ?? SIZES.full.lens;
+      return [
+        [0, 2, 1.5],
+        [26, 3, 1.5],
+        [-26, 3, 1.5],
+        [0, 5, 2],
+        [180, 2, 1],
+        [152, 4, 1.4],
+        [-152, 4, 1.4],
+        [84, 5, 1.5],
+        [-84, 5, 1.5],
+        [0, 30, 1],
+      ].map(([turn, rise, by]) => ({ from: o.from + turn, up: (o.up ?? 4) + rise, lens: Math.min(74, lens * by) }));
+    },
     GOOD,
+    POOR,
     close() {
       target.dispose();
       whole.dispose();

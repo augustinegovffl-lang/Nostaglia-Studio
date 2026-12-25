@@ -37,7 +37,7 @@ Each line is a rule. The words in brackets say how it is checked.
 ### The town
 - One reusable town where every place stays where it is: the map is in `in-this-town-production`.
 - Cars, walkers and small events in the background. A place without life is a mistake.
-- Furnished rooms. Real shadows. Morning, day, golden hour, night, rain.
+- Furnished rooms. Real shadows. Morning, day, golden hour, dusk, night, rain, snow.
 - At least two kinds of light in every episode.
 
 ### Comedy

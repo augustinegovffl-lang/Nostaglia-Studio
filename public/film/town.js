@@ -1109,7 +1109,7 @@ function clouds(parent, mood) {
       ? '#ffd9bd'
       : mood === 'night' || mood === 'club'
         ? '#33406f'
-        : mood === 'rain'
+        : mood === 'rain' || mood === 'snow'
           ? '#aab6c4'
           : '#ffffff';
   const m = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, fog: false });

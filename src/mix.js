@@ -44,6 +44,10 @@ const BEHIND = {
     ['rain-soft', -3],
     ['street', -12],
   ],
+  snow: [
+    ['wind', -13],
+    ['street', -16],
+  ],
   room: [],
   club: [],
 };
@@ -52,7 +56,7 @@ const WHOOSH = ['whoosh-1', 'whoosh-3', 'whoosh-2'];
 // ---------- Which sound plays when. Times may be words, just like in the rest of a plan ----------
 export function cuesOf(plan) {
   const cues = [];
-  const all = library(); // Nothing rings on for long after its shot, unless it says so with "over".
+  const all = library();
   const words = plan.words || [];
   let fast = 0;
   const known = (name, shot) => {
@@ -84,6 +88,7 @@ export function cuesOf(plan) {
           });
           fast += 1;
         }
+    // Nothing rings on for long after its shot, unless it says so with "over".
     for (const s of shot.sounds || []) {
       known(s.play, i);
       const loop = s.loop ?? all[s.play].kind === 'loop';
@@ -94,9 +99,12 @@ export function cuesOf(plan) {
           : typeof s.lasts === 'number'
             ? at + s.lasts
             : when(s.lasts) + (s.over || 0);
+      // In a very short shot, what comes last is not seen any more. Then it isn't heard either.
+      if (end - at < 0.05) continue;
       // hit: true puts the loudest moment of the sound on the time, which is what the eye expects from a bang.
       cues.push({
         ...s,
+        lasts: undefined, // it may be a word, and until says the same in seconds
         at: shot.from + at,
         hit: (s.hit ?? (!loop && !s.lasts)) ? shot.from + at : undefined,
         until: shot.from + end,

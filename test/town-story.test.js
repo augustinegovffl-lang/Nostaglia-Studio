@@ -186,6 +186,24 @@ test('everything in the lists of the page can be chosen for any line', () => {
   assert.equal(choices.cleanNotes({ place: 'the moon', do: 'constructor', camera: 5 }), null);
 });
 
+test('the weather in the words is the weather in the picture, until something else is said', () => {
+  const lines = [
+    ['In this town, it rains every day.', 'rain', ['rain']],
+    ['So everybody owns a boat.', 'rain', ['rain']],
+    ['Then it snowed.', 'snow', ['snow']],
+    ['The mayor blamed me.', 'snow', ['snow']],
+    ['Then the sun came out.', 'day', []],
+  ];
+  const plan = directTown({ title: 'weather', scenes: lines.map(([narration]) => ({ narration })) }, { settings });
+  const falling = (s) => (s.effects || []).map((e) => e.kind).filter((kind) => kind === 'rain' || kind === 'snow');
+  assert.deepEqual(
+    plan.shots.map((s) => [s.says, s.mood, falling(s)]),
+    lines,
+  );
+  const hats = directTown({ title: 'hats', scenes: [{ narration: 'In this town, it rained hats.' }] }, { settings });
+  assert.deepEqual(falling(hats.shots[0]), [], 'hats fall from a dry sky');
+});
+
 test('strange, short and empty lines still make a plan', () => {
   for (const lines of [
     ['Hi.'],

@@ -95,6 +95,7 @@ export function checkEpisode(episode, { every = 3, only = null } = {}) {
     const main = [shot.camera?.focus, shot.camera?.on].flat().filter((id) => typeof id === 'string' && set.actors.has(id));
     const before = new Map();
     const jumped = new Map();
+    const latest = new Map();
     let seen = 0;
     let hidden = 0;
     for (let f = first; f <= last; f += every) {
@@ -102,13 +103,23 @@ export function checkEpisode(episode, { every = 3, only = null } = {}) {
       const k = t - shot.from;
       const spots = [];
       for (const a of set.actors.values()) {
-        if (a.animal) continue;
+        if (a.animal || a.away) continue;
         a.show(k, null);
         const move = a.doing(k);
         const held = a.spec.at?.length > 2;
         const floor = held ? a.spec.at[1] : shot.place ? 0 : null;
         const chest = a.person.J.chest.getWorldPosition(new THREE.Vector3());
         spots.push([a, chest, move]);
+        // Nobody stands as still as a photo, and nobody is suddenly somewhere else.
+        const body = ['chest', 'head', 'handR', 'handL'].map((n) => a.person.J[n].getWorldPosition(new THREE.Vector3()));
+        const old = latest.get(a.id);
+        const still = old && body.every((p, n) => p.distanceTo(old.body[n]) < 0.006);
+        latest.set(a.id, { chest, move, body: still ? old.body : body, since: still ? old.since : k });
+        if (still && k - old.since > 1.2)
+          say(i + 1, t, 'frozen', { who: a.id, text: `${a.id} is as still as a photo (${move})` }, a.spec.extra ? 0.2 : 0.7);
+        const far = old ? chest.distanceTo(old.chest) : 0;
+        if ((far * fps) / every > 24 && !LOOSE.has(move) && !LOOSE.has(old.move))
+          say(i + 1, t, 'sudden jump', { who: a.id, text: `${a.id} is suddenly ${round(far / 2, 1)} m further on (${move})` }, 1);
         if (LOOSE.has(move) || a.spec.steady === false || a.spec.lift) {
           before.delete(a.id);
           jumped.set(a.id, k);

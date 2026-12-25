@@ -75,6 +75,15 @@ export const MOODS = {
     stars: 0,
     lamps: 0.8,
   },
+  snow: {
+    sun: { from: [-0.4, 0.74, 0.5], tint: '#e9f0ff', power: 1.25, soft: 0.14 },
+    sky: { top: '#9db4d2', low: '#dbe6f2', power: 1.05 },
+    ground: { tint: '#c3d1e4', power: 0.42 },
+    view: { top: '#7f97b6', low: '#cfdbe8', haze: '#c2cfde', far: [32, 210] },
+    grade: { exposure: 0.74, tint: [0.98, 1, 1.03], sat: 1.12, contrast: 1.08 },
+    stars: 0,
+    lamps: 0.8,
+  },
   room: {
     sun: { from: [-0.5, 0.72, 0.62], tint: '#ffe6c0', power: 2.5, soft: 0.06 },
     sky: { top: '#fff2dd', low: '#ffe9d0', power: 1.25 },

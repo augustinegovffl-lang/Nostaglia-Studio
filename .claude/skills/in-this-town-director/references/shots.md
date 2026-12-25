@@ -28,7 +28,7 @@ About a third of an episode is wide or full, a third medium, a third close. Afte
 
 ## Light tells the time
 
-`morning` pale and soft, `day` clear, `golden` warm and long shadows for feelings and for the ending, `dusk`, `night` with street lamps and lit windows for trouble, `rain` for bad luck, `club` for parties. Change it at least once per episode. A face always has more light on it than what is behind it.
+`morning` pale and soft, `day` clear, `golden` warm and long shadows for feelings and for the ending, `dusk`, `night` with street lamps and lit windows for trouble, `rain` for bad luck, `snow` for winter and for quiet, `club` for parties. Change it at least once per episode. A face always has more light on it than what is behind it.
 
 ## Background life
 

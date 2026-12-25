@@ -29,7 +29,15 @@ export const PLACE = {
   club: ['club', true, 'Nightclub'],
 };
 
-export const LIGHT = { morning: 'Morning', day: 'Daytime', golden: 'Low golden sun', dusk: 'Evening', night: 'Night', rain: 'Rain' };
+export const LIGHT = {
+  morning: 'Morning',
+  day: 'Daytime',
+  golden: 'Low golden sun',
+  dusk: 'Evening',
+  night: 'Night',
+  rain: 'Rain',
+  snow: 'Snow',
+};
 
 export const WHO = {
   kevin: 'Kevin',
