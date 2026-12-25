@@ -20,7 +20,8 @@ import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAsset
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
+import { activeRun, carryOn, closeLine, forgetLeft, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun } from './src/runs.js';
+import { onlyHere, setOnlyHere } from './src/alone.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
@@ -209,7 +210,17 @@ async function handle(req, res) {
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
 
-    if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
+    if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns(), left: listLeft(), onlyHere: onlyHere() });
+    // The videos that wait for their turn, and those that were not finished when the app closed.
+    if (a === 'queue' && m === 'POST') {
+      const { what, projectId } = await readBody(req);
+      if (what === 'carry-on') carryOn();
+      else if (what === 'forget') forgetLeft();
+      else if (what === 'first') putFirst(projectId);
+      else throw new HttpError(400, 'unknown change');
+      return send(res, 200, { runs: listRuns(), left: listLeft() });
+    }
+    if (a === 'only-here' && m === 'PUT') return send(res, 200, { onlyHere: setOnlyHere((await readBody(req)).on) });
     if (a === 'choices' && m === 'GET') {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
       return send(res, 200, { looks, lights: Object.entries(LIGHTS).map(([id, { label }]) => ({ id, label })), rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
@@ -601,12 +612,14 @@ let closing = false;
 async function shutDown() {
   if (closing) return;
   closing = true;
+  closeLine();
   stopAll();
   await stopComfy();
   process.exit(0);
 }
 
 export function createServer() {
+  openLine();
   return http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       const status = err.status || (/not found|already running|no scenes|required/i.test(err.message) ? 400 : 500);

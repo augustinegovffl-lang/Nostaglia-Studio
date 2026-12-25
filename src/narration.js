@@ -6,8 +6,9 @@ import path from 'node:path';
 import { RATE, decode } from './mix.js';
 import { mediaDir, mediaOf } from './shot-files.js';
 import { fingerprint } from './storyboard.js';
-import { MODEL, narratorVoice, perform } from './elevenlabs.js';
+import { canPerform, MODEL, narratorVoice, perform } from './elevenlabs.js';
 import { canListen, hear } from './own.js';
+import { listVoices, speakLines } from './voice.js';
 
 export const isNarrated = (options) => ['nostalgia', 'scenes'].includes(options.kind) && options.narrator === true;
 
@@ -37,8 +38,9 @@ export const currentTake = (project, scene) => {
   return take && speaks(scene) && take.key === lineKey(scene) ? take : null;
 };
 // One changed line means a new take, because the feeling runs through all of it. A line with somebody's own recording needs none.
-export const needsTake = (project) => isNarrated(project.options)
-  && project.scenes.some((s) => speaks(s) && !currentTake(project, s) && !mediaOf(project, s.id).recording);
+// Lines of the free voice are said again as soon as the real narrator can be asked, unless he just failed (better: false).
+export const needsTake = (project, { better = true } = {}) => isNarrated(project.options)
+  && project.scenes.some((s) => speaks(s) && !mediaOf(project, s.id).recording && (!currentTake(project, s) || (better && currentTake(project, s).spare && canPerform())));
 
 const plain = (word) => word.toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
@@ -164,6 +166,26 @@ export async function recordTake(project, { workDir, onStop = () => {} }) {
     writeWav(path.join(dir, name), parts[i]);
     return { sceneId: scene.id, file: name, seconds: parts[i].length / RATE, key: lineKey(scene) };
   });
+}
+
+// The same lines in a free voice of this Mac, for when ElevenLabs can't or may not be asked. It can't act, so the cues are left out.
+export async function recordSpare(project, { workDir, onStop = () => {} }) {
+  const [voice] = await listVoices();
+  if (!voice) throw new Error('this computer has no voice of its own either');
+  const dir = mediaDir(project.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = project.scenes.filter(speaks).map((scene) => {
+    const file = `line-${scene.id.replaceAll('-', '').slice(0, 8)}-${Date.now()}.wav`;
+    return { scene, file, target: path.join(dir, file), pieces: [{ text: spokenOnly(scene.narration), pitch: 1, speed: 0.85, gain: 0, pause: 0, swing: 0, lift: 0 }] };
+  });
+  await speakLines(lines, { voice: voice.name, pitch: 1, workDir }, (child) => onStop(() => child.kill('SIGKILL')));
+  const takes = [];
+  for (const { scene, file, target } of lines) {
+    const sound = level(await decode(target));
+    writeWav(target, sound);
+    takes.push({ sceneId: scene.id, file, seconds: sound.length / RATE, key: lineKey(scene), spare: true });
+  }
+  return takes;
 }
 
 export function setTake(project, sceneId, take) {
