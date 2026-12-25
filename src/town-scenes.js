@@ -2,6 +2,7 @@
 // their best friend, drives a canoe through a street, or finds out who sold the pictures. They are written like the big moments in
 // town-moments.js (see there for what c can do), and they know who works in a shop and what everything costs.
 import { AT_THE_COUNTER, POSTS, wordTime } from './town-reader.js';
+import { SHOWS } from './town-show.js';
 
 const RAD = Math.PI / 180;
 const TOP = 2.05; // how high every counter is
@@ -139,6 +140,7 @@ function kneel(t) {
 const secretsOf = (c, who) => c.facts.filter((f) => f.aside && f.i < c.f.i && (!who || f.star === who)).map((f) => f.name);
 
 export const SCENES = {
+  ...SHOWS,
   // The rule itself: somebody pays with it, and the queue behind them is long.
   pay(c) {
     const D = deskOf(c);
@@ -471,8 +473,20 @@ export const SCENES = {
       .slice(0, 4)
       .forEach((q, i) => c.extra(i, { at: q, face: 60 + 40 * i, do: ['whisper', 'stand', 'think', 'stand'][i], feel: 'calm', look: who }));
     c.sound('ding', 0.04, { gain: -11 });
+    if (c.f.moment.kick) {
+      c.sound('impact-low', 0.03, { gain: -5 });
+      c.sound('metal-smash', 0.05, { gain: -12, lasts: 0.9, out: 0.4 });
+      c.effect('chips', {
+        from: 0.03,
+        at: [door.at[0], 2.6, door.at[1]],
+        count: 40,
+        spread: 2.4,
+        tints: ['#8a5a3a', '#a9724a', '#6b4630'],
+      });
+    }
     c.sound('door-slam', 0.3, { gain: -20 });
     return c.film({
+      ...(c.f.moment.kick && { shake: [[0.03, 0.7]] }),
       on: who,
       size: 'full',
       from: door.face + 24,
@@ -1160,19 +1174,20 @@ export const SCENES = {
   },
   // It had the right to remain silent, and it does.
   jail(c) {
-    const { what } = c.f.moment;
-    const greg = c.star && !c.isBeast(c.star) ? c.star : 'greg';
+    const { what, who, term } = c.f.moment;
+    const greg = !who && c.star && !c.isBeast(c.star) ? c.star : 'greg';
     const lost = c.facts
       .slice(0, c.f.i)
       .reverse()
       .find((f) => f.item === what && f.star !== greg && !c.isBeast(f.star));
-    const poor = lost?.star || 'dad';
+    const poor = who ? who !== 'baby' && who : lost?.star || 'dad';
     const T = c.word;
     const cell = c.f1.spots.cell.at;
     c.hold(0.75, 2.2);
     if (what === 'canoe')
       c.thing('canoe', { at: [cell[0] - 0.24, 0.05, cell[1] + 0.2], turn: 6, size: 0.62, stand: true, tag: lost?.moment?.state || 'USED' });
-    else c.thing(what, { at: [cell[0], 0, cell[1]], size: 2.6 });
+    else if (who === 'baby') c.thing('baby', { at: [cell[0] + 0.5, 0, cell[1] + 0.9], turn: -12, size: 1.35 });
+    else if (what) c.thing(what, { at: [cell[0], 0, cell[1]], size: 2.6 });
     c.put(greg, {
       at: [0.1, 0.4],
       face: 12,
@@ -1184,13 +1199,14 @@ export const SCENES = {
       feel: 'stern',
       look: 'camera',
     });
-    c.out.stamps = [{ text: 'GUILTY', at: `${c.last}+0.2`, y: 0.34 }];
+    c.out.stamps = [{ text: term?.toUpperCase() || 'GUILTY', at: `${c.last}+0.2`, y: 0.34 }];
     c.out.captionAt = 0.66;
     c.out.lamps = [
       { at: [1.7, 4.9, 4.4], tint: '#ffe6c4', power: 46, reach: 13 },
       { at: [3.4, 5.4, 1.8], tint: '#fff1da', power: 15, reach: 12 },
     ];
-    if (poor !== greg) c.put(poor, { at: [cell[0] + 1.18, -0.5], face: 312, do: 'wail', feel: 'cry', look: 'nothing' });
+    if (poor && poor !== greg)
+      c.put(poor, { at: [cell[0] + (what ? 1.18 : 0.45), -0.5], face: 312, do: 'wail', feel: 'cry', look: 'nothing' });
     c.sound('metal-smash', T, { gain: -18 });
     c.sound('rattle-1', `${T}+0.1`, { gain: -11 });
     c.sound('thud-2', `${c.last}+0.2`, { gain: -5 });
@@ -1683,6 +1699,9 @@ const NEEDS = {
   answer: open,
   reveal: open,
   hug: (c) => !c.f1.deck,
+  show: (c) => !c.f1.deck,
+  ban: (c) => !c.f1.deck,
+  twins: (c) => !c.f1.deck,
 };
 export function possible(c) {
   const { kind } = c.f.moment;
@@ -1710,6 +1729,13 @@ export function queue(c) {
 }
 // What is always there, whatever happens: a sign over the counter that says what everything costs.
 export function decorate(c) {
+  // Whatever landed on somebody's head stays there until the story goes somewhere else.
+  for (const [who, { kind, at, look }] of c.scene.worn || []) {
+    const person = c.out.people.find((p) => p.who === who && !p.extra);
+    if (!person || c.out.things.some((o) => o.stick?.to === who && o.stick.bone === 'head')) continue;
+    person.look2 = { hat: null };
+    c.thing(kind, { ...look, at: [0, 0, 0], stick: { to: person.as || who, bone: 'head', at, fit: true } });
+  }
   if (!c.f.coin || !counter(c)) return;
   const D = deskOf(c);
   const high = c.f1.size[2];

@@ -59,6 +59,8 @@ export const FEELINGS = {
   huss: { blush: 1, round: 0.8, open: 0.5, wide: 0.5, browY: 22, browTilt: -0.24, smile: 0, sweat: 0.8 },
   hopeful: { eye: 1.2, browY: 20, browTilt: -0.3, smile: 0.6, low: 0.1 },
   wise: { lid: 0.44, smile: 0.35, browY: 4 },
+  yawn: { lid: 0.86, open: 1.15, round: 0.75, wide: 0.66, browY: 18, browTilt: -0.2, smile: 0 },
+  sneeze: { arc: -1, browY: -6, browTilt: 0.3, open: 0.62, teeth: 1, smile: -0.2, blush: 0.8 },
 };
 export const feeling = (name, more) => ({ ...REST, ...FEELINGS[name], ...more });
 export const blendFeelings = (a, b, p) => {

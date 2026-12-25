@@ -4,6 +4,7 @@ import { Batch, add, ball, clamp, dice, drift, group, hash, mix, paint, pick, pl
 import { Face, feeling, talking } from './faces.js';
 import { bar, lock, round } from './people.js';
 import { PROPS, PROP_GRIP } from './props.js';
+import { STOCK, STOCK_GRIP } from './stock.js';
 
 const TAU = Math.PI * 2;
 // A ticket from the police, or any other bit of paper with a few big words on it.
@@ -20,6 +21,7 @@ function fine(parent, text) {
 
 const make = {
   ...PROPS,
+  ...STOCK,
   // Breakfast for the way down.
   cereal(g) {
     const b = new Batch();
@@ -712,6 +714,7 @@ export function thing(parent, kind, { at = [0, 0, 0], turn = 0, size = 1, ...o }
 // How each thing sits in a hand: [place next to the hand, how it is tipped].
 const GRIP = {
   ...PROP_GRIP,
+  ...STOCK_GRIP,
   cereal: [[0, 0.1, 0.36]],
   spoon: [
     [0, 0.08, 0.12],

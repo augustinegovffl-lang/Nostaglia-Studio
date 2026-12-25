@@ -1,6 +1,7 @@
 // Reads a finished story line by line, the way a director does before the first rehearsal: who is in it, what happens and on
 // which word, where it is and when. What the story writer filled in for a scene ("stage") comes first; the words say the rest.
 import { wordsOf } from '../public/film/timing.js';
+import { banned, inStock, twins } from './town-stock.js';
 
 const plain = (w) =>
   w
@@ -103,6 +104,10 @@ const VERBS = [
   [/\bbeg(s|ged|ging)?\b/i, { do: 'beg', feel: 'sad' }],
   [/\bhug(s|ged|ging)?\b/i, { do: 'hug', feel: 'sweet' }],
   [/\b(hungry|starving)\b/i, { do: 'hungry', feel: 'hopeful' }],
+  [/\bsneez(es|ed|e|ing)\b/i, { do: 'sneeze', feel: 'sneeze', sound: ['slap', -9] }],
+  [/\byawn\w*\b/i, { do: 'yawn', feel: 'yawn', sound: ['sigh', -9] }],
+  [/\b(vibrat\w+|shiver\w*|trembl\w+|shak(es|ing)|freez(es|ing)|froze to)\b/i, { do: 'shiver', feel: 'panic', sound: ['rattle-2', -14] }],
+  [/\bh(eld|olds?|olding) (his|her|their|my|your|its) (breath|nose)s?\b/i, { do: 'hold-breath', feel: 'puffed' }],
   [/\bknock\w*\b/i, { do: 'flinch', feel: 'suspicious', sound: ['thud-2', -7], times: 3 }],
   [/\b(bell|phone|alarm) (rang|rings)\b/i, { feel: 'shocked', sound: ['ding', -8], times: 2 }],
   [/\b(danc\w+)\b/i, { do: 'dance', feel: 'laugh' }],
@@ -225,7 +230,7 @@ const MOMENTS = [
   ],
   ['lights', /\b(turn(ed|s)|switch(ed|es)|put) on (a|the|every|all|his|her|my|their)\b|\blights? (came|went|comes|goes) on\b/i],
   ['climb', /\bclimb(ed|s|ing)?\b/i],
-  ['drive', /\b(drove|drives?|driving)\b/i],
+  ['drive', /(?<!\b(?:cars?|traffic|they) )\b(drove|drives?|driving)\b/i],
   ['door', /\b(open\w*|clos\w+|slam\w*|shut)\s+(the|her|his|my|their)\s+(front\s+)?door\b/i],
   ['wall', /\bthrough\s+(a|the|two|three|every|another|his|her)\s+(\w+\s+)?(wall|fence|window)s?\b/i],
   ['rain', /\brain(ed|ing|s)\s+(?!all|every|again|on\b|for\b|until\b)/i],
@@ -236,7 +241,10 @@ const MOMENTS = [
   ],
   ['grab', /\b(stole|steals?|snatch\w*|grabbed|took)\s+(my|the|his|her|a|our)\b/i],
   ['dive', /\b(dived?|dove|tackl\w+|jumped on|caught)\b/i],
-  ['crash', /\b(crash\w*|fell|falls|falling|lands|landed|drops? (out|from|on|in)|dropped (out|from|on|in))\b/i],
+  [
+    'crash',
+    /\b(crash\w*|(?:fell|falls|falling)(?! (?:asleep|in love|silent|quiet|for|behind|sick|apart)\b)|lands|landed|drops? (out|from|on|in)|dropped (out|from|on|in))\b/i,
+  ],
   ['appear', /\bappear(s|ed)?\b|\bpop(s|ped) (up|out)\b/i],
   ['stare', /\b(did not care|didn't care|said nothing|did(n't| not) blink|stared|stares)\b/i],
   ['bus', /\b(for|the|a|my|last) (school )?bus\b(?! stop)/i],
@@ -246,6 +254,26 @@ const MOMENTS = [
   ],
 ];
 const NEEDS_BEAST = ['grab', 'dive'];
+// What somebody does while they show us something. Everything else is worth a picture of its own.
+const WEAK = new Set([
+  undefined,
+  null,
+  'rain-money',
+  'think',
+  'walk',
+  'point',
+  'press',
+  'hold-up',
+  'carry',
+  'transform',
+  'shrug',
+  'offer',
+  'sit',
+  'wave',
+]);
+const OWNS = /\b(owns?|has|have|had|bought|buys|got|gets|built|builds|brought|won|stole|made)\b(\W+[\w']+){0,3}\W*$/i;
+// Things that somebody holds without the storeroom. They are only half as good.
+const PLAIN = new Set([null, 'cash', 'moneybag', 'newspaper', 'sandwich', 'briefcase', 'bag', 'balloon', 'cup']);
 
 // Shops, secrets and pointing fingers. These win from the list above, and they know more than a word: who it is about, or what
 // changes hands. m: the match, x: what is known about the line. Nothing comes back when the words mean something else.
@@ -308,6 +336,17 @@ const DEALS = [
     (m, x) => x.person && {},
   ],
   [
+    'enter',
+    /\b(?:kick(?:ed|s)|br(?:oke|eaks)|smash(?:ed|es)) (?:down |in |open )?(?:the|his|her|my|their) (?:front )?door\b/i,
+    (m, x) => x.person && { kick: true },
+  ],
+  [
+    'jail',
+    /\b(?:got|gets|sentenced to|for) (\w+(?: hundred| thousand)?) years?\b(?! (?:old|ago|later))|\b(?:went|goes|sent|sentenced|dragged|thrown) (?:\w+ )?(?:to|in|into) (?:jail|prison)\b/i,
+    (m, x) =>
+      (!m[1] || /^(got|gets|sent)/i.test(m[0])) && (x.person || x.stock) && { who: x.stock || x.star, term: m[1] && `${m[1]} years` },
+  ],
+  [
     'broke',
     /\b(?:(?:did|does)(?:n't| not) have|had no|has no|ran out of) (?:any |a |enough |more )?([a-z]+)\b/i,
     (m, x) => x.coin && x.person && m[1].toLowerCase().replace(/s$/, '') === x.coin.replace(/s$/, '') && {},
@@ -354,6 +393,7 @@ const OWNED = {
   moon: ['square', false],
 };
 const SHE = new Set(['mom', 'grandma', 'aunt', 'girl', 'woman', 'cashier']);
+const HE = new Set(['mike', 'dad', 'mayor', 'greg', 'chad', 'dave', 'uncle', 'king']);
 // Who works where. They stand behind the counter, and everybody else in front of it.
 export const POSTS = { shop: 'cashier', bank: 'banker' };
 
@@ -370,7 +410,7 @@ const PLACES = [
   ['office', true, /\b(mayor'?s office|town hall|city hall|court|judge|election|meeting|the king)\b/i],
   ['club', true, /\b(night ?club|disco|dance floor|birthday party)\b/i],
   ['kitchen', true, /\b(kitchen|fridge|breakfast|oven|dishes|laundry|washing machine)\b/i],
-  ['bedroom', true, /\b(my bed|bedroom|pillow|woke up|under the bed)\b/i],
+  ['bedroom', true, /\b((my|his|her|their) bed|(to|in|into|under) (the )?bed|bedroom|pillow|woke up)\b/i],
   ['diner', true, /\b(diner|restaurant|caf[eé]|waiter)\b/i],
   ['classroom', true, /\b(teacher|classroom|homework|headmaster|exam)\b/i],
   ['gym', true, /\bgym\b/i],
@@ -412,6 +452,7 @@ const WHEELS = [
   ['police', /\bpolice cars?\b/i],
   ['open', /\b(cars?|taxis?|trucks?|vans?|limo(usine)?|convertible)\b/i],
 ];
+const FOR_ALL = /\bfor (everybody|everyone|all of us|the (whole|entire) (town|school|class|street))\b/i;
 const CROWDS =
   /\b(everybody|everyone|the whole (town|school|class|street)|people|guests|guards|kids|children|students|teachers|sons|men|women|neighbou?rs|they all|all of them|nobody|crowd|class)\b/i;
 const YOUNG = /\b(kids|children|students|sons|class|brothers|sisters|boys|girls)\b/i;
@@ -471,9 +512,10 @@ const regular = (id) =>
   })[id] || id;
 
 export function readStory({ scenes = [], cast = {} }) {
-  const memory = { other: null, beast: null, talked: null, goose: null, they: null, spot: null, at: {} }; // at: the line in which somebody was last talked about
+  const memory = { other: null, beast: null, talked: null, goose: null, they: null, spot: null, shown: new Set(), at: {} }; // at: the line in which somebody was last talked about
   const known = new Set(Object.keys(cast || {}).map(regular));
   const whole = scenes.map((scene) => scene.narration || '').join(' ');
+  const byName = /\bkevin\b/i.test(whole); // Kevin is "Kevin" in this story, and not "I"
   const beings = [...BEASTS, ...ALIVE.filter(([, any]) => new RegExp(`${any.source} ${DEEDS}\\b`, 'i').test(whole))];
   const facts = scenes.map((scene, i) => {
     const kept = scene.aside ? structuredClone(memory) : null; // a secret that somebody tells is a story of its own
@@ -533,8 +575,13 @@ export function readStory({ scenes = [], cast = {} }) {
     const subject = first([...REGULARS, ...OTHERS], named);
     const pronoun = /\b(he|she|him|her)\b/i.exec(named);
     const here = mentions.find((id) => id !== 'kevin');
-    if (pronoun && !here && memory.other) mentions.push(memory.other);
-    const other = here || memory.other;
+    // "Mom put a bucket on Kevin's head. He bought a burger." That is not Mom.
+    const him = pronoun && /^h(e|im)$/i.test(pronoun[1]);
+    const mixedUp = pronoun && !here && (him ? SHE : HE).has(memory.other);
+    const rather = mixedUp && memory[him ? 'he' : 'she'];
+    const lately = rather && (rather !== 'kevin' || byName) ? rather : memory.other;
+    if (pronoun && !here && lately) mentions.push(lately);
+    const other = here || lately;
     const knocks = /\bknock\w*\b/i.test(told);
     let star = knocks
       ? 'kevin'
@@ -550,7 +597,10 @@ export function readStory({ scenes = [], cast = {} }) {
       .map(([kind, , many]) => ({ kind, many: many.test(told) || /\b(hundred|thousand|dozens|all the)\b/i.test(told) }));
     for (const p of stage.props || [])
       if (beings.some(([k]) => k === p) && !beasts.some((b) => b.kind === p)) beasts.push({ kind: p, many: false });
-    const goose = /\bthe (mayor|doctor|king|teacher|judge) is (a|also a) (goose|pigeon|rabbit|dog|cat)\b/i.exec(text);
+    const goose =
+      /\bthe (mayor|doctor|king|teacher|judge) (?:is|was|became|turned into) (?:now )?(a|also a) (goose|pigeon|rabbit|dog|cat)\b/i.exec(
+        text,
+      );
     if (goose) memory.goose = { ...memory.goose, [goose[1].toLowerCase()]: goose[3].toLowerCase() }; // from now on he is one
     if (goose)
       for (let n = beasts.length - 1; n >= 0; n -= 1) if (beasts[n].kind === goose[3].toLowerCase() && !beasts[n].many) beasts.splice(n, 1);
@@ -656,6 +706,7 @@ export function readStory({ scenes = [], cast = {} }) {
       victim: [memory.subject, memory.he, memory.other, 'kevin'].find((id) => isPerson(id) && id !== star),
       owner: memory.owns && memory.owns.line === scene.line ? memory.owns.who : null,
       boat: memory.boat && i - memory.boat.i < 5 ? memory.boat.who : null,
+      stock: /\bbab(y|ies)\b/i.test(told.split(' ').slice(0, 3).join(' ')) ? 'baby' : null, // the only thing in the storeroom that can go to jail
     };
     for (const [kind, sign, fits] of moonTalks ? [] : DEALS) {
       const m = !quotes.length && sign.exec(told);
@@ -724,6 +775,38 @@ export function readStory({ scenes = [], cast = {} }) {
     const wheels = WHEELS.find(([, sign]) => sign.test(told))?.[0] || (['ram', 'drive'].includes(moment?.kind) ? 'open' : null);
     const verb = VERBS.map(([sign, act]) => ({ m: sign.exec(told), act })).find((x) => x.m);
     const act = { ...(verb && !quotes.length ? { ...verb.act, at: where(verb.m) } : {}) };
+    // Nothing big happens. Then something forbidden gets a sign, a name in the plural gets a whole crowd, and whatever the storeroom
+    // has turns up on its word.
+    const stock = !scene.aside && !stage.moment && !thing && inStock(quotes.length ? spoken : told);
+    if (!moment && !scene.aside && !stage.moment) {
+      const signs = quotes.length ? [] : banned(told).map((x) => ({ text: x.text, at: where(x) }));
+      const same = twins(told);
+      // Whoever makes the law: "The cat banned Mondays", and the cat is the mayor these days.
+      const lawmaker = (line, or) => {
+        const id = whom(line.split(/\b(?:made|declared|banned|outlawed|forbade)\b/i)[0]);
+        const named2 = Object.entries(memory.goose || {}).find(([, kind]) => kind === id)?.[0];
+        return /\b(somebody|someone|nobody|they)\b/i.test(line) ? null : named2 || id || or;
+      };
+      if (signs.length) moment = { kind: 'ban', at: signs[0].at, signs, by: lawmaker(told, star) };
+      else if (same) moment = { kind: 'twins', at: where(same), of: same.who, count: same.count };
+    }
+    // What somebody owns is worth more than whatever else happens in the line: "Nobody argued, because Grandma owns a tank."
+    const owns = stock?.way === 'large' && !quotes.length && OWNS.test(told.slice(0, stock.index));
+    if (!moment && stock && PLAIN.has(item) && (owns || WEAK.has(quotes.length ? undefined : verb?.act.do))) {
+      const { index, end, ...what } = stock;
+      const last = (quotes.length ? spoken : told).slice(index, end).split(' ').at(-1);
+      const on = /\bon (his|her|my|their|[\w']+(?: \w+'s)?) head\b/i.exec(told)?.[1];
+      moment = {
+        kind: 'show',
+        at: quotes.length ? words.findIndex((w, n) => inside(n) && plain(w) === plain(last)) : where({ index: end - last.length }),
+        ...what,
+        of: what.way === 'worn' && on ? whom({ his: 'him', her: 'her', my: 'me', their: 'him' }[on.toLowerCase()] || on) : undefined,
+      };
+      // The same thing is only a surprise once.
+      const name = `${what.what} ${what.count > 3}`;
+      if (moment.at < 0 || memory.shown.has(name)) moment = null;
+      else memory.shown.add(name);
+    } else if (stock?.way === 'small' && ['eat', 'drink'].includes(verb?.act.do)) act.hold = stock;
     const given = actors.find((a) => a.who === star);
     if (given && given.was && !['stand', 'look'].includes(given.was) && given.do !== act.do) {
       act.do = given.do;
@@ -789,14 +872,17 @@ export function readStory({ scenes = [], cast = {} }) {
         feel: verb?.act.feel || 'calm',
         none: /nobody/i.test(loud[0]),
       };
+    if (crowd && FOR_ALL.test(told) && !moment) {
+      const gift = stock?.way === 'small' ? stock : PLAIN.has(item) ? null : item;
+      if (gift) Object.assign(crowd, { do: 'present', feel: 'happy', hold: gift, gift: true }); // and everybody gets one
+    }
     if (crowd) {
       crowd.young = YOUNG.test(told) || (known.size > 3 && !loud);
       crowd.sons = /\bsons\b/i.test(told);
     }
     // After hard words the picture is of whoever heard them.
     const heard = QUIET.test(told) && !quotes.length && !crowd && !subject && memory.heard?.i === i - 1 ? memory.heard.who : null;
-    if (!star && !moment && !beasts.length && !crowd)
-      star = scene.aside ? teller : heard || (memory.other && pronoun ? memory.other : 'kevin');
+    if (!star && !moment && !beasts.length && !crowd) star = scene.aside ? teller : heard || (other && pronoun ? other : 'kevin');
     if (speaker && listener) memory.heard = { who: listener, i };
 
     const set = stage.set && SETS[stage.set];
@@ -817,7 +903,7 @@ export function readStory({ scenes = [], cast = {} }) {
           ? { name: set[0], inside: set[1] }
           : spot
             ? { name: spot[0], inside: spot[1] }
-            : moment?.kind === 'out'
+            : moment?.kind === 'out' || moment?.out
               ? { name: 'outside', inside: false }
               : back?.place || (scene.aside ? { name: 'bedroom', inside: true } : null);
     if (place) memory.place = place;

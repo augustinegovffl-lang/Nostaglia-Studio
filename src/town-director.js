@@ -695,6 +695,12 @@ const NOISE = {
   toilet: 'bark',
 };
 const WOODS = ['#8a5a3a', '#d9a86a', '#6f7f8f', '#a5532f']; // no two staircases are the same
+// A thing to hold: its name, or everything the storeroom knows about it.
+const heldAs = (o) => {
+  if (typeof o === 'string') return { kind: o };
+  const { what, way, words, index, end, count, wide, tall, out, ...look } = o;
+  return { kind: what, ...look };
+};
 const TWO_HANDS = new Set([
   'clap',
   'write',
@@ -1377,7 +1383,7 @@ function quiet(c, scene, memory) {
       const held = act.hold || (f.item && !f.crowd && !(post && f.item === 'switch') ? f.item : null);
       if (held) {
         const list = [held].flat();
-        spec.hold = list.map((kind, n) => ({ kind, hand: n ? 'R' : list.length > 1 ? 'L' : 'R' }));
+        spec.hold = list.map((kind, n) => ({ ...heldAs(kind), hand: n ? 'R' : list.length > 1 ? 'L' : 'R' }));
         const doing = spec.beats.find((b) => b.do)?.do || spec.do;
         if (list.length < 2 && TWO_HANDS.has(doing) && !['offer'].includes(doing)) spec.hold = undefined;
         else if (!act.do && spec.do === 'stand' && !said) spec.do = 'hold-up';
@@ -1534,7 +1540,7 @@ function quiet(c, scene, memory) {
         : f.crowd.feel === 'happy'
           ? ['happy', 'laugh', 'happy']
           : f.crowd.feel || 'calm',
-      ...(f.crowd.hold && { hold: f.crowd.hold }),
+      ...(f.crowd.hold && { hold: { ...heldAs(f.crowd.hold), hand: 'R' } }),
       ...(f.crowd.o && { o: f.crowd.o }),
       ...(go || quirk === 'creep'
         ? {
@@ -1690,7 +1696,7 @@ function quiet(c, scene, memory) {
   else if (f.crowd?.sons) {
     const [x, y, z, x2, y2, z2] = SONS[(f.hand?.again || 0) % SONS.length];
     camera = nearer({ eye: [x, y, z], aim: [18, 4.6, 66.1], eyeTo: [x2, y2, z2], aimTo: [18, 4.9, 66.1], lens: 53 }, f.hand?.size);
-  } else if (!on) camera = everybody(c, f.hand);
+  } else if (!on || (f.crowd?.gift && !f.hand?.size)) camera = everybody(c, f.hand);
   else if (act.go && !said)
     camera = {
       on,

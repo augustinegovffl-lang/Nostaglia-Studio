@@ -13,6 +13,7 @@ const { clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/ti
 const { tooAlike } = await import('../public/film/framing.js');
 const { PARKED, TOWER, ground, inCar, slope } = await import('../public/film/places.js');
 const choices = await import('../public/film/choices.js');
+const { STOCK, banned, howMany, inStock, twins } = await import('../src/town-stock.js');
 const { engine, names } = await import('../scripts/town/names.mjs');
 const { groupWords, placeCaption } = await engine('captions');
 const known = await names();
@@ -438,6 +439,56 @@ test('whoever says something to me looks at me, whatever name is in it', () => {
   const people = everybody(plan.shots.find((s) => s.says.includes('Dad?')));
   assert.equal(people.find((p) => p.talk).look, 'kevin');
   assert.ok(!people.some((p) => p.who === 'dad'), 'so nobody sends for the real one');
+});
+
+test('things turn up on their word, next to the right person', () => {
+  const plan = directLines(
+    'In this town, it is illegal to smile.',
+    'Nobody argued, because Grandma owns a tank.',
+    'Chad bought forty bags of pepper.',
+    "Mom put a bucket on Kevin's head.",
+    'He bought a burger.',
+    'By lunch, the town had two hundred mayors.',
+    'Mike got ten years.',
+    'It was the mayor, in his pajamas, with a teddy bear.',
+  );
+  const shot = (words) => plan.shots.find((s) => s.says.includes(words));
+  const things = (words, kind) => (shot(words).things || []).filter((o) => o.kind === kind);
+  const people = (words) => everybody(shot(words)).map(nameOf);
+  assert.equal(things('smile', 'nosign')[0].text, 'SMILING');
+  const [tank] = things('tank', 'tank');
+  assert.match(tank.enter.at, /^tank/, 'it lands on its own word');
+  assert.deepEqual(people('tank'), ['grandma']);
+  assert.ok(things('pepper', 'shaker').length > 6, 'forty is a heap');
+  assert.equal(things('bucket', 'bucket')[0].stick.to, 'kevin');
+  assert.ok(people('bucket').includes('mom'));
+  assert.equal(everybody(shot('burger')).find((p) => p.hold)?.hold.kind, 'burger');
+  assert.equal(things('burger', 'bucket').length, 1, 'and the bucket is still on his head');
+  assert.ok(everybody(shot('hundred mayors')).filter((p) => p.who === 'mayor').length > 6);
+  assert.equal(shot('ten years').stamps[0].text, 'TEN YEARS');
+  assert.ok(people('ten years').includes('mike'));
+  assert.equal(things('pajamas', 'hat')[0].stick.to, 'mayor');
+  assert.deepEqual(people('teddy'), ['mayor']);
+});
+
+test('signs, numbers and crowds of twins are read from plain words', () => {
+  const signs = (text) => banned(text).map((x) => x.text);
+  assert.deepEqual(signs('The cat banned Mondays, vacuum cleaners, and Dad.'), ['MONDAYS', 'VACUUM CLEANERS', 'DAD']);
+  assert.deepEqual(signs('Somebody made the moon illegal.'), ['MOON']);
+  assert.deepEqual(signs('It is against the law to run.'), ['RUNNING']);
+  assert.deepEqual(signs('The mayor smiled.'), []);
+  assert.deepEqual(
+    ['two ', 'forty bags of ', 'a ', 'the whole box was full of '].map((words) => howMany(words, false)),
+    [2, 16, 1, 16],
+  );
+  assert.equal(twins('Behind Kevin, two hundred mayors went home.').who, 'mayor');
+  assert.equal(twins('The mayor went home.'), null);
+  assert.equal(inStock('He hid under his bed.'), null, 'that one is in his bedroom already');
+  assert.equal(inStock('Dad sold the car for a horse.').what, 'horse');
+});
+
+test('everything in the storeroom has words, and everything with words is in the storeroom', () => {
+  for (const { what, hat } of STOCK) assert.ok(known.things.includes(what), `${what} ${hat || ''}`);
 });
 
 test('nobody moves their lips when a thing without a face talks', () => {

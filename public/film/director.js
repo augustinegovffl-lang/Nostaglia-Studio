@@ -1,7 +1,7 @@
 // The director. It plays a plan: who is where, what they do and feel, what drives by, where the camera is and what is said.
 // Every picture is worked out from the time alone, so any frame can be drawn at any moment, twice, or on another computer.
 import * as THREE from 'three';
-import { clamp, dice, drift, hash, mix, smooth } from './kit.js';
+import { clamp, dice, drift, hash, mix, smooth, spring } from './kit.js';
 import { createFilm, MOODS } from './light.js';
 import { buildTown, drivable } from './town.js';
 import { buildRoom } from './rooms.js';
@@ -48,6 +48,26 @@ const FALLS = new Set(['sky-fall', 'falling', 'trip', 'slip', 'faint', 'lie-flat
 
 // ---------- One person in one shot ----------
 // was: the same person in the line before, when both lines are one take. They never jump from one pose into another.
+// How a thing turns up on its word. drop: it falls out of the sky and hits the ground at that moment. pop: it is there, a bit too eagerly.
+const FALL = 0.34;
+function arrival({ how = 'drop', high = 15 }, at, size) {
+  return (k) => {
+    const d = k - at;
+    if (how === 'pop') {
+      const s = size * Math.max(0.001, spring(d, 20, 9));
+      return { here: d > 0, up: 0, size: [s, s, s] };
+    }
+    const f = clamp(1 + d / FALL);
+    const press = d > 0 ? 0.24 * Math.exp(-d * 9) * Math.cos(d * 25) : 0;
+    const hop = d > 0 ? 0.4 * Math.abs(Math.sin(d * 12)) * Math.exp(-d * 8) : 0;
+    return {
+      here: d > -FALL,
+      up: high * (1 - f * f) + hop,
+      size: [size * (1 + press * 0.6), size * (1 - press), size * (1 + press * 0.6)],
+    };
+  };
+}
+
 function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from, flat, seatOf, was }) {
   const first = { at: 0 };
   for (const key of ['do', 'feel', 'look', 'to', 'speed', 'arrive', 'top', 'arms', 'o', 'f'])
@@ -769,16 +789,23 @@ export async function createEpisode(
       });
     }
     for (const o of shot.things || []) {
-      const { kind, at = [0, 0, 0], turn = 0, size = 1, fly, stick, spin, slide, began, ...more } = o;
+      const { kind, at = [0, 0, 0], turn = 0, size = 1, fly, stick, spin, slide, enter, began, ...more } = o;
       const { when, ahead } = clockFor(o);
       for (const key of Object.keys(more)) if (/At$/.test(key)) more[key] = when(more[key]);
       const g = stuff.thing(root, kind, { ...more, at, turn: turn * RAD, size });
       const base = new THREE.Vector3(...at);
       const hop = fly && { start: when(fly.at), seconds: fly.in ?? 0.7, height: fly.height ?? 2, to: fly.to };
-      if (hop || stick || spin || slide || g.userData.live)
+      const come = enter && arrival(enter, when(enter.at), size);
+      if (hop || stick || spin || slide || come || g.userData.live)
         updates.push((now, t) => {
           const k = now + ahead;
           if (slide) g.position.set(base.x + slide[0] * k, base.y + slide[1] * k, base.z + slide[2] * k);
+          if (come) {
+            const q = come(k);
+            g.visible = q.here;
+            g.position.y = base.y + q.up;
+            g.scale.set(...q.size);
+          }
           g.userData.live?.(t, k);
           if (spin) g.rotation.y = turn * RAD + k * spin;
           if (hop) {
@@ -794,13 +821,14 @@ export async function createEpisode(
             const land = hop ? hop.start + hop.seconds : 0;
             if (k >= land) {
               const bone = rig(actor).J[stick.bone || 'head'];
+              const fit = (stick.fit && actor.person?.S.head) || 1; // a hat is as large as the head it is on
               const d = k - land;
               const wob = 0.16 * Math.exp(-d * 7) * Math.sin(d * 34);
               g.matrix
                 .compose(
-                  new THREE.Vector3(...(stick.at || [0, 0.9, 0])),
+                  new THREE.Vector3(...(stick.at || [0, 0.9, 0])).multiplyScalar(fit),
                   new THREE.Quaternion().setFromEuler(new THREE.Euler(...(stick.tip || [0, 0, 0]).map((v, i) => v + (i === 2 ? wob : 0)))),
-                  new THREE.Vector3().setScalar(size),
+                  new THREE.Vector3().setScalar(size * fit),
                 )
                 .premultiply(bone.matrixWorld);
               g.matrixAutoUpdate = false;

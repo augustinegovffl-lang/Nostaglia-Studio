@@ -1434,6 +1434,56 @@ const holdBreath = on(
   },
   { e: 0.1 },
 );
+// One hand holds something up next to the face, and the face is proud of it.
+const present = on((k) => {
+  const g = spring(k, 13, 8);
+  const up = {
+    ...armTo('R', [-1.04, 1.3 + 0.02 * sin(k * 2.2), 0.66], { pole: [0.9, -0.9, 0] }),
+    ...armTo('L', [0.74, 0.2, 0.18], { pole: [1, 0.1, -0.3] }),
+  };
+  return { ...armsOf(blend(STAND, pose(up), g)), bend: -0.07 * g, look: 0.16 * g, tip: 0.09 * g, hx: 0.05 * g };
+});
+// Ah... until `hit`, and then choo, with everything they have.
+const sneeze = (k, o = {}) => {
+  const hit = o.hit ?? 0.36;
+  const ah = pose(pair([0.5, 1.1, 0.5], { pole: [1, -0.5, 0] }), { bend: -0.3, nod: -0.55, neck: 0.07, uL: 0.13, uR: 0.13, hy: 0.02 });
+  if (k < hit) return blend(STAND, ah, smooth(k / hit));
+  const d = k - hit;
+  const choo = pose(pair([0.78, 0.2, -0.3], { pole: [1, -0.2, -0.5] }), {
+    bend: 0.8,
+    nod: 0.42,
+    hy: -0.26,
+    hz: -0.16,
+    sway: 0.06 * sin(d * 44) * Math.exp(-d * 5),
+  });
+  return blend(d < 0.08 ? ah : STAND, choo, d < 0.08 ? smooth(d / 0.08) : Math.exp(-(d - 0.08) * 3));
+};
+// Arms wide, mouth wide, and nobody else can stop looking at it.
+const yawn = on((k) => {
+  const g = smooth(k / 0.4) * (1 - smooth((k - 1.7) / 0.5));
+  return {
+    ...armsOf(blend(STAND, pose(pair([1.16, 1.86, -0.08], { pole: [1, 0.2, -0.4] })), g)),
+    bend: -0.2 * g,
+    nod: -0.36 * g,
+    uR: 0.1 * g,
+    uL: 0.1 * g,
+    tip: 0.08 * sin(k * 2.6) * g,
+  };
+});
+// Forty coffees, or no coat.
+const shiver = (k, o = {}) => {
+  const j = (n) => (o.much ?? 1) * 0.045 * sin(k * 47 + n * 2.1);
+  return pose(pair([0.4 + j(7), 0.92 + j(8), 0.62], { pole: [1, -0.6, 0] }), {
+    hx: j(1),
+    hy: -0.07 + j(2) * 0.6,
+    sway: j(3),
+    look: j(4) * 2,
+    nod: 0.06 + j(5),
+    tip: j(6),
+    uR: 0.1,
+    uL: 0.1,
+  });
+};
 const lookUp = on((k) => {
   const g = smooth(k / 0.25);
   return { nod: -0.62 * g, bend: -0.1 * g };
@@ -1525,6 +1575,10 @@ export const MOVES = {
   press,
   'six-seven': sixSeven,
   'hold-breath': holdBreath,
+  present,
+  sneeze,
+  yawn,
+  shiver,
 };
 // How each of the regulars stands around when nobody asks them for anything.
 export const MANNER = {
