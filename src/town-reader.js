@@ -18,7 +18,7 @@ const REGULARS = [
   ['mike', /\b(my |his )?(best friend|friend mike|mike)\b|\b(somebody|someone|anybody)\b|\b(every time|when|if) you\b/i],
   ['chad', /\bchad\b|\b(a|the) rich (man|guy|kid)\b|\bmillionaire\b/i],
   ['dave', /\bdave\b|\bhomeless man\b/i],
-  ['kevin', /\bkevin\b|\b(I|I'm|I'd|I'll|I've|me|We|we|us)\b/],
+  ['kevin', /\b[Kk]evin\b|\b(I|I'm|I'd|I'll|I've|me|We|we|us)\b/],
 ];
 // Everybody else a story can talk about. look: what makes them easy to recognise (see peopleFor in town-director.js).
 const OTHERS = [
@@ -30,6 +30,9 @@ const OTHERS = [
   ['neighbour', /\bneighbou?r\b/i],
   ['judge', /\bjudge\b/i],
   ['baker', /\b(baker|chef|cook|waiter)\b/i],
+  ['cashier', /\b(cashier|clerk|shopkeeper|sales(man|woman))\b/i],
+  ['banker', /\bbankers?\b|\bbank (manager|teller)\b/i],
+  ['driver', /\bdriver\b/i],
   ['girl', /\b(a|the|one|this|my|new|little) (girl|sister)\b/i],
   ['kid', /\b(a|the|one|this|my|new|little|another) (new )?(kid|boy|child|brother|student)\b/i],
   ['woman', /\b(woman|lady|bride)\b/i],
@@ -39,7 +42,7 @@ const BEASTS = [
   ['rabbit', /\b(rabbits?|bunny|bunnies|patri+ck)\b/i, /\b(rabbits|bunnies)\b/i],
   ['goose', /\b(goose|geese|ducks?|swans?)\b/i, /\b(geese|ducks|swans)\b/i],
   ['pigeon', /\b(pigeons?|birds?|seagulls?|crows?)\b/i, /\b(pigeons|birds|seagulls|crows)\b/i],
-  ['dog', /\b(dogs?|pupp(y|ies)|wolf)\b/i, /\b(dogs|puppies)\b/i],
+  ['dog', /(?<!\bhot[ -]?)\b(dogs?|pupp(y|ies)|wolf)\b/i, /(?<!\bhot[ -]?)\b(dogs|puppies)\b/i],
   ['cow', /\b(cows?|bull)\b/i, /\bcows\b/i],
   ['cat', /\b(cats?|kittens?)\b/i, /\b(cats|kittens)\b/i],
   ['snail', /\bsnails?\b/i, /\bsnails\b/i],
@@ -62,6 +65,14 @@ const TALKING_THING =
 // Things somebody can hold, with the words for them.
 const ITEMS = [
   ['switch', /\b(switch|button|lever)\b(?! (on|off)\b)/i],
+  ['hotdog', /\bhot[ -]?dogs?\b/i],
+  ['soda', /\b(sodas?|cola|lemonade)\b/i],
+  ['crisps', /\b(chips|crisps)\b/i],
+  ['mop', /\bmops?\b/i],
+  ['photo', /\b(photos?|photographs?|pictures?)\b/i],
+  ['microphone', /\b(microphone|mic)\b/i],
+  ['nightlight', /\bnight[ -]?lights?\b/i],
+  ['canoe', /\b(canoe|kayak|rowing boat|boat)\b/i],
   ['cabbage', /\b(cabbages?|lettuce|salad)\b/i],
   ['sandwich', /\b(sandwich(es)?|bread|burger|toast)\b/i],
   ['pizza', /\bpizzas?\b/i],
@@ -88,6 +99,10 @@ const ITEMS = [
 // What somebody does when a word is said. The first one that fits counts.
 const VERBS = [
   [/\bgot (the \w+|it|them) back\b/i, { do: 'hold-up', feel: 'proud', sound: ['ding', -10] }],
+  [/\b(did(n't| not) have|had no|ran out of) (any|a|an|money|time|more)\b/i, { do: 'shrug', feel: 'worried' }],
+  [/\bbeg(s|ged|ging)?\b/i, { do: 'beg', feel: 'sad' }],
+  [/\bhug(s|ged|ging)?\b/i, { do: 'hug', feel: 'sweet' }],
+  [/\b(hungry|starving)\b/i, { do: 'hungry', feel: 'hopeful' }],
   [/\bknock\w*\b/i, { do: 'flinch', feel: 'suspicious', sound: ['thud-2', -7], times: 3 }],
   [/\b(bell|phone|alarm) (rang|rings)\b/i, { feel: 'shocked', sound: ['ding', -8], times: 2 }],
   [/\b(danc\w+)\b/i, { do: 'dance', feel: 'laugh' }],
@@ -147,6 +162,7 @@ const VERBS = [
   [/\bpolite\b/i, { do: 'wave', feel: 'happy' }],
   [/\b(angry|furious|mad|annoyed)\b/i, { feel: 'angry' }],
   [/\b(happy|glad|excited|delighted)\b/i, { feel: 'happy' }],
+  [/\b(smil(ed|es|ing)|grin(ned|s|ning))\b/i, { feel: 'smug' }],
   [/\b(scared|afraid|terrified|nervous|worried)\b/i, { feel: 'scared' }],
   [/\bheard (about|of|that|it)\b/i, { feel: 'shocked' }],
   [/\b(bored|boring)\b/i, { feel: 'bored' }],
@@ -231,8 +247,108 @@ const MOMENTS = [
 ];
 const NEEDS_BEAST = ['grab', 'dive'];
 
+// Shops, secrets and pointing fingers. These win from the list above, and they know more than a word: who it is about, or what
+// changes hands. m: the match, x: what is known about the line. Nothing comes back when the words mean something else.
+const PLOT = '(bank|school|hospital|moon|town|shop|store|police station|mansion|park)';
+const DEALS = [
+  ['pay', /\bpa(?:y|ys|id)\b.*\bwith\b/i, (m, x) => x.coin && x.i < 2 && {}],
+  ['announce', /\b(?:grabbed|took|picked up|got) (?:a|the|his|her) (?:microphone|mic|megaphone|loudspeaker)\b/i, (m, x) => x.person && {}],
+  ['stop-for', /\bstopped (?:the|his|her|a|their) (bus|car|taxi|truck|tractor)\b/i, (m, x) => ({ of: x.victim })],
+  [
+    'pull-up',
+    /\bpulled up\b/i,
+    (m, x) => {
+      const what = new RegExp(`\\b${PLOT}\\b`, 'i').exec(x.told)?.[1].toLowerCase();
+      return x.person && { what, of: what && x.star !== 'mayor' ? 'mayor' : undefined }; // everything that is for sale is his
+    },
+  ],
+  ['self-drive', /\bdr(?:ove|ives|iving) (?:itself|away by itself|away alone)\b/i, (m, x) => ({ of: x.victim })],
+  [
+    'trade',
+    /\b(?:sold|traded|swapped)\b.+?\bfor (?:a|an|one|two|his|her|the|some)\b(.*)$/i,
+    (m, x) => x.person && first(ITEMS, m[1]) && { what: first(ITEMS, m[1]).name, state: OLD.exec(m[1])?.[0].toUpperCase() },
+  ],
+  [
+    'dry',
+    /\b(?:is(?:n't| not| no)|was(?:n't| not| no)|has no|have no)\b (?:even )?(?:a |any |one )?(?:lake|sea|river|ocean|pool|beach|water)\b/i,
+    (m, x) => x.boat && { of: x.boat },
+  ],
+  ['shriek', /\bscream(?:ed|s)? so (?:loud|hard|much)\w*/i, (m, x) => x.person && {}],
+  ['jail', /\barrest(?:ed|s)\b (.+)$/i, (m, x) => !x.whom(m[1]) && first(ITEMS, m[1]) && { what: first(ITEMS, m[1]).name }],
+  [
+    'gets',
+    new RegExp(`\\b(?:gave|handed) (\\w+) (?:the|a|his|her|their) (?:whole |entire )?${PLOT}\\b`, 'i'),
+    (m, x) => x.whom(m[1]) && { of: x.whom(m[1]), what: m[2].toLowerCase() },
+  ],
+  [
+    'owns',
+    new RegExp(`(?:\\bowns? (?:the|a|this)|^(?:and )?(?:the|a)) (?:whole |entire )?${PLOT}\\b`, 'i'),
+    (m, x) => (/\bowns?\b/i.test(m[0]) ? x.person : x.owner) && { of: /\bowns?\b/i.test(m[0]) ? x.star : x.owner, what: m[1].toLowerCase() },
+  ],
+  ['knows', /\bknows? everything\b/i, (m, x) => x.person && {}],
+  [
+    'point-at',
+    /\bpoint(?:ed|s|ing)? (?:right |straight )?at (.+)$/i,
+    (m, x) => x.whom(m[1]) && { of: x.whom(m[1]), by: x.crowd ? 'crowd' : x.star !== x.whom(m[1]) ? x.star : 'kevin' },
+  ],
+  [
+    'point-at',
+    /\b(?:used|spent|sold) (\w+)'s(?: secrets?)?(?=[.,!?]|$)/i,
+    (m, x) => x.coin && x.whom(m[1]) && { of: x.whom(m[1]), by: x.star, spends: true },
+  ],
+  ['laugh-at', /\b(?:the (?:whole|entire) \w+|every(?:body|one)|they all) (?:was|were) (?:already )?laughing\b/i, (m, x) => ({ of: x.victim })],
+  [
+    'enter',
+    /\b(?:walked|came|ran|marched|strolled|burst|stormed) in\b(?! (?:the|a|an|my|his|her|our|their|front|circles|line|love|on|to|with)\b)/i,
+    (m, x) => x.person && {},
+  ],
+  [
+    'broke',
+    /\b(?:(?:did|does)(?:n't| not) have|had no|has no|ran out of) (?:any |a |enough |more )?([a-z]+)\b/i,
+    (m, x) => x.coin && x.person && m[1].toLowerCase().replace(/s$/, '') === x.coin.replace(/s$/, '') && {},
+  ],
+  ['out', /\b(?:ran|rushed|stormed|walked) (?:right |straight )?out(?:side)?\b(?! of)/i, (m, x) => x.person && {}],
+  ['want', /\b(?:want|need)(?:ed|s)? (?:a|an|some|one)\b/i, (m, x) => x.coin && x.person && x.item && {}],
+  ['buy', /^(?:and |then |but )*for (?:a|an|some|one|two|three|the|another)\b/i, (m, x) => x.coin && x.person && x.item && { what: x.item }],
+  ['whisper', /\bwhisper(?:ed|s)\b/i, (m, x) => x.coin && x.person && {}],
+  ['sleep', /\b(?:sleeps?|slept|sleeping)\b.* with (?:a|an|the|his|her|my)\b/i, (m, x) => x.person && x.item && { what: x.item }],
+  ['hug', /\bhug(?:s|ged|ging)?\b/i, (m, x) => x.person && (x.item || x.others[0]) && { what: x.item, of: x.others[0] }],
+  ['wash', /\bcar ?wash\b/i, (m, x) => x.person && {}],
+  ['swoon', /\bfaint(?:ed|s)\b/i, (m, x) => Object.values(POSTS).includes(x.star) && {}],
+];
+// The same for what somebody says out loud.
+const SAYINGS = [
+  ['beg', /\bbeg(?:s|ged)\b/i, (x) => x.told],
+  ['reveal', /\bI(?:'m| am) the (?:one|guy|man|person) (?:who|that)\b|\bit was me\b/i, (x) => x.spoken],
+  ['price', /\S/, (x) => (x.coin && Object.values(POSTS).includes(x.star) && x.spoken.toLowerCase().includes(x.coin.replace(/s$/, '')) ? x.spoken : '')],
+  ['confess', /^["']?(?:I|I'm|I've|my|we|our)\b/i, (x) => (x.coin ? x.spoken : '')],
+];
+const OLD = /\b(used|stolen|rented|broken|fake|cursed|haunted|free|tiny|giant|wet)\b/i;
+export const AT_THE_COUNTER = new Set(['pay', 'announce', 'want', 'price', 'buy', 'whisper', 'broke']);
+// "You pay for everything with secrets": from now on that is what everything costs.
+const COIN = /\bpa(?:y|ys|id)\b[^.]*?\bwith (?:your |their |a |an |the )?(?!money|cash|cards?|coins?)([a-z]+)\b/i;
+// What a building that belongs to somebody looks like.
+const OWNED = {
+  bank: ['bank', true],
+  school: ['school', false],
+  hospital: ['hospital', false],
+  town: ['square', false],
+  shop: ['shops', false],
+  store: ['shops', false],
+  'police station': ['police', false],
+  mansion: ['mansion', false],
+  park: ['park', false],
+  moon: ['park', false],
+};
+const SHE = new Set(['mom', 'grandma', 'aunt', 'girl', 'woman', 'cashier']);
+// Who works where. They stand behind the counter, and everybody else in front of it.
+export const POSTS = { shop: 'cashier', bank: 'banker' };
+
 // Inside or outside, and where. The first that fits counts.
 const PLACES = [
+  ['car wash', true, /\bcar ?wash\b/i],
+  ['bank', true, /\b(in|into|to|at|inside|from) (the|a|my|our|his|her) bank\b|\bbankers?\b/i],
+  ['mansion', false, /\b(mansion|villa|castle|palace)\b/i],
   ['water tower', false, /\b(water tower|the tower)\b/i],
   ['home', false, /\b(be|go|goes|went|came|comes|walk(ed)?|ran|get|got|drove) (straight |back )?home\b/i],
   ['police', true, /\b(police station|jail|prison|cell|arrested|locked (me|him|her|them|us) up)\b/i],
@@ -347,6 +463,7 @@ export function readStory({ scenes = [], cast = {} }) {
   const whole = scenes.map((scene) => scene.narration || '').join(' ');
   const beings = [...BEASTS, ...ALIVE.filter(([, any]) => new RegExp(`${any.source} ${DEEDS}\\b`, 'i').test(whole))];
   const facts = scenes.map((scene, i) => {
+    const kept = scene.aside ? structuredClone(memory) : null; // a secret that somebody tells is a story of its own
     const text = String(scene.narration || '')
       .replace(/[“”]/g, '"')
       .replace(/\s+/g, ' ')
@@ -357,6 +474,7 @@ export function readStory({ scenes = [], cast = {} }) {
     const quotes = [];
     let open = null;
     words.forEach((w, n) => {
+      if (scene.aside) return;
       if (open === null && /^["]/.test(w)) open = n;
       if (open !== null && /["][.,!?]*$/.test(w) && !(open === n && w.length < 2)) {
         quotes.push({ from: open, to: n, text: words.slice(open, n + 1).join(' ') });
@@ -365,7 +483,7 @@ export function readStory({ scenes = [], cast = {} }) {
     });
     const inside = (n) => quotes.some((q) => n >= q.from && n <= q.to);
     const told = words
-      .map((w, n) => (inside(n) ? '' : w))
+      .map((w, n) => (inside(n) ? '' : scene.aside ? w.replace(/"/g, '') : w))
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -390,10 +508,10 @@ export function readStory({ scenes = [], cast = {} }) {
     }));
 
     // Who. "He" and "she" are whoever was talked about last.
-    const named = told.replace(
-      /\b(my|our)\b(?= (mom|mother|mum|dad|father|grandma|granny|best friend|uncle|aunt|teacher|neighbou?r|sister|brother))/gi,
-      'the',
-    );
+    const teller = scene.aside ? memory.subject : 'kevin';
+    const named = told
+      .replace(/\b(my|our)\b(?= (mom|mother|mum|dad|father|grandma|granny|best friend|uncle|aunt|teacher|neighbou?r|sister|brother))/gi, 'the')
+      .replace(/\b(I|me)\b/g, (word) => (teller === 'kevin' ? word : { greg: 'the officer' }[teller] || `the ${teller}`));
     const loose = new Set(['kid', 'man', 'woman', 'girl']);
     const mentions = [...every(REGULARS, named), ...every(OTHERS, named).filter((id) => !(actors.length && loose.has(id)))];
     const subject = first([...REGULARS, ...OTHERS], named);
@@ -491,9 +609,51 @@ export function readStory({ scenes = [], cast = {} }) {
             'mike',
           ].find((id) => id && id !== speaker && id !== 'man') || null;
 
+    const item =
+      first(ITEMS, told)?.name ||
+      (stage.props || []).find((p) => p === 'cabbage' || p === 'olive') ||
+      actors.find((a) => a.hold)?.hold ||
+      null;
+
     // What happens, and on which word.
     let moment = null;
-    for (const [kind, sign] of MOMENTS) {
+    if (i < 3) memory.coin ??= COIN.exec(told)?.[1].toLowerCase();
+    const isPerson = (id) => !!id && id !== 'moon' && !beings.some(([k]) => k === id);
+    const whom = (part) => {
+      const id = first(
+        [['her', /\b(her|she)\b/i], ['him', /\b(him|he)\b/i], ['me', /\bme\b/i], ...REGULARS, ...OTHERS, ...beings],
+        part,
+      )?.name;
+      return { her: memory.she || other, him: memory.he || other, me: 'kevin' }[id] || id || null;
+    };
+    const about = {
+      i,
+      told,
+      spoken,
+      star,
+      person: isPerson(star),
+      others: mentions.filter((id) => id !== star),
+      crowd: CROWDS.test(told),
+      item,
+      coin: scene.aside ? null : memory.coin,
+      whom,
+      victim: [memory.subject, memory.he, memory.other, 'kevin'].find((id) => isPerson(id) && id !== star),
+      owner: memory.owns && memory.owns.line === scene.line ? memory.owns.who : null,
+      boat: memory.boat && i - memory.boat.i < 5 ? memory.boat.who : null,
+    };
+    for (const [kind, sign, fits] of moonTalks ? [] : DEALS) {
+      const m = !quotes.length && sign.exec(told);
+      const more = m && fits(m, about);
+      if (!more) continue;
+      moment = { kind, at: where(m), to: where({ index: m.index + m[0].length - 1 }), ...more };
+      if (['dry', 'gets', 'owns'].includes(kind) || more.by === 'crowd' || !star) star = more.of || star;
+      break;
+    }
+    for (const [kind, sign, source] of quotes.length && speaker ? SAYINGS : []) {
+      const m = !moment && sign.exec(source(about));
+      if (m) moment = { kind, at: Math.max(0, words.findIndex((w) => plain(w) === plain(m[0].split(' ')[0]))), of: listener };
+    }
+    for (const [kind, sign] of moment ? [] : MOMENTS) {
       const m = sign.exec(told);
       if (m && !(NEEDS_BEAST.includes(kind) && !beasts.length && !memory.beast && !(kind === 'grab' && star && star !== 'kevin'))) {
         moment = { kind, at: where(m), to: where({ index: m.index + m[0].length - 1 }) };
@@ -557,11 +717,6 @@ export function readStory({ scenes = [], cast = {} }) {
         do: /\b(yell|shout|scream)/i.test(told) ? 'argue' : /whisper/i.test(told) ? 'whisper' : null,
         feel: act.feel || (/\b(yell|shout|scream)/i.test(told) ? 'yell' : /\?"?$/.test(quotes.at(-1).text) ? 'hopeful' : 'deadpan'),
       });
-    const item =
-      first(ITEMS, told)?.name ||
-      (stage.props || []).find((p) => p === 'cabbage' || p === 'olive') ||
-      actors.find((a) => a.hold)?.hold ||
-      null;
 
     // Who runs after whom. "Down the street." goes on with the chase of the line before.
     const chased = /\b(chas\w+|ran after|runs? after)\b/i.exec(told);
@@ -616,7 +771,7 @@ export function readStory({ scenes = [], cast = {} }) {
     }
     // After hard words the picture is of whoever heard them.
     const heard = QUIET.test(told) && !quotes.length && !crowd && !subject && memory.heard?.i === i - 1 ? memory.heard.who : null;
-    if (!star && !moment && !beasts.length && !crowd) star = heard || (memory.other && pronoun ? memory.other : 'kevin');
+    if (!star && !moment && !beasts.length && !crowd) star = scene.aside ? teller : heard || (memory.other && pronoun ? memory.other : 'kevin');
     if (speaker && listener) memory.heard = { who: listener, i };
 
     const set = stage.set && SETS[stage.set];
@@ -628,12 +783,18 @@ export function readStory({ scenes = [], cast = {} }) {
       /\b(ran|run|went|came|walked|rushed) (straight |all the way )?back\b/i.test(told) && !beasts.length && i - (memory.chat?.i ?? -99) < 9
         ? memory.chat
         : null;
-    const place =
-      set && !(set[0] === '*' && spot && !spot[1])
-        ? { name: set[0], inside: set[1] }
-        : spot
-          ? { name: spot[0], inside: spot[1] }
-          : back?.place || null;
+    const owned = moment?.kind === 'owns' && (OWNED[moment.what] || ['*', false]);
+    const place = owned
+      ? { name: owned[0], inside: owned[1] }
+      : moment?.kind === 'self-drive'
+        ? null // the shop is only where it goes to
+        : set && !(set[0] === '*' && spot && !spot[1])
+          ? { name: set[0], inside: set[1] }
+          : spot
+            ? { name: spot[0], inside: spot[1] }
+            : moment?.kind === 'out'
+              ? { name: 'outside', inside: false }
+              : back?.place || (scene.aside ? { name: 'bedroom', inside: true } : null);
     if (place) memory.place = place;
     const light = LIGHTS.find(([, sign]) => sign.test(told))?.[0] || null;
     // Whatever was stolen is still in the hands (or the beak) of the thief in the next lines, until somebody gets it back.
@@ -657,9 +818,17 @@ export function readStory({ scenes = [], cast = {} }) {
     else if (loud) memory.they = null;
     memory.subject = moment?.kind === 'moon' ? 'moon' : star || beasts[0]?.kind || memory.subject;
     if (beasts.length) memory.beast = beasts[0].kind;
-    if (speaker) {
-      memory.talked = speaker;
+    if (speaker || moment?.kind === 'pull-up') {
+      memory.talked = speaker || moment.of;
       memory.at.talk = i;
+    }
+    for (const id of [...mentions.slice().reverse(), star]) if (isPerson(id)) memory[SHE.has(id) ? 'she' : 'he'] = id;
+    if (moment?.kind === 'owns') memory.owns = { who: moment.of, line: scene.line };
+    if (item === 'canoe' && isPerson(star) && star !== 'greg') memory.boat = { who: star, i };
+    const { coin } = memory;
+    if (kept) {
+      for (const key of Object.keys(memory)) delete memory[key];
+      Object.assign(memory, kept);
     }
     const strong = [...words.keys()].filter(
       (n) =>
@@ -677,7 +846,13 @@ export function readStory({ scenes = [], cast = {} }) {
       quotes,
       star,
       chase,
-      who: [...new Set([star, ...mentions, ...actors.map((a) => a.who)].filter(Boolean))],
+      who: [
+        ...new Set([star, ...mentions, ...actors.map((a) => a.who), moment?.of, moment?.by].filter((id) => id && id !== 'crowd')),
+        ...(coin && AT_THE_COUNTER.has(moment?.kind) ? Object.values(POSTS).filter((id) => id === POSTS[place?.name || 'shop']) : []),
+      ].filter((id, n, all) => all.indexOf(id) === n),
+      coin,
+      aside: !!scene.aside,
+      spent: scene.aside ? (star === teller ? 'PAID' : 'SOLD') : null,
       speaker,
       listener,
       act,

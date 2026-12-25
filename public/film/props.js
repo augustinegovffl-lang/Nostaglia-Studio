@@ -160,8 +160,10 @@ export const PROPS = {
       PROPS.photo(one, { of: name, taken: [taken].flat()[i % [taken].flat().length], crop: crop?.[i] });
     });
   },
-  // For a lake that is not there. used: how it was sold.
-  canoe(g, { tint = '#b8452f', tag, patched = true }) {
+  // For a lake that is not there. tag: how it was sold. stand: on its end, for rooms without a lake.
+  canoe(parent, { tint = '#b8452f', tag, patched = true, stand = false }) {
+    const g = group(parent, 0, stand ? LONG : 0, 0);
+    if (stand) g.rotation.x = PI / 2;
     const b = new Batch();
     b.geo('wood', tint, hull(), [0, 0, 0]);
     b.geo('wood', '#d9a86a', hull(0.07), [0, 0, 0]);
@@ -192,13 +194,13 @@ export const PROPS = {
     }
     b.build(g);
     if (tag) {
-      const t = group(g, 0, rim(1) + 0.24, LONG - 0.14);
+      const t = stand ? group(parent, 0, LONG + 2.5, 1.0) : group(g, 0, rim(1) + 0.24, LONG - 0.14);
       const p = new Batch();
       p.box('plain', '#ffe27a', [1.5, 0.72, 0.05], [0, -0.52, 0.12], { bevel: 0.01 });
       p.geo('plain', '#5a4632', tube(0.02, 0.02, 0.3, 6), [0, -0.06, 0.08], { tilt: 0.3 });
       p.build(t);
       twice(t, tag, [1.36, 0.6], [0, -0.52, 0.15], { ink: '#d23b32', pad: 0.02 });
-      g.userData.live = (time) => {
+      parent.userData.live = (time) => {
         t.rotation.z = 0.07 * drift(time * 1.4, 4);
       };
     }
@@ -210,10 +212,10 @@ export const PROPS = {
     b.geo('wood', '#e5483b', ball(0.5, 16), [0, 0.6, 0], { size: [0.62, 1.2, 0.12] });
     b.build(g);
   },
-  // For people who are not afraid of the dark at all.
-  nightlight(g) {
-    const glow = (tint, power, geometry, at, size = [1, 1, 1]) => {
-      const m = add(g, geometry, paint(tint, 'glow', { power }), at, { cast: false, receive: false });
+  // For people who are not afraid of the dark at all. power: less of it for a small bed.
+  nightlight(g, { power = 13 }) {
+    const glow = (tint, bright, geometry, at, size = [1, 1, 1]) => {
+      const m = add(g, geometry, paint(tint, 'glow', { power: bright }), at, { cast: false, receive: false });
       m.scale.set(...size);
       return m;
     };
@@ -226,9 +228,31 @@ export const PROPS = {
     for (const s of [-1, 1]) glow('#ff9f12', 0.85, ball(0.34, 14), [s * 0.58, 0.68, -0.12], [0.3, 0.62, 1]);
     b.box('plain', '#fbf7ee', [0.9, 0.14, 1], [0, 0.06, 0], { bevel: 0.05 });
     b.build(g, { cast: false });
-    const l = new THREE.PointLight('#ffc65a', 13, 13, 1.7);
+    const l = new THREE.PointLight('#ffc65a', power, 13, 1.7);
     l.position.set(0, 1.2, 0.9);
     g.add(l);
+  },
+  // Over somebody in a bed, up to the arms. The folded edge is at the back, where the head is.
+  blanket(g, { tint = '#3f6fd1' }) {
+    const b = new Batch();
+    b.geo('fabric', tint, round(3.04, 0.94, 3.5, 0.34), [0, 0.32, 0]);
+    b.geo('fabric', '#fbf7ee', round(3.08, 0.34, 0.74, 0.14), [0, 0.66, -1.5]);
+    for (let i = 0; i < 22; i += 1) {
+      const [x, z] = [((i * 0.62) % 2.5) - 1.2, -0.86 + Math.floor(i / 4) * 0.46];
+      b.geo('fabric', i % 3 ? '#ffd23f' : '#fbf7ee', ball(0.1, 10), [x, 0.78, z], { size: [1, 0.12, 1] });
+      b.geo('fabric', i % 3 ? '#ffd23f' : '#fbf7ee', ball(0.09, 10), [((i * 0.62) % 2.6) - 1.25, 0.14 + 0.4 * hash(i), 1.74], { size: [1, 1, 0.12] });
+    }
+    b.build(g);
+  },
+  // Soap, on whoever forgot to close the roof.
+  foam(g) {
+    const b = new Batch();
+    for (let i = 0; i < 17; i += 1) {
+      const [a, up] = [i * 2.4, 1 - i / 17];
+      const far = 0.44 * Math.sqrt(1 - up);
+      b.geo('gloss', i % 4 ? '#ffffff' : '#e6f4ff', ball(0.17 + 0.1 * hash(i * 1.7), 14), [sin(a) * far, 0.05 + 0.42 * up, cos(a) * far * 0.92]);
+    }
+    b.build(g);
   },
   photocamera(g) {
     const b = new Batch();

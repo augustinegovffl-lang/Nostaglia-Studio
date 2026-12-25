@@ -40,6 +40,9 @@ const LOOSE = new Set([
   'dive',
   'launch',
   'slow-no',
+  'beg',
+  'row',
+  'lean-out',
 ]);
 // Whoever does this may well be on top of a car, or go right through one.
 const ON_CARS = new Set(['sky-fall', 'sky-snack', 'falling', 'drive', 'dive', 'launch', 'climb', 'transform']);

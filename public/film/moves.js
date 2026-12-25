@@ -404,6 +404,22 @@ const listen = on((k, o) => {
     tip: 0.14 * x * g,
   };
 });
+// Out of a window, as far as the hips allow, pointing at somebody and howling with laughter. The legs stay inside.
+const leanOut = on((k) => {
+  const g = spring(k, 11, 6);
+  const ha = abs(sin(k * 8.6));
+  return {
+    ...armTo('R', [-0.62, mix(0.6, 1.16, g) + 0.06 * ha, mix(0.4, 1.42, g)], { pole: [1, -0.5, 0] }),
+    ...armTo('L', [0.84, 0.06, mix(0.3, 0.72, g)], { pole: [1, 0.2, -0.4] }),
+    hp: 0.42 * g,
+    bend: 0.4 * g + 0.07 * ha,
+    neck: 0.08 * g,
+    nod: -0.58 * g - 0.12 * ha,
+    tip: 0.08 * sin(k * 4.3),
+    sway: 0.05 * sin(k * 4.3),
+    hy: -0.04 * ha,
+  };
+});
 // Into the microphone, with an arm for the people at the back.
 const announce = on((k) => {
   const g = spring(k, 13, 8);
@@ -1454,6 +1470,7 @@ export const MOVES = {
   write,
   offer,
   'lean-in': leanIn,
+  'lean-out': leanOut,
   listen,
   announce,
   hug,

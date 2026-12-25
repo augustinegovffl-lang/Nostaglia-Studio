@@ -772,8 +772,8 @@ const ROOMS = {
       F.shelf(m, x, -1.7, { turn: PI, w: 3.6, h: 2.9, rows: 3, seed: i + 17, tint: '#e9dcc0' });
     }
     F.counter(m, 6.4, 2.6, { turn: PI / 2, w: 4.4, h: 2, tint: '#4fae5b' });
-    m.box('plain', '#4a5160', [0.9, 0.5, 0.8], [6.4, 2.25, 2.6]);
-    m.box('plain', '#7fd4a0', [0.6, 0.3, 0.05], [6.0, 2.62, 2.6], { turn: PI / 2, tilt: 0.2 });
+    m.box('plain', '#4a5160', [0.9, 0.5, 0.8], [6.4, 2.25, 0.95]); // the till is at the far end, so there is room to lean over
+    m.box('plain', '#7fd4a0', [0.6, 0.3, 0.05], [6.0, 2.62, 0.95], { turn: PI / 2, tilt: 0.2 });
     for (let i = 0; i < 5; i += 1)
       m.geo('plain', '#f08a2c', ball(0.24, 12), [4.4 + 0.42 * (i % 3), 1.3 + 0.36 * (i > 2 ? 1 : 0), 6 + 0.1 * i]);
     m.box('wood', '#a8703f', [2, 1.1, 1.4], [4.8, 0.55, 6]);

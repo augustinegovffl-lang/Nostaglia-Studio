@@ -42,6 +42,7 @@ const BUSY = new Set([
   'transform',
   'cower',
   'look-up',
+  'listen',
 ]);
 const FALLS = new Set(['sky-fall', 'falling', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl', 'jump', 'cheer', 'dance']);
 
@@ -935,7 +936,7 @@ export async function createEpisode(
       steps.forEach((s, i) => {
         full = {
           ...full,
-          ...(i ? { eye: undefined, eyeTo: undefined, tall: undefined, see: undefined, back: undefined } : null),
+          ...(i ? { eye: undefined, eyeTo: undefined, aimTo: undefined, tall: undefined, see: undefined, back: undefined } : null),
           ...s.own,
         };
         const kept = shot.continues && set.index && !i && (thens.length || (best.on === undefined && !best.eye));
@@ -1166,6 +1167,7 @@ export async function createEpisode(
       }
       const faces = [];
       for (const f of [0.1, 0.5, 0.9]) faces.push(...episode.facesAt(set.shot.from + f * set.long));
+      for (const { y = 0.27 } of set.shot.stamps || []) faces.push({ left: 0.2, right: 0.8, top: y - 0.07, bottom: y + 0.07, weight: 2 });
       set.captionY = placeCaption(faces);
       return set.captionY;
     },

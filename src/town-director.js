@@ -7,7 +7,8 @@ import { DOES, PLACE } from '../public/film/choices.js';
 import { OUTSIDE, PARKED, ROOMS, ground, inCar, onDeck } from '../public/film/places.js';
 import { SPEED, wordsOf } from '../public/film/timing.js';
 import { STAGED } from './town-moments.js';
-import { readStory, wordTime } from './town-reader.js';
+import { AT_THE_COUNTER, POSTS, readStory, wordTime } from './town-reader.js';
+import { SCENES, decorate, possible, queue, stamp } from './town-scenes.js';
 
 const RAD = Math.PI / 180;
 const round = (v) => Math.round(v * 100) / 100;
@@ -20,14 +21,18 @@ export const saidIn = (text, rate = 1.1) => ((0.26 + 0.047 * String(text).replac
 
 // ---------- Cutting the text ----------
 // A line is one breath for the narrator, but not always one picture: a long one is cut at a comma, a full stop or a quote.
+const wordsIn = (text) => String(text).replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().split(' ');
 export function cutLine(text, long = 8) {
-  const words = String(text).replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().split(' ');
+  const words = wordsIn(text);
   const parts = [];
   let part = [];
   let quoted = false;
+  // "He owns the school, the hospital, and the moon": one picture for each of them.
+  const least = /^(\S+ ){1,2}(owns|owned|bought|sold|stole) /i.test(text) && words.filter((w) => /,$/.test(w)).length > 1 ? 1 : 2;
   words.forEach((w, i) => {
     const opens = /^"/.test(w);
-    if (opens && !quoted && part.length > 2 && words.length > long) {
+    const soThat = /^that$/i.test(w) && /^so$/i.test(words[i - 2]); // "Mom screamed so loud | that Officer Greg arrested the canoe."
+    if ((opens || soThat) && !quoted && part.length > 2 && words.length > long) {
       parts.push(part);
       part = [];
     }
@@ -41,7 +46,7 @@ export function cutLine(text, long = 8) {
     const comma = /,"?$/.test(w) || closes;
     if (
       (stop && (part.length > 2 || words.length > 5)) ||
-      (comma && words.length > long && part.length > 2 && more > 1 && !/^in this town,?$/i.test(part.join(' ')))
+      (comma && words.length > long && part.length > least && more > 1 && !/^in this town,?$/i.test(part.join(' ')))
     ) {
       parts.push(part);
       part = [];
@@ -50,12 +55,30 @@ export function cutLine(text, long = 8) {
   if (part.length) parts.push(part);
   return parts.map((p) => p.join(' '));
 }
+// Where somebody tells a secret, it is cut in two: who tells it, and what they tell. The second half gets a picture of its own.
+function tellTale(text) {
+  const words = wordsIn(text);
+  const quote = words.findIndex((w) => /^"/.test(w));
+  const long = words.length;
+  const cut = (n) => [words.slice(0, n).join(' '), words.slice(n).join(' ')];
+  if (quote > 0)
+    return /^(whispered|admitted|confessed|revealed)[,:]?$/i.test(words[quote - 1]) &&
+      long - quote > 3 &&
+      /^"(I|I'm|I've|my|we|our)$/i.test(words[quote])
+      ? cut(quote)
+      : null;
+  const n = words.findIndex((w, i) => i && /^(said|admitted|revealed|whispered)$/i.test(w));
+  return n > 0 && long - n > 4 && /^([A-Z][a-z]+|that|he|she|his|her|my|the)$/.test(words[n + 1]) ? cut(n + 1) : null;
+}
 function linesFor(story) {
-  return (story.scenes || []).flatMap((scene, line) => {
+  const scenes = story.scenes || [];
+  const secrets = /\bsecrets?\b/i.test(scenes.map((scene) => scene.narration).join(' '));
+  return scenes.flatMap((scene, line) => {
     const text = String(scene.narration || '').trim();
     if (!wordsOf(text).length) return [];
     const { stage, notes } = scene;
-    const parts = stage?.moment === 'door' || /\bdoor\b.*\bdoor\b/i.test(text) ? [text] : cutLine(text);
+    const tale = secrets && !stage?.moment ? tellTale(text) : null;
+    const parts = tale || (stage?.moment === 'door' || /\bdoor\b.*\bdoor\b/i.test(text) ? [text] : cutLine(text));
     // What the writer staged belongs to the part where it is said.
     const big =
       stage?.moment && parts.length > 1
@@ -73,6 +96,7 @@ function linesFor(story) {
       notes,
       part: k,
       parts: parts.length,
+      aside: !!tale && k === 1,
       stage: stage?.moment && parts.length > 1 && k !== Math.max(0, big) ? { set: stage.set } : stage,
     }));
   });
@@ -366,6 +390,8 @@ function settle(facts) {
     return { name, inside: false };
   };
   const same = (a, b) => a && b && a.name === b.name && a.inside === b.inside;
+  const road = () => (now && !now.inside && ROADS.includes(now.name) ? now : { name: ROADS[street % ROADS.length], inside: false });
+  let scenes = 0;
   let scene = -1;
   let light = 'morning';
   let said = null; // the last time of day in the text
@@ -384,6 +410,14 @@ function settle(facts) {
           : next()
         : f.place);
     const kind = f.moment?.kind;
+    // A secret that somebody tells, or a building that belongs to somebody, is a quick look at somewhere else. After that the
+    // story goes on where it was.
+    if (f.aside || kind === 'owns') {
+      const there = !want || (want.inside ? !ROOMS[want.name] : !OUTSIDE[want.name]) ? { name: 'street', inside: false } : want;
+      if (kind === 'owns') light = f.light || light;
+      return { place: there, light: f.light || (there.inside && light !== 'night' ? 'day' : light), scene: (scenes += 1) - 1, moved: true };
+    }
+    if (want?.name === 'outside') want = now?.inside ? open(now) : now || next();
     const family =
       f.who.find((id) => FAMILY.includes(id)) || (f.beasts.some((b) => b.kind === 'rabbit') && f.item === 'cabbage' && !f.place);
     if (!want && f.part) want = now; // the second half of a line stays where the first half was
@@ -399,6 +433,12 @@ function settle(facts) {
       };
     else if (['lights', 'bump'].includes(kind)) want = (want || now)?.inside ? next() : want || now;
     else if (kind === 'press') want = want || now;
+    else if (AT_THE_COUNTER.has(kind)) want = want || (now?.inside && POSTS[now.name] ? now : { name: 'shop', inside: true });
+    else if (['dry', 'stop-for'].includes(kind)) want = f.byHand ? want : road();
+    else if (kind === 'trade') want = want || { name: 'home', inside: false };
+    else if (kind === 'jail') want = want || { name: 'police', inside: true };
+    else if (kind in SCENES) want = want || now;
+    else if (!want && facts[i + 1]?.moment?.by === 'crowd') want = { name: 'square', inside: false }; // "Who is it?" And everybody points.
     else if (kind === 'bus') want = { name: 'bus stop', inside: false };
     else if (['wall', 'slow'].includes(kind))
       want = f.byHand ? want : { name: now?.name === 'street' && !now.inside ? 'crossing' : 'street', inside: false };
@@ -425,7 +465,8 @@ function settle(facts) {
     const moved = away || !same(want, now);
     away = false;
     if (moved) {
-      scene += 1;
+      scene = scenes;
+      scenes += 1;
       stayed = 0;
       now = want;
       used[want.name] = (used[want.name] || 0) + 1;
@@ -439,6 +480,7 @@ function settle(facts) {
       light =
         f.light ||
         always ||
+        (['dry', 'shriek', 'self-drive'].includes(kind) && light) || // still the same afternoon
         (said && i - said.i < 8 && said.light !== 'rain' ? said.light : null) ||
         (['night', 'dusk'].includes(light) && order.indexOf(base) < 3 && !moved ? light : base);
     if (kind === 'ram' && before) {
@@ -664,8 +706,13 @@ const TWO_HANDS = new Set([
   'cuffed',
   'run',
   'flinch',
+  'hug',
+  'beg',
+  'row',
+  'lean-in',
+  'listen',
 ]);
-const DOWN = new Set(['sit', 'slump', 'sky-fall', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl']); // off their feet
+const DOWN = new Set(['sit', 'slump', 'sky-fall', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl', 'beg', 'row']); // off their feet
 const HATTED = {
   mayor: { kind: 'tiny', colour: '#5a2d94' },
   king: { kind: 'crown', colour: '#f2c23a' },
@@ -1876,6 +1923,7 @@ function shoot(story, lines, settings) {
   const facts = readStory({ scenes: lines, cast: story.cast }).map((f, i) =>
     setPlace({ ...f, line: lines[i].line, part: lines[i].part }, lines[i].notes),
   );
+  facts.filter((f) => f.aside).forEach((f, i) => Object.assign(f, { name: `secret-${i + 1}` }));
   const mainPart = (line) => {
     const mine = facts.filter((f) => f.line === line);
     return (mine.find((f) => f.moment) || [...mine].sort((a, b) => b.words.length - a.words.length)[0]).i;
@@ -1899,8 +1947,9 @@ function shoot(story, lines, settings) {
 
   function picture(f, i, w, state) {
     const { memory, turns } = state;
-    if (!state.scene || state.scene.id !== w.scene) state.scene = { id: w.scene, spots: new Map(), whips: 0, fresh: true, rule };
-    const { scene } = state;
+    if (!state.scenes.has(w.scene)) state.scenes.set(w.scene, { id: w.scene, spots: new Map(), whips: 0, fresh: true, rule });
+    const scene = state.scenes.get(w.scene);
+    state.scene = scene;
     const again = f.hand?.again || 0;
     const c = new Shot({
       f,
@@ -1916,10 +1965,12 @@ function shoot(story, lines, settings) {
           .find((x) => x.beasts.length)?.beasts[0].kind,
       },
     });
-    const kind = f.moment?.kind;
     const before = facts[i - 1];
     const soon = nouns.find((x) => x.i > i + 1);
-    Object.assign(c, { gadget, label, soon: soon ? `SOON:\n${soon.word.toUpperCase()}` : 'I TOLD\nYOU' });
+    Object.assign(c, { scene, gadget, label, soon: soon ? `SOON:\n${soon.word.toUpperCase()}` : 'I TOLD\nYOU' });
+    if (f.moment?.kind in SCENES && !possible(c)) f.moment = null; // not in this place, or not with these people
+    const kind = f.moment?.kind;
+    queue(c);
     c.punch = !f.quotes.length && f.words.length <= 5 && i > 0;
     if (c.punch && !(before.words.length > f.words.length + 3) && !f.quiet) c.punch = f.turn;
 
@@ -1937,7 +1988,7 @@ function shoot(story, lines, settings) {
     else {
       c.turn = (turns[kind] || 0) + again;
       turns[kind] = (turns[kind] || 0) + 1;
-      STAGED[kind](c);
+      (SCENES[kind] || STAGED[kind])(c);
       memory.last = c.out.camera;
       // Whoever was in it stays where they are for the next lines.
       if (['crash', 'appear', 'rain'].includes(kind) || f.behind) scene.left = c.leaves();
@@ -1951,6 +2002,11 @@ function shoot(story, lines, settings) {
       f.who.forEach(seat);
     }
     const { out } = c;
+    decorate(c);
+    if (f.aside) {
+      stamp(c);
+      out.name = f.name; // a photo of this one can turn up later
+    }
     Object.assign(out, {
       line: f.line,
       where: w.place.name,
@@ -1967,7 +2023,7 @@ function shoot(story, lines, settings) {
   }
 
   const where = settle(facts);
-  const state = { scene: null, memory: { used: new Map(), last: null }, turns: {} };
+  const state = { scenes: new Map(), scene: null, memory: { used: new Map(), last: null }, turns: {} };
   const changed = new Map();
   const shots = facts.map((f, i) => {
     if (isChanged(lines[i])) {
@@ -2169,6 +2225,14 @@ function join(shots, most) {
     s.continues = true;
     tie(a, i);
   });
+  // Some moments are made to go on in one take: whoever just heard the secret faints, and so on.
+  shots.forEach((s, i) => {
+    if (!i || !s.fact.on || s.continues || !same(i) || s.mood !== shots[i - 1].mood) return;
+    const [a] = takeOf(i - 1);
+    if (long(a, i) > 10 || i - a > 3) return;
+    s.continues = true;
+    tie(a, i);
+  });
   for (const [strict, lines, seconds] of [
     [true, 2, 7.4],
     [false, 2, 7.4],
@@ -2251,7 +2315,8 @@ function together(shots, a, b) {
           if (before && (!own || idle)) return { ...before, began: (before.began || 0) + 1 };
           if (own && (key === 'people' || key === 'animals')) {
             const still = before && (own.extra || DOWN.has(before.do)); // whoever sits only turns their head
-            return carried({ ...own, at: p.at, ...(still && { face: before.face }) }, before, s.fact);
+            const at = before?.to ? own.at : before?.at || p.at; // whoever walked is where they went
+            return carried({ ...own, at, ...(still && { face: before.face }) }, before, s.fact);
           }
           return own || (key === 'effects' ? null : waiting(p));
         })

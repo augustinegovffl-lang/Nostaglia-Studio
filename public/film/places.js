@@ -469,6 +469,7 @@ export const OUTSIDE = {
       third: { at: [3, -32], face: -30 },
       boss: { at: [5.6, -29.6], face: 280 },
       door: { at: [9, -33], face: 270 },
+      mart: { at: [10.5, -14.7], face: 270 },
     },
     wide: { eye: [-3.4, 6.6, -8], aim: [0.4, 3.8, -40], lens: 44 },
     cars: [[-3.6, -26, 180]],
