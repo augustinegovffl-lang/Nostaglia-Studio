@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
-import { canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, runJob, uploadImage } from './comfy.js';
+import { canCopyFour, canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, uploadImage } from './comfy.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
@@ -14,11 +14,13 @@ import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
 import { changeMotion, linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
-import { FILM, joinFilm, lastFrame, layCanOver, layOver, referenceSheet, skyOf } from './film.js';
+import { FILM, joinFilm, lastFrame, layOver, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
-import { broughtBy, carriesCan, hasHero, HERO, heroTemplate, inTakes, putRight, realCanPrompt, withoutCan } from './nostalgia.js';
+import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
-import { inTake, takePicture } from './take.js';
+import { finishPicture, makePart, seedFor, takePicture } from './take.js';
+import { currentPart, inTake, missingParts, neededParts, partNamed, prepareRefs, setPart, toApprove } from './parts.js';
+import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { isScenes, placeByReaction, setStarts } from './direct.js';
@@ -175,7 +177,18 @@ async function perform(run) {
     const canStart = (s) => ownPicture(project, s) || currentClip(project, shotBefore(project, s));
     const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
     const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
-    estimate(run, project, pictures, clips);
+    // The parts that all pictures of a take are made from come first, and wait for a yes.
+    const parts = pictures.some((s) => inTake(project, s)) ? missingParts(project) : [];
+    estimate(run, project, pictures, clips, parts);
+    if (parts.length) {
+      await makeParts(run, parts[0]);
+      run.done += 1;
+      continue;
+    }
+    if (pictures.some((s) => inTake(project, s)) && toApprove(project).length) {
+      change(run, (p) => { p.waiting = { kind: run.kind, tries: run.tries }; });
+      return;
+    }
     const next = pictures.find(canStart);
     if (next && starNeeded(project)) await makeStar(run);
     else if (next) for (let n = 0; n < (ownPicture(project, next) ? run.tries : 1); n += 1) await makePicture(run, next.id);
@@ -224,7 +237,7 @@ async function changeShot(run) {
 const plainWords = (t) => t.toLowerCase().replace(/\b(gas|gasoline|petrol|jerry)\b/g, 'fuel');
 function namedIn(project, wish) {
   const words = plainWords(wish);
-  return (project.uses ?? []).find((u) => u.type !== 'place' && (nameIn(u.name).test(wish) || plainWords(u.name).split(/\s+/).some((w) => w.length > 3 && words.includes(w))));
+  return (project.uses ?? []).find((u) => !['place', 'style'].includes(u.type) && !u.person && (nameIn(u.name).test(wish) || plainWords(u.name).split(/\s+/).some((w) => w.length > 3 && words.includes(w))));
 }
 
 // One scene of the scene editor or of one long take, with every scene before it that it carries on from.
@@ -256,8 +269,9 @@ async function write(run) {
   let notice = null;
   let reason = 'the writer left too much out';
   let short = false;
+  const mine = hero && ownScenes(idea);
   try {
-    written = script && isFilm(options) ? linesOnly(script) : await writeShots({
+    written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
       id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }),
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: lessons(project),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping });
@@ -304,15 +318,18 @@ async function write(run) {
     if (name) for (const s of p.scenes) for (const key of ['visual', 'motion']) s[key] = s[key].replace(nameIn(name), HERO);
     if (hero) {
       const brought = broughtBy(idea, p.uses ?? [], nameIn);
-      const arc = arcFor({ idea, brought, uses: p.uses ?? [], count });
+      const arc = options.guided && !mine && arcFor({ idea, brought, uses: p.uses ?? [], count });
       // The handover is what the story is about, so it is never left to chance.
       const own = written.by === 'claude' && brought && handsOver(p.scenes, brought);
       if (arc && !own) p.scenes = sanitizeScenes(inTakes(tellArc(p.scenes, arc), options.narrator));
-      if (written.by || arc) putRight(p.scenes, p.uses ?? [], brought, nameIn);
+      if (!mine && (written.by || arc)) putRight(p.scenes, p.uses ?? [], brought, nameIn);
       if (arc && short && !options.narrator) {
         short = false;
         p.notice = `The app told the story in its own way, because ${reason}.`;
       }
+      // What somebody wrote or changed themselves stays word for word.
+      if (!mine) before.forEach((s, i) => { if (s.mine && i < p.scenes.length) p.scenes[i] = { ...s, follows: i > 0 && s.follows }; });
+      if (mine?.before) p.notice = `Your scenes are used word for word. What you wrote before "Scene 1" is not in any picture: "${mine.before.slice(0, 120)}${mine.before.length > 120 ? '…' : ''}"`;
       // Written again, everything is made new, and the pictures from before stay as older versions to compare with.
       p.round = (p.round ?? 0) + 1;
       before.forEach(({ id }, i) => {
@@ -462,10 +479,10 @@ function modelFor(project, i) {
   return { ...picture, file: picture.without || picture.file, hero: hasHero(scene.visual) };
 }
 
-// The pictures a new one copies from, at most two, and what they show. Characters always come from the supplied pictures and never
+// The pictures a new one copies from, as many as the engine takes (limit), and what they show. Characters always come from the supplied pictures and never
 // from an earlier scene, so they can't change a little more with every scene.
 const VIEWS = 4;
-async function referencesFor(project, i, scene = project.scenes[i]) {
+async function referencesFor(project, i, scene, limit) {
   const model = modelFor(project, i);
   if (project.options.kind !== 'nostalgia') return { files: model ? [model.file] : [] };
   // An earlier scene already shows the place, with the same light, so it is the better reference for it.
@@ -480,10 +497,28 @@ async function referencesFor(project, i, scene = project.scenes[i]) {
     used = used.filter((u) => u.type !== 'place');
     const things = used.filter((u) => u.type !== 'character').length;
     // Without a free picture of its own, it stands beside the things.
-    if (things && used.length > things) used = [...used.slice(0, VIEWS + used.length - things - 1), { type: 'scene', name: '', withHero: model.hero, pictures: [model.file] }];
+    if (limit <= 2 && things && used.length > things) used = [...used.slice(0, VIEWS + used.length - things - 1), { type: 'scene', name: '', withHero: model.hero, pictures: [model.file] }];
   }
+  if (scene.refs) used = used.filter((u) => u.type === 'scene' || u.pictures.some((f) => scene.refs.includes(f)));
   const sheets = [];
   const files = [];
+  const about = (u, views, more) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views, ...more });
+  if (limit > 2) {
+    // Every picture on its own, at its full size: one of each first, then more sides of the first character.
+    const sort = (u) => ['character', 'vehicle', 'prop', 'place', 'scene', 'style'].indexOf(u.type);
+    const chosen = (u) => (scene.refs && u.type !== 'scene' ? u.pictures.filter((f) => scene.refs.includes(f)) : u.pictures);
+    const all = [...used].sort((a, b) => sort(a) - sort(b)).slice(0, limit);
+    const spare = all[0]?.type === 'character' ? chosen(all[0]).slice(1, 1 + limit - all.length - (model && !all.some((u) => u.type === 'scene') ? 1 : 0)) : [];
+    for (const [u, file, again] of all.flatMap((u, n) => [[u, chosen(u)[0]], ...(n ? [] : spare.map((f) => [u, f, true]))])) {
+      files.push(file);
+      sheets.push({ kind: u.type === 'character' ? 'characters' : 'things', shows: [about(u, 1, { again })] });
+    }
+    if (model && files.length < limit && !all.some((u) => u.type === 'scene')) {
+      files.push(model.file);
+      sheets.push({ kind: 'scene', hero: model.hero });
+    }
+    return { files, sheets };
+  }
   for (const [kind, all] of [['characters', used.filter((u) => u.type === 'character')], ['things', used.filter((u) => u.type !== 'character')]]) {
     const shows = all.slice(0, VIEWS);
     if (!shows.length) continue;
@@ -496,13 +531,20 @@ async function referencesFor(project, i, scene = project.scenes[i]) {
       if (!fs.existsSync(target)) await referenceSheet(pictures.map((f) => path.join(mediaDir(project.id), f)), target);
     }
     files.push(file);
-    sheets.push({ kind, shows: shows.map((u) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views: shows.length === 1 ? pictures.length : 1 })) });
+    sheets.push({ kind, shows: shows.map((u) => about(u, shows.length === 1 ? pictures.length : 1)) });
   }
   if (model && files.length < 2) {
     files.push(model.file);
     sheets.push({ kind: 'scene', hero: model.hero });
   }
   return { files, sheets };
+}
+
+// What a scene that isn't part of a take would send, for the page: see src/plan.js.
+export async function planAlone(project, scene, limit) {
+  const visual = inTwoSteps(project, scene) ? withoutCan(scene.visual) : scene.visual;
+  const { files, sheets } = await referencesFor(project, project.scenes.indexOf(scene), { ...scene, visual }, limit);
+  return { files, prompt: scene.prompt || picturePrompt({ ...scene, visual }, project.options, files.length > 0, sheets), written: picturePrompt({ ...scene, visual }, project.options, files.length > 0, sheets) };
 }
 
 // Everything needed to make a picture or clip again: what the model was told, its settings and the seed. It stays with the
@@ -522,6 +564,35 @@ const uploadFrom = (project, file) => {
 };
 
 const inTwoSteps = (project, scene) => project.options.kind === 'nostalgia' && carriesCan(scene.visual);
+
+// How many pictures the engine copies from at once. One that was open before the update still takes two.
+async function engineLimit(run) {
+  if (!(await comfyRunning())) run.step = 'Starting the AI engine';
+  await ensureComfy(check(run));
+  return (await canCopyFour()) ? REFERENCES : 2;
+}
+// Makes one picture with FLUX and keeps how, for src/take.js.
+const painter = (run, sceneId) => {
+  const paint = async (says, { prompt, from, seed }, name) => {
+    let job;
+    const started = Date.now();
+    await generate(run, async () => {
+      const project = store.getProject(run.projectId);
+      job = { ...pictureGraph({ prompt, seed, images: await Promise.all(from.map((f) => uploadFrom(project, f))) }), from };
+      return { label: says, job };
+    }, path.join(mediaDir(run.projectId), name));
+    remember('picture', (Date.now() - started) / 1000);
+    return keepRecipe(run, sceneId, 'picture', name, job);
+  };
+  return paint;
+};
+async function makeParts(run, part) {
+  run.workingOn = { sceneId: part.name, what: 'picture' };
+  const limit = await engineLimit(run);
+  const made = await makePart({ project: store.getProject(run.projectId), part, paint: painter(run, part.name), limit });
+  check(run)();
+  change(run, (p) => setPart(p, part.name, made));
+}
 async function makePicture(run, sceneId) {
   for (;;) {
     const project = store.getProject(run.projectId);
@@ -545,36 +616,26 @@ async function makePicture(run, sceneId) {
     await lastFrame(path.join(mediaDir(project.id), clip.file), target, PICTURE);
     return savePicture(run, sceneId, target, { file, key });
   }
-  if (inTake(project, project.scenes[i]) && !run.again && !(run.instruction && currentPicture(project, project.scenes[i]))) {
-    let jobs = 0;
-    const paint = async (says, { prompt, from }, name) => {
-      let made;
-      await generate(run, async () => {
-        const [image, reference] = await Promise.all(from.map((f) => uploadFrom(project, f)));
-        made = { ...pictureGraph({ prompt, seed: newSeed(), image, reference }), from };
-        return { label: says, job: made };
-      }, path.join(mediaDir(project.id), name));
-      jobs += 1;
-      return keepRecipe(run, sceneId, 'picture', name, made);
-    };
-    const parts = await takePicture({ project, scene: project.scenes[i], file, paint, references: (scene) => referencesFor(project, i, scene) });
-    remember('picture', (Date.now() - started) / 1000 / jobs);
-    return savePicture(run, sceneId, target, { file, key: keyOfPicture(project, project.scenes[i]), ...parts });
+  const scene = project.scenes[i];
+  const carried = !run.again && !run.instruction && inTwoSteps(project, scene);
+  if (inTake(project, scene) && !run.again && !(run.instruction && currentPicture(project, scene))) {
+    for (let part; (part = missingParts(store.getProject(run.projectId))[0]); ) await makeParts(run, part);
+    run.workingOn = { sceneId, what: 'picture' };
+    const limit = await engineLimit(run);
+    const fresh = store.getProject(run.projectId);
+    const now = fresh.scenes[position(fresh, sceneId)];
+    const key = keyOfPicture(fresh, now);
+    const made = await takePicture({ project: fresh, scene: now, file, paint: painter(run, sceneId), limit, hand: partNamed(fresh, 'hand'), tries: triesOf(fresh, sceneId, key) });
+    return savePicture(run, sceneId, target, { file, key, ...made });
   }
+  // The can in the viewer's hand is the same one everywhere, laid over the finished picture.
+  const handOf = (p) => neededParts(p).find((x) => x.name === 'hand');
+  if (carried && !currentPart(project, handOf(project))) await makeParts(run, handOf(project));
+  run.workingOn = { sceneId, what: 'picture' };
   let key;
   let job;
-  // A full-size can in the viewer's hand takes two steps: the scene without it, then the can laid over that and made real.
-  const canStep = async () => {
-    const project = store.getProject(run.projectId);
-    const { options, scenes } = project;
-    const scene = scenes[position(project, sceneId)];
-    const saved = usedIn(project, scene).find((u) => u.type === 'prop' && carriesCan(`The viewer holds the ${u.name}.`));
-    const from = [`held-${file}`];
-    job = { ...pictureGraph({ prompt: realCanPrompt({ light: options.light, about: saved?.description, noText: NO_TEXT }), seed: newSeed(), image: await uploadFrom(project, from[0]) }), from };
-    return { label: `Putting the full-size can in picture ${position(project, sceneId) + 1}`, job };
-  };
-  const inTwo = !run.again && !run.instruction && inTwoSteps(project, project.scenes[i]);
-  const without = inTwo ? `without-${file}` : undefined;
+  const inTwo = carried;
+  let without = inTwo ? `without-${file}` : undefined;
   await generate(run, async () => {
     const project = store.getProject(run.projectId);
     const i = position(project, sceneId);
@@ -582,18 +643,18 @@ async function makePicture(run, sceneId) {
     const { options } = project;
     key = keyOfPicture(project, project.scenes[i]);
     const current = currentPicture(project, scene);
-    const make = async (label, { prompt, seed = newSeed(), from = [] }) => {
-      const [image, reference] = await Promise.all(from.map((f) => uploadFrom(project, f)));
-      job = { ...pictureGraph({ prompt, seed, image, reference }), from };
+    const make = async (label, { prompt, seed = seedFor(project, scene, triesOf(project, sceneId, key)), from = [] }) => {
+      job = { ...pictureGraph({ prompt, seed, images: await Promise.all(from.map((f) => uploadFrom(project, f))) }), from };
       return { label, job };
     };
+    const limit = (await canCopyFour()) ? REFERENCES : 2;
     if (run.again) return make(`Making picture ${i + 1} exactly again`, recipeOf(project, 'picture', sceneId, run.again));
     if (run.kind === 'picture' && run.instruction && current) {
       const thing = namedIn(project, run.instruction);
       return make(`Changing picture ${i + 1}`, { prompt: editPrompt(run.instruction, thing?.name.toLowerCase()), from: [current.file, thing?.pictures[0]].filter(Boolean) });
     }
     if (run.match && run.kind === 'picture' && current) return make(`Putting the character right in picture ${i + 1}`, await matchedPicture(project, scene, current));
-    if (isScenes(options)) return make(`Making picture ${i + 1} of ${project.scenes.length}`, await scenePicture(project, scene, currentPicture));
+    if (isScenes(options)) return make(`Making picture ${i + 1} of ${project.scenes.length}`, await scenePicture(project, scene, currentPicture, limit));
     // Later shots copy the people and style from the first picture that is ready.
     const label = `Making picture ${i + 1} of ${project.scenes.length}`;
     // What was added to this video goes first: its characters, then the picture that sets the style.
@@ -603,29 +664,41 @@ async function makePicture(run, sceneId) {
       file: model.file,
       first: !!star,
       says: (n) => (star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
-    });
+    }, limit);
     if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: added.files });
-    const { files, sheets } = await referencesFor(project, i, scene);
-    return make(label, { prompt: picturePrompt(scene, options, files.length > 0, sheets), from: files });
+    const { files, sheets } = await referencesFor(project, i, scene, limit);
+    return make(label, { prompt: scene.prompt || picturePrompt(scene, options, files.length > 0, sheets), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files });
   }, inTwo ? path.join(mediaDir(run.projectId), without) : target);
-  if (inTwo) {
-    keepRecipe(run, sceneId, 'picture', without, job);
-    await layCanOver(path.join(mediaDir(run.projectId), without), path.join(mediaDir(run.projectId), `held-${file}`), project.options.light);
-    await generate(run, canStep, target);
-  }
   const old = run.again && recipeOf(project, 'picture', sceneId, run.again);
-  if (old?.over) {
-    const bare = path.join(mediaDir(run.projectId), `without-${file}`);
-    fs.renameSync(target, bare);
-    await layOver(bare, target, { ...old.over, file: path.join(mediaDir(run.projectId), old.over.file) });
+  const at = (f) => path.join(mediaDir(run.projectId), f);
+  let keep;
+  let over;
+  if (inTwo) {
+    const hand = partNamed(store.getProject(run.projectId), 'hand');
+    over = { file: hand.file, x: 0, y: 0, width: PICTURE.width };
+    await layOver(at(without), target, { ...over, file: at(over.file) });
+  } else if (old?.keep || old?.over) {
+    // The last steps again, exactly as they were.
+    ({ keep, over } = old);
+    const raw = `raw-${file}`;
+    fs.renameSync(target, at(raw));
+    ({ without } = await finishPicture(project, raw, file, { keep, over }));
+  } else if (run.instruction && project.options.kind === 'nostalgia' && currentPicture(project, scene) && !ABOUT_LIGHT.test(run.instruction)) {
+    // A picture model shifts the light a little with every change. Three changes later the sunset would be gone.
+    const raw = `raw-${file}`;
+    fs.renameSync(target, at(raw));
+    await matchLight(at(raw), at(currentPicture(project, scene).file), target);
   }
-  remember('picture', (Date.now() - started) / (inTwo ? 2000 : 1000));
+  remember('picture', (Date.now() - started) / 1000);
   // A changed or repeated picture still belongs to the same place.
   const last = (run.again ? mediaOf(project, sceneId).pictures.find((v) => v.file === run.again) : run.instruction && currentPicture(project, project.scenes[i])) || null;
   const kept = last?.place && { place: last.place, ...(last.fist && !run.instruction && { fist: last.fist }) };
-  const made = keepRecipe(run, sceneId, 'picture', file, job);
-  savePicture(run, sceneId, target, { file, key, without, ...kept, made: old?.over ? { ...made, over: old.over } : made });
+  const made = { ...keepRecipe(run, sceneId, 'picture', file, job), ...(keep && { keep }), ...(over && { over }), ...(old?.sent && { sent: old.sent }) };
+  savePicture(run, sceneId, target, { file, key, without, ...kept, ...(last?.bare && { bare: last.bare }), made });
 }
+const ABOUT_LIGHT = /\b(light(ing|er)?|dark(er)?|bright(er)?|colou?rs?|sun(set)?|sky|clouds?|red(der)?|orange|golden?|warm(er)?|cool(er)?|contrast|night|day|evening|morning|fog|haze)\b/i;
+// How many pictures there are of a scene as it is now. With a seed that is set, each of them takes the next one.
+const triesOf = (project, sceneId, key) => mediaOf(project, sceneId).pictures.filter((v) => v.key === key).length;
 
 function savePicture(run, sceneId, target, version) {
   change(run, (p) => {
@@ -674,7 +747,7 @@ async function makeClip(run, sceneId) {
     }
     const [image, last] = await Promise.all(from.map((f) => uploadFrom(project, f)));
     const next = from[1] && project.scenes[i + 1];
-    job = { ...clipGraph({ prompt: old ? old.prompt : clipPrompt(scene, options, next), seed: old ? old.seed : newSeed(), image, last, ...size }), from };
+    job = { ...clipGraph({ prompt: old ? old.prompt : clipPrompt(scene, options, next), seed: old ? old.seed : seedFor(project, scene, mediaOf(project, sceneId).clips.filter((v) => v.key === key).length), image, last, ...size }), from };
     return { label: `Making clip ${i + 1} of ${project.scenes.length}${old ? ' exactly again' : ''}`, job };
   }, target);
   run.kill = null;
@@ -883,9 +956,9 @@ function estimateFilm(run, project, todo, small) {
   run.estimatedAt = Date.now();
 }
 
-function estimate(run, project, pictures, clips) {
-  run.total = run.done + pictures.length + clips.length;
-  const left = (pictures.length ? pictures.filter((s) => ownPicture(project, s)).reduce((n, s) => n + (inTake(project, s) ? (shotBefore(project, s) ? 1 : 4) : inTwoSteps(project, s) ? 2 : 1), 0) * run.tries * usual('picture') : 0)
+function estimate(run, project, pictures, clips, parts = []) {
+  run.total = run.done + parts.length + pictures.length + clips.length;
+  const left = (pictures.length ? (parts.length + pictures.filter((s) => ownPicture(project, s)).length * run.tries) * usual('picture') : 0)
     + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();

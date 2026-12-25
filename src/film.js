@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { pythonPath } from './local.js';
+import { sizeOf } from './pixels.js';
 import { writeTune, writeNoise } from './sounds.js';
 import { FFMPEG, ffmpegCaps, run } from './video.js';
 
@@ -67,6 +68,30 @@ export async function referenceSheet(files, target) {
   const parts = files.map((_, i) => `color=0xd9d9d9:s=${tile.width}x${tile.height}[b${i}];[${i}:v]format=rgba,scale=${tile.width - 16}:${tile.height - 16}:force_original_aspect_ratio=decrease:flags=lanczos[t${i}];[b${i}][t${i}]overlay=(W-w)/2:(H-h)/2:shortest=1:format=rgb[v${i}]`);
   const row = files.map((_, i) => `[v${i}]`).join('');
   await run(FFMPEG(), [...quiet, ...files.flatMap((f) => ['-i', f]), '-filter_complex', `${parts.join(';')};${row}${files.length > 1 ? `hstack=inputs=${files.length}` : 'null'}[out]`, '-map', '[out]', '-frames:v', '1', target]);
+}
+
+// A supplied picture as the picture model gets it: whole, not larger than needed, and on plain grey where it is see-through.
+const GREY = '0xd9d9d9';
+export const plainReference = (source, target, { width, height }) => run(FFMPEG(), [...quiet, '-i', source, '-filter_complex',
+  `[0:v]format=rgba,scale=${width}:${height}:flags=lanczos,setsar=1[p];color=${GREY}:s=${width}x${height}[b];[b][p]overlay=format=rgb:shortest=1,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+export const plainCanvas = (target, { width, height }) => run(FFMPEG(), [...quiet, '-f', 'lavfi', '-i', `color=${GREY}:s=${width}x${height}`, '-frames:v', '1', target]);
+
+// Somebody with a can in front of the chest, as wide as the body: how large it is can't be said in words. hero and can are
+// { file, left, top, width, height } from cutOut in pixels.js; without a can it is the app's own drawing.
+export async function sizeGuide(hero, can, target) {
+  const [width, height] = [768, 1152];
+  const cut = ({ left, top, width: w, height: h }) => `crop=iw*${w}:ih*${h}:iw*${left}:ih*${top}`;
+  const shape = async ({ file, width: w, height: h }) => { const size = await sizeOf(file); return [size.width * w, size.height * h]; };
+  const whole = { file: CAN_ALONE, left: 0, top: 0, width: 1, height: 1 };
+  const [[w, h], [cw, ch]] = await Promise.all([hero, can ?? whole].map(shape));
+  const scale = Math.min((width - 60) / w, (height - 60) / h);
+  const [manW, manH] = [w * scale, h * scale].map(Math.round);
+  const canW = Math.round(Math.max(manH * 0.23, manW * 0.5));
+  const canH = Math.round((canW * ch) / cw);
+  await run(FFMPEG(), [...quiet, '-i', hero.file, '-i', (can ?? whole).file, '-filter_complex',
+    `[0:v]format=rgba,${cut(hero)},scale=${manW}:${manH}:flags=lanczos[h];[1:v]format=rgba,${cut(can ?? whole)},scale=${canW}:${canH}:flags=lanczos[c];color=${GREY}:s=${width}x${height}[b];`
+    + `[b][h]overlay=(W-w)/2:(H-h)/2:format=rgb:shortest=1[m];[m][c]overlay=(W-w)/2:${Math.round((height - manH) / 2 + manH * 0.36)}:format=rgb,format=rgb24[out]`,
+    '-map', '[out]', '-frames:v', '1', target]);
 }
 
 // The upper part of a scene: its sky, hills and light, and the hero's face. With the whole scene as an example, the picture model

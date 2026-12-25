@@ -22,13 +22,18 @@ async function call(method, url, body, type) {
 async function finished(id) {
   for (let i = 0; i < 1500; i += 1) {
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
-    if (!['queued', 'running'].includes(run.status)) { assert.equal(run.status, 'done', run.error); return (await call('GET', `/api/projects/${id}`)).body; }
+    if (!['queued', 'running'].includes(run.status)) { 
+      assert.equal(run.status, 'done', run.error);
+      const p = (await call('GET', `/api/projects/${id}`)).body;
+      if (!p.toApprove.length) return p;
+      await call('POST', `/api/projects/${id}/parts/approve`, {});
+    }
     await new Promise((r) => setTimeout(r, 40));
   }
   throw new Error('the run never finished');
 }
-const jobs = (from) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|LTX2MLXGenerate|NostalgiaTake/.test(n.class_type)));
-const kinds = (from) => jobs(from).map((j) => (/^Runner/.test(j.class_type) ? 'picture' : 'clip'));
+const jobs = (from) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|NostalgiaEdit|LTX2MLXGenerate|NostalgiaTake/.test(n.class_type)));
+const kinds = (from) => jobs(from).map((j) => (/^Runner|NostalgiaEdit/.test(j.class_type) ? 'picture' : 'clip'));
 
 test('a wish is about the picture unless it is clearly about movement', () => {
   for (const t of ['Make the gas can much bigger', 'Big red gas tank instead of the small one', 'more red sunset', 'Remove the lamp', 'He should wear a hat']) assert.equal(isAboutMovement(t), false, t);

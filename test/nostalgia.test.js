@@ -14,7 +14,7 @@ const dir = sandbox();
 const tools = fakeTools(dir, answer(4));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { broughtBy, carriesCan, heroClipPrompt, heroTemplate, intoPlacePrompt, nobodyDrives, realCanPrompt, viewFor, withoutCan } = await import('../src/nostalgia.js');
+const { broughtBy, carriesCan, heroClipPrompt, heroTemplate, nobodyDrives, realCanPrompt, scenePieces, viewFor, withoutCan } = await import('../src/nostalgia.js');
 const { arcFor, ARC_SCENES, handsOver, tellArc } = await import('../src/arc.js');
 const { pictureKey, sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 const { describeMedia } = await import('../src/media.js');
@@ -27,16 +27,20 @@ async function call(method, url, body) {
   const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 }
-async function finished(id) {
+// The shared parts wait for a yes, which the tests give unless they are about that.
+async function finished(id, approve = true) {
   for (let i = 0; i < 1500; i += 1) {
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
-    if (!['queued', 'running'].includes(run.status)) return run;
+    if (!['queued', 'running'].includes(run.status)) {
+      if (!approve || run.status !== 'done' || !(await get(id)).toApprove.length) return run;
+      await call('POST', `/api/projects/${id}/parts/approve`, {});
+    }
     await new Promise((r) => setTimeout(r, 40));
   }
   throw new Error('the run never finished');
 }
 const get = async (id) => (await call('GET', `/api/projects/${id}`)).body;
-const made = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|LTX2MLXGenerate|NostalgiaTake/.test(n.class_type)));
+const made = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|NostalgiaEdit|LTX2MLXGenerate|NostalgiaTake/.test(n.class_type)));
 const mediaFile = (p, name) => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', name);
 
 let id;
@@ -104,7 +108,7 @@ test('an idea becomes one long take, led from picture to picture', async () => {
   let p = await get(body.id);
   assert.deepEqual(p.scenes.map((s) => s.follows), [false, true, true, true]);
   assert.deepEqual([p.options.captions, p.options.voice, p.options.firstPerson, p.options.year], [false, '', true, null]);
-  const pictures = made(from).filter((j) => /Runner/.test(j.class_type));
+  const pictures = made(from).filter((j) => /Runner|NostalgiaEdit/.test(j.class_type));
   assert.equal(pictures.length, 2 + 4, 'the place, the hero, and four scenes');
   assert.match(pictures[0].inputs.prompt, /Blue dusk/);
   assert.match(pictures[1].inputs.prompt, /green hair.*whole body/);
@@ -114,8 +118,8 @@ test('an idea becomes one long take, led from picture to picture', async () => {
   assert.equal(new Set(parts.map((f) => f[0])).size, 4, 'every scene looks at the place from its own spot');
   assert.ok(parts.every((f) => f[0].startsWith('view-')));
   const { media } = JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'project.json'), 'utf8'));
-  assert.equal(new Set(p.scenes.map((s) => media[s.id].pictures[0].place)).size, 1, 'and it is one place');
-  assert.match(parts[0][1], /^hero-/);
+  assert.equal(new Set(p.scenes.map((s) => media[s.id].pictures[0].bare)).size, 1, 'and it is one place');
+  assert.match(p.shots[p.scenes[0].id].made.picture.sent[1].file, /^hero-/);
   assert.equal(parts[2][1], parts[0][1]);
   assert.equal(parts[1].length, 1, 'a scene without the hero gets no hero');
   const clips = made(from).slice(6);
@@ -164,12 +168,12 @@ test('a new hero who is only described in words works with the can, the sunset a
   const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   const p = await get(body.id);
-  const [one, hero, , , , two] = made(from).map((j) => j.inputs.prompt);
+  const [one, hero, , , two] = made(from).map((j) => j.inputs.prompt);
   assert.deepEqual(p.scenes.map((s) => s.narration), ['You waited for me.', 'All these years.']);
   assert.match(one, /breathtaking/);
   assert.match(hero, /yellow raincoat.*three-dimensional figure/);
   assert.doesNotMatch(one, /beside him|pale golden|You waited|gas can/);
-  assert.match(two, /exactly once, together with the can.*holds the big red metal jerry can.*exactly the one from image 2/);
+  assert.match(two, /exactly once, together with the can.*holds the big red metal jerry can.*exactly as in image 2/);
 });
 
 test('a memory goes on as gaming nostalgia with the same picture, which can move', async () => {
@@ -212,17 +216,18 @@ test('a fuel can that the viewer carries is laid in at full size, and FLUX only 
   const p = await get(body.id);
   const [scene] = p.scenes;
   const jobs = made(from).map((j) => j.inputs);
-  assert.equal(jobs.length, 6, 'place, hero, first scene, its can, hero with the can, second scene');
-  for (const n of [0, 1, 2]) assert.doesNotMatch(jobs[n].prompt, /fuel can|gas|fist|bare hands/i);
-  assert.match(jobs[3].prompt, /Keep the can exactly as large as in image 1/);
-  assert.match(jobs[4].prompt, /both arms are wrapped around it/);
+  assert.equal(jobs.length, 5, 'place, hero, can, and two scenes');
+  for (const n of [0, 1, 3]) assert.doesNotMatch(jobs[n].prompt, /fuel can|gas|fist|bare hands/i);
+  assert.match(jobs[2].prompt, /Keep the can exactly as large as in image 1/);
 
   // Red is where the can hangs, and the scene behind it stays as it was.
   const recipe = p.shots[scene.id].made.picture;
-  assert.deepEqual([recipe.from.length, recipe.prompt], [2, jobs[2].prompt]);
+  assert.deepEqual([recipe.from.length, recipe.prompt], [2, jobs[3].prompt]);
   const file = p.shots[scene.id].pictures[0].file;
   const at = (file, x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', mediaFile(p, file), '-vf', `crop=8:8:${x}:${y},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout];
-  const [bare, held] = [`without-${file}`, `held-${file}`];
+  const bare = `without-${file}`;
+  const hand = p.parts.hand.made.from[0];
+  const held = hand.startsWith('ref-') || hand.startsWith('drawn-') ? hand : '';
   for (const x of [250, 420, 570]) {
     const [r, g, b] = at(held, x, 1100);
     assert.ok(r > 60 && r > 2.5 * g && r > 2.5 * b, `the can is more than half as wide as the picture: ${[r, g, b]}`);
@@ -233,7 +238,7 @@ test('a fuel can that the viewer carries is laid in at full size, and FLUX only 
   // Exactly the same again needs only one step.
   await call('POST', `/api/projects/${p.id}/runs`, { kind: 'picture', sceneId: scene.id, again: p.shots[scene.id].pictures[0].file });
   assert.equal((await finished(p.id)).status, 'done');
-  assert.deepEqual(made(from).slice(6).map((j) => [j.inputs.seed, j.inputs.prompt]), [[jobs[2].seed, jobs[2].prompt]]);
+  assert.deepEqual(made(from).slice(5).map((j) => [j.inputs.seed, j.inputs.prompt]), [[jobs[3].seed, jobs[3].prompt]]);
   const twice = (await get(p.id)).shots[scene.id].pictures[1].file;
   assert.deepEqual(at(twice, 420, 1100).map((v, i) => Math.abs(v - at(file, 420, 1100)[i]) < 6), [true, true, true], 'with the same can laid over it');
   assert.ok((await get(p.id)).shots[p.scenes[1].id].picture, 'the other scenes stay as they are');
@@ -292,8 +297,8 @@ test('a place that is only told together with the hero is cleared first', async 
   const prompts = made(from).map((j) => j.inputs.prompt);
   assert.equal(prompts.length, 5);
   assert.match(prompts[0], /swing in a playground.*blue fox/);
-  assert.match(prompts[1], /^Remove the cartoon character from image 1/);
-  assert.match(prompts[3], /exactly once\. The cartoon hero sits on a swing/);
+  assert.match(prompts[1], /^Remove every person, cartoon character, hand and can from image 1/);
+  assert.match(prompts[3], /exactly once\..*The cartoon hero sits on a swing/);
 });
 
 test('one picture sets the place for the whole video and one sets the hero, then all pictures are made new', async () => {
@@ -307,7 +312,7 @@ test('one picture sets the place for the whole video and one sets the hero, then
   assert.equal((await set('sky', second)).status, 400);
   await set('place', second);
   p = (await set('hero', third, { x: 0.1, y: 0.3 })).body;
-  assert.match(p.masters.place, /^master-place-/);
+  assert.match(p.masters.place, /^master-place-bare-/);
   assert.match(p.masters.hero, /^master-hero-/);
   assert.ok(p.scenes.every((s) => !p.shots[s.id].picture), 'the pictures from before no longer fit');
 
@@ -315,10 +320,9 @@ test('one picture sets the place for the whole video and one sets the hero, then
   await call('POST', `/api/projects/${p.id}/runs`, { kind: 'write', then: 'pictures' });
   assert.equal((await finished(p.id)).status, 'done');
   const jobs = made(from);
-  assert.equal(jobs.length, 2 + 4);
-  assert.ok(jobs.every((j) => /Runner/.test(j.class_type)), 'nothing is animated');
-  assert.match(jobs[0].inputs.prompt, /^Remove the cartoon character from image 1/);
-  assert.match(jobs[1].inputs.prompt, /^Image 1 is the master for the character/);
+  assert.equal(jobs.length, 1 + 4, 'the place behind the chosen picture was empty already');
+  assert.ok(jobs.every((j) => /Runner|NostalgiaEdit/.test(j.class_type)), 'nothing is animated');
+  assert.match(jobs[0].inputs.prompt, /^Image 1 is the master for the look of the character/);
   const after = await get(p.id);
   assert.equal(after.scenes.length, 4);
   for (const s of after.scenes) {
@@ -340,5 +344,6 @@ test('the camera is as close as the words say, and the clip walks there', () => 
   const told = arcFor({ idea: 'His jeep is out of fuel', brought: { name: 'fuel can' }, uses: [], count: 6 }).map((s) => s.visual);
   const at = [/lonely/, /disbelief/, /knows who this is/, /relief/, /close-up.*happy smile/].map((word) => told.findIndex((t) => word.test(t)));
   assert.deepEqual(at, [0, 1, 2, 3, 4]);
-  assert.doesNotMatch(intoPlacePrompt({ visual: 'A toolbox in the grass.', nameIn: () => /x/, noText: '' }), /image 2|undefined/);
+  const { pieces } = scenePieces({ visual: 'A toolbox in the grass.', nameIn: () => /x/, noText: '' });
+  assert.doesNotMatch(pieces.map((x) => x.text).join(' '), /image 2|undefined/);
 });

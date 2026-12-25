@@ -235,3 +235,37 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
 .choices button { display: grid; gap: 0.3rem; padding: 0; border: 0; background: none; font-size: 0.85rem; }
 .choices img { display: block; width: 100%; border-radius: 8px; }
+#masters { margin-bottom: 1rem; }
+#masters.asks { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.masters { flex-wrap: wrap; }
+.master { width: 170px; }
+.master > :is(img, .none) { width: 100%; }
+.master img.whole { object-fit: contain; background: #d9d9d9; }
+.master > .hint { margin: 0; }
+.master details { width: 100%; margin-top: 0; }
+.master details[open] { width: min(560px, 82vw); position: relative; z-index: 1; padding: 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+
+/* What the picture model gets for a scene. */
+.sents, .picks { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.5rem; }
+.sent { width: 92px; margin: 0; font-size: 0.75rem; }
+.sent :is(img, .none) { display: grid; place-items: center; width: 92px; height: 118px; object-fit: contain; border-radius: 6px; background: #d9d9d9; text-align: center; }
+.sent figcaption { margin-top: 0.2rem; overflow-wrap: anywhere; }
+.sent .by { color: var(--muted); }
+.sent.you img { outline: 2px solid var(--ok); }
+.sent.you .by { color: var(--ok); font-weight: 600; }
+.picks button { display: grid; gap: 0.2rem; width: 84px; padding: 0.25rem; font-size: 0.75rem; white-space: normal; }
+.picks button.on { border-color: var(--ok); box-shadow: inset 0 0 0 2px var(--ok); }
+.picks img { width: 100%; height: 88px; object-fit: contain; background: #d9d9d9; border-radius: 4px; }
+.pieces { font-size: 0.88rem; line-height: 1.5; }
+.pieces .app { color: var(--muted); }
+.pieces .you { font-weight: 600; }
+
+dialog.compare { width: min(1080px, 96vw); }
+.beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.beside figure { margin: 0; }
+.beside figcaption { font-size: 0.82rem; color: var(--muted); margin-top: 0.25rem; }
+.beside > figure > :is(img, .blank) { width: 100%; max-height: 74vh; object-fit: contain; border-radius: 8px; }
+.originals { display: grid; gap: 0.75rem; max-height: 78vh; overflow: auto; }
+.originals img { width: 100%; max-height: 36vh; object-fit: contain; border-radius: 8px; background: #d9d9d9; }
+#library-card { margin: 0 0 1rem; }
+#masters .row .big { margin: 0.3rem 0; }

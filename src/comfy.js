@@ -10,24 +10,28 @@ export const CLIP_SIZES = { full: { width: 448, height: 832 }, draft: { width: 3
 const FPS = 24;
 const PREFIX = 'nostalgia-studio';
 
+// How many pictures FLUX.2 klein copies from at once.
+export const REFERENCES = 4;
 export const newSeed = () => crypto.randomInt(2 ** 31);
 
 // The video model only makes 8k+1 frames.
 export const framesFor = (seconds) => Math.max(1, Math.round((seconds * FPS) / 8)) * 8 + 1;
 
-export function pictureGraph({ prompt, seed, image, reference }) {
+// images: what the picture is copied from, up to four. More than two need the app's own node, see scripts/nostalgia_take.py.
+export function pictureGraph({ prompt, seed, image, reference, images = [image, reference].filter(Boolean) }) {
   const inputs = { pipeline: ['1', 0], prompt, ...PICTURE, steps: 4, seed };
   const graph = {
     1: { class_type: 'RunnerKleinQ8', inputs: { model: 'FLUX.2-klein-4B-Q8' } },
     3: { class_type: 'RunnerGenerate', inputs: { ...inputs, image_strength: 0.3 } },
     4: { class_type: 'SaveImage', inputs: { images: ['3', 0], filename_prefix: `${PREFIX}/picture` } },
   };
-  if (image) {
-    graph[2] = { class_type: 'LoadImage', inputs: { image } };
-    graph[3] = { class_type: 'RunnerEdit', inputs: { ...inputs, image: ['2', 0] } };
-    if (reference) {
-      graph[5] = { class_type: 'LoadImage', inputs: { image: reference } };
-      graph[3].inputs.reference = ['5', 0];
+  if (images.length) {
+    const own = images.length > 2;
+    graph[3] = { class_type: own ? 'NostalgiaEdit' : 'RunnerEdit', inputs };
+    for (const [i, name] of images.slice(0, REFERENCES).entries()) {
+      const node = i ? String(4 + i) : '2';
+      graph[node] = { class_type: 'LoadImage', inputs: { image: name } };
+      inputs[i === 0 ? 'image' : own ? `image_${i + 1}` : 'reference'] = [node, 0];
     }
   }
   return { graph, node: '4', recipe: { model: graph[1].inputs.model, ...PICTURE, steps: inputs.steps, seed, prompt } };
@@ -67,9 +71,11 @@ async function call(route, options = {}) {
 }
 
 // A ComfyUI that was already open before an update doesn't have the app's node yet.
-export async function canEndOnPicture() {
+export const canEndOnPicture = () => hasNode('NostalgiaTake');
+export const canCopyFour = () => hasNode('NostalgiaEdit');
+async function hasNode(name) {
   try {
-    return 'NostalgiaTake' in await (await call('/object_info/NostalgiaTake')).json();
+    return name in await (await call(`/object_info/${name}`)).json();
   } catch {
     return false;
   }

@@ -13,6 +13,8 @@ import { usedIn } from './library.js';
 import { isScenes } from './direct.js';
 import { spoken } from '../public/scene-words.js';
 import { castOf, sceneKey, showsSomebodyReal } from './scene-maker.js';
+import { inTake, takeKey } from './parts.js';
+import { hasCan } from './pixels.js';
 import { describeEpisode, episodeKey } from './town-episode.js';
 
 export { addVersion, mediaDir, mediaOf };
@@ -47,6 +49,10 @@ export function takeHead(project, scene) {
   return head;
 }
 export function keyOfPicture(project, scene) {
+  if (project.parts && inTake(project, scene)) return takeKey(project, scene);
+  return usualKey(project, scene);
+}
+function usualKey(project, scene) {
   const before = shotBefore(project, scene);
   // In gaming nostalgia, every scene has a picture of its own: what the film looks like when it gets there.
   if (project.options.kind === 'nostalgia') {
@@ -67,8 +73,12 @@ export async function makeMaster(project, kind, { file, x = 0.5, y = 0.5 }) {
   const from = Object.values(project.media ?? {}).flatMap((m) => m.pictures).find((v) => v.file === file);
   if (!from) throw fail(404, 'That picture no longer exists.');
   if (from.person) throw fail(400, 'This picture may show somebody real. Choose one that the app made.');
-  const name = `master-${kind}-${Date.now()}.png`;
-  const [source, target] = [file, name].map((f) => path.join(mediaDir(project.id), f));
+  const at = (f) => path.join(mediaDir(project.id), f);
+  // The place that the picture was made from, before anybody was in it, needs no clearing, if it is really clear.
+  const bare = kind === 'place' && (from.bare ?? from.place);
+  const clear = bare && fs.existsSync(at(bare)) && !(await hasCan(at(bare)));
+  const name = `master-${kind}-${clear ? 'bare-' : ''}${Date.now()}.png`;
+  const [source, target] = [clear ? bare : file, name].map(at);
   if (kind === 'place') fs.copyFileSync(source, target);
   else {
     // Small enough to leave out somebody who stands beside.
@@ -85,7 +95,9 @@ const placeOf = (project, head) => { const first = currentPicture(project, head)
 export function currentPicture(project, scene) {
   const m = mediaOf(project, scene.id);
   const key = keyOfPicture(project, scene);
-  return fitting(m.pictures, m.picture, (v) => (v.own && !isScenes(project.options)) || v.key === key);
+  // A take from before the parts were kept with the project stays as it is until something about it changes.
+  const old = project.parts && !scene.prompt && !scene.refs && m.pictures.some((v) => v.place) && inTake(project, scene) ? usualKey(project, scene) : key;
+  return fitting(m.pictures, m.picture, (v) => (v.own && !isScenes(project.options)) || v.key === key || (!!v.place && v.key === old));
 }
 
 // The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
@@ -218,6 +230,7 @@ export function describeMedia(project) {
     const clip = currentClip(project, scene);
     return [scene.id, {
       picture: url(picture),
+      checks: picture?.checks ?? [],
       clip: still ? null : url(clip),
       ready: !!(still ? picture : clip),
       // Shown greyed out while a changed shot waits to be made again.

@@ -121,7 +121,7 @@ export const MODES = {
 };
 
 const TEXTS = ['characters', 'animation', 'places', 'camera', 'story', 'narration'];
-export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'narrator', 'effects', 'year', 'quality', 'sameLook'];
+export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'narrator', 'effects', 'year', 'quality', 'sameLook', 'guided', 'redraw', 'approve', 'detail'];
 const LENGTH = { least: 5, most: 90 };
 const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 

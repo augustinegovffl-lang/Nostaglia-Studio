@@ -34,7 +34,7 @@ async function finished(id) {
 }
 const get = async (id) => (await call('GET', `/api/projects/${id}`)).body;
 const media = (id, file) => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media', file);
-const jobs = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)/.test(n.class_type))).filter(Boolean);
+const jobs = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|NostalgiaEdit/.test(n.class_type))).filter(Boolean);
 const picture = (color, size = '300x500') => {
   const file = path.join(dir, `${color}.png`);
   spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=${size}`, '-frames:v', '1', file]);
@@ -85,24 +85,31 @@ test('every scene copies the character from the supplied pictures, and things on
   const [one, two, three, four] = recipes;
   assert.equal(jobs(from).length, 4);
 
-  // The same sheet of the character every time. The second reference is the jeep, or the first picture for the place.
+  // Every supplied picture goes along on its own, up to four: the character first, then the things, then the first picture for the place.
   assert.equal(new Set([one, two, three, four].map((r) => r.from[0])).size, 1);
-  assert.equal(one.from[1], jeep.pictures[0].file);
-  assert.equal(two.from[1], `sky-${made.shots[made.scenes[0].id].pictures[0].file}`);
-  assert.match(three.from[1], /^sheet-/, 'the can, beside the first picture for the same sky');
+  assert.deepEqual([one, two, three].map((r) => r.from.length), [4, 4, 4]);
+  assert.ok([one, two, three].every((r) => r.from.every((f) => /^ref-/.test(f))), 'and nothing shares a picture');
   assert.match(three.prompt, /20 litre can.*shows the same place a moment earlier/);
-  assert.equal(jobs(from)[0].inputs.reference?.length, 2);
+  assert.equal(jobs(from)[0].class_type, 'NostalgiaEdit');
+  assert.equal(jobs(from)[0].inputs.image_4?.length, 2);
 
-  assert.match(one.prompt, /Image 1 shows the cartoon hero, the same one in three views\. Keep this character exactly.*three-dimensional figure/);
-  assert.match(one.prompt, /Image 2 shows the jeep\. It is full size, about four metres/);
-  assert.match(one.prompt, /the cartoon hero sits in the jeep from image 2 on a hill/);
-  assert.match(two.prompt, /Image 2 shows the same place a moment earlier.*same style as there/);
-  assert.match(three.prompt, /A fuel can from the first picture from the left in image 2 lies in the grass. the cartoon hero waits/);
+  assert.match(one.prompt, /Image 1 shows the cartoon hero\. Keep this character exactly.*three-dimensional figure/);
+  assert.match(one.prompt, /Image 4 shows the jeep\. It is full size, about four metres/);
+  assert.match(one.prompt, /the cartoon hero sits in the jeep from image 4 on a hill/);
+  assert.match(two.prompt, /Image 2 shows the same cartoon hero from another side.*Image 4 shows the same place a moment earlier.*same style as there/);
+  assert.match(three.prompt, /A fuel can from image \d lies in the grass. the cartoon hero waits/);
   assert.match(three.prompt, /a dented can/);
   for (const r of recipes) assert.doesNotMatch(r.prompt, /HERO|Jeep|Fuel Can|Driver|the the/);
 
-  // Three views side by side, on plain grey.
-  const sheet = media(id, one.from[0]);
+  // An engine from before the update takes two, so the views share one, side by side on plain grey.
+  comfy.oldEngine = true;
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: made.scenes[0].id });
+  await finished(id);
+  comfy.oldEngine = false;
+  const both = (await get(id)).shots[made.scenes[0].id].made.picture;
+  assert.equal(both.from.length, 2);
+  assert.match(both.prompt, /the same one in three views/);
+  const sheet = media(id, both.from[0]);
   assert.ok(colourAt(sheet, 256, 384)[0] > 200 && colourAt(sheet, 768, 384)[1] > 200 && colourAt(sheet, 1280, 384)[2] > 200);
   assert.ok(Math.abs(colourAt(sheet, 2, 2)[0] - 0xd9) < 4);
   assert.deepEqual(made.shots[made.scenes[0].id].uses.map((u) => u.name), ['Driver', 'Jeep']);
@@ -139,14 +146,14 @@ test('a changed thing makes only its own scenes again, and a recipe still works'
 
   const { from, seed, prompt } = p.shots[p.scenes[0].id].made.picture;
   await call('DELETE', `/api/library/${driver.id}`);
-  await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: p.scenes[0].id, again: p.shots[p.scenes[0].id].pictures[0].file });
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: p.scenes[0].id, again: p.shots[p.scenes[0].id].pictures.find((v) => v.current).file });
   await finished(id);
   p = await get(id);
   const again = p.shots[p.scenes[0].id].made.picture;
   assert.deepEqual([again.from, again.seed, again.prompt], [from, seed, prompt]);
 });
 
-test('one place belongs to every scene, several characters share a sheet, and a real person becomes a cartoon', async () => {
+test('one place belongs to every scene, several characters get a picture each, and a real person becomes a cartoon', async () => {
   const kid = await profile('character', 'Kid', ['red'], { person: true });
   const dog = await profile('character', 'Dog', ['blue']);
   const { body } = await call('POST', '/api/projects', { idea: 'x', starter: 'first-test', then: 'pictures', uses: [kid.id, dog.id, hills.id, jeep.id], options: { kind: 'nostalgia' } });
@@ -155,7 +162,7 @@ test('one place belongs to every scene, several characters share a sheet, and a 
   let { prompt } = p.shots[p.scenes[0].id].made.picture;
   assert.match(p.scenes[0].visual, /^Jeep has stopped/);
   assert.match(prompt, /never a lifelike human/);
-  assert.match(prompt, /the second picture from the left in image 2/i);
+  assert.match(prompt, /Image 3 shows the place/);
   assert.match(prompt, /Take only the shapes of the land/);
   assert.doesNotMatch(prompt, /another cartoon character/, 'a character who is not in the scene is not mentioned');
 
@@ -165,7 +172,7 @@ test('one place belongs to every scene, several characters share a sheet, and a 
   await finished(p.id);
   p = await get(p.id);
   ({ prompt } = p.shots[p.scenes[0].id].made.picture);
-  assert.match(prompt, /throws a ball to the cartoon character from the second picture from the left in image 1/);
+  assert.match(prompt, /throws a ball to the cartoon character from image 2/);
 });
 
 test('a prompt brings in everything it is about, and prepared profiles come in one file', async () => {

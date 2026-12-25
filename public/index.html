@@ -136,6 +136,7 @@
         <div class="card" id="film" hidden></div>
 
         <div id="workspace">
+          <div id="masters" class="card for-nostalgia" hidden></div>
           <div class="card actions" id="actions">
             <p id="todo"></p>
             <div class="row">
@@ -143,6 +144,13 @@
               <button id="make-pictures" class="big">Make the pictures first</button>
             </div>
           </div>
+
+          <details class="card for-hero" id="library-card">
+            <summary>References: characters, vehicles, environments, objects and visual styles</summary>
+            <p class="hint for-scenes">Tick what belongs in this video. Write a name in the text of a scene to have it there. The first character is in every scene.</p>
+            <p class="hint for-nostalgia">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. An environment that is the only one, and a visual style, count for every scene.</p>
+            <div id="library"></div>
+          </details>
 
           <div class="between"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
           <div id="about" class="for-film"></div>
@@ -159,16 +167,8 @@
               <div id="scene-world"></div>
             </details>
           </div>
-          <div id="masters" class="card for-nostalgia" hidden></div>
           <div id="shots" class="shots"></div>
           <button id="add-shot" class="not-own not-scenes">Add a shot</button>
-
-          <details class="card for-hero" id="library-card">
-            <summary>Characters, vehicles, things and places</summary>
-            <p class="hint for-scenes">Tick what belongs in this video. Write a name in the text of a scene to have it there. The first character is in every scene.</p>
-            <p class="hint for-nostalgia">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. A place that is the only one is used in every scene.</p>
-            <div id="library"></div>
-          </details>
 
           <details class="card for-3d">
             <summary>Characters</summary>

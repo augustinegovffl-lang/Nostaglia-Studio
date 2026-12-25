@@ -31,6 +31,8 @@ import { changeNarrator, narratorStatus } from './src/elevenlabs.js';
 import { cleanClip, correctLine, ownKey } from './src/own.js';
 import { lookAtPicture } from './src/look.js';
 import { PICTURE } from './src/comfy.js';
+import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
+import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
 
@@ -132,7 +134,7 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -358,7 +360,12 @@ async function handle(req, res) {
           if (body.scenes !== undefined && activeRun(b)?.kind === 'write') throw new HttpError(409, 'The shots are still being written.');
           if (body.title !== undefined) project.title = String(body.title).trim().slice(0, 80) || project.title;
           if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
-          if (body.scenes !== undefined) project.scenes = sanitizeScenes(body.scenes);
+          if (body.scenes !== undefined) {
+            const before = new Map(project.scenes.map((s) => [s.id, s]));
+            project.scenes = sanitizeScenes(body.scenes);
+            // What somebody changed by hand is theirs, so new shots from the idea leave it alone.
+            for (const s of project.scenes) if (before.get(s.id)?.mine || (before.has(s.id) && ['visual', 'motion', 'prompt'].some((k) => s[k] !== before.get(s.id)[k]))) s.mine = true;
+          }
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
           if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };
@@ -431,13 +438,52 @@ async function handle(req, res) {
         else delete project.masters;
         return send(res, 200, view(store.saveProject(project)));
       }
+      // What will be sent to the picture model, and the pictures that all scenes share.
+      if (b && c === 'plan' && m === 'GET') return send(res, 200, await describePlan(needProject(b)));
+      if (b && c === 'parts' && d && ['POST', 'PUT'].includes(m)) {
+        const upload = e === 'picture' && m === 'POST';
+        const body = upload ? null : await readBody(req);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        let file;
+        if (upload) {
+          file = await takeUpload(req, b, { type: 'image', name: `place-own-${Date.now()}.png`, convert: (raw, out) => cleanPicture(raw, out, PICTURE) });
+          if (await maybeSomebody(b, file)) {
+            fs.rmSync(path.join(mediaDir(b), file), { force: true });
+            throw new HttpError(400, 'There may be somebody in this picture. Choose one of the place alone.');
+          }
+        }
+        const project = needProject(b);
+        let start = null;
+        if (upload) bringPlace(project, d, file);
+        else if (m === 'PUT') setPartPrompt(project, d, body.prompt);
+        else if (d === 'approve') start = approveParts(project, body.names);
+        else if (e === 'version') choosePart(project, d, body.file);
+        else if (e === 'again') {
+          forgetPart(project, d);
+          project.waiting ??= { kind: 'pictures', tries: 1 };
+          start = { kind: 'pictures' };
+        } else throw new HttpError(404, 'unknown endpoint');
+        store.saveProject(project);
+        if (start) startRun(b, start);
+        return send(res, 200, view(needProject(b)));
+      }
+      // Every scene once more from the same place, character and can.
+      if (b && c === 'new-pictures' && m === 'POST') {
+        await readBody(req);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        const project = needProject(b);
+        project.round = (project.round ?? 0) + 1;
+        store.saveProject(project);
+        startRun(b, { kind: 'pictures' });
+        return send(res, 200, view(needProject(b)));
+      }
       if (b && c === 'reference' && m === 'POST') {
         if (needProject(b).options.kind !== 'star') throw new HttpError(400, 'Only a video about a picture can use one.');
         const file = await takeUpload(req, b, { type: 'image', name: `reference-${Date.now()}.png`, convert: cleanReference });
         const seen = await lookAtPicture(path.join(mediaDir(b), file));
         const project = needProject(b);
         // When nobody could check the picture, treat it as a person, to be on the safe side.
-        const { face = true, ...looks } = seen || {};
+        const { face = true, faces: _, ...looks } = seen || {};
         if (face && !project.options.person) {
           project.options = sanitizeOptions({ person: true }, project.options);
           project.notice = 'There seems to be a person in your picture, so they become a made character. The real life look is only for animals, places, things and made-up characters.';

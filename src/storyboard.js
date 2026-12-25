@@ -17,6 +17,7 @@ export const LIMITS = {
   maxDuration: 5, // the longest clip planned for a 24 GB Mac
   maxIdea: 1500,
   maxText: 900,
+  maxPrompt: 4000,
 };
 
 export const LOOKS = {
@@ -99,6 +100,11 @@ export const DEFAULTS = {
   voice: '', // name of a Mac voice, or empty for none
   pitch: 1, // how much higher the voice is played, 1 to 2
   captions: true,
+  guided: true, // nostalgia only: when something is brought, tell the handover story (src/arc.js)
+  redraw: false, // nostalgia only: copy a redrawn hero as well as the person's own pictures
+  approve: true, // nostalgia only: stop after the place, the character and the can, until somebody has approved them
+  seed: null, // the seed for every picture and clip, or a new one each time
+  detail: 'balanced', // nostalgia only: how large the pictures are that a scene copies from. best, balanced or fast
   narrator: false, // nostalgia and scenes only: the viewer talks to the hero (src/narration.js)
 };
 
@@ -163,6 +169,11 @@ export function sanitizeScenes(scenes) {
       // Only in the scene editor: where the starting picture comes from, and how the scene is acted.
       ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct) }),
       still: s?.still === true, // a picture that the app zooms, instead of a clip
+      // Only when somebody set them: the exact words for the picture model, the seed, and which supplied pictures it copies.
+      ...(text(s?.prompt, LIMITS.maxPrompt) && { prompt: text(s.prompt, LIMITS.maxPrompt) }),
+      ...(cleanSeed(s?.seed) !== null && { seed: cleanSeed(s.seed) }),
+      ...(Array.isArray(s?.refs) && { refs: [...new Set(s.refs)].filter((f) => /^[\w.-]+\.png$/.test(f)).slice(0, 3) }),
+      ...(s?.mine === true && { mine: true }), // told by the person, so it is never written again
       durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
       color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
     };
@@ -184,10 +195,12 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
   if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
-  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person', 'narrator']) {
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person', 'narrator', 'guided', 'redraw', 'approve']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
   if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
+  if (['best', 'balanced', 'fast'].includes(input.detail)) o.detail = input.detail;
+  if (input.seed !== undefined) o.seed = cleanSeed(input.seed);
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
   if (isShort(o)) o.firstPerson = false;
@@ -217,6 +230,10 @@ export function sanitizeOptions(input = {}, current = {}) {
 export const isQuick = (o) => (o.pace ? o.pace === 'quick' : isShort(o));
 
 // ---------- Prompts ----------
+function cleanSeed(value) {
+  const seed = Number(value);
+  return value !== null && value !== '' && Number.isInteger(seed) && seed >= 0 && seed < 2 ** 31 ? seed : null;
+}
 export function cleanYear(value) {
   const year = Number(value);
   return Number.isInteger(year) && year >= 1900 && year <= 2030 ? year : null;
