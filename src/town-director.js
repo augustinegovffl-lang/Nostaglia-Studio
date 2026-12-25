@@ -11,7 +11,8 @@ import { readStory, wordTime } from './town-reader.js';
 
 const RAD = Math.PI / 180;
 const round = (v) => Math.round(v * 100) / 100;
-const BEASTS = ['rabbit', 'goose', 'pigeon', 'dog', 'cat', 'cow', 'snail'];
+const BEASTS = ['rabbit', 'goose', 'pigeon', 'dog', 'cat', 'cow', 'snail', 'stairs', 'toilet'];
+const FURNITURE = new Set(['stairs', 'toilet']); // alive, and playing along like a person: with a place of their own, feelings, and somebody on top
 const tidy = (value) => JSON.parse(JSON.stringify(value)); // drops everything that is undefined
 // About how long the narrator needs, in seconds. Measured on a whole recorded story at speed 1.1: long words take longer.
 export const saidIn = (text, rate = 1.1) => ((0.26 + 0.047 * String(text).replace(/[^\p{L}\p{N}]/gu, '').length) * 1.1) / rate;
@@ -568,7 +569,18 @@ const TRICK = {
   eat: 'peck',
   'chew-slowly': 'chew-slowly',
 };
-const NOISE = { goose: 'honk', pigeon: 'peck', rabbit: 'huss', dog: 'bark', cat: 'bark', cow: 'bark', snail: 'bark' };
+const NOISE = {
+  goose: 'honk',
+  pigeon: 'peck',
+  rabbit: 'huss',
+  dog: 'bark',
+  cat: 'bark',
+  cow: 'bark',
+  snail: 'bark',
+  stairs: 'bark',
+  toilet: 'bark',
+};
+const WOODS = ['#8a5a3a', '#d9a86a', '#6f7f8f', '#a5532f']; // no two staircases are the same
 const TWO_HANDS = new Set([
   'clap',
   'write',
@@ -667,6 +679,9 @@ class Shot {
   kindOf(id) {
     return this.f.mayorIs[id] || String(id || '').replace(/-\d+$/, '');
   }
+  canCarry(id) {
+    return FURNITURE.has(this.kindOf(id));
+  }
   many(id) {
     return this.f.beasts.some((b) => b.kind === id && b.many);
   }
@@ -723,17 +738,20 @@ class Shot {
     const trick = (d) => (d === undefined ? undefined : TRICK[d] || (kind === 'rabbit' && d === 'pant' ? 'huss' : NOISE[kind]));
     const { feel, top, arms, blink, talk, since, steady, f, chew, ...o } = spec;
     const named = this.f.mayorIs[id];
+    const acts = FURNITURE.has(kind);
     return this.animal({
       kind,
       ...o,
       as: o.as || id,
       do: trick(o.do),
+      ...(acts && { feel }),
+      ...(talk && { talk }),
       ...(o.hold
         ? { hold: [o.hold].flat().map((h) => ({ size: 0.66, ...(typeof h === 'string' ? { kind: h } : h), hand: undefined })) }
         : {}),
       beats: (o.beats || [])
-        .map(({ feel: _, ease, ...b }) => ({ ...b, ...(b.do && { do: trick(b.do) }) }))
-        .filter((b) => b.do || b.to || b.look !== undefined),
+        .map(({ feel: mood, ease, ...b }) => ({ ...b, ...(b.do && { do: trick(b.do) }), ...(acts && mood && { feel: mood }) }))
+        .filter((b) => b.do || b.to || b.look !== undefined || b.feel),
       ...(named && { hat: HATTED[id] || HATTED.mayor, size: kind === 'pigeon' ? 2.4 : 1.35 }),
     });
   }
@@ -762,12 +780,15 @@ class Shot {
       (n) => !this.blocked(x + (to[0] - x) * n, z + (to[1] - z) * n),
     );
   }
-  // Everywhere somebody is during this shot. Those who walk are in more than one place.
+  // Everywhere somebody is during this shot: [x, z, how wide they are]. Those who walk are in more than one place.
   get taken() {
-    return [...this.out.people, ...this.out.animals].flatMap(({ at, to }) => {
+    return [...this.out.people, ...this.out.animals].flatMap(({ at, to, kind }) => {
       const [x, z] = at.length > 2 ? [at[0], at[2]] : at;
+      const wide = FURNITURE.has(kind) ? 0.9 : 0;
       const steps = Array.isArray(to) && !Array.isArray(to[0]) ? Math.min(12, Math.ceil(Math.hypot(to[0] - x, to[1] - z) / 1.2)) : 0;
-      return Array.from({ length: steps + 1 }, (_, i) => (steps ? [x + ((to[0] - x) * i) / steps, z + ((to[1] - z) * i) / steps] : [x, z]));
+      return Array.from({ length: steps + 1 }, (_, i) =>
+        steps ? [x + ((to[0] - x) * i) / steps, z + ((to[1] - z) * i) / steps, wide] : [x, z, wide],
+      );
     });
   }
   // The nearest place where nobody stands yet, and no car. Somebody who walks gets a lane of their own.
@@ -775,7 +796,7 @@ class Shot {
     const [c, s] = [Math.cos(this.f1.turn * RAD), Math.sin(this.f1.turn * RAD)];
     const { taken } = this;
     const [x0, z0] = at.length > 2 ? [at[0], at[2]] : at;
-    const alone = (x, z, far) => taken.every((q) => Math.hypot(q[0] - x, q[1] - z) >= far);
+    const alone = (x, z, far) => taken.every((q) => Math.hypot(q[0] - x, q[1] - z) >= far + q[2]);
     const lane = (x, z) => {
       const [a, b] = [to[0] + x - x0, to[1] + z - z0];
       const steps = Math.ceil(Math.hypot(a - x, b - z) / 0.6) || 1;
@@ -825,10 +846,10 @@ class Shot {
   guests(count, { near = -2.4, young = this.f.crowd?.young, sides = false, ...more } = {}) {
     const p = this.f1;
     let spots;
-    const taken = this.out.people.map((q) => (q.at.length > 2 ? [q.at[0], q.at[2]] : q.at));
+    const { taken } = this;
     const far = more.go ? (SPEED[[more.do].flat()[0]] ?? SPEED.walk) * (this.seconds + 0.6) : 0;
     const free = (q) =>
-      taken.every((t) => Math.hypot(t[0] - q[0], t[1] - q[1]) > 1.35) &&
+      taken.every((t) => Math.hypot(t[0] - q[0], t[1] - q[1]) > 1.35 + t[2]) &&
       (far ? this.open(q, [q[0] + more.go[0] * far, q[1] + more.go[1] * far]) : !this.blocked(...q));
     if (sides)
       spots = [
@@ -898,7 +919,8 @@ class Shot {
   leaves() {
     const past = (o) => {
       const { fly, stick, ...rest } = o;
-      for (const key of Object.keys(rest)) if (/At$/.test(key) || ['squash', 'alarm'].includes(key)) rest[key] = key === 'alarm' ? 0 : -5;
+      for (const key of Object.keys(rest))
+        if ((/At$/.test(key) && rest[key] !== 99) || ['squash', 'alarm'].includes(key)) rest[key] = key === 'alarm' ? 0 : -5; // 99 is never
       return rest;
     };
     const stays = new Map();
@@ -1127,12 +1149,17 @@ function quiet(c, scene, memory) {
   const mine = [
     ...new Set([main, f.speaker, f.listener && said ? f.listener : null, ...f.who, ...f.beasts.map((b) => b.kind)].filter(Boolean)),
   ].filter((id) => id !== 'man' || id === main);
-  for (const id of [...scene.spots.keys()])
+  for (const id of [...(scene.behind ? scene.left.stays : scene.spots).keys()])
+    // nobody stands in front of the open door
     if (!mine.includes(id) && mine.length < (place.deck ? 1 : 4) && !(f.crowd && !c.isBeast(id))) mine.push(id);
-  const people = mine.filter((id) => !c.isBeast(id) || f.mayorIs[id]).slice(0, 4);
-  const beasts = mine.filter((id) => !people.includes(id)).slice(0, 2);
+  // A whole crowd of stairs needs all the room there is.
+  const alone = FURNITURE.has(main) && c.many(main);
+  const person = (id) => !c.isBeast(id) || f.mayorIs[id];
+  const people = mine.filter((id) => person(id) && (!alone || f.who.includes(id))).slice(0, 4);
+  const beasts = mine.filter((id) => !person(id)).slice(0, 2);
   c.will = new Set([...people, ...beasts]);
-  for (const id of people)
+  const placed = [...people, ...beasts.filter((id) => FURNITURE.has(id))].sort((a, b) => (b === main) - (a === main)); // the star chooses first
+  for (const id of placed)
     if (!scene.spots.has(id)) {
       const name = names.find((n) => ![...scene.spots.values()].includes(n)) || 'boss';
       scene.spots.set(id, name);
@@ -1140,8 +1167,9 @@ function quiet(c, scene, memory) {
   const placeOf = (id) => {
     const kept = scene.left?.stays.get(id);
     if (kept) return { at: kept.at, face: typeof kept.face === 'number' ? kept.face : c.face(0) };
+    if (roof && id === main) return { at: roof, face: c.face(0) };
     if (id === perched) return { at: [post[0], round(post[1] + 2.62), post[2]], face: c.face(-24) };
-    if (beasts.includes(id)) {
+    if (beasts.includes(id) && !FURNITURE.has(id)) {
       const n = beasts.indexOf(id);
       const near = main && main !== id && scene.spots.has(main) ? flat(place.spots[scene.spots.get(main)].at) : place.o;
       const q =
@@ -1169,11 +1197,29 @@ function quiet(c, scene, memory) {
   const quoteAt = said ? [wordTime(f.words, said.from), wordTime(f.words, said.to, true)] : null;
   const pushy = /[!]/.test(said?.text || '');
   const seat = act.seat && place.inside ? (place.spots.boss.seat ? place.spots.boss : place.seats[0]) : null;
+  const walk = () => {
+    const [a, b] = c.inside
+      ? [
+          [-2.6, 0.4],
+          [2.6, 0.4],
+        ]
+      : [
+          [-4.4, 0.2],
+          [5.6, 0.2],
+        ];
+    return { at: c.at(...a), face: c.face(90), to: c.at(...b) };
+  };
+  const rider = f.rider?.on === main && FURNITURE.has(main) ? f.rider.who : null;
+  // "Stairs only work if you compliment them": the stairs are the star, and somebody else does what the line says.
+  const doer = FURNITURE.has(main) && act.do && !act.go && !rider && !said ? people.find((id) => id !== 'greg') : null;
+  c.doer = doer;
+  const roof = f.roof && place.roof && main && !beasts.includes(main) && !said ? place.roof : null;
 
   for (const id of [...people].sort((a, b) => (scene.left?.stays.has(b) ? 1 : 0) - (scene.left?.stays.has(a) ? 1 : 0))) {
     const kept = scene.left?.stays.get(id);
     const spot = placeOf(id);
     const spec = { at: spot.at, face: spot.face, do: 'stand', feel: REST[id] || 'calm', look: 'camera', beats: [] };
+    if (id === rider) continue;
     if (id === main) {
       if (partner) {
         spec.look = partner;
@@ -1190,18 +1236,8 @@ function quiet(c, scene, memory) {
         else spec.beats.push({ at: quoteAt[0], feel: act.feel || 'deadpan' });
         if (act.do !== 'pant' || !/huss/i.test(said.text)) spec.talk = [quoteAt];
         else spec.talk = act.beats.map((n) => [wordTime(f.words, n), wordTime(f.words, n, true)]);
-      } else if (act.go && !f.crowd?.go) {
-        const [a, b] = c.inside
-          ? [
-              [-2.6, 0.4],
-              [2.6, 0.4],
-            ]
-          : [
-              [-4.4, 0.2],
-              [5.6, 0.2],
-            ];
-        Object.assign(spec, { at: c.at(...a), face: c.face(90), do: act.do, to: c.at(...b), feel: act.feel || 'calm', look: undefined });
-      } else if (act.go) Object.assign(spec, { do: act.do, to: c.at(0, 26), face: c.face(0), feel: act.feel || 'calm', look: 'nothing' });
+      } else if (act.go && !f.crowd?.go) Object.assign(spec, walk(), { do: act.do, feel: act.feel || 'calm', look: undefined });
+      else if (act.go) Object.assign(spec, { do: act.do, to: c.at(0, 26), face: c.face(0), feel: act.feel || 'calm', look: 'nothing' });
       else if (act.do) {
         const early = typeof T !== 'string' || act.at < 2 || ['sit', 'slump', 'offer'].includes(act.do);
         if (seat) Object.assign(spec, { at: seat.at, face: seat.face, do: 'sit', o: { seat: seat.seat } });
@@ -1227,8 +1263,9 @@ function quiet(c, scene, memory) {
         else if (!act.do && spec.do === 'stand' && !said) spec.do = 'hold-up';
       }
     } else {
-      const given = f.actors.find((a) => a.who === id);
+      const given = id === doer ? act : f.actors.find((a) => a.who === id);
       spec.look = main && c.will.has(main) ? main : 'camera';
+      if (id === doer) spec.face = round(heading(flat(spot.at), flat(placeOf(main).at)));
       if (partner === id) {
         spec.face = round(heading(flat(spot.at), flat(placeOf(main).at)));
         const [feel, move] = REACT[id] || ['confused', null];
@@ -1260,7 +1297,9 @@ function quiet(c, scene, memory) {
   for (const id of beasts) {
     const many = c.many(id);
     const spot = placeOf(id);
-    const huss = f.speaker === id;
+    const acts = FURNITURE.has(id);
+    const talks = f.speaker === id && !/\bhuss\b/i.test(said.text);
+    const huss = f.speaker === id && !talks;
     const spec = {
       at: spot.at,
       face: spot.face,
@@ -1268,22 +1307,53 @@ function quiet(c, scene, memory) {
       look: huss || id === main ? 'camera' : main || 'camera',
     };
     if (huss) spec.o = { beats: (act.beats || [0]).map((n) => wordTime(f.words, n)) };
+    if (talks) Object.assign(spec, { talk: [quoteAt], look: partner || 'camera' });
+    const goes = id === main && !said && (act.go || rider);
+    if (goes) Object.assign(spec, walk(), { do: act.go ? act.do : 'walk', look: undefined });
+    if (acts) {
+      // It turns to whoever it talks to, and shows what it thinks of what they say.
+      const other = id === main ? partner : partner === id ? main : null;
+      // Only half way, because they have their face on the front.
+      if (other) {
+        const turn = ((heading(flat(spot.at), flat(placeOf(other).at)) - spot.face + 540) % 360) - 180;
+        Object.assign(spec, { look: other, ...(!scene.behind && { face: round(spot.face + turn * 0.45) }) });
+      }
+      const mood = act.feel === 'deadpan' ? 'suspicious' : act.feel;
+      if (id === main) spec.feel = rider ? 'happy' : (f.quiet && scene.mood?.get(id)) || mood || (scene.mood?.get(id) ?? 'calm');
+      else if (partner === id) {
+        spec.feel = scene.mood?.get(id) ?? 'calm';
+        const answer =
+          act.feel === 'yell' ? 'shocked' : /\b(need|love|sorry|please|thank|miss)\b/i.test(said.text) ? 'sweet' : 'suspicious';
+        spec.beats = [{ at: `${quoteAt[1]}+0.1`, feel: answer }];
+      }
+      scene.mood = new Map(scene.mood).set(id, spec.beats?.at(-1).feel || spec.feel);
+    }
     if (!f.mayorIs[id] && (f.loot ? ['goose', 'pigeon', 'dog', 'cat', 'cow'].includes(c.kindOf(id)) : f.item && c.kindOf(id) === 'goose')) {
       spec.hold = { kind: f.loot || f.item, size: 0.66 };
       spec.look = undefined;
     }
-    /* it would hide its own face behind a cabbage */ c.put(id, spec);
-    if (many)
-      for (let i = 1; i < 7; i += 1) {
+    /* it would hide its own face behind a cabbage */ c.put(id, { ...spec, ...(acts && !scene.left?.stays.has(id) && { room: 1.6 }) });
+    if (many) {
+      const wide = acts ? 1.6 : 1;
+      const [x, z] = [spec.at[0], spec.at[1]];
+      for (let i = 1; i < (acts ? 5 : 7); i += 1) {
         const a = i * 2.4;
+        const [dx, dz] = [Math.cos(a) * (1.6 + 0.5 * i) * wide, -0.8 - Math.abs(Math.sin(a)) * (1 + 0.5 * i) * wide];
         c.put(id, {
           as: `${id}-${i}`,
-          at: [round(spot.at[0] + Math.cos(a) * (1.6 + 0.5 * i)), round(spot.at[1] - 0.8 - Math.abs(Math.sin(a)) * (1 + 0.5 * i))],
+          at: [round(x + dx), round(z + dz)],
           face: c.face(Math.round(c.r() * 80 - 40)),
           do: i % 3 ? 'stand' : 'peck',
           look: i % 2 ? 'camera' : undefined,
+          ...(goes && { face: spec.face, do: spec.do, to: [round(spec.to[0] + dx), round(spec.to[1] + dz)], look: undefined }),
+          ...(acts && { tint: WOODS[i % WOODS.length], feel: spec.feel }),
         });
       }
+    }
+    if (rider) c.put(rider, { rides: id, at: spec.at, face: spec.face, do: 'cheer', feel: 'proud', look: 'camera', seat: 0 });
+    // Whoever waits for the bus has packed.
+    if (acts && place.name === 'bus stop' && id === main && !goes)
+      c.thing('briefcase', { at: c.at3(flat(spot.at)[0] - place.o[0] > 0 ? -2 : 2, 0, 0.3), turn: c.face(24), size: 1.3 });
   }
 
   // The crowd does what the line says. Without one there are still neighbours with a life of their own.
@@ -1437,7 +1507,7 @@ function quiet(c, scene, memory) {
       ? 'act'
       : !said && body2 && !act.go && main && !beasts.includes(main)
         ? 'act'
-        : animal || (main && beasts.includes(main))
+        : (animal || (main && beasts.includes(main))) && !FURNITURE.has(main)
           ? 'beast'
           : said
             ? 'talk'
@@ -1453,7 +1523,51 @@ function quiet(c, scene, memory) {
   let s = Math.sin((c.face(0) - facing) * RAD) >= 0 ? 1 : -1;
   if (Math.abs(Math.sin((c.face(0) - facing) * RAD)) < 0.35) s = c.r() < 0.5 ? -1 : 1;
   let camera;
-  if (f.crowd?.sons) {
+  const later = f.key > 1 ? wordTime(f.words, f.key) : null;
+  const both = beasts.find((id) => FURNITURE.has(id) && id !== main); // somebody and the stairs, in one picture
+  if (scene.behind === main && main) {
+    // Straight through the open door.
+    const from = (deg) => Math.round(c.face(deg));
+    camera = {
+      on: main,
+      size: 'medium',
+      from: from(7),
+      up: 3,
+      move: 'push',
+      by: 0.12,
+      or: [
+        { from: from(12), up: 6 },
+        { from: from(2), up: 4 },
+      ],
+    };
+    camera.then = [
+      { at: wordTime(f.words, said ? Math.max(said.from, said.to - 1) : f.key), in: 0.14, size: 'tight', from: from(6), up: 2 },
+    ];
+  } else if (roof) {
+    // First the building, with somebody very small on top of it. Then close by.
+    const [x, y, z] = roof;
+    camera = {
+      eye: [x - 5, y - 15, z + 35],
+      aim: [x, y - 4, z],
+      lens: 50,
+      then: [{ at: later || 0.6, in: 0.2, on: main, size: 'full', from: Math.round(c.face(16)), up: -5 }],
+    };
+  } else if (alone && !act.go) {
+    const aim = c.at3(0.4, 1.9, -2.2);
+    camera = { eye: c.at3(3.6, 5, 11.4), aim, eyeTo: c.at3(2.2, 4.4, 9.8), aimTo: aim, lens: 44 };
+  } else if (rider)
+    camera = {
+      on: rider,
+      size: 'wide',
+      from: Math.round(c.face(40)),
+      up: 3,
+      follow: true,
+      move: 'orbit',
+      by: 14,
+      soft: 0.02,
+      or: [{ from: Math.round(c.face(130)) }, { from: Math.round(c.face(62)), up: 9 }],
+    };
+  else if (f.crowd?.sons) {
     const [x, y, z, x2, y2, z2] = SONS[(f.hand?.again || 0) % SONS.length];
     camera = nearer({ eye: [x, y, z], aim: [18, 4.6, 66.1], eyeTo: [x2, y2, z2], aimTo: [18, 4.9, 66.1], lens: 53 }, f.hand?.size);
   } else if (!on) camera = everybody(c, f.hand);
@@ -1464,7 +1578,7 @@ function quiet(c, scene, memory) {
       from: Math.round(
         f.crowd?.go
           ? c.face([14, -20, 160][(f.hand?.again || 0) % 3])
-          : c.face([-26, 30, 152, 64][((memory.used.size % 2) + (f.hand?.again || 0)) % 4]),
+          : c.face((FURNITURE.has(on) ? [54, 40, 64, 124] : [-26, 30, 152, 64])[((memory.used.size % 2) + (f.hand?.again || 0)) % 4]),
       ),
       up: f.crowd?.go ? 12 : 5,
       tall: f.crowd?.go ? 10 : 6.8,
@@ -1475,13 +1589,21 @@ function quiet(c, scene, memory) {
       ...(f.hand?.size && { size: f.hand.size, tall: undefined }),
     };
   else camera = angle(memory, role, on, s, c.r, f.hand);
+  // A face that is painted on the front cannot be seen from the side.
+  if (FURNITURE.has(camera.on) && camera.side !== undefined)
+    for (const v of [camera, ...(camera.or || [])]) if (v.side !== undefined) v.side = Math.round(v.side * 0.6);
   if (camera.eye || act.go) memory.last = camera;
-  const later = f.key > 1 ? wordTime(f.words, f.key) : null;
-  if (camera.size && !camera.follow && !f.hand?.size) {
+  if (camera.size && !camera.follow && !camera.then && !f.hand?.size) {
+    const two = both &&
+      !said &&
+      people.includes(main) && { on: [main, both], size: 'full', tall: 9.6, from: Math.round(c.face(9 * s)), up: 4 };
     if (scene.fresh && !said && c.seconds > 1.25 && !(f.hand?.again % 2)) {
       const w = c.wideView();
-      if (w) camera = { ...w, then: [{ at: later || 0.75, in: 0.2, on, size: 'medium', side: camera.side, up: camera.up }] };
-    } else if (partner && c.seconds > 1 && scene.whips < 3 && !c.isBeast(partner)) {
+      if (w)
+        camera = { ...w, then: [{ at: later || 0.75, in: 0.2, ...(two || { on, size: 'medium', side: camera.side, up: camera.up }) }] };
+    } else if (scene.fresh && !said && f.place && !act.do && !f.hand?.size && !(f.hand?.again % 2)) camera = c.wideView() || camera;
+    else if (two && !f.hand?.size) camera = { ...two, move: 'push', by: 0.1, or: [{ from: Math.round(c.face(-14 * s)) }, { up: 12 }] };
+    else if (partner && c.seconds > 1 && scene.whips < 3 && !c.isBeast(partner)) {
       scene.whips += 1;
       c.hold(0.62);
       camera.then = [{ at: `${quoteAt[1]}+0.14`, in: 0.13, on: partner, size: 'close', side: -14 * s, up: 2 }];
@@ -1745,9 +1867,10 @@ function shoot(story, lines, settings) {
       STAGED[kind](c);
       memory.last = c.out.camera;
       // Whoever was in it stays where they are for the next lines.
-      if (['crash', 'appear', 'rain'].includes(kind)) scene.left = c.leaves();
+      if (['crash', 'appear', 'rain'].includes(kind) || f.behind) scene.left = c.leaves();
+      if (f.behind) scene.behind = f.behind;
       const seat = (id) => {
-        if (!c.isBeast(id) && !scene.spots.has(id) && scene.spots.size < 4)
+        if ((!c.isBeast(id) || FURNITURE.has(id)) && !scene.spots.has(id) && scene.spots.size < 4)
           scene.spots.set(id, ['star', 'second', 'third', 'boss'][scene.spots.size]);
       };
       for (const id of scene.left?.stays.keys() || []) if (!/^(kid|grown)-/.test(id)) seat(id);
@@ -2068,6 +2191,8 @@ function together(shots, a, b) {
       s.camera = { then: [{ at: 0.02, in: view.on === all[0].camera.on ? 0.34 : 0.17, ...view }, ...[then || []].flat()], soft: 0.03 };
     } else if (s.camera.eye && s !== all[0]) {
       const { then, or, ...view } = s.camera;
+      const [star] = [all[0].camera.on].flat();
+      if (star && !view.see && !view.focus) view.see = [star]; // the camera that goes back keeps an eye on their face
       s.camera = { then: [{ at: 0.02, in: 0.4, ...view }, ...[then || []].flat()] };
     }
 }
@@ -2092,7 +2217,22 @@ function opening(shots) {
     then: [
       { at: 0.05, in: 0.62, ease: 'glide', ...near },
       ...(s.fact.seconds > 1.7 && main
-        ? [{ at: s.fact.key > 3 ? wordTime(s.fact.words, s.fact.key) : 1.5, in: 0.18, on: main, size: 'close', side: 14, up: 2 }]
+        ? [
+            {
+              at: s.fact.key > 3 ? wordTime(s.fact.words, s.fact.key) : 1.5,
+              in: 0.18,
+              ...(c.doer
+                ? {
+                    on: [c.doer, main],
+                    size: 'full',
+                    tall: 9.6,
+                    from: Math.round(c.face(8)),
+                    up: 3,
+                    or: [{ from: Math.round(c.face(-12)) }, { from: Math.round(c.face(20)), up: 9 }],
+                  }
+                : { on: main, size: 'close', side: 14, up: 2 }),
+            },
+          ]
         : []),
     ],
   };

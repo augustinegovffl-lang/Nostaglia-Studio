@@ -451,6 +451,7 @@ export const OUTSIDE = {
     ],
   },
   square: {
+    roof: [0, 18.7, -118.6],
     middle: [0, -80],
     spots: {
       star: { at: [0, -79], face: 0 },

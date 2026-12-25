@@ -5,6 +5,7 @@ import { HATS, bar, round } from './people.js';
 import { RAD, route, turnTo } from './paths.js';
 import { ground } from './town.js';
 import { JOIN } from './timing.js';
+import { talking } from './faces.js';
 
 const { sin, cos, max, abs, PI } = Math;
 const TAU = PI * 2;
@@ -523,6 +524,160 @@ const KINDS = {
         });
     },
   },
+  // Things that come alive in a story. Their whole body is the face: they turn and nod with all of it (whole), and what opens
+  // when they talk is a part of the furniture. lift: how far the head tilts back for it, jaw: how far the mouth turns.
+  // blinds: the eyelids roll down over the whole eye. seat: where somebody stands who rides on it. big: how much room the camera gives it. A person is 1, a goose 0.6.
+  stairs: {
+    big: 1,
+    hip: 0.56,
+    face: [0, 2.16, 0.02],
+    head: [0.02, 0.62, 1.7],
+    wide: 0.84,
+    droop: 0,
+    four: true,
+    whole: true,
+    lift: 0.42,
+    jaw: 0,
+    lid: 0.26,
+    lids: [0.8, 0.27],
+    blinds: true,
+    seat: [0, 2.92, -0.96],
+    at: {
+      head: [0, 0.94, -1.2],
+      tail: [0, 0, -1.2],
+      mouth: [0, 0, 1.45],
+      eyes: [0.36, 0.8, 1.12],
+      ear: [1.13, 0.44, 0.7],
+      leg: -0.86,
+      paw: [0.84, 0.56, 0.86],
+      hat: [0, 1.42, 0.2],
+      held: [0, -0.2, 1.7],
+    },
+    hat: 0.7,
+    build(J, o, put) {
+      const [wood, white, runner] = [o.tint || '#b9783f', '#f6f0e2', '#c8322f'];
+      const step = (b, z, y, deep) => {
+        b.geo('plain', white, bar(2.16, 0.46, deep, { bevel: 0.04, rings: 2 }), [0, y + 0.23, z - deep / 2]);
+        b.geo('wood', wood, bar(2.4, 0.11, 0.62, { bevel: 0.045, rings: 2 }), [0, y + 0.46, z - 0.24]);
+      };
+      put(J.body, (b) => {
+        step(b, 1.25, 0, 2.5);
+        step(b, 0.75, 0.46, 2);
+        // The carpet comes out of the mouth and runs down the steps, like a tongue.
+        for (const [y, z, h, d] of [
+          [0.97, 0.36, 0.05, 1.3],
+          [0.72, 0.8, 0.52, 0.06],
+          [0.52, 1.04, 0.05, 0.56],
+          [0.27, 1.31, 0.52, 0.06],
+        ])
+          b.geo('fabric', runner, bar(0.92, h, d, { bevel: 0.02, rings: 1 }), [0, y, z]);
+        b.geo('plain', '#4a1620', bar(1.96, 0.05, 1.5, { bevel: 0.02, rings: 1 }), [0, 0.935, -0.42]);
+      });
+      put(J.head, (b) => {
+        step(b, 1.45, 0, 1.45);
+        step(b, 0.95, 0.46, 0.95);
+        step(b, 0.45, 0.92, 0.45);
+        for (const s of [-1, 1]) {
+          b.geo('plain', '#ffffff', bar(0.24, 0.26, 0.12, { bevel: 0.04, rings: 2 }), [s * 0.14, -0.08, 1.38]);
+          b.geo('plain', '#ffffff', ball(0.27, 22), [s * 0.36, 0.8, 1.12]);
+          b.geo('gloss', '#1d1822', ball(0.135, 16), [s * 0.33, 0.8, 1.29]);
+          b.geo('plain', '#ffffff', ball(0.045, 8), [s * 0.33 + 0.06, 0.87, 1.4]);
+        }
+      });
+      for (const s of [-1, 1]) {
+        const q = s < 0 ? 'R' : 'L';
+        put(J[`lid${q}`], (b) => {
+          b.geo('wood', wood, bar(0.64, 0.64, 0.62, { bevel: 0.1, rings: 3 }), [0, -0.32, 0.05]);
+        });
+        put(J[`ear${q}`], (b) => {
+          for (const [z, y] of [
+            [0.56, 0.4],
+            [0, 0.86],
+            [-0.56, 1.32],
+          ])
+            b.geo('plain', white, bar(0.1, 0.92, 0.1, { bevel: 0.03, rings: 2 }), [0, y, z]);
+          b.geo('wood', wood, bar(0.18, 0.15, 1.72, { bevel: 0.06, rings: 2 }), [0, 1.32, 0], { tilt: 0.69 });
+          b.geo('wood', wood, ball(0.17, 16), [0, 0.92, 0.66]);
+        });
+        for (const part of ['leg', 'paw'])
+          put(J[`${part}${q}`], (b) => {
+            b.geo('wood', wood, tube(0.11, 0.1, 0.5, 12), [0, -0.2, 0]);
+            b.geo('plain', '#ffffff', bar(0.4, 0.12, 0.66, { bevel: 0.05, rings: 2 }), [0, -0.49, 0.1]);
+            b.geo('plain', runner, round(0.37, 0.26, 0.58, 0.11), [0, -0.36, 0.09]);
+            b.geo('plain', '#ffffff', bar(0.2, 0.05, 0.22, { bevel: 0.02, rings: 1 }), [0, -0.225, 0.13]);
+          });
+      }
+    },
+  },
+  toilet: {
+    big: 0.88,
+    hip: 0.52,
+    face: [0, 2.62, -0.36],
+    head: [0, 0.5, 1.5],
+    wide: 0.4,
+    droop: 0,
+    whole: true,
+    lift: 0.05,
+    jaw: -0.56,
+    lid: 0.18,
+    lids: [0.98, 0.15],
+    blinds: true,
+    seat: [0, 2.9, -0.7],
+    at: {
+      head: [0, 1.12, -0.74],
+      tail: [0, 0, -1],
+      mouth: [0, 0.1, 0.36],
+      eyes: [0.32, 0.98, 0.3],
+      leg: 0.04,
+      hat: [0, 1.62, 0],
+      held: [0, 0.2, 1.9],
+    },
+    hat: 0.66,
+    build(J, o, put) {
+      const [white, shade, plush] = [o.tint || '#f9fbfb', '#dfe7ea', '#f08fb0'];
+      put(J.body, (b) => {
+        b.geo('gloss', shade, round(0.86, 0.6, 1.1, 0.24), [0, 0.2, -0.16]);
+        b.geo('gloss', white, round(1.3, 0.72, 1.66, 0.34), [0, 0.66, 0.16]);
+        for (const [x, z, w, d] of [
+          [0, 0.92, 1.3, 0.26],
+          [0, -0.5, 1.3, 0.3],
+          [-0.55, 0.2, 0.22, 1.3],
+          [0.55, 0.2, 0.22, 1.3],
+        ])
+          b.geo('gloss', white, bar(w, 0.17, d, { bevel: 0.07, rings: 3 }), [x, 1.05, z]);
+        b.geo('gloss', '#7ec8ea', bar(0.94, 0.05, 1.24, { bevel: 0.02, rings: 1 }), [0, 1.03, 0.2]);
+        b.geo('plain', '#e8607a', round(0.5, 0.12, 0.72, 0.055), [0, 1.1, 0.74]);
+      });
+      put(J.head, (b) => {
+        b.geo('gloss', white, round(1.6, 1.5, 0.6, 0.16), [0, 0.72, 0]);
+        b.geo('gloss', shade, bar(1.76, 0.17, 0.76, { bevel: 0.06, rings: 3 }), [0, 1.52, 0]);
+        b.geo('metal', '#cfd6dc', tube(0.15, 0.15, 0.12, 18), [0, 1.65, 0]);
+        EYES(b, 0.32, 0.98, 0.29, 0.15);
+        b.geo('metal', '#cfd6dc', bar(0.42, 0.07, 0.07, { bevel: 0.02, rings: 1 }), [0.96, 0.62, 0.06]);
+        b.geo('plain', '#ffffff', tube(0.25, 0.25, 0.36, 20), [1.06, 0.6, 0.06], { roll: PI / 2 });
+        b.geo('plain', '#c8a57a', tube(0.08, 0.08, 0.37, 12), [1.06, 0.6, 0.06], { roll: PI / 2 });
+        b.geo('plain', '#ffffff', bar(0.34, 0.62, 0.03, { bevel: 0.01, rings: 1 }), [1.06, 0.3, 0.3]);
+      });
+      put(J.mouth, (b) => {
+        b.geo('gloss', white, bar(1.24, 0.1, 1.42, { bevel: 0.04, rings: 2 }), [0, 0.05, 0.7]);
+        b.geo('carpet', plush, round(1.18, 0.2, 1.36, 0.09), [0, 0.16, 0.7]);
+      });
+      for (const s of [-1, 1]) {
+        const q = s < 0 ? 'R' : 'L';
+        put(J[`lid${q}`], (b) => {
+          b.geo('carpet', plush, bar(0.38, 0.44, 0.2, { bevel: 0.07, rings: 3 }), [0, -0.22, 0.05]);
+        });
+        put(J[`leg${q}`], (b) => {
+          b.geo('gloss', white, tube(0.11, 0.11, 0.3, 12), [0, -0.1, 0]);
+          b.geo('gloss', '#f2c12e', tube(0.18, 0.16, 0.3, 16), [0, -0.3, 0]);
+        });
+        put(J[`foot${q}`], (b) => {
+          b.geo('gloss', '#f2c12e', round(0.38, 0.24, 0.62, 0.11), [0, 0.12, 0.12]);
+          b.geo('plain', '#7a5a16', bar(0.4, 0.06, 0.64, { bevel: 0.02, rings: 1 }), [0, 0.03, 0.12]);
+        });
+      }
+    },
+  },
 };
 export const ANIMALS = Object.keys(KINDS);
 
@@ -552,7 +707,7 @@ export class Animal {
       J.neck = group(J.body, ...P.neck[0]);
       J.neck2 = group(J.neck, ...P.neck[1]);
       J.head = group(J.neck2, ...P.neck[2]);
-    } else J.head = group(J.body, 0, fy - up - 0.22, fz - 0.4);
+    } else J.head = group(J.body, ...(P.head || [0, fy - up - 0.22, fz - 0.4]));
     J.head.rotation.order = 'YXZ';
     J.mouth = group(J.head, ...P.mouth);
     const side = (s, [x, y, z]) => [s * x, y, z];
@@ -598,7 +753,7 @@ export class Animal {
   }
   show(p) {
     const J = this.J;
-    const { hip } = this.make;
+    const { hip, whole, lift: tilt = 0, jaw = 0.62 } = this.make;
     const s = this.make.four;
     J.all.position.set(p.x, p.y, p.z);
     J.all.rotation.set(p.lean, p.turn, p.roll);
@@ -612,11 +767,14 @@ export class Animal {
       J.neck.scale.y = 1 + p.reach * 0.35;
       J.neck2.scale.y = 1 + p.reach * 0.35;
       J.head.rotation.set(p.nod - p.neck * 0.55 - p.reach * 0.3, p.look * 0.4, p.tip * 0.4);
+    } else if (whole) {
+      J.body.rotation.set(p.nod * 0.4, p.look * 0.42, p.tip * 0.5);
+      J.head.rotation.x = -p.mouth * tilt;
     } else {
       J.head.rotation.set(p.nod, p.look, p.tip);
       J.head.position.z = this.make.face[2] - 0.4 + p.reach * 0.3;
     }
-    J.mouth.rotation.x = p.mouth * 0.62;
+    J.mouth.rotation.x = p.mouth * jaw;
     J.mouth.position.y = this.make.at.mouth[1] - p.mouth * (this.kind === 'rabbit' ? 0.09 : 0.03);
     J.mouth.position.x = p.cheek * 0.05;
     J.tail.rotation.set(this.make.droop + p.tail, 0, p.wag);
@@ -632,9 +790,13 @@ export class Animal {
       lid.rotation.set(
         this.kind === 'goose' || this.kind === 'pigeon' ? p.brow * 0.7 : 0,
         0,
-        this.kind === 'goose' || this.kind === 'pigeon' ? 0 : e * p.brow * -0.7,
+        this.kind === 'goose' || this.kind === 'pigeon' ? 0 : e * p.brow * 0.7,
       );
       lid.visible = shut > 0.04 || abs(p.brow) > 0.05;
+      if (this.make.blinds) {
+        lid.position.y = height + r * 1.45;
+        lid.scale.y = 0.26 + 0.78 * shut * shut;
+      }
       if (this.kind === 'goose') {
         lid.rotation.order = 'YXZ';
         lid.rotation.set(0, e * 0.8, e * p.brow * 0.55);
@@ -1026,18 +1188,52 @@ const hopping =
       b: 0.5 * air,
     };
   };
-// Stiff as a board, onto one side, with the legs in the air.
+// Stiff as a board, onto one side, with the legs in the air. wide: half of how wide it is, which is where it ends up lying.
 const fainting =
-  (base) =>
+  (base, wide = 0.34) =>
   (k, o = {}) => {
     const f = smooth((k - 0.25) / 0.34);
     const bounce = k > 0.59 ? 0.12 * Math.exp(-(k - 0.59) * 7) * abs(sin((k - 0.59) * 16)) : 0;
     return mixPose(
       base(k, o),
-      pose({ roll: 1.42, y: 0.34 + bounce, a: 0.5, b: -0.35, mouth: 0.4, lid: 1, neck: 0.1, ears: 0.5, spread: 0.2 }),
+      pose({ roll: 1.42, y: wide + bounce, a: 0.5, b: -0.35, mouth: 0.4, lid: 1, neck: 0.1, ears: 0.5, spread: 0.2 }),
       f,
     );
   };
+
+// Furniture on the move: short legs, quick steps, and everything that is loose claps along.
+const furniture = (stride, wide) => {
+  const idle = (k, o = {}) => {
+    const l = life(k, o.seed || 0);
+    return pose(l, { tip: l.tip * 0.4, sq: 1 + 0.008 * sin(k * 2.6 + (o.seed || 0)), ears: 0.06 * drift(k, 4) });
+  };
+  const walk = (k, o = {}) => {
+    const g = gait(k, o, stride, 0.1);
+    return { ...idle(k, o), ...g, y: 0.06 * abs(sin(g.f)), roll: 0.05 * sin(g.f), mouth: 0.1 * abs(sin(g.f)), ears: 0.1 * sin(g.f) };
+  };
+  const run = (k, o = {}) => {
+    const g = gait(k, { speed: 6, ...o }, stride * 2.1, 0.2);
+    return pose({
+      ...g,
+      a: g.a * 1.7,
+      b: g.b * 1.7,
+      y: 0.26 * abs(sin(g.f)),
+      lean: 0.1 * sin(g.f * 2),
+      roll: 0.05 * sin(g.f),
+      mouth: 0.25 + 0.45 * abs(cos(g.f)),
+      ears: 0.3 * sin(g.f * 2),
+      eye: 1.3,
+      brow: -0.4,
+    });
+  };
+  const low = (k, o) => ({ ...idle(k, o), crouch: 0.3 });
+  return each(idle, walk, run, {
+    bark,
+    sit: low,
+    sleep: (k, o) => ({ ...low(k, o), lid: 1, sq: 1 + 0.03 * sin(k * 1.8), mouth: 0.12 + 0.12 * sin(k * 1.8) }),
+    faint: fainting(idle, wide),
+  });
+};
 
 const each = (idle, walk, run, more) => ({
   stand: idle,
@@ -1082,10 +1278,12 @@ export const TRICKS = {
   cat: each(catIdle, trot, gallop, { bark }),
   cow: each(chewing2, trot, gallop, { bark }),
   snail: each((k, o) => crawl(k * 0.4, { ...o, d: 0 }), crawl, crawl, { bark }),
+  stairs: furniture(0.62, 1.16),
+  toilet: furniture(0.5, 0.8),
 };
 export const PACE = {
-  walk: { goose: 1.1, pigeon: 0.8, rabbit: 1.3, dog: 1.8, cat: 1.4, cow: 1.6, snail: 0.3 },
-  run: { goose: 6, pigeon: 3.4, rabbit: 5.5, dog: 7, cat: 7, cow: 6, snail: 0.6 },
+  walk: { goose: 1.1, pigeon: 0.8, rabbit: 1.3, dog: 1.8, cat: 1.4, cow: 1.6, snail: 0.3, stairs: 1.6, toilet: 1.2 },
+  run: { goose: 6, pigeon: 3.4, rabbit: 5.5, dog: 7, cat: 7, cow: 6, snail: 0.6, stairs: 6.5, toilet: 5 },
 };
 
 // How an animal feels: only what is different from its usual face.
@@ -1113,10 +1311,10 @@ const FEELING = {
 const MORE = ['mouth', 'eye', 'ears', 'crouch']; // these only ever grow, so a honk stays a honk
 
 // ---------- One animal in one shot ----------
-// spec: { kind, as, at, face, do, feel, to, speed, look, beats: [{ at, do, to, look, face }], o, size, hold }.
-// It answers the same questions as a person does.
+// spec: { kind, as, at, face, do, feel, to, speed, look, talk, beats: [{ at, do, to, look, face, feel }], o, size, hold }.
+// It answers the same questions as a person does. talk: from when to when it says something, as for people.
 // was: the same animal in the line before, when both lines are one take.
-export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, flat, seatOf, was }) {
+export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, plan, from, flat, seatOf, was }) {
   const { kind, make } = animal;
   const tricks = TRICKS[kind];
   const home = spec.at || [0, 0];
@@ -1131,6 +1329,8 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
   const travel = [];
   const moves = [];
   const looks = [];
+  const moods = [{ start: 0, feel: spec.feel }];
+  const talk = (spec.talk || []).map(([a, b]) => [when(a), when(b)]);
   const turns = [{ start: -9, of: spec.face ?? 0 }];
   let doing = 'stand';
   for (const b of beats) {
@@ -1163,6 +1363,7 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
     }
     if (b.face !== undefined) turns.push({ start: b.start, of: b.face });
     if (b.look !== undefined) looks.push({ start: b.start, to: b.look });
+    if (b.feel) moods.push({ start: b.start, feel: b.feel });
   }
   moves.sort((a, b) => a.start - b.start);
   if (!moves.length) moves.push({ start: 0, name: 'stand', o: { seed } });
@@ -1216,9 +1417,20 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
       p.look = mix(p.look, yaw, f);
       p.nod += clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.7, 0.6) * 0.7 * f;
     }
-    for (const [key, v] of Object.entries(FEELING[spec.feel] || {}))
-      p[key] = MORE.includes(key) ? max(p[key] || 0, v) : key === 'nod' || key === 'tip' ? (p[key] || 0) + v : v;
-    return { p, w, turn };
+    const felt = (q, feel) => {
+      const out = { ...q };
+      for (const [key, v] of Object.entries(FEELING[feel] || {}))
+        out[key] = MORE.includes(key) ? max(q[key] || 0, v) : key === 'nod' || key === 'tip' ? (q[key] || 0) + v : v;
+      return out;
+    };
+    let shown = felt(p, moods[0].feel);
+    for (const m of moods.slice(1)) if (k >= m.start) shown = mixPose(shown, felt(p, m.feel), smooth((k - m.start) / 0.14));
+    for (const [a, b] of talk)
+      if (k >= a && k <= b) {
+        const loud = plan?.loudAt?.(from + k);
+        shown.mouth = max(0.06, loud === undefined ? talking(from + k, seed).open : loud * 1.15);
+      }
+    return { p: shown, w, turn };
   };
   const poseAll = (k) => {
     const mine = poseOf(k);
@@ -1229,6 +1441,13 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
     for (const n of ['x', 'y', 'z']) w[n] = mix(old.w[n], mine.w[n], f);
     return { p: mixPose(old.p, mine.p, f), w, turn: turnTo(old.turn, mine.turn, f) };
   };
+  // Where somebody stands who rides on it. Without where it looks, because it may look at the camera, which looks at the rider.
+  const back = (k) => {
+    const w = placeAt(k);
+    const turn = facing(k, w);
+    const [, y, z] = make.seat.map((v) => v * animal.size);
+    return { x: w.x + z * sin(turn), y: w.y + y + poseAt(k, w).y, z: w.z + z * cos(turn), heading: turn, moving: false, d: 0 };
+  };
   return {
     id,
     spec,
@@ -1236,6 +1455,7 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
     animal,
     person: null,
     placeAt,
+    back: make.seat && back,
     pose: poseAll,
     doing: (k) => now(k).name,
     clock: (k) => {
@@ -1253,7 +1473,7 @@ export function animalOf(spec, { animal, id, when, seed, find, eye, seconds, fla
       return {
         at: [w.x + sin(turn) * z * s, w.y + y * s + p, w.z + cos(turn) * z * s],
         turn,
-        size: s * (name === 'jump' ? 0.95 : 0.6),
+        size: s * max(make.big ?? 0.6, name === 'jump' ? 0.95 : 0),
         least: s * make.head[2] * 2.05,
       };
     }, // the camera leaves room for a jump, and never comes closer than the whole face

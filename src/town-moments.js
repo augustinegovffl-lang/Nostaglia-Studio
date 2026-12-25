@@ -195,7 +195,7 @@ export const STAGED = {
         ...runs(start + gap, -0.5),
         do: 'run',
         hold: c.isBeast(lead) && c.item ? { kind: c.item, size: 0.72 } : undefined,
-        feel: c.isBeast(lead) ? undefined : 'panic',
+        feel: 'panic',
         look: c.isBeast(lead) ? undefined : 'nothing',
       });
     after.forEach((id, i) => {
@@ -246,12 +246,22 @@ export const STAGED = {
     if (c.isBeast(lead) && c.kindOf(lead) === 'goose') c.sound('goose', 0.08, { gain: -12 });
     c.sound(n % 2 ? 'scream-2' : 'crowd-gasp', 0.3, { gain: -20 });
     const on = lead && !c.crowdOf(by) ? [by, lead] : lead || by;
-    const hero = lead && (!c.isBeast(lead) || c.crowdOf(by)) ? lead : by;
+    const hero = lead && (!c.isBeast(lead) || c.crowdOf(by) || c.star === lead) ? lead : by;
     /* the one with a face that says it all */ const turn = (Math.atan2(dir[0], dir[1]) * 180) / Math.PI;
     if (c.inside)
       return c.film(
         [
-          { on, size: 'full', tall: 7.6, from: c.face(turn - 74), up: 5, follow: true, move: 'track', soft: 0.02, lens: 38 },
+          {
+            on,
+            size: 'full',
+            tall: 7.6,
+            from: c.face(turn - (c.canCarry(lead) ? 32 : 74)),
+            up: 5,
+            follow: true,
+            move: 'track',
+            soft: 0.02,
+            lens: 38,
+          },
           { on: hero, size: 'full', tall: 6.8, from: c.face(turn - 34), up: -2, follow: true, move: 'track', soft: 0.02, lens: 42 },
         ][n % 2],
       );
@@ -271,7 +281,7 @@ export const STAGED = {
     const lead = c.crowdOf(of) ? null : of;
     const [first, second] = lead && lead !== by ? [lead, by] : [by, c.others.find((id) => id !== by)];
     const hit = c.last;
-    const size = (id) => (c.isBeast(id) ? { w: 1.7, h: 2 } : { w: 2.2, h: 3.5 });
+    const size = (id) => (c.canCarry(id) ? { w: 2.9, h: 4 } : c.isBeast(id) ? { w: 1.7, h: 2 } : { w: 2.2, h: 3.5 });
     c.hold(0.7, 1.7);
     const go = (id, x, late) =>
       c.put(id, {
@@ -280,7 +290,7 @@ export const STAGED = {
         do: 'run',
         to: c.at(x, -0.5),
         arrive: `${hit}+${late}`,
-        feel: c.isBeast(id) ? undefined : 'yell',
+        feel: c.isBeast(id) ? 'panic' : 'yell',
         hold: c.isBeast(id) && c.item ? { kind: c.item, size: 0.72 } : undefined,
         beats: [{ at: `${hit}+${late}`, do: 'run', to: c.at(x + 0.4, 15), speed: 8.2 }],
       });
@@ -312,6 +322,10 @@ export const STAGED = {
       soft: 0.01,
       shake: [[hit, 0.7]],
       hand: 0.7,
+      // They come straight at us, and the camera turns along to keep their faces.
+      then: [
+        { at: `${hit}+0.2`, in: 0.3, ease: 'glide', on: first, size: 'full', tall: 8.4, from: c.face(26), up: 3, follow: true, lens: 44 },
+      ],
     });
   },
 
@@ -533,9 +547,20 @@ export const STAGED = {
     const bang = /explod|blew|blows/i.test(c.text);
     const shop = /bakery|shop|store|bank|school|house|kitchen/i.exec(c.text)?.[0].toLowerCase();
     const who = washing || shop ? null : c.star;
-    const others = c.others.filter((id) => id !== who).slice(0, 2);
+    // Whoever does the throwing stands underneath, and bucks like a horse.
+    const by = who && /\bthrew\b/i.test(c.text) && c.beast !== who && c.canCarry(c.beast) ? c.beast : null;
+    const others = c.others.filter((id) => id !== who && id !== by).slice(0, 2);
     c.hold(0.7, 2.1);
-    if (who) c.put(who, { at: c.at(0, 0), face: c.face(10), do: 'launch', o: { hit: T }, feel: 'scream', steady: false });
+    if (by) c.put(by, { at: c.at(0, 0.9), face: c.face(10), do: 'stand', feel: 'angry', beats: [{ at: `${T}-0.08`, do: 'jump' }] });
+    if (who)
+      c.put(who, {
+        at: by ? c.at3(-0.16, 2.92, 0) : c.at(0, 0),
+        face: c.face(10),
+        do: 'launch',
+        o: { hit: T },
+        feel: 'scream',
+        steady: false,
+      });
     else if (washing)
       c.thing('washing', { at: c.at3(0, 0, 0), turn: c.face(12), fly: { at: T, in: 1.7, height: 9, to: c.at3(-1.5, 34, -8), flip: 2.4 } });
     else {
@@ -616,10 +641,14 @@ export const STAGED = {
     c.sound('metal-smash', T, { gain: bang ? -9 : -18, over: 0.4 });
     c.sound('whistle-fall', `${T}+0.1`, { lasts: 'end', gain: -17, fall: [0.7, 1.2], in: 0.05, out: 0.1 });
     c.sound('scream-2', `${T}+0.06`, { gain: -12, pitch: 1.2 });
+    if (/\bwindow\b/i.test(c.text)) {
+      c.sound('glass-3', `${T}+0.05`, { gain: -6 });
+      c.effect('chips', { at: c.at3(0, 4, 0), from: T, count: 40, tint: '#cfeaf5', size: 0.2, speed: 7, up: 8, floor: 0.02 });
+    }
     // The camera goes up with whoever is flying, so the face stays big enough to read; the town gets small below.
     const start = {
-      eye: c.at3(1.6, 1.3, 9.6),
-      aim: c.at3(0.6, 2.6, 0),
+      eye: c.at3(1.6, 1.3, by ? 12.4 : 9.6),
+      aim: c.at3(0.6, by ? 3.4 : 2.6, 0),
       lens: 50,
       focus: who || c.at3(0, 2, 0),
       see: who || c.at3(0, 1.6, 1.5),
@@ -666,28 +695,38 @@ export const STAGED = {
   door(c) {
     const open = c.find(/^open/i);
     const shut = c.find(/^(clos|slam|shut)/i, true);
-    const inside = c.opener;
-    const outside = c.others.filter((id) => id !== inside).slice(0, 2);
+    // Mostly somebody opens up for a visitor. Whoever answers from behind a door that I open was there already.
+    const behind = c.f.behind;
+    const inside = behind || c.opener;
+    const outside = behind ? [c.opener] : c.others.filter((id) => id !== inside).slice(0, 2);
     if (!outside.length) outside.push(inside !== 'kevin' ? 'kevin' : c.before && c.before !== 'kevin' ? c.before : 'mike');
     if (shut) c.hold(0.7, 2);
     else c.hold(0.5, 1.9);
     c.thing('doorway', { at: c.at3(0, 0, -3.4), turn: c.face(0), openAt: open ?? -2, shutAt: shut ?? 99 });
     c.put(inside, {
-      at: c.at(0.15, -5.0),
+      at: c.at(0.15, behind ? -5.8 : -5.0),
       face: c.face(4),
       do: 'stand',
       feel: 'calm',
-      look: outside[0] || 'camera',
-      beats: shut ? [{ at: `${shut}-0.35`, do: 'shake-head', feel: 'stern' }] : [{ at: open ? `${open}+0.3` : 0.3, feel: 'shocked' }],
+      look: behind ? 'camera' : outside[0] || 'camera',
+      beats: shut
+        ? [{ at: `${shut}-0.35`, do: 'shake-head', feel: 'stern' }]
+        : behind
+          ? []
+          : [{ at: open ? `${open}+0.3` : 0.3, feel: 'shocked' }],
     });
     outside.forEach((id, i) =>
       c.put(id, {
-        at: c.at(i ? 2.5 : -1.35, i ? 0.2 : -0.3),
-        face: inside,
-        do: 'wave',
+        at: c.at(i ? 2.5 : behind ? -1.5 : -1.35, i ? 0.2 : -0.3),
+        face: behind ? c.face(150) : inside,
+        do: behind ? 'stand' : 'wave',
         feel: 'happy',
         look: inside,
-        beats: shut ? [{ at: `${shut}+0.04`, do: 'flinch', feel: 'shocked', ease: 0.05 }] : [],
+        beats: shut
+          ? [{ at: `${shut}+0.04`, do: 'flinch', feel: 'shocked', ease: 0.05 }]
+          : behind
+            ? [{ at: open ? `${open}+0.34` : 0.4, feel: 'confused' }]
+            : [],
       }),
     );
     if (c.f.crowd || c.f.young)
@@ -711,7 +750,7 @@ export const STAGED = {
       aimTo: c.at3(-0.7, 2.6, -3.2),
       lens: 45,
       focus: inside,
-      see: [...(outside[0] ? [outside[0]] : []), c.at3(-0.5, 2.8, -2.9), c.at3(0.6, 3, -2.9), c.at3(0, 1.6, -2.9)],
+      see: [...(outside[0] && !behind ? [outside[0]] : []), c.at3(-0.5, 2.8, -2.9), c.at3(0.6, 3, -2.9), c.at3(0, 1.6, -2.9)],
       soft: 0.012,
       shake: shut ? [[`${shut}+0.09`, 0.55]] : [],
     });

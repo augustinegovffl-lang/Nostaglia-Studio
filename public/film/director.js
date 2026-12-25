@@ -599,7 +599,8 @@ export async function createEpisode(
     const onClock = (actor, { ahead }) => {
       if (!ahead) return actor;
       const out = { ...actor, show: (k, faceK) => actor.show(k + ahead, faceK === null ? null : faceK + ahead) };
-      for (const name of ['doing', 'clock', 'placeAt', 'spot', 'pose', 'feels']) if (actor[name]) out[name] = (k) => actor[name](k + ahead);
+      for (const name of ['doing', 'clock', 'placeAt', 'spot', 'pose', 'feels', 'back'])
+        if (actor[name]) out[name] = (k) => actor[name](k + ahead);
       return out;
     };
     const find = (id, k) => {
@@ -610,9 +611,12 @@ export async function createEpisode(
     };
     const eye = (k) => view(k).eye;
     // Somebody in a car goes where the car goes: { rides: 'their-car', seat: 1 } is the seat next to the driver.
+    // It works with an animal that has a place to stand on, too: { rides: 'stairs' }.
     const seatOf = ({ rides, seat = 0 }, k) => {
+      const beast = actors.get(rides);
+      if (beast?.back) return beast.back(k);
       const c = cars.get(rides);
-      if (!c) throw new Error(`There is no car called "${rides}" in shot ${index + 1}.`);
+      if (!c) throw new Error(`There is nothing called "${rides}" to ride on in shot ${index + 1}.`);
       const p = c.path.at(k);
       const turn = c.turnAt(p);
       const [sx, sy, sz] = c.car.seat;
@@ -678,7 +682,7 @@ export async function createEpisode(
       const beats = (spec.beats || []).map((b) => (b.late ? { ...b, at: clock.when(b.at) + b.late } : b));
       const seed = spec.seed ?? before?.seed ?? 1 + Math.floor(hash(n * 2.9 + id.length) * 40);
       const was = !spec.began && before?.animal === animal ? { actor: before, long: old.long } : null;
-      const actor = onClock(animalOf({ ...spec, beats }, { ...clock, animal, id, seed, flat, was }), clock);
+      const actor = onClock(animalOf({ ...spec, beats }, { ...clock, animal, id, seed, plan, flat, was }), clock);
       animal.bag ||= new Map();
       actor.things = [spec.hold || []].flat().map((h) => {
         const { from: since, until, ...o } = typeof h === 'string' ? { kind: h } : h;
@@ -945,7 +949,7 @@ export async function createEpisode(
           const star = { root: rig(a).root, back: full.back };
           return a.person
             ? { ...star, meshes: [a.person.mask], head: a.person.headTop }
-            : { ...star, meshes: a.animal.J.head.children.filter((m) => m.isMesh), head: a.animal.J.head, beast: true };
+            : { ...star, meshes: a.animal.J.head.children.filter((m) => m.isMesh), head: a.animal.J.head, beast: !a.animal.make.whole };
         });
         const times = s.end - s.start < 0.5 ? [mix(s.start, s.end, 0.6)] : [0.12, 0.5, 0.88].map((f) => mix(s.start, s.end, f));
         const first = look(man, times, stars, points);

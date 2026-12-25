@@ -44,6 +44,21 @@ const BEASTS = [
   ['cat', /\b(cats?|kittens?)\b/i, /\b(cats|kittens)\b/i],
   ['snail', /\bsnails?\b/i, /\bsnails\b/i],
 ];
+// Furniture is only somebody in a story that lets it do or say something: "The stairs said", but not "I fell down the stairs".
+// "To the toilet" is always a place to go to.
+const ALIVE = [
+  [
+    'stairs',
+    /\b(stairs|staircases?|escalators?)\b/i,
+    /\b(all|every|other|many|hundreds of) (the |of the )?(other )?(stairs|staircases|escalators)\b/i,
+  ],
+  ['toilet', /(?<!\bto (?:the|my|a|his|her) )\btoilets?\b/i, /\btoilets\b/i],
+];
+const DEEDS =
+  '(said|says?|asked|asks?|yell|yelled|whispered|told|answered|laughed|cried|ran|runs?|walked|left|came|threw|chased|followed|hates?|hated|loves?|loved|wants?|wanted|refused?|(only |never |always )?works?|(is|are|was|were) (sad|angry|happy|jealous|lonely|scared|alive))';
+// Whatever talks without being one of those two: a fridge, a tree, a sign. Nobody else moves their lips then.
+const TALKING_THING =
+  /\b(door|fridge|oven|toaster|microwave|kettle|car|bus|taxi|truck|train|tree|plant|flower|grass|house|building|wall|floor|roof|window|mirror|chair|table|sofa|couch|bed|lamp|light|clock|phone|tv|television|radio|computer|printer|machine|robot|voice|speaker|sign|statue|bench|bin|lift|elevator|bridge|road|street|letter|book|newspaper|homework|sandwich|cheese|pizza|bread|banana|apple|potato|cabbage|egg|cake|soup|shoe|sock|hat|umbrella|ball|balloon|pillow|spoon|fork|sun|cloud|sky|wind|rain|snow|snowman|sea|lake|river|town|shop|school|bank|box|parcel)s?\b/i;
 // Things somebody can hold, with the words for them.
 const ITEMS = [
   ['switch', /\b(switch|button|lever)\b(?! (on|off)\b)/i],
@@ -59,7 +74,7 @@ const ITEMS = [
   ['spoon', /\bspoons?\b/i],
   ['cash', /\b(money|cash|dollars?|bucks|pay|paid|pays|bribe\w*|tax(es)?|rent)\b/i],
   ['moneybag', /\b(bank|rich|treasure)\b/i],
-  ['briefcase', /\b(briefcase|suitcase|work|job|office)\b/i],
+  ['briefcase', /\b(briefcase|suitcase|job|office|(to|at|from|for|after|my|his|her) work)\b/i],
   ['ball', /\b(ball|football|basketball)\b/i],
   ['balloon', /\b(balloons?|party|birthday)\b/i],
   ['newspaper', /\b(newspaper|news|homework|paper|book|contract|letter)\b/i],
@@ -79,6 +94,7 @@ const VERBS = [
   [/\bsalut\w+\b/i, { do: 'salute', feel: 'stern' }],
   [/\b(waves?|waved|waving|goodbye|hello)\b/i, { do: 'wave', feel: 'happy' }],
   [/\b(clap\w*|applau\w+)\b/i, { do: 'clap', feel: 'happy', sound: ['crowd-cheer', -20] }],
+  [/\b(compliment\w*|prais\w+|flatter\w*|thank(s|ed)?)\b/i, { do: 'clap', feel: 'sweet' }],
   [/\b(cheer\w*|celebrat\w+|won|wins|winner|proud)\b/i, { do: 'cheer', feel: 'proud' }],
   [/\b(laugh\w*|giggl\w+|funny)\b/i, { do: 'laugh', feel: 'laugh', sound: ['laugh-kid', -14] }],
   [/\b(cries|cried|cry|crying|sobb\w+|tears)\b/i, { do: 'wail', feel: 'cry' }],
@@ -120,6 +136,21 @@ const VERBS = [
     /\b(walk\w*|went (?!(?:very |so |completely )?(?:quiet|silent|dark))|goes|left the|came home|home)\b/i,
     { do: 'walk', feel: 'calm', go: true },
   ],
+  [
+    /\b(he|she|they|it|I|we|every(body|one)|mom|dad|mayor|stairs|toilet) (just |all |then )?left\b(?! (hand|foot|side|shoe|sock|leg|arm)\b)/i,
+    { do: 'walk', feel: 'sad', go: true },
+  ],
+  // Nothing happens, but it says how somebody feels.
+  [/\bnobody had ever\b|\bfor the first time\b/i, { feel: 'sweet' }],
+  [/\b(sad|unhappy|lonely|heartbroken|disappointed|jealous)\b/i, { feel: 'sad' }],
+  [/\brude\b/i, { do: 'argue', feel: 'angry' }],
+  [/\bpolite\b/i, { do: 'wave', feel: 'happy' }],
+  [/\b(angry|furious|mad|annoyed)\b/i, { feel: 'angry' }],
+  [/\b(happy|glad|excited|delighted)\b/i, { feel: 'happy' }],
+  [/\b(scared|afraid|terrified|nervous|worried)\b/i, { feel: 'scared' }],
+  [/\bheard (about|of|that|it)\b/i, { feel: 'shocked' }],
+  [/\b(bored|boring)\b/i, { feel: 'bored' }],
+  [/\b(confused|puzzled)\b/i, { feel: 'confused' }],
 ];
 // The words the story writer uses for what people do, in the words of the new moves.
 const DID = {
@@ -163,7 +194,7 @@ const FELT = {
 };
 
 // Whoever you can run into.
-const BODY = `(each other|one another|every(?:body|one)|some(?:body|one)|(?:(?:the|a|an|my|our|his|her|another) )?(?:mayor|mom|mother|dad|father|grandma|police(?:man)?|officer(?: greg)?|teacher|doctor|king|queen|judge|uncle|aunt|neighbou?r|kid|boy|girl|man|woman|guy|stranger|friend|mike|chad|dave|goose|cow|dog|cat|rabbit|pigeon|snail))`;
+const BODY = `(each other|one another|every(?:body|one)|some(?:body|one)|(?:(?:the|a|an|my|our|his|her|another) )?(?:mayor|mom|mother|dad|father|grandma|police(?:man)?|officer(?: greg)?|teacher|doctor|king|queen|judge|uncle|aunt|neighbou?r|kid|boy|girl|man|woman|guy|stranger|friend|mike|chad|dave|goose|cow|dog|cat|rabbit|pigeon|snail|stairs|toilet))`;
 
 // The big moments, in the order in which they win.
 const MOMENTS = [
@@ -206,7 +237,7 @@ const PLACES = [
   ['home', false, /\b(be|go|goes|went|came|comes|walk(ed)?|ran|get|got|drove) (straight |back )?home\b/i],
   ['police', true, /\b(police station|jail|prison|cell|arrested|locked (me|him|her|them|us) up)\b/i],
   ['hospital', true, /\b(hospital|doctors?|nurse|surgery)\b/i],
-  ['hallway', true, /\bhallway\b/i],
+  ['hallway', true, /\b(hallway|corridor|(is|was|go|going|went|ran|run|get|got) upstairs|to (the|a|my) (toilet|bathroom))\b/i],
   ['office', true, /\b(mayor'?s office|town hall|city hall|court|judge|election|meeting|the king)\b/i],
   ['club', true, /\b(night ?club|disco|dance floor|birthday party)\b/i],
   ['kitchen', true, /\b(kitchen|fridge|breakfast|oven|dishes|laundry|washing machine)\b/i],
@@ -219,7 +250,7 @@ const PLACES = [
   ['home', true, /\b(sofa|living room|my uncle|my grandma|feed my|knock\w* on (the|my|our) door)\b/i],
   ['bus stop', false, /\b(bus|bus stop)\b/i],
   ['park', false, /\b(park|lawn|pond|bench|field|tree)\b/i],
-  ['square', false, /\b(square|wedding|speech|statue|fountain)\b/i],
+  ['square', false, /\b(square|wedding|speech|statue|fountain|on (the|his|her|a|our) roof)\b/i],
   ['school', false, /\bschool\b/i],
   ['forty-one house', false, /\bsons\b/i],
   ['street', false, /\b(street|neighbou?rs?|sky)\b/i],
@@ -311,9 +342,11 @@ const regular = (id) =>
   })[id] || id;
 
 export function readStory({ scenes = [], cast = {} }) {
-  const memory = { other: null, beast: null, talked: null, goose: null, at: {} }; // at: the line in which somebody was last talked about
+  const memory = { other: null, beast: null, talked: null, goose: null, they: null, spot: null, at: {} }; // at: the line in which somebody was last talked about
   const known = new Set(Object.keys(cast || {}).map(regular));
-  return scenes.map((scene, i) => {
+  const whole = scenes.map((scene) => scene.narration || '').join(' ');
+  const beings = [...BEASTS, ...ALIVE.filter(([, any]) => new RegExp(`${any.source} ${DEEDS}\\b`, 'i').test(whole))];
+  const facts = scenes.map((scene, i) => {
     const text = String(scene.narration || '')
       .replace(/[“”]/g, '"')
       .replace(/\s+/g, ' ')
@@ -378,16 +411,18 @@ export function readStory({ scenes = [], cast = {} }) {
             ? subject.name
             : null) ||
         null;
-    const beasts = BEASTS.filter(([, any]) => any.test(told)).map(([kind, , many]) => ({
-      kind,
-      many: many.test(told) || /\b(hundred|thousand|dozens|all the)\b/i.test(told),
-    }));
+    const beasts = beings
+      .filter(([, any]) => any.test(told))
+      .map(([kind, , many]) => ({ kind, many: many.test(told) || /\b(hundred|thousand|dozens|all the)\b/i.test(told) }));
     for (const p of stage.props || [])
-      if (BEASTS.some(([k]) => k === p) && !beasts.some((b) => b.kind === p)) beasts.push({ kind: p, many: false });
+      if (beings.some(([k]) => k === p) && !beasts.some((b) => b.kind === p)) beasts.push({ kind: p, many: false });
     const goose = /\bthe (mayor|doctor|king|teacher|judge) is (a|also a) (goose|pigeon|rabbit|dog|cat)\b/i.exec(text);
     if (goose) memory.goose = { ...memory.goose, [goose[1].toLowerCase()]: goose[3].toLowerCase() }; // from now on he is one
     if (goose)
       for (let n = beasts.length - 1; n >= 0; n -= 1) if (beasts[n].kind === goose[3].toLowerCase() && !beasts[n].many) beasts.splice(n, 1);
+    // "They" are the stairs or the pigeons of a moment ago, as long as no other people have come along.
+    if (/\b(they|them)\b/i.test(told) && !beasts.length && !here && memory.they && i - memory.they.i < 4)
+      beasts.push({ kind: memory.they.kind, many: memory.they.many, it: true });
     if (
       /\bit\b(?! (rain|was|is|went|took|got|has))/i.test(told) &&
       !/\b(did|like|knew|heard) it\b/i.test(told) &&
@@ -396,19 +431,36 @@ export function readStory({ scenes = [], cast = {} }) {
     )
       beasts.push({ kind: memory.beast, many: false, it: true });
 
+    // A sentence that begins with the stairs is about the stairs, unless somebody flies out of the window.
+    const alive = first(
+      beings.filter(([kind]) => ALIVE.some(([k]) => k === kind)),
+      named,
+    );
+    if (alive && !quotes.length && !actors.length && !(subject?.index < alive.index) && !/\bthrew\b/i.test(told)) star = alive.name;
+
+    // "They carried me": the one who does it is the star, and somebody else sits on top.
+    const lifted = /\b(carried|carries|gave|gives) (me|us|him|her)\b/i.exec(told);
+    const ride = lifted && beasts[0] && /\b(they|it|the \w+)\b/i.test(told.slice(0, lifted.index)) ? { on: beasts[0].kind } : null;
+    if (ride) {
+      ride.who = /me|us/i.test(lifted[2]) ? 'kevin' : other || 'kevin';
+      star = beasts[0].kind;
+    }
+
     // Who talks to whom.
     let speaker = null;
+    let thing = false; // a fridge that talks: nobody here moves their lips
     if (quotes.length) {
       // "He looked at me and said": whoever the sentence with "said" begins with. A quote on its own belongs to whoever the line before was about.
       const says = /\b(said|says|yelled|yells|asked|asks|whispered|shouted|screamed|told|replied|announced|counted|goes)\b/i.exec(named);
       const before = says ? named.slice(0, says.index).split(/[.!?]/).at(-1) : '';
       const by = first(
-        [['he', /\b(he|she)\b/i], ['kevin', /\bI\b/], ['moon', /\bthe moon\b/i], ...REGULARS, ...OTHERS, ...BEASTS],
+        [['he', /\b(he|she)\b/i], ['they', /\bthey\b/i], ['kevin', /\bI\b/], ['moon', /\bthe moon\b/i], ...REGULARS, ...OTHERS, ...beings],
         before,
       )?.name;
-      speaker = by === 'he' ? other : by;
+      speaker = by === 'he' ? other : by === 'they' ? beasts[0]?.kind : by;
+      thing = !by && TALKING_THING.test(before);
       if (!speaker && !told && stage.actors && !actors.length && beasts.length) speaker = beasts[0].kind;
-      if (!speaker) speaker = actors[0]?.who || (told ? star : memory.subject) || 'kevin';
+      if (!speaker && !thing) speaker = actors[0]?.who || (told ? star : memory.subject) || 'kevin';
     }
     const moonTalks = speaker === 'moon';
     if (moonTalks) {
@@ -417,7 +469,8 @@ export function readStory({ scenes = [], cast = {} }) {
     }
     if (speaker) star = speaker; // Whoever is called by name in the quote is the one it is said to. Panting is not said to anybody.
     const spoken = quotes.map((q) => q.text).join(' ');
-    const called = speaker && (first([...BEASTS, ...REGULARS.filter(([id]) => !['kevin', 'mike'].includes(id))], spoken)?.name || null);
+    const called = speaker && (first([...beings, ...REGULARS.filter(([id]) => !['kevin', 'mike'].includes(id))], spoken)?.name || null);
+    const sure = [called, ...mentions, ...actors.map((a) => a.who)].some((id) => id && id !== speaker && id !== 'man'); // the text says who
     const listener =
       !speaker || /\bhuss\b/i.test(spoken)
         ? null
@@ -428,7 +481,7 @@ export function readStory({ scenes = [], cast = {} }) {
             ...(speaker === 'kevin' &&
             memory.beast &&
             i - (memory.at[memory.beast] ?? -9) < 3 &&
-            BEASTS.some(([k]) => k === memory.subject || k === memory.facing)
+            beings.some(([k]) => k === memory.subject || k === memory.facing)
               ? [memory.beast]
               : []),
             ...(i - (memory.at.talk ?? -9) < 3 ? [memory.talked, memory.other] : []),
@@ -465,7 +518,7 @@ export function readStory({ scenes = [], cast = {} }) {
     if (moment?.kind === 'rain' && !moment.what) {
       const what = /\brain(?:ed|ing|s)\s+(.+?)(\s+(for|until|all|in|on|from)\b|[.,!?]|$)/i.exec(told)?.[1] || '';
       moment.what =
-        BEASTS.find(([, any]) => any.test(what))?.[0] ||
+        beings.find(([, any]) => any.test(what))?.[0] ||
         (/feather/i.test(what)
           ? 'feathers'
           : /money|cash|bills|taxes/i.test(what)
@@ -482,7 +535,7 @@ export function readStory({ scenes = [], cast = {} }) {
       const m = /\b(push(ed|es)?|press(ed|es)?|flip(ped|s)?|hit) (it|the (switch|button|lever))\b/i.exec(told);
       if (m) moment = { kind: 'press', at: where(m) };
     }
-    const ride = WHEELS.find(([, sign]) => sign.test(told))?.[0] || (['ram', 'drive'].includes(moment?.kind) ? 'open' : null);
+    const wheels = WHEELS.find(([, sign]) => sign.test(told))?.[0] || (['ram', 'drive'].includes(moment?.kind) ? 'open' : null);
     const verb = VERBS.map(([sign, act]) => ({ m: sign.exec(told), act })).find((x) => x.m);
     const act = { ...(verb && !quotes.length ? { ...verb.act, at: where(verb.m) } : {}) };
     const given = actors.find((a) => a.who === star);
@@ -494,7 +547,8 @@ export function readStory({ scenes = [], cast = {} }) {
     }
     if (given?.feel && given.feel !== 'calm') act.feel = given.feel;
     if (given?.hold) act.hold = given.hold;
-    if (quotes.some((q) => /\bhuss\b/i.test(q.text)))
+    if (thing) Object.assign(act, { do: null, feel: 'shocked' });
+    else if (quotes.some((q) => /\bhuss\b/i.test(q.text)))
       Object.assign(act, { do: 'pant', feel: 'huss', beats: [...words.keys()].filter((n) => /huss/i.test(words[n])) });
     else if (quotes.length && !moment)
       Object.assign(act, {
@@ -509,17 +563,24 @@ export function readStory({ scenes = [], cast = {} }) {
 
     // Who runs after whom. "Down the street." goes on with the chase of the line before.
     const chased = /\b(chas\w+|ran after|runs? after)\b/i.exec(told);
+    const fled = /\b(ran|runs?|got) away\b/i.exec(told);
     const animal = beasts[0]?.kind || memory.beast;
     if (chased) {
-      const by = first([['he', /\b(he|she|they)\b/i], ...REGULARS, ...OTHERS, ...BEASTS], named.slice(0, chased.index))?.name;
+      const by = first([['he', /\b(he|she|they)\b/i], ...REGULARS, ...OTHERS, ...beings], named.slice(0, chased.index))?.name;
       const of = first(
-        [['he', /\b(him|her|them)\b/i], ['it', /\bit\b/i], ...REGULARS, ...OTHERS, ...BEASTS],
+        [['he', /\b(him|her|them)\b/i], ['it', /\bit\b/i], ...REGULARS, ...OTHERS, ...beings],
         named.slice(chased.index + chased[0].length),
       )?.name;
+      const them = beasts[0]?.it ? beasts[0].kind : other || animal;
       memory.chase = {
         by: by === 'he' || !by ? other || animal || 'kevin' : by,
-        of: of === 'he' ? other || animal : of === 'it' || !of ? animal || other : of,
+        of: of === 'he' ? them : of === 'it' || !of ? animal || other : of,
       };
+    } else if (fled) {
+      const of =
+        first([...REGULARS, ...OTHERS, ...beings], named.slice(0, fled.index))?.name || (beasts[0]?.it ? beasts[0].kind : other || animal);
+      memory.chase = of === 'kevin' ? { by: animal || other, of } : { by: 'kevin', of };
+      if (of && beings.some(([k]) => k === of)) star = of;
     } else if (/\b(I|we) ran\b/i.test(told))
       memory.chase = {
         by: (memory.at[memory.beast] ?? -1) > (memory.at[other] ?? -1) || beasts.length ? animal || other : other || animal,
@@ -530,14 +591,14 @@ export function readStory({ scenes = [], cast = {} }) {
 
     // "We looked at the doctor." is a picture of the doctor.
     const seen = /\b(?:look(?:ed|s)? at|saw|found|there was) (.+)$/i.exec(named);
-    const target = seen && !quotes.length && first([...REGULARS.filter(([id]) => id !== 'kevin'), ...OTHERS, ...BEASTS], seen[1])?.name;
+    const target = seen && !quotes.length && first([...REGULARS.filter(([id]) => id !== 'kevin'), ...OTHERS, ...beings], seen[1])?.name;
     if (target) {
       star = target;
       if (!moment) moment = { kind: 'stare', at: words.length - 1 };
     }
 
     // The people around it.
-    const loud = CROWDS.exec(told);
+    const loud = !/\bnobody had ever\b/i.test(told) && CROWDS.exec(told); // that is about one person, not about a crowd
     let crowd = stage.crowd ? { count: stage.crowd.count, ...DID[stage.crowd.do], feel: FELT[stage.crowd.face] } : null;
     if (!crowd && loud && !quotes.length)
       crowd = {
@@ -551,14 +612,27 @@ export function readStory({ scenes = [], cast = {} }) {
       crowd.young = YOUNG.test(told) || (known.size > 3 && !loud);
       crowd.sons = /\bsons\b/i.test(told);
     }
-    if (!star && !moment && !beasts.length && !crowd) star = memory.other && pronoun ? memory.other : 'kevin';
+    // After hard words the picture is of whoever heard them.
+    const heard = QUIET.test(told) && !quotes.length && !crowd && !subject && memory.heard?.i === i - 1 ? memory.heard.who : null;
+    if (!star && !moment && !beasts.length && !crowd) star = heard || (memory.other && pronoun ? memory.other : 'kevin');
+    if (speaker && listener) memory.heard = { who: listener, i };
 
     const set = stage.set && SETS[stage.set];
     const spot =
       PLACES.find(([, , sign]) => sign.test(told)) ||
       PLACES.find(([name, , sign]) => ['classroom', 'office', 'hospital'].includes(name) && speaker && sign.test(told));
+    // "So I ran back": to whoever I was talking to, and where that was.
+    const back =
+      /\b(ran|run|went|came|walked|rushed) (straight |all the way )?back\b/i.test(told) && !beasts.length && i - (memory.chat?.i ?? -99) < 9
+        ? memory.chat
+        : null;
     const place =
-      set && !(set[0] === '*' && spot && !spot[1]) ? { name: set[0], inside: set[1] } : spot ? { name: spot[0], inside: spot[1] } : null;
+      set && !(set[0] === '*' && spot && !spot[1])
+        ? { name: set[0], inside: set[1] }
+        : spot
+          ? { name: spot[0], inside: spot[1] }
+          : back?.place || null;
+    if (place) memory.place = place;
     const light = LIGHTS.find(([, sign]) => sign.test(told))?.[0] || null;
     // Whatever was stolen is still in the hands (or the beak) of the thief in the next lines, until somebody gets it back.
     if (item === 'switch') memory.gadget = i;
@@ -566,10 +640,19 @@ export function readStory({ scenes = [], cast = {} }) {
     if (moment?.kind === 'grab' && item) memory.loot = item;
     else if (/\b(got|gave|took) (the \w+|it|them) back\b/i.test(told)) memory.loot = null;
     // Remember for the next line.
-    const last = [star, ...mentions].find((id) => id && id !== 'kevin' && !BEASTS.some(([k]) => k === id));
+    const last = [star, ...mentions].find((id) => id && id !== 'kevin' && !beings.some(([k]) => k === id));
     if (last) memory.other = last;
     for (const id of [last, ...beasts.map((b) => b.kind)]) if (id) memory.at[id] = i;
     memory.facing = speaker === 'kevin' && listener ? listener : null;
+    if (beings.some(([k]) => k === speaker)) memory.chat = { who: speaker, place: memory.place, i };
+    if (back) {
+      memory.beast = back.who;
+      memory.facing = back.who;
+      memory.at[back.who] = i;
+    }
+    const group = beasts.find((b) => b.many || b.kind === 'stairs');
+    if (group) memory.they = { ...group, i };
+    else if (loud) memory.they = null;
     memory.subject = moment?.kind === 'moon' ? 'moon' : star || beasts[0]?.kind || memory.subject;
     if (beasts.length) memory.beast = beasts[0].kind;
     if (speaker) {
@@ -584,6 +667,7 @@ export function readStory({ scenes = [], cast = {} }) {
         ),
     );
     return {
+      sure,
       i,
       text,
       words,
@@ -600,13 +684,15 @@ export function readStory({ scenes = [], cast = {} }) {
       beasts,
       item,
       loot: loot || null,
-      ride,
+      ride: wheels,
+      rider: ride,
       crowd,
       place,
       light,
       mayorIs: { ...memory.goose },
       cake: /\b(cake|wedding)\b/i.test(told) || (stage.props || []).includes('big-cake'),
       quiet: QUIET.test(told),
+      roof: /\bon (the|his|her|a|our) roof\b/i.test(told),
       dark: /\b(completely|totally|pitch|very|so|all) (dark|black)\b|\bno light\b|\bcould ?n[o']t see\b/i.test(told),
       bright: /\b(bright(er|est)?|on fire|burning)\b/i.test(told),
       perch:
@@ -622,5 +708,13 @@ export function readStory({ scenes = [], cast = {} }) {
       strong,
       once: /^in this town/i.test(text),
     };
+  });
+  // Whoever answers is who it was said to, and whoever speaks first when a door opens was standing behind it.
+  return facts.map(({ sure, ...f }, i) => {
+    const next = facts[i + 1];
+    const answer = next?.speaker && next.speaker !== f.speaker ? next.speaker : null;
+    if (answer && f.speaker && f.listener && !sure) f.listener = answer;
+    if (answer && f.moment?.kind === 'door' && answer !== f.star) f.behind = answer;
+    return f;
   });
 }
