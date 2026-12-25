@@ -1,12 +1,17 @@
 {
   "name": "nostalgia-studio",
   "version": "0.2.0",
-  "description": "Turns a memory into a finished vertical video with AI models on your own Mac. No paid APIs.",
+  "description": "Turns a memory into a finished vertical video with AI models on your own Mac. Claude can write the script, with your own key.",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0"
   }
 }

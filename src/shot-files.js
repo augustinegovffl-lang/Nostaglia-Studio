@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { projectDir } from './storage.js';
 
-const KEEP = 4; // earlier versions kept per shot, so a worse redo can be undone
+// Versions kept per shot, so a worse redo can be undone. Pictures are small, and are often made in threes.
+const KEEP = { picture: 12, clip: 4 };
 
 export const mediaDir = (projectId) => path.join(projectDir(projectId), 'media');
 
@@ -25,7 +26,7 @@ export function addVersion(project, sceneId, kind, version) {
   const list = `${kind}s`;
   m[list].push(version);
   m[kind] = version.file;
-  for (const old of m[list].splice(0, Math.max(0, m[list].length - KEEP))) {
+  for (const old of m[list].splice(0, Math.max(0, m[list].length - KEEP[kind]))) {
     fs.rmSync(path.join(mediaDir(project.id), old.file), { force: true });
   }
 }

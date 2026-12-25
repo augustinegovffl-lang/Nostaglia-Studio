@@ -1,21 +1,27 @@
-// Nostalgia Studio: local-first server. No dependencies, no paid APIs.
+// Nostalgia Studio: local-first server. The only paid service is Claude as the script writer (src/claude.js), and only with the user's own key.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
-import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, sceneTotal, LOOKS } from './src/storyboard.js';
+import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, isShort, sceneTotal, LOOKS } from './src/storyboard.js';
 import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, planKey, saveEpisodeSettings } from './src/town-episode.js';
 import { hussStory } from './src/huss.js';
+import * as library from './src/library.js';
+import { firstTest, LIGHTS } from './src/nostalgia.js';
 import { READY } from './src/ready-stories.js';
 import { RULES, ruleOf } from './src/stories.js';
+import { changeClaude, claudeStatus } from './src/claude.js';
+import { judge, usualChoices } from './src/learn.js';
 import * as budget from './src/budget.js';
+import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAssets, removeAsset } from './src/assets.js';
+import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
 import { scriptLines } from './public/script-lines.js';
-import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
+import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
 import { listVoices } from './src/voice.js';
 import { cleanClip, correctLine, ownKey } from './src/own.js';
@@ -108,6 +114,12 @@ function useUsualMusic(project) {
   store.saveProject(project);
 }
 
+// The style and the camera of a mode also count for the picture and clip models, so they travel with the options.
+function withSetup(options, setup) {
+  if (setup) Object.assign(options, { style: setup.animation, camera: setup.camera });
+  return options;
+}
+
 function needScene(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new HttpError(404, 'That shot no longer exists.');
@@ -116,15 +128,14 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
-async function takeUpload(req, id, { type, name, convert, limit = MAX_UPLOAD }) {
+async function takeUpload(req, id, { type, name, convert, limit = MAX_UPLOAD, dir = mediaDir(id) }) {
   if (!String(req.headers['content-type']).startsWith(`${type}/`)) throw new HttpError(415, `Choose ${{ image: 'a picture', audio: 'a sound file', video: 'a video' }[type]}.`);
   const bytes = await readBytes(req, limit);
   if (!bytes.length) throw new HttpError(400, 'That file is empty.');
-  const dir = mediaDir(id);
   fs.mkdirSync(dir, { recursive: true });
   const raw = path.join(dir, `upload-${store.newId()}`);
   fs.writeFileSync(raw, bytes);
@@ -187,8 +198,22 @@ async function handle(req, res) {
     if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
     if (a === 'choices' && m === 'GET') {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
-      return send(res, 200, { looks, rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
+      return send(res, 200, { looks, lights: Object.entries(LIGHTS).map(([id, { label }]) => ({ id, label })), rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
     }
+    // Who writes the scripts. The key only ever goes in, never out.
+    if (a === 'writer' && m === 'GET') return send(res, 200, claudeStatus());
+    if (a === 'writer' && m === 'PUT') return send(res, 200, await changeClaude(await readBody(req)));
+    // What worked before in each mode.
+    if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
+    // The production modes, what each of them starts with, and what somebody saved.
+    if (a === 'modes' && !b && m === 'GET') return send(res, 200, listModes());
+    if (a === 'modes' && b && m === 'PUT') return send(res, 200, saveUsual(b, await readBody(req)));
+    if (a === 'modes' && b && m === 'DELETE') return send(res, 200, saveUsual(b, null));
+    if (a === 'presets' && !b && m === 'POST') {
+      const body = await readBody(req);
+      return send(res, 201, savePreset(body, body.projectId ? needProject(body.projectId) : null));
+    }
+    if (a === 'presets' && b && m === 'DELETE') return send(res, 200, deletePreset(b));
     // The numbers for every new episode in the film look: how long, how many words and shots, how fast the narrator talks.
     if (a === 'episode-settings' && m === 'GET') return send(res, 200, episodeSettings());
     if (a === 'episode-settings' && m === 'PUT') return send(res, 200, saveEpisodeSettings(await readBody(req)));
@@ -228,6 +253,38 @@ async function handle(req, res) {
       return send(res, 200, budget.decideApproval(b, await readBody(req)));
     }
 
+    // Characters, vehicles, props and places that can be used in any video.
+    if (a === 'library') {
+      const show = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })) });
+      if (!b && m === 'GET') return send(res, 200, library.listProfiles().map(show));
+      if (!b && m === 'POST') return send(res, 201, show(library.createProfile(await readBody(req))));
+      // Which profiles a prompt is about.
+      if (b === 'mentioned' && m === 'GET') return send(res, 200, library.mentioned(url.searchParams.get('text') || ''));
+      if (b === 'import' && m === 'POST') {
+        let pack;
+        try {
+          pack = JSON.parse(await readBytes(req, MAX_UPLOAD));
+        } catch (err) {
+          if (err.status) throw err;
+          throw new HttpError(400, 'That is not a file with characters for Nostalgia Studio.');
+        }
+        return send(res, 201, (await library.importProfiles(pack, cleanReference)).map(show));
+      }
+      if (b && !c && m === 'PUT') return send(res, 200, show(library.updateProfile(b, await readBody(req))));
+      if (b && !c && m === 'DELETE') {
+        library.deleteProfile(b);
+        return send(res, 200, { ok: true });
+      }
+      if (b && c === 'pictures' && !d && m === 'POST') {
+        const instead = url.searchParams.get('instead');
+        if (!library.needProfile(b).pictures.includes(instead)) library.checkRoom(b);
+        const file = await takeUpload(req, b, { type: 'image', name: `ref-${store.newId()}.png`, convert: cleanReference, dir: library.profileDir(b) });
+        return send(res, 201, show(library.addPicture(b, file, instead)));
+      }
+      if (b && c === 'pictures' && d && m === 'DELETE') return send(res, 200, show(library.removePicture(b, d)));
+      throw new HttpError(404, 'unknown endpoint');
+    }
+
     if (a === 'projects') {
       if (!b && m === 'GET') return send(res, 200, store.listProjects());
       if (!b && m === 'POST') {
@@ -236,26 +293,44 @@ async function handle(req, res) {
         const script = body.exact === true ? scriptLines(body.idea) : null;
         const idea = cleanIdea(script ? script[0] : body.idea);
         if (!idea) throw new HttpError(400, script ? 'Paste your script first.' : 'Enter a nostalgia idea first.');
-        const options = sanitizeOptions(script ? { ...body.options, kind: 'story' } : body.options);
-        const ready = body.starter === 'huss' ? hussStory(options.movement) : null;
+        const start = body.mode ? startIn(body) : null;
+        if (start?.options.voice === 'first') start.options.voice = (await listVoices())[0]?.name || '';
+        const options = withSetup(sanitizeOptions({ ...(start ? start.options : body.options), ...(script && { kind: 'story' }) }), start?.setup);
+        // Without a choice, the prompt says who and what is in it.
+        const uses = (Array.isArray(body.uses) ? body.uses : options.kind === 'nostalgia' ? library.mentioned(idea) : []).map((id) => library.needProfile(id));
+        const ready = body.starter === 'huss' ? hussStory(options.movement)
+          : body.starter === 'first-test' && options.kind === 'nostalgia' ? firstTest(uses, sanitizeScenes) : null;
         const project = store.saveProject(withEpisode({
           id: store.newId(),
           title: titleOf(idea, options, ready),
           idea,
           options: ready ? { ...options, people: ready.people } : options,
           scenes: ready ? ready.scenes : [],
-          cast: ready ? ready.cast : {},
+          cast: ready?.cast || {},
           ...(ready && { seed: ready.title }),
+          ...(start && { mode: start.mode }),
+          ...(start?.setup && { setup: start.setup }),
+          ...((start?.episode || body.episode) && isFilm(options) && { episode: adjustSettings(start?.episode || episodeSettings().mine, body.episode) }),
           ...(script && { script }),
           exports: [],
           createdAt: new Date().toISOString(),
         }));
-        if (options.kind !== 'memory' && !isFilm(options)) useUsualMusic(project);
+        for (const { assets, dir } of start?.copy || []) project.assets = [...(project.assets || []), ...copyAssets(assets, dir, mediaDir(project.id))];
+        if (uses.length) {
+          try {
+            for (const { id } of uses) library.useProfile(project, id);
+          } catch (err) {
+            store.deleteProject(project.id);
+            throw err;
+          }
+        }
+        store.saveProject(project);
+        if (isShort(options) && !isFilm(options)) useUsualMusic(project);
         // 3D shots can be looked at straight away, without making anything first.
         if (ready && isStage(options) && ['pictures', 'write'].includes(body.then)) return send(res, 201, view(project));
-        if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video' });
-        // A star waits for its picture and an own video for its clip, which are sent next.
-        else if (!['star', 'own'].includes(options.kind)) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
+        if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video', tries: body.tries });
+        // A star waits for its picture and an own video for its clip, which are sent next. wait: pictures follow before the story is written.
+        else if (!['star', 'own'].includes(options.kind) && body.wait !== true) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
         return send(res, 201, view(project));
       }
       if (b && !c) {
@@ -269,7 +344,9 @@ async function handle(req, res) {
           if (body.scenes !== undefined) project.scenes = sanitizeScenes(body.scenes);
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
+          if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };
           if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
+          withSetup(project.options, project.setup);
           withEpisode(project);
           if (body.episode !== undefined && isFilm(project.options)) project.episode = adjustSettings(project.episode, body.episode);
           return send(res, 200, view(store.saveProject(project)));
@@ -280,6 +357,12 @@ async function handle(req, res) {
           store.deleteProject(b);
           return send(res, 200, { ok: true });
         }
+      }
+      if (b && c === 'verdict' && m === 'PUT') {
+        const body = await readBody(req);
+        const project = needProject(b);
+        judge(project, body);
+        return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'runs' && m === 'POST') {
         const body = await readBody(req);
@@ -296,6 +379,27 @@ async function handle(req, res) {
         needProject(b);
         stopRun(b);
         return send(res, 200, { ok: true });
+      }
+      if (b && c === 'assets') {
+        if (!d && m === 'POST') {
+          if ((needProject(b).assets || []).length >= MOST_ASSETS) throw new HttpError(400, `One video can have ${MOST_ASSETS} of these. Remove one first.`);
+          const written = String(req.headers['content-type']).startsWith('application/json') ? await readBody(req) : null; // a character without a picture
+          const { kind, name, description } = written || Object.fromEntries(url.searchParams);
+          if (!ASSETS.includes(kind) || (written && kind !== 'character')) throw new HttpError(400, 'Choose a picture, a video or a character.');
+          let asset;
+          const make = async (raw) => { asset = await makeAsset({ kind, name, description, raw, dir: mediaDir(b) }); };
+          if (written) await make(null);
+          else await takeUpload(req, b, { type: kind === 'video' ? 'video' : 'image', name: 'asset', convert: make, limit: kind === 'video' ? MAX_CLIP : MAX_UPLOAD });
+          const project = needProject(b);
+          project.assets = [...(project.assets || []), asset];
+          return send(res, 201, view(store.saveProject(project)));
+        }
+        const body = m === 'PUT' ? await readBody(req) : null;
+        const project = needProject(b);
+        if (d && m === 'PUT') changeAsset(project, d, body);
+        else if (d && m === 'DELETE') removeAsset(project, d);
+        else throw new HttpError(404, 'unknown endpoint');
+        return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'reference' && m === 'POST') {
         if (needProject(b).options.kind !== 'star') throw new HttpError(400, 'Only a video about a picture can use one.');
@@ -321,6 +425,36 @@ async function handle(req, res) {
         if (project.clip) fs.rmSync(path.join(mediaDir(b), project.clip.file), { force: true });
         project.clip = { file, seconds };
         delete project.lines;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      // Pictures that came with the prompt, sent one by one: the hero of this video, saved as a new character.
+      if (b && c === 'pictures' && !d && m === 'POST') {
+        let project = needProject(b);
+        const made = project.promptHero || library.heroForPrompt(project).id;
+        library.checkRoom(made);
+        try {
+          library.addPicture(made, await takeUpload(req, b, { type: 'image', name: `ref-${store.newId()}.png`, convert: cleanReference, dir: library.profileDir(made) }));
+        } catch (err) {
+          if (!project.promptHero) library.deleteProfile(made);
+          throw err;
+        }
+        project = needProject(b);
+        if (!project.promptHero) project.uses = (project.uses ?? []).filter((u) => u.type !== 'character');
+        project.promptHero = made;
+        library.useProfile(project, made);
+        return send(res, 201, view(store.saveProject(project)));
+      }
+      // Add a profile to this video, bring its copy up to date, or take it out.
+      if (b && c === 'uses' && d && ['PUT', 'DELETE'].includes(m)) {
+        const project = needProject(b);
+        (m === 'PUT' ? library.useProfile : library.stopUsing)(project, d);
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'nostalgia' && m === 'POST') {
+        const project = needProject(b);
+        if (project.options.kind !== 'memory') throw new HttpError(400, 'Only a memory can be turned into Cinematic Gaming Nostalgia.');
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        turnIntoNostalgia(project);
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'usual-music' && m === 'POST') {
@@ -397,6 +531,7 @@ async function handle(req, res) {
 
   if (parts[0] === 'files' && m === 'GET') {
     const [, id, folder, file] = parts;
+    if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
     if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
       throw new HttpError(404, 'not found');
     }

@@ -29,6 +29,10 @@ mkdir "$NEW/app"
 tar xzf "$NEW/app.tar.gz" -C "$NEW/app" --strip-components 1
 [ -f "$NEW/app/server.js" ] || { echo "The download is incomplete. Try again."; exit 1; }
 
+# The part that talks to Claude. It does nothing until somebody adds their own key in the app.
+(cd "$NEW/app" && npm ci --omit=dev --no-audit --no-fund --loglevel=error) ||
+  echo "The part that talks to Claude could not be added, so the free writer writes the scripts for now. Paste the same line again later to retry."
+
 VOICE="$HOME_DIR/voice"
 MODEL="kokoro-multi-lang-v1_0"
 SUM="b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"

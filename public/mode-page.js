@@ -1,0 +1,154 @@
+// The page's parts for the production modes: choosing one, its settings, saving them, and what is added to a video.
+import { el, pick } from './dom.js';
+
+const TALK = [['voice', 'Somebody speaks'], ['text', 'Only words on screen'], ['none', 'No words at all']];
+const MOVEMENT = [['all', 'Every shot moves (slowest)'], ['few', 'A few shots move'], ['none', 'Only zooms (fastest)']];
+const PACE = [['calm', 'Calm: shots play to their end'], ['quick', 'Quick: cuts follow the voice']];
+const VIEW = [['yes', 'Through your own eyes'], ['no', 'Watching the scene']];
+const PITCHES = [[1, 'Normal'], [1.15, 'A bit higher'], [1.3, 'High'], [1.4, 'Higher'], [1.5, 'Squeaky'], [1.75, 'Very squeaky']];
+
+const talkOf = ({ voice, captions }) => (voice ? 'voice' : captions ? 'text' : 'none');
+const lookName = (looks, id) => looks.find((l) => l.id === id)?.label || '';
+export const setupInShort = ({ setup, options }, looks) => [
+  `about ${setup.seconds} seconds`, lookName(looks, options.look).toLowerCase(),
+  options.firstPerson ? 'through your own eyes' : null, { voice: 'a narrator', text: 'words on screen', none: 'no words' }[talkOf(options)],
+].filter(Boolean).join(', ');
+
+// ---------- Choosing a mode ----------
+export function modeCards(box, modes, chosen, use) {
+  box.replaceChildren(...modes.map((m) => el('label', { class: m.own ? 'own-mode' : '' }, [
+    el('input', { type: 'radio', name: 'mode', value: m.id, checked: m.id === chosen, onchange: () => use(m.id) }),
+    el('span', {}, [el('strong', { textContent: m.name }), ` ${m.line}`]),
+  ])));
+}
+
+// ---------- The settings of a mode or a video ----------
+// settings: { setup, options }, changed in place. lights: only for videos told without words, see nostalgia.js. looks and voices: what can be chosen. star: the story is about somebody's picture.
+export function setupPanel(box, { settings, looks, lights = [], voices, star = false, changed }) {
+  const { setup, options } = settings;
+  const redo = () => { changed(); fill(); };
+  const note = (key, placeholder, label = 'In your own words') => el('label', {}, [label, el('textarea', {
+    value: setup[key] || '', rows: 2, maxLength: 500, placeholder, oninput: (e) => { setup[key] = e.target.value; changed(); },
+  })]);
+  const part = (name, ...children) => el('section', { class: 'part' }, [el('h3', { textContent: name }), ...children]);
+  const set = (key, cast = (v) => v) => (v) => { options[key] = cast(v); changed(); };
+  function talk(how) {
+    if (how === 'voice') options.voice = voices.find((v) => v.name)?.name || '';
+    else options.voice = '';
+    options.captions = how !== 'none';
+    redo();
+  }
+  function fill() {
+    const how = talkOf(options);
+    const length = el('strong', { textContent: `${setup.seconds} seconds` });
+    box.replaceChildren(
+      part('Characters', note('characters', 'Who is in it, and what they look like')),
+      part('Animation style', ...(lights.length ? [pick('Light', { '': lights.map((l) => [l.id, l.label]) }, options.light, set('light'))] : [pick('Look', { '': looks.map((l) => [l.id, l.label]) }, options.look, set('look'))]), pick('Movement', { '': MOVEMENT }, options.movement, set('movement')), note('animation', 'Anything special about the style or the light')),
+      part('Places', note('places', 'Where it happens, the weather, the time of day'), el('label', {}, ['Year, if it matters', el('input', { type: 'number', min: 1900, max: 2030, value: options.year ?? '', onchange: (e) => set('year')(e.target.value || null) })])),
+      part('Camera', ...(star || lights.length ? [] : [pick('Seen', { '': VIEW }, options.firstPerson ? 'yes' : 'no', set('firstPerson', (v) => v === 'yes'))]), note('camera', 'How the camera moves')),
+      part('Storytelling', note('story', 'How the story goes, and how it ends')),
+      part('Length', el('label', {}, [el('span', { class: 'between' }, ['How long', length]), el('input', {
+        type: 'range', min: 5, max: 90, step: 5, value: setup.seconds,
+        oninput: (e) => { length.textContent = `${e.target.value} seconds`; }, onchange: (e) => { setup.seconds = Number(e.target.value); changed(); },
+      })])),
+      ...(lights.length ? [] : [part('Narration', pick('Words', { '': voices.some((v) => v.name) ? TALK : TALK.slice(1) }, how, talk),
+        ...(how === 'voice' ? [pick('Voice', { '': voices.filter((v) => v.name).map((v) => [v.name, v.label]) }, options.voice, set('voice')), pick('How high the voice is', { '': PITCHES }, options.pitch ?? 1, set('pitch', Number))] : []),
+        ...(how === 'none' ? [] : [note('narration', 'How it should sound')]))]),
+      part('Editing', pick('Pace', { '': PACE }, options.pace ?? (star ? 'quick' : 'calm'), set('pace')),
+        ...(how === 'voice' ? [el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: options.captions !== false, onchange: (e) => set('captions')(e.target.checked) }), 'Show the words on screen'])] : [])),
+    );
+  }
+  fill();
+}
+
+// A name for the settings, and whether they become a mode of their own.
+export function saveBox(save, { category = false, label = 'Save these settings under a name' } = {}) {
+  const name = el('input', { maxLength: 40, placeholder: 'For example: Rainy arcade', 'aria-label': 'Name' });
+  const own = el('input', { type: 'checkbox', checked: category });
+  const done = el('span', { class: 'hint', role: 'status' });
+  const button = el('button', { type: 'button', textContent: 'Save', onclick: async () => {
+    if (!name.value.trim()) return name.focus();
+    button.disabled = true;
+    try {
+      await save({ name: name.value, category: own.checked });
+      done.textContent = own.checked ? `Saved. ${name.value} is now next to the other modes when you press New video.` : `Saved. Choose ${name.value} under "Start from" next time.`;
+      name.value = '';
+    } catch (err) {
+      done.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  } });
+  // Return would send the whole form.
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); button.click(); } });
+  return el('details', { class: 'save-box' }, [
+    el('summary', { textContent: label }),
+    el('div', { class: 'row change' }, [name, button]),
+    el('label', { class: 'tick' }, [own, 'Also show it as its own mode']),
+    done,
+  ]);
+}
+
+// ---------- Pictures, videos and characters of one video ----------
+const ADD = [['image', 'Add a picture', 'image/*'], ['video', 'Add a video', 'video/*,.mov,.mp4,.m4v'], ['character', 'Add a character', 'image/*']];
+const minutes = (s) => (s < 90 ? `${Math.round(s)} seconds` : `${(s / 60).toFixed(1)} minutes`);
+const aboutVideo = ({ seconds, cuts }) => `${minutes(seconds)}, ${cuts ? `about ${cuts} cut${cuts > 1 ? 's' : ''}, so a new shot every ${Math.round((seconds / (cuts + 1)) * 10) / 10} seconds` : 'no cuts found'}.`;
+
+// list(): [{ id, kind, name, description, url, stills, use, person }]. add({ kind, name, description, file }), change(id, what) and remove(id)
+// keep it. A picture that isn't sent yet has no stills and can't set the style until the video exists.
+export function assetBox(box, { list, add, change, remove, pickFile }) {
+  let busy = '';
+  let failed = '';
+  const act = (what, fn) => async (...args) => {
+    busy = what;
+    failed = '';
+    fill();
+    try {
+      await fn(...args);
+    } catch (err) {
+      failed = err.message;
+    }
+    busy = '';
+    fill();
+  };
+  function character() {
+    const name = el('input', { maxLength: 60, placeholder: 'Rex' });
+    const description = el('textarea', { maxLength: 300, rows: 2, placeholder: 'A small red dragon with a torn left ear, always hungry' });
+    let file = null;
+    const choose = el('button', { type: 'button', textContent: 'Choose their picture', onclick: () => pickFile('image/*', (f) => { file = f; choose.textContent = f.name; }) });
+    const form = el('div', { class: 'person' }, [
+      el('label', {}, ['Name', name]), el('label', {}, ['What they look like and how they behave', description]),
+      el('div', { class: 'row' }, [choose, el('button', { type: 'button', class: 'primary', textContent: 'Add this character', onclick: () => {
+        if (!name.value.trim()) return name.focus();
+        act('Adding the character', add)({ kind: 'character', name: name.value.trim(), description: description.value.trim(), file });
+      } })]),
+      el('p', { class: 'hint', textContent: 'The picture is optional. A photo of a real person becomes a made character, never a lifelike copy.' }),
+    ]);
+    box.append(form);
+    name.focus();
+  }
+  const styleTick = (a, file, label) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: a.use === file, onchange: (e) => act('Changing it', change)(a.id, { use: e.target.checked ? file : false }) }), label]);
+  const card = (a) => el('div', { class: 'asset' }, [
+    a.kind === 'video' && a.url ? el('video', { src: a.url, controls: true, muted: true, playsInline: true, preload: 'metadata' }) : a.url ? el('img', { src: a.url, alt: a.name }) : el('div', { class: 'blank', textContent: a.name.slice(0, 1).toUpperCase() }),
+    el('div', {}, [
+      el('div', { class: 'between' }, [el('strong', { textContent: a.name }), el('button', { type: 'button', class: 'quiet', textContent: 'Remove', onclick: () => act('Removing it', remove)(a.id) })]),
+      a.kind === 'character' ? el('p', { class: 'hint', textContent: [a.description && a.description.replace(/[.!]*$/, '.'), `In every shot whose picture description says "${a.name}".`, a.person ? 'Redrawn as a made character.' : ''].filter(Boolean).join(' ') }) : null,
+      a.kind === 'image' && a.file ? styleTick(a, a.file, 'Copy the style, light and colours') : null,
+      a.kind === 'video' && a.stills ? el('p', { class: 'hint', textContent: aboutVideo(a) }) : null,
+      a.stills ? el('div', { class: 'stills' }, a.stills.map((s, i) => el('div', {}, [el('img', { src: s.url, alt: `Moment ${i + 1}` }), styleTick(a, s.file, 'Copy style')]))) : null,
+      !a.file && a.kind !== 'character' ? el('p', { class: 'hint', textContent: a.kind === 'image' ? 'The first picture you add sets the style, light and colours. You can change that later.' : 'You can copy the style of four moments from it once the video is started.' }) : null,
+    ]),
+  ]);
+  function fill() {
+    box.replaceChildren(
+      el('div', { class: 'assets' }, list().map(card)),
+      el('div', { class: 'row' }, ADD.map(([kind, label, accept]) => el('button', {
+        type: 'button', textContent: label, disabled: !!busy,
+        onclick: () => (kind === 'character' ? (fill(), character()) : pickFile(accept, (file) => act(kind === 'video' ? 'Looking at the video' : 'Adding the picture', add)({ kind, name: file.name.replace(/\.\w+$/, ''), file }))),
+      }))),
+      el('p', { class: failed ? 'warn' : 'hint', role: 'status', textContent: busy || failed || 'They are only used in this video. Use what you made yourself or are allowed to use.' }),
+    );
+  }
+  fill();
+  return fill;
+}
