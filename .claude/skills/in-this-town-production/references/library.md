@@ -15,7 +15,7 @@ Every move works for every person, at any speed, in any place. Options go into `
 | Screaming and panicking | `scream panic gasp cower hands-on-head flinch` |
 | Driving | `drive` (`steer`), together with `rides`; `row` with a paddle in a canoe |
 | Sitting and standing | `stand sit stand-up` (`seat`: height; `from: "seat"` starts sitting), `stiff slump folded hands-on-hips hands-behind stick think look-up` |
-| Pointing and arguing | `point` (`side`, `high`), `argue shrug wave` (`side`, `lazy`), `stop salute facepalm clap` (`slow`), `whisper nod shake-head offer` |
+| Pointing and arguing | `point` (`side`, `high`), `argue shrug wave` (`side`, `lazy`), `stop salute facepalm clap` (`slow`), `whisper` (`side`, `open`: the hand beside the mouth instead of in front of it), `nod shake-head offer` |
 | Secrets | `lean-in` (over a counter, a hand in front of the mouth, `side`) and `listen` (`side`) belong together; `lean-out` (of a window, and points), `announce` (into a microphone), `beg` (on both knees, hands folded), `hug`, `hungry` |
 | Eating and drinking | `eat drink` (`seated`, `seat`), `sky-snack` |
 | Getting arrested | `hands-up cuffing cuffed led-away leading write` |

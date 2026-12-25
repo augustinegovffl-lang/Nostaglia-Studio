@@ -347,8 +347,9 @@ const whisper = on((k, o) => {
   const x = o.side === 'L' ? 1 : -1;
   const q = x > 0 ? 'L' : 'R';
   const g = smooth(k / 0.3);
+  const hand = o.open ? [0.66 * x, 1.3, 0.5] : [0.42 * x, 1.42, 0.62]; // beside the mouth, or in front of it
   return {
-    ...armsOf(blend(STAND, pose(armTo(q, [0.42 * x, 1.42, 0.62], { pole: [1, -0.6, 0.2] })), g)),
+    ...armsOf(blend(STAND, pose(armTo(q, hand, { pole: [1, -0.6, 0.2] })), g)),
     sway: 0.2 * x * -g,
     tip: 0.2 * x * -g,
     look: 0.35 * x * g,

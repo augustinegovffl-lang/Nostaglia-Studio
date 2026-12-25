@@ -39,6 +39,12 @@ function telling(c, D, who, { feel = 'suspicious', talk, from, how = 'lean-in', 
   else c.put(who, { ...near, ...from, talk, beats: [...(from.beats || []), ...then] });
   c.put(c.seller, { at: D.at(D.far - 0.28), face: D.seller, do: 'listen', o: { side: 'R' }, feel: 'bored', look: 'nothing', beats: heard });
 }
+// The same for somebody whose face we want to see: the hand is on the far side of the mouth, and the ear comes in from the side.
+function whispering(c, D, who, { feel, talk, from = {}, heard = [], ear = true }) {
+  buyer(c, D, who, { feel, do: 'whisper', o: { side: 'L' }, talk, ...from });
+  if (ear) seller(c, D, { at: D.at(D.far + 0.1, -0.7), do: 'listen', o: { side: 'R' }, look: 'nothing', beats: heard });
+  else seller(c, D, { look: who });
+}
 // The two cameras at every counter: both heads from the side, and the customer over the shoulder of whoever sells.
 const heads = (D) => ({
   eye: D.at3(3.5, 3.7, 5.3),
@@ -53,6 +59,17 @@ const overCounter = (D, who) => ({
   eyeTo: D.at3(4.05, 3.4, 2.62),
   aimTo: D.at3(0.4, 2.6, 0.12),
   lens: 34,
+  fixed: true,
+  focus: who,
+  see: [who],
+  soft: 0.012,
+});
+const secretly = (D, who, near = 0) => ({
+  eye: D.at3(4.5 - near, 3.6, 2.9 - near / 2),
+  aim: D.at3(1.1, 2.5, -0.1),
+  eyeTo: D.at3(4.25 - near, 3.5, 2.75 - near / 2),
+  aimTo: D.at3(1.1, 2.55, -0.1),
+  lens: 41,
   fixed: true,
   focus: who,
   see: [who],
@@ -242,20 +259,20 @@ export const SCENES = {
     c.hold(comes ? 0.55 : 0.05, comes ? 2.4 : 0.9);
     const heard = comes ? [{ at: told, do: 'gasp', feel: 'shocked', look: 'camera', ease: 0.08 }] : [];
     if (comes)
-      telling(c, D, who, {
+      whispering(c, D, who, {
+        feel: 'sweet',
+        talk: [[T, c.last]],
         from: {
           at: D.at(-5.4, 0.7),
           do: 'walk',
-          to: D.at(0.5),
+          o: undefined,
+          to: D.at(0.3),
           arrive: `${T}-0.25`,
-          face: D.buyer,
-          feel: 'sweet',
-          beats: [{ at: `${T}-0.12`, do: 'lean-in', o: { side: 'L' } }],
+          beats: [{ at: `${T}-0.12`, do: 'whisper', o: { side: 'L' } }],
         },
-        talk: [[T, c.last]],
         heard,
       });
-    else telling(c, D, who, { feel: 'worried', talk: [[T, 'end']] });
+    else whispering(c, D, who, { feel: 'worried', talk: [[T, 'end']], ear: false }); // the cap would be in front of their face
     if (comes) {
       c.f1.standing
         .slice(0, 3)
@@ -277,12 +294,12 @@ export const SCENES = {
         focus: who,
         soft: 0.015,
         then: [
-          { at: `${T}-0.32`, in: 0.3, ease: 'glide', aimAt: null, ...heads(D) }, // both of them, from the side
+          { at: `${T}-0.32`, in: 0.3, ease: 'glide', aimAt: null, ...secretly(D, who) },
           { at: told, in: 0.13, on: c.seller, size: 'close', side: 18, up: 3 },
         ],
       });
     }
-    return c.film({ ...heads(D), fixed: true, focus: who, soft: 0.02 });
+    return c.film(secretly(D, who));
   },
   // Every secret is safe, until somebody finds the microphone.
   announce(c) {
@@ -379,15 +396,18 @@ export const SCENES = {
           [2.12, 1.5],
         ]
       : [
-          [2.08, 1.5],
-          [1.6, 1.35],
-          [1.9, 0.7],
+          [1.9, 1.32],
+          [2.3, 0.34],
+          [2.4, 1.2],
         ];
     const spot = (i) => D.at3(row[i % 3][0], TOP, row[i % 3][1]);
-    had.forEach((kind, i) => c.thing(kind, { at: spot(i), turn: 24 - 30 * i, size: BIG[kind] || 1 }));
+    // Everything on the counter has its label towards the camera, nearly.
+    const [x, z] = proof ? [4.3, 1.15] : [4.4, 2.85];
+    const turn = (i) => Math.round(D.buyer - Math.atan2(z - row[i % 3][1], x - row[i % 3][0]) / RAD + [-7, 9, -4][i % 3]);
+    had.forEach((kind, i) => c.thing(kind, { at: spot(i), turn: turn(i), size: BIG[kind] || 1 }));
     c.thing(what, {
       at: D.at3(D.far - 0.5, 2.7, -0.5),
-      turn: 24 - 30 * n,
+      turn: turn(n),
       size: BIG[what] || 1,
       fly: { at: `${T}-0.14`, in: 0.18, height: 0.3, to: spot(n), flip: 0, hidden: true },
     });
@@ -406,7 +426,7 @@ export const SCENES = {
         at: D.at(D.far + 0.1, -0.8),
         feel: 'suspicious',
         look: who,
-        beats: [{ at: `${P}+0.42`, do: 'laugh', feel: 'laugh' }],
+        beats: [{ at: `${P}+0.62`, do: 'laugh', feel: 'laugh', face: D.seller + 46, look: 'camera', ease: 0.08 }],
       });
       c.sound('whoosh-1', `${P}-0.2`, { gain: -13 });
       c.sound('laugh-kid', `${P}+0.5`, { gain: -10, pitch: 0.78, lasts: 'end', out: 0.1 });
@@ -421,23 +441,13 @@ export const SCENES = {
         soft: 0.015,
         then: [
           { at: `${P}-0.05`, in: 0.16, eye: D.at3(3.8, 3.15, 0.75), aim: D.at3(0.9, 2.45, 0.12), lens: 36 },
-          { at: `${P}+0.55`, in: 0.13, on: c.seller, size: 'close', side: 16, up: 2 },
+          { at: `${P}+0.55`, in: 0.13, eye: D.at3(1.6, 2.6, 2.6), aim: D.at3(2.95, 2.9, -0.75), lens: 38, focus: c.seller },
         ],
       });
     }
     c.hold(0.05, 1);
-    telling(c, D, who, { feel: 'smug', how: 'whisper', talk: [[`${T}+0.1`, 'end']], heard: [{ at: `${c.last}-0.12`, feel: 'happy' }] });
-    const near = 0.3 * n;
-    return c.film({
-      eye: D.at3(4 - near / 3, 3.65, 5.2 - near),
-      aim: D.at3(1.5, 2.5, 0.2),
-      eyeTo: D.at3(3.8 - near / 3, 3.55, 4.9 - near),
-      aimTo: D.at3(1.5, 2.54, 0.2),
-      lens: 42 - 2 * n,
-      fixed: true,
-      focus: who,
-      soft: 0.01,
-    });
+    whispering(c, D, who, { feel: 'smug', talk: [[`${T}+0.1`, 'end']] });
+    return c.film(secretly(D, who, 0.25 * n));
   },
   // Somebody new comes in through the door, straight at the camera.
   enter(c) {
@@ -772,7 +782,7 @@ export const SCENES = {
       face: 126,
       do: 'lean-out',
       feel: 'laugh',
-      look: who,
+      look: 'camera', // the finger says who it is about
       appear: `${P}-0.25`,
     });
     onlookers(
@@ -904,7 +914,7 @@ export const SCENES = {
       feel: 'smug',
       look: 'nothing',
       talk: [[from, end]],
-      beats: [{ at: `${from}-0.2`, do: 'whisper', o: { side: 'L' }, feel: 'worried' }],
+      beats: [{ at: `${from}-0.2`, do: 'whisper', o: { side: 'L', open: true }, feel: 'worried' }],
     });
     c.put(to, {
       at: b,
