@@ -202,18 +202,19 @@ function writers(id, onStop) {
   ].filter(Boolean);
 }
 
-// job: { id, idea, count, options, episode, brief, people }. Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, uses, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
+// job: { id, idea, count, options, episode, brief, people, script }. Gives the story, who wrote it, what it cost, and what is still wrong with it.
+export async function writeShots({ id, idea, count, options, episode, brief, people, uses, script, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
   let costUsd = 0;
   let failed = null;
-  for (const writer of writers(id, onStop)) {
+  // Somebody's own script only needs pictures, which the free writer thinks up.
+  for (const writer of writers(id, onStop).filter((w) => !script || w.name === 'gemma')) {
     try {
       const story = !isShort(options)
         ? await writePictures({ idea, count, options, brief, people, uses, learned }, writer)
-        : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
+        : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
       return { ...story, by: writer.name, costUsd: costUsd + writer.spent(), instead: failed?.message || null };
     } catch (err) {
       costUsd += writer.spent();
@@ -268,6 +269,12 @@ export function parseLines(answer, count, kind) {
   return lines.length >= Math.ceil(count * 0.6) && (kind === 'star' || /^in this town/i.test(lines[0])) ? lines : null;
 }
 
+const spareShot = (look, kind) => (LOOKS[look].stage
+  ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
+  : { picture: `${kind === 'star' ? 'STAR' : 'NARRATOR'} looks straight at us with a calm face.`, motion: 'A slow blink.' });
+// Somebody's own lines when nobody can think up pictures for them: not a word is lost.
+export const plainShots = (lines, look, kind) => parseShots(JSON.stringify({ shots: lines.map((line) => ({ ...spareShot(look, kind), line })) }), lines.length);
+
 // Put the finished lines back with their scenes, by number. A line without a scene shows the narrator.
 export function matchShots(answer, lines, look, kind) {
   const start = answer.indexOf('{');
@@ -277,9 +284,7 @@ export function matchShots(answer, lines, look, kind) {
   const numbered = shots.some((s) => Number(s.line) > 0);
   const matched = lines.map((line, i) => (numbered ? shots.find((s) => Number(s.line) === i + 1) : shots[i]));
   if (matched.filter(Boolean).length < lines.length * 0.6) return null;
-  const spare = LOOKS[look].stage
-    ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
-    : { picture: `${kind === 'star' ? 'STAR' : 'NARRATOR'} looks straight at us with a calm face.`, motion: 'A slow blink.' };
+  const spare = spareShot(look, kind);
   // "My snail, Pip" makes Pip a snail in every scene, not a person.
   const pets = Object.fromEntries([...lines.join(' ').matchAll(new RegExp(`\\b(${WORDS.prop.join('|')}),? (?:called |named )?([A-Z][a-z]+)`, 'g'))].map(([, animal, name]) => [slug(name), animal]));
   for (const shot of matched) for (const actor of Array.isArray(shot?.actors) ? shot.actors : []) if (actor) actor.who = pets[slug(actor.who)] ?? actor.who;
@@ -297,13 +302,13 @@ export function matchShots(answer, lines, look, kind) {
 // The five finished scripts, for a story that is long enough.
 const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null;
 // In the film look a director works out the pictures (src/town-director.js).
-const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
+export const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
 
-export async function writeStory({ idea, count, look, kind, words, wishes = [] }, tell, writer = {}) {
+export async function writeStory({ idea, count, look, kind, words, script, wishes = [] }, tell, writer = {}) {
   const film = LOOKS[look].film;
   // What the person wants from this video, added to both questions.
   const wish = (prompt) => (wishes.length ? { ...prompt, user: `${prompt.user}\n\nWhat this video needs:\n${wishes.join('\n')}` } : prompt);
-  const ready = kind !== 'star' && readyLines(idea, count);
+  const ready = script || (kind !== 'star' && readyLines(idea, count));
   const { story: lines, found } = ready ? { story: ready, found: [] }
     : await write({ ...wish(linesPrompt({ idea, count, kind, film, words })), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind), (l) => checkLines(l, { count, kind, range: words || null }), { ...writer, ask: tell });
   if (film) return { ...linesOnly(lines), found };

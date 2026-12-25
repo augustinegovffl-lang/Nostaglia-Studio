@@ -20,6 +20,7 @@ import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, sta
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
+import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
 import { listVoices } from './src/voice.js';
@@ -288,11 +289,13 @@ async function handle(req, res) {
       if (!b && m === 'GET') return send(res, 200, store.listProjects());
       if (!b && m === 'POST') {
         const body = await readBody(req);
-        const idea = cleanIdea(body.idea);
-        if (!idea) throw new HttpError(400, 'Enter a nostalgia idea first.');
+        // "Use my script exactly": the lines are the person's own, and nobody writes them again.
+        const script = body.exact === true ? scriptLines(body.idea) : null;
+        const idea = cleanIdea(script ? script[0] : body.idea);
+        if (!idea) throw new HttpError(400, script ? 'Paste your script first.' : 'Enter a nostalgia idea first.');
         const start = body.mode ? startIn(body) : null;
         if (start?.options.voice === 'first') start.options.voice = (await listVoices())[0]?.name || '';
-        const options = withSetup(sanitizeOptions(start ? start.options : body.options), start?.setup);
+        const options = withSetup(sanitizeOptions({ ...(start ? start.options : body.options), ...(script && { kind: 'story' }) }), start?.setup);
         // Without a choice, the prompt says who and what is in it.
         const uses = (Array.isArray(body.uses) ? body.uses : options.kind === 'nostalgia' ? library.mentioned(idea) : []).map((id) => library.needProfile(id));
         const ready = body.starter === 'huss' ? hussStory(options.movement)
@@ -308,6 +311,7 @@ async function handle(req, res) {
           ...(start && { mode: start.mode }),
           ...(start?.setup && { setup: start.setup }),
           ...((start?.episode || body.episode) && isFilm(options) && { episode: adjustSettings(start?.episode || episodeSettings().mine, body.episode) }),
+          ...(script && { script }),
           exports: [],
           createdAt: new Date().toISOString(),
         }));

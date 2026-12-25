@@ -31,12 +31,13 @@
       <form id="new-form" class="card new-form">
         <h2><label for="idea">What do you want to make?</label></h2>
         <div id="ask" class="ask">
-          <textarea id="idea" rows="4" maxlength="1500" placeholder="Hey, make a video of me finding Bill on the hill, out of gas, and I bring him the red can"></textarea>
+          <textarea id="idea" rows="4" maxlength="6000" placeholder="Hey, make a video of me finding Bill on the hill, out of gas, and I bring him the red can"></textarea>
           <div id="picked" class="picked"></div>
           <div class="row"><button type="button" id="pick-files">Add a picture or video</button><button type="button" id="surprise" class="quiet">Give me an idea</button></div>
           <input type="file" id="files" accept="image/*,video/*,.mov,.mp4,.m4v,.nostalgia" multiple hidden>
         </div>
         <p id="understood" class="understood" aria-live="polite"></p>
+        <label id="exact-row" hidden><input type="checkbox" id="exact" checked> Say my script exactly, word for word</label>
         <div id="question" class="question" hidden></div>
         <div class="row" id="go-row"><button class="primary big" name="go" value="video">Make my video</button></div>
         <p class="hint for-film">First you get a small, quick preview. When you like it, one more button makes the full video.</p>

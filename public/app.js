@@ -5,6 +5,7 @@ import { aboutStory, inShort, settingsPanel, shotChoices } from './episode-page.
 import { assetBox, modeCards, saveBox, setupInShort, setupPanel } from './mode-page.js';
 import { libraryPanel } from './library-page.js';
 import { WORDS } from './stage-words.js';
+import { isScript, scriptLines } from './script-lines.js';
 import { nameIn, understand, wishOf } from './understand.js';
 import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-page.js';
 
@@ -134,6 +135,9 @@ let learned = {}; // what worked before, by mode
 let writer = null;
 const isPicture = ({ file }) => file.type.startsWith('image/');
 const typed = () => $('#idea').value.trim();
+// A finished town script that somebody pasted. It is said word for word, unless they switch that off.
+const pastedScript = () => mode?.id === 'town' && start === 'story' && isScript(typed());
+const wordForWord = () => pastedScript() && $('#exact').checked;
 
 function readPrompt() {
   if (byHand || !modes.length) return showUnderstood();
@@ -152,9 +156,12 @@ function readPrompt() {
 }
 function showUnderstood() {
   const nothing = !typed() && !picks.length && !byHand;
+  aboutScript();
+  $('#exact-row').hidden = !pastedScript();
+  if (!pastedScript()) $('#exact').checked = true;
   $('#understood').replaceChildren(...(nothing || !mode ? [] : [
     el('strong', { textContent: mode.name }),
-    ` · ${start === 'own' ? 'Your own video, with a high voice and captions' : settings ? setupInShort(settings, looks) : `about ${townSeconds()} seconds, ${looks.find((l) => l.id === $('#new-look').value)?.label.toLowerCase()}`}`,
+    ` · ${start === 'own' ? 'Your own video, with a high voice and captions' : settings ? setupInShort(settings, looks) : wordForWord() ? scriptInShort() : `about ${townSeconds()} seconds, ${looks.find((l) => l.id === $('#new-look').value)?.label.toLowerCase()}`}`,
     picks.length && !settings && start === 'story' ? '. The town draws its own people, so your picture is not used'
       : start === 'nostalgia' ? withWhom() : picks.some(isPicture) && start !== 'own' ? `, with ${nameIn(typed())}` : '',
   ].filter(Boolean)));
@@ -168,6 +175,12 @@ function withWhom() {
   if (drawn) names.unshift(`${nameIn(typed())} from your pictures`);
   return names.length ? `, with ${names.join(', ')}` : '';
 }
+const scriptInShort = () => {
+  const lines = scriptLines(typed());
+  const words = lines.join(' ').split(' ').length;
+  return `your own script, ${lines.length} lines and ${words} words, about ${Math.round(words / 3.4)} seconds`;
+};
+$('#exact').addEventListener('change', showUnderstood);
 const townSeconds = () => plan?.seconds || usual?.mine.length.ideal || 70;
 
 let reading = null;
@@ -210,7 +223,7 @@ box.addEventListener('drop', safely(async (e) => { e.preventDefault(); await add
 
 // Only what the words did not say, and never more than two questions.
 async function askMissing() {
-  if (byHand || start === 'own') return true;
+  if (byHand || start === 'own' || wordForWord()) return true;
   const said = {};
   if (!plan.sure) {
     const names = { cinematic: 'Like a film', cartoon: 'A funny cartoon', pov: 'Something I remember', gaming: 'A childhood game', town: 'In this town' };
@@ -233,9 +246,12 @@ async function askMissing() {
   return true;
 }
 
+function aboutScript() {
+  if (writer) $('#writer-line').textContent = `${wordForWord() ? 'Your own words are used, so nobody writes a script and it costs nothing.' : aboutWriter(writer)} Pictures, video and voice are made on this Mac for free.`;
+}
 function showWriter(now) {
   writer = now;
-  $('#writer-line').textContent = `${aboutWriter(writer)} Pictures, video and voice are made on this Mac for free.`;
+  aboutScript();
   $('#cost').textContent = `Claude has cost $${writer.spentUsd.toFixed(2)} this month, and your limit is $${writer.limitUsd.toFixed(2)}. Everything else is free.`;
 }
 $('#writer-open').addEventListener('click', () => writerWindow($('#writer'), {
@@ -527,7 +543,8 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
     method: 'POST',
     body: {
       uses: (hero && chosen) || undefined,
-      idea: byHand ? $('#idea').value : wishOf($('#idea').value),
+      exact: wordForWord() || undefined,
+      idea: byHand || wordForWord() ? $('#idea').value : wishOf($('#idea').value),
       ...(!settings && !byHand && plan?.seconds && { episode: { length: { ideal: plan.seconds } } }),
       sceneCount: Number($('#scene-count').value),
       then,

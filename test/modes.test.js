@@ -98,7 +98,7 @@ test('a gaming video is made without any words', async () => {
   assert.equal(p.modeName, 'Cinematic Gaming Nostalgia');
   assert.equal(p.scenes.length, 6);
   assert.ok(p.scenes.every((s) => s.narration === '' && s.durationSec === 5 && !s.still));
-  assert.match(promptOf(comfy.log.at(-1)).prompt, /both cast the same soft shadows/);
+  assert.match(promptOf(comfy.log.at(-1)).prompt, /through the viewer's own eyes.*A real photograph of a real place/);
 });
 
 test('characters and a style picture reach only the shots of their own video', async () => {

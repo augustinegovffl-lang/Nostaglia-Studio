@@ -11,7 +11,7 @@ const fault = (text, short = false) => ({ text, short });
 export function checkLines(lines, { count, kind, range }) {
   const found = [];
   const many = words(lines);
-  if (lines.length < count * 0.9) found.push(fault(`It has ${lines.length} lines. Write exactly ${count}.`, lines.length < count * FAR_TOO_SHORT));
+  if (lines.length < count * 0.9) found.push(fault(`It has ${lines.length} lines. Write exactly ${count}.`, !!range && lines.length < count * FAR_TOO_SHORT));
   if (range && many < range.least * 0.92) found.push(fault(`All lines together are ${many} words. They have to be ${range.least} to ${range.most} words. Add things that happen, not empty words.`, many < range.least * FAR_TOO_SHORT));
   if (range && many > range.most * 1.1) found.push(fault(`All lines together are ${many} words. They have to be ${range.least} to ${range.most} words. Leave out what the story does not need.`));
   if (same(lines) > 1) found.push(fault('Some lines are the same. Every line has to say something new.'));
