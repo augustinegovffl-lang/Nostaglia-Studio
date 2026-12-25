@@ -55,6 +55,8 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **One sentence is enough.** Naming a saved character or its game brings in the character, vehicle, props and place by itself.
 - **New characters:** drop or paste pictures next to the sentence. They become the hero and are saved for later videos. Under **Saved characters and things** you can also add vehicles, props and places, crop screenshots, and change or delete what is saved. A prepared `.nostalgia` file adds several at once.
 - **The same character in every scene.** Every picture of a take is put together from the same parts, made once: the empty place, one picture of the hero, and the can in your hand. No picture is made from another scene, so the face can't drift. A different first picture means a new place and hero, and new pictures after it.
+- **Pictures that decide for the others.** Under **Keep it the same in every picture**, choose the picture with the best place and light, and tap the character in the picture where it looks best. **Make all pictures new** then builds every picture from those two, without animating anything.
+- **Near and far.** How far away the hero is said to be decides how close the camera comes, up to an intimate close-up. It stays one place, so the takes still flow.
 - **No cuts.** Every clip starts on the last frame of the one before and ends on the picture of the next scene. **Pictures first** shows those pictures before anything moves.
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
 

@@ -1,33 +1,33 @@
 // The story of a meeting in which the viewer brings something: sad, surprised, relieved, touched. A small writer model leaves out
 // the very moment that it is about, the handover, so the moments are fixed here and only the title, the hero and the narrator's
-// lines are written. Every picture is what the film looks like when its scene begins, always from the same spot.
+// lines are written. Every picture is what the film looks like when its scene begins. The feelings go from loneliness over disbelief and
+// recognition to relief and happiness, and stay small. How far away HERO is decides how close the camera comes, see viewFor in nostalgia.js.
 import { CAN, hasHero } from './nostalgia.js';
 
 const CARRY = (t) => `The viewer's two hands hold the ${t} by its handle.`;
-const SPOT = 'The camera only sways a little, like somebody breathing.';
 
 const CLIMBS = (t, v) => `Then HERO turns round, walks back to the ${v} and climbs into the driver's seat.`;
 
 // into: how the film gets to this picture when the moment before it in this list is not told.
 // rank: with fewer scenes, the ones with the lowest numbers are told. fuel: only for a fuel can. drive: only with a vehicle.
 const BEATS = [
-  { rank: 1, title: 'Out of luck', picture: (t, v) => `The ${v} has stopped on the track, seen from the side. HERO stands slumped beside it, about three metres away, with hanging shoulders and sad, tired eyes, and looks down at the ground. ${CARRY(t)}`,
-    motion: (t) => `HERO breathes out slowly, then hears somebody, lifts the head and notices the ${t}. ${SPOT} Soft wind, one footstep in the grass.` },
+  { rank: 1, title: 'Out of luck', picture: (t, v) => `The ${v} has stopped on the track, seen from the side. HERO stands beside it, about four metres away, all alone, with hanging shoulders and tired, lonely eyes, and looks down at the ground, like somebody who has waited for years. ${CARRY(t)}`,
+    motion: () => `HERO breathes out slowly, then hears somebody, lifts the head and looks over. Soft wind, one footstep in the grass.` },
   { rank: 12, title: 'What went wrong', picture: (t, v) => `HERO stands beside the ${v}, about three metres away, with both palms turned up, a helpless shrug and sad eyebrows. ${CARRY(t)}`,
     motion: () => 'HERO points at the vehicle with one hand and slowly shakes the head. Soft wind.' },
-  { rank: 5, title: 'He sees it', picture: (t) => `HERO stands about three metres away with the head up, both eyebrows raised, the eyes wide open and the mouth a little open in surprise, and looks into the lens. ${CARRY(t)}`,
-    motion: (t) => `HERO stares at the ${t}, blinks twice, and takes two careful steps closer. ${SPOT} Two footsteps in the grass.` },
+  { rank: 5, title: 'He sees it', picture: (t) => `HERO stands about three metres away with the head up and looks into the lens in quiet disbelief: the brows a little raised, the lips just parted, holding the breath. ${CARRY(t)}`,
+    motion: () => `HERO stands still, blinks twice, and then takes two careful steps closer. Two footsteps in the grass.` },
   { rank: 18, title: 'Is it real?', picture: (t) => `HERO stands about two metres away and rubs both eyes with the fists. ${CARRY(t)}`,
     motion: () => 'HERO lowers the fists, looks again and starts to believe it. Soft wind.' },
-  { rank: 8, title: 'Closer', picture: (t) => `HERO stands about two metres away, both hands half lifted, with hope in the wide eyes. ${CARRY(t)}`,
+  { rank: 8, title: 'Closer', picture: (t) => `HERO stands about two metres away, both hands half lifted, and the first sign of recognition in the eyes. ${CARRY(t)}`,
     motion: (t) => `The viewer's arm slowly holds the ${t} out. HERO comes one step closer and reaches for it with both hands. A light metal creak.` },
-  { rank: 4, title: 'From hand to hand', into: (t) => `The viewer holds the ${t} out, and HERO walks up and takes hold of it with both hands.`, picture: (t) => `HERO stands one metre away, large in the picture, leans forward and reaches out with both hands towards the lens, with wide, hopeful eyes. ${CARRY(t)}`,
+  { rank: 4, title: 'From hand to hand', into: (t) => `The viewer holds the ${t} out, and HERO walks up and takes hold of it with both hands.`, picture: (t) => `HERO stands one metre away, large in the picture, leans forward and reaches out with both hands towards the lens, and the eyes have softened, because HERO knows who this is. ${CARRY(t)}`,
     motion: (t) => `For a moment both hold the ${t}. Then the viewer's fist opens and lets go, sinks out of the picture, and HERO pulls the ${t} close with both arms. Liquid sloshes softly.` },
-  { rank: 2, title: 'In his arms', into: (t) => `The viewer holds the ${t} out. HERO walks up, takes it with both hands and pulls it to the chest. The viewer's empty hand sinks out of the picture.`, picture: (t) => `HERO stands about one and a half metres away, holds the ${t} with both arms against the chest and looks down at it with wet, shining eyes, the lips pressed together.`,
-    motion: (t) => `HERO hugs the ${t} tighter, swallows, and slowly looks up into the lens. The sad face softens, and a small, trembling smile begins. ${SPOT}` },
-  { rank: 3, title: 'Thank you', picture: (t) => `HERO stands about one and a half metres away, still holds the ${t} against the chest and looks straight into the lens, with one tear on the cheek and a warm, grateful smile.`,
-    motion: () => `HERO nods slowly, the smile grows wide, and the eyes close for a moment with relief. ${SPOT} Soft wind, a quiet happy sigh.` },
-  { rank: 13, title: 'A laugh', picture: () => 'HERO stands about two metres away, wipes one cheek with the back of a hand and laughs with closed eyes.',
+  { rank: 2, title: 'In his arms', into: (t) => `The viewer holds the ${t} out. HERO walks up, takes it with both hands and pulls it to the chest. The viewer's empty hand sinks out of the picture.`, picture: (t) => `HERO stands about one and a half metres away, holds the ${t} with both arms against the chest and looks down at it with relief: the shoulders have dropped, the eyes are wet and the lips are pressed together.`,
+    motion: (t) => `HERO hugs the ${t} tighter, swallows, and slowly looks up into the lens. The face softens, and the beginning of a smile shows.` },
+  { rank: 3, title: 'Thank you', picture: () => 'An intimate close-up of HERO, who looks straight into the lens with wet eyes and a small, warm, happy smile.',
+    motion: () => 'HERO nods slowly, the smile grows a little, and the eyes close for a moment. Soft wind, a quiet happy sigh.' },
+  { rank: 13, title: 'A laugh', picture: () => 'HERO stands about two metres away, wipes one cheek with the back of a hand and laughs quietly with closed eyes.',
     motion: () => 'HERO shakes the head, laughing without a sound, and breathes out. Soft wind.' },
   { rank: 9, title: 'Hand on the heart', picture: (t) => `HERO stands about two metres away with one hand on the heart and a warm smile. The ${t} stands on the grass right beside HERO and reaches up to the knees.`,
     motion: () => 'HERO presses the hand to the heart and bows the head a little. Soft wind.' },
@@ -40,8 +40,8 @@ const BEATS = [
   { rank: 16, title: 'All done', picture: (t, v) => `HERO stands beside the ${v}, about three metres away, with one hand flat on it, and smiles proudly.`,
     motion: () => 'HERO pats the vehicle twice and climbs into the driver\'s seat. Two soft thumps on metal.' },
   { rank: 11, title: 'Please start', into: CLIMBS, picture: (t, v) => `HERO sits at the steering wheel of the ${v}, about three metres away, with closed eyes and crossed fingers.`,
-    motion: () => 'HERO turns the key. The engine coughs, then runs, and HERO opens the eyes and throws both arms up with joy.' },
-  { rank: 6, title: 'It runs', into: CLIMBS, picture: (t, v) => `HERO sits at the steering wheel of the ${v}, about three metres away, both hands on the wheel, and beams into the lens with shining eyes.`,
+    motion: () => 'HERO turns the key. The engine coughs, then runs, and HERO opens the eyes and breathes out with a relieved smile.' },
+  { rank: 6, title: 'It runs', into: CLIMBS, picture: (t, v) => `HERO sits at the steering wheel of the ${v}, about three metres away, both hands on the wheel, and looks into the lens with a calm, happy smile.`,
     motion: (t, v) => `HERO lifts one hand from the wheel and waves. Then the ${v} slowly rolls forward along the track with HERO at the wheel. The engine hums.` },
   { rank: 10, title: 'Goodbye', picture: (t, v) => `The ${v} is on the track about ten metres away, seen from behind. HERO sits at its steering wheel, turned round to the lens, with one arm high in the air.`,
     motion: (t, v) => `HERO waves, turns to the front and drives the ${v} slowly away along the track. The engine gets quieter.` },

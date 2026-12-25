@@ -635,8 +635,8 @@ async function flushSave() {
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   // Making the pictures first gives scenes their own start.
   let moved = false;
@@ -744,6 +744,7 @@ function refresh() {
   $('#notice').textContent = project.notice || '';
   $('#workspace').hidden = !project.scenes.length && !(isOwn() && project.clip && !busy);
 
+  if (project.options.kind === 'nostalgia') refreshMasters(busy);
   if (projectIsFilm()) refreshFilm(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
@@ -1271,6 +1272,60 @@ function recipeOf(scene, i, kind, state, busy) {
   ]);
 }
 
+// Gaming nostalgia: one picture sets the place for all others, and one sets the character.
+const MASTERS = {
+  place: { title: 'Place, light and view', ask: 'Tap the picture with the best place and light.' },
+  hero: { title: 'Character', ask: 'Tap the face of the character you want, in the picture where it looks best.' },
+};
+let choosing = null; // which of the two is being chosen
+let shownMasters = '';
+function refreshMasters(busy) {
+  const all = project.scenes.flatMap((scene, i) => (project.shots[scene.id]?.pictures || []).map((v, n, list) => ({ file: v.file, name: `Picture ${i + 1}${list.length > 1 ? `, version ${n + 1}` : ''}` })));
+  const box = $('#masters');
+  box.hidden = !all.length || projectIs3d();
+  const now = JSON.stringify([project.id, project.masters, all, busy, choosing, engine?.ready]);
+  if (box.hidden || now === shownMasters) return;
+  shownMasters = now;
+  const src = (file) => `/files/${project.id}/media/${file}`;
+  const set = (kind, body) => safely(async () => {
+    await flushSave();
+    const made = await api(`${base()}/masters/${kind}`, { method: body ? 'POST' : 'DELETE', body });
+    choosing = null;
+    take(made);
+    refresh();
+  });
+  const slot = (kind) => {
+    const file = project.masters?.[kind];
+    return el('div', { class: 'master' }, [
+      el('strong', { textContent: MASTERS[kind].title }),
+      file ? el('img', { src: src(file), alt: MASTERS[kind].title }) : el('div', { class: 'none', textContent: 'Not chosen' }),
+      el('button', { textContent: file ? 'Choose another' : 'Choose', disabled: busy, onclick: () => { choosing = choosing === kind ? null : kind; refreshMasters(busy); } }),
+      ...(file ? [el('button', { class: 'text', textContent: 'Remove', disabled: busy, onclick: set(kind) })] : []),
+    ]);
+  };
+  box.replaceChildren(
+    el('h3', { textContent: 'Keep it the same in every picture' }),
+    el('p', { class: 'hint', textContent: 'Choose the picture with the best place, and the one with the best character. All other pictures copy them.' }),
+    el('div', { class: 'masters' }, [slot('place'), slot('hero')]),
+    ...(choosing ? [
+      el('p', { textContent: MASTERS[choosing].ask }),
+      el('div', { class: 'choices' }, all.map(({ file, name }) => el('button', {
+        'aria-label': name,
+        onclick: (e) => {
+          const r = e.currentTarget.querySelector('img').getBoundingClientRect();
+          // Without a mouse or finger, the middle of the picture is meant.
+          const [x, y] = e.detail ? [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] : [0.5, 0.5];
+          set(choosing, { file, x, y })();
+        },
+      }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: name })]))),
+    ] : []),
+    ...(project.masters && !choosing ? [
+      el('button', { class: 'primary', textContent: 'Make all pictures new', disabled: busy || !engine?.ready, onclick: () => startWork({ kind: 'write', then: 'pictures' }) }),
+      el('p', { class: 'hint', textContent: 'Only pictures are made. Nothing moves until you say so, and the pictures from before stay as older versions.' }),
+    ] : []),
+  );
+}
+
 function versionPicker(scene, kind, list, busy) {
   if (list.length < 2) return null;
   const at = list.findIndex((v) => v.current);
@@ -1422,7 +1477,7 @@ const poll = setInterval(async () => {
       const { id } = project;
       const fresh = await api(`/api/projects/${id}`);
       if (project?.id === id) {
-        const same = fresh.scenes.map((s) => s.id).join() === project.scenes.map((s) => s.id).join();
+        const same = fresh.round === project.round && fresh.scenes.map((s) => s.id).join() === project.scenes.map((s) => s.id).join();
         if (same || saveTimer || saving) take(fresh);
         else { // the shots were just written
           project = fresh;

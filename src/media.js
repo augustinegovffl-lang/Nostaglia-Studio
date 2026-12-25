@@ -3,7 +3,8 @@ import { MOMENT_SECONDS } from '../public/stage-words.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { delivery, magicWord } from './delivery.js';
-import { ENDING } from './film.js';
+import { PICTURE } from './comfy.js';
+import { cropPicture, ENDING } from './film.js';
 import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
@@ -48,11 +49,34 @@ export function takeHead(project, scene) {
 export function keyOfPicture(project, scene) {
   const before = shotBefore(project, scene);
   // In gaming nostalgia, every scene has a picture of its own: what the film looks like when it gets there.
-  if (project.options.kind === 'nostalgia') return pictureKey(scene, project.options, null, usedIn(project, scene), before && placeOf(project, takeHead(project, scene)));
+  if (project.options.kind === 'nostalgia') {
+    const key = pictureKey(scene, project.options, null, usedIn(project, scene), before && placeOf(project, takeHead(project, scene)));
+    return project.masters || project.round ? fingerprint(key, project.masters, project.round) : key;
+  }
   if (before) return fingerprint('last frame', currentClip(project, before)?.file);
   if (isScenes(project.options)) return sceneKey(project, scene);
   const [star, added] = [currentStar(project)?.file, assetsKey(project, scene)];
   return pictureKey(scene, project.options, added ? [star, added] : star);
+}
+
+// A picture that decides for the whole video: 'place' for the place, the light and the camera, 'hero' for the character at a spot in
+// it (x and y from 0 to 1). It is copied, so it stays when the picture it came from is deleted. Returns the name of the copy.
+export async function makeMaster(project, kind, { file, x = 0.5, y = 0.5 }) {
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  if (project.options.kind !== 'nostalgia' || !['place', 'hero'].includes(kind)) throw fail(400, 'That can\'t be chosen for this video.');
+  const from = Object.values(project.media ?? {}).flatMap((m) => m.pictures).find((v) => v.file === file);
+  if (!from) throw fail(404, 'That picture no longer exists.');
+  if (from.person) throw fail(400, 'This picture may show somebody real. Choose one that the app made.');
+  const name = `master-${kind}-${Date.now()}.png`;
+  const [source, target] = [file, name].map((f) => path.join(mediaDir(project.id), f));
+  if (kind === 'place') fs.copyFileSync(source, target);
+  else {
+    // Small enough to leave out somebody who stands beside.
+    const part = 0.45;
+    const start = (v) => Math.min(1, Math.max(0, ((Number(v) || 0) - part / 2) / (1 - part)));
+    await cropPicture(source, target, { ...PICTURE, zoom: 1 / part, x: start(x), y: start(y) });
+  }
+  return name;
 }
 
 // What the later scenes of a take depend on: the place in the first picture.

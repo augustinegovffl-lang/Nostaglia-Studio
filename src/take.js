@@ -1,15 +1,16 @@
 // The pictures of one long take. Made one from the other, they drift: the face changes, grain adds up, and the hero is painted a
-// second time next to the first. So every picture is put together from the same few parts, which are made once, together with the first picture. Another first picture means another place and hero, and new pictures after it.
-//   place  the place with nobody in it
+// second time next to the first. So every picture is put together from the same few parts, which are made once, together with the first picture. Another first picture
+// means another place and hero, and new pictures after it. A picture that somebody chose for it decides instead, see makeMaster.
+//   place  the place with nobody in it. Every scene shows it from its own distance
 //   hero   the hero alone, in the chosen look, and the hero holding the full-size can
 //   fist   the real-looking can in the viewer's hand, cut out of the first picture that has it
 import fs from 'node:fs';
 import path from 'node:path';
 import { PICTURE } from './comfy.js';
-import { boxOf, cutFist, layCanOver, layOver, referenceSheet } from './film.js';
+import { boxOf, cutFist, layCanOver, layOver, referenceSheet, viewOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { currentPicture, mediaDir, shotBefore, takeHead } from './media.js';
-import { CAN, carriesCan, hasHero, heroAlonePrompt, heroHoldsCan, heroPicturePrompt, heroOnly, heroWithCanPrompt, intoPlacePrompt, noHeroPrompt, placeOnly, realCanPrompt, withoutCan } from './nostalgia.js';
+import { CAN, carriesCan, hasHero, heroAlonePrompt, heroHoldsCan, heroPicturePrompt, heroOnly, heroWithCanPrompt, intoPlacePrompt, noHeroPrompt, placeOnly, realCanPrompt, viewFor, withoutCan } from './nostalgia.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
 
 // One long take is two scenes or more that carry on from each other.
@@ -34,8 +35,12 @@ export async function takePicture({ project, scene, file, paint, references }) {
   const visual = carried ? withoutCan(scene.visual) : scene.visual;
 
   // The place: written by itself for the first scene, or taken from a first picture that somebody chose, with the hero removed.
+  const { masters = {} } = project;
   let place = head === scene ? null : currentPicture(project, head)?.place;
-  if (!place && head === scene) {
+  if (head === scene && masters.place) {
+    place = `place-${file}`;
+    await paint('Making the place from the picture you chose', { prompt: noHeroPrompt(NO_TEXT), from: [masters.place] }, place);
+  } else if (!place && head === scene) {
     const words = placeOnly(scene.visual, project.uses);
     const { files, sheets } = await references({ ...scene, visual: words || visual });
     place = `place-${file}`;
@@ -57,13 +62,14 @@ export async function takePicture({ project, scene, file, paint, references }) {
   const holds = hasHero(visual) && heroHoldsCan(visual);
   if (hasHero(visual)) {
     const looks = star ? star.pictures.slice(0, 4) : [];
-    const id = fingerprint('hero 1', place, looks, star ? [star.description, star.person, star.drawn] : options.people);
+    const id = fingerprint('hero 2', place, masters.hero, looks, star ? [star.description, star.person, star.drawn] : options.people);
     let sheet = looks[0];
     if (looks.length > 1) {
       sheet = `sheet-${fingerprint(looks)}.png`;
       if (!has(sheet)) await referenceSheet(looks.map(at), at(sheet));
     }
-    const hero = await part(`hero-${id}.png`, 'Making the hero', { prompt: heroAlonePrompt({ star, views: looks.length, people: options.people, noText: NO_TEXT }), from: sheet ? [sheet] : [] });
+    if (masters.hero && star?.person) sheet = null; // the chosen picture is the made character already
+    const hero = await part(`hero-${id}.png`, 'Making the hero', { prompt: heroAlonePrompt({ star, views: sheet ? looks.length : 0, people: options.people, master: !!masters.hero, noText: NO_TEXT }), from: [masters.hero, sheet].filter(Boolean) });
     if (holds) {
       const together = `hero-can-${id}.png`;
       if (!has(together)) {
@@ -81,9 +87,15 @@ export async function takePicture({ project, scene, file, paint, references }) {
     if (!has(sheet)) await referenceSheet(tiles.map(at), at(sheet));
   }
 
+  // The place from where the camera is now.
+  const i = project.scenes.indexOf(scene);
+  const camera = viewFor(visual, i);
+  const view = `view-${file}`;
+  await viewOf(at(place), at(view), { ...PICTURE, ...camera });
+
   const first = carried ? `without-${file}` : file;
   const made = await paint(`Making ${label}`, {
-    prompt: intoPlacePrompt({ visual: head === scene ? heroOnly(visual) : visual, holds, drawn: star?.drawn, others, nameIn, noText: NO_TEXT }), from: [place, sheet].filter(Boolean),
+    prompt: intoPlacePrompt({ visual: head === scene ? heroOnly(visual) : visual, camera, holds, drawn: star?.drawn, others, nameIn, noText: NO_TEXT }), from: [view, sheet].filter(Boolean),
   }, first);
   if (!carried) return { made, place };
 
@@ -97,8 +109,11 @@ export async function takePicture({ project, scene, file, paint, references }) {
     await paint(`Putting the full-size can in ${label}`, { prompt: realCanPrompt({ light: options.light, about: can?.description, noText: NO_TEXT }), from: [held] }, real);
     await cutFist(at(real), at(fist));
   }
-  await layOver(at(first), at(file), { file: at(fist), x: 0, y: 0, width: PICTURE.width });
-  return { made: { ...made, over: fist }, place, without: first, fist };
+  // Nobody holds a can equally high all the time. It always comes in from the right edge and the bottom, so the arm is never cut off.
+  const width = Math.round(PICTURE.width * (1 + (i % 4) * 0.05));
+  const spot = { x: PICTURE.width - width, y: Math.round(PICTURE.height * (1 - width / PICTURE.width)) + (i % 3) * 16, width };
+  await layOver(at(first), at(file), { file: at(fist), ...spot });
+  return { made: { ...made, over: { file: fist, ...spot } }, place, without: first, fist };
 }
 
 // Where the can goes on a picture of the hero alone: over the chest, as wide as the body, so its size never depends on words.

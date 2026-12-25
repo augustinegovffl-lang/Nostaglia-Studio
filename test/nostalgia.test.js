@@ -14,7 +14,7 @@ const dir = sandbox();
 const tools = fakeTools(dir, answer(4));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { broughtBy, carriesCan, heroClipPrompt, heroTemplate, nobodyDrives, realCanPrompt, withoutCan } = await import('../src/nostalgia.js');
+const { broughtBy, carriesCan, heroClipPrompt, heroTemplate, intoPlacePrompt, nobodyDrives, realCanPrompt, viewFor, withoutCan } = await import('../src/nostalgia.js');
 const { arcFor, ARC_SCENES, handsOver, tellArc } = await import('../src/arc.js');
 const { pictureKey, sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 const { describeMedia } = await import('../src/media.js');
@@ -111,8 +111,10 @@ test('an idea becomes one long take, led from picture to picture', async () => {
   assert.doesNotMatch(pictures[0].inputs.prompt, /hero|green hair/, 'nobody is in the place');
   // No picture is made from another scene, so faults can't add up and nobody is painted twice.
   const parts = p.scenes.map((s) => p.shots[s.id].made.picture.from);
-  assert.deepEqual(parts.map((f) => f[0]), Array(4).fill(parts[0][0]));
-  assert.match(parts[0][0], /^place-/);
+  assert.equal(new Set(parts.map((f) => f[0])).size, 4, 'every scene looks at the place from its own spot');
+  assert.ok(parts.every((f) => f[0].startsWith('view-')));
+  const { media } = JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'project.json'), 'utf8'));
+  assert.equal(new Set(p.scenes.map((s) => media[s.id].pictures[0].place)).size, 1, 'and it is one place');
   assert.match(parts[0][1], /^hero-/);
   assert.equal(parts[2][1], parts[0][1]);
   assert.equal(parts[1].length, 1, 'a scene without the hero gets no hero');
@@ -235,7 +237,6 @@ test('a fuel can that the viewer carries is laid in at full size, and FLUX only 
   const twice = (await get(p.id)).shots[scene.id].pictures[1].file;
   assert.deepEqual(at(twice, 420, 1100).map((v, i) => Math.abs(v - at(file, 420, 1100)[i]) < 6), [true, true, true], 'with the same can laid over it');
   assert.ok((await get(p.id)).shots[p.scenes[1].id].picture, 'the other scenes stay as they are');
-  assert.deepEqual(p.shots[p.scenes[1].id].made.picture.from[0], recipe.from[0]);
   assert.match(p.scenes[1].visual, /HERO .*holds the fuel can with both arms/);
   assert.match(p.scenes[0].motion, /takes it with both hands/);
 });
@@ -293,4 +294,51 @@ test('a place that is only told together with the hero is cleared first', async 
   assert.match(prompts[0], /swing in a playground.*blue fox/);
   assert.match(prompts[1], /^Remove the cartoon character from image 1/);
   assert.match(prompts[3], /exactly once\. The cartoon hero sits on a swing/);
+});
+
+test('one picture sets the place for the whole video and one sets the hero, then all pictures are made new', async () => {
+  tools.setAnswer(answer(4));
+  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'pictures', options: { kind: 'nostalgia' } });
+  assert.equal((await finished(body.id)).status, 'done');
+  let p = await get(body.id);
+  const [second, third] = [1, 2].map((i) => p.shots[p.scenes[i].id].pictures[0].file);
+  const set = (kind, file, more) => call('POST', `/api/projects/${p.id}/masters/${kind}`, { file, ...more });
+  assert.equal((await set('place', 'nothing.png')).status, 404);
+  assert.equal((await set('sky', second)).status, 400);
+  await set('place', second);
+  p = (await set('hero', third, { x: 0.1, y: 0.3 })).body;
+  assert.match(p.masters.place, /^master-place-/);
+  assert.match(p.masters.hero, /^master-hero-/);
+  assert.ok(p.scenes.every((s) => !p.shots[s.id].picture), 'the pictures from before no longer fit');
+
+  const from = comfy.log.length;
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'write', then: 'pictures' });
+  assert.equal((await finished(p.id)).status, 'done');
+  const jobs = made(from);
+  assert.equal(jobs.length, 2 + 4);
+  assert.ok(jobs.every((j) => /Runner/.test(j.class_type)), 'nothing is animated');
+  assert.match(jobs[0].inputs.prompt, /^Remove the cartoon character from image 1/);
+  assert.match(jobs[1].inputs.prompt, /^Image 1 is the master for the character/);
+  const after = await get(p.id);
+  assert.equal(after.scenes.length, 4);
+  for (const s of after.scenes) {
+    assert.equal(after.shots[s.id].pictures.length, 2, 'the picture from before stays as an older version');
+    assert.ok(after.shots[s.id].picture.endsWith(after.shots[s.id].pictures[1].file));
+  }
+  const gone = (await call('DELETE', `/api/projects/${p.id}/masters/place`)).body;
+  assert.deepEqual(Object.keys(gone.masters), ['hero']);
+});
+
+test('the camera is as close as the words say, and the clip walks there', () => {
+  const zooms = ['HERO stands four metres away.', 'HERO waits three metres away.', 'HERO stands two metres away.', 'HERO stands about one and a half metres away.', 'A close-up of HERO.'].map((t) => viewFor(t).zoom);
+  assert.deepEqual(zooms, [...zooms].sort((a, b) => a - b));
+  assert.equal(new Set(zooms).size, 5);
+  assert.ok(viewFor('HERO sits in the jeep, one metre away.').zoom < 1.1, 'the jeep stays in the picture');
+  const scene = { visual: 'HERO stands three metres away.', motion: 'HERO waves.' };
+  assert.match(heroClipPrompt(scene, { visual: 'A close-up of HERO.' }), /walks closer/);
+  assert.match(heroClipPrompt(scene, { visual: 'HERO stands three metres away.' }), /stays where it is/);
+  const told = arcFor({ idea: 'His jeep is out of fuel', brought: { name: 'fuel can' }, uses: [], count: 6 }).map((s) => s.visual);
+  const at = [/lonely/, /disbelief/, /knows who this is/, /relief/, /close-up.*happy smile/].map((word) => told.findIndex((t) => word.test(t)));
+  assert.deepEqual(at, [0, 1, 2, 3, 4]);
+  assert.doesNotMatch(intoPlacePrompt({ visual: 'A toolbox in the grass.', nameIn: () => /x/, noText: '' }), /image 2|undefined/);
 });

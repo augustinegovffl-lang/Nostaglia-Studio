@@ -233,7 +233,7 @@ async function makeScene(run, sceneId, last = true) {
   const look = () => { const project = store.getProject(run.projectId); return { project, scene: project.scenes[position(project, sceneId)] }; };
   let { project, scene } = look();
   if (project.options.kind === 'nostalgia') {
-    // The clip ends on the next picture, and every picture is made from the one before.
+    // The clip ends on the next picture, and every picture needs the place of the first one.
     const upTo = project.scenes.indexOf(scene) + 2;
     for (let missing; (missing = project.scenes.slice(0, upTo).find((s) => !currentPicture(project, s))); ({ project, scene } = look())) await makePicture(run, missing.id);
   }
@@ -282,6 +282,7 @@ async function write(run) {
   run.kill = null;
   check(run)();
   change(run, (p) => {
+    const before = p.scenes;
     p.scenes = story ? paceStory(written.scenes, options.movement) : setup ? paceShots(written.scenes, setup, options) : written.scenes;
     p.notice = notice;
     if (isScenes(options)) {
@@ -312,6 +313,12 @@ async function write(run) {
         short = false;
         p.notice = `The app told the story in its own way, because ${reason}.`;
       }
+      // Written again, everything is made new, and the pictures from before stay as older versions to compare with.
+      p.round = (p.round ?? 0) + 1;
+      before.forEach(({ id }, i) => {
+        const m = p.media?.[id];
+        if (p.scenes[i] && m?.pictures.length && !m.recording && !m.pictures.some((v) => v.own)) p.scenes[i].id = id;
+      });
     }
     if (!story && !hero) p.options.year ??= written.year ?? yearIn(idea) ?? (setup && setup.base !== 'pov' ? null : 1996);
     dropUnusedMedia(p);
@@ -610,7 +617,7 @@ async function makePicture(run, sceneId) {
   if (old?.over) {
     const bare = path.join(mediaDir(run.projectId), `without-${file}`);
     fs.renameSync(target, bare);
-    await layOver(bare, target, { file: path.join(mediaDir(run.projectId), old.over), x: 0, y: 0, width: PICTURE.width });
+    await layOver(bare, target, { ...old.over, file: path.join(mediaDir(run.projectId), old.over.file) });
   }
   remember('picture', (Date.now() - started) / (inTwo ? 2000 : 1000));
   // A changed or repeated picture still belongs to the same place.

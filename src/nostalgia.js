@@ -95,6 +95,25 @@ function throughTheirEyes(visual) {
 }
 
 // ---------- The parts of one long take, see take.js ----------
+// Where the camera is in a scene, from how far away the words say the hero is. It is always the same place, seen from closer by or
+// turned a little, like somebody who walks up with a camera. So the scenes differ, and one clip can still flow into the next.
+const DISTANCES = [
+  [/\bclose-up\b/i, 1.9], [/\b(one and a half|1[.,]5) (metres?|meters?|steps?)\b/i, 1.5], [/\b(one|1|half a) (metre|meter|step)\b/i, 1.65],
+  [/\b(two|2) (metres|meters|steps)\b/i, 1.35], [/\b(three|3) (metres|meters|steps)\b/i, 1.18],
+];
+export function viewFor(visual, i = 0) {
+  const near = DISTANCES.find(([words]) => words.test(visual))?.[1] ?? 1.03;
+  // A vehicle that the scene is about has to stay in the picture.
+  const zoom = !hasHero(visual) || anyVehicle([]).test(visual) ? Math.min(near, 1.08) : near;
+  return {
+    zoom, x: [0.5, 0.25, 0.75, 0.4, 0.6][i % 5], y: zoom > 1.3 ? 0.42 : 0.5, blur: zoom > 1.3 ? (zoom - 1) * 4 : 0,
+    words: zoom > 1.8 ? 'It is an intimate close-up at eye level: the head and shoulders of the hero fill most of the picture, and the place behind is softly out of focus.'
+      : zoom > 1.3 ? 'The hero is close to the camera, seen at eye level from the hips up and large in the picture, and the place behind is slightly out of focus.'
+        : 'The whole hero is seen at eye level, from the head to the shoes, firmly on the ground.',
+  };
+}
+// What the camera does on the way to the next picture.
+const steps = (from, to) => (to > from + 0.1 ? 'The viewer slowly walks closer, with the small sway of real steps.' : to < from - 0.1 ? 'The viewer slowly takes a few steps back, with the small sway of real steps.' : 'The camera stays where it is and sways a little, like somebody breathing.');
 // FLUX makes a drink out of a "fuel can". This is what it is.
 const JERRY = 'big red metal jerry can with a handle on top';
 const jerry = (text) => text.replace(new RegExp(CAN, 'giu'), (all) => `${/^(a|an) /i.test(all) ? 'a' : 'the'} ${JERRY}`);
@@ -112,12 +131,14 @@ export function placeOnly(visual, uses = []) {
 }
 // What the place shows already isn't told again, or it is painted twice.
 export const heroOnly = (visual) => (hasHero(visual) ? sentences(visual).filter((s) => hasHero(s) || s.search(HANDS) >= 0).join('').trim() : visual);
-export const noHeroPrompt = (noText) => `Remove the cartoon character from image 1, and a can and a hand in the foreground if there are any. What was behind them is seen instead: the same ground, grass, hills and sky. Everything else stays exactly the same, sharp and clean. ${noText}`;
+export const noHeroPrompt = (noText) => `Remove the cartoon character from image 1, and a can and a hand in the foreground if there are any. What was behind them is seen instead: the same ground, grass, hills and sky, and the whole vehicle if there is one. Everything else stays exactly the same: the light, the colours, the clouds and the camera. It is a clean, sharp photograph of a real place, with fine natural detail in the grass, the dirt and the clouds. ${noText}`;
 
-export const heroAlonePrompt = ({ star, views, people, noText }) => [
-  star && `Image 1 shows ${star.person ? 'a person' : 'a cartoon character'}${views > 1 ? `, the same one in ${COUNTS[views]}` : ''}${star.description ? ` (${star.description})` : ''}.`,
-  star?.person ? 'Turn this person into a clearly made-up cartoon character with exaggerated, simple shapes, never a lifelike human, and keep the hairstyle, colours and clothes.'
-    : star ? 'Keep this character exactly: the same face, nose, beard, hair, headwear, body proportions, clothes and colours.' : `A cartoon character: ${people || PLAIN_HERO}.`,
+// master: image 1 is cut out of a picture that somebody chose, with the hero in the middle, and image 2 shows the hero's own pictures.
+export const heroAlonePrompt = ({ star, views, people, master, noText }) => [
+  master && `Image 1 is the master for the character in its middle. Copy this one character from it: the same face, age, nose, beard, hair, headwear, clothes, colours and 3D look.${star && views ? ' Image 2 shows the same character from other sides.' : ''} It is ${star?.description || (star ? 'exactly this one' : people || 'exactly this one')}. Leave out everything else in both images.`,
+  !master && star && `Image 1 shows ${star.person ? 'a person' : 'a cartoon character'}${views > 1 ? `, the same one in ${COUNTS[views]}` : ''}${star.description ? ` (${star.description})` : ''}.`,
+  !master && (star?.person ? 'Turn this person into a clearly made-up cartoon character with exaggerated, simple shapes, never a lifelike human, and keep the hairstyle, colours and clothes.'
+    : star ? 'Keep this character exactly: the same face, nose, beard, hair, headwear, body proportions, clothes and colours.' : `A cartoon character: ${people || PLAIN_HERO}.`),
   'Show the character once, alone, the whole body from the top of the head to the shoes, standing upright in the middle, seen from the front, with both arms hanging down and a calm face, on a plain light grey background.',
   star?.drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`,
   noText,
@@ -125,7 +146,7 @@ export const heroAlonePrompt = ({ star, views, people, noText }) => [
 export const heroWithCanPrompt = (noText) => `The cartoon character in image 1 now holds the ${JERRY}: both arms are wrapped around it, and the hands and fingers lie on its front. The can stays exactly as large as in image 1, as wide as the whole chest, and in the same place in front of the body. It is old painted steel. The character is exactly the same: the same face, hair, headwear, clothes, colours and style, once, on the same plain light grey background. ${noText}`;
 
 // image 1 is the empty place, image 2 the hero, with others beside the hero.
-export function intoPlacePrompt({ visual, holds, drawn, others = [], nameIn, noText }) {
+export function intoPlacePrompt({ visual, camera, holds, drawn, others = [], nameIn, noText }) {
   const named = (text) => others.reduce((t, s) => t.replace(nameIn(s.name), s.type === 'character' ? 'the other cartoon character from image 2' : s.name.toLowerCase()), text.replace(/(^|[.!?]\s+)(?:the )?HERO\b/g, '$1The cartoon hero').replace(heroWord, 'the cartoon hero'));
   const { rest, view } = throughTheirEyes(visual);
   const hands = visual.search(HANDS) >= 0 ? view.replace(/^.*?straight ahead\.\s*/, '') : '';
@@ -135,13 +156,16 @@ export function intoPlacePrompt({ visual, holds, drawn, others = [], nameIn, noT
     `Image 1 is a photograph of a place with nobody in it.${shown ? ` Put the cartoon hero from image 2 into it, exactly once${holds ? ', together with the can' : ''}.` : ' Make the same photograph again, with this:'}`,
     jerry(named(rest)),
     hands,
-    shown && 'The feeling is easy to read in the whole face: the eyes, the eyebrows and the mouth.',
+    shown && camera?.words,
+    shown && 'The feeling is subtle and believable, and shows mostly in the eyes and the brows.',
     shown && `The hero is exactly the one from image 2: the same face, nose, beard, hair, headwear, body proportions, clothes and colours. Only the pose and the expression are new. ${drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`}`,
     vehicle && `There is exactly one ${vehicle.toLowerCase()}, the one from image 1.`,
     holds && 'The can is the one from image 2, just as large next to the hero as there: as wide as the whole chest, square, with a handle on top.',
     ...others.map((s) => `Image 2 also shows ${s.type === 'character' ? 'the other cartoon character' : `the ${s.name.toLowerCase()}`}. Keep the same shape and colours.`),
-    'The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun, the colours and all things, in the same positions, sharp and clean. Leave out the grey background of image 2.',
-    shown && 'The light of the place falls on the hero too, with a bright edge on the side of the sun and a real shadow on the ground.',
+    'The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun, the colours and all things, in the same positions.',
+    (shown || others.length > 0) && 'Leave out the grey background of image 2.',
+    shown && 'The hero is really there, photographed together with the place: the same light and colours on the skin and the cloth, a bright edge on the side of the sun, soft reflections, and dark contact shadows where something touches something else.',
+    'A clean, sharp photograph with fine natural detail.',
     noText,
   ].filter(Boolean).join(' ');
 }
@@ -200,7 +224,7 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
       : `The cartoon hero is ${hero || PLAIN_HERO}. ${FIGURE.replace('Show it as', 'The hero is')} The hero is the only made-up thing in the photograph, at full size and really there.`),
     shown && (drawn ? 'The flat colours of the hero are tinted by this light, with one bright edge on the side of the sun, and the hero throws a real shadow on the ground.'
       : 'The light falls on the hero too, with a bright edge on the side of the sun.'),
-    'Photorealistic surroundings, detailed natural textures, soft film grain.',
+    'Shot on location with a full-frame camera: real grass, dirt, hills and clouds with fine natural detail, clean and sharp.',
     noText,
   ].filter(Boolean).join(' ');
 }
@@ -265,7 +289,7 @@ export function nobodyDrives(scenes, uses = []) {
 
 // next: the scene that this one flows into. The clip ends on its picture.
 export const heroClipPrompt = ({ motion, visual }, next) => [
-  'One continuous first-person shot, no cuts, no scene change. A natural handheld camera at eye level that stays on its spot.',
+  `One continuous first-person shot, no cuts, no scene change. A natural handheld camera at eye level. ${next ? steps(viewFor(visual, 0).zoom, viewFor(next.visual, 0).zoom) : steps(1, 1)}`,
   capital((motion || 'Very small natural movement. Quiet outdoor sound.').replace(/(^|[.!?]\s+)(?:the )?HERO\b/g, '$1The cartoon hero').replace(heroWord, 'the cartoon hero')),
   next && `It flows without a break into this: ${throughTheirEyes(next.visual).rest.replace(/(^|[.!?]\s+)(?:the )?HERO\b/g, '$1The cartoon hero').replace(heroWord, 'the cartoon hero')}`,
   hasHero(`${visual} ${motion}`) && 'The cartoon hero stays in exactly the same art style, with the same face, clothes and proportions, while the world around stays photographic. The face shows every feeling, the hero blinks and breathes, and every step touches the ground.',
@@ -290,11 +314,11 @@ export function heroWriterPrompt({ idea, count, seconds, uses = [], brought, nar
 
 The story:
 - ${narrator ? 'It is told with pictures and one narrator. Nobody in the pictures speaks, and there is no writing.' : 'It is told only with pictures. No narrator, no speech, no writing.'}
-- It is one single take without cuts. The viewer stays on the same spot, and what changes from scene to scene is what HERO does and feels.
+- It is one single take without cuts. It all happens in the same place. The viewer only walks closer or steps back, and what changes from scene to scene is what HERO does and feels. Say in every picture how far away HERO is, from four metres down to one, and make the most touching one "a close-up of HERO". Feelings are small and believable, mostly in the eyes.
 - It is one meeting with one small problem, like a task in an old game. The first scene shows something wonderful and strange at once. Then the viewer walks up, finds the problem, helps with their own hands, and the hero is grateful. The last scene is a quiet, touching goodbye.
 - With few scenes, tell less: with one scene, only the meeting.
 
-${arc ? `What happens in each scene. The handover and the change in HERO's face, from sad to touched and happy, are the heart of it. Keep this order:\n${arc.map((b, i) => `${i + 1}. ${b.title}: ${b.visual} ${b.motion}`).join('\n')}\nBegin the first picture with one sentence that is only about the place from the idea.\n\n` : ''}${given.length ? `What is ready, and belongs in the story:\n${given.join('\n')}\n\n` : ''}Rules for "same":
+${arc ? `What happens in each scene. HERO has waited for years for the viewer, a friend from childhood. The handover and the quiet change in HERO's face, from loneliness over disbelief and recognition to relief and happiness, are the heart of it. Keep this order:\n${arc.map((b, i) => `${i + 1}. ${b.title}: ${b.visual} ${b.motion}`).join('\n')}\nBegin the first picture with one sentence that is only about the place from the idea.\n\n` : ''}${given.length ? `What is ready, and belongs in the story:\n${given.join('\n')}\n\n` : ''}Rules for "same":
 - One or two sentences that describe the hero's body, face, hair and clothes with colours. An original design, never a character from an existing game, film or show.${hero ? ' Leave it empty, because the hero is ready.' : ''}
 
 Rules for "picture":
