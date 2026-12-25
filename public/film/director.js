@@ -68,6 +68,8 @@ function arrival({ how = 'drop', high = 15 }, at, size) {
   };
 }
 
+// Moves that begin on two feet and end somewhere else.
+const DOWN = new Set(['sit', 'slump', 'beg', 'lie-flat', 'lie-back', 'faint', 'trip', 'slip', 'cower']);
 function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from, flat, seatOf, was }) {
   const first = { at: 0 };
   for (const key of ['do', 'feel', 'look', 'to', 'speed', 'arrive', 'top', 'arms', 'o', 'f'])
@@ -116,7 +118,19 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
     }
     if (b.face !== undefined) faces.push({ start: b.start, of: faceOf(b.face), quick: b.quick });
     if (go) {
-      moves.push({ start: b.start, name: go, o: timed(b.o || {}, b.start), top: b.top, arms: b.arms, ease: b.ease, moving: !!b.to });
+      const last = moves.at(-1);
+      const o = timed(b.o || {}, b.start);
+      // Whoever sits or kneels already does not get up to do it again.
+      if (last?.name === go && DOWN.has(go) && b.o?.skip === undefined)
+        moves.push({
+          ...last,
+          start: b.start,
+          o: { ...last.o, ...o, skip: b.start - last.start + (last.o.skip || 0) },
+          top: b.top,
+          arms: b.arms,
+          ease: b.ease,
+        });
+      else moves.push({ start: b.start, name: go, o, top: b.top, arms: b.arms, ease: b.ease, moving: !!b.to });
       doing = go;
       if (b.to) {
         const t = travel[travel.length - 1];

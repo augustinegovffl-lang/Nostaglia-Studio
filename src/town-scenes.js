@@ -105,16 +105,12 @@ function curb(c) {
 }
 // The box that Dave sits on. He has a better chair, but he owns that one too.
 const BOX = 1.06;
+const SITTING = { do: 'sit', o: { seat: BOX, from: 'seat' } }; // he does not get up for anybody
 const HAT = 3.62; // the top of a hat when somebody sits on it
 function throne(c) {
   const at = c.at(3.9, 2.2);
   const face = c.face(-32);
-  return {
-    at,
-    face,
-    spec: { at, face, do: 'sit', o: { seat: BOX, from: 'seat' } },
-    box: { kind: 'crate', at: [at[0], c.height(at), at[1]], turn: face },
-  };
+  return { at, face, spec: { at, face, ...SITTING }, box: { kind: 'crate', at: [at[0], c.height(at), at[1]], turn: face } };
 }
 function sitting(c, who, more = {}) {
   const t = throne(c);
@@ -1325,7 +1321,7 @@ export const SCENES = {
     const t = sitting(c, who, {
       feel: 'wise',
       look: 'nothing',
-      beats: [{ at: c.last, do: 'sit', top: 'nod', feel: 'wise', look: 'camera' }],
+      beats: [{ at: c.last, ...SITTING, top: 'nod', arms: 'hold-up', feel: 'wise', look: 'camera' }],
     });
     const [x, z] = ahead(t.face);
     const h = c.height(t.at);
@@ -1447,7 +1443,7 @@ export const SCENES = {
     const t = sitting(c, of, { look: who, feel: 'calm' });
     const at = kneel(t);
     c.hold(0.45, 2.2);
-    c.put(who, { at, face: of, do: 'beg', feel: 'sad', look: of, talk: [[from, to]], beats: [{ at: from, do: 'beg', feel: 'cry' }] });
+    c.put(who, { at, face: of, do: 'beg', feel: 'sad', look: of, talk: [[from, to]], beats: [{ at: from, feel: 'cry' }] });
     c.scene.left.stays.set(who, { at, face: of, do: 'beg' });
     c.sound('thud-2', 0.06, { gain: -10 });
     c.sound('crickets', 0, { gain: -20, lasts: 'end' });
@@ -1494,7 +1490,7 @@ export const SCENES = {
         ...(names.length ? [{ kind: 'photos', hand: 'R', of: names, from: `${shows}-0.1`, size: 0.8 }] : []),
         { kind: 'photocamera', hand: 'L', from: `${to}+0.1` },
       ],
-      beats: [{ at: `${shows}-0.1`, do: 'sit', arms: 'hold-low', feel: 'sweet', look: 'camera' }],
+      beats: [{ at: `${shows}-0.1`, ...SITTING, arms: 'hold-low', feel: 'sweet', look: 'camera' }],
     });
     const at = kneel(t);
     const away = t.face + 180 + 38; // past his box, so that nothing is in front of the last face of the evening
