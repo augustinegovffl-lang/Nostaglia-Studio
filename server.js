@@ -14,6 +14,7 @@ import * as budget from './src/budget.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
+import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
 import { listVoices } from './src/voice.js';
@@ -231,9 +232,11 @@ async function handle(req, res) {
       if (!b && m === 'GET') return send(res, 200, store.listProjects());
       if (!b && m === 'POST') {
         const body = await readBody(req);
-        const idea = cleanIdea(body.idea);
-        if (!idea) throw new HttpError(400, 'Enter a nostalgia idea first.');
-        const options = sanitizeOptions(body.options);
+        // "Use my script exactly": the lines are the person's own, and nobody writes them again.
+        const script = body.exact === true ? scriptLines(body.idea) : null;
+        const idea = cleanIdea(script ? script[0] : body.idea);
+        if (!idea) throw new HttpError(400, script ? 'Paste your script first.' : 'Enter a nostalgia idea first.');
+        const options = sanitizeOptions(script ? { ...body.options, kind: 'story' } : body.options);
         const ready = body.starter === 'huss' ? hussStory(options.movement) : null;
         const project = store.saveProject(withEpisode({
           id: store.newId(),
@@ -243,6 +246,7 @@ async function handle(req, res) {
           scenes: ready ? ready.scenes : [],
           cast: ready ? ready.cast : {},
           ...(ready && { seed: ready.title }),
+          ...(script && { script }),
           exports: [],
           createdAt: new Date().toISOString(),
         }));

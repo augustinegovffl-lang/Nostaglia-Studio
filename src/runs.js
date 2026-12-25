@@ -10,7 +10,7 @@ import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dr
 import { clipKey, clipPrompt, editPrompt, generateStoryboard, isFilm, isStage, pictureKey, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
-import { writeShots } from './writer.js';
+import { linesOnly, plainShots, writeShots } from './writer.js';
 import { FILM, joinFilm } from './film.js';
 import { soundsOf } from './sounds.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
@@ -153,19 +153,21 @@ async function perform(run) {
 }
 
 async function write(run) {
-  const { idea, options, episode } = store.getProject(run.projectId);
+  const { idea, options, episode, script } = store.getProject(run.projectId);
   run.step = isFilm(options) ? 'Writing the story' : 'Writing the shots';
   const count = run.count;
   const story = options.kind !== 'memory';
   let written;
   let notice = null;
   try {
-    written = await writeShots({ idea, count, options, episode }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+    written = script && isFilm(options) ? linesOnly(script)
+      : await writeShots({ idea, count, options, episode, script }, (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
     console.error(err);
-    written = { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : generateStoryboard(idea, count) };
-    notice = `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
+    written = script ? plainShots(script, options.look) : { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : generateStoryboard(idea, count) };
+    notice = script ? `Your lines are all here, but the pictures are very plain, because ${err.message}. Write the shots again before making the video.`
+      : `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
   }
   run.kill = null;
   check(run)();

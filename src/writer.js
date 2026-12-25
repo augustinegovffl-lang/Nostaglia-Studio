@@ -180,13 +180,13 @@ export function parseShots(answer, count) {
   };
 }
 
-export async function writeShots({ idea, count, options, episode }, onChild) {
+export async function writeShots({ idea, count, options, episode, script }, onChild) {
   const model = writerModelDir();
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
-  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
+  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
   const prompt = writerPrompt({ idea, count, ...options });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
@@ -206,6 +206,12 @@ export function parseLines(answer, count, kind) {
   return lines.length >= Math.ceil(count * 0.6) && (kind === 'star' || /^in this town/i.test(lines[0])) ? lines : null;
 }
 
+const spareShot = (look, kind) => (LOOKS[look].stage
+  ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
+  : { picture: `${kind === 'star' ? 'STAR' : 'NARRATOR'} looks straight at us with a calm face.`, motion: 'A slow blink.' });
+// Somebody's own lines when nobody can think up pictures for them: not a word is lost.
+export const plainShots = (lines, look, kind) => parseShots(JSON.stringify({ shots: lines.map((line) => ({ ...spareShot(look, kind), line })) }), lines.length);
+
 // Put the finished lines back with their scenes, by number. A line without a scene shows the narrator.
 export function matchShots(answer, lines, look, kind) {
   const start = answer.indexOf('{');
@@ -215,9 +221,7 @@ export function matchShots(answer, lines, look, kind) {
   const numbered = shots.some((s) => Number(s.line) > 0);
   const matched = lines.map((line, i) => (numbered ? shots.find((s) => Number(s.line) === i + 1) : shots[i]));
   if (matched.filter(Boolean).length < lines.length * 0.6) return null;
-  const spare = LOOKS[look].stage
-    ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
-    : { picture: `${kind === 'star' ? 'STAR' : 'NARRATOR'} looks straight at us with a calm face.`, motion: 'A slow blink.' };
+  const spare = spareShot(look, kind);
   // "My snail, Pip" makes Pip a snail in every scene, not a person.
   const pets = Object.fromEntries([...lines.join(' ').matchAll(new RegExp(`\\b(${WORDS.prop.join('|')}),? (?:called |named )?([A-Z][a-z]+)`, 'g'))].map(([, animal, name]) => [slug(name), animal]));
   for (const shot of matched) for (const actor of Array.isArray(shot?.actors) ? shot.actors : []) if (actor) actor.who = pets[slug(actor.who)] ?? actor.who;
@@ -235,9 +239,9 @@ export function matchShots(answer, lines, look, kind) {
 // The five finished scripts, for a story that is long enough.
 const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null;
 // In the film look a director works out the pictures (src/town-director.js).
-const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
+export const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
 
-export async function writeStory({ idea, count, look, kind, words }, tell) {
+export async function writeStory({ idea, count, look, kind, words, script }, tell) {
   const twice = async (prompt, read) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = read(await tell(prompt));
@@ -246,7 +250,7 @@ export async function writeStory({ idea, count, look, kind, words }, tell) {
     throw new Error(UNREADABLE);
   };
   const film = LOOKS[look].film;
-  const lines = (kind !== 'star' && readyLines(idea, count)) || await twice({ ...linesPrompt({ idea, count, kind, film, words }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
+  const lines = script || (kind !== 'star' && readyLines(idea, count)) || await twice({ ...linesPrompt({ idea, count, kind, film, words }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
   if (film) return linesOnly(lines);
   return twice({ ...storyPrompt({ look, lines, kind }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
 }
