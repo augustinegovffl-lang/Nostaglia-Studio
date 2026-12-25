@@ -46,8 +46,10 @@ const BUSY = new Set([
 ]);
 const FALLS = new Set(['sky-fall', 'falling', 'trip', 'slip', 'faint', 'lie-flat', 'lie-back', 'rofl', 'jump', 'cheer', 'dance']);
 
-// ---------- One person in one shot ----------
-// was: the same person in the line before, when both lines are one take. They never jump from one pose into another.
+// Moves that begin on two feet and end somewhere else.
+const DOWN = new Set(['sit', 'slump', 'beg', 'lie-flat', 'lie-back', 'faint', 'trip', 'slip', 'cower']);
+
+// ---------- A thing that turns up ----------
 // How a thing turns up on its word. drop: it falls out of the sky and hits the ground at that moment. pop: it is there, a bit too eagerly.
 const FALL = 0.34;
 function arrival({ how = 'drop', high = 15 }, at, size) {
@@ -68,8 +70,8 @@ function arrival({ how = 'drop', high = 15 }, at, size) {
   };
 }
 
-// Moves that begin on two feet and end somewhere else.
-const DOWN = new Set(['sit', 'slump', 'beg', 'lie-flat', 'lie-back', 'faint', 'trip', 'slip', 'cower']);
+// ---------- One person in one shot ----------
+// was: the same person in the line before, when both lines are one take. They never jump from one pose into another.
 function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from, flat, seatOf, was }) {
   const first = { at: 0 };
   for (const key of ['do', 'feel', 'look', 'to', 'speed', 'arrive', 'top', 'arms', 'o', 'f'])
