@@ -111,6 +111,7 @@ export function laterPrompt({ visual, before, hero, sheet, noText, nameIn }) {
     'Image 1 is one frame of a film that was shot in a single take. Make the frame a few seconds later.',
     capital(names(rest)),
     hands,
+    !hasHero(visual) && hasHero(before) && 'The cartoon hero has gone out of the picture, and only the place is left.',
     hasHero(visual) && 'The feeling is easy to read in the whole face: the eyes, the eyebrows and the mouth.',
     `${hasHero(visual) ? 'Only the hero has moved. ' : ''}The camera is in the same spot, and the place, the hills, the sky, the clouds, the sun, the light and all things are exactly the same as in image 1, in the same positions.`,
     hasHero(visual) && `The cartoon hero is the same one as in image 1${star ? ' and image 2' : hero ? `: ${hero.replace(/[.\s]+$/, '')}` : ''}. Keep the same face, head shape, hair, clothes, colours and proportions, without a new hat, bag or anything else that was not there.`,
