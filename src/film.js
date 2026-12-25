@@ -60,6 +60,18 @@ export const underVoice = ({ voice, music, level, seconds }) =>
   `${voice}asplit[voice][key];${music}aresample=48000,aformat=channel_layouts=stereo,volume=${LEVELS[level]},atrim=duration=${seconds},afade=t=in:d=0.4,afade=t=out:st=${Math.max(0, seconds - 1.5).toFixed(3)}:d=1.5[bed];`
   + '[bed][key]sidechaincompress=threshold=0.03:ratio=3:attack=60:release=450[low];[voice][low]amix=inputs=2:normalize=0:duration=first';
 
+// One picture with several side by side on plain grey, because the picture model copies from two pictures at most.
+export async function referenceSheet(files, target) {
+  const tile = { width: 512, height: 768 };
+  const parts = files.map((_, i) => `color=0xd9d9d9:s=${tile.width}x${tile.height}[b${i}];[${i}:v]format=rgba,scale=${tile.width - 16}:${tile.height - 16}:force_original_aspect_ratio=decrease:flags=lanczos[t${i}];[b${i}][t${i}]overlay=(W-w)/2:(H-h)/2:shortest=1:format=rgb[v${i}]`);
+  const row = files.map((_, i) => `[v${i}]`).join('');
+  await run(FFMPEG(), [...quiet, ...files.flatMap((f) => ['-i', f]), '-filter_complex', `${parts.join(';')};${row}${files.length > 1 ? `hstack=inputs=${files.length}` : 'null'}[out]`, '-map', '[out]', '-frames:v', '1', target]);
+}
+
+// The last picture of a clip, so the next one can carry on from exactly there.
+export const lastFrame = (clip, target, { width, height }) =>
+  run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `scale=${width}:${height}:flags=lanczos`, '-update', '1', target]);
+
 // Turn any photo into a PNG the tools can read, changed by an FFmpeg filter.
 async function convertPicture(source, target, filter) {
   const convert = (file) => run(FFMPEG(), [...quiet, '-i', file, '-vf', filter, '-frames:v', '1', target]);

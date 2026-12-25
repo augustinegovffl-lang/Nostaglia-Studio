@@ -1,11 +1,34 @@
 # Nostalgia Studio
 
-Type a strange rule for a funny "In this town" story, or a memory, press one button, and get a finished vertical video. Everything is made on your own Mac with free tools and AI models. **No paid services and no online services.**
+Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Only the script can be written by a paid service, Claude, and only after you switch that on.
 
-1. Choose **Funny weird story** or **A memory**, type your idea and pick a look. Town stories start with **Film town**, the best one.
-2. Choose **Make a quick preview**. The app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
+1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them.
+2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
 3. Change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
-4. **Save to Downloads** when you like it.
+4. **Save to Downloads** when you like it, and say whether you liked the video. The next ones learn from it.
+
+A finished "In this town" script can be pasted into the same box. It is then said and filmed word for word.
+
+## The kinds of video
+
+| Kind | What it is |
+| --- | --- |
+| In This Town | A town with one strange rule, in the Film town look |
+| Cinematic Gaming Nostalgia | You meet somebody from a childhood game in the real world |
+| First-Person POV | Something you remember, through your own eyes |
+| Cartoon Shorts | Funny shorts in a drawn style |
+| Cinematic Shorts | A small film that the camera watches |
+| Custom Creation | Every choice is yours |
+
+Each kind has its own settings, and nothing of one kind reaches another. Settings can be saved as a preset or as a new kind of video. They are in `src/modes.js`.
+
+## Who writes the script
+
+- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't.
+- **Claude** writes better stories and costs money, roughly 10 cents a script. Choose **Script writer** at the top right and paste a key from the Claude Console. The key is tried once and kept in a file on the Mac that only you can read. A script never costs more than 25 cents, and everything stops at a monthly limit, $5 to start with. The page shows what each script cost.
+- With Claude on, your idea, your settings and the words of stories you liked are sent to Anthropic. Pictures, videos and voice never are.
+
+Either way the app reads the script before filming. When it is too short, repeats itself or leaves somebody out, the writer gets it back with what is wrong. A story that stays much too short is not filmed.
 
 Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by the page itself, so the page has to stay open while the app is filming. The other looks use the AI picture and video models.
 
@@ -17,6 +40,17 @@ A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad 
 - **Change this shot** has a list for where, light, who, what they do, face, what they hold, how close, people around them, and the big moment. **Film it another way** asks the director for another idea, and **See it move** films one line.
 - **Episode settings** hold the numbers every new video starts with: about 70 seconds (65 to 75), 190 to 220 words, 15 to 25 camera shots, 4 to 6 funny moments, a high voice at 210 words a minute, and 1080×1920 at 30 pictures a second. Change them for all future videos in the new video form, or for one video on its own page. **Back to the standard** brings these numbers back.
 - There is no music unless you add some.
+
+## Cinematic Gaming Nostalgia
+
+You meet a cartoon character from a childhood game in a world that looks filmed, through your own eyes. Everything is generated. No filming, no narrator.
+
+- **One sentence is enough.** Naming a saved character or its game brings in the character, vehicle, props and place by itself.
+- **New characters:** drop or paste pictures next to the sentence. They become the hero and are saved for later videos. Under **Saved characters and things** you can also add vehicles, props and places, crop screenshots, and change or delete what is saved. A prepared `.nostalgia` file adds several at once.
+- **The same character in every scene.** Every new take is copied from the supplied pictures and never from an earlier scene, so the character doesn't drift. Scenes inside one take carry on from the last frame of the clip before. The supplied pictures are shown under each result, to compare.
+- **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
+
+The picture model copies from two pictures at most, so the app puts up to four views of a character on one sheet, and the vehicle, props and place on another. Characters become 3D figures, unless you tick that they stay drawn. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
 
 ## Install or update on a Mac
 
@@ -44,9 +78,10 @@ The app itself never downloads models; only the installer adds the narrator's vo
 
 ## Run it from the source folder
 
-Needs Node.js 20 or newer and FFmpeg. There are no npm packages to install.
+Needs Node.js 20 or newer and FFmpeg. The one npm package is Anthropic's, for the Claude writer.
 
 ```bash
+npm install
 npm start   # http://127.0.0.1:5173
 ```
 
@@ -89,7 +124,7 @@ The tests need FFmpeg, and Python 3 with Pillow. They make real videos in a thro
 
 ## Cost controls
 
-Nothing in this version costs money. These controls exist so that adding a paid AI service later is safe from day one. The page shows only the limit; approvals are available through the API.
+Only the Claude script writer can cost money, and it has its own limits: see **Who writes the script**. The controls below are separate. They exist so that adding a paid picture or video service later is safe from day one. The page shows only the limit; approvals are available through the API.
 
 - **Hard cap.** `hardCapUsd` in `config/budget.json` (default **$5.00**) is the most that can ever be spent or reserved. The page can't change it; only editing the file can. The server checks it three times: when approval is requested, when it's approved, and right before a paid run.
 - **Estimates.** `/api/budget` reports the cap, what's spent, reserved and left. `/api/projects/:id/estimate` says what the storyboard would cost with a paid service.
