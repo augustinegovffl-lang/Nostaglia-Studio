@@ -9,6 +9,7 @@ import { cleanCast, WORDS } from '../public/stage-words.js';
 import { READY } from './ready-stories.js';
 import { claudeFor, claudeWrites } from './claude.js';
 import { nameIn } from './library.js';
+import { isScenes, sceneWriterPrompt } from './direct.js';
 import { broughtBy, heroWriterPrompt, inTakes } from './nostalgia.js';
 import { again, checkLines, checkShots } from './story-check.js';
 import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
@@ -185,7 +186,7 @@ export function parseShots(answer, count) {
     title,
     year: cleanYear(data.year),
     people: typeof data.same === 'string' ? data.same.trim() : '',
-    scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: String(s.picture ?? '').replace(/\bNARRATOR\b/g, () => narrator), motion: s.motion, narration: s.line }))),
+    scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: String(s.picture ?? '').replace(/\bNARRATOR\b/g, () => narrator), motion: s.motion, narration: s.line, ...(s.direct && { start: 'words', direct: s.direct }) }))),
   };
 }
 
@@ -204,7 +205,7 @@ function writers(id, onStop) {
 }
 
 // job: { id, idea, count, options, episode, brief, people, script }. Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, uses, script, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
+export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
@@ -214,7 +215,7 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   for (const writer of writers(id, onStop).filter((w) => !script || w.name === 'gemma')) {
     try {
       const story = !isShort(options)
-        ? await writePictures({ idea, count, options, brief, people, uses, learned }, writer)
+        ? await writePictures({ idea, count, options, brief, people, uses, opening, learned }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
       return { ...story, by: writer.name, costUsd: costUsd + writer.spent(), instead: failed?.message || null };
     } catch (err) {
@@ -249,15 +250,36 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
   return best;
 }
 
-async function writePictures({ idea, count, options, brief, people, uses = [], learned }, writer) {
+async function writePictures({ idea, count, options, brief, people, uses = [], opening, learned }, writer) {
   const hero = options.kind === 'nostalgia'; // see nostalgia.js. Its scenes say HERO where the hero is.
-  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, brought: broughtBy(idea, uses, nameIn), narrator: options.narrator }) : writerPrompt({ idea, count, ...options, brief });
+  const scenes = isScenes(options);
+  const prompt = scenes ? sceneWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, opening, words: brief && !brief.silent ? brief.words : 0, brief })
+    : hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, brought: broughtBy(idea, uses, nameIn), narrator: options.narrator }) : writerPrompt({ idea, count, ...options, brief });
   const extra = [...(hero && brief?.wishes.length ? ['What this video needs:', ...brief.wishes] : []), ...learned];
   if (extra.length) prompt.user += `\n\n${extra.join('\n')}`;
-  const seen = hero ? ['HERO', ...(count > 2 ? uses.filter((u) => ['vehicle', 'prop'].includes(u.type)).map((u) => u.name) : [])] : people;
+  const seen = hero ? ['HERO', ...(count > 2 ? uses.filter((u) => ['vehicle', 'prop'].includes(u.type)).map((u) => u.name) : [])] : scenes ? uses.filter((u) => u.type === 'character').slice(0, 1).map((u) => u.name) : people;
   const { story, found } = await write({ ...prompt, max_tokens: 600 + count * 350 }, (answer) => parseShots(answer, count),
     ({ scenes }) => (brief ? checkShots(scenes, { count, brief, people: seen }) : []), writer);
   return { ...story, ...(hero && { scenes: inTakes(story.scenes, options.narrator) }), found };
+}
+
+// One wish worked into the description of a movement, by the free writer. A video model does what a prompt forbids, so "no waving" has to
+// become a description without waving. Without the writer the wish simply comes first.
+export async function changeMotion(motion, wish, onStop = () => {}) {
+  const plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${motion}`.trim();
+  const model = writerModelDir();
+  if (!model || !motion.trim()) return plain;
+  try {
+    const answer = await ask({
+      model, max_tokens: 250, seed: newSeed(),
+      system: 'You rewrite the description of the movement in a 5 second video clip so that it follows a wish. The wish counts more than the description. Keep everything that the wish does not touch, also the sounds and the word HERO. Describe only what does happen, never what does not. One to three plain sentences. Answer with JSON only: {"motion": "..."}',
+      user: `The description:\n${motion}\n\nThe wish:\n${wish}`,
+    }, (child) => onStop(() => child.kill('SIGKILL')));
+    const made = readJson(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1))?.motion;
+    return typeof made === 'string' && made.trim() ? made.trim() : plain;
+  } catch {
+    return plain;
+  }
 }
 
 const UNREADABLE = 'the AI writer gave an answer that could not be read';

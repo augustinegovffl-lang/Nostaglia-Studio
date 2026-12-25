@@ -23,7 +23,9 @@ import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
-import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
+import { cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
+import { blankScene, isScenes } from './src/direct.js';
+import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
 import { listVoices } from './src/voice.js';
 import { changeNarrator, narratorStatus } from './src/elevenlabs.js';
 import { cleanClip, correctLine, ownKey } from './src/own.js';
@@ -152,6 +154,16 @@ async function takeUpload(req, id, { type, name, convert, limit = MAX_UPLOAD, di
   }
   return name;
 }
+
+// Somebody's own starting picture: kept whole, so another part of it can be chosen later, and cut to the tall shape.
+async function takeBase(req, id, sceneId) {
+  const frame = cleanFrame();
+  const whole = await takeUpload(req, id, { type: 'image', name: `whole-${store.newId()}.png`, convert: cleanWhole });
+  const crop = await cutBase(id, sceneId, whole, frame);
+  return { whole, crop, frame, face: await maybeSomebody(id, crop) };
+}
+// When nobody could check the picture, treat it as somebody real, to be on the safe side.
+const maybeSomebody = async (id, file) => (await lookAtPicture(path.join(mediaDir(id), file)))?.face !== false;
 
 function serveFile(req, res, file, root) {
   const resolved = path.resolve(file);
@@ -301,15 +313,16 @@ async function handle(req, res) {
         if (start?.options.voice === 'first') start.options.voice = (await listVoices())[0]?.name || '';
         const options = withSetup(sanitizeOptions({ ...(start ? start.options : body.options), ...(script && { kind: 'story' }) }), start?.setup);
         // Without a choice, the prompt says who and what is in it.
-        const uses = (Array.isArray(body.uses) ? body.uses : options.kind === 'nostalgia' ? library.mentioned(idea) : []).map((id) => library.needProfile(id));
+        const uses = (Array.isArray(body.uses) ? body.uses : ['nostalgia', 'scenes'].includes(options.kind) ? library.mentioned(idea) : []).map((id) => library.needProfile(id));
         const ready = body.starter === 'huss' ? hussStory(options.movement)
           : body.starter === 'first-test' && options.kind === 'nostalgia' ? firstTest(uses, sanitizeScenes) : null;
+        const empty = body.empty === true && isScenes(options); // the editor with one scene to fill in
         const project = store.saveProject(withEpisode({
           id: store.newId(),
           title: titleOf(idea, options, ready),
           idea,
           options: ready ? { ...options, people: ready.people } : options,
-          scenes: ready ? ready.scenes : [],
+          scenes: ready ? ready.scenes : empty ? sanitizeScenes([blankScene()]) : [],
           cast: ready?.cast || {},
           ...(ready && { seed: ready.title }),
           ...(start && { mode: start.mode }),
@@ -334,7 +347,7 @@ async function handle(req, res) {
         if (ready && isStage(options) && ['pictures', 'write'].includes(body.then)) return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video', tries: body.tries });
         // A star waits for its picture and an own video for its clip, which are sent next. wait: pictures follow before the story is written.
-        else if (!['star', 'own'].includes(options.kind) && body.wait !== true) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
+        else if (!['star', 'own'].includes(options.kind) && body.wait !== true && !empty) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
         return send(res, 201, view(project));
       }
       if (b && !c) {
@@ -351,6 +364,7 @@ async function handle(req, res) {
           if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };
           if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
           withSetup(project.options, project.setup);
+          if (isScenes(project.options)) for (const scene of project.scenes) useBase(project, scene);
           withEpisode(project);
           if (body.episode !== undefined && isFilm(project.options)) project.episode = adjustSettings(project.episode, body.episode);
           return send(res, 200, view(store.saveProject(project)));
@@ -485,6 +499,34 @@ async function handle(req, res) {
         const project = needProject(b);
         if (project.music) fs.rmSync(path.join(mediaDir(b), project.music.file), { force: true });
         project.music = music;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      // The picture that the first scene starts from, sent before the scenes are written.
+      if (b && c === 'opening' && m === 'POST') {
+        if (!isScenes(needProject(b).options)) throw new HttpError(400, 'Only the scene editor starts from a picture.');
+        const opening = await takeBase(req, b, store.newId());
+        const project = needProject(b);
+        project.opening = opening;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'shots' && d && e === 'base') {
+        if (!isScenes(needProject(b).options)) throw new HttpError(400, 'Only the scene editor starts from a picture.');
+        needScene(needProject(b), d);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        let base;
+        if (m === 'POST') base = await takeBase(req, b, d);
+        else if (m === 'PUT') {
+          const { frame, made } = await readBody(req);
+          const now = mediaOf(needProject(b), d).base;
+          if (!now) throw new HttpError(404, 'Add your own picture first.');
+          base = { ...now, ...(made !== undefined && { made: made === true }) };
+          if (frame) {
+            const crop = await cutBase(b, d, now.whole, cleanFrame(frame));
+            Object.assign(base, { frame: cleanFrame(frame), crop, face: await maybeSomebody(b, crop) }); // another part can show somebody else
+          }
+        } else throw new HttpError(404, 'unknown endpoint');
+        const project = needProject(b);
+        setBase(project, needScene(project, d), base);
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'shots' && d) {

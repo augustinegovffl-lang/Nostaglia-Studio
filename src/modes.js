@@ -17,6 +17,7 @@ const IDEA = 'memory';
 const PICTURE = 'star';
 const CLIP = 'own';
 const HERO = 'nostalgia';
+const SCENES = 'scenes';
 const REAL = ['real', 'film', 'camcorder', 'super8', 'disposable'];
 const DRAWN = Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage);
 const AI = Object.keys(LOOKS).filter((id) => !LOOKS[id].stage && id !== 'blend');
@@ -93,6 +94,18 @@ export const MODES = {
       narration: 'Few words, calm and serious. The pictures tell most of the story.',
       seconds: 30,
     },
+  },
+  // Every scene starts from a picture and is directed, see direct.js.
+  scenes: {
+    name: 'Scene Editor',
+    line: 'Your own characters and pictures, brought to life',
+    starts: [SCENES],
+    looks: AI,
+    what: 'videos in which the viewer meets a character',
+    ask: 'What happens between you and the character?',
+    example: 'I find Moss waiting at the old bus stop. He slowly recognises me, and then he hugs me',
+    options: { look: 'real', firstPerson: true, movement: 'all', pace: 'calm', voice: '', captions: false },
+    setup: { characters: '', animation: '', places: '', camera: '', story: '', narration: '', seconds: 15 },
   },
   custom: {
     name: 'Custom Creation',
