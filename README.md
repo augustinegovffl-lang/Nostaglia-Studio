@@ -1,6 +1,6 @@
 # Nostalgia Studio
 
-Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Only the script can be written by a paid service, Claude, and only after you switch that on.
+Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the emotional narrator from ElevenLabs.
 
 1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them.
 2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
@@ -31,6 +31,12 @@ Each kind has its own settings, and nothing of one kind reaches another. Setting
 Either way the app reads the script before filming. When it is too short, repeats itself or leaves somebody out, the writer gets it back with what is wrong. A story that stays much too short is not filmed.
 
 Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by the page itself, so the page has to stay open while the app is filming. The other looks use the AI picture and video models.
+
+## The emotional narrator
+
+In Cinematic Gaming Nostalgia, the grown-up player can talk to the hero, who answers only with face and body. Write "narrator" in your sentence, or tick it under the settings. The writer adds acting cues in square brackets, such as `[swallows]`, which are never heard as words.
+
+The voice is Sean from ElevenLabs, with the Eleven v4 model. Choose **Narrator** at the top right and paste a key that may use Text to Speech and read Voices and User. Sean has to be in **My Voices** there. All lines are said in one take, cut into the scenes and mixed over the wind and footsteps, so another take never makes a clip again. He uses only credits already in your plan, stops before they run out, and never uses more than 30,000 letters a month. Only his lines are sent to ElevenLabs.
 
 ## The Film town look
 
@@ -125,7 +131,7 @@ The tests need FFmpeg, and Python 3 with Pillow. They make real videos in a thro
 
 ## Cost controls
 
-Only the Claude script writer can cost money, and it has its own limits: see **Who writes the script**. The controls below are separate. They exist so that adding a paid picture or video service later is safe from day one. The page shows only the limit; approvals are available through the API.
+Only the Claude script writer and the ElevenLabs narrator use a paid account, and each has its own limits: see **Who writes the script** and **The emotional narrator**. The controls below are separate. They exist so that adding a paid picture or video service later is safe from day one. The page shows only the limit; approvals are available through the API.
 
 - **Hard cap.** `hardCapUsd` in `config/budget.json` (default **$5.00**) is the most that can ever be spent or reserved. The page can't change it; only editing the file can. The server checks it three times: when approval is requested, when it's approved, and right before a paid run.
 - **Estimates.** `/api/budget` reports the cap, what's spent, reserved and left. `/api/projects/:id/estimate` says what the storyboard would cost with a paid service.
@@ -145,6 +151,8 @@ src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
+src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
+src/elevenlabs.js    Records him with somebody's own ElevenLabs key, within its limits
 src/ready-stories.js Finished scripts behind "Surprise me"
 src/town-reader.js   Film town: finds places, people, actions and jokes in the words of a story
 src/town-director.js Film town: turns a story into shots with acting, cameras, light and sounds
@@ -184,6 +192,7 @@ test/                node:test tests
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/status` | AI tools and the current work |
+| GET / PUT | `/api/narrator` | The emotional narrator: is it connected, or `{ key }`. The key never comes back out |
 | GET | `/api/projects` | List projects |
 | GET / PUT | `/api/episode-settings` | The numbers every new Film town video starts with |
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |

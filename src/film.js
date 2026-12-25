@@ -136,8 +136,9 @@ export async function videoCodec() {
   return ['-c:v', 'mpeg4', '-q:v', '2'];
 }
 
+// narrator: { voices: [{ file, seconds } or null for each shot], place } for one voice over all shots, see placeLines in narration.js.
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
-export async function joinFilm({ shots, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
+export async function joinFilm({ shots, narrator = null, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
@@ -157,6 +158,14 @@ export async function joinFilm({ shots, story = false, effects = false, captions
   }
   const parts = [];
   let total = 0;
+  let spokenAt = [];
+  if (narrator) {
+    const lengths = [];
+    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds) * fps) / fps);
+    const { at, last } = narrator.place(narrator.voices.map((v) => v?.seconds || 0), lengths);
+    spokenAt = narrator.voices.map((v, i) => v && { file: v.file, at: at[i] }).filter(Boolean);
+    shots.at(-1).least = last;
+  }
   try {
     for (const [i, shot] of shots.entries()) {
       onStep(i);
@@ -166,7 +175,7 @@ export async function joinFilm({ shots, story = false, effects = false, captions
       // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,
       // so there are no pauses between the sentences.
       // The last picture stays a moment, so the ending lands.
-      const length = story && speech ? Math.max(spoken, shot.least || 0, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken);
+      const length = story && speech ? Math.max(spoken, shot.least || 0, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken, shot.least || 0);
       const frames = Math.ceil(length * fps);
       const seconds = frames / fps;
       total += seconds;
@@ -227,7 +236,19 @@ export async function joinFilm({ shots, story = false, effects = false, captions
 
     onStep(shots.length);
     fs.writeFileSync(path.join(workDir, 'parts.txt'), parts.map((p) => `file '${p}'`).join('\n'));
-    const even = 'loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000';
+    // A narrator who almost whispers must not be pumped up, and neither must the silence after him.
+    const even = spokenAt.length ? 'anull' : 'loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000';
+    if (spokenAt.length) {
+      // The wind and the footsteps stay clearly there, and only step back a little while he speaks.
+      const voices = spokenAt.map((v, i) => `[${i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(v.at * 1000)}:all=1[v${i}]`);
+      const all = spokenAt.map((_, i) => `[v${i}]`).join('');
+      await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', ...spokenAt.flatMap((v) => ['-i', v.file]), '-filter_complex',
+        `${voices.join(';')};${all}amix=inputs=${spokenAt.length}:normalize=0:duration=longest,volume=3dB,apad,atrim=duration=${total},asplit[voice][key];`
+        + '[0:a]loudnorm=I=-26:TP=-6:LRA=9,aresample=48000[world];[world][key]sidechaincompress=threshold=0.02:ratio=2:attack=80:release=700[low];'
+        + '[voice][low]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=0.85:level=false[a]',
+        '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', 'spoken.mkv'], { cwd: workDir, timeoutMs: 600000 });
+      fs.writeFileSync(path.join(workDir, 'parts.txt'), "file 'spoken.mkv'");
+    }
     const args = [...quiet, '-f', 'concat', '-i', 'parts.txt'];
     if (tune) {
       args.push('-stream_loop', '-1', '-i', tune, '-filter_complex',

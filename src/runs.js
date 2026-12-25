@@ -17,6 +17,7 @@ import { isSilent, planShots, writerBrief } from './modes.js';
 import { FILM, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, hasHero, HERO, heroTemplate, putRight } from './nostalgia.js';
+import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
 
@@ -235,6 +236,7 @@ function paceShots(scenes, setup, options) {
 async function speak(run) {
   if (run.mute) return;
   const project = store.getProject(run.projectId);
+  if (needsTake(project)) return recordLines(run, project);
   const { options } = project;
   const scenes = project.scenes.filter((s) => needsSpeech(project, s));
   if (!scenes.length) return;
@@ -265,6 +267,28 @@ async function speak(run) {
       else fs.rmSync(lines[i].target, { force: true });
     });
   });
+}
+
+// The emotional narrator says all lines in one take. Without it the video is still finished, and says why nobody speaks.
+async function recordLines(run, project) {
+  run.step = 'Recording the narrator';
+  try {
+    const takes = await recordTake(project, { workDir: path.join(store.projectDir(project.id), 'listen'), onStop: (stop) => { run.kill = stop; } });
+    check(run)();
+    change(run, (p) => {
+      for (const { sceneId, ...take } of takes) {
+        if (p.scenes.some((s) => s.id === sceneId)) setTake(p, sceneId, take);
+        else fs.rmSync(path.join(mediaDir(p.id), take.file), { force: true });
+      }
+    });
+  } catch (err) {
+    check(run)();
+    console.error(err.message);
+    run.mute = true;
+    run.unspoken = err.message;
+  } finally {
+    run.kill = null;
+  }
 }
 
 // Run one ComfyUI job. If the engine crashed and this app runs it, start it again and retry once.
@@ -597,8 +621,10 @@ async function join(run) {
   const now = new Date().toISOString();
   const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
   const target = path.join(store.projectDir(project.id), 'exports', file);
+  const narrated = isNarrated(options);
   const { warnings, seconds, plain } = await joinFilm({
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
+    ...(narrated && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: placeLines } }),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: narrated ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: narrated ? spokenOnly(scene.narration) : scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: isQuick(options),
     effects: options.effects,
     captions: options.captions,
@@ -614,7 +640,8 @@ async function join(run) {
     },
   });
   if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
-  addFilm(run, { file, target, seconds, warnings, plain, key, now });
+  if (run.unspoken) warnings.push(`The narrator is not in this video, because ${run.unspoken}. When that is solved, make the video again. Your pictures and clips stay as they are.`);
+  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken ? null : key, now });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.

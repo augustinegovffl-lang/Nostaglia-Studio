@@ -63,3 +63,11 @@ test('whoever is in a dropped picture gets the name from the prompt', () => {
   assert.equal(nameIn('a dragon called sparky'), 'Sparky');
   assert.equal(nameIn('my old friend waits in the rain'), 'Hero');
 });
+
+test('a narrator in a gaming video is the player who talks to the hero', () => {
+  assert.equal(read('Bill from Hill Climb Racing runs out of gas, with an emotional narrator').options.narrator, true);
+  assert.equal(read('Bill from Hill Climb Racing runs out of gas and I talk to him about when I was a kid').options.narrator, true);
+  assert.equal(read('Bill from Hill Climb Racing, no narrator').options.narrator, false);
+  assert.equal(read('Bill from Hill Climb Racing runs out of gas').options.narrator, undefined);
+  assert.equal(read('A cinematic short about a storm with a narrator').options.voice, 'first');
+});

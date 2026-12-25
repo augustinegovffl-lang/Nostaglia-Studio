@@ -11,7 +11,7 @@ const talkOf = ({ voice, captions }) => (voice ? 'voice' : captions ? 'text' : '
 const lookName = (looks, id) => looks.find((l) => l.id === id)?.label || '';
 export const setupInShort = ({ setup, options }, looks) => [
   `about ${setup.seconds} seconds`, lookName(looks, options.look).toLowerCase(),
-  options.firstPerson ? 'through your own eyes' : null, { voice: 'a narrator', text: 'words on screen', none: 'no words' }[talkOf(options)],
+  options.firstPerson ? 'through your own eyes' : null, options.narrator ? 'with an emotional narrator' : { voice: 'a narrator', text: 'words on screen', none: 'no words' }[talkOf(options)],
 ].filter(Boolean).join(', ');
 
 // ---------- Choosing a mode ----------
@@ -51,7 +51,8 @@ export function setupPanel(box, { settings, looks, lights = [], voices, star = f
         type: 'range', min: 5, max: 90, step: 5, value: setup.seconds,
         oninput: (e) => { length.textContent = `${e.target.value} seconds`; }, onchange: (e) => { setup.seconds = Number(e.target.value); changed(); },
       })])),
-      ...(lights.length ? [] : [part('Narration', pick('Words', { '': voices.some((v) => v.name) ? TALK : TALK.slice(1) }, how, talk),
+      ...(lights.length ? [part('Narrator', el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: options.narrator === true, onchange: (e) => { options.narrator = e.target.checked; redo(); } }), 'The grown-up player talks to the hero']),
+        ...(options.narrator ? [note('narration', 'How he should sound, or something he has to say')] : []))] : [part('Narration', pick('Words', { '': voices.some((v) => v.name) ? TALK : TALK.slice(1) }, how, talk),
         ...(how === 'voice' ? [pick('Voice', { '': voices.filter((v) => v.name).map((v) => [v.name, v.label]) }, options.voice, set('voice')), pick('How high the voice is', { '': PITCHES }, options.pitch ?? 1, set('pitch', Number))] : []),
         ...(how === 'none' ? [] : [note('narration', 'How it should sound')]))]),
       part('Editing', pick('Pace', { '': PACE }, options.pace ?? (star ? 'quick' : 'calm'), set('pace')),

@@ -7,6 +7,7 @@ import { ENDING } from './film.js';
 import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
+import { currentTake, isNarrated } from './narration.js';
 import { usedIn } from './library.js';
 import { describeEpisode, episodeKey } from './town-episode.js';
 
@@ -61,10 +62,11 @@ export function speechKey(project, scene) {
 }
 export function currentSpeech(project, scene) {
   const { recording, speech } = mediaOf(project, scene.id);
+  if (isNarrated(project.options)) return recording ?? currentTake(project, scene);
   if (recording && project.options.pitch === 1) return recording;
   return speech?.key === speechKey(project, scene) ? speech : null;
 }
-export const needsSpeech = (project, scene) => !currentSpeech(project, scene)
+export const needsSpeech = (project, scene) => !isNarrated(project.options) && !currentSpeech(project, scene)
   && !!(mediaOf(project, scene.id).recording || (project.options.voice && /[a-z0-9]/i.test(scene.narration)));
 export function setSpeech(project, sceneId, speech) {
   const m = mediaOf(project, sceneId);
@@ -121,7 +123,7 @@ export function dropUnusedMedia(project) {
   const ids = new Set(project.scenes.map((s) => s.id));
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech, m.take].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];
@@ -130,7 +132,7 @@ export function dropUnusedMedia(project) {
 
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
-  project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
+  project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : [])]),
   project.options.voice, project.options.pitch, project.options.captions, project.options.effects, ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
 ));
 
@@ -156,6 +158,7 @@ export function describeMedia(project) {
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
       clips: stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
       recording: url(m.recording),
+      take: isNarrated(project.options) ? url(currentTake(project, scene)) : null,
     }];
   }));
 }
