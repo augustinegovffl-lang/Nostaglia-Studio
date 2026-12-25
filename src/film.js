@@ -1,9 +1,10 @@
 // Joins the finished clips into one 1080x1920 video with narration, captions, natural
 // sound and optional music. Everything runs in FFmpeg on this computer.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { pythonPath } from './local.js';
 import { writeTune, writeNoise } from './sounds.js';
 import { FFMPEG, ffmpegCaps, run } from './video.js';
@@ -78,6 +79,21 @@ const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 export const layCanOver = (scene, target, light) => run(FFMPEG(), [...quiet, '-i', scene, '-i', HELD_CAN,
   '-filter_complex', `[1:v]format=rgba,split[c][a];[a]alphaextract[m];[c]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[can];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][can]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
 
+// The tall part of somebody's own picture. x and y say which part, from 0 to 1, and zoom how close.
+export const cropPicture = (source, target, { width, height, x, y, zoom }) => {
+  const w = `(min(iw,ih*${width}/${height})/${zoom})`;
+  const h = `(min(ih,iw*${height}/${width})/${zoom})`;
+  return run(FFMPEG(), [...quiet, '-i', source, '-vf', `crop='${w}':'${h}':'(iw-${w})*${x}':'(ih-${h})*${y}':exact=1,scale=${width}:${height}:flags=lanczos,setsar=1`, '-frames:v', '1', target]);
+};
+// Large enough to cut a sharp part out of later.
+export const cleanWhole = (source, target) => convertPicture(source, target, "scale='min(2560,iw)':'min(2560,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
+
+// The average red, green and blue of a picture, 0 to 255.
+export async function meanColour(file) {
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'scale=32:32:flags=area,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+  return [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < stdout.length; i += 3) sum += stdout[i]; return sum / (stdout.length / 3); });
+}
+
 // The last picture of a clip, so the next one can carry on from exactly there.
 export const lastFrame = (clip, target, { width, height }) =>
   run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `scale=${width}:${height}:flags=lanczos`, '-update', '1', target]);
@@ -126,6 +142,23 @@ export function captionPieces(text, from, to) {
   });
 }
 
+// The same colours in every scene, the small movements of somebody's head, and a soft film finish.
+const SWAY = { stand: [6, 9, 0.23, 0.31], walk: [14, 20, 0.95, 1.9], run: [26, 38, 1.4, 2.8] }; // sideways and up, in pixels and times a second
+function finishing({ tone, sway = 'none', kind = 'stand', finish }) {
+  const { width, height } = FILM;
+  const done = [];
+  if (tone) done.push(`format=gbrp,lutrgb=${['r', 'g', 'b'].map((c, i) => `${c}='clip(val*${tone[i]},0,255)'`).join(':')}`);
+  if (sway !== 'none') {
+    const [x, y, fx, fy] = SWAY[kind];
+    const much = sway === 'strong' ? 2 : 1;
+    const edge = Math.ceil((Math.max(x * height / width, y) * much * 1.5) / 2) * 4; // at double size, so that it moves smoothly
+    const wave = (size, f) => `${(size * much * 2).toFixed(1)}*(0.75*sin(2*PI*${f}*t)+0.25*sin(2*PI*${(f * 0.37).toFixed(3)}*t+1))`;
+    done.push(`scale=${width * 2 + edge * 2}:-2:flags=bilinear,crop=${width * 2}:${height * 2}:x='(iw-ow)/2+${wave(x, fx)}':y='(ih-oh)/2+${wave(y, fy)}',scale=${width}:${height}:flags=area`);
+  }
+  if (finish) done.push('format=yuv420p,unsharp=5:5:0.45:5:5:0,noise=c0s=2:c0f=t');
+  return done.map((f) => `,${f}`).join('');
+}
+
 // Slowly zoom in or out of a picture, a different way each time. Working at double size keeps it smooth.
 function moveStill(i, frames) {
   const { width, height, fps } = FILM;
@@ -142,6 +175,7 @@ export async function videoCodec() {
   return ['-c:v', 'mpeg4', '-q:v', '2'];
 }
 
+// finish of a shot: { tone, sway, kind, finish }, see finishing. narrator.captions: words appear when they are said.
 // narrator: { voices: [{ file, seconds } or null for each shot], place } for one voice over all shots, see placeLines in narration.js.
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
 export async function joinFilm({ shots, narrator = null, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
@@ -165,12 +199,16 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
   const parts = [];
   let total = 0;
   let spokenAt = [];
+  const starts = []; // the second at which each shot begins
   if (narrator) {
     const lengths = [];
     for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds - (shot.after ? 1 / fps : 0)) * fps - 0.01) / fps);
     const { at, last } = narrator.place(narrator.voices.map((v) => v?.seconds || 0), lengths);
     spokenAt = narrator.voices.map((v, i) => v && { file: v.file, at: at[i] }).filter(Boolean);
     shots.at(-1).least = last;
+    // With words on screen, they appear when they are said.
+    let from = 0;
+    shots.forEach((shot, i) => { if (narrator.captions && at[i] !== null) shot.wordsFrom = Math.max(0, at[i] - from); from += lengths[i]; });
   }
   try {
     for (const [i, shot] of shots.entries()) {
@@ -187,6 +225,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       const length = story && speech ? Math.max(spoken, shot.least || 0, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken, shot.least || 0);
       const frames = Math.ceil(length * fps - 0.01); // 5.041667 seconds are 121 frames, and one more would stand still
       const seconds = frames / fps;
+      starts.push(Math.round(total * 100) / 100);
       total += seconds;
 
       let words = [];
@@ -194,7 +233,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
         words = story
           ? (speech && shot.parts?.length ? shot.parts : [{ text: shot.narration, start: 0, end: speech ? spoken - pace.tail - pace.lead : seconds }])
             .flatMap((p) => captionPieces(p.text, p.start + (speech ? pace.lead : 0), p.end + (speech ? pace.lead : 0)))
-          : [{ text: shot.narration, start: 0, end: seconds }];
+          : [{ text: shot.narration, start: Math.min(shot.wordsFrom ?? 0, seconds - 0.5), end: seconds }];
         words.at(-1).end = seconds;
         try {
           for (const [n, w] of words.entries()) {
@@ -213,6 +252,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       let picture = shot.still
         ? `[0:v]${moveStill(i, frames)},setsar=1`
         : `[0:v]fps=${fps}${skip ? ',trim=start_frame=1,setpts=PTS-STARTPTS' : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+      if (shot.finish) picture += finishing({ ...shot.finish, sway: shot.still ? 'none' : shot.finish.sway });
       // The magic word hits the picture too: it jumps closer and shakes until the word is over.
       const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
       if (hits.length) {
@@ -277,7 +317,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
     await run(FFMPEG(), [...args, ...FINISH, target], { cwd: workDir, timeoutMs: 600000 });
     // The same video without the music, for adding a song in TikTok or YouTube while posting.
     if (tune && plain) await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', '-map', '0:v', '-map', '0:a', '-af', even, ...FINISH, plain], { cwd: workDir, timeoutMs: 600000 });
-    return { warnings: [...warnings], plain: !!(tune && plain), seconds: Math.round(total * 10) / 10 };
+    return { warnings: [...warnings], plain: !!(tune && plain), starts, seconds: Math.round(total * 10) / 10 };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

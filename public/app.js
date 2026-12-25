@@ -8,6 +8,8 @@ import { WORDS } from './stage-words.js';
 import { isScript, scriptLines } from './script-lines.js';
 import { nameIn, understand, wishOf } from './understand.js';
 import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-page.js';
+import { isAboutMovement, sceneAt } from './change.js';
+import { sceneEditor } from './scene-page.js';
 import { narratorWindow } from './narrator-page.js';
 
 let project = null;
@@ -110,12 +112,13 @@ const isFilm = (look) => !!looks.find((l) => l.id === look)?.film;
 const isOwn = () => project.options.kind === 'own';
 const projectIs3d = () => is3d(project.options.look);
 const projectIsFilm = () => isFilm(project.options.look);
-const slow = () => ['memory', 'nostalgia'].includes(project.options.kind); // told calmly, in full clips
+const isScenes = () => project.options.kind === 'scenes';
+const slow = () => ['memory', 'nostalgia', 'scenes'].includes(project.options.kind); // told calmly, in full clips
 const canMake = () => isOwn() || (projectIs3d() ? engine?.ready3d : engine?.ready);
 // The 3D looks tell stories. They are only listed for a memory that already uses one, and the film look only for "In this town".
-const lookOptions = (kind, current) => looks.filter((l) => l.id === current || (kind === 'nostalgia' || l.id === 'blend' ? kind === 'nostalgia' && l.id === 'blend' : l.film ? kind === 'story' : kind !== 'memory' || !l.stage)).map((l) => el('option', { value: l.id, textContent: l.label }));
+const lookOptions = (kind, current) => looks.filter((l) => l.id === current || (kind === 'nostalgia' || l.id === 'blend' ? kind === 'nostalgia' && l.id === 'blend' : l.film ? kind === 'story' : !['memory', 'scenes'].includes(kind) || !l.stage)).map((l) => el('option', { value: l.id, textContent: l.label }));
 // ---------- The form for a new video: a mode, how to start, and settings that count only for this video ----------
-const STARTS = { story: 'From an idea', memory: 'From an idea', star: 'Use my picture', own: 'Use my video', nostalgia: 'From an idea' };
+const STARTS = { story: 'From an idea', memory: 'From an idea', star: 'Use my picture', own: 'Use my video', nostalgia: 'From an idea', scenes: 'From an idea' };
 let modes = [];
 let presets = [];
 let voices = [];
@@ -153,6 +156,7 @@ function readPrompt() {
   mode = modes.find((m) => m.id === plan.mode);
   chooseMode(plan.mode, plan.start);
   modeCards($('#modes'), modes, mode.id, chooseMode);
+  drawPicks();
   if (plan.preset) { $('#preset').value = plan.preset; setUpForm(); }
 }
 function showUnderstood() {
@@ -164,17 +168,18 @@ function showUnderstood() {
     el('strong', { textContent: mode.name }),
     ` · ${start === 'own' ? 'Your own video, with a high voice and captions' : settings ? setupInShort(settings, looks) : wordForWord() ? scriptInShort() : `about ${townSeconds()} seconds, ${looks.find((l) => l.id === $('#new-look').value)?.label.toLowerCase()}`}`,
     picks.length && !settings && start === 'story' ? '. The town draws its own people, so your picture is not used'
-      : start === 'nostalgia' ? withWhom() : picks.some(isPicture) && start !== 'own' ? `, with ${nameIn(typed())}` : '',
+      : start === 'nostalgia' || start === 'scenes' ? withWhom() : picks.some(isPicture) && start !== 'own' ? `, with ${nameIn(typed())}` : '',
   ].filter(Boolean)));
   $('#let-app').hidden = !byHand;
   $('#hand-note').hidden = byHand;
 }
 // Saved characters and things that the text names, and the hero of new pictures.
 function withWhom() {
-  const drawn = picks.some(isPicture);
+  const drawn = start === 'scenes' ? picks.some((p) => isPicture(p) && roleOf(p) === 'who') : picks.some(isPicture);
   const names = profiles.filter((p) => (chosen ?? found).includes(p.id) && !(drawn && p.type === 'character')).map((p) => p.name);
   if (drawn) names.unshift(`${nameIn(typed())} from your pictures`);
-  return names.length ? `, with ${names.join(', ')}` : '';
+  const opens = start === 'scenes' && picks.some((p) => isPicture(p) && roleOf(p) === 'start') ? ', starting from your picture' : '';
+  return `${names.length ? `, with ${names.join(', ')}` : ''}${opens}`;
 }
 const scriptInShort = () => {
   const lines = scriptLines(typed());
@@ -207,14 +212,22 @@ async function addPicks(files) {
   picks.push(...[...files].filter((f) => /^(image|video)\//.test(f.type) || /\.(mov|mp4|m4v)$/i.test(f.name)).map((file) => ({ file, url: URL.createObjectURL(file) })));
   showPicks();
 }
+// In the scene editor a picture is the character, or what the first scene starts with. Only one can be the start.
+const ROLES = [['who', 'My character'], ['start', 'The first scene']];
+const roleOf = (p) => p.role ?? (/\b(scene|place|room|frame|this (picture|photo|image))\b/i.test(typed()) && p === picks.find(isPicture) ? 'start' : 'who');
 function showPicks() {
-  $('#picked').replaceChildren(...picks.map((p) => el('button', { type: 'button', title: `Take out ${p.file.name}`, onclick: () => {
+  drawPicks();
+  readPrompt();
+  if (picks.length && start === 'scenes') drawPicks();
+}
+function drawPicks() {
+  $('#picked').replaceChildren(...picks.map((p) => el('div', {}, [pickedOne(p), start === 'scenes' && isPicture(p) ? el('select', { class: 'role', 'aria-label': 'What this picture is', onchange: (e) => { if (e.target.value === 'start') for (const x of picks) x.role = 'who'; p.role = e.target.value; showPicks(); } }, ROLES.map(([value, textContent]) => el('option', { value, textContent, selected: roleOf(p) === value }))) : null])));
+}
+const pickedOne = (p) => el('button', { type: 'button', title: `Take out ${p.file.name}`, onclick: () => {
     URL.revokeObjectURL(p.url);
     picks = picks.filter((x) => x !== p);
     showPicks();
-  } }, [isPicture(p) ? el('img', { src: p.url, alt: p.file.name }) : el('video', { src: p.url, muted: true, preload: 'metadata' }), el('span', { textContent: '\u00d7', 'aria-hidden': 'true' })])));
-  readPrompt();
-}
+  } }, [isPicture(p) ? el('img', { src: p.url, alt: p.file.name }) : el('video', { src: p.url, muted: true, preload: 'metadata' }), el('span', { textContent: '\u00d7', 'aria-hidden': 'true' })]);
 $('#pick-files').addEventListener('click', () => $('#files').click());
 $('#files').addEventListener('change', safely(async (e) => { const files = [...e.target.files]; e.target.value = ''; await addPicks(files); }));
 const box = $('#ask');
@@ -227,7 +240,7 @@ async function askMissing() {
   if (byHand || start === 'own' || wordForWord()) return true;
   const said = {};
   if (!plan.sure) {
-    const names = { cinematic: 'Like a film', cartoon: 'A funny cartoon', pov: 'Something I remember', gaming: 'A childhood game', town: 'In this town' };
+    const names = { cinematic: 'Like a film', cartoon: 'A funny cartoon', ...(picks.some(isPicture) && { scenes: 'Bring my pictures to life' }), pov: 'Something I remember', gaming: 'A childhood game', town: 'In this town' };
     const kind = await ask('What kind of video is it?', [...Object.entries(names).map(([value, label]) => ({ value, label })), { value: plan.mode, label: 'You choose', best: true }]);
     if (!kind) return false;
     said.mode = kind;
@@ -536,8 +549,10 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
   if (star && !starPicture && pictures.length) starPicture = pictures[0].file;
   // Whoever is in the first picture is the one the prompt is about.
   const hero = formKind() === 'nostalgia';
-  const heroPictures = hero ? pictures.slice(0, 8) : [];
-  if (settings && !hero) for (const p of picks) {
+  const directed = formKind() === 'scenes';
+  const opening = directed ? pictures.find((p) => roleOf(p) === 'start') : null;
+  const heroPictures = hero || directed ? pictures.filter((p) => p !== opening).slice(0, 8) : [];
+  if (settings && !hero && !directed) for (const p of picks) {
     if (star && p.file === starPicture) continue;
     const who = isPicture(p) && !star && p === pictures[0];
     added.push({ kind: who ? 'character' : isPicture(p) ? 'image' : 'video', name: who ? nameIn(typed()) : p.file.name.replace(/\.\w+$/, ''), raw: p.file, plain: true });
@@ -547,7 +562,7 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
   const created = await api('/api/projects', {
     method: 'POST',
     body: {
-      uses: (hero && chosen) || undefined,
+      uses: ((hero || directed) && chosen) || undefined,
       exact: wordForWord() || undefined,
       idea: byHand || wordForWord() ? $('#idea').value : wishOf($('#idea').value),
       ...(!settings && !byHand && plan?.seconds && { episode: { length: { ideal: plan.seconds } } }),
@@ -555,17 +570,18 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
       then,
       mode: mode.id,
       preset: $('#preset').value || undefined,
-      wait: (added.length > 0 && !!settings) || heroPictures.length > 0,
+      wait: (added.length > 0 && !!settings) || heroPictures.length > 0 || !!opening,
       setup: settings?.setup,
       starter: formKind() === 'story' && $('#idea').value === HUSS ? 'huss' : undefined,
       options: settings ? { ...settings.options, kind: formKind() } : { kind: formKind(), movement: $('#new-movement').value, year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: formKind() === 'memory' && $('#new-view').value === 'yes', voice: $('#new-voice').value },
     },
   });
   const more = !!settings && added.length > 0;
-  if (star || more || heroPictures.length) {
+  if (star || more || heroPictures.length || opening) {
     try {
       if (star) await api(`/api/projects/${created.id}/reference`, { method: 'POST', raw: starPicture, type: starPicture.type });
       if (more) await sendAdded(created.id);
+      if (opening) await api(`/api/projects/${created.id}/opening`, { method: 'POST', raw: opening.file, type: opening.file.type });
       for (const { file } of heroPictures) await api(`/api/projects/${created.id}/pictures`, { method: 'POST', raw: file, type: file.type });
     } catch (err) {
       added = added.filter((a) => !a.plain);
@@ -623,7 +639,9 @@ function take(saved) {
   Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   // Making the pictures first gives scenes their own start.
-  if (!saveTimer) for (const s of saved.scenes || []) { const mine = project.scenes.find((x) => x.id === s.id); if (mine) mine.follows = s.follows; }
+  let moved = false;
+  if (!saveTimer) for (const s of saved.scenes || []) { const mine = project.scenes.find((x) => x.id === s.id); if (mine) { mine.follows = s.follows; if (mine.motion !== s.motion) { mine.motion = s.motion; moved = true; } if (s.direct) { mine.start = s.start; Object.assign(mine.direct, s.direct); } } }
+  if (moved) renderShots(); // a change that was typed at a clip is in its description now
   refresh();
 }
 
@@ -638,7 +656,7 @@ function render() {
     return showForm();
   }
   document.body.dataset.setup = project.setup ? 'yes' : 'no';
-  if (project.options.kind === 'nostalgia') library.reload().catch(() => {});
+  if (['nostalgia', 'scenes'].includes(project.options.kind)) library.reload().catch(() => {});
   project.cast ??= {};
   showKind(project.options.kind, project.options.look);
   const filmed = projectIsFilm();
@@ -649,10 +667,10 @@ function render() {
   $('#title').value = project.title;
   $('#idea-line').textContent = [project.modeName, isOwn() ? '' : project.idea].filter(Boolean).join(' · ');
   renderSetup();
-  $('#parts-title').textContent = isOwn() ? 'Your captions' : filmed ? 'Your story' : 'Your shots';
+  $('#parts-title').textContent = isScenes() ? 'Your scenes' : isOwn() ? 'Your captions' : filmed ? 'Your story' : 'Your shots';
   $('#add-shot').textContent = filmed ? 'Add a line' : 'Add a shot';
   $('#rewrite').textContent = filmed ? 'Write a new story from the idea' : 'Write new shots from the idea';
-  $('#voice-title').textContent = filmed ? 'Voice, music and captions' : project.setup ? 'Music and picture quality' : 'Voice, music and look';
+  $('#voice-title').textContent = isScenes() ? 'Music and clip quality' : filmed ? 'Voice, music and captions' : project.setup ? 'Music and picture quality' : 'Voice, music and look';
   renderLines();
   $('#people-title').textContent = project.options.kind === 'nostalgia' ? 'Your cartoon hero, the same in every scene' : 'What stays the same in every shot';
   for (const key of ['people', 'look', 'light', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).value = project.options[key];
@@ -696,6 +714,10 @@ function renderLines() {
 
 function renderShots() {
   cards = new Map();
+  if (isScenes()) {
+    $('#shots').replaceChildren();
+    return scenes.render();
+  }
   $('#shots').replaceChildren(...project.scenes.map(projectIsFilm() ? lineCard : shotCard));
   renderCast();
 }
@@ -727,6 +749,7 @@ function refresh() {
   $('#rewrite').disabled = busy;
   $('#delete').disabled = busy;
   for (const update of cards.values()) update();
+  if (isScenes()) scenes.refresh();
   renderMusic();
   $('#tests').replaceChildren(...(project.exports || []).filter((x) => !x.film).slice(0, 1).map((x) => el('a', { href: x.url, target: '_blank', textContent: 'Open the last card test' })));
 }
@@ -736,11 +759,12 @@ function refreshActions(busy) {
   const states = project.scenes.map((s) => project.shots[s.id] || {});
   const clips = states.filter((s) => !s.ready).length;
   const threeD = projectIs3d();
-  const pictures = threeD ? 0 : states.filter((s) => !s.picture).length;
+  const pictures = threeD ? 0 : project.scenes.filter((s, i) => !states[i].picture && s.start !== 'follow').length; // that one starts on a clip
   const video = (project.exports || []).find((x) => x.film);
   $('#actions').hidden = busy || (!clips && video?.key === project.filmKey);
-  $('#todo').textContent = video
-    ? 'You made changes. Press the button to put them in your video.'
+  $('#todo').textContent = isScenes() && !video && states.length === 1 && clips
+    ? 'Set up your scene below and press "Make this scene". Add more scenes when you like it, then make the whole video here.'
+    : video ? 'You made changes. Press the button to put them in your video.'
     : pictures && pictures < states.length ? 'Some shots have no picture yet. Make the pictures first to see them all, or make the video straight away.'
     : pictures ? 'Your shots are written. Next, turn them into a video.'
       : clips ? threeD ? 'Look at your shots below. When you like them, make the video.' : 'Look at the pictures below. When you like them, make the video.' : 'Everything is ready to become a video.';
@@ -812,19 +836,34 @@ function renderSettings() {
 const fileName = (extra = '') => `${project.title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}${extra}.mp4`;
 let shownFilm = null;
 // video: the newest one. full: the newest one in full size, when the newest is only a preview.
+let filmChange = null;
 function renderFilm(video, full) {
+  filmChange?.show(true, isActive(myRun()));
   $('#film').hidden = !video;
   const now = video && JSON.stringify([video.url, project.verdict]);
   if (!video || shownFilm === now) return;
   shownFilm = now;
   const { preview: small } = video;
+  // Pause where something is wrong and say it. The scene on screen is the one that changes.
+  const starts = (video.starts || []).filter((s) => project.scenes.some((x) => x.id === s.id));
+  const film = el('video', { src: video.url, poster: project.shots?.[project.scenes[0]?.id]?.picture || '', controls: true, playsInline: true, preload: 'metadata' });
+  const onScreen = () => project.scenes.find((s) => s.id === starts[sceneAt(starts.map((s) => s.at), film.currentTime)].id);
+  const which = el('p', { class: 'hint' });
+  const name = () => { const s = onScreen(); which.textContent = `Pause where something is wrong. Now it is about scene ${project.scenes.indexOf(s) + 1}, "${s.title}".`; };
+  filmChange = starts.length ? changeBox(onScreen, { moves: () => true, then: 'video', label: 'What should be different in this scene?' }) : null;
+  if (filmChange) {
+    film.addEventListener('timeupdate', name);
+    name();
+    filmChange.show(true, isActive(myRun()));
+  }
   $('#film').replaceChildren(
-    el('video', { src: video.url, poster: project.shots?.[project.scenes[0]?.id]?.picture || '', controls: true, playsInline: true, preload: 'metadata' }),
+    film,
     el('div', {}, [
       el('h2', { textContent: small ? 'Your quick preview' : 'Your video is ready' }),
       el('p', { textContent: [`${Math.round(video.durationSec)} seconds long.`, paidFor(project)].filter(Boolean).join(' ') }),
       ...(video.warnings || []).map((w) => el('p', { class: 'warn', textContent: w })),
       el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : 'Want something different? Change any shot below.' }),
+      ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
         video.plainUrl ? el('a', { class: 'button', href: video.plainUrl, download: fileName(' (no music)'), textContent: 'Save without music' }) : null,
@@ -841,7 +880,7 @@ function renderMusic() {
   $('#tune-choice').hidden = !!project.music;
   $('#music').replaceChildren(
     ...(project.music
-      ? [el('span', { textContent: `Music: ${project.music.name}` }), el('button', { textContent: 'Remove', onclick: safely(async () => take(await api(`${base()}/music`, { method: 'DELETE', body: {} }))) }), ...(['memory', 'nostalgia'].includes(project.options.kind) ? [] : [el('label', { class: 'tick' }, [el('input', {
+      ? [el('span', { textContent: `Music: ${project.music.name}` }), el('button', { textContent: 'Remove', onclick: safely(async () => take(await api(`${base()}/music`, { method: 'DELETE', body: {} }))) }), ...(slow() ? [] : [el('label', { class: 'tick' }, [el('input', {
         type: 'checkbox', checked: project.usualMusic, onchange: safely(async (e) => take(await api(`${base()}/usual-music`, { method: 'POST', body: { on: e.target.checked } }))),
       }), 'Use this music in all my new videos'])])]
       : [el('button', {
@@ -867,6 +906,18 @@ const startWork = safely(async (body) => {
   await refreshStatus();
   refresh();
 });
+
+// ---------- The scene editor ----------
+const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'), box: $('#scene'), world: $('#scene-world') }, {
+  project: () => project, busy: () => isActive(myRun()), working: () => (isActive(myRun()) ? myRun().workingOn : null), ready: () => !!engine?.ready,
+  voices: () => voices, looks: () => lookOptions('scenes', project.options.look).map((o) => ({ id: o.value, label: o.textContent })),
+  api, base, safely, changed, take, flush: () => flushSave(), pickFile, startWork, reloadLibrary: () => library.reload(),
+  parts: { change: changeBox, versions: versionPicker, recipe: recipeOf, voice: voiceControls },
+});
+$('#new-scenes').addEventListener('click', safely(async () => {
+  const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, options: { kind: 'scenes' } } });
+  await openProject(created.id);
+}));
 
 // ---------- One shot ----------
 const NAMES = {
@@ -1043,7 +1094,6 @@ function shotCard(scene, i) {
   const versions = el('div', { class: 'versions' });
   const voice = el('div', { class: 'row' });
   const reader = el('p', { class: 'hint' });
-  const change = el('input', { placeholder: 'For example: remove the lamp on the left', maxLength: 500, 'aria-label': `What to change in picture ${i + 1}` });
   const edit = (key, cast = (v) => v) => (e) => {
     scene[key] = cast(e.target.value);
     changed();
@@ -1060,14 +1110,7 @@ function shotCard(scene, i) {
   const recipes = el('div', { class: 'recipe' });
   let shownRecipes = '';
   const redoClip = el('button', { textContent: 'Try different movement', onclick: () => shotRun({ kind: 'clip' }) });
-  const applyChange = el('button', {
-    textContent: 'Change picture',
-    onclick: async () => {
-      if (!change.value.trim()) return change.focus();
-      await shotRun({ kind: 'picture', instruction: change.value });
-      change.value = '';
-    },
-  });
+  const change = changeBox(() => scene, { moves: () => !!project.shots[scene.id]?.clip });
   const ownPicture = el('button', {
     textContent: 'Use my photo',
     onclick: () => pickFile('image/*', async (file) => {
@@ -1106,7 +1149,7 @@ function shotCard(scene, i) {
     for (const b of [redoPicture, tryThree]) b.hidden = scene.follows && i > 0 && project.options.kind !== 'nostalgia';
     for (const b of [redoPicture, tryThree, redoClip]) b.disabled = busy || !engine?.ready;
     redoClip.hidden = scene.still;
-    applyChange.disabled = busy || !engine?.ready || !state.picture;
+    change.show(!threeD && !!state.picture, busy);
     ownPicture.disabled = busy;
 
     // Beside the result, what it should look like.
@@ -1143,15 +1186,13 @@ function shotCard(scene, i) {
   });
 
   return el('article', { class: 'card shot' }, [
-    el('div', {}, [media, versions, copied]),
+    el('div', {}, [media, versions, change, copied]),
     el('div', { class: 'shot-text' }, [
       el('input', { class: 'shot-title', value: scene.title, maxLength: 80, oninput: edit('title'), 'aria-label': `Title of shot ${i + 1}` }),
       ...(silent && !scene.narration ? [] : [field('Words', 'narration', 2), reader, said]),
       el('details', {}, [
         el('summary', { textContent: 'Change this shot' }),
         ...(projectIs3d() ? [stageControls(scene)] : [
-          el('label', { textContent: 'What should be different in the picture?' }),
-          el('div', { class: 'row change' }, [change, applyChange]),
           el('div', { class: 'row' }, [redoPicture, tryThree, redoClip, ownPicture]),
           el('label', { class: 'tick' }, [el('input', {
             type: 'checkbox', checked: !scene.still, onchange: (e) => { scene.still = !e.target.checked; changed(); },
@@ -1169,6 +1210,44 @@ function shotCard(scene, i) {
       ]),
     ]),
   ]);
+}
+
+// Right at a finished picture, clip or video: say what should be different, and it is made again from there.
+//   scene()   the scene it is about, asked when the button is pressed
+//   moves()   whether there is a clip, so a change can also be about its movement
+//   then      'video' to put the change into the finished video as well
+function changeBox(scene, { moves, then, label = 'What should be different?' }) {
+  let chosen = null; // picture or clip, when somebody corrects the guess
+  const text = el('textarea', { rows: 2, maxLength: 500, placeholder: 'Make the can much bigger', 'aria-label': label });
+  const what = el('p', { class: 'hint' });
+  const go = el('button', { class: 'primary', textContent: 'Change it' });
+  const kind = () => (!moves() ? 'picture' : chosen ?? (isAboutMovement(text.value) ? 'clip' : 'picture'));
+  const say = () => {
+    what.hidden = !text.value.trim() || !moves();
+    what.replaceChildren(kind() === 'clip' ? 'Changes the movement. ' : 'Changes the picture, then makes it move again. ',
+      el('button', { class: 'text', textContent: kind() === 'clip' ? 'It is about the picture' : 'It is about the movement', onclick: () => { chosen = kind() === 'clip' ? 'picture' : 'clip'; say(); } }));
+  };
+  text.addEventListener('input', () => { if (!text.value.trim()) chosen = null; say(); });
+  text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } });
+  go.addEventListener('click', safely(async () => {
+    if (!text.value.trim()) return text.focus();
+    go.disabled = true;
+    try {
+      await flushSave();
+      await api(`${base()}/runs`, { method: 'POST', body: { kind: kind(), sceneId: scene().id, instruction: text.value, then } });
+      text.value = '';
+      chosen = null;
+      say();
+    } finally {
+      go.disabled = false;
+    }
+    await refreshStatus();
+    refresh();
+  }));
+  say();
+  const box = el('div', { class: 'change-box' }, [el('label', {}, [label, text]), what, go]);
+  box.show = (on, busy) => { box.hidden = !on; go.disabled = busy || !engine?.ready; };
+  return box;
 }
 
 // How the picture or clip on screen was made, so a good one can be made again.

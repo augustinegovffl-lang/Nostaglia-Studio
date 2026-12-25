@@ -9,6 +9,9 @@ import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
 import { currentTake, isNarrated } from './narration.js';
 import { usedIn } from './library.js';
+import { isScenes } from './direct.js';
+import { spoken } from '../public/scene-words.js';
+import { castOf, sceneKey, showsSomebodyReal } from './scene-maker.js';
 import { describeEpisode, episodeKey } from './town-episode.js';
 
 export { addVersion, mediaDir, mediaOf };
@@ -32,6 +35,7 @@ export function setStar(project, file, made) {
 export function shotBefore(project, scene) {
   const before = scene.follows && !isStage(project.options) && project.scenes[project.scenes.indexOf(scene) - 1];
   if (!before || before.still) return null;
+  if (isScenes(project.options)) return isStill(project, before) ? null : before;
   const { pictures, picture } = mediaOf(project, before.id);
   return pictures.find((v) => v.file === picture)?.person ? null : before;
 }
@@ -40,6 +44,7 @@ export function keyOfPicture(project, scene) {
   // In gaming nostalgia, every scene has a picture of its own: what the film looks like when it gets there.
   if (project.options.kind === 'nostalgia') return pictureKey(scene, project.options, null, usedIn(project, scene), !!before);
   if (before) return fingerprint('last frame', currentClip(project, before)?.file);
+  if (isScenes(project.options)) return sceneKey(project, scene);
   const [star, added] = [currentStar(project)?.file, assetsKey(project, scene)];
   return pictureKey(scene, project.options, added ? [star, added] : star);
 }
@@ -47,12 +52,13 @@ export function keyOfPicture(project, scene) {
 export function currentPicture(project, scene) {
   const m = mediaOf(project, scene.id);
   const key = keyOfPicture(project, scene);
-  return fitting(m.pictures, m.picture, (v) => v.own || v.key === key);
+  return fitting(m.pictures, m.picture, (v) => (v.own && !isScenes(project.options)) || v.key === key);
 }
 
 // The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
 export function speechPlan(project, scene) {
   const { pitch } = project.options;
+  if (isScenes(project.options)) return [{ text: spoken(scene.narration), pitch, speed: 0.92, gain: 0, pause: 0, swing: 0, lift: 0 }];
   if (!isShort(project.options)) return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
   return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
     { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
@@ -85,7 +91,7 @@ const drawnKey = (project, scene) => stageKey(scene, project.options, project.ca
 
 // A still shot is a picture that the app zooms. 3D shots always move. A photo of a real person is
 // only ever zoomed, so nobody is shown doing something they never did.
-export const isStill = (project, scene) => !isStage(project.options) && (scene.still || currentPicture(project, scene)?.person === true);
+export const isStill = (project, scene) => !isStage(project.options) && (scene.still || (isScenes(project.options) ? showsSomebodyReal(project, scene) : currentPicture(project, scene)?.person === true));
 
 // What a clip starts on and ends on: { start, before, next }. In one long take it starts on the last frame of the clip before and
 // ends on the picture of the next scene, so there is no jump. Null while the clip before is missing.
@@ -141,7 +147,7 @@ export function dropUnusedMedia(project) {
   const ids = new Set(project.scenes.map((s) => s.id));
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech, m.take].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech, m.take, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];
@@ -151,8 +157,21 @@ export function dropUnusedMedia(project) {
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : [])]),
-  project.options.voice, project.options.pitch, project.options.captions, project.options.effects, ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
+  project.options.voice, project.options.pitch, project.options.captions, project.options.effects,
+  ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
 ));
+
+// What the scene editor shows on top of that: the person's own picture, who is copied, and the voice of the line.
+function describeScene(project, scene, url) {
+  const { base } = mediaOf(project, scene.id);
+  const voice = currentSpeech(project, scene);
+  return {
+    base: base ? { url: url({ file: base.whole }), frame: base.frame, face: base.face, made: base.made === true } : null,
+    uses: castOf(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })),
+    voice: voice && { url: url(voice), seconds: voice.seconds },
+    still: isStill(project, scene),
+  };
+}
 
 // What the page needs to show for each shot.
 export function describeMedia(project) {
@@ -172,6 +191,7 @@ export function describeMedia(project) {
       oldPicture: picture || stage ? null : url(m.pictures.at(-1)),
       made: { picture: picture?.made, clip: still ? undefined : clip?.made },
       uses: project.options.kind === 'nostalgia' ? usedIn(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })) : [],
+      ...(isScenes(project.options) && describeScene(project, scene, url)),
       waits: project.options.kind !== 'nostalgia' && !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
       clips: stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),

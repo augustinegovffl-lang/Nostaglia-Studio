@@ -4,7 +4,7 @@ Say in one box what you want to make, and get a finished vertical video. Picture
 
 1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them.
 2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
-3. Change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
+3. Under every finished picture, clip and video is a box: type what should be different, and it is made again from there. In a finished video, pause at the scene you mean. You can also change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
 4. **Save to Downloads** when you like it, and say whether you liked the video. The next ones learn from it.
 
 A finished "In this town" script can be pasted into the same box. It is then said and filmed word for word.
@@ -18,6 +18,7 @@ A finished "In this town" script can be pasted into the same box. It is then sai
 | First-Person POV | Something you remember, through your own eyes |
 | Cartoon Shorts | Funny shorts in a drawn style |
 | Cinematic Shorts | A small film that the camera watches |
+| Scene Editor | Your own characters and pictures, brought to life and directed scene by scene |
 | Custom Creation | Every choice is yours |
 
 Each kind has its own settings, and nothing of one kind reaches another. Settings can be saved as a preset or as a new kind of video. They are in `src/modes.js`.
@@ -58,6 +59,17 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
 
 The picture model copies from two pictures at most, so the app puts up to four views of a character on one sheet, and the vehicle, props and place on another. Characters become 3D figures, unless you tick that they stay drawn. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
+
+## The Scene Editor
+
+For any character and any place. **Open the scene editor** starts with one empty scene, and a sentence in the box, such as "bring this picture to life", fills in all scenes by itself.
+
+- **Your character:** add 1 to 8 pictures and a name. Every new picture is copied from them and never from an earlier scene. **Fix how the character looks** redraws only the character in one picture.
+- **The first picture of a scene** can be your own picture as it is, your own picture with the character put into it, a new one from your words, or the last moment of the scene before.
+- **Directing:** say what happens in your own words, press a moment such as "A hug", or choose from the lists: the face at the start and what it becomes, eyes, body, your own movement and your hands. The words behind every choice are in `public/scene-words.js`.
+- **Your words and the reaction:** the clip is made with the reaction at one moment, and the voice is placed so that it lands there. Moving the voice never makes a clip again. **Play it with the words** plays both before the video is joined.
+- **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832, the most a 24 GB Mac can do well, and enlarged to 1080x1920.
+- **Photos of real people** are only zoomed. The face finder also finds faces of made-up characters, so you can say that nobody in a picture is real.
 
 ## Install or update on a Mac
 
@@ -151,6 +163,8 @@ src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
+src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
+src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
 src/elevenlabs.js    Records him with somebody's own ElevenLabs key, within its limits
 src/ready-stories.js Finished scripts behind "Surprise me"
@@ -198,10 +212,11 @@ test/                node:test tests
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |
 | GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options, episode }`, delete |
 | GET | `/api/projects/:id/film` | The timed plan of a Film town video, for the page to draw |
-| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip` or `join` |
+| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice` or `join`. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
 | GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames`, and says goodbye with `/api/draw/left` |
 | POST | `/api/projects/:id/stop` | Stop the current work |
 | POST | `/api/projects/:id/shots/:shot/picture` | Use an uploaded picture |
+| POST / PUT | `/api/projects/:id/shots/:shot/base` | Scene editor: upload a starting picture, or choose its part with `{ frame: { x, y, zoom }, made }` |
 | POST / DELETE | `/api/projects/:id/shots/:shot/recording` | Add or remove a voice recording |
 | POST | `/api/projects/:id/shots/:shot/version` | Go back to `{ kind, file }` |
 | POST / DELETE | `/api/projects/:id/music` | Add or remove music |

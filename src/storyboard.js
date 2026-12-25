@@ -5,6 +5,7 @@ import { cleanStage } from '../public/stage-words.js';
 import { cleanNotes } from '../public/film/choices.js';
 import { newId } from './storage.js';
 import { nameIn } from './library.js';
+import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
 import { carriesCan, DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
@@ -72,7 +73,7 @@ export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;
 // Told fast, with a high voice, whooshes and a tune, like the town shorts.
-export const isShort = (options) => !['memory', 'nostalgia'].includes(options.kind);
+export const isShort = (options) => !['memory', 'nostalgia', 'scenes'].includes(options.kind);
 export const NO_TEXT = 'No text, no captions, no logos.';
 
 const STORY_PITCH = 1.4;
@@ -81,7 +82,8 @@ const OTHER_3D = 'toys'; // for videos that the film look can't make
 export const DEFAULTS = {
   kind: 'memory', // or 'story': a funny "In this town" short, 'star': a funny short about somebody in a picture,
   // 'own': a clip the person filmed, with a high voice, captions and music,
-  // or 'nostalgia': a cartoon hero in the real world, without narration (src/nostalgia.js)
+  // 'nostalgia': a cartoon hero in the real world, without narration (src/nostalgia.js),
+  // or 'scenes': the scene editor, where every scene starts from a picture and is directed (src/direct.js)
   person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
   effects: true, // stories only: whooshes
@@ -97,7 +99,7 @@ export const DEFAULTS = {
   voice: '', // name of a Mac voice, or empty for none
   pitch: 1, // how much higher the voice is played, 1 to 2
   captions: true,
-  narrator: false, // nostalgia only: the grown-up player talks to the hero (src/narration.js)
+  narrator: false, // nostalgia and scenes only: the viewer talks to the hero (src/narration.js)
 };
 
 const BEATS = [
@@ -158,6 +160,8 @@ export function sanitizeScenes(scenes) {
       stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks
       notes: cleanNotes(s?.notes), // what somebody changed by hand, for the film look
       follows: s?.follows === true, // starts on the last frame of the shot before it, as one long take
+      // Only in the scene editor: where the starting picture comes from, and how the scene is acted.
+      ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct) }),
       still: s?.still === true, // a picture that the app zooms, instead of a clip
       durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
       color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
@@ -171,10 +175,10 @@ export function sanitizeOptions(input = {}, current = {}) {
   // "In this town" shorts are known for a fast, high voice, so new stories start with one.
   if (['story', 'star', 'own'].includes(input.kind) && current.pitch === undefined) o.pitch = STORY_PITCH;
   // Nobody talks over a nostalgia video unless they ask for it.
-  if (input.kind === 'nostalgia' && current.captions === undefined) o.captions = false;
+  if (['nostalgia', 'scenes'].includes(input.kind) && current.captions === undefined) o.captions = false;
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
   if (Object.hasOwn(LIGHTS, input.light)) o.light = input.light;
-  if (['memory', 'story', 'star', 'own', 'nostalgia'].includes(input.kind)) o.kind = input.kind;
+  if (['memory', 'story', 'star', 'own', 'nostalgia', 'scenes'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
   if (['calm', 'quick'].includes(input.pace)) o.pace = input.pace; // only in videos made in a mode; otherwise the kind decides
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
@@ -189,8 +193,13 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (isShort(o)) o.firstPerson = false;
   if (o.kind === 'nostalgia') Object.assign(o, { look: 'blend', firstPerson: true });
   else {
-    o.narrator = false;
+    if (!isScenes(o)) o.narrator = false;
     if (o.look === 'blend') o.look = DEFAULTS.look;
+  }
+  if (isScenes(o)) {
+    o.firstPerson = true;
+    if (isStage(o)) o.look = 'real';
+    Object.assign(o, cleanWorld(input, current));
   }
   // The film town has its own people, so it only tells "In this town" stories.
   if (isFilm(o) && o.kind !== 'story') o.look = o.kind === 'memory' ? DEFAULTS.look : OTHER_3D;
@@ -265,10 +274,16 @@ export const starPrompt = (options) => [
   LOOKS[options.look].prompt, NO_TEXT,
 ].join(' ');
 
-export const editPrompt = (instruction) =>
-  `${instruction} Keep everything else in image 1 exactly the same: people, faces, hands, clothing, place, light and framing. ${NO_TEXT}`;
+// Told only "bigger", FLUX changes almost nothing, so it is said how a larger thing looks. shown: what image 2 shows, if there is one.
+const LARGER = /\b(bigger|larger|huge|giant|too small|life[- ]?sized?|full[- ]?sized?)\b|\bbig\b(?! (smile|grin|hug|wave|eyes))/i;
+export const editPrompt = (instruction, shown) => [
+  `Change image 1: ${instruction.trim().replace(/[^.!?]$/, '$&.')}`,
+  LARGER.test(instruction) && 'What has to be larger is clearly larger than in image 1, at least twice as wide, closer to the camera, and it covers what is behind it.',
+  shown && `Image 2 shows the ${shown}. Copy its shape, parts and colours from there.`,
+  'The change is easy to see. Keep everything else in image 1 the same: people, faces, clothing, place, light and camera position.', NO_TEXT,
+].filter(Boolean).join(' ');
 
-export const clipPrompt = (scene, options, next) => (options.kind === 'nostalgia' ? heroClipPrompt(scene, next) : [
+export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneClipPrompt(scene, options) : options.kind === 'nostalgia' ? heroClipPrompt(scene, next) : [
   'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
   'One continuous shot, no cuts, no scene change.',
   isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
@@ -287,7 +302,7 @@ export const pictureKey = (scene, o, star, uses = [], later = false) => fingerpr
   ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(later ? ['later'] : [])] : []),
 );
 // next: the picture that the clip ends on, in one long take.
-export const clipKey = (scene, o, pictureFile, next) => fingerprint(pictureFile, ...(next ? [{ next }] : []), scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []));
+export const clipKey = (scene, o, pictureFile, next) => fingerprint(pictureFile, ...(next ? [{ next }] : []), scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []), ...(isScenes(o) ? [directKey(scene)] : []));
 
 export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 3', scene.stage, cast, o.look, seconds);
 
