@@ -4,6 +4,8 @@ import { $, el } from './dom.js';
 import { aboutStory, inShort, settingsPanel, shotChoices } from './episode-page.js';
 import { assetBox, modeCards, saveBox, setupInShort, setupPanel } from './mode-page.js';
 import { WORDS } from './stage-words.js';
+import { nameIn, understand, wishOf } from './understand.js';
+import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-page.js';
 
 let project = null;
 let film = null; // for the film look: the plan of the open video, with a picture for every cut
@@ -113,13 +115,116 @@ const formKind = () => start;
 const looksOf = (kind) => looks.filter((l) => mode.looks.includes(l.id) || (kind === 'star' && l.stage && !l.film));
 const presetNow = () => presets.find((p) => p.id === $('#preset').value);
 
+// ---------- One box: the app reads what is typed and chooses everything itself ----------
+let plan = null; // what the words decide, see understand.js
+let byHand = false; // true once somebody chooses something themselves; then nothing is changed for them
+let picks = []; // pictures and videos dropped into the box: { file, url }
+let learned = {}; // what worked before, by mode
+let writer = null;
+const isPicture = ({ file }) => file.type.startsWith('image/');
+const typed = () => $('#idea').value.trim();
+
+function readPrompt() {
+  if (byHand || !modes.length) return showUnderstood();
+  const next = understand(typed(), { modes, presets });
+  next.look = learned[next.mode]?.look;
+  if (plan?.asked) Object.assign(next, plan.asked, { asked: plan.asked, sure: true });
+  if (!typed() && picks.some((p) => !isPicture(p))) Object.assign(next, { mode: 'custom', start: 'own' });
+  else if (modes.find((m) => m.id === next.mode).starts.includes('star') && next.mode !== 'custom' && picks.some(isPicture)) next.start = 'star';
+  const same = plan && JSON.stringify(next) === JSON.stringify(plan);
+  plan = next;
+  if (same) return showUnderstood();
+  mode = modes.find((m) => m.id === plan.mode);
+  chooseMode(plan.mode, plan.start);
+  modeCards($('#modes'), modes, mode.id, chooseMode);
+  if (plan.preset) { $('#preset').value = plan.preset; setUpForm(); }
+}
+function showUnderstood() {
+  const nothing = !typed() && !picks.length && !byHand;
+  $('#understood').replaceChildren(...(nothing || !mode ? [] : [
+    el('strong', { textContent: mode.name }),
+    ` · ${start === 'own' ? 'Your own video, with a high voice and captions' : settings ? setupInShort(settings, looks) : `about ${townSeconds()} seconds, ${looks.find((l) => l.id === $('#new-look').value)?.label.toLowerCase()}`}`,
+    picks.length && !settings && start === 'story' ? '. The town draws its own people, so your picture is not used' : picks.some(isPicture) && start !== 'own' ? `, with ${nameIn(typed())}` : '',
+  ].filter(Boolean)));
+  $('#let-app').hidden = !byHand;
+  $('#hand-note').hidden = byHand;
+}
+const townSeconds = () => plan?.seconds || usual?.mine.length.ideal || 70;
+
+let reading = null;
+$('#idea').addEventListener('input', () => {
+  if (plan?.asked) plan = null; // the answers were about another text
+  clearTimeout(reading);
+  reading = setTimeout(readPrompt, 250);
+});
+for (const event of ['change', 'input']) $('#by-hand').addEventListener(event, (e) => {
+  if (!e.isTrusted || byHand || e.target.closest('#usual, #own-file, #star-file')) return;
+  byHand = true;
+  showUnderstood();
+});
+$('#let-app').addEventListener('click', () => { byHand = false; plan = null; readPrompt(); });
+
+function addPicks(files) {
+  picks.push(...[...files].filter((f) => /^(image|video)\//.test(f.type) || /\.(mov|mp4|m4v)$/i.test(f.name)).map((file) => ({ file, url: URL.createObjectURL(file) })));
+  showPicks();
+}
+function showPicks() {
+  $('#picked').replaceChildren(...picks.map((p) => el('button', { type: 'button', title: `Take out ${p.file.name}`, onclick: () => {
+    URL.revokeObjectURL(p.url);
+    picks = picks.filter((x) => x !== p);
+    showPicks();
+  } }, [isPicture(p) ? el('img', { src: p.url, alt: p.file.name }) : el('video', { src: p.url, muted: true, preload: 'metadata' }), el('span', { textContent: '\u00d7', 'aria-hidden': 'true' })])));
+  readPrompt();
+}
+$('#pick-files').addEventListener('click', () => $('#files').click());
+$('#files').addEventListener('change', (e) => { addPicks(e.target.files); e.target.value = ''; });
+const box = $('#ask');
+for (const event of ['dragenter', 'dragover']) box.addEventListener(event, (e) => { e.preventDefault(); box.classList.add('over'); });
+for (const event of ['dragleave', 'drop']) box.addEventListener(event, () => box.classList.remove('over'));
+box.addEventListener('drop', (e) => { e.preventDefault(); addPicks(e.dataTransfer.files); });
+
+// Only what the words did not say, and never more than two questions.
+async function askMissing() {
+  if (byHand || start === 'own') return true;
+  const said = {};
+  if (!plan.sure) {
+    const names = { cinematic: 'Like a film', cartoon: 'A funny cartoon', pov: 'Something I remember', gaming: 'A childhood game', town: 'In this town' };
+    const kind = await ask('What kind of video is it?', [...Object.entries(names).map(([value, label]) => ({ value, label })), { value: plan.mode, label: 'You choose', best: true }]);
+    if (!kind) return false;
+    said.mode = kind;
+  }
+  if (!plan.seconds) {
+    const id = said.mode || plan.mode;
+    const before = learned[id]?.seconds;
+    const usually = before || (id === 'town' ? usual.mine.length.ideal : modes.find((m) => m.id === id).settings.setup?.seconds || 30);
+    const seconds = await ask('How long should it be?', [...(id === 'town' ? [30, 50, 70, 90] : [15, 30, 60, 90]).map((value) => ({ value, label: `${value} seconds` })), { value: usually, label: before ? `Like last time (${usually})` : `You choose (${usually})`, best: true }]);
+    if (!seconds) return false;
+    said.seconds = seconds;
+  }
+  if (Object.keys(said).length) {
+    plan = { ...plan, asked: said };
+    readPrompt();
+  }
+  return true;
+}
+
+function showWriter(now) {
+  writer = now;
+  $('#writer-line').textContent = `${aboutWriter(writer)} Pictures, video and voice are made on this Mac for free.`;
+  $('#cost').textContent = `Claude has cost $${writer.spentUsd.toFixed(2)} this month, and your limit is $${writer.limitUsd.toFixed(2)}. Everything else is free.`;
+}
+$('#writer-open').addEventListener('click', () => writerWindow($('#writer'), {
+  now: writer,
+  save: async (change) => { showWriter(await api('/api/writer', { method: 'PUT', body: change })); return writer; },
+}));
+
 function takeModes(all) {
   ({ modes, presets } = all);
   modeCards($('#modes'), modes, mode?.id, chooseMode);
 }
-function chooseMode(id) {
+function chooseMode(id, from) {
   mode = modes.find((m) => m.id === id) || modes[0];
-  start = mode.starts[0];
+  start = from || mode.starts[0];
   $('#starts').hidden = mode.starts.length < 2;
   $('#starts').replaceChildren(...mode.starts.map((kind) => el('label', {}, [el('input', { type: 'radio', name: 'kind', value: kind, checked: kind === start, onchange: () => { start = kind; setUpForm(); } }), STARTS[kind]])));
   listPresets();
@@ -153,6 +258,10 @@ function setUpSettings() {
   document.body.dataset.setup = settings ? 'yes' : 'no';
   if (!settings) return;
   const { options } = settings;
+  if (plan && !byHand) {
+    Object.assign(options, plan.options, !plan.options.look && plan.look && { look: plan.look });
+    if (plan.seconds) settings.setup.seconds = Math.min(90, Math.max(5, plan.seconds));
+  }
   if (options.voice === 'first') options.voice = voices[0]?.name || '';
   const list = looksOf(start);
   if (!list.some((l) => l.id === options.look)) options.look = (start === 'star' && list.find((l) => l.id === 'film3d') || list[0]).id;
@@ -210,7 +319,7 @@ async function sendAdded(id) {
   for (const one of added) {
     const { assets } = await sendAsset(id, one);
     // The first picture sets the style, as its card says.
-    if (one.kind === 'image' && !styled) {
+    if (one.kind === 'image' && !styled && !one.plain) {
       styled = true;
       await api(`/api/projects/${id}/assets/${assets.at(-1).id}`, { method: 'PUT', body: { use: true } });
     }
@@ -225,19 +334,16 @@ function showForm() {
   const look = settings ? settings.options.look : $('#new-look').value;
   showKind(formKind(), look);
   const [first, second] = document.querySelectorAll('#new-form [name=go]');
+  showUnderstood();
   first.textContent = isFilm(look) ? 'Make a quick preview' : 'Make my video';
   second.textContent = isFilm(look) ? 'Only write the story' : 'Show me the pictures first';
 }
 
 function setUpForm() {
-  if ($('#idea').value.startsWith('In this town')) $('#idea').value = '';
   const kind = formKind();
   const form = mode.base === 'town' || kind === 'star' || kind === 'own' ? FORMS[kind] : { ...FORMS.memory, title: mode.ask, placeholder: mode.example, hint: mode.base === 'pov' ? FORMS.memory.hint : 'Say who is in it, where it is and what happens. The app writes the shots.' };
-  $('#idea').required = kind !== 'own';
-  $('#idea-title').textContent = form.title;
   usualHint = form.hint;
   $('#idea-hint').textContent = usualHint;
-  $('#idea').placeholder = form.placeholder;
   $('#surprise-row').hidden = kind !== 'story';
   $('#scene-count').replaceChildren(...form.lengths.map(([value, label]) => el('option', { value, textContent: label })));
   $('#new-look').replaceChildren(...lookOptions(kind));
@@ -303,10 +409,10 @@ async function makeOwn() {
 $('#star-pick').addEventListener('click', () => $('#star-file').click());
 $('#star-file').addEventListener('change', (e) => { if (e.target.files[0]) setStar(e.target.files[0]); e.target.value = ''; });
 document.addEventListener('paste', (e) => {
-  const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
-  if (!file || $('#new-form').hidden || formKind() !== 'star') return;
+  const { files } = e.clipboardData;
+  if (!files.length || $('#new-form').hidden) return;
   e.preventDefault();
-  setStar(file);
+  addPicks(files);
 });
 $('#surprise').addEventListener('click', () => {
   // Ideas with a finished story come first, each of them once.
@@ -315,24 +421,42 @@ $('#surprise').addEventListener('click', () => {
   $('#idea-hint').textContent = readyRules.length ? 'The story for this one is written already. Change the idea and the app writes a new one.' : FORMS.story.hint;
   readyRules = readyRules.filter((r) => r !== rule);
   $('#idea').value = `In this town, ${rule}`;
+  readPrompt();
 });
 
 // The huss story is already written, so its shots go straight to the picture maker.
 const HUSS = 'In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky';
-$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
+$('#huss').addEventListener('click', () => { $('#idea').value = HUSS; readPrompt(); $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = usualHint; });
 
 $('#new-form').addEventListener('submit', safely(async (e) => {
   e.preventDefault();
-  if (formKind() === 'own') return makeOwn();
-  const star = formKind() === 'star';
-  if (star && !starPicture) throw new Error('Choose a picture of your star first.');
   const button = e.submitter?.value || 'video';
+  clearTimeout(reading);
+  readPrompt();
+  if (formKind() === 'own') {
+    ownClip ||= picks.find((p) => !isPicture(p))?.file;
+    await makeOwn();
+    return startOver();
+  }
+  if (!typed()) { $('#idea').focus(); throw new Error('Write what you want to make first.'); }
+  if ($('#idea').value !== HUSS && !(await askMissing())) return;
+  const star = formKind() === 'star';
+  const pictures = picks.filter(isPicture);
+  if (star && !starPicture && pictures.length) starPicture = pictures[0].file;
+  // Whoever is in the first picture is the one the prompt is about.
+  if (settings) for (const p of picks) {
+    if (star && p.file === starPicture) continue;
+    const who = isPicture(p) && !star && p === pictures[0];
+    added.push({ kind: who ? 'character' : isPicture(p) ? 'image' : 'video', name: who ? nameIn(typed()) : p.file.name.replace(/\.\w+$/, ''), raw: p.file, plain: true });
+  }
+  if (star && !starPicture) throw new Error('Choose a picture of your star first.');
   const then = !settings && isFilm($('#new-look').value) ? { video: 'preview', pictures: 'write' }[button] : button;
   const created = await api('/api/projects', {
     method: 'POST',
     body: {
-      idea: $('#idea').value,
+      idea: byHand ? $('#idea').value : wishOf($('#idea').value),
+      ...(!settings && !byHand && plan?.seconds && { episode: { length: { ideal: plan.seconds } } }),
       sceneCount: Number($('#scene-count').value),
       then,
       mode: mode.id,
@@ -349,6 +473,7 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
       if (star) await api(`/api/projects/${created.id}/reference`, { method: 'POST', raw: starPicture, type: starPicture.type });
       if (more) await sendAdded(created.id);
     } catch (err) {
+      added = added.filter((a) => !a.plain);
       await api(`/api/projects/${created.id}`, { method: 'DELETE', body: {} }); // nothing can be made without the picture
       throw err;
     }
@@ -356,10 +481,18 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
     setStar(null);
     if (more) { added = []; countAdded(); showAdded(); }
   }
-  $('#idea').value = '';
+  startOver();
   await refreshStatus();
   await openProject(created.id);
 }));
+function startOver() {
+  $('#idea').value = '';
+  for (const { url } of picks) URL.revokeObjectURL(url);
+  picks = [];
+  byHand = false;
+  plan = null;
+  showPicks();
+}
 
 // ---------- Saving: happens by itself shortly after typing ----------
 function changed() {
@@ -389,8 +522,8 @@ async function flushSave() {
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots } = saved;
-  Object.assign(project, { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   refresh();
 }
@@ -578,14 +711,15 @@ let shownFilm = null;
 // video: the newest one. full: the newest one in full size, when the newest is only a preview.
 function renderFilm(video, full) {
   $('#film').hidden = !video;
-  if (!video || shownFilm === video.url) return;
-  shownFilm = video.url;
+  const now = video && JSON.stringify([video.url, project.verdict]);
+  if (!video || shownFilm === now) return;
+  shownFilm = now;
   const { preview: small } = video;
   $('#film').replaceChildren(
     el('video', { src: video.url, poster: project.shots?.[project.scenes[0]?.id]?.picture || '', controls: true, playsInline: true, preload: 'metadata' }),
     el('div', {}, [
       el('h2', { textContent: small ? 'Your quick preview' : 'Your video is ready' }),
-      el('p', { textContent: `${Math.round(video.durationSec)} seconds long` }),
+      el('p', { textContent: [`${Math.round(video.durationSec)} seconds long.`, paidFor(project)].filter(Boolean).join(' ') }),
       ...(video.warnings || []).map((w) => el('p', { class: 'warn', textContent: w })),
       el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : 'Want something different? Change any shot below.' }),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
@@ -595,6 +729,7 @@ function renderFilm(video, full) {
       ...(video.plainUrl ? [
         el('p', { class: 'hint', textContent: 'Want a famous song? Save without music, then add the song in TikTok or YouTube when you post.' }),
       ] : []),
+      isOwn() ? null : verdictBox(project.verdict, safely(async (body) => { take(await api(`${base()}/verdict`, { method: 'PUT', body })); learned = await api('/api/learned'); })),
     ]),
   );
 }
@@ -1089,13 +1224,10 @@ function showUsual() {
     },
   });
   takeModes(await api('/api/modes'));
-  chooseMode('town');
-  takeModes({ modes, presets });
+  learned = await api('/api/learned');
+  showWriter(await api('/api/writer'));
+  readPrompt();
   await refreshStatus();
-  const budget = await api('/api/budget');
-  $('#cost').textContent = budget.paidGenerationEnabled && budget.paidProvider
-    ? `Paid service on: ${budget.paidProvider}. Spent $${budget.spentUsd.toFixed(2)} of a $${budget.hardCapUsd.toFixed(2)} limit.`
-    : `$0.00. No paid service is connected, and the spending limit is $${budget.hardCapUsd.toFixed(2)}.`;
   const id = location.hash.slice(1);
   if (id) await openProject(id).catch(() => { project = null; render(); });
   await loadProjects();

@@ -1,4 +1,4 @@
-// Turns an idea into shots with the Gemma 3 model that is already on this Mac.
+// Turns an idea into shots, with the Gemma 3 model that is already on this Mac or with Claude when somebody chose that.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,8 @@ import { newSeed } from './comfy.js';
 import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
 import { READY } from './ready-stories.js';
+import { claudeFor, claudeWrites } from './claude.js';
+import { again, checkLines, checkShots } from './story-check.js';
 import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
@@ -185,20 +187,71 @@ export function parseShots(answer, count) {
   };
 }
 
-export async function writeShots({ idea, count, options, episode, brief }, onChild) {
+// Who can write: Claude when it is switched on, and always the free one after it. ask(prompt) gives the answer as text.
+// tries: how often a story that falls short is written again.
+function writers(id, onStop) {
   const model = writerModelDir();
+  const claude = claudeWrites() ? claudeFor(id, onStop) : null;
+  return [
+    claude && { name: 'claude', ask: claude.ask, more: claude.more, spent: claude.spent, tries: 2 },
+    { name: 'gemma', tries: 3, more: () => true, spent: () => 0, ask: (prompt) => {
+      if (!model) throw new Error('the AI writer (Gemma 3) was not found');
+      return ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL')));
+    } },
+  ].filter(Boolean);
+}
+
+// job: { id, idea, count, options, episode, brief, people }. Gives the story, who wrote it, what it cost, and what is still wrong with it.
+export async function writeShots({ id, idea, count, options, episode, brief, people, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
-  if (!model) throw new Error('the AI writer (Gemma 3) was not found');
-  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, wishes: brief?.wishes }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
-  const prompt = writerPrompt({ idea, count, ...options, brief });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
-    const shots = parseShots(answer, count);
-    if (shots) return shots;
+  let costUsd = 0;
+  let failed = null;
+  for (const writer of writers(id, onStop)) {
+    try {
+      const story = options.kind === 'memory'
+        ? await writePictures({ idea, count, options, brief, people, learned }, writer)
+        : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
+      return { ...story, by: writer.name, costUsd: costUsd + writer.spent(), instead: failed?.message || null };
+    } catch (err) {
+      costUsd += writer.spent();
+      if (stopped() || writer.name === 'gemma') throw Object.assign(err, { costUsd, instead: failed?.message });
+      failed = err;
+    }
   }
-  throw new Error(UNREADABLE);
+}
+
+// Ask, look at what came back, and ask again with what is wrong. The best one counts.
+async function write(prompt, read, look, { ask: tell, tries = 2, more = () => true }) {
+  let best = null;
+  let next = prompt;
+  for (let attempt = 0; attempt < Math.max(2, tries); attempt += 1) {
+    if (attempt && !more(next.system, next.user)) break;
+    let answer;
+    try {
+      answer = await tell(next);
+    } catch (err) {
+      if (!best) throw err;
+      break;
+    }
+    const story = read(answer);
+    if (!story) continue;
+    const found = look(story);
+    if (!best || found.length < best.found.length) best = { story, found };
+    if (!found.length || attempt === tries - 1) break;
+    next = again(prompt, answer, found);
+  }
+  if (!best) throw new Error(UNREADABLE);
+  return best;
+}
+
+async function writePictures({ idea, count, options, brief, people, learned }, writer) {
+  const prompt = writerPrompt({ idea, count, ...options, brief });
+  if (learned.length) prompt.user += `\n\n${learned.join('\n')}`;
+  const { story, found } = await write({ ...prompt, max_tokens: 600 + count * 350 }, (answer) => parseShots(answer, count),
+    ({ scenes }) => (brief ? checkShots(scenes, { count, brief, people }) : []), writer);
+  return { ...story, found };
 }
 
 const UNREADABLE = 'the AI writer gave an answer that could not be read';
@@ -242,20 +295,16 @@ const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null
 // In the film look a director works out the pictures (src/town-director.js).
 const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
 
-export async function writeStory({ idea, count, look, kind, words, wishes = [] }, tell) {
-  const twice = async (prompt, read) => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const result = read(await tell(prompt));
-      if (result) return result;
-    }
-    throw new Error(UNREADABLE);
-  };
+export async function writeStory({ idea, count, look, kind, words, wishes = [] }, tell, writer = {}) {
   const film = LOOKS[look].film;
   // What the person wants from this video, added to both questions.
   const wish = (prompt) => (wishes.length ? { ...prompt, user: `${prompt.user}\n\nWhat this video needs:\n${wishes.join('\n')}` } : prompt);
-  const lines = (kind !== 'star' && readyLines(idea, count)) || await twice({ ...wish(linesPrompt({ idea, count, kind, film, words })), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
-  if (film) return linesOnly(lines);
-  return twice({ ...wish(storyPrompt({ look, lines, kind })), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
+  const ready = kind !== 'star' && readyLines(idea, count);
+  const { story: lines, found } = ready ? { story: ready, found: [] }
+    : await write({ ...wish(linesPrompt({ idea, count, kind, film, words })), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind), (l) => checkLines(l, { count, kind, range: words || null }), { ...writer, ask: tell });
+  if (film) return { ...linesOnly(lines), found };
+  const { story } = await write({ ...wish(storyPrompt({ look, lines, kind })), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind), () => [], { ...writer, ask: tell, tries: 2 });
+  return { ...story, found };
 }
 
 function ask(job, onChild) {

@@ -1,4 +1,4 @@
-// Nostalgia Studio: local-first server. No dependencies, no paid APIs.
+// Nostalgia Studio: local-first server. The only paid service is Claude as the script writer (src/claude.js), and only with the user's own key.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,8 @@ import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, p
 import { hussStory } from './src/huss.js';
 import { READY } from './src/ready-stories.js';
 import { RULES, ruleOf } from './src/stories.js';
+import { changeClaude, claudeStatus } from './src/claude.js';
+import { judge, usualChoices } from './src/learn.js';
 import * as budget from './src/budget.js';
 import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAssets, removeAsset } from './src/assets.js';
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
@@ -196,6 +198,11 @@ async function handle(req, res) {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
       return send(res, 200, { looks, rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
     }
+    // Who writes the scripts. The key only ever goes in, never out.
+    if (a === 'writer' && m === 'GET') return send(res, 200, claudeStatus());
+    if (a === 'writer' && m === 'PUT') return send(res, 200, await changeClaude(await readBody(req)));
+    // What worked before in each mode.
+    if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
     // The production modes, what each of them starts with, and what somebody saved.
     if (a === 'modes' && !b && m === 'GET') return send(res, 200, listModes());
     if (a === 'modes' && b && m === 'PUT') return send(res, 200, saveUsual(b, await readBody(req)));
@@ -264,7 +271,7 @@ async function handle(req, res) {
           ...(ready && { seed: ready.title }),
           ...(start && { mode: start.mode }),
           ...(start?.setup && { setup: start.setup }),
-          ...(start?.episode && isFilm(options) && { episode: adjustSettings(start.episode) }),
+          ...((start?.episode || body.episode) && isFilm(options) && { episode: adjustSettings(start?.episode || episodeSettings().mine, body.episode) }),
           exports: [],
           createdAt: new Date().toISOString(),
         }));
@@ -303,6 +310,12 @@ async function handle(req, res) {
           store.deleteProject(b);
           return send(res, 200, { ok: true });
         }
+      }
+      if (b && c === 'verdict' && m === 'PUT') {
+        const body = await readBody(req);
+        const project = needProject(b);
+        judge(project, body);
+        return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'runs' && m === 'POST') {
         const body = await readBody(req);

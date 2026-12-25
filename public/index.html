@@ -12,11 +12,14 @@
   <header class="topbar">
     <h1>Nostalgia Studio</h1>
     <span class="badge" id="engine">Checking the AI tools</span>
+    <button id="writer-open" class="quiet">Script writer</button>
     <button id="quit" class="quiet">Quit</button>
   </header>
 
   <p id="offline" class="banner bad" hidden>Nostalgia Studio is not running. Open it again from its icon, then reload this page.</p>
   <p id="missing" class="banner bad" hidden></p>
+
+  <dialog id="writer" class="card"></dialog>
 
   <div class="layout">
     <aside class="sidebar">
@@ -26,80 +29,86 @@
 
     <main>
       <form id="new-form" class="card new-form">
-        <h2>What do you want to make?</h2>
-        <div id="modes" class="kinds" role="radiogroup" aria-label="What do you want to make?"></div>
-        <div id="starts" class="starts" role="radiogroup" aria-label="How do you want to start?"></div>
-        <div class="for-star star-picture">
-          <h2>Who is the star?</h2>
-          <button type="button" id="star-pick" class="star-pick"><img id="star-preview" alt="" hidden><span id="star-text">Choose a picture, or paste one here</span></button>
-          <input type="file" id="star-file" accept="image/*" hidden>
-          <p class="hint">Use a clear picture with only the star in it. A photo of a real person becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
+        <h2><label for="idea">What do you want to make?</label></h2>
+        <div id="ask" class="ask">
+          <textarea id="idea" rows="4" maxlength="1500" placeholder="Hey, make a video of me finding Bill on the hill, out of gas, and I bring him the red can"></textarea>
+          <div id="picked" class="picked"></div>
+          <div class="row"><button type="button" id="pick-files">Add a picture or video</button><button type="button" id="surprise" class="quiet">Give me an idea</button></div>
+          <input type="file" id="files" accept="image/*,video/*,.mov,.mp4,.m4v" multiple hidden>
         </div>
-        <div class="for-own star-picture">
-          <h2>Which video?</h2>
-          <button type="button" id="own-pick" class="star-pick"><video id="own-preview" muted playsinline hidden></video><span id="own-text">Choose a video you filmed</span></button>
-          <input type="file" id="own-file" accept="video/*,.mov,.mp4,.m4v" hidden>
-          <p class="hint">Up to 3 minutes. The app makes your voice high and writes what you say on the screen. You can add music too. Your picture stays as you filmed it.</p>
-        </div>
-        <div class="not-own">
-        <h2 id="idea-title">What do you remember?</h2>
-        <textarea id="idea" rows="5" maxlength="1500" required
-          placeholder="Building a blanket fort with my sister on a rainy Saturday in 1998, with torches and a stack of comics"></textarea>
-        <div class="row" id="surprise-row"><button type="button" id="surprise">Surprise me</button><button type="button" id="huss">Use the huss story</button></div>
-        <p class="hint" id="idea-hint"></p>
-        </div>
-        <label id="preset-row" class="not-own" hidden>Start from <select id="preset"></select></label>
-        <button type="button" id="preset-delete" class="quiet not-own" hidden>Delete this preset</button>
-        <div class="with-setup">
-          <details>
-            <summary id="setup-summary">Settings</summary>
-            <div id="setup-panel" class="parts"></div>
-            <div class="row" id="setup-buttons"></div>
-            <div id="setup-save"></div>
-          </details>
-          <details>
-            <summary id="assets-summary">Your pictures, videos and characters</summary>
-            <div id="new-assets"></div>
-          </details>
-        </div>
-        <div class="fields not-own no-setup">
-          <label class="not-film">Length
-            <select id="scene-count"></select>
-          </label>
-          <label>Look <select id="new-look" class="looks"></select></label>
-          <label class="for-memory">Year, if you know it
-            <input id="new-year" type="number" min="1900" max="2030" placeholder="1997">
-          </label>
-          <label>Voice <select id="new-voice" class="voices"></select></label>
-        </div>
-        <details class="for-film" id="usual">
-          <summary id="usual-summary">Episode settings</summary>
-          <div id="usual-panel"></div>
-        </details>
-        <details class="for-ai not-own no-setup">
-          <summary>More choices</summary>
-          <div class="fields">
-            <label class="for-shorts for-ai">Movement
-              <select id="new-movement">
-                <option value="none">Zoom on every picture (fastest)</option>
-                <option value="few" selected>A few shots really move</option>
-                <option value="all">Every shot really moves (slowest)</option>
-              </select>
-            </label>
-            <label class="for-memory">Camera
-              <select id="new-view">
-                <option value="yes">Through your own eyes</option>
-                <option value="no">Watching the scene</option>
-              </select>
-            </label>
-          </div>
-        </details>
-        <div class="row">
-          <button class="primary big" name="go" value="video">Make my video</button>
-          <button class="big not-own" name="go" value="pictures">Show me the pictures first</button>
-        </div>
+        <p id="understood" class="understood" aria-live="polite"></p>
+        <div id="question" class="question" hidden></div>
+        <div class="row" id="go-row"><button class="primary big" name="go" value="video">Make my video</button></div>
         <p class="hint for-film">First you get a small, quick preview. When you like it, one more button makes the full video.</p>
-        <p class="hint">It's free and made on this Mac. You can change any part afterwards.</p>
+        <p class="hint" id="writer-line"></p>
+        <details id="by-hand">
+          <summary>Choose everything yourself</summary>
+          <p class="hint" id="hand-note">You never have to. The app picks all of this from what you write.</p>
+          <button type="button" id="let-app" hidden>Let the app choose again</button>
+          <div id="modes" class="kinds" role="radiogroup" aria-label="What do you want to make?"></div>
+          <div id="starts" class="starts" role="radiogroup" aria-label="How do you want to start?"></div>
+          <div class="for-star star-picture">
+            <h2>Who is the star?</h2>
+            <button type="button" id="star-pick" class="star-pick"><img id="star-preview" alt="" hidden><span id="star-text">Choose a picture, or paste one here</span></button>
+            <input type="file" id="star-file" accept="image/*" hidden>
+            <p class="hint">Use a clear picture with only the star in it. A photo of a real person becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
+          </div>
+          <div class="for-own star-picture">
+            <h2>Which video?</h2>
+            <button type="button" id="own-pick" class="star-pick"><video id="own-preview" muted playsinline hidden></video><span id="own-text">Choose a video you filmed</span></button>
+            <input type="file" id="own-file" accept="video/*,.mov,.mp4,.m4v" hidden>
+            <p class="hint">Up to 3 minutes. The app makes your voice high and writes what you say on the screen. You can add music too. Your picture stays as you filmed it.</p>
+          </div>
+          <p class="hint not-own" id="idea-hint"></p>
+          <div class="row" id="surprise-row"><button type="button" id="huss">Use the huss story</button></div>
+          <label id="preset-row" class="not-own" hidden>Start from <select id="preset"></select></label>
+          <button type="button" id="preset-delete" class="quiet not-own" hidden>Delete this preset</button>
+          <div class="with-setup">
+            <details>
+              <summary id="setup-summary">Settings</summary>
+              <div id="setup-panel" class="parts"></div>
+              <div class="row" id="setup-buttons"></div>
+              <div id="setup-save"></div>
+            </details>
+            <details>
+              <summary id="assets-summary">Your pictures, videos and characters</summary>
+              <div id="new-assets"></div>
+            </details>
+          </div>
+          <div class="fields not-own no-setup">
+            <label class="not-film">Length
+              <select id="scene-count"></select>
+            </label>
+            <label>Look <select id="new-look" class="looks"></select></label>
+            <label class="for-memory">Year, if you know it
+              <input id="new-year" type="number" min="1900" max="2030" placeholder="1997">
+            </label>
+            <label>Voice <select id="new-voice" class="voices"></select></label>
+          </div>
+          <details class="for-film" id="usual">
+            <summary id="usual-summary">Episode settings</summary>
+            <div id="usual-panel"></div>
+          </details>
+          <details class="for-ai not-own no-setup">
+            <summary>More choices</summary>
+            <div class="fields">
+              <label class="for-shorts for-ai">Movement
+                <select id="new-movement">
+                  <option value="none">Zoom on every picture (fastest)</option>
+                  <option value="few" selected>A few shots really move</option>
+                  <option value="all">Every shot really moves (slowest)</option>
+                </select>
+              </label>
+              <label class="for-memory">Camera
+                <select id="new-view">
+                  <option value="yes">Through your own eyes</option>
+                  <option value="no">Watching the scene</option>
+                </select>
+              </label>
+            </div>
+          </details>
+          <div class="row not-own"><button name="go" value="pictures">Show me the pictures first</button></div>
+        </details>
       </form>
 
       <section id="project" hidden>

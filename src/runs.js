@@ -11,6 +11,7 @@ import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dr
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, generateStoryboard, isFilm, isQuick, isStage, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
+import { lessons } from './learn.js';
 import { writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
 import { FILM, joinFilm } from './film.js';
@@ -155,34 +156,49 @@ async function perform(run) {
 }
 
 async function write(run) {
-  const { idea, options, episode, setup, assets } = store.getProject(run.projectId);
+  const project = store.getProject(run.projectId);
+  const { idea, options, episode, setup, assets = [] } = project;
   run.step = isFilm(options) ? 'Writing the story' : 'Writing the shots';
   const count = setup ? planShots(setup, options).count : run.count;
   const story = options.kind !== 'memory';
   let written;
   let notice = null;
+  let short = false;
   try {
-    written = await writeShots({ idea, count, options, episode, ...(setup && { brief: writerBrief(setup, options, assets) }) }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+    written = await writeShots({
+      id: project.id, idea, count, options, episode, ...(setup && { brief: writerBrief(setup, options, assets) }),
+      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: lessons(project),
+    }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping });
+    // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
+    short = written.found?.some((f) => f.short);
+    notice = [
+      written.instead && `Claude could not write this one, because ${written.instead}. The free writer on this Mac did it.`,
+      short && 'The story came out much too short, so nothing was made from it yet. Write a new story from the idea, or add to it yourself.',
+    ].filter(Boolean).join(' ') || null;
   } catch (err) {
+    if (err.costUsd) change(run, (p) => { p.script = { by: 'template', costUsd: (p.script?.costUsd || 0) + err.costUsd }; });
     check(run)();
     console.error(err);
     written = { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : setup ? blankStoryboard(idea, count) : generateStoryboard(idea, count) };
-    notice = setup && !story ? `The story could not be written, because ${err.message}. Fill in the shots yourself, or write new shots from the idea.`
-      : `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
+    short = true;
+    const why = err.instead ? `Claude could not write it (${err.instead}) and ${err.message}` : err.message;
+    notice = setup && !story ? `The story could not be written, because ${why}. Fill in the shots yourself, or write new shots from the idea.`
+      : `These shots come from a simple built-in template, because ${why}. Edit the text before making the video.`;
   }
   run.kill = null;
   check(run)();
   change(run, (p) => {
     p.scenes = story ? paceStory(written.scenes, options.movement) : setup ? paceShots(written.scenes, setup, options) : written.scenes;
     p.notice = notice;
+    if (written.by) p.script = { by: written.by, costUsd: (p.script?.costUsd || 0) + written.costUsd };
     if (written.title) p.title = written.title;
     p.options.people = written.people;
     if (written.cast) p.cast = options.kind === 'star' ? { ...written.cast, narrator: { ...written.cast.narrator, ...p.looks } } : written.cast;
     if (!story) p.options.year ??= written.year ?? yearIn(idea) ?? (setup && setup.base !== 'pov' ? null : 1996);
     dropUnusedMedia(p);
   });
-  // Template shots are only a starting point, so don't spend an hour turning them into a video.
-  if (notice) run.then = null;
+  // A template or half a story is only a starting point, so don't spend an hour turning it into a video.
+  if (short) run.then = null;
 }
 
 // The length and movement that the settings ask for, and no words in a video without any.
@@ -527,7 +543,7 @@ function addFilm(run, { file, target, seconds, warnings, plain, key, now, previe
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
     for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: 0, film: true, preview, key, createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, createdAt: now },
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ].slice(0, 10);
   });
