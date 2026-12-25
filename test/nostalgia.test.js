@@ -14,7 +14,8 @@ const dir = sandbox();
 const tools = fakeTools(dir, answer(4));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { broughtBy, carriesCan, heroTemplate, realCanPrompt, withoutCan } = await import('../src/nostalgia.js');
+const { broughtBy, carriesCan, heroClipPrompt, heroTemplate, nobodyDrives, realCanPrompt, withoutCan } = await import('../src/nostalgia.js');
+const { arcFor, ARC_SCENES, handsOver, tellArc } = await import('../src/arc.js');
 const { pictureKey, sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 const { describeMedia } = await import('../src/media.js');
 const server = createServer().listen(0, '127.0.0.1');
@@ -35,7 +36,7 @@ async function finished(id) {
   throw new Error('the run never finished');
 }
 const get = async (id) => (await call('GET', `/api/projects/${id}`)).body;
-const made = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|LTX2MLXGenerate/.test(n.class_type)));
+const made = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|LTX2MLXGenerate|NostalgiaTake/.test(n.class_type)));
 const mediaFile = (p, name) => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', name);
 
 let id;
@@ -87,7 +88,7 @@ test('asking for the pictures first shows a picture of every scene, and those ar
   const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'pictures', options: { kind: 'nostalgia' } });
   assert.equal((await finished(body.id)).status, 'done');
   const p = await get(body.id);
-  assert.ok(p.scenes.every((s) => p.shots[s.id].picture && !s.follows));
+  assert.ok(p.scenes.every((s) => p.shots[s.id].picture));
   await call('POST', `/api/projects/${p.id}/runs`, { kind: 'video' });
   assert.equal((await finished(p.id)).status, 'done');
   const after = await get(p.id);
@@ -95,36 +96,38 @@ test('asking for the pictures first shows a picture of every scene, and those ar
   assert.equal(made(from).length, 4 + 4);
 });
 
-test('an idea becomes one long take, with a fresh picture every third scene', async () => {
+test('an idea becomes one long take, led from picture to picture', async () => {
   const from = comfy.log.length;
   const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'video', options: { kind: 'nostalgia', light: 'dusk' } });
   const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   let p = await get(body.id);
-  assert.deepEqual(p.scenes.map((s) => s.follows), [false, true, true, false]);
+  assert.deepEqual(p.scenes.map((s) => s.follows), [false, true, true, true]);
   assert.deepEqual([p.options.captions, p.options.voice, p.options.firstPerson, p.options.year], [false, '', true, null]);
   const pictures = made(from).filter((j) => /Runner/.test(j.class_type));
-  assert.equal(pictures.length, 2);
-  assert.match(pictures[1].inputs.prompt, /Image 1 shows the cartoon hero/);
-  assert.match(pictures[1].inputs.prompt, /Blue dusk.*green hair/);
-
-  assert.equal(made(from).length, 2 + 4, 'a joined scene needs no picture of its own');
-  assert.ok(Math.abs(p.exports[0].durationSec - 4 * (121 / 24)) < 0.3);
+  assert.equal(pictures.length, 4);
+  assert.match(pictures[0].inputs.prompt, /Blue dusk/);
+  assert.match(pictures[1].inputs.prompt, /^Image 1 is one frame of a film.*a few seconds later/);
+  assert.match(pictures[2].inputs.prompt, /same one as in image 1.*green hair/);
+  const clips = made(from).slice(4);
+  assert.deepEqual(clips.map((j) => j.class_type), ['NostalgiaTake', 'NostalgiaTake', 'NostalgiaTake', 'LTX2MLXGenerate'], 'only the last scene has no picture to end on');
+  assert.deepEqual(p.scenes.map((s) => p.shots[s.id].made.clip.from[1]), [...p.scenes.slice(1).map((s) => p.shots[s.id].picture.split('/').at(-1)), undefined]);
+  assert.ok(Math.abs(p.exports[0].durationSec - (4 * 121 - 3) / 24) < 0.1);
   assert.deepEqual(p.exports[0].warnings, []);
 
   // The second scene really starts on the last picture of the first clip.
   const [a, b] = p.scenes.map((s) => p.shots[s.id]);
   const clip = mediaFile(p, a.clips.at(-1).file);
   const last = path.join(dir, 'last.png');
-  spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', clip, '-vf', "select='eq(n,120)',scale=672:1248:flags=lanczos", '-frames:v', '1', last]);
-  const same = spawnSync('ffmpeg', ['-i', last, '-i', mediaFile(p, b.pictures[0].file), '-lavfi', 'psnr', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', clip, '-vf', "select='eq(n,120)',scale=448:832:flags=lanczos", '-frames:v', '1', last]);
+  const same = spawnSync('ffmpeg', ['-i', last, '-i', mediaFile(p, b.made.clip.from[0]), '-lavfi', 'psnr', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
   assert.match(same, /average:(inf|[4-9]\d)/);
 
   // Another first clip means the scenes that carry on from it are made again, and the next take is not.
   await call('POST', `/api/projects/${p.id}/runs`, { kind: 'clip', sceneId: p.scenes[0].id });
   assert.equal((await finished(p.id)).status, 'done');
   p = await get(p.id);
-  assert.deepEqual(p.scenes.map((s) => p.shots[s.id].ready), [true, false, false, true]);
+  assert.deepEqual(p.scenes.map((s) => p.shots[s.id].ready), [true, false, false, false]);
 });
 
 test('a scene without the hero does not mention the hero', async () => {
@@ -156,7 +159,7 @@ test('a new hero who is only described in words works with the can, the sunset a
   assert.deepEqual(p.scenes.map((s) => s.narration), ['You waited for me.', 'All these years.']);
   assert.match(one, /breathtaking.*yellow raincoat.*three-dimensional figure/);
   assert.doesNotMatch(one, /beside him|pale golden|You waited|gas can/);
-  assert.match(two, /breathtaking.*Keep the hero exactly the same.*yellow raincoat/);
+  assert.match(two, /holds the fuel can with both arms.*foreground are gone.*yellow raincoat/);
 });
 
 test('a memory goes on as gaming nostalgia with the same picture, which can move', async () => {
@@ -214,11 +217,13 @@ test('a fuel can that the viewer carries is laid in at full size, and FLUX only 
   }
   assert.ok(at(recipe.from[0], 60, 300).every((v, i) => Math.abs(v - at(bare, 60, 300)[i]) < 4));
 
-  // Exactly the same again needs only the last step, and the can is not copied into another scene.
+  // Exactly the same again needs only the last step, and the next scene grows out of this one.
   await call('POST', `/api/projects/${p.id}/runs`, { kind: 'picture', sceneId: scene.id, again: p.shots[scene.id].pictures[0].file });
   assert.equal((await finished(p.id)).status, 'done');
   assert.deepEqual(made(from).slice(3).map((j) => [j.inputs.seed, j.inputs.prompt]), [[jobs[1].seed, jobs[1].prompt]]);
-  assert.deepEqual(p.shots[p.scenes[1].id].made.picture.from, [bare]);
+  assert.deepEqual(p.shots[p.scenes[1].id].made.picture.from, [p.shots[scene.id].pictures[0].file]);
+  assert.match(p.scenes[1].visual, /HERO .*holds the fuel can with both arms/);
+  assert.match(p.scenes[0].motion, /takes it with both hands/);
 });
 
 test('only a can that is carried is laid in, and the words left over make sense', () => {
@@ -228,4 +233,38 @@ test('only a can that is carried is laid in, and the words left over make sense'
   assert.equal(withoutCan('A track. The viewer\'s two hands hold the gas can that HERO wants.'), 'A track. HERO stands about two metres away.');
   assert.equal(broughtBy('A robot is stuck and I bring him the big gas tank', [], () => /x/).name, 'fuel can');
   for (const light of ['red', 'golden', 'dusk', 'misty']) assert.doesNotMatch(realCanPrompt({ light, noText: '' }), /undefined/);
+});
+
+test('bringing something always has the handover in it, and nothing drives by itself', () => {
+  const brought = { type: 'prop', name: 'fuel can' };
+  for (let count = 1; count <= ARC_SCENES; count += 1) {
+    const arc = arcFor({ idea: 'A van runs out of gas', brought, uses: [], count });
+    assert.equal(arc.length, count);
+    if (count === 1) continue;
+    assert.ok(handsOver(arc, brought), `${count} scenes`);
+    const at = arc.findIndex((s) => handsOver([s], brought));
+    assert.ok(arc.slice(0, at).every((s) => /viewer's two hands hold/.test(s.visual)) && arc.slice(at).every((s) => !/viewer's two hands/.test(s.visual)), 'the can never goes back');
+    const before = JSON.stringify(arc);
+    nobodyDrives(arc);
+    assert.equal(JSON.stringify(arc), before, 'the fixed moments follow the rule already');
+  }
+  assert.equal(arcFor({ idea: 'x', brought: null, uses: [], count: 3 }), null);
+  assert.match(tellArc([{ visual: 'A road crosses a desert. HERO waits.' }], arcFor({ idea: 'x', brought, uses: [], count: 1 }))[0].visual, /^A road crosses a desert\. The old car has stopped/);
+
+  const scenes = [{ visual: 'HERO waves beside the jeep.', motion: 'The jeep drives away. HERO smiles.' }, { visual: 'HERO laughs.', motion: 'HERO drives the jeep over the hill.' }];
+  nobodyDrives(scenes);
+  assert.equal(scenes[0].motion, 'The jeep stands still. HERO smiles.');
+  assert.match(scenes[1].visual, /HERO sits at the wheel of the jeep\.$/);
+  assert.match(heroClipPrompt(scenes[0], scenes[1]), /flows without a break into this: The cartoon hero laughs.*stays parked/);
+  assert.doesNotMatch(heroClipPrompt(scenes[1]), /stays parked|HERO/);
+});
+
+test('an engine from before the update is not used for a take, and says what to do', async () => {
+  comfy.oldEngine = true;
+  tools.setAnswer(answer(2));
+  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 2, then: 'video', options: { kind: 'nostalgia' } });
+  const run = await finished(body.id);
+  comfy.oldEngine = false;
+  assert.equal(run.status, 'failed');
+  assert.match(run.error, /Restart your Mac/);
 });

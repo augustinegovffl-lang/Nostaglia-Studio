@@ -37,8 +37,9 @@ export function shotBefore(project, scene) {
 }
 export function keyOfPicture(project, scene) {
   const before = shotBefore(project, scene);
+  // In gaming nostalgia, every scene has a picture of its own: what the film looks like when it gets there.
+  if (project.options.kind === 'nostalgia') return pictureKey(scene, project.options, null, usedIn(project, scene), !!before);
   if (before) return fingerprint('last frame', currentClip(project, before)?.file);
-  if (project.options.kind === 'nostalgia') return pictureKey(scene, project.options, null, usedIn(project, scene));
   const [star, added] = [currentStar(project)?.file, assetsKey(project, scene)];
   return pictureKey(scene, project.options, added ? [star, added] : star);
 }
@@ -86,16 +87,33 @@ const drawnKey = (project, scene) => stageKey(scene, project.options, project.ca
 // only ever zoomed, so nobody is shown doing something they never did.
 export const isStill = (project, scene) => !isStage(project.options) && (scene.still || currentPicture(project, scene)?.person === true);
 
+// What a clip starts on and ends on: { start, before, next }. In one long take it starts on the last frame of the clip before and
+// ends on the picture of the next scene, so there is no jump. Null while the clip before is missing.
+export function clipEnds(project, scene) {
+  const picture = currentPicture(project, scene);
+  if (!picture) return null;
+  if (project.options.kind !== 'nostalgia') return { start: picture.file };
+  const after = project.scenes[project.scenes.indexOf(scene) + 1];
+  const next = after && shotBefore(project, after) === scene ? currentPicture(project, after)?.file : undefined;
+  const before = shotBefore(project, scene);
+  if (!before) return { start: picture.file, next };
+  const clip = currentClip(project, before);
+  return clip && { start: clip.file, before: clip.file, next };
+}
+const keyOfClip = (project, scene) => {
+  const ends = clipEnds(project, scene);
+  return ends && clipKey(scene, project.options, ends.start, ends.next);
+};
+
 export function currentClip(project, scene) {
   if (isStage(project.options)) {
     const m = mediaOf(project, scene.id);
     const key = drawnKey(project, scene);
     return fitting(m.clips, m.clip, (v) => v.key === key);
   }
-  const picture = currentPicture(project, scene);
-  if (!picture) return null;
+  const key = keyOfClip(project, scene);
+  if (!key) return null;
   const m = mediaOf(project, scene.id);
-  const key = clipKey(scene, project.options, picture.file);
   return fitting(m.clips, m.clip, (v) => v.key === key);
 }
 
@@ -107,7 +125,7 @@ export function chooseVersion(project, scene, kind, file) {
   m[kind] = file;
   if (isStage(project.options)) version.key = drawnKey(project, scene);
   else if (kind === 'picture') version.key = keyOfPicture(project, scene);
-  else version.key = clipKey(scene, project.options, currentPicture(project, scene)?.file);
+  else version.key = keyOfClip(project, scene);
   return true;
 }
 
@@ -154,7 +172,7 @@ export function describeMedia(project) {
       oldPicture: picture || stage ? null : url(m.pictures.at(-1)),
       made: { picture: picture?.made, clip: still ? undefined : clip?.made },
       uses: project.options.kind === 'nostalgia' ? usedIn(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })) : [],
-      waits: !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
+      waits: project.options.kind !== 'nostalgia' && !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
       clips: stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
       recording: url(m.recording),

@@ -268,7 +268,7 @@ export const starPrompt = (options) => [
 export const editPrompt = (instruction) =>
   `${instruction} Keep everything else in image 1 exactly the same: people, faces, hands, clothing, place, light and framing. ${NO_TEXT}`;
 
-export const clipPrompt = (scene, options) => (options.kind === 'nostalgia' ? heroClipPrompt(scene) : [
+export const clipPrompt = (scene, options, next) => (options.kind === 'nostalgia' ? heroClipPrompt(scene, next) : [
   'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
   'One continuous shot, no cuts, no scene change.',
   isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
@@ -280,13 +280,14 @@ export const clipPrompt = (scene, options) => (options.kind === 'nostalgia' ? he
 
 // Fingerprints of what a picture or clip was made from. A changed one needs making again.
 export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
-export const pictureKey = (scene, o, star, uses = []) => fingerprint(
+export const pictureKey = (scene, o, star, uses = [], later = false) => fingerprint(
   scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
   ...(o.style ? [{ style: o.style }] : []),
-  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : [])] : []),
+  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(later ? ['later'] : [])] : []),
 );
-export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []));
+// next: the picture that the clip ends on, in one long take.
+export const clipKey = (scene, o, pictureFile, next) => fingerprint(pictureFile, ...(next ? [{ next }] : []), scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []));
 
 export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 3', scene.stage, cast, o.look, seconds);
 

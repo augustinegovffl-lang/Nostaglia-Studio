@@ -10,6 +10,7 @@ import { READY } from './ready-stories.js';
 import { claudeFor, claudeWrites } from './claude.js';
 import { nameIn } from './library.js';
 import { broughtBy, heroWriterPrompt, inTakes } from './nostalgia.js';
+import { arcFor } from './arc.js';
 import { again, checkLines, checkShots } from './story-check.js';
 import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
 
@@ -251,7 +252,8 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
 
 async function writePictures({ idea, count, options, brief, people, uses = [], learned }, writer) {
   const hero = options.kind === 'nostalgia'; // see nostalgia.js. Its scenes say HERO where the hero is.
-  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, brought: broughtBy(idea, uses, nameIn), narrator: options.narrator }) : writerPrompt({ idea, count, ...options, brief });
+  const brought = hero && broughtBy(idea, uses, nameIn);
+  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, brought, narrator: options.narrator, arc: arcFor({ idea, brought, uses, count }) }) : writerPrompt({ idea, count, ...options, brief });
   const extra = [...(hero && brief?.wishes.length ? ['What this video needs:', ...brief.wishes] : []), ...learned];
   if (extra.length) prompt.user += `\n\n${extra.join('\n')}`;
   const seen = hero ? ['HERO', ...(count > 2 ? uses.filter((u) => ['vehicle', 'prop'].includes(u.type)).map((u) => u.name) : [])] : people;

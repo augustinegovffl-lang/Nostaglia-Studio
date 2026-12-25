@@ -167,7 +167,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
   let spokenAt = [];
   if (narrator) {
     const lengths = [];
-    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds) * fps) / fps);
+    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds - (shot.after ? 1 / fps : 0)) * fps - 0.01) / fps);
     const { at, last } = narrator.place(narrator.voices.map((v) => v?.seconds || 0), lengths);
     spokenAt = narrator.voices.map((v, i) => v && { file: v.file, at: at[i] }).filter(Boolean);
     shots.at(-1).least = last;
@@ -176,13 +176,16 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
     for (const [i, shot] of shots.entries()) {
       onStep(i);
       const clip = shot.still ? { seconds: 0, audio: false } : await probe(shot.clip);
+      // A clip that carries on from the one before starts with that one's last picture, which was just seen.
+      const skip = shot.after ? 1 / fps : 0;
+      clip.seconds = Math.max(0, clip.seconds - skip);
       const speech = shot.voice;
       const spoken = speech ? pace.lead + (await probe(speech)).seconds + pace.tail : 0;
       // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,
       // so there are no pauses between the sentences.
       // The last picture stays a moment, so the ending lands.
       const length = story && speech ? Math.max(spoken, shot.least || 0, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken, shot.least || 0);
-      const frames = Math.ceil(length * fps);
+      const frames = Math.ceil(length * fps - 0.01); // 5.041667 seconds are 121 frames, and one more would stand still
       const seconds = frames / fps;
       total += seconds;
 
@@ -209,7 +212,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       const fades = story ? [] : [i === 0 && 'fade=t=in:d=0.4', i === shots.length - 1 && `fade=t=out:st=${(seconds - 0.6).toFixed(3)}:d=0.6`].filter(Boolean);
       let picture = shot.still
         ? `[0:v]${moveStill(i, frames)},setsar=1`
-        : `[0:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+        : `[0:v]fps=${fps}${skip ? ',trim=start_frame=1,setpts=PTS-STARTPTS' : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
       // The magic word hits the picture too: it jumps closer and shakes until the word is over.
       const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
       if (hits.length) {
@@ -221,9 +224,16 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       });
       const filters = [`${picture},trim=duration=${seconds},${[...fades, 'format=yuv420p'].join(',')}[v]`];
       const natural = clip.audio ? '0:a' : `${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a`;
-      const fadeOut = clip.audio ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
-      filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},afade=t=in:d=0.05${fadeOut},apad,atrim=duration=${seconds}[n]`);
+      const flowsOn = !!shots[i + 1]?.after;
+      const fadeOut = clip.audio && !flowsOn ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
+      filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9}${skip ? `,atrim=start=${skip.toFixed(4)},asetpts=PTS-STARTPTS` : ''},afade=t=in:d=${shot.after ? 0.6 : 0.05}${fadeOut},apad,atrim=duration=${seconds}[n]`);
       const mix = ['[n]'];
+      // The sound of the clip before fades out under this one, played backwards from the join, so the wind has no gap either.
+      const old = shot.after && await probe(shot.after);
+      if (old?.audio) {
+        filters.push(`[${add('-sseof', '-0.7', '-i', shot.after)}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},areverse,afade=t=out:d=0.6,apad,atrim=duration=${seconds}[before]`);
+        mix.push('[before]');
+      }
       if (speech) {
         filters.push(`[${add('-i', speech)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${pace.lead * 1000}:all=1,apad,atrim=duration=${seconds}[s]`);
         mix.push('[s]');

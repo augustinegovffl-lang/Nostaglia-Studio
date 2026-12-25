@@ -2,12 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
-import { clipGraph, newSeed, PICTURE, pictureGraph, runJob, uploadImage } from './comfy.js';
+import { canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, runJob, uploadImage } from './comfy.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { redrawOptions, referencesFor as addedTo, setRedrawn, toRedraw } from './assets.js';
-import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
+import { addVersion, clipEnds, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
@@ -16,7 +16,8 @@ import { linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
 import { FILM, joinFilm, lastFrame, layCanOver, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
-import { broughtBy, carriesCan, hasHero, HERO, heroTemplate, putRight, realCanPrompt, withoutCan } from './nostalgia.js';
+import { broughtBy, carriesCan, hasHero, HERO, heroTemplate, inTakes, laterPrompt, putRight, realCanPrompt, withoutCan } from './nostalgia.js';
+import { arcFor, handsOver, tellArc } from './arc.js';
 import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
@@ -144,8 +145,9 @@ async function perform(run) {
     return makeClip(run, run.sceneId);
   }
   // Somebody who asks for the pictures first wants to see every scene, so every scene starts from its own picture and what they
-  // approve is what moves. Straight to the video, scenes carry on from the clip before.
-  if (run.kind === 'pictures') {
+  // approve is what moves. Straight to the video, scenes carry on from the clip before. In gaming nostalgia the approved pictures
+  // are the moments that one long take passes through, so nothing has to be cut.
+  if (run.kind === 'pictures' && store.getProject(run.projectId).options.kind !== 'nostalgia') {
     change(run, (p) => { for (const s of p.scenes) if (shotBefore(p, s) && !currentClip(p, shotBefore(p, s))) s.follows = false; });
   }
   // Look again after every job, so text changed in the page along the way is picked up.
@@ -155,13 +157,13 @@ async function perform(run) {
     const project = change(run, () => {});
     const stage = isStage(project.options);
     // A shot that carries on from the one before has no picture until that one moves.
-    const canStart = (s) => !shotBefore(project, s) || currentClip(project, shotBefore(project, s));
+    const canStart = (s) => ownPicture(project, s) || currentClip(project, shotBefore(project, s));
     const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
     const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
     estimate(run, project, pictures, clips);
     const next = pictures.find(canStart);
     if (next && starNeeded(project)) await makeStar(run);
-    else if (next) for (let n = 0; n < (shotBefore(project, next) ? 1 : run.tries); n += 1) await makePicture(run, next.id);
+    else if (next) for (let n = 0; n < (ownPicture(project, next) ? run.tries : 1); n += 1) await makePicture(run, next.id);
     else if (clips.length) await (stage ? drawShot : makeClip)(run, clips[0].id);
     else break;
     run.done += 1;
@@ -170,6 +172,9 @@ async function perform(run) {
   await speak(run);
   await join(run);
 }
+
+// Whether a scene gets a picture of its own, and not the last frame of the clip before.
+const ownPicture = (project, scene) => project.options.kind === 'nostalgia' || !shotBefore(project, scene);
 
 async function write(run) {
   const project = store.getProject(run.projectId);
@@ -180,6 +185,7 @@ async function write(run) {
   const hero = options.kind === 'nostalgia';
   let written;
   let notice = null;
+  let reason = 'the writer left too much out';
   let short = false;
   try {
     written = script && isFilm(options) ? linesOnly(script) : await writeShots({
@@ -199,6 +205,7 @@ async function write(run) {
     written = script ? plainShots(script, options.look) : { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : hero ? sanitizeScenes(heroTemplate(count)) : setup ? blankStoryboard(idea, count) : generateStoryboard(idea, count) };
     short = true;
     const why = err.instead ? `Claude could not write it (${err.instead}) and ${err.message}` : err.message;
+    reason = why;
     notice = script ? `Your lines are all here, but the pictures are very plain, because ${why}. Write the shots again before making the video.`
       : setup && !story && !hero ? `The story could not be written, because ${why}. Fill in the shots yourself, or write new shots from the idea.`
       : `These shots come from a simple built-in template, because ${why}. Edit the text before making the video.`;
@@ -215,7 +222,18 @@ async function write(run) {
     // The writer may call the hero by name.
     const { name } = (hero && heroOf(p)) || {};
     if (name) for (const s of p.scenes) for (const key of ['visual', 'motion']) s[key] = s[key].replace(nameIn(name), HERO);
-    if (hero && written.by) putRight(p.scenes, p.uses ?? [], broughtBy(idea, p.uses ?? [], nameIn), nameIn);
+    if (hero) {
+      const brought = broughtBy(idea, p.uses ?? [], nameIn);
+      const arc = arcFor({ idea, brought, uses: p.uses ?? [], count });
+      // The handover is what the story is about, so it is never left to chance.
+      const own = written.by === 'claude' && brought && handsOver(p.scenes, brought);
+      if (arc && !own) p.scenes = sanitizeScenes(inTakes(tellArc(p.scenes, arc), options.narrator));
+      if (written.by || arc) putRight(p.scenes, p.uses ?? [], brought, nameIn);
+      if (arc && short && !options.narrator) {
+        short = false;
+        p.notice = `The app told the story in its own way, because ${reason}.`;
+      }
+    }
     if (!story && !hero) p.options.year ??= written.year ?? yearIn(idea) ?? (setup && setup.base !== 'pov' ? null : 1996);
     dropUnusedMedia(p);
   });
@@ -417,7 +435,11 @@ const uploadFrom = (project, file) => {
   return uploadImage(full);
 };
 
-const inTwoSteps = (project, scene) => project.options.kind === 'nostalgia' && carriesCan(scene.visual);
+// Once the can is in a picture, the pictures after it keep it.
+const inTwoSteps = (project, scene) => {
+  const before = shotBefore(project, scene);
+  return project.options.kind === 'nostalgia' && carriesCan(scene.visual) && !(before && carriesCan(before.visual));
+};
 async function makePicture(run, sceneId) {
   for (;;) {
     const project = store.getProject(run.projectId);
@@ -432,7 +454,7 @@ async function makePicture(run, sceneId) {
   const project = store.getProject(run.projectId);
   const i = position(project, sceneId);
   const before = shotBefore(project, project.scenes[i]);
-  if (before && !run.instruction && !run.again) {
+  if (!ownPicture(project, project.scenes[i]) && !run.instruction && !run.again) {
     const clip = currentClip(project, before);
     if (!clip) throw new Error('This shot carries on from the one before, so that one has to move first.');
     run.step = `Carrying on from shot ${i}`;
@@ -483,6 +505,14 @@ async function makePicture(run, sceneId) {
     });
     if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: added.files });
     const { files, sheets } = await referencesFor(project, i, scene);
+    // A scene of one long take is the picture before it, a few seconds later. Next to that there is room for one sheet.
+    const earlier = options.kind === 'nostalgia' && shotBefore(project, project.scenes[i]);
+    if (earlier) {
+      const first = currentPicture(project, earlier);
+      if (!first) throw new Error('This scene carries on from the one before, so that one needs its picture first.');
+      const sheet = sheets[0]?.kind === 'scene' ? null : sheets[0];
+      return make(label, { prompt: laterPrompt({ visual: scene.visual, before: earlier.visual, hero: options.people, sheet, nameIn, noText: NO_TEXT }), from: [first.file, ...(sheet ? [files[0]] : [])] });
+    }
     return make(label, { prompt: picturePrompt(scene, options, files.length > 0, sheets), from: files });
   }, inTwo ? path.join(mediaDir(run.projectId), without) : target);
   if (inTwo) {
@@ -518,15 +548,28 @@ async function makeClip(run, sceneId) {
     const scene = project.scenes[i];
     const { options } = project;
     picture = currentPicture(project, scene);
-    key = clipKey(scene, options, picture.file);
+    const flow = options.kind === 'nostalgia';
+    const ends = clipEnds(project, scene);
+    if (!ends && !run.again) throw new Error('This scene carries on from the one before, so that one has to move first.');
+    key = ends && clipKey(scene, options, ends.start, ends.next);
     size = { quality: options.quality, seconds: scene.durationSec };
     const old = run.again && recipeOf(project, 'clip', sceneId, run.again);
+    let from = [ends?.start, ends?.next].filter(Boolean);
     if (old) {
-      picture = { file: old.from[0] };
+      from = old.from;
+      if (!flow) picture = { file: from[0] };
       size = { quality: old.quality, seconds: old.seconds };
+    } else if (ends.before) {
+      from[0] = `end-${path.parse(ends.before).name}-${size.quality}.png`;
+      const target = path.join(mediaDir(project.id), from[0]);
+      if (!fs.existsSync(target)) await lastFrame(path.join(mediaDir(project.id), ends.before), target, CLIP_SIZES[size.quality] ?? CLIP_SIZES.full);
     }
-    const image = await uploadFrom(project, picture.file);
-    job = { ...clipGraph({ prompt: old ? old.prompt : clipPrompt(scene, options), seed: old ? old.seed : newSeed(), image, ...size }), from: [picture.file] };
+    if (from[1] && !(await canEndOnPicture())) {
+      throw new Error('The AI engine is still open from before the last update, and that one cannot film in one take. Restart your Mac, open the app again and press the button once more. Your pictures stay as they are.');
+    }
+    const [image, last] = await Promise.all(from.map((f) => uploadFrom(project, f)));
+    const next = from[1] && project.scenes[i + 1];
+    job = { ...clipGraph({ prompt: old ? old.prompt : clipPrompt(scene, options, next), seed: old ? old.seed : newSeed(), image, last, ...size }), from };
     return { label: `Making clip ${i + 1} of ${project.scenes.length}${old ? ' exactly again' : ''}`, job };
   }, target);
   run.kill = null;
@@ -644,7 +687,7 @@ async function join(run) {
   const narrated = isNarrated(options);
   const { warnings, seconds, plain } = await joinFilm({
     ...(narrated && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: placeLines } }),
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: narrated ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: narrated ? spokenOnly(scene.narration) : scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, voice: narrated ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: narrated ? spokenOnly(scene.narration) : scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: isQuick(options),
     effects: options.effects,
     captions: options.captions,
@@ -732,7 +775,7 @@ function estimateFilm(run, project, todo, small) {
 
 function estimate(run, project, pictures, clips) {
   run.total = run.done + pictures.length + clips.length;
-  const left = (pictures.length ? pictures.filter((s) => !shotBefore(project, s)).reduce((n, s) => n + (inTwoSteps(project, s) ? 2 : 1), 0) * run.tries * usual('picture') : 0)
+  const left = (pictures.length ? pictures.filter((s) => ownPicture(project, s)).reduce((n, s) => n + (inTwoSteps(project, s) ? 2 : 1), 0) * run.tries * usual('picture') : 0)
     + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { dataDir } from './storage.js';
 import { ffmpegCaps } from './video.js';
 
@@ -54,12 +55,21 @@ export async function engineStatus() {
   return { ready: missing.length === 0, ready3d: !missing.includes('FFmpeg'), missing, running, writer: !!writerModelDir() && fs.existsSync(pythonPath()) };
 }
 
+// The app's own node, which lets a clip end on a chosen picture.
+const NODE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'nostalgia_take.py');
+function addNode() {
+  const dir = path.join(comfyDir(), 'custom_nodes', 'nostalgia-studio');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(NODE, path.join(dir, '__init__.py'));
+}
+
 // Start ComfyUI if it isn't answering yet, and wait until it does.
 export async function ensureComfy(checkStopped = () => {}) {
   if (await comfyRunning()) return;
   if (!child) {
     if (!fs.existsSync(path.join(comfyDir(), 'main.py'))) throw new Error('ComfyUI is not installed on this Mac.');
     fs.mkdirSync(dataDir(), { recursive: true });
+    addNode();
     const log = fs.openSync(path.join(dataDir(), 'comfyui.log'), 'w');
     // Same options as the local kit: this Mac only, and no downloads or online services.
     const started = spawn(

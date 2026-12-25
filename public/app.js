@@ -1103,7 +1103,7 @@ function shotCard(scene, i) {
       if (label) media.append(el('span', { class: working ? 'tag working' : 'tag', textContent: label }));
     }
     follows.checked = scene.follows;
-    for (const b of [redoPicture, tryThree]) b.hidden = scene.follows && i > 0;
+    for (const b of [redoPicture, tryThree]) b.hidden = scene.follows && i > 0 && project.options.kind !== 'nostalgia';
     for (const b of [redoPicture, tryThree, redoClip]) b.disabled = busy || !engine?.ready;
     redoClip.hidden = scene.still;
     applyChange.disabled = busy || !engine?.ready || !state.picture;

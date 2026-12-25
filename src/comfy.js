@@ -33,7 +33,8 @@ export function pictureGraph({ prompt, seed, image, reference }) {
   return { graph, node: '4', recipe: { model: graph[1].inputs.model, ...PICTURE, steps: inputs.steps, seed, prompt } };
 }
 
-export function clipGraph({ prompt, seed, image, seconds, quality }) {
+// last: the picture that the clip ends on. It needs the app's own node, see scripts/nostalgia_take.py.
+export function clipGraph({ prompt, seed, image, last, seconds, quality }) {
   const settings = { ...(CLIP_SIZES[quality] || CLIP_SIZES.full), num_frames: framesFor(seconds), seed, cfg_scale: 3.0, frame_rate: FPS };
   return {
     graph: {
@@ -42,10 +43,11 @@ export function clipGraph({ prompt, seed, image, seconds, quality }) {
         class_type: 'LTX2MLXModelLoader',
         inputs: { model_dir: 'dgrauet/ltx-2.3-mlx-q8', pipeline_type: 'distilled', low_ram: true, custom_model_dir: ltxDir() },
       },
+      ...(last && { 4: { class_type: 'LoadImage', inputs: { image: last } } }),
       3: {
-        class_type: 'LTX2MLXGenerate',
+        class_type: last ? 'NostalgiaTake' : 'LTX2MLXGenerate',
         inputs: {
-          pipeline: ['2', 0], prompt, image: ['1', 0], ...settings, filename_prefix: `${PREFIX}/clip`,
+          pipeline: ['2', 0], prompt, image: ['1', 0], ...(last && { last: ['4', 0] }), ...settings, filename_prefix: `${PREFIX}/clip`,
         },
       },
     },
@@ -62,6 +64,15 @@ async function call(route, options = {}) {
     throw Object.assign(new Error(`The AI engine refused the job: ${text.slice(0, 600)}`), { refused: true });
   }
   return res;
+}
+
+// A ComfyUI that was already open before an update doesn't have the app's node yet.
+export async function canEndOnPicture() {
+  try {
+    return 'NostalgiaTake' in await (await call('/object_info/NostalgiaTake')).json();
+  } catch {
+    return false;
+  }
 }
 
 const json = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

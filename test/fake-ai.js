@@ -67,6 +67,7 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     const body = Buffer.concat(chunks);
     const json = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
     if (url.pathname === '/system_stats') return json({});
+    if (url.pathname === '/object_info/NostalgiaTake') return json(state.oldEngine ? {} : { NostalgiaTake: {} });
     if (url.pathname === '/upload/image') {
       const name = /filename="([^"]+)"/.exec(body.toString('latin1'))[1];
       uploads.set(name, body.length);
@@ -110,7 +111,7 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     }
     n += 1;
     const colour = `0x${crypto.createHash('md5').update(String(n)).digest('hex').slice(0, 6)}`;
-    const [node, { inputs }] = Object.entries(job.prompt).find(([, v]) => ['RunnerGenerate', 'RunnerEdit', 'LTX2MLXGenerate'].includes(v.class_type));
+    const [node, { inputs }] = Object.entries(job.prompt).find(([, v]) => ['RunnerGenerate', 'RunnerEdit', 'LTX2MLXGenerate', 'NostalgiaTake'].includes(v.class_type));
     const size = `${inputs.width}x${inputs.height}`;
     const video = !!inputs.num_frames;
     const filename = `${n}.${video ? 'mp4' : 'png'}`;

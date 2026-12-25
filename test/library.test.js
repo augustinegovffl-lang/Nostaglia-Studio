@@ -193,7 +193,8 @@ test('a prompt brings in everything it is about, and prepared profiles come in o
   await finished(body.id);
   const p = await get(body.id);
   assert.deepEqual(p.uses.map((u) => u.name), team);
-  assert.deepEqual([p.scenes[0].visual, p.scenes[0].motion], ['HERO leans on the Buggy. The viewer\'s two hands hold the Gas can by its handle.', 'HERO waves.']);
+  assert.match(p.scenes[0].visual, /The Buggy has stopped.*HERO stands slumped.*two hands hold the Gas can by its handle\.$/);
+  assert.match(p.scenes[0].motion, /^HERO .*notices the Gas can/);
 });
 
 test('pictures that come with the prompt become a saved hero', async () => {

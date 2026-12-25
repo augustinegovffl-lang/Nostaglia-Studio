@@ -56,7 +56,7 @@ function inHand(sentence, plain) {
 }
 // A fuel can that the viewer carries is the exception: whatever the words say about its size, FLUX paints one that fits in a hand.
 // So the scene is made without it, our own drawing of a full-size one in a fist is laid over that, and FLUX makes it real.
-const CAN = /\b((the|a|an|his|her) ([\p{L}-]+ ){0,2})?(fuel|gas|gasoline|petrol|jerry)[ -]?(can|canister|container|tank)\b/iu;
+export const CAN = /\b((the|a|an|his|her) ([\p{L}-]+ ){0,2})?(fuel|gas|gasoline|petrol|jerry)[ -]?(can|canister|container|tank)\b/iu;
 const VIEWER_HOLDS = /\bviewer\b[^.!?]*\b(hold|carr(y|ies)|grip|grasp|lift|bring)/i;
 const USES_IT = /\b(pour|tilt|tip|empt|unscrew|put|set|place)/i;
 const holdsCan = (sentence) => VIEWER_HOLDS.test(sentence) && CAN.test(sentence) && !USES_IT.test(sentence);
@@ -92,6 +92,33 @@ function throughTheirEyes(visual) {
       ] : ['Open ground fills the bottom of the picture.'])].join(' '),
     rest: plain(rest),
   };
+}
+
+// The picture of a scene that flows on from another: the same photograph a few seconds later, made from the one before (image 1).
+// sheet: image 2, the characters or things that it shows.
+export function laterPrompt({ visual, before, hero, sheet, noText, nameIn }) {
+  const shows = sheet?.shows ?? [];
+  const names = (text) => shows.reduce((t, s) => (s.name && s.type !== 'character' ? t : t.replace(s.name ? nameIn(s.name) : /$^/, 'the cartoon character from image 2')), text.replace(heroWord, 'the cartoon hero'));
+  const { rest, view } = throughTheirEyes(visual);
+  const now = carriesCan(visual);
+  const then = carriesCan(before);
+  const toHero = /\bHERO\b/.test(visual) && CAN.test(rest);
+  const hands = now && then ? 'In the foreground, the big fuel can and the fist that holds it stay exactly as in image 1, just as large and in the same place.'
+    : then ? `The big fuel can and the fist in the foreground are gone from there, and the grass behind them is free.${toHero ? ' There is only this one fuel can, the same big one, and it is as wide as the hero\'s whole chest.' : ''}`
+    : !now && visual.search(HANDS) >= 0 ? view.replace(/^.*?straight ahead\.\s*/, '') : '';
+  const star = shows.find((s) => s.hero);
+  return [
+    'Image 1 is one frame of a film that was shot in a single take. Make the frame a few seconds later.',
+    capital(names(rest)),
+    hands,
+    hasHero(visual) && 'The feeling is easy to read in the whole face: the eyes, the eyebrows and the mouth.',
+    `${hasHero(visual) ? 'Only the hero has moved. ' : ''}The camera is in the same spot, and the place, the hills, the sky, the clouds, the sun, the light and all things are exactly the same as in image 1, in the same positions.`,
+    hasHero(visual) && `The cartoon hero is the same one as in image 1${star ? ' and image 2' : hero ? `: ${hero.replace(/[.\s]+$/, '')}` : ''}. Keep the same face, head shape, hair, clothes, colours and proportions, without a new hat, bag or anything else that was not there.`,
+    ...shows.filter((s) => !s.hero).map((s) => `Image 2 also shows ${s.type === 'character' ? 'another cartoon character' : `the ${s.name.toLowerCase()}`}. Keep its shape and colours.`),
+    shows.length && 'Leave out the background of image 2.',
+    'Photorealistic surroundings, soft film grain.',
+    noText,
+  ].filter(Boolean).join(' ');
 }
 
 // The hero faces the camera, unless the scene says otherwise.
@@ -178,6 +205,7 @@ export function putRight(scenes, uses, brought, nameIn) {
     for (const s of scenes) if (!hasHero(s.visual) && !uses.some((u) => u.type === 'character' && nameIn(u.name).test(s.visual))) s.visual += ' HERO waits about four metres away in the background and looks at the viewer.';
   }
   const [first] = scenes;
+  nobodyDrives(scenes, uses);
   if (!brought || !first) return;
   const has = (t) => nameIn(brought.name).test(t);
   const without = (t) => {
@@ -190,20 +218,42 @@ export function putRight(scenes, uses, brought, nameIn) {
   first.visual = `${rest || 'HERO stands on a grassy hillside, about four metres away.'} The viewer's two hands hold the ${brought.name} ${/can|canister|box|bucket|bag|case|lantern/i.test(brought.name) ? 'by its handle' : 'firmly'}.`;
 }
 
-export const heroClipPrompt = ({ motion, visual }) => [
-  'Animate the starting image exactly as it appears. Everything keeps the same shapes, colours and size from the first frame to the last.',
-  'One continuous first-person shot, no cuts, no scene change. A natural handheld camera at eye level.',
-  hasHero(`${visual} ${motion}`) && 'The cartoon hero stays in exactly the same art style, with the same face, clothes and proportions, while the world around stays photographic. The hero blinks, breathes and keeps both feet on the ground.',
-  (motion || 'Very small natural movement. Quiet outdoor sound.').replace(heroWord, 'the cartoon hero'),
+// A video model likes to let a vehicle drive off by itself. It moves only when the hero is at the wheel, also in the picture.
+const VEHICLE = 'jeep|pick-?up|truck|car|van|bus|buggy|tractor|motorbike|motorcycle|scooter|boat|rover|vehicle';
+const DRIVES = /\b(drives?|driving|rolls?|rolling|pulls? (away|off|out)|speeds?|races?|rides?|sets? off|moves? off|takes? off)\b/i;
+const AT_THE_WHEEL = /\bHERO\b[^.]*\b(wheel|sits in|seat|drives|driving|rides|riding|handlebars?)\b/i;
+const anyVehicle = (uses) => new RegExp(`\\b(${[...uses.filter((u) => u.type === 'vehicle').map((u) => u.name.replace(/[^\p{L}\d ]/gu, '.')), VEHICLE].join('|')})\\b`, 'iu');
+export function nobodyDrives(scenes, uses = []) {
+  const vehicle = anyVehicle(uses);
+  for (const s of scenes) {
+    let moves = false;
+    for (const key of ['visual', 'motion']) {
+      s[key] = sentences(s[key]).map((t) => {
+        if (!DRIVES.test(t) || !vehicle.test(t)) return t;
+        if (hasHero(t)) { moves = true; return t; }
+        return `The ${vehicle.exec(t)[0]} stands still. `;
+      }).join('').trim();
+    }
+    if (moves && !AT_THE_WHEEL.test(s.visual)) s.visual += ` HERO sits at the wheel of the ${vehicle.exec(`${s.motion} ${s.visual}`)[0]}.`;
+  }
+}
+
+// next: the scene that this one flows into. The clip ends on its picture.
+export const heroClipPrompt = ({ motion, visual }, next) => [
+  'One continuous first-person shot, no cuts, no scene change. A natural handheld camera at eye level that stays on its spot.',
+  capital((motion || 'Very small natural movement. Quiet outdoor sound.').replace(/(^|[.!?]\s+)(?:the )?HERO\b/g, '$1The cartoon hero').replace(heroWord, 'the cartoon hero')),
+  next && `It flows without a break into this: ${throughTheirEyes(next.visual).rest.replace(/(^|[.!?]\s+)(?:the )?HERO\b/g, '$1The cartoon hero').replace(heroWord, 'the cartoon hero')}`,
+  hasHero(`${visual} ${motion}`) && 'The cartoon hero stays in exactly the same art style, with the same face, clothes and proportions, while the world around stays photographic. The face shows every feeling, the hero blinks and breathes, and every step touches the ground.',
+  !DRIVES.test(motion) && new RegExp(`\\b(${VEHICLE})\\b`, 'i').test(`${visual} ${motion}`) && 'The vehicle stays parked where it is, with its wheels still.',
+  'Everything keeps the same shapes and colours from the first frame to the last.',
   'Natural sound only, no speech, no music.',
 ].filter(Boolean).join(' ');
 
-// One long take is made of clips that each start on the last frame of the one before. Small faults add up
-// from clip to clip, so every third scene starts from a fresh picture.
-const TAKE = 3;
-export const inTakes = (scenes, narrated = false) => scenes.map((s, i) => ({ ...s, narration: narrated ? s.narration : '', follows: i % TAKE !== 0 }));
+// The whole video is one take: every clip starts on the last frame of the one before and ends on the picture of the next scene,
+// so nothing jumps, and small faults can't add up from clip to clip.
+export const inTakes = (scenes, narrated = false) => scenes.map((s, i) => ({ ...s, narration: narrated ? s.narration : '', follows: i > 0 }));
 
-export function heroWriterPrompt({ idea, count, seconds, uses = [], brought, narrator = false }) {
+export function heroWriterPrompt({ idea, count, seconds, uses = [], brought, narrator = false, arc }) {
   const [hero, ...others] = [uses.find((u) => u.type === 'character'), ...uses].filter((u, i, all) => all.indexOf(u) === i && (u || i === 0));
   const about = (u) => `${u.name}${u.description ? `, ${u.description}` : ''}`;
   const given = [
@@ -215,10 +265,11 @@ export function heroWriterPrompt({ idea, count, seconds, uses = [], brought, nar
 
 The story:
 - ${narrator ? 'It is told with pictures and one narrator. Nobody in the pictures speaks, and there is no writing.' : 'It is told only with pictures. No narrator, no speech, no writing.'}
+- It is one single take without cuts. The viewer stays on the same spot, and what changes from scene to scene is what HERO does and feels.
 - It is one meeting with one small problem, like a task in an old game. The first scene shows something wonderful and strange at once. Then the viewer walks up, finds the problem, helps with their own hands, and the hero is grateful. The last scene is a quiet, touching goodbye.
 - With few scenes, tell less: with one scene, only the meeting.
 
-${given.length ? `What is ready, and belongs in the story:\n${given.join('\n')}\n\n` : ''}Rules for "same":
+${arc ? `What happens in each scene. The handover and the change in HERO's face, from sad to touched and happy, are the heart of it. Keep this order:\n${arc.map((b, i) => `${i + 1}. ${b.title}: ${b.visual} ${b.motion}`).join('\n')}\nBegin the first picture with one sentence that is only about the place from the idea.\n\n` : ''}${given.length ? `What is ready, and belongs in the story:\n${given.join('\n')}\n\n` : ''}Rules for "same":
 - One or two sentences that describe the hero's body, face, hair and clothes with colours. An original design, never a character from an existing game, film or show.${hero ? ' Leave it empty, because the hero is ready.' : ''}
 
 Rules for "picture":
@@ -234,7 +285,8 @@ ${hero ? '- HERO is in every picture. While the viewer handles an object, HERO w
 
 Rules for "motion":
 - One or two sentences with one simple movement that fits in ${seconds} seconds, such as walking three steps closer, reaching out, lifting an object or turning the head. Then what the hero does, written with HERO. Then the natural sounds.
-- The movement ends where the next scene begins, because the scenes flow into each other.
+- The movement ends exactly where the next picture begins, because the scenes flow into each other.
+- A vehicle moves only while HERO sits at its wheel, and then its picture says so. Otherwise it stands still.
 ${narrator ? `\n${NARRATOR_RULES(seconds)}\n` : ''}
 Answer with JSON only, in exactly this form:
 {"title": "...", "same": "the hero's description", "shots": [{"title": "...", "picture": "...", "motion": "..."${narrator ? ', "line": "..."' : ''}}]}`;
