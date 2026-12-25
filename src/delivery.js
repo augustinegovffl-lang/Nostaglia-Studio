@@ -100,7 +100,9 @@ export function delivery({ text, stage }, { at, count, magic, pitch }) {
     const sweet = p.kind === 'said' && /([a-z])\1{2,}/i.test(p.text);
     const how = sweet ? { ...NORMAL, ...MOODS.sweet } : sound ? { ...NORMAL, ...PANT } : p.kind === 'magic' ? { ...NORMAL, ...MAGIC, pitch: MAGIC.pitch * 1.08 ** p.again } : { ...tone };
     if (p.kind === 'said') {
-      how.pitch *= SPOKEN;
+      // The joke at the very end has to be understood, and a high voice swallows small words.
+      if (mood === 'plain' && count > 8 && at === count - 1) Object.assign(how, { pitch: 1.08, lift: 0.7 });
+      else how.pitch *= SPOKEN;
       how.gain += 2;
     }
     // Two shouted words get lost when they are very high.

@@ -413,6 +413,7 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
           f.blush = Math.max(f.blush, 0.25);
         }
       person.face.show(f);
+      person.curl(f.smile);
       return p;
     },
   };

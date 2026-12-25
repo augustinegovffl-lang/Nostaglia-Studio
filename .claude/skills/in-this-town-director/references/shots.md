@@ -24,6 +24,8 @@ About a third of an episode is wide or full, a third medium, a third close. Afte
 - Two lines can share one long take: `"continues": true` in the second shot goes on from the last view without a cut.
 - 1 to 3 seconds per shot. Longer only if something new happens inside it (`then`, an entrance, a fall).
 - Hold a punchline 0.3 to 0.8 seconds after its last word (`hold`). That silence is where people laugh.
+- A surprise stays out of the picture until its word is said. First Dad's proud face, and only on "for one used canoe" the camera swings over to it.
+- Nobody else's cap, hand or shoulder may touch the face we look at. Over a shoulder is fine when the shoulder is large and blurred, not when a thin edge pokes in.
 - The camera always moves a little: `push` with `by` 0.05 to 0.16. Moving more than that needs a reason.
 
 ## Light tells the time

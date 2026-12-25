@@ -34,7 +34,7 @@ Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by
 
 ## The Film town look
 
-A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad and Homeless Dave) lives in one town with twelve places outside and thirteen furnished rooms. An automatic director reads the story and chooses the place, the light, who does what, the camera and the sound effects.
+A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad and Homeless Dave) lives in one town with thirteen places outside and fifteen furnished rooms. An automatic director reads the story and chooses the place, the light, who does what, the camera and the sound effects.
 
 - **The narrator comes first.** The app records the story, hears when every word is said, and only then films. Movements, cuts, captions and sounds follow the words.
 - **Change this shot** has a list for where, light, who, what they do, face, what they hold, how close, people around them, and the big moment. **Film it another way** asks the director for another idea, and **See it move** films one line.

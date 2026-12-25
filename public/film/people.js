@@ -1008,6 +1008,14 @@ function dress(b, look, S) {
 }
 
 // ---------- Head ----------
+// Moustaches are not part of the head, because their ends move with the mouth: [shape, colour, at, turn, tilt] of one side.
+const WHISKERS = {
+  moustache: (tint) => [
+    [lock(0.3, 0.56, 0.2, 1.1, 0.2), tint, [0.02, 0, 0], 1.5, 1.42],
+    [lock(0.2, 0.36, 0.16, 0.9, 0.24), dark(tint, 0.94), [0.04, -0.05, 0.02], 1.45, 1.65],
+  ],
+  long: (tint) => [[lock(0.26, 0.5, 0.18, 1.0, 0.2), light(tint, 0.12), [0.02, -0.01, 0], 1.45, 1.6]],
+};
 function headOf(b, look, r) {
   b.geo('skin', look.skin, round(1.38, 1.34, 1.3, 0.34, 6), [0, 0.66, 0]);
   const x = look.extras || [];
@@ -1027,11 +1035,6 @@ function headOf(b, look, r) {
   ](b, hair.colour, r, look.hat?.kind);
   if (look.hat) HATS[look.hat.kind](b, look.hat.colour, look.hat);
   const beard = look.beard;
-  if (beard?.kind === 'moustache')
-    for (const s of [-1, 1]) {
-      b.geo('hair', beard.colour, lock(0.3, 0.56, 0.2, 1.1, 0.2), [s * 0.02, 0.47, 0.72], { turn: s * 1.5, tilt: 1.42, roll: 0 });
-      b.geo('hair', dark(beard.colour, 0.94), lock(0.2, 0.36, 0.16, 0.9, 0.24), [s * 0.04, 0.42, 0.74], { turn: s * 1.45, tilt: 1.65 });
-    }
   if (beard?.kind === 'brush')
     b.geo('hair', beard.colour, bar(0.62, 0.2, 0.16, { bevel: 0.05, rings: 2, shape: (k) => [1.08 - k * 0.2, 1] }), [0, 0.47, 0.71]);
   if (beard?.kind === 'long') {
@@ -1050,10 +1053,7 @@ function headOf(b, look, r) {
         tilt: 2.86,
         turn: (i - 2.5) * 0.12,
       });
-    for (const s of [-1, 1]) {
-      b.geo('hair', beard.colour, bar(0.12, 0.66, 0.4, { bevel: 0.05, rings: 2 }), [s * 0.7, 0.5, 0.22]);
-      b.geo('hair', light(beard.colour, 0.12), lock(0.26, 0.5, 0.18, 1.0, 0.2), [s * 0.02, 0.46, 0.72], { turn: s * 1.45, tilt: 1.6 });
-    }
+    for (const s of [-1, 1]) b.geo('hair', beard.colour, bar(0.12, 0.66, 0.4, { bevel: 0.05, rings: 2 }), [s * 0.7, 0.5, 0.22]);
   }
   if (has('glasses') || has('round-glasses')) {
     const tint = look.glasses || '#23262e';
@@ -1217,6 +1217,7 @@ export class Person {
     this.swing = [];
     this.spin = [];
     this.held = [];
+    this.whiskers = [];
     this.extra(look);
   }
   // Loose parts swing a moment later than the body: ties, tags, bobbles, receipts.
@@ -1245,6 +1246,14 @@ export class Person {
         for (let k = 0; k < 6; k += 1)
           add(g, bar(0.11, 0.014, 0.004, { bevel: 0.001, rings: 2 }), paint('#8b909a'), [0, -0.1 - k * 0.1, -0.009]);
       }
+    const whiskers = WHISKERS[look.beard?.kind]?.(look.beard.colour) || [];
+    for (const s of whiskers.length ? [-1, 1] : []) {
+      const g = group(this.headTop, 0, 0.47, 0.72);
+      const b = new Batch();
+      for (const [shape, tint, [px, y, z], turn, tilt] of whiskers) b.geo('hair', tint, shape, [s * px, y, z], { turn: s * turn, tilt });
+      b.build(g);
+      this.whiskers.push([g, s]);
+    }
     if (look.hat?.kind === 'propeller') {
       const g = group(this.headTop, 0, 1.8, -0.02);
       for (const s of [-1, 1]) {
@@ -1262,6 +1271,11 @@ export class Person {
       }
       add(g, round(0.13, 0.15, 0.13, 0.04, 2), paint(dark(look.bow || '#e5483b', 0.8), 'fabric'));
     }
+  }
+  // A moustache covers the mouth, so its ends say what the mouth does: up with a smile, down when somebody is sad.
+  curl(smile) {
+    const way = smile > 0 ? 0.62 * smooth((smile - 0.35) / 0.55) : -0.22 * smooth((-smile - 0.3) / 0.4);
+    for (const [g, s] of this.whiskers) g.rotation.z = s * way;
   }
   // Something in a hand. level: it stays upright and faces the way the person faces, however the arm turns (a sign, a cup, a sandwich).
   hold(thing, { hand = 'R', at = [0, 0, 0], tip = [0, 0, 0], level = true } = {}) {

@@ -1972,6 +1972,16 @@ function shoot(story, lines, settings) {
     Object.assign(c, { scene, gadget, label, soon: soon ? `SOON:\n${soon.word.toUpperCase()}` : 'I TOLD\nYOU' });
     if (!f.moment && before?.moment?.kind === 'beg' && f.star === before.moment.of && f.act.feel)
       f.moment = { kind: 'answer', of: before.star };
+    const next = facts[i + 1]?.moment;
+    if (
+      !f.moment &&
+      f.star &&
+      next?.kind === 'point-at' &&
+      next.by === 'crowd' &&
+      f.quotes.length &&
+      f.words[f.quotes.at(-1).to].includes('?')
+    )
+      f.moment = { kind: 'ask', of: next.of };
     if (f.moment?.kind in SCENES && !possible(c)) f.moment = null; // not in this place, or not with these people
     const kind = f.moment?.kind;
     queue(c);
@@ -2068,7 +2078,11 @@ function lamps(out, c, f, w, kind) {
         ...(out.lights || []),
         { at: c.f1.deck ? c.at3(-6, 4.5, 3) : c.at3(4.5, 5, -4.5), tint: '#8fb4ff', power: out.mood === 'night' ? 34 : 18, reach: 18 },
       ];
-  } else if (w.place.inside && ['night', 'dusk'].includes(out.mood)) out.fill = { power: 0.7, tint: '#ffe2bd' };
+  } else if (w.place.inside && ['night', 'dusk'].includes(out.mood)) {
+    out.fill = { power: 0.7, tint: '#ffe2bd' };
+    if (out.lamps) out.lights = [...(out.lights || []), ...out.lamps]; // what a room switches on in the evening
+  }
+  delete out.lamps;
   // What falls from the sky, for the lights called rain and snow.
   if (['rain', 'snow'].includes(w.light) && !w.place.inside && kind !== 'bus') out.effects.push({ kind: w.light });
 }

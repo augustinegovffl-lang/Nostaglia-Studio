@@ -13,16 +13,17 @@ Every move works for every person, at any speed, in any place. Options go into `
 | Falling and tripping | `sky-fall` (`hit`: when it lands, `height`, `land: "sit"`), `falling`, `trip`, `slip`, `faint`, `lie-flat`, `lie-back`, `get-up` (`from: "back"`), `dive` (`hit`, `far`), `launch` (`hit`), `sky-snack` (breakfast on the way down) |
 | Laughing and crying | `laugh rofl cry wail` |
 | Screaming and panicking | `scream panic gasp cower hands-on-head flinch` |
-| Driving | `drive` (`steer`), together with `rides` |
+| Driving | `drive` (`steer`), together with `rides`; `row` with a paddle in a canoe |
 | Sitting and standing | `stand sit stand-up` (`seat`: height; `from: "seat"` starts sitting), `stiff slump folded hands-on-hips hands-behind stick think look-up` |
 | Pointing and arguing | `point` (`side`, `high`), `argue shrug wave` (`side`, `lazy`), `stop salute facepalm clap` (`slow`), `whisper nod shake-head offer` |
+| Secrets | `lean-in` (over a counter, a hand in front of the mouth, `side`) and `listen` (`side`) belong together; `lean-out` (of a window, and points), `announce` (into a microphone), `beg` (on both knees, hands folded), `hug`, `hungry` |
 | Eating and drinking | `eat drink` (`seated`, `seat`), `sky-snack` |
 | Getting arrested | `hands-up cuffing cuffed led-away leading write` |
 | Throwing money | `rain-money` (`rate`), `toss-money`; the notes are the effect `bills` |
 | Slow motion | `slow-no` |
 | Changing into something else | `transform` (`pop`: when): shake, crouch, pop. Swap the person at that moment with `gone` and `appear`. |
 | Crowds | any move in a `crowds` list, a little different for everybody |
-| Also | `jump` (`height`), `flex phone hold-up carry climb press` (`at`: when the finger gets there), `six-seven pant` (`beats`), `hold-breath` |
+| Also | `jump` (`height`), `flex phone hold-up hold-low` (photos or cards in front of the belly, so the face stays free) `carry climb press` (`at`: when the finger gets there), `six-seven pant` (`beats`), `hold-breath` |
 
 The nine regulars have their own way of standing (`MANNER`): `stand` is enough. `plain: true` switches it off.
 
@@ -32,10 +33,10 @@ The nine regulars have their own way of standing (`MANNER`): `stand` is enough. 
 
 ## People
 
-`kevin mike dad mom grandma mayor greg chad dave`; neighbours `n1`, `n2`, ...; brothers `son-1` to `son-41`; guests described in the plan. What a look can have:
+`kevin mike dad mom grandma mayor greg chad dave`; people with a job that the director knows by name: the cashier, the banker, the bus driver, the chef, the doctor and more (see `JOBS` in `src/town-director.js`); neighbours `n1`, `n2`, ...; brothers `son-1` to `son-41`; guests described in the plan. What a look can have:
 
 - hair `none bob long plaits ponytail bun curly curls short messy mohawk slick balding`; beard `moustache brush long`
-- hat `propeller tiny police beanie party cap band crown hard nightcap`
+- hat `propeller tiny police driver beanie party cap band crown hard nightcap`
 - top `tee shirt shirt-short stripes hoodie sweater cardigan blazer polo coat vest uniform dungarees`, with `print: { text }` on it; legs `trousers shorts skirt`
 - extras `plaster glasses round-glasses pearls earrings whistle pencil scarf bow backpack headphones belt shades chain watch sash cash patches tag receipts pouches`
 
@@ -52,6 +53,10 @@ The nine regulars have their own way of standing (`MANNER`): `stand` is enough. 
 ## Things
 
 Held or on the ground: `ticket cereal spoon clipboard tickets pen cardboard placard stopsign phone cash bill moneybag cane cup soup sandwich pizza umbrella balloon bag newspaper megaphone pineapple cabbage ball briefcase cuffs`. Bigger: `cloud snail speedsign chair table sofa washing`. With a moment: `cake` (`squashAt`), `switch` (`post`, `onAt`, `goneAt`, `text`), `moon` (`onAt`, `talkAt`, `hushAt`, `feel`, `wakeAt`, `gaze`), `doorway` (`openAt`, `shutAt`, `number`, `tint`), `brickwall` (`hitAt`, `holes`, `sudden`). Signs take `text`.
+
+For buying and selling: `soda crisps hotdog pricetag` (`text`), `forsale` (`text`, `price`), `crate`, `banner` (`text`, `wide`, `high`, `back`, `ink`, `posts`, `dropAt`: when it falls down over the old sign), `microphone loudspeaker`. For secrets: `nightlight` (a duck, `power`), `blanket`, `mop` (`dressed: true` gives it a face), `foam` (`stick` it to a head), `washbrush` (`flat`), `canoe` (`tag`, `stand: true` puts it on its end) and `paddle`, `photocamera`.
+
+`photo` and `photos` (a fan) show a real picture from this same film: `of` is the `name` of a shot, `taken` the moment (0 to 1), `crop` a part of it `[left, top, width]`. The engine draws that shot first and prints it. `moon` also takes `hat`, `flag` (who owns it), `pole` and `bob: 0` when somebody sits on it.
 
 ## Effects
 
@@ -73,9 +78,10 @@ North is up. Main Street goes from the houses in the south to the town square in
 | `hospital` | `108, -18` | further east |
 | `police` | `-34, -18` | Maple Street, west |
 | `park` | `-60, 34` | pond, trees, benches |
+| `mansion` | `-78, -18` | the biggest house in town, at the quiet end of Maple Street |
 | `water tower` | `58, -88`, deck 25.6 high | the whole town below |
 
-Rooms (`place`): `classroom hallway canteen gym home kitchen bedroom shop diner police hospital office club`. All furnished, with chairs to sit on and an evening version.
+Rooms (`place`): `classroom hallway canteen gym home kitchen bedroom shop diner police hospital office bank club` and `car wash`. All furnished, with chairs to sit on and an evening version. Shop, diner and bank have a counter: the spot `till` is for whoever pays, `boss` for whoever sells.
 
 Places never move: an episode may not put the school somewhere else.
 
@@ -106,3 +112,5 @@ A new sound has to be a real recording under CC0. Made-up sounds were turned dow
 ## Big moments the automatic director can stage
 
 It recognises them in the words of a story: somebody lands on a car, a chase, through a wall, rain, a theft by an animal, a dive, an explosion, a door that shuts, somebody out of nowhere, a car or cow into a room, driving past, climbing a tower, lights on, pressing a switch, everybody bumping into everybody, the moon, six seven, the bus. They are in `src/town-moments.js`; the words that trigger them in `src/town-reader.js`.
+
+Scenes about shops, secrets and being laughed at are in `src/town-scenes.js`: paying, wanting something, what it costs, having nothing to pay with, a whisper over the counter, telling the entire store, buying one thing after the other, coming in, running out, the whole town laughing, a question to the whole town, everybody pointing at one person, a bus that stops for somebody, pulling up in a car, a car that drives itself, swapping everything for a canoe, a scream that breaks windows, a thing in jail, somebody who faints behind the counter, owning a building or the moon, begging, the answer, and the last picture of the evening. When people pay with something that isn't money ("you pay for everything with secrets"), the reader notices it in the first line, and every secret that is told gets its own short look at what it is about, with a stamp on it: PAID for their own, SOLD for somebody else's.
