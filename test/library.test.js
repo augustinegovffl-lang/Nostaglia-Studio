@@ -13,6 +13,8 @@ const dir = sandbox();
 const tools = fakeTools(dir, JSON.stringify({ title: 'Out of fuel', same: '', shots }));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
+const { broughtBy, heroPicturePrompt, putRight } = await import('../src/nostalgia.js');
+const { nameIn } = await import('../src/library.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -69,7 +71,7 @@ test('profiles are saved with several pictures, and can be changed', async () =>
 });
 
 test('every scene copies the character from the supplied pictures, and things only where they are named', async () => {
-  const { body } = await call('POST', '/api/projects', { idea: 'Out of fuel', sceneCount: 4, uses: [driver.id, jeep.id, can.id], options: { kind: 'nostalgia' } });
+  const { body } = await call('POST', '/api/projects', { idea: 'A trip uphill', sceneCount: 4, uses: [driver.id, jeep.id, can.id], options: { kind: 'nostalgia' } });
   id = body.id;
   await finished(id);
   const p = await get(id);
@@ -84,17 +86,18 @@ test('every scene copies the character from the supplied pictures, and things on
   assert.equal(jobs(from).length, 4);
 
   // The same sheet of the character every time. The second reference is the jeep, or the first picture for the place.
-  assert.equal(new Set([one, two, four].map((r) => r.from[0])).size, 1);
+  assert.equal(new Set([one, two, three, four].map((r) => r.from[0])).size, 1);
   assert.equal(one.from[1], jeep.pictures[0].file);
   assert.equal(two.from[1], made.shots[made.scenes[0].id].pictures[0].file);
-  assert.equal(three.from[0], can.pictures[0].file);
+  assert.match(three.from[1], /^sheet-/, 'the can, beside the first picture for the same sky');
+  assert.match(three.prompt, /20 litre can.*shows the same place a moment earlier/);
   assert.equal(jobs(from)[0].inputs.reference?.length, 2);
 
-  assert.match(one.prompt, /^Image 1 shows the cartoon hero, the same one in three views\. Keep this character exactly/);
-  assert.match(one.prompt, /Image 2 shows the vehicle\./);
-  assert.match(one.prompt, /the cartoon hero sits in the vehicle from image 2 on a hill/);
-  assert.match(two.prompt, /Use image 2 only as the reference for the place.*Leave out the cartoon hero/);
-  assert.match(three.prompt, /A prop from image 1 lies in the grass/);
+  assert.match(one.prompt, /Image 1 shows the cartoon hero, the same one in three views\. Keep this character exactly.*three-dimensional figure/);
+  assert.match(one.prompt, /Image 2 shows the jeep\. It is full size, about four metres/);
+  assert.match(one.prompt, /the cartoon hero sits in the jeep from image 2 on a hill/);
+  assert.match(two.prompt, /Image 2 shows the same place a moment earlier.*same style as there/);
+  assert.match(three.prompt, /A fuel can from the first picture from the left in image 2 lies in the grass. the cartoon hero waits/);
   assert.match(three.prompt, /a dented can/);
   for (const r of recipes) assert.doesNotMatch(r.prompt, /HERO|Jeep|Fuel Can|Driver|the the/);
 
@@ -103,6 +106,24 @@ test('every scene copies the character from the supplied pictures, and things on
   assert.ok(colourAt(sheet, 256, 384)[0] > 200 && colourAt(sheet, 768, 384)[1] > 200 && colourAt(sheet, 1280, 384)[2] > 200);
   assert.ok(Math.abs(colourAt(sheet, 2, 2)[0] - 0xd9) < 4);
   assert.deepEqual(made.shots[made.scenes[0].id].uses.map((u) => u.name), ['Driver', 'Jeep']);
+});
+
+test('what the viewer brings is in their hands, and their own body stays out of the words', () => {
+  const uses = [{ type: 'character', name: 'Bill' }, { type: 'prop', name: 'Fuel can' }];
+  const brought = (idea) => broughtBy(idea, uses, nameIn)?.name;
+  assert.equal(brought('Bill runs out of gas and I bring him the fuel can'), 'Fuel can');
+  assert.equal(brought('Bill runs out of gas and I help him'), 'Fuel can');
+  assert.equal(brought('nostalgia video of me, him running out of gas'), 'Fuel can');
+  assert.equal(brought('I find a fuel can for Bill'), undefined);
+  const scenes = [{ visual: 'HERO stands by the Jeep on a hill, with a red gas can beside him. The viewer\'s knees are visible.', motion: '' }, { visual: 'The gas can lies in the grass.', motion: '' }];
+  putRight(scenes, uses, uses[1], nameIn);
+  assert.match(scenes[0].visual, /^HERO stands by the Jeep on a hill\. /);
+  assert.match(scenes[0].visual, /two hands hold the Fuel can by its handle\.$/);
+  assert.match(scenes[1].visual, /^The Fuel can lies in the grass\. HERO waits/);
+  const prompt = (visual) => heroPicturePrompt({ visual, light: 'red', nameIn, noText: '' });
+  assert.doesNotMatch(prompt(scenes[0].visual), /knee|leg|viewer/i);
+  assert.match(prompt(scenes[0].visual), /looks straight into the lens/);
+  assert.doesNotMatch(prompt('HERO walks away over the hill.'), /lens|from the front/);
 });
 
 test('a changed thing makes only its own scenes again, and a recipe still works', async () => {
@@ -168,7 +189,7 @@ test('a prompt brings in everything it is about, and prepared profiles come in o
   await finished(body.id);
   const p = await get(body.id);
   assert.deepEqual(p.uses.map((u) => u.name), team);
-  assert.deepEqual([p.scenes[0].visual, p.scenes[0].motion], ['HERO leans on the Buggy.', 'HERO waves.']);
+  assert.deepEqual([p.scenes[0].visual, p.scenes[0].motion], ['HERO leans on the Buggy. The viewer\'s two hands hold the Gas can by its handle.', 'HERO waves.']);
 });
 
 test('pictures that come with the prompt become a saved hero', async () => {

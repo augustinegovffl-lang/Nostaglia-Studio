@@ -50,7 +50,7 @@ test('the first test makes three pictures of one scene, and keeps how each was m
   assert.equal(jobs.length, 3);
   assert.equal(new Set(jobs.map((j) => j.inputs.seed)).size, 3);
   const { prompt } = jobs[0].inputs;
-  assert.match(prompt, /First-person view/);
+  assert.match(prompt, /^A tall photograph taken by somebody standing.*two bare hands hold an old metal toolbox/);
   assert.match(prompt, /red sunset/);
   assert.match(prompt, /orange hair/);
   assert.doesNotMatch(prompt, /HERO/);
@@ -93,7 +93,7 @@ test('an idea becomes one long take, with a fresh picture every third scene', as
   assert.deepEqual([p.options.captions, p.options.voice, p.options.firstPerson, p.options.year], [false, '', true, null]);
   const pictures = made(from);
   assert.equal(pictures.length, 2);
-  assert.match(pictures[1].inputs.prompt, /^Image 1 shows the cartoon hero/);
+  assert.match(pictures[1].inputs.prompt, /Image 1 shows the cartoon hero/);
   assert.match(pictures[1].inputs.prompt, /green hair.*Blue dusk/);
 
   await call('POST', `/api/projects/${body.id}/runs`, { kind: 'video' });

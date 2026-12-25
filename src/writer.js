@@ -7,7 +7,8 @@ import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
 import { READY } from './ready-stories.js';
-import { heroWriterPrompt, inTakes } from './nostalgia.js';
+import { nameIn } from './library.js';
+import { broughtBy, heroWriterPrompt, inTakes } from './nostalgia.js';
 import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
@@ -189,7 +190,7 @@ export async function writeShots({ idea, count, options, episode, uses }, onChil
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
   if (isShort(options)) return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
   const hero = options.kind === 'nostalgia';
-  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses }) : writerPrompt({ idea, count, ...options });
+  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses, brought: broughtBy(idea, uses ?? [], nameIn) }) : writerPrompt({ idea, count, ...options });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
     const shots = parseShots(answer, count);

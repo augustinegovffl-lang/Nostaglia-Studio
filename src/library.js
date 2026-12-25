@@ -41,18 +41,22 @@ function cleanName(value, id) {
 }
 
 // person: the pictures are photos of a real person, who then becomes a drawn character.
+// size: how big a thing really is, in words.
+// drawn: the character stays a flat drawing with outlines. Otherwise it becomes a 3D figure.
 // game: what belongs together, so that naming the character or the game brings in the vehicle, props and place too.
-export function createProfile({ type, name, description, person, game }) {
+export function createProfile({ type, name, description, person, drawn, size, game }) {
   if (!TYPES.includes(type)) throw fail('Choose a character, vehicle, prop or place.');
-  const profile = { id: store.newId(), type, name: cleanName(name), description: text(description, 400), game: text(game, 60), pictures: [], ...(type === 'character' && person === true && { person: true }), createdAt: new Date().toISOString() };
+  const profile = { id: store.newId(), type, name: cleanName(name), description: text(description, 400), game: text(game, 60), size: text(size, 120), pictures: [], ...(type === 'character' && person === true && { person: true }), ...(type === 'character' && drawn === true && { drawn: true }), createdAt: new Date().toISOString() };
   store.writeJson(fileOf(profile.id), profile);
   return profile;
 }
 
-export function updateProfile(id, { name, description, game }) {
+export function updateProfile(id, { name, description, drawn, size, game }) {
   const profile = needProfile(id);
   if (name !== undefined) profile.name = cleanName(name, id);
   if (description !== undefined) profile.description = text(description, 400);
+  if (drawn !== undefined) profile.drawn = drawn === true;
+  if (size !== undefined) profile.size = text(size, 120);
   if (game !== undefined) profile.game = text(game, 60);
   store.writeJson(fileOf(id), profile);
   return profile;
@@ -160,11 +164,11 @@ export function heroForPrompt(project) {
 // ---------- In a video ----------
 // Copy a profile into a video, or bring the copy up to date.
 export function useProfile(project, id) {
-  const { type, name, description, person, pictures } = needProfile(id);
+  const { type, name, description, person, drawn, size, pictures } = needProfile(id);
   if (!pictures.length) throw fail(`Add a picture of ${name} first.`);
   fs.mkdirSync(mediaDir(project.id), { recursive: true });
   for (const file of pictures) fs.copyFileSync(path.join(profileDir(id), file), path.join(mediaDir(project.id), file));
-  const copy = { id, type, name, description, ...(person && { person }), pictures };
+  const copy = { id, type, name, description, ...(person && { person }), ...(drawn && { drawn }), ...(size && { size }), pictures };
   const uses = project.uses ?? [];
   project.uses = uses.some((u) => u.id === id) ? uses.map((u) => (u.id === id ? copy : u)) : [...uses, copy];
 }

@@ -27,7 +27,7 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **The same character in every scene.** Every new take is copied from the supplied pictures and never from an earlier scene, so the character doesn't drift. Scenes inside one take carry on from the last frame of the clip before. The supplied pictures are shown under each result, to compare.
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
 
-The picture model copies from two pictures at most, so the app puts up to four views of a character on one sheet, and the vehicle, props and place on another. Photos of real people become clearly drawn characters.
+The picture model copies from two pictures at most, so the app puts up to four views of a character on one sheet, and the vehicle, props and place on another. Characters become 3D figures, unless you tick that they stay drawn. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
 
 ## Install or update on a Mac
 
