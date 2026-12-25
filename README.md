@@ -75,7 +75,9 @@ node scripts/town/town.mjs study reference.mp4                    # measures any
 
 The commands that draw need Playwright with Chromium. The app itself doesn't.
 
-Two Claude Code skills come with the repository. `.claude/skills/in-this-town-director` holds the creative standards, and `.claude/skills/in-this-town-production` explains the plan format, the library of characters, moves, places and sounds, and the engine.
+Two Claude Code skills for the town come with the repository. `.claude/skills/in-this-town-director` holds the creative standards, and `.claude/skills/in-this-town-production` explains the plan format, the library of characters, moves, places and sounds, and the engine.
+
+A third skill, `.claude/skills/nostalgia-director`, is optional and separate from the town. It directs cinematic shorts that put cartoon characters from childhood gaming memories in realistic places, and it only runs when you type `/nostalgia-director` followed by your idea.
 
 ## Run the tests
 
