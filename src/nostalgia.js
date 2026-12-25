@@ -54,6 +54,30 @@ function inHand(sentence, plain) {
   }
   return [capital(plain(sentence)), `The ${thing} is large and close to the camera: it is half as wide as the whole picture and fills the lower third of it. ${WIDE}`];
 }
+// A fuel can that the viewer carries is the exception: whatever the words say about its size, FLUX paints one that fits in a hand.
+// So the scene is made without it, our own drawing of a full-size one in a fist is laid over that, and FLUX makes it real.
+const CAN = /\b((the|a|an|his|her) ([\p{L}-]+ ){0,2})?(fuel|gas|gasoline|petrol|jerry)[ -]?(can|canister|container|tank)\b/iu;
+const VIEWER_HOLDS = /\bviewer\b[^.!?]*\b(hold|carr(y|ies)|grip|grasp|lift|bring)/i;
+const USES_IT = /\b(pour|tilt|tip|empt|unscrew|put|set|place)/i;
+const holdsCan = (sentence) => VIEWER_HOLDS.test(sentence) && CAN.test(sentence) && !USES_IT.test(sentence);
+export const carriesCan = (visual) => sentences(visual).some(holdsCan);
+export function withoutCan(visual) {
+  const rest = sentences(visual).filter((s) => !holdsCan(s) && (!CAN.test(s) || hasHero(s)))
+    // The hero still looks at it or reaches for it, which is towards the camera.
+    .map((s) => s.replace(new RegExp(CAN, 'giu'), 'the camera').replace(/\b(at|for|towards) it\b/gi, '$1 the camera')).join('').trim();
+  return hasHero(visual) && !hasHero(rest) ? `${rest} HERO stands about two metres away.`.trim() : rest;
+}
+const GLOW = { red: 'deep red-orange sunset light from the left', golden: 'warm golden light from the left', dusk: 'dim blue evening light', misty: 'soft, cool morning light' };
+export const realCanPrompt = ({ light, about, noText }) => [
+  'Make the big fuel can, the fist and the forearm in the foreground of image 1 look real, as if they had been photographed together with the rest of the picture.',
+  `The can is heavy old painted steel with worn paint, scratches, small dents and a little rust${about ? `. It is ${about}` : ''}.`,
+  'The fist and the forearm are those of a real adult, with natural skin, knuckles, fingernails and fine hairs, and the fingers are closed around the handle.',
+  `They are lit by the same ${GLOW[light]} as the place, with soft reflections on the metal and dark shadows on the other side.`,
+  'Keep the can exactly as large as in image 1, more than half as wide as the picture, in exactly the same place and held in the same way.',
+  'Keep everything behind it in image 1 exactly the same: the place, the sky, the light, the framing, and everybody there with the same face, clothes, colours and cartoon look.',
+  noText,
+].filter(Boolean).join(' ');
+
 const SKY = /^\s*(the |a |an )?([\p{L}-]+ ){0,3}(sky|sun|sunset|sunrise|sunlight|light|clouds?|dusk|golden hour)\b/iu;
 function throughTheirEyes(visual) {
   // The chosen light says what the sky looks like, so a sentence that is only about the sky would work against it.
@@ -136,7 +160,7 @@ const GOES_TO_GET = /\bI\b[^.!?]*\b(find|look for|search|pick(ing)? up|go and ge
 // The prop that the viewer has in their hands from the start: "he runs out of gas and I bring him the fuel can".
 export function broughtBy(idea, uses, nameIn) {
   // Without a saved prop, the words are enough.
-  const said = CARRIED.exec(idea)?.[0].toLowerCase() ?? (/\bout of (gas|fuel|petrol)\b/i.test(idea) ? 'fuel can' : null);
+  const said = CARRIED.exec(idea)?.[0].toLowerCase() ?? (/\bout of (gas|fuel|petrol)\b|\b(bring|give|carry|hand|deliver|hold)\w*\b[^.!?]*\b(gas|fuel|petrol) tank\b/i.test(idea) ? 'fuel can' : null);
   const saved = uses.filter((u) => u.type === 'prop');
   const props = saved.length || !said ? saved : [{ type: 'prop', name: said }];
   const empty = /\bout of (gas|fuel|petrol)\b/i.test(idea) && props.find((p) => p.name.search(FUEL) >= 0);

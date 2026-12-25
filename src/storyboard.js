@@ -5,7 +5,7 @@ import { cleanStage } from '../public/stage-words.js';
 import { cleanNotes } from '../public/film/choices.js';
 import { newId } from './storage.js';
 import { nameIn } from './library.js';
-import { DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
+import { carriesCan, DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
 
@@ -73,7 +73,7 @@ export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;
 // Told fast, with a high voice, whooshes and a tune, like the town shorts.
 export const isShort = (options) => !['memory', 'nostalgia'].includes(options.kind);
-const NO_TEXT = 'No text, no captions, no logos.';
+export const NO_TEXT = 'No text, no captions, no logos.';
 
 const STORY_PITCH = 1.4;
 export const PERSON_LOOK = 'film3d';
@@ -284,7 +284,7 @@ export const pictureKey = (scene, o, star, uses = []) => fingerprint(
   scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
   ...(o.style ? [{ style: o.style }] : []),
-  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures])] : []),
+  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : [])] : []),
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []));
 

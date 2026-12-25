@@ -14,7 +14,7 @@ const dir = sandbox();
 const tools = fakeTools(dir, answer(4));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { heroTemplate } = await import('../src/nostalgia.js');
+const { broughtBy, carriesCan, heroTemplate, realCanPrompt, withoutCan } = await import('../src/nostalgia.js');
 const { pictureKey, sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 const { describeMedia } = await import('../src/media.js');
 const server = createServer().listen(0, '127.0.0.1');
@@ -143,6 +143,7 @@ test('a scene without the hero does not mention the hero', async () => {
 });
 
 test('a new hero who is only described in words works with the can, the sunset and the narrator', async () => {
+  const from = comfy.log.length;
   tools.setAnswer(JSON.stringify({ title: 'Out of gas', same: 'A round robot with a yellow raincoat.', shots: [
     { title: 'a', picture: 'HERO sits by a van on a green hill, with a red gas can beside him. The pale golden sky glows.', motion: 'HERO blinks.', line: 'You waited for me.' },
     { title: 'b', picture: 'HERO stands by the van.', motion: 'HERO nods.', line: 'All these years.' },
@@ -151,10 +152,10 @@ test('a new hero who is only described in words works with the can, the sunset a
   const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   const p = await get(body.id);
+  const [one, , two] = made(from).map((j) => j.inputs.prompt);
   assert.deepEqual(p.scenes.map((s) => s.narration), ['You waited for me.', 'All these years.']);
-  const [one, two] = p.scenes.map((s) => p.shots[s.id].made.picture.prompt);
-  assert.match(one, /fist is closed around the handle on top of the fuel can.*breathtaking.*yellow raincoat.*three-dimensional figure/);
-  assert.doesNotMatch(one, /beside him|pale golden|You waited/);
+  assert.match(one, /breathtaking.*yellow raincoat.*three-dimensional figure/);
+  assert.doesNotMatch(one, /beside him|pale golden|You waited|gas can/);
   assert.match(two, /breathtaking.*Keep the hero exactly the same.*yellow raincoat/);
 });
 
@@ -188,4 +189,43 @@ test('a template of any length works, and a take of 40 scenes is worked out quic
   const started = Date.now();
   describeMedia({ id: 'x', options: sanitizeOptions({ kind: 'nostalgia' }), scenes });
   assert.ok(Date.now() - started < 1000);
+});
+
+test('a fuel can that the viewer carries is laid in at full size, and FLUX only makes it real', async () => {
+  tools.setAnswer(answer(2));
+  const from = comfy.log.length;
+  const { body } = await call('POST', '/api/projects', { idea: 'A little robot runs out of gas on a hill, and I bring him the gas tank.', sceneCount: 2, then: 'pictures', options: { kind: 'nostalgia' } });
+  assert.equal((await finished(body.id)).status, 'done');
+  const p = await get(body.id);
+  const [scene] = p.scenes;
+  const jobs = made(from).map((j) => j.inputs);
+  assert.equal(jobs.length, 3, 'two steps for the scene with the can, one for the other');
+  assert.doesNotMatch(jobs[0].prompt, /fuel can|gas|fist|bare hands/i);
+  assert.match(jobs[1].prompt, /Keep the can exactly as large as in image 1/);
+
+  // Red is where the can hangs, and the scene behind it stays as it was.
+  const recipe = p.shots[scene.id].made.picture;
+  assert.deepEqual([recipe.from.length, recipe.prompt], [1, jobs[1].prompt]);
+  const at = (file, x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', mediaFile(p, file), '-vf', `crop=8:8:${x}:${y},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout];
+  const bare = recipe.from[0].replace('held-', 'without-');
+  for (const x of [250, 420, 570]) {
+    const [r, g, b] = at(recipe.from[0], x, 1100);
+    assert.ok(r > 60 && r > 2.5 * g && r > 2.5 * b, `the can is more than half as wide as the picture: ${[r, g, b]}`);
+  }
+  assert.ok(at(recipe.from[0], 60, 300).every((v, i) => Math.abs(v - at(bare, 60, 300)[i]) < 4));
+
+  // Exactly the same again needs only the last step, and the can is not copied into another scene.
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'picture', sceneId: scene.id, again: p.shots[scene.id].pictures[0].file });
+  assert.equal((await finished(p.id)).status, 'done');
+  assert.deepEqual(made(from).slice(3).map((j) => [j.inputs.seed, j.inputs.prompt]), [[jobs[1].seed, jobs[1].prompt]]);
+  assert.deepEqual(p.shots[p.scenes[1].id].made.picture.from, [bare]);
+});
+
+test('only a can that is carried is laid in, and the words left over make sense', () => {
+  assert.ok(carriesCan('HERO waits. The viewer\'s two hands hold out the red fuel can.'));
+  for (const no of ['A fuel can lies in the grass.', 'The viewer\'s two hands tilt the fuel can over the tank.', 'HERO holds the fuel can.', 'The viewer\'s two hands hold a toolbox.']) assert.ok(!carriesCan(no), no);
+  assert.equal(withoutCan('HERO looks at the old fuel can and reaches for it. The viewer\'s two hands hold out the fuel can.'), 'HERO looks at the camera and reaches for the camera.');
+  assert.equal(withoutCan('A track. The viewer\'s two hands hold the gas can that HERO wants.'), 'A track. HERO stands about two metres away.');
+  assert.equal(broughtBy('A robot is stuck and I bring him the big gas tank', [], () => /x/).name, 'fuel can');
+  for (const light of ['red', 'golden', 'dusk', 'misty']) assert.doesNotMatch(realCanPrompt({ light, noText: '' }), /undefined/);
 });

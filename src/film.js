@@ -72,6 +72,12 @@ export async function referenceSheet(files, target) {
 // repeats the pose and the camera position too.
 export const skyOf = (picture, target) => run(FFMPEG(), [...quiet, '-i', picture, '-vf', 'crop=iw:trunc(ih*0.45/2)*2:0:0', '-frames:v', '1', target]);
 
+// A full-size fuel can in a fist, laid over a scene. It is a little darker or paler with the light of the scene.
+const CAN_LIGHT = { red: 'colorbalance=rm=.06:bm=-.05', golden: 'null', dusk: 'eq=brightness=-0.12:saturation=0.75', misty: 'eq=saturation=0.75' };
+const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'held-can.png');
+export const layCanOver = (scene, target, light) => run(FFMPEG(), [...quiet, '-i', scene, '-i', HELD_CAN,
+  '-filter_complex', `[1:v]format=rgba,split[c][a];[a]alphaextract[m];[c]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[can];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][can]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+
 // The last picture of a clip, so the next one can carry on from exactly there.
 export const lastFrame = (clip, target, { width, height }) =>
   run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `scale=${width}:${height}:flags=lanczos`, '-update', '1', target]);

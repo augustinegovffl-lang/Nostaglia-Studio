@@ -8,15 +8,15 @@ import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { redrawOptions, referencesFor as addedTo, setRedrawn, toRedraw } from './assets.js';
 import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
-import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
+import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
 import { linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
-import { FILM, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
+import { FILM, joinFilm, lastFrame, layCanOver, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
-import { broughtBy, hasHero, HERO, heroTemplate, putRight } from './nostalgia.js';
+import { broughtBy, carriesCan, hasHero, HERO, heroTemplate, putRight, realCanPrompt, withoutCan } from './nostalgia.js';
 import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
@@ -352,14 +352,16 @@ function modelFor(project, i) {
   const earlier = project.scenes.slice(0, i).filter((s) => currentPicture(project, s));
   const best = project.options.kind === 'nostalgia' && hasHero(project.scenes[i].visual) && earlier.find((s) => hasHero(s.visual));
   const scene = best || earlier[0];
-  return scene ? { ...currentPicture(project, scene), hero: hasHero(scene.visual) } : null;
+  if (!scene) return null;
+  const picture = currentPicture(project, scene);
+  // The can in the viewer's hand belongs to that one scene only.
+  return { ...picture, file: picture.without || picture.file, hero: hasHero(scene.visual) };
 }
 
 // The pictures a new one copies from, at most two, and what they show. Characters always come from the supplied pictures and never
 // from an earlier scene, so they can't change a little more with every scene.
 const VIEWS = 4;
-async function referencesFor(project, i) {
-  const scene = project.scenes[i];
+async function referencesFor(project, i, scene = project.scenes[i]) {
   const model = modelFor(project, i);
   if (project.options.kind !== 'nostalgia') return { files: model ? [model.file] : [] };
   // An earlier scene already shows the place, with the same light, so it is the better reference for it.
@@ -415,6 +417,7 @@ const uploadFrom = (project, file) => {
   return uploadImage(full);
 };
 
+const inTwoSteps = (project, scene) => project.options.kind === 'nostalgia' && carriesCan(scene.visual);
 async function makePicture(run, sceneId) {
   for (;;) {
     const project = store.getProject(run.projectId);
@@ -440,12 +443,24 @@ async function makePicture(run, sceneId) {
   }
   let key;
   let job;
+  // A full-size can in the viewer's hand takes two steps: the scene without it, then the can laid over that and made real.
+  const canStep = async () => {
+    const project = store.getProject(run.projectId);
+    const { options, scenes } = project;
+    const scene = scenes[position(project, sceneId)];
+    const saved = usedIn(project, scene).find((u) => u.type === 'prop' && carriesCan(`The viewer holds the ${u.name}.`));
+    const from = [`held-${file}`];
+    job = { ...pictureGraph({ prompt: realCanPrompt({ light: options.light, about: saved?.description, noText: NO_TEXT }), seed: newSeed(), image: await uploadFrom(project, from[0]) }), from };
+    return { label: `Putting the full-size can in picture ${position(project, sceneId) + 1}`, job };
+  };
+  const inTwo = !run.again && !run.instruction && inTwoSteps(project, project.scenes[i]);
+  const without = inTwo ? `without-${file}` : undefined;
   await generate(run, async () => {
     const project = store.getProject(run.projectId);
     const i = position(project, sceneId);
-    const scene = project.scenes[i];
+    const scene = inTwo ? { ...project.scenes[i], visual: withoutCan(project.scenes[i].visual) } : project.scenes[i];
     const { options } = project;
-    key = keyOfPicture(project, scene);
+    key = keyOfPicture(project, project.scenes[i]);
     const current = currentPicture(project, scene);
     const make = async (label, { prompt, seed = newSeed(), from = [] }) => {
       const [image, reference] = await Promise.all(from.map((f) => uploadFrom(project, f)));
@@ -467,11 +482,16 @@ async function makePicture(run, sceneId) {
       says: (n) => (star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
     });
     if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: added.files });
-    const { files, sheets } = await referencesFor(project, i);
+    const { files, sheets } = await referencesFor(project, i, scene);
     return make(label, { prompt: picturePrompt(scene, options, files.length > 0, sheets), from: files });
-  }, target);
-  remember('picture', (Date.now() - started) / 1000);
-  savePicture(run, sceneId, target, { file, key, made: keepRecipe(run, sceneId, 'picture', file, job) });
+  }, inTwo ? path.join(mediaDir(run.projectId), without) : target);
+  if (inTwo) {
+    keepRecipe(run, sceneId, 'picture', without, job);
+    await layCanOver(path.join(mediaDir(run.projectId), without), path.join(mediaDir(run.projectId), `held-${file}`), project.options.light);
+    await generate(run, canStep, target);
+  }
+  remember('picture', (Date.now() - started) / (inTwo ? 2000 : 1000));
+  savePicture(run, sceneId, target, { file, key, without, made: keepRecipe(run, sceneId, 'picture', file, job) });
 }
 
 function savePicture(run, sceneId, target, version) {
@@ -712,7 +732,7 @@ function estimateFilm(run, project, todo, small) {
 
 function estimate(run, project, pictures, clips) {
   run.total = run.done + pictures.length + clips.length;
-  const left = (pictures.length ? pictures.filter((s) => !shotBefore(project, s)).length * run.tries * usual('picture') : 0)
+  const left = (pictures.length ? pictures.filter((s) => !shotBefore(project, s)).reduce((n, s) => n + (inTwoSteps(project, s) ? 2 : 1), 0) * run.tries * usual('picture') : 0)
     + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
