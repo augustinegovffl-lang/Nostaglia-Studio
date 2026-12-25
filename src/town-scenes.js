@@ -839,7 +839,7 @@ export const SCENES = {
     });
     const things = [];
     if (what) {
-      const q = c.at(3.4, -1.5);
+      const q = c.at(2.65, -1.5);
       things.push({
         kind: 'forsale',
         at: [q[0], round(c.height(q)), q[1]],
@@ -875,8 +875,8 @@ export const SCENES = {
               at: B || `${stops}+0.4`,
               in: 0.3,
               ease: 'glide',
-              eye: [wide.eye[0] - 1.2, ...wide.eye.slice(1)],
-              aim: [wide.aim[0] - 0.7, ...wide.aim.slice(1)],
+              eye: [wide.eye[0] - 3.7, ...wide.eye.slice(1)],
+              aim: [wide.aim[0] + 0.2, ...wide.aim.slice(1)],
               lens: wide.lens,
               soft: 0,
             },

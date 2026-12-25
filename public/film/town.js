@@ -1140,15 +1140,17 @@ function mansion(town, b, nights) {
 
 function clouds(parent, mood) {
   const g = group(parent);
-  const tint =
-    mood === 'golden' || mood === 'dusk'
-      ? '#ffd9bd'
-      : mood === 'night' || mood === 'club'
-        ? '#33406f'
-        : mood === 'rain' || mood === 'snow'
-          ? '#aab6c4'
-          : '#ffffff';
-  const m = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, fog: false });
+  // Colour, and a glow of their own: in the evening light alone they look like giant hands, at night like black blocks.
+  const LOOK = {
+    golden: ['#c6c6ee', '#ffd2d6', 0.62],
+    dusk: ['#c6c6ee', '#ffd2d6', 0.3],
+    night: ['#33406f', '#5a6db0', 0.3],
+    club: ['#33406f', '#5a6db0', 0.3],
+    rain: ['#aab6c4'],
+    snow: ['#aab6c4'],
+  };
+  const [tint, glow = '#000000', power = 0] = LOOK[mood] || ['#ffffff'];
+  const m = new THREE.MeshStandardMaterial({ color: tint, roughness: 1, fog: false, emissive: glow, emissiveIntensity: power });
   const list = [];
   for (let i = 0; i < 13; i += 1) {
     const c = group(g, 0, 78 + 34 * hash(i), 0);
