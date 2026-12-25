@@ -51,7 +51,7 @@ test('the first test makes three pictures of one scene, and keeps how each was m
   assert.equal(new Set(jobs.map((j) => j.inputs.seed)).size, 3);
   const { prompt } = jobs[0].inputs;
   assert.match(prompt, /^A tall photograph taken by somebody standing.*two bare hands hold an old metal toolbox/);
-  assert.match(prompt, /red sunset/);
+  assert.match(prompt, /looking straight ahead\..*breathtaking.*sunset.*crimson.*orange hair/);
   assert.match(prompt, /orange hair/);
   assert.doesNotMatch(prompt, /HERO/);
   const [scene] = p.scenes;
@@ -82,24 +82,32 @@ test('a picture and a clip can be made exactly again', async () => {
   assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId, again: 'nothing.png' })).status, 404);
 });
 
+test('asking for the pictures first shows a picture of every scene, and those are what moves', async () => {
+  const from = comfy.log.length;
+  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'pictures', options: { kind: 'nostalgia' } });
+  assert.equal((await finished(body.id)).status, 'done');
+  const p = await get(body.id);
+  assert.ok(p.scenes.every((s) => p.shots[s.id].picture && !s.follows));
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'video' });
+  assert.equal((await finished(p.id)).status, 'done');
+  const after = await get(p.id);
+  assert.deepEqual(after.scenes.map((s) => after.shots[s.id].picture), p.scenes.map((s) => p.shots[s.id].picture));
+  assert.equal(made(from).length, 4 + 4);
+});
+
 test('an idea becomes one long take, with a fresh picture every third scene', async () => {
   const from = comfy.log.length;
-  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'pictures', options: { kind: 'nostalgia', light: 'dusk' } });
-  let run = await finished(body.id);
+  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'video', options: { kind: 'nostalgia', light: 'dusk' } });
+  const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   let p = await get(body.id);
   assert.deepEqual(p.scenes.map((s) => s.follows), [false, true, true, false]);
-  assert.deepEqual(p.scenes.map((s) => !!p.shots[s.id].picture), [true, false, false, true], 'the others wait for the clip before them');
   assert.deepEqual([p.options.captions, p.options.voice, p.options.firstPerson, p.options.year], [false, '', true, null]);
-  const pictures = made(from);
+  const pictures = made(from).filter((j) => /Runner/.test(j.class_type));
   assert.equal(pictures.length, 2);
   assert.match(pictures[1].inputs.prompt, /Image 1 shows the cartoon hero/);
-  assert.match(pictures[1].inputs.prompt, /green hair.*Blue dusk/);
+  assert.match(pictures[1].inputs.prompt, /Blue dusk.*green hair/);
 
-  await call('POST', `/api/projects/${body.id}/runs`, { kind: 'video' });
-  run = await finished(body.id);
-  assert.equal(run.status, 'done', run.error);
-  p = await get(body.id);
   assert.equal(made(from).length, 2 + 4, 'a joined scene needs no picture of its own');
   assert.ok(Math.abs(p.exports[0].durationSec - 4 * (121 / 24)) < 0.3);
   assert.deepEqual(p.exports[0].warnings, []);

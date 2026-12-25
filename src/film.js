@@ -68,6 +68,10 @@ export async function referenceSheet(files, target) {
   await run(FFMPEG(), [...quiet, ...files.flatMap((f) => ['-i', f]), '-filter_complex', `${parts.join(';')};${row}${files.length > 1 ? `hstack=inputs=${files.length}` : 'null'}[out]`, '-map', '[out]', '-frames:v', '1', target]);
 }
 
+// The upper part of a scene: its sky, hills and light, and the hero's face. With the whole scene as an example, the picture model
+// repeats the pose and the camera position too.
+export const skyOf = (picture, target) => run(FFMPEG(), [...quiet, '-i', picture, '-vf', 'crop=iw:trunc(ih*0.45/2)*2:0:0', '-frames:v', '1', target]);
+
 // The last picture of a clip, so the next one can carry on from exactly there.
 export const lastFrame = (clip, target, { width, height }) =>
   run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `scale=${width}:${height}:flags=lanczos`, '-update', '1', target]);

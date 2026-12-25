@@ -617,6 +617,8 @@ function take(saved) {
   const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script } = saved;
   Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
+  // Making the pictures first gives scenes their own start.
+  if (!saveTimer) for (const s of saved.scenes || []) { const mine = project.scenes.find((x) => x.id === s.id); if (mine) mine.follows = s.follows; }
   refresh();
 }
 
@@ -729,11 +731,12 @@ function refreshActions(busy) {
   const states = project.scenes.map((s) => project.shots[s.id] || {});
   const clips = states.filter((s) => !s.ready).length;
   const threeD = projectIs3d();
-  const pictures = threeD ? 0 : states.filter((s) => !s.picture && !s.waits).length;
+  const pictures = threeD ? 0 : states.filter((s) => !s.picture).length;
   const video = (project.exports || []).find((x) => x.film);
   $('#actions').hidden = busy || (!clips && video?.key === project.filmKey);
   $('#todo').textContent = video
     ? 'You made changes. Press the button to put them in your video.'
+    : pictures && pictures < states.length ? 'Some shots have no picture yet. Make the pictures first to see them all, or make the video straight away.'
     : pictures ? 'Your shots are written. Next, turn them into a video.'
       : clips ? threeD ? 'Look at your shots below. When you like them, make the video.' : 'Look at the pictures below. When you like them, make the video.' : 'Everything is ready to become a video.';
   $('#make').textContent = video ? 'Update my video' : 'Make my video';
@@ -1068,6 +1071,7 @@ function shotCard(scene, i) {
 
   let shown = '';
   let shownVersions = '';
+  const follows = el('input', { type: 'checkbox', checked: scene.follows, onchange: (e) => { scene.follows = e.target.checked; changed(); cards.get(scene.id)?.(); } });
   let shownVoice = null;
   cards.set(scene.id, () => {
     const state = project.shots[scene.id] || {};
@@ -1091,6 +1095,7 @@ function shotCard(scene, i) {
       );
       if (label) media.append(el('span', { class: working ? 'tag working' : 'tag', textContent: label }));
     }
+    follows.checked = scene.follows;
     for (const b of [redoPicture, tryThree]) b.hidden = scene.follows && i > 0;
     for (const b of [redoPicture, tryThree, redoClip]) b.disabled = busy || !engine?.ready;
     redoClip.hidden = scene.still;
@@ -1140,9 +1145,7 @@ function shotCard(scene, i) {
           el('label', { class: 'tick' }, [el('input', {
             type: 'checkbox', checked: !scene.still, onchange: (e) => { scene.still = !e.target.checked; changed(); },
           }), 'Really moves (off means a quick zoom on the picture)']),
-          ...(i > 0 ? [el('label', { class: 'tick' }, [el('input', {
-            type: 'checkbox', checked: scene.follows, onchange: (e) => { scene.follows = e.target.checked; changed(); cards.get(scene.id)?.(); },
-          }), 'Carries straight on from the shot before, as one long take'])] : []),
+          ...(i > 0 ? [el('label', { class: 'tick' }, [follows, 'Carries straight on from the shot before, as one long take'])] : []),
           field(project.options.kind === 'nostalgia' ? 'Description of the picture (write HERO for your hero)' : 'Description of the picture', 'visual', 4),
           field('Description of the movement and sound', 'motion', 2),
           recipes,

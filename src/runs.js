@@ -14,7 +14,7 @@ import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
 import { linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
-import { FILM, joinFilm, lastFrame, referenceSheet } from './film.js';
+import { FILM, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, hasHero, HERO, heroTemplate, putRight } from './nostalgia.js';
 import { soundsOf } from './sounds.js';
@@ -142,6 +142,11 @@ async function perform(run) {
     if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) await makePicture(run, run.sceneId);
     return makeClip(run, run.sceneId);
   }
+  // Somebody who asks for the pictures first wants to see every scene, so every scene starts from its own picture and what they
+  // approve is what moves. Straight to the video, scenes carry on from the clip before.
+  if (run.kind === 'pictures') {
+    change(run, (p) => { for (const s of p.scenes) if (shotBefore(p, s) && !currentClip(p, shotBefore(p, s))) s.follows = false; });
+  }
   // Look again after every job, so text changed in the page along the way is picked up.
   while (run.kind !== 'join') {
     check(run)();
@@ -150,7 +155,7 @@ async function perform(run) {
     const stage = isStage(project.options);
     // A shot that carries on from the one before has no picture until that one moves.
     const canStart = (s) => !shotBefore(project, s) || currentClip(project, shotBefore(project, s));
-    const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s) && (run.kind !== 'pictures' || canStart(s)));
+    const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
     const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
     estimate(run, project, pictures, clips);
     const next = pictures.find(canStart);
@@ -335,6 +340,12 @@ async function referencesFor(project, i) {
   if (project.options.kind !== 'nostalgia') return { files: model ? [model.file] : [] };
   // An earlier scene already shows the place, with the same light, so it is the better reference for it.
   let used = usedIn(project, scene);
+  if (model && heroOf(project)) {
+    const sky = `sky-${model.file}`;
+    const target = path.join(mediaDir(project.id), sky);
+    if (!fs.existsSync(target)) await skyOf(path.join(mediaDir(project.id), model.file), target);
+    model.file = sky;
+  }
   if (model) {
     used = used.filter((u) => u.type !== 'place');
     const things = used.filter((u) => u.type !== 'character').length;
