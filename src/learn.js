@@ -3,7 +3,7 @@
 // the lines of liked stories are part of the question; with the free writer they stay on this Mac.
 import { getProject, listProjects } from './storage.js';
 
-const MODE = { story: 'town', star: 'cartoon' };
+const MODE = { story: 'town', star: 'cartoon', nostalgia: 'gaming' };
 const modeIn = (p) => p.mode || MODE[p.options?.kind] || 'pov';
 const newest = () => listProjects().map(({ id }) => getProject(id)).filter((p) => p?.options && p.options.kind !== 'own');
 const secondsOf = (p) => p.setup?.seconds || p.episode?.length?.ideal || null;

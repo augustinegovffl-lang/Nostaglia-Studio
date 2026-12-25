@@ -4,10 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
-import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
 import { READY } from './ready-stories.js';
 import { claudeFor, claudeWrites } from './claude.js';
+import { heroWriterPrompt, inTakes } from './nostalgia.js';
 import { again, checkLines, checkShots } from './story-check.js';
 import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
 
@@ -202,7 +203,7 @@ function writers(id, onStop) {
 }
 
 // job: { id, idea, count, options, episode, brief, people }. Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
+export async function writeShots({ id, idea, count, options, episode, brief, people, uses, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
@@ -210,8 +211,8 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   let failed = null;
   for (const writer of writers(id, onStop)) {
     try {
-      const story = options.kind === 'memory'
-        ? await writePictures({ idea, count, options, brief, people, learned }, writer)
+      const story = !isShort(options)
+        ? await writePictures({ idea, count, options, brief, people, uses, learned }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
       return { ...story, by: writer.name, costUsd: costUsd + writer.spent(), instead: failed?.message || null };
     } catch (err) {
@@ -246,12 +247,15 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
   return best;
 }
 
-async function writePictures({ idea, count, options, brief, people, learned }, writer) {
-  const prompt = writerPrompt({ idea, count, ...options, brief });
-  if (learned.length) prompt.user += `\n\n${learned.join('\n')}`;
+async function writePictures({ idea, count, options, brief, people, uses = [], learned }, writer) {
+  const hero = options.kind === 'nostalgia'; // see nostalgia.js. Its scenes say HERO where the hero is.
+  const prompt = hero ? heroWriterPrompt({ idea, count, seconds: LIMITS.maxDuration, uses }) : writerPrompt({ idea, count, ...options, brief });
+  const extra = [...(hero && brief?.wishes.length ? ['What this video needs:', ...brief.wishes] : []), ...learned];
+  if (extra.length) prompt.user += `\n\n${extra.join('\n')}`;
+  const seen = hero ? ['HERO', ...(count > 2 ? uses.filter((u) => ['vehicle', 'prop'].includes(u.type)).map((u) => u.name) : [])] : people;
   const { story, found } = await write({ ...prompt, max_tokens: 600 + count * 350 }, (answer) => parseShots(answer, count),
-    ({ scenes }) => (brief ? checkShots(scenes, { count, brief, people }) : []), writer);
-  return { ...story, found };
+    ({ scenes }) => (brief ? checkShots(scenes, { count, brief, people: seen }) : []), writer);
+  return { ...story, ...(hero && { scenes: inTakes(story.scenes) }), found };
 }
 
 const UNREADABLE = 'the AI writer gave an answer that could not be read';

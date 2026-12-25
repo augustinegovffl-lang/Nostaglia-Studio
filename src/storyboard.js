@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import { cleanStage } from '../public/stage-words.js';
 import { cleanNotes } from '../public/film/choices.js';
 import { newId } from './storage.js';
+import { nameIn } from './library.js';
+import { DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
 
@@ -58,6 +60,8 @@ export const LOOKS = {
     prompt: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges, simple characters.',
   },
   real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
+  // Only for Cinematic Gaming Nostalgia. Its wording is in src/nostalgia.js.
+  blend: { label: 'Cartoon hero in the real world', prompt: '' },
   // Filmed in 3D by the app itself, by a director that reads the story (src/town-director.js) and the film engine in public/film.
   town: { label: 'Film town (best)', drawn: true, stage: true, film: true },
   // Built in 3D by the app itself (public/stage.js), so characters look the same in every shot.
@@ -67,6 +71,8 @@ export const LOOKS = {
 export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;
+// Told fast, with a high voice, whooshes and a tune, like the town shorts.
+export const isShort = (options) => !['memory', 'nostalgia'].includes(options.kind);
 const NO_TEXT = 'No text, no captions, no logos.';
 
 const STORY_PITCH = 1.4;
@@ -74,13 +80,15 @@ export const PERSON_LOOK = 'film3d';
 const OTHER_3D = 'toys'; // for videos that the film look can't make
 export const DEFAULTS = {
   kind: 'memory', // or 'story': a funny "In this town" short, 'star': a funny short about somebody in a picture,
-  // or 'own': a clip the person filmed, with a high voice, captions and music
+  // 'own': a clip the person filmed, with a high voice, captions and music,
+  // or 'nostalgia': a cartoon hero in the real world, without narration (src/nostalgia.js)
   person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
   effects: true, // stories only: whooshes
   tune: 'none', // the built-in music behind short videos: piano or none
   musicLevel: 'quiet', // quiet, normal or loud
   look: 'film',
+  light: DEFAULT_LIGHT, // nostalgia only
   firstPerson: true,
   sameLook: true, // use the first picture as the reference for the others
   people: '',
@@ -148,6 +156,7 @@ export function sanitizeScenes(scenes) {
       motion: text(s?.motion, LIMITS.maxText),
       stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks
       notes: cleanNotes(s?.notes), // what somebody changed by hand, for the film look
+      follows: s?.follows === true, // starts on the last frame of the shot before it, as one long take
       still: s?.still === true, // a picture that the app zooms, instead of a clip
       durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
       color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
@@ -160,8 +169,11 @@ export function sanitizeOptions(input = {}, current = {}) {
   const o = { ...DEFAULTS, ...current };
   // "In this town" shorts are known for a fast, high voice, so new stories start with one.
   if (['story', 'star', 'own'].includes(input.kind) && current.pitch === undefined) o.pitch = STORY_PITCH;
+  // Nobody talks over a nostalgia video unless they ask for it.
+  if (input.kind === 'nostalgia' && current.captions === undefined) o.captions = false;
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
-  if (['memory', 'story', 'star', 'own'].includes(input.kind)) o.kind = input.kind;
+  if (Object.hasOwn(LIGHTS, input.light)) o.light = input.light;
+  if (['memory', 'story', 'star', 'own', 'nostalgia'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
   if (['calm', 'quick'].includes(input.pace)) o.pace = input.pace; // only in videos made in a mode; otherwise the kind decides
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
@@ -173,7 +185,9 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
-  if (o.kind !== 'memory') o.firstPerson = false;
+  if (isShort(o)) o.firstPerson = false;
+  if (o.kind === 'nostalgia') Object.assign(o, { look: 'blend', firstPerson: true });
+  else if (o.look === 'blend') o.look = DEFAULTS.look;
   // The film town has its own people, so it only tells "In this town" stories.
   if (isFilm(o) && o.kind !== 'story') o.look = o.kind === 'memory' ? DEFAULTS.look : OTHER_3D;
   // A real person never appears as if filmed, whatever the page asks for.
@@ -186,7 +200,7 @@ export function sanitizeOptions(input = {}, current = {}) {
 }
 
 // Quick videos follow the voice, with big words and hard cuts. Calm ones let a clip play to its end.
-export const isQuick = (o) => (o.pace ? o.pace === 'quick' : o.kind !== 'memory');
+export const isQuick = (o) => (o.pace ? o.pace === 'quick' : isShort(o));
 
 // ---------- Prompts ----------
 export function cleanYear(value) {
@@ -219,7 +233,10 @@ function period(year, visual) {
   return [`The year is ${year}. Everything in the room or street is ordinary, used and from that time.`, ...objects].join(' ');
 }
 
-export function picturePrompt(scene, options, withReference) {
+export function picturePrompt(scene, options, withReference, sheets) {
+  if (options.kind === 'nostalgia') {
+    return heroPicturePrompt({ visual: scene.visual, hero: options.people, light: options.light, view: pointOfView(options, scene.visual), sheets, nameIn, noText: NO_TEXT });
+  }
   const reference = typeof withReference === 'string' ? withReference : withReference && options.kind === 'star'
     ? 'Image 1 shows the main character. Keep them exactly as recognisable as in image 1: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image 1. Create a completely new picture:'
     : withReference && options.kind === 'story'
@@ -227,7 +244,7 @@ export function picturePrompt(scene, options, withReference) {
     : withReference ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
     : '';
   // Anyone mentioned here turns up in the picture, so stories describe people only in their own shots.
-  const only = options.kind !== 'memory' ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
+  const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
   return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, options.style, NO_TEXT]
@@ -246,7 +263,7 @@ export const starPrompt = (options) => [
 export const editPrompt = (instruction) =>
   `${instruction} Keep everything else in image 1 exactly the same: people, faces, hands, clothing, place, light and framing. ${NO_TEXT}`;
 
-export const clipPrompt = (scene, options) => [
+export const clipPrompt = (scene, options) => (options.kind === 'nostalgia' ? heroClipPrompt(scene) : [
   'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
   'One continuous shot, no cuts, no scene change.',
   isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
@@ -254,14 +271,15 @@ export const clipPrompt = (scene, options) => [
   options.camera && `Camera: ${options.camera}`,
   scene.motion || 'Very small natural movement. Quiet room sound.',
   isDrawn(options) ? 'Playful matching sounds, no speech, no music.' : 'Natural sound only, no speech, no music.',
-].filter(Boolean).join(' ');
+].filter(Boolean).join(' '));
 
 // Fingerprints of what a picture or clip was made from. A changed one needs making again.
 export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
-export const pictureKey = (scene, o, star) => fingerprint(
+export const pictureKey = (scene, o, star, uses = []) => fingerprint(
   scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
   ...(o.style ? [{ style: o.style }] : []),
+  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, u.pictures])] : []),
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []));
 

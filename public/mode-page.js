@@ -23,8 +23,8 @@ export function modeCards(box, modes, chosen, use) {
 }
 
 // ---------- The settings of a mode or a video ----------
-// settings: { setup, options }, changed in place. looks and voices: what can be chosen. star: the story is about somebody's picture.
-export function setupPanel(box, { settings, looks, voices, star = false, changed }) {
+// settings: { setup, options }, changed in place. lights: only for videos told without words, see nostalgia.js. looks and voices: what can be chosen. star: the story is about somebody's picture.
+export function setupPanel(box, { settings, looks, lights = [], voices, star = false, changed }) {
   const { setup, options } = settings;
   const redo = () => { changed(); fill(); };
   const note = (key, placeholder, label = 'In your own words') => el('label', {}, [label, el('textarea', {
@@ -43,17 +43,17 @@ export function setupPanel(box, { settings, looks, voices, star = false, changed
     const length = el('strong', { textContent: `${setup.seconds} seconds` });
     box.replaceChildren(
       part('Characters', note('characters', 'Who is in it, and what they look like')),
-      part('Animation style', pick('Look', { '': looks.map((l) => [l.id, l.label]) }, options.look, set('look')), pick('Movement', { '': MOVEMENT }, options.movement, set('movement')), note('animation', 'Anything special about the style or the light')),
+      part('Animation style', ...(lights.length ? [pick('Light', { '': lights.map((l) => [l.id, l.label]) }, options.light, set('light'))] : [pick('Look', { '': looks.map((l) => [l.id, l.label]) }, options.look, set('look'))]), pick('Movement', { '': MOVEMENT }, options.movement, set('movement')), note('animation', 'Anything special about the style or the light')),
       part('Places', note('places', 'Where it happens, the weather, the time of day'), el('label', {}, ['Year, if it matters', el('input', { type: 'number', min: 1900, max: 2030, value: options.year ?? '', onchange: (e) => set('year')(e.target.value || null) })])),
-      part('Camera', ...(star ? [] : [pick('Seen', { '': VIEW }, options.firstPerson ? 'yes' : 'no', set('firstPerson', (v) => v === 'yes'))]), note('camera', 'How the camera moves')),
+      part('Camera', ...(star || lights.length ? [] : [pick('Seen', { '': VIEW }, options.firstPerson ? 'yes' : 'no', set('firstPerson', (v) => v === 'yes'))]), note('camera', 'How the camera moves')),
       part('Storytelling', note('story', 'How the story goes, and how it ends')),
       part('Length', el('label', {}, [el('span', { class: 'between' }, ['How long', length]), el('input', {
         type: 'range', min: 5, max: 90, step: 5, value: setup.seconds,
         oninput: (e) => { length.textContent = `${e.target.value} seconds`; }, onchange: (e) => { setup.seconds = Number(e.target.value); changed(); },
       })])),
-      part('Narration', pick('Words', { '': voices.some((v) => v.name) ? TALK : TALK.slice(1) }, how, talk),
+      ...(lights.length ? [] : [part('Narration', pick('Words', { '': voices.some((v) => v.name) ? TALK : TALK.slice(1) }, how, talk),
         ...(how === 'voice' ? [pick('Voice', { '': voices.filter((v) => v.name).map((v) => [v.name, v.label]) }, options.voice, set('voice')), pick('How high the voice is', { '': PITCHES }, options.pitch ?? 1, set('pitch', Number))] : []),
-        ...(how === 'none' ? [] : [note('narration', 'How it should sound')])),
+        ...(how === 'none' ? [] : [note('narration', 'How it should sound')]))]),
       part('Editing', pick('Pace', { '': PACE }, options.pace ?? (star ? 'quick' : 'calm'), set('pace')),
         ...(how === 'voice' ? [el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: options.captions !== false, onchange: (e) => set('captions')(e.target.checked) }), 'Show the words on screen'])] : [])),
     );

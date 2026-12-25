@@ -28,7 +28,7 @@ export function checkShots(shots, { count, brief, people = [] }) {
   if (pictures.some((p) => words([p]) < 8)) found.push(fault('Some pictures are described in only a few words. Describe the place, the people and the light in full every time.'));
   if (shots.some((s) => !s.motion.trim())) found.push(fault('Some shots have no "motion". Say in every shot what moves.'));
   const missing = people.filter((name) => !pictures.some((p) => p.toLowerCase().includes(name.toLowerCase())));
-  if (missing.length) found.push(fault(`Nobody sees ${missing.join(' and ')}. Write ${missing.length > 1 ? 'these names' : 'this name'} in the "picture" of every shot they are in.`));
+  if (missing.length) found.push(fault(`No picture shows ${missing.join(' and ')}. Write ${missing.length > 1 ? 'these names' : 'this name'} in the "picture" of every shot that shows ${missing.length > 1 ? 'them' : 'it'}.`));
   if (!brief.silent) {
     const lines = shots.map((s) => s.narration);
     const many = words(lines);

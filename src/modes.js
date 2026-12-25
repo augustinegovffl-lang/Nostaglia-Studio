@@ -16,9 +16,10 @@ import { dataDir, newId, readJson, writeJson } from './storage.js';
 const IDEA = 'memory';
 const PICTURE = 'star';
 const CLIP = 'own';
+const HERO = 'nostalgia';
 const REAL = ['real', 'film', 'camcorder', 'super8', 'disposable'];
 const DRAWN = Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage);
-const AI = Object.keys(LOOKS).filter((id) => !LOOKS[id].stage);
+const AI = Object.keys(LOOKS).filter((id) => !LOOKS[id].stage && id !== 'blend');
 const FIRST = 'first'; // the first voice this Mac has
 
 export const MODES = {
@@ -26,26 +27,19 @@ export const MODES = {
     name: 'In This Town',
     line: 'A town with one strange rule',
     starts: ['story'],
-    looks: Object.keys(LOOKS),
+    looks: Object.keys(LOOKS).filter((id) => id !== 'blend'),
   },
+  // How these are written and made is in nostalgia.js and library.js. The settings only add to that.
   gaming: {
     name: 'Cinematic Gaming Nostalgia',
     line: 'A cartoon hero from a childhood game, in the real world',
-    starts: [IDEA],
-    looks: REAL,
-    what: 'cinematic videos in which a cartoon character, like one from a childhood game, turns up in the real world',
+    starts: [HERO],
+    looks: ['blend'],
+    what: 'videos in which somebody meets a cartoon hero from their childhood in the real world',
     ask: 'Who do you meet, and what do they need?',
-    example: 'A little explorer with a huge backpack is stranded beside a broken-down van on a hillside at sunset, and I bring the toolbox',
-    options: { look: 'real', firstPerson: true, movement: 'all', pace: 'calm', voice: '', captions: false },
-    setup: {
-      characters: 'One original cartoon character with bold outlines and flat colours. They stay a cartoon, and are the only cartoon thing in the picture.',
-      animation: 'The world is a real photograph. The same light falls on the cartoon character and the world, and both cast the same soft shadows.',
-      places: 'Ordinary real places outdoors, with a low red sun, wind in the grass and real textures.',
-      camera: 'Walking up to the character with small natural steps and calm breathing, like looking through your own eyes.',
-      story: 'We find the character where nobody expects them. They need help with one simple thing, as in a game. We help with our own hands. They thank us, and it feels like seeing an old friend again.',
-      narration: '',
-      seconds: 30,
-    },
+    example: 'Bill from my old racing game runs out of gas on a hill, and I bring him the fuel can',
+    options: { look: 'blend', light: 'red', firstPerson: true, movement: 'all', pace: 'calm', voice: '', captions: false },
+    setup: { characters: '', animation: '', places: '', camera: '', story: '', narration: '', seconds: 30 },
   },
   pov: {
     name: 'First-Person POV',
@@ -114,7 +108,7 @@ export const MODES = {
 };
 
 const TEXTS = ['characters', 'animation', 'places', 'camera', 'story', 'narration'];
-export const CHOICES = ['look', 'firstPerson', 'movement', 'pace', 'voice', 'pitch', 'captions', 'effects', 'year', 'quality', 'sameLook'];
+export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'effects', 'year', 'quality', 'sameLook'];
 const LENGTH = { least: 5, most: 90 };
 const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 

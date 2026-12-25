@@ -18,6 +18,17 @@ A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad 
 - **Episode settings** hold the numbers every new video starts with: about 70 seconds (65 to 75), 190 to 220 words, 15 to 25 camera shots, 4 to 6 funny moments, a high voice at 210 words a minute, and 1080×1920 at 30 pictures a second. Change them for all future videos in the new video form, or for one video on its own page. **Back to the standard** brings these numbers back.
 - There is no music unless you add some.
 
+## Cinematic Gaming Nostalgia
+
+You meet a cartoon character from a childhood game in a world that looks filmed, through your own eyes. Everything is generated. No filming, no narrator.
+
+- **One sentence is enough.** Naming a saved character or its game brings in the character, vehicle, props and place by itself.
+- **New characters:** drop or paste pictures next to the sentence. They become the hero and are saved for later videos. Under **Saved characters and things** you can also add vehicles, props and places, crop screenshots, and change or delete what is saved. A prepared `.nostalgia` file adds several at once.
+- **The same character in every scene.** Every new take is copied from the supplied pictures and never from an earlier scene, so the character doesn't drift. Scenes inside one take carry on from the last frame of the clip before. The supplied pictures are shown under each result, to compare.
+- **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
+
+The picture model copies from two pictures at most, so the app puts up to four views of a character on one sheet, and the vehicle, props and place on another. Photos of real people become clearly drawn characters.
+
 ## Install or update on a Mac
 
 Paste this into Terminal once. It puts a Nostalgia Studio icon on the Desktop, and after that a double-click is enough:

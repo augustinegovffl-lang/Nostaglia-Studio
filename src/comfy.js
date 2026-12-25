@@ -30,10 +30,11 @@ export function pictureGraph({ prompt, seed, image, reference }) {
       graph[3].inputs.reference = ['5', 0];
     }
   }
-  return { graph, node: '4' };
+  return { graph, node: '4', recipe: { model: graph[1].inputs.model, ...PICTURE, steps: inputs.steps, seed, prompt } };
 }
 
 export function clipGraph({ prompt, seed, image, seconds, quality }) {
+  const settings = { ...(CLIP_SIZES[quality] || CLIP_SIZES.full), num_frames: framesFor(seconds), seed, cfg_scale: 3.0, frame_rate: FPS };
   return {
     graph: {
       1: { class_type: 'LoadImage', inputs: { image } },
@@ -44,12 +45,12 @@ export function clipGraph({ prompt, seed, image, seconds, quality }) {
       3: {
         class_type: 'LTX2MLXGenerate',
         inputs: {
-          pipeline: ['2', 0], prompt, image: ['1', 0], ...(CLIP_SIZES[quality] || CLIP_SIZES.full),
-          num_frames: framesFor(seconds), seed, cfg_scale: 3.0, frame_rate: FPS, filename_prefix: `${PREFIX}/clip`,
+          pipeline: ['2', 0], prompt, image: ['1', 0], ...settings, filename_prefix: `${PREFIX}/clip`,
         },
       },
     },
     node: '3',
+    recipe: { model: 'LTX-2.3 distilled, 8-bit', ...settings, seconds, quality, prompt },
   };
 }
 

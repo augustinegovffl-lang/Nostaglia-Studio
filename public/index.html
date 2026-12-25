@@ -34,7 +34,7 @@
           <textarea id="idea" rows="4" maxlength="1500" placeholder="Hey, make a video of me finding Bill on the hill, out of gas, and I bring him the red can"></textarea>
           <div id="picked" class="picked"></div>
           <div class="row"><button type="button" id="pick-files">Add a picture or video</button><button type="button" id="surprise" class="quiet">Give me an idea</button></div>
-          <input type="file" id="files" accept="image/*,video/*,.mov,.mp4,.m4v" multiple hidden>
+          <input type="file" id="files" accept="image/*,video/*,.mov,.mp4,.m4v,.nostalgia" multiple hidden>
         </div>
         <p id="understood" class="understood" aria-live="polite"></p>
         <div id="question" class="question" hidden></div>
@@ -70,11 +70,17 @@
               <div class="row" id="setup-buttons"></div>
               <div id="setup-save"></div>
             </details>
-            <details>
+            <details class="not-nostalgia">
               <summary id="assets-summary">Your pictures, videos and characters</summary>
               <div id="new-assets"></div>
             </details>
           </div>
+          <details class="for-nostalgia">
+            <summary>Saved characters and things</summary>
+            <p class="hint">Naming one in your text is enough. Tick them yourself only to choose something else.</p>
+            <div id="new-library"></div>
+            <div class="row"><button type="button" id="first-test">Make a test picture</button><span class="hint">One hillside scene with what you ticked, three versions to choose from. No idea needed.</span></div>
+          </details>
           <div class="fields not-own no-setup">
             <label class="not-film">Length
               <select id="scene-count"></select>
@@ -143,6 +149,12 @@
           <div id="shots" class="shots"></div>
           <button id="add-shot" class="not-own">Add a shot</button>
 
+          <details class="card for-nostalgia">
+            <summary>Characters and things from your game</summary>
+            <p class="hint">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. A place that is the only one is used in every scene.</p>
+            <div id="library"></div>
+          </details>
+
           <details class="card for-3d">
             <summary>Characters</summary>
             <p class="hint">Change someone here and they change in every shot.</p>
@@ -160,19 +172,20 @@
             <p class="hint">Only for this video. The look, the camera and the voice change your shots right away. The rest counts when you write new shots from the idea.</p>
             <div id="project-setup" class="parts"></div>
           </details>
-          <details class="card with-setup" id="project-assets-card">
+          <details class="card with-setup not-nostalgia" id="project-assets-card">
             <summary>Your pictures, videos and characters</summary>
             <div id="project-assets"></div>
           </details>
 
           <details class="card">
             <summary id="voice-title">Voice, music and look</summary>
-            <label class="for-ai not-own">What stays the same in every shot
+            <label class="for-ai not-own"><span id="people-title">What stays the same in every shot</span>
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
               <label class="for-memory no-setup">Year <input id="year" type="number" min="1900" max="2030"></label>
               <label class="not-own no-setup">Look <select id="look" class="looks"></select></label>
+              <label class="for-nostalgia no-setup">Light <select id="light" class="lights"></select></label>
               <label class="for-ai not-own">Clip quality
                 <select id="quality">
                   <option value="full">Best</option>
@@ -209,6 +222,7 @@
             <label class="tick no-setup"><input type="checkbox" id="captions"> Show the words on screen</label>
             <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add sound effects</label>
             <div class="row" id="music"></div>
+            <div class="row for-memory"><button id="to-nostalgia">Turn this into Cinematic Gaming Nostalgia</button><span class="hint">Your pictures stay.</span></div>
           </details>
 
           <div class="card" id="project-save"></div>
