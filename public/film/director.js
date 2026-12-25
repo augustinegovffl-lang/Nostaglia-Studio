@@ -805,15 +805,17 @@ export async function createEpisode(
           }
         });
     }
-    // Extra lamps of this shot only: { at, tint, power, reach, from: when it goes on }.
+    // Extra lamps of this shot only: { at, tint, power, reach, from: when it goes on, rest: what is left of it a moment later, like a fire }.
     for (const l of shot.lights || []) {
       const lamp = new THREE.PointLight(l.tint || '#ffd9a0', l.power ?? 30, l.reach ?? 30, l.fade ?? 1.8);
       lamp.position.set(...l.at);
       root.add(lamp);
       if (l.from !== undefined) {
-        const from = when(l.from);
+        const clock = clockFor(l);
+        const from = clock.when(l.from) - clock.ahead;
+        const { power = 30, rest = power } = l;
         updates.push((k) => {
-          lamp.intensity = k < from ? 0 : (l.power ?? 30);
+          lamp.intensity = k < from ? 0 : rest + (power - rest) * Math.exp((from - k) * 2.4);
         });
       }
     }

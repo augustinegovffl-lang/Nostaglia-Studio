@@ -613,7 +613,7 @@ export const STAGED = {
       }
       c.effect('dust', { at: c.at3(-7.2, 2.2, -4), from: T, count: 34, reach: 7, size: 2.4, up: 3, tint: '#ffb066', life: 0.8 });
       c.effect('dust', { at: c.at3(-7.2, 1.2, -4), from: `${T}+0.12`, count: 30, reach: 8, size: 2.6, up: 4, tint: '#4d4650', life: 1.8 });
-      c.out.lights = [...(c.out.lights || []), { at: c.at3(-5, 4, -2), tint: '#ff9a3c', power: 420, reach: 40, from: T }];
+      c.out.lights = [...(c.out.lights || []), { at: c.at3(-5, 4, -2), tint: '#ff9a3c', power: 420, rest: 70, reach: 40, from: T }];
       c.guests(4, { near: 1.2, beats: [{ at: T, do: 'cower', feel: 'scream' }] });
       c.sound('impact-low', T, { gain: -2 });
       c.sound('glass-3', `${T}+0.03`, { gain: -7 });

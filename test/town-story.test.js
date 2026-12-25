@@ -86,7 +86,7 @@ test('every finished story becomes a whole plan by itself', () => {
     const { title } = STORIES[n];
     assert.deepEqual(faults(plan), [], title);
     const cuts = plan.shots.filter((s) => !s.continues);
-    assert.ok(cuts.length >= settings.shots.least && cuts.length <= settings.shots.most * 1.6, `${title}: ${cuts.length} camera shots`);
+    assert.ok(cuts.length >= settings.shots.least && cuts.length <= settings.shots.most, `${title}: ${cuts.length} camera shots`);
     assert.ok(plan.jokes.length >= settings.jokes.least, `${title}: ${plan.jokes.length} funny moments`);
     assert.ok(plan.twist > plan.shots.length / 2, `${title}: the twist comes late`);
     assert.deepEqual(
@@ -154,7 +154,10 @@ test('a take over several lines is one piece: nobody vanishes, jumps or starts o
       lines += 1;
       const before = plan.shots[i - 1];
       const where = `${STORIES[n].title}, shot ${i + 1}`;
-      assert.deepEqual(shot.crowds, before.crowds, where);
+      const crowds = (s) => (s.crowds || []).map(({ began: _, ...c }) => c);
+      assert.deepEqual(crowds(shot), crowds(before), where);
+      const light = (s) => [s.mood, s.fill, (s.lights || []).map(({ at, power }) => [at, power])];
+      assert.deepEqual(light(shot), light(before), `${where}: the light stays`);
       for (const key of ['people', 'animals', 'things', 'cars', 'effects']) {
         const now = new Map((shot[key] || []).map((p) => [id(p), p]));
         for (const old of before[key] || []) {
@@ -419,6 +422,18 @@ test('stairs and a toilet come to life when the story lets them, and only then',
 
   const plain = directLines('In this town, nobody can be late.', 'I went up the stairs.', 'Then I ran to the toilet.');
   for (const s of plain.shots) assert.ok(!everybody(s).some((a) => ['stairs', 'toilet'].includes(a.kind)), s.says);
+});
+
+test('whoever says something to me looks at me, whatever name is in it', () => {
+  const plan = directLines(
+    'In this town, kids fall from the sky.',
+    'A kid landed in the wedding cake.',
+    'He looked at me and said, "Dad?"',
+    'I said, "I am nine."',
+  );
+  const people = everybody(plan.shots.find((s) => s.says.includes('Dad?')));
+  assert.equal(people.find((p) => p.talk).look, 'kevin');
+  assert.ok(!people.some((p) => p.who === 'dad'), 'so nobody sends for the real one');
 });
 
 test('nobody moves their lips when a thing without a face talks', () => {

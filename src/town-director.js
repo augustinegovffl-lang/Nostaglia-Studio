@@ -2130,6 +2130,18 @@ function join(shots, most) {
       tie(a, b);
     }
   }
+  // Still too many: after a crash or an explosion the camera stays, and the next line is about what is left of it.
+  shots.forEach((s, i) => {
+    if (cuts() <= most + 1 || !i || s.continues) return;
+    const { fact, mood } = shots[i - 1];
+    const loud = fact.kind === 'crash' || (fact.kind === 'launch' && !fact.star);
+    if (!loud || s.fact.big || s.fact.act.go || s.fact.crowd?.sons || !same(i) || s.mood !== mood || !steady(shots[i - 1], s)) return;
+    const [a] = takeOf(i - 1);
+    const [, b] = takeOf(i);
+    if (long(a, b) > 9) return;
+    s.continues = true;
+    tie(a, b);
+  });
   return joins;
 }
 // The same joins once more, except around the lines that are cuts of their own now.
@@ -2190,18 +2202,28 @@ function together(shots, a, b) {
         .filter(Boolean);
     });
   }
+  // One light for the whole take: the fire of an explosion burns on, and a bright night begins with it.
+  const lights = [...(all[0].lights || [])];
+  const { from } = lights.find((l) => l.from) || {};
+  for (const l of all.slice(1).flatMap((s) => s.lights || []))
+    if (lights.every((old) => String(old.at) !== String(l.at))) lights.push({ ...l, ...(from && { from }) });
+  const { fill } = all.find((s) => s.fact.bright) || all[0];
+  all.forEach((s, n) => {
+    if (fill) s.fill = fill;
+    if (lights.length) s.lights = lights.map((l) => (n && l.from ? { ...l, began: n } : l));
+  });
   const known = all.flatMap((s) => s.people.filter((p) => !p.extra).map((p) => flat(p.at)));
-  const crowds = all
-    .find((s) => s.crowds.length)
-    ?.crowds.map((x) => {
-      if (!x.spots) return x;
-      const spots = x.spots.filter((q) => known.every((k) => Math.hypot(k[0] - flat(q)[0], k[1] - flat(q)[1]) > 1.6));
-      return spots.length ? { ...x, spots, ...(Array.isArray(x.of) && { of: x.of.slice(0, spots.length) }) } : x;
-    });
+  const since = all.findIndex((s) => s.crowds.length);
+  const crowds = all[since]?.crowds.map((x) => {
+    if (!x.spots) return x;
+    const room = all[0].fact.big ? 2.6 : 1.6; // after the bang the camera goes close to one of them
+    const spots = x.spots.filter((q) => known.every((k) => Math.hypot(k[0] - flat(q)[0], k[1] - flat(q)[1]) > room));
+    return spots.length ? { ...x, spots, ...(Array.isArray(x.of) && { of: x.of.slice(0, spots.length) }) } : x;
+  });
   if (crowds) {
     const full = crowds.flatMap((x) => x.spots || []).map(flat);
     for (const s of all) {
-      s.crowds = crowds;
+      s.crowds = crowds.map((x) => (since < all.indexOf(s) ? { ...x, began: all.indexOf(s) - since } : x));
       s.people = s.people.filter((p) => !p.extra || full.every((q) => Math.hypot(q[0] - flat(p.at)[0], q[1] - flat(p.at)[1]) > 1.4));
     }
   }

@@ -471,10 +471,12 @@ export function readStory({ scenes = [], cast = {} }) {
     const spoken = quotes.map((q) => q.text).join(' ');
     const called = speaker && (first([...beings, ...REGULARS.filter(([id]) => !['kevin', 'mike'].includes(id))], spoken)?.name || null);
     const sure = [called, ...mentions, ...actors.map((a) => a.who)].some((id) => id && id !== speaker && id !== 'man'); // the text says who
+    const toMe = speaker !== 'kevin' && /\b(at|to|told|asked|tells|asks) me\b/i.test(told); // then a name in the quote is only a word
     const listener =
       !speaker || /\bhuss\b/i.test(spoken)
         ? null
         : [
+            toMe && 'kevin',
             called,
             ...mentions,
             ...actors.map((a) => a.who),
