@@ -11,34 +11,39 @@ import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
-export function writerPrompt({ idea, count, firstPerson, year, look = 'film' }) {
-  const words = Math.floor(LIMITS.maxDuration * 2.2);
-  const system = `You write short vertical nostalgia videos. A video is a row of separate ${LIMITS.maxDuration} second AI clips. For each clip, a picture model first makes the opening picture, then a video model makes it move.
+// What the oldest kind of video, a memory, is told. A mode brings its own, see writerBrief in modes.js.
+const MEMORY = { what: 'nostalgia videos', remembers: true, seconds: LIMITS.maxDuration, words: Math.floor(LIMITS.maxDuration * 2.2), silent: false, voice: '', wishes: [] };
 
-Rules for "year":
-- ${year ? `It is ${year}.` : 'The year the memory happens. If the idea gives no year or age to work it out from, choose one between 1988 and 2002 that suits it.'} Every object, piece of clothing and piece of furniture must fit that year.
+export function writerPrompt({ idea, count, firstPerson, year, look = 'film', brief = MEMORY }) {
+  const { what, remembers, seconds, words, silent, voice, wishes } = brief;
+  const own = brief !== MEMORY;
+  const system = `You write short vertical ${what}. A video is a row of separate ${seconds} second AI clips. For each clip, a picture model first makes the opening picture, then a video model makes it move.
+
+${wishes.length ? `What this video needs. This counts more than your own ideas, but the idea counts more than this:\n${wishes.join('\n')}\n\n` : ''}Rules for "year":
+- ${year ? `It is ${year}.` : !remembers ? 'The year it happens, if the idea names one. Otherwise null.' : 'The year the memory happens. If the idea gives no year or age to work it out from, choose one between 1988 and 2002 that suits it.'} Every object, piece of clothing and piece of furniture must fit that year.
 
 Rules for "picture":
-- Show the memory's main activity happening right now, with the objects it needs in plain view and in use. For a memory of playing a video game, that is the switched-on television, the console and the controllers in people's hands. Never show people just sitting there.
+- Show ${remembers ? "the memory's" : "the shot's"} main activity happening right now, with the objects it needs in plain view and in use. For ${remembers ? 'a memory' : 'a scene'} of playing a video game, that is the switched-on television, the console and the controllers in people's hands. Never show people just sitting there.
 - Two or three plain sentences about one frozen moment: the place, the objects, the light, and who is where.
 - The picture model sees one shot at a time and remembers nothing, so describe the place and people in full every time.
-- Describe every period object by how it looks, because the picture model draws modern ones otherwise: "a bulky tube television with a small curved screen", not "a TV". Avoid vague words like "nostalgic".
+- Describe every period object by how it looks, because the picture model draws modern ones otherwise: "a bulky tube television with a small curved screen", not "a TV". Avoid vague words like "${remembers ? 'nostalgic' : 'beautiful'}".
 - No readable words, logos or brand names. No famous people. Use original characters and designs, never ones from existing films, shows or games.
 ${firstPerson ? "- Everything is seen through the viewer's own eyes. In each shot, either the viewer's two hands hold or touch one named object in the lower middle of the picture, or leave the viewer's hands out completely. Never mention the viewer's legs or feet. Never show the viewer's face or body from outside." : '- The camera watches the scene from close by, like a film.'}
 ${LOOKS[look].drawn ? `- The style is ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.` : ''}
 
 Rules for "motion":
-- One or two sentences with one small, simple movement that fits in ${LIMITS.maxDuration} seconds, then the natural sounds. No speech and no cuts.
+- One or two sentences with one small, simple movement that fits in ${seconds} seconds, then the natural sounds. No speech and no cuts.
 
 Rules for "line" (the narration):
-- At most ${words} words, spoken by an adult remembering. Plain, specific and honest, never like an advert.
-- Read in order, the lines tell one small story: a first line that makes people stop scrolling, a turn near the end, and a quiet last line.
+${silent ? `- Always leave it empty. Nobody speaks and there are no words on the screen, so the pictures alone tell the story, one step at a time.` : own ? `- At most ${words} words.${voice ? ` How it sounds: ${voice}` : ''}
+- Read in order, the lines tell one small story, and each follows from the one before it.` : `- At most ${words} words, spoken by an adult remembering. Plain, specific and honest, never like an advert.
+- Read in order, the lines tell one small story: a first line that makes people stop scrolling, a turn near the end, and a quiet last line.`}
 
 Rules for "same":
 - One or two sentences on what must look identical in every shot: the main people's age, hair and clothing, or the main object. Leave it empty if nothing repeats.
 
 Answer with JSON only, in exactly this form:
-{"title": "...", "year": 1996, "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
+{"title": "...", "year": ${remembers ? 1996 : null}, "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
   return { system, user: `Write exactly ${count} shots for this idea:\n${idea}` };
 }
 
@@ -180,14 +185,14 @@ export function parseShots(answer, count) {
   };
 }
 
-export async function writeShots({ idea, count, options, episode }, onChild) {
+export async function writeShots({ idea, count, options, episode, brief }, onChild) {
   const model = writerModelDir();
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
   if (!model) throw new Error('the AI writer (Gemma 3) was not found');
-  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
-  const prompt = writerPrompt({ idea, count, ...options });
+  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, wishes: brief?.wishes }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
+  const prompt = writerPrompt({ idea, count, ...options, brief });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
     const shots = parseShots(answer, count);
@@ -237,7 +242,7 @@ const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null
 // In the film look a director works out the pictures (src/town-director.js).
 const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
 
-export async function writeStory({ idea, count, look, kind, words }, tell) {
+export async function writeStory({ idea, count, look, kind, words, wishes = [] }, tell) {
   const twice = async (prompt, read) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = read(await tell(prompt));
@@ -246,9 +251,11 @@ export async function writeStory({ idea, count, look, kind, words }, tell) {
     throw new Error(UNREADABLE);
   };
   const film = LOOKS[look].film;
-  const lines = (kind !== 'star' && readyLines(idea, count)) || await twice({ ...linesPrompt({ idea, count, kind, film, words }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
+  // What the person wants from this video, added to both questions.
+  const wish = (prompt) => (wishes.length ? { ...prompt, user: `${prompt.user}\n\nWhat this video needs:\n${wishes.join('\n')}` } : prompt);
+  const lines = (kind !== 'star' && readyLines(idea, count)) || await twice({ ...wish(linesPrompt({ idea, count, kind, film, words })), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
   if (film) return linesOnly(lines);
-  return twice({ ...storyPrompt({ look, lines, kind }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
+  return twice({ ...wish(storyPrompt({ look, lines, kind })), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
 }
 
 function ask(job, onChild) {

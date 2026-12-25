@@ -26,12 +26,9 @@
 
     <main>
       <form id="new-form" class="card new-form">
-        <div class="kinds" role="radiogroup" aria-label="What do you want to make?">
-          <label><input type="radio" name="kind" value="story" checked> <span><strong>Funny weird story</strong> A town with one strange rule</span></label>
-          <label><input type="radio" name="kind" value="star"> <span><strong>Use my picture</strong> Whoever is in it becomes the star</span></label>
-          <label><input type="radio" name="kind" value="own"> <span><strong>Use my video</strong> Adds a high voice and captions</span></label>
-          <label><input type="radio" name="kind" value="memory"> <span><strong>A memory</strong> Something you remember</span></label>
-        </div>
+        <h2>What do you want to make?</h2>
+        <div id="modes" class="kinds" role="radiogroup" aria-label="What do you want to make?"></div>
+        <div id="starts" class="starts" role="radiogroup" aria-label="How do you want to start?"></div>
         <div class="for-star star-picture">
           <h2>Who is the star?</h2>
           <button type="button" id="star-pick" class="star-pick"><img id="star-preview" alt="" hidden><span id="star-text">Choose a picture, or paste one here</span></button>
@@ -51,7 +48,21 @@
         <div class="row" id="surprise-row"><button type="button" id="surprise">Surprise me</button><button type="button" id="huss">Use the huss story</button></div>
         <p class="hint" id="idea-hint"></p>
         </div>
-        <div class="fields not-own">
+        <label id="preset-row" class="not-own" hidden>Start from <select id="preset"></select></label>
+        <button type="button" id="preset-delete" class="quiet not-own" hidden>Delete this preset</button>
+        <div class="with-setup">
+          <details>
+            <summary id="setup-summary">Settings</summary>
+            <div id="setup-panel" class="parts"></div>
+            <div class="row" id="setup-buttons"></div>
+            <div id="setup-save"></div>
+          </details>
+          <details>
+            <summary id="assets-summary">Your pictures, videos and characters</summary>
+            <div id="new-assets"></div>
+          </details>
+        </div>
+        <div class="fields not-own no-setup">
           <label class="not-film">Length
             <select id="scene-count"></select>
           </label>
@@ -61,11 +72,11 @@
           </label>
           <label>Voice <select id="new-voice" class="voices"></select></label>
         </div>
-        <details class="for-film">
+        <details class="for-film" id="usual">
           <summary id="usual-summary">Episode settings</summary>
           <div id="usual-panel"></div>
         </details>
-        <details class="for-ai not-own">
+        <details class="for-ai not-own no-setup">
           <summary>More choices</summary>
           <div class="fields">
             <label class="for-shorts for-ai">Movement
@@ -135,22 +146,32 @@
             <div id="episode-panel"></div>
           </details>
 
+          <details class="card with-setup">
+            <summary>Settings of this video</summary>
+            <p class="hint">Only for this video. The look, the camera and the voice change your shots right away. The rest counts when you write new shots from the idea.</p>
+            <div id="project-setup" class="parts"></div>
+          </details>
+          <details class="card with-setup" id="project-assets-card">
+            <summary>Your pictures, videos and characters</summary>
+            <div id="project-assets"></div>
+          </details>
+
           <details class="card">
             <summary id="voice-title">Voice, music and look</summary>
             <label class="for-ai not-own">What stays the same in every shot
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
-              <label class="for-memory">Year <input id="year" type="number" min="1900" max="2030"></label>
-              <label class="not-own">Look <select id="look" class="looks"></select></label>
+              <label class="for-memory no-setup">Year <input id="year" type="number" min="1900" max="2030"></label>
+              <label class="not-own no-setup">Look <select id="look" class="looks"></select></label>
               <label class="for-ai not-own">Clip quality
                 <select id="quality">
                   <option value="full">Best</option>
                   <option value="draft">Quick draft</option>
                 </select>
               </label>
-              <label class="not-own">Voice <select id="voice" class="voices"></select></label>
-              <label class="not-film">How high the voice is
+              <label class="not-own no-setup">Voice <select id="voice" class="voices"></select></label>
+              <label class="not-film no-setup">How high the voice is
                 <select id="pitch">
                   <option value="1">Normal</option>
                   <option value="1.15">A bit higher</option>
@@ -174,12 +195,14 @@
                 </select>
               </label>
             </div>
-            <label class="tick for-memory"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
+            <label class="tick for-memory no-setup"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
             <label class="tick for-ai not-own"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
-            <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
+            <label class="tick no-setup"><input type="checkbox" id="captions"> Show the words on screen</label>
             <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add sound effects</label>
             <div class="row" id="music"></div>
           </details>
+
+          <div class="card" id="project-save"></div>
 
           <details class="card">
             <summary>Start over, delete and cost</summary>

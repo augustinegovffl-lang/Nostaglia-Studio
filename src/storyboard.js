@@ -66,11 +66,11 @@ export const LOOKS = {
 };
 export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
-const isDrawn = (o) => LOOKS[o.look].drawn === true;
+export const isDrawn = (o) => LOOKS[o.look].drawn === true;
 const NO_TEXT = 'No text, no captions, no logos.';
 
 const STORY_PITCH = 1.4;
-const PERSON_LOOK = 'film3d';
+export const PERSON_LOOK = 'film3d';
 const OTHER_3D = 'toys'; // for videos that the film look can't make
 export const DEFAULTS = {
   kind: 'memory', // or 'story': a funny "In this town" short, 'star': a funny short about somebody in a picture,
@@ -126,6 +126,9 @@ export function generateStoryboard(rawIdea, sceneCount = 5) {
   })));
 }
 
+// For modes without a story of their own to fall back on: empty shots to fill in by hand.
+export const blankStoryboard = (idea, count) => sanitizeScenes(Array.from({ length: count }, (_, i) => ({ title: `Shot ${i + 1}`, visual: idea })));
+
 export const sceneTotal = (n) => clampInt(n, LIMITS.minScenes, LIMITS.maxScenes, 5);
 
 // Validate and normalise scenes coming from the browser or the AI writer.
@@ -160,6 +163,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
   if (['memory', 'story', 'star', 'own'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
+  if (['calm', 'quick'].includes(input.pace)) o.pace = input.pace; // only in videos made in a mode; otherwise the kind decides
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
   if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
@@ -175,9 +179,14 @@ export function sanitizeOptions(input = {}, current = {}) {
   // A real person never appears as if filmed, whatever the page asks for.
   if (current.person) o.person = true;
   if (o.person && !isDrawn(o)) o.look = PERSON_LOOK;
+  // What a mode says about the style and the camera, for the picture and clip models.
+  for (const key of ['style', 'camera']) if (input[key] !== undefined) o[key] = text(input[key], 500);
   if (typeof input.voice === 'string' && !input.voice.startsWith('-')) o.voice = text(input.voice, 80);
   return o;
 }
+
+// Quick videos follow the voice, with big words and hard cuts. Calm ones let a clip play to its end.
+export const isQuick = (o) => (o.pace ? o.pace === 'quick' : o.kind !== 'memory');
 
 // ---------- Prompts ----------
 export function cleanYear(value) {
@@ -211,7 +220,7 @@ function period(year, visual) {
 }
 
 export function picturePrompt(scene, options, withReference) {
-  const reference = withReference && options.kind === 'star'
+  const reference = typeof withReference === 'string' ? withReference : withReference && options.kind === 'star'
     ? 'Image 1 shows the main character. Keep them exactly as recognisable as in image 1: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image 1. Create a completely new picture:'
     : withReference && options.kind === 'story'
     ? 'Use image 1 only as the reference for the art style, the town and anyone described again here. Leave out everyone else from image 1. Create a completely new picture with a new camera position:'
@@ -221,7 +230,7 @@ export function picturePrompt(scene, options, withReference) {
   const only = options.kind !== 'memory' ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
+  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 
@@ -241,7 +250,8 @@ export const clipPrompt = (scene, options) => [
   'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
   'One continuous shot, no cuts, no scene change.',
   isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
-  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : 'Slow, steady camera.',
+  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera ? '' : 'Slow, steady camera.',
+  options.camera && `Camera: ${options.camera}`,
   scene.motion || 'Very small natural movement. Quiet room sound.',
   isDrawn(options) ? 'Playful matching sounds, no speech, no music.' : 'Natural sound only, no speech, no music.',
 ].filter(Boolean).join(' ');
@@ -251,8 +261,9 @@ export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON
 export const pictureKey = (scene, o, star) => fingerprint(
   scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
+  ...(o.style ? [{ style: o.style }] : []),
 );
-export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);
+export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []));
 
 export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 3', scene.stage, cast, o.look, seconds);
 

@@ -6,11 +6,13 @@ import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.j
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
-import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
-import { clipKey, clipPrompt, editPrompt, generateStoryboard, isFilm, isStage, pictureKey, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
+import { referencesFor, redrawOptions, setRedrawn, toRedraw } from './assets.js';
+import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, keyOfPicture, needsSpeech, setSpeech, setStar, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
+import { blankStoryboard, clipKey, clipPrompt, editPrompt, generateStoryboard, isFilm, isQuick, isStage, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { writeShots } from './writer.js';
+import { isSilent, planShots, writerBrief } from './modes.js';
 import { FILM, joinFilm } from './film.js';
 import { soundsOf } from './sounds.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
@@ -153,33 +155,43 @@ async function perform(run) {
 }
 
 async function write(run) {
-  const { idea, options, episode } = store.getProject(run.projectId);
+  const { idea, options, episode, setup, assets } = store.getProject(run.projectId);
   run.step = isFilm(options) ? 'Writing the story' : 'Writing the shots';
-  const count = run.count;
+  const count = setup ? planShots(setup, options).count : run.count;
   const story = options.kind !== 'memory';
   let written;
   let notice = null;
   try {
-    written = await writeShots({ idea, count, options, episode }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+    written = await writeShots({ idea, count, options, episode, ...(setup && { brief: writerBrief(setup, options, assets) }) }, (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
     console.error(err);
-    written = { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : generateStoryboard(idea, count) };
-    notice = `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
+    written = { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : setup ? blankStoryboard(idea, count) : generateStoryboard(idea, count) };
+    notice = setup && !story ? `The story could not be written, because ${err.message}. Fill in the shots yourself, or write new shots from the idea.`
+      : `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
   }
   run.kill = null;
   check(run)();
   change(run, (p) => {
-    p.scenes = story ? paceStory(written.scenes, options.movement) : written.scenes;
+    p.scenes = story ? paceStory(written.scenes, options.movement) : setup ? paceShots(written.scenes, setup, options) : written.scenes;
     p.notice = notice;
     if (written.title) p.title = written.title;
     p.options.people = written.people;
     if (written.cast) p.cast = options.kind === 'star' ? { ...written.cast, narrator: { ...written.cast.narrator, ...p.looks } } : written.cast;
-    if (!story) p.options.year ??= written.year ?? yearIn(idea) ?? 1996;
+    if (!story) p.options.year ??= written.year ?? yearIn(idea) ?? (setup && setup.base !== 'pov' ? null : 1996);
     dropUnusedMedia(p);
   });
   // Template shots are only a starting point, so don't spend an hour turning them into a video.
   if (notice) run.then = null;
+}
+
+// The length and movement that the settings ask for, and no words in a video without any.
+function paceShots(scenes, setup, options) {
+  const { each } = planShots(setup, options);
+  return scenes.map((s, i) => ({
+    ...s, durationSec: each, narration: isSilent(options) ? '' : s.narration,
+    still: options.movement === 'none' || (options.movement === 'few' && i % 3 !== 0),
+  }));
 }
 
 // Make the voice for every shot whose words changed. A voice that fails is left out, with a warning.
@@ -199,7 +211,7 @@ async function speak(run) {
   });
   let made;
   try {
-    made = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: options.kind !== 'memory', workDir: path.join(store.projectDir(project.id), 'speech') },
+    made = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: isQuick(options), workDir: path.join(store.projectDir(project.id), 'speech') },
       (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
@@ -260,7 +272,24 @@ async function makeStar(run) {
   change(run, (p) => setStar(p, file, made));
 }
 
+// A photo of a real person among the added characters becomes a made character first, once.
+async function redrawCharacter(run, asset) {
+  const file = `character-${asset.id}-${Date.now()}.png`;
+  let options;
+  await generate(run, async () => {
+    ({ options } = store.getProject(run.projectId));
+    return { label: `Drawing ${asset.name}`, job: pictureGraph({ prompt: starPrompt(redrawOptions(options)), seed: newSeed(), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) }) };
+  }, path.join(mediaDir(run.projectId), file));
+  change(run, (p) => setRedrawn(p, asset.id, file, options));
+}
+
 async function makePicture(run, sceneId) {
+  for (;;) {
+    const project = store.getProject(run.projectId);
+    const asset = toRedraw(project, project.scenes[position(project, sceneId)]);
+    if (!asset) break;
+    await redrawCharacter(run, asset);
+  }
   const file = `picture-${shortId(sceneId)}-${Date.now()}.png`;
   const target = path.join(mediaDir(run.projectId), file);
   const started = Date.now();
@@ -272,7 +301,7 @@ async function makePicture(run, sceneId) {
     const scene = project.scenes[i];
     const { options } = project;
     const star = currentStar(project);
-    key = pictureKey(scene, options, star?.file);
+    key = keyOfPicture(project, scene);
     const upload = (v) => uploadImage(path.join(mediaDir(project.id), v.file));
     const seed = newSeed();
     const current = currentPicture(project, scene);
@@ -281,8 +310,19 @@ async function makePicture(run, sceneId) {
     }
     // Later shots copy the people and style from the first picture that is ready.
     const model = star || options.sameLook && project.scenes.slice(0, i).map((s) => currentPicture(project, s)).find(Boolean);
+    const label = `Making picture ${i + 1} of ${project.scenes.length}`;
+    // What was added to this video goes first: its characters, then the picture that sets the style.
+    const added = referencesFor(project, scene, model && {
+      file: model.file,
+      first: !!star,
+      says: (n) => (star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
+    });
+    if (added) {
+      const [image, reference] = await Promise.all(added.files.map((name) => upload({ file: name })));
+      return { label, job: pictureGraph({ prompt: picturePrompt(scene, options, added.says), seed, image, reference }) };
+    }
     return {
-      label: `Making picture ${i + 1} of ${project.scenes.length}`,
+      label,
       job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: model ? await upload(model) : undefined }),
     };
   }, target);
@@ -430,7 +470,7 @@ async function join(run) {
   const target = path.join(store.projectDir(project.id), 'exports', file);
   const { warnings, seconds, plain } = await joinFilm({
     shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
-    story: options.kind !== 'memory',
+    story: isQuick(options),
     effects: options.effects,
     captions: options.captions,
     music: at(project.music),

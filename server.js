@@ -11,6 +11,8 @@ import { hussStory } from './src/huss.js';
 import { READY } from './src/ready-stories.js';
 import { RULES, ruleOf } from './src/stories.js';
 import * as budget from './src/budget.js';
+import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAssets, removeAsset } from './src/assets.js';
+import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
@@ -107,6 +109,12 @@ function useUsualMusic(project) {
   store.saveProject(project);
 }
 
+// The style and the camera of a mode also count for the picture and clip models, so they travel with the options.
+function withSetup(options, setup) {
+  if (setup) Object.assign(options, { style: setup.animation, camera: setup.camera });
+  return options;
+}
+
 function needScene(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new HttpError(404, 'That shot no longer exists.');
@@ -115,7 +123,7 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -188,6 +196,15 @@ async function handle(req, res) {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
       return send(res, 200, { looks, rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
     }
+    // The production modes, what each of them starts with, and what somebody saved.
+    if (a === 'modes' && !b && m === 'GET') return send(res, 200, listModes());
+    if (a === 'modes' && b && m === 'PUT') return send(res, 200, saveUsual(b, await readBody(req)));
+    if (a === 'modes' && b && m === 'DELETE') return send(res, 200, saveUsual(b, null));
+    if (a === 'presets' && !b && m === 'POST') {
+      const body = await readBody(req);
+      return send(res, 201, savePreset(body, body.projectId ? needProject(body.projectId) : null));
+    }
+    if (a === 'presets' && b && m === 'DELETE') return send(res, 200, deletePreset(b));
     // The numbers for every new episode in the film look: how long, how many words and shots, how fast the narrator talks.
     if (a === 'episode-settings' && m === 'GET') return send(res, 200, episodeSettings());
     if (a === 'episode-settings' && m === 'PUT') return send(res, 200, saveEpisodeSettings(await readBody(req)));
@@ -233,7 +250,9 @@ async function handle(req, res) {
         const body = await readBody(req);
         const idea = cleanIdea(body.idea);
         if (!idea) throw new HttpError(400, 'Enter a nostalgia idea first.');
-        const options = sanitizeOptions(body.options);
+        const start = body.mode ? startIn(body) : null;
+        if (start?.options.voice === 'first') start.options.voice = (await listVoices())[0]?.name || '';
+        const options = withSetup(sanitizeOptions(start ? start.options : body.options), start?.setup);
         const ready = body.starter === 'huss' ? hussStory(options.movement) : null;
         const project = store.saveProject(withEpisode({
           id: store.newId(),
@@ -243,15 +262,21 @@ async function handle(req, res) {
           scenes: ready ? ready.scenes : [],
           cast: ready ? ready.cast : {},
           ...(ready && { seed: ready.title }),
+          ...(start && { mode: start.mode }),
+          ...(start?.setup && { setup: start.setup }),
+          ...(start?.episode && isFilm(options) && { episode: adjustSettings(start.episode) }),
           exports: [],
           createdAt: new Date().toISOString(),
         }));
+        for (const { assets, dir } of start?.copy || []) project.assets = [...(project.assets || []), ...copyAssets(assets, dir, mediaDir(project.id))];
         if (options.kind !== 'memory' && !isFilm(options)) useUsualMusic(project);
+        store.saveProject(project);
         // 3D shots can be looked at straight away, without making anything first.
         if (ready && isStage(options) && ['pictures', 'write'].includes(body.then)) return send(res, 201, view(project));
         if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video' });
         // A star waits for its picture and an own video for its clip, which are sent next.
-        else if (!['star', 'own'].includes(options.kind)) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
+        // The same goes for a video that gets pictures, videos or characters first.
+        else if (!['star', 'own'].includes(options.kind) && body.wait !== true) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
         return send(res, 201, view(project));
       }
       if (b && !c) {
@@ -265,7 +290,9 @@ async function handle(req, res) {
           if (body.scenes !== undefined) project.scenes = sanitizeScenes(body.scenes);
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
+          if (body.setup !== undefined && project.setup) project.setup = { ...cleanSetup(body.setup, project.setup), base: project.setup.base };
           if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
+          withSetup(project.options, project.setup);
           withEpisode(project);
           if (body.episode !== undefined && isFilm(project.options)) project.episode = adjustSettings(project.episode, body.episode);
           return send(res, 200, view(store.saveProject(project)));
@@ -292,6 +319,27 @@ async function handle(req, res) {
         needProject(b);
         stopRun(b);
         return send(res, 200, { ok: true });
+      }
+      if (b && c === 'assets') {
+        if (!d && m === 'POST') {
+          if ((needProject(b).assets || []).length >= MOST_ASSETS) throw new HttpError(400, `One video can have ${MOST_ASSETS} of these. Remove one first.`);
+          const written = String(req.headers['content-type']).startsWith('application/json') ? await readBody(req) : null; // a character without a picture
+          const { kind, name, description } = written || Object.fromEntries(url.searchParams);
+          if (!ASSETS.includes(kind) || (written && kind !== 'character')) throw new HttpError(400, 'Choose a picture, a video or a character.');
+          let asset;
+          const make = async (raw) => { asset = await makeAsset({ kind, name, description, raw, dir: mediaDir(b) }); };
+          if (written) await make(null);
+          else await takeUpload(req, b, { type: kind === 'video' ? 'video' : 'image', name: 'asset', convert: make, limit: kind === 'video' ? MAX_CLIP : MAX_UPLOAD });
+          const project = needProject(b);
+          project.assets = [...(project.assets || []), asset];
+          return send(res, 201, view(store.saveProject(project)));
+        }
+        const body = m === 'PUT' ? await readBody(req) : null;
+        const project = needProject(b);
+        if (d && m === 'PUT') changeAsset(project, d, body);
+        else if (d && m === 'DELETE') removeAsset(project, d);
+        else throw new HttpError(404, 'unknown endpoint');
+        return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'reference' && m === 'POST') {
         if (needProject(b).options.kind !== 'star') throw new HttpError(400, 'Only a video about a picture can use one.');

@@ -2,6 +2,7 @@
 import { drawWhile, preview, readyPreview, readyStills, takeStills } from './blocks.js';
 import { $, el } from './dom.js';
 import { aboutStory, inShort, settingsPanel, shotChoices } from './episode-page.js';
+import { assetBox, modeCards, saveBox, setupInShort, setupPanel } from './mode-page.js';
 import { WORDS } from './stage-words.js';
 
 let project = null;
@@ -98,14 +99,129 @@ const projectIsFilm = () => isFilm(project.options.look);
 const canMake = () => isOwn() || (projectIs3d() ? engine?.ready3d : engine?.ready);
 // The 3D looks tell stories. They are only listed for a memory that already uses one, and the film look only for "In this town".
 const lookOptions = (kind, current) => looks.filter((l) => l.id === current || (l.film ? kind === 'story' : kind !== 'memory' || !l.stage)).map((l) => el('option', { value: l.id, textContent: l.label }));
-const formKind = () => $('#new-form [name=kind]:checked').value;
+// ---------- The form for a new video: a mode, how to start, and settings that count only for this video ----------
+const STARTS = { story: 'From an idea', memory: 'From an idea', star: 'Use my picture', own: 'Use my video' };
+let modes = [];
+let presets = [];
+let voices = [];
+let mode = null; // the chosen one
+let start = 'story'; // options.kind
+let settings = null; // { setup, options } of the video that is being thought up, or null for the town and own videos
+let added = []; // pictures, videos and characters for it, sent once it exists
+const formKind = () => start;
+const looksOf = (kind) => looks.filter((l) => mode.looks.includes(l.id) || (kind === 'star' && l.stage && !l.film));
+const presetNow = () => presets.find((p) => p.id === $('#preset').value);
+
+function takeModes(all) {
+  ({ modes, presets } = all);
+  modeCards($('#modes'), modes, mode?.id, chooseMode);
+}
+function chooseMode(id) {
+  mode = modes.find((m) => m.id === id) || modes[0];
+  start = mode.starts[0];
+  $('#starts').hidden = mode.starts.length < 2;
+  $('#starts').replaceChildren(...mode.starts.map((kind) => el('label', {}, [el('input', { type: 'radio', name: 'kind', value: kind, checked: kind === start, onchange: () => { start = kind; setUpForm(); } }), STARTS[kind]])));
+  listPresets();
+  setUpForm();
+}
+function listPresets() {
+  const mine = presets.filter((p) => p.mode === mode.id);
+  $('#preset-row').hidden = !mine.length;
+  $('#preset').replaceChildren(el('option', { value: '', textContent: `${mode.name}, as usual` }), ...mine.map((p) => el('option', { value: p.id, textContent: p.name })));
+  $('#preset-delete').hidden = true;
+}
+$('#preset').addEventListener('change', () => {
+  const preset = presetNow();
+  $('#preset-delete').hidden = !preset;
+  if (preset && preset.kind !== start && mode.starts.includes(preset.kind)) {
+    start = preset.kind;
+    $(`#starts [value=${start}]`).checked = true;
+  }
+  setUpForm();
+});
+$('#preset-delete').addEventListener('click', safely(async () => {
+  if (!confirm(`Delete the preset "${presetNow().name}"? Videos made with it stay as they are.`)) return;
+  takeModes(await api(`/api/presets/${presetNow().id}`, { method: 'DELETE', body: {} }));
+  listPresets();
+  setUpForm();
+}));
+
+// The settings a new video starts with. Changing them here changes nothing for other videos.
+function setUpSettings() {
+  settings = mode.base === 'town' || start === 'own' ? null : structuredClone(presetNow()?.settings || mode.settings);
+  document.body.dataset.setup = settings ? 'yes' : 'no';
+  if (!settings) return;
+  const { options } = settings;
+  if (options.voice === 'first') options.voice = voices[0]?.name || '';
+  const list = looksOf(start);
+  if (!list.some((l) => l.id === options.look)) options.look = (start === 'star' && list.find((l) => l.id === 'film3d') || list[0]).id;
+  const changed = () => {
+    $('#setup-summary').textContent = `Settings: ${setupInShort(settings, looks)}`;
+    showForm();
+  };
+  setupPanel($('#setup-panel'), { settings, looks: list, voices, star: start === 'star', changed });
+  $('#setup-buttons').replaceChildren(...(mode.own
+    ? [el('button', { type: 'button', class: 'danger', textContent: 'Delete this mode', onclick: safely(async () => {
+      if (!confirm(`Delete the mode "${mode.name}"? Videos made with it stay as they are.`)) return;
+      const all = await api(`/api/presets/${mode.id}`, { method: 'DELETE', body: {} });
+      mode = null;
+      takeModes(all);
+      chooseMode(modes[0].id);
+      takeModes(all);
+    }) })]
+    : [
+      el('button', { type: 'button', textContent: `Use these for every new ${mode.name} video`, onclick: safely(async () => { takeModes(await api(`/api/modes/${mode.id}`, { method: 'PUT', body: settings })); chooseAgain(); }) }),
+      ...(mode.changed ? [el('button', { type: 'button', class: 'quiet', textContent: 'Back to the standard', onclick: safely(async () => { takeModes(await api(`/api/modes/${mode.id}`, { method: 'DELETE', body: {} })); chooseAgain(); }) })] : []),
+    ]));
+  $('#setup-save').replaceChildren(saveBox(async (body) => {
+    const kept = $('#idea').value;
+    takeModes(await api('/api/presets', { method: 'POST', body: { ...body, mode: mode.id, kind: start, ...settings } }));
+    const now = $('#preset').value;
+    listPresets();
+    $('#preset').value = now;
+    $('#idea').value = kept;
+  }));
+  changed();
+}
+// The same mode with its new usual settings, without losing what is typed.
+function chooseAgain() {
+  mode = modes.find((m) => m.id === mode.id);
+  $('#preset').value = '';
+  setUpSettings();
+}
+
+let nextAdded = 1;
+const showAdded = assetBox($('#new-assets'), {
+  list: () => added,
+  add: async ({ file, ...what }) => { added.push({ ...what, id: `new-${nextAdded++}`, raw: file, url: file ? URL.createObjectURL(file) : null }); countAdded(); },
+  change: async () => {},
+  remove: async (id) => { added = added.filter((a) => a.id !== id); countAdded(); },
+  pickFile,
+});
+function countAdded() {
+  $('#assets-summary').textContent = `Your pictures, videos and characters${added.length ? ` (${added.length})` : ''}`;
+}
+const sendAsset = (id, { kind, name, description = '', raw }) => (raw
+  ? api(`/api/projects/${id}/assets?${new URLSearchParams({ kind, name, description })}`, { method: 'POST', raw, type: raw.type || (kind === 'video' ? 'video/mp4' : 'image/png') })
+  : api(`/api/projects/${id}/assets`, { method: 'POST', body: { kind, name, description } }));
+async function sendAdded(id) {
+  let styled = false;
+  for (const one of added) {
+    const { assets } = await sendAsset(id, one);
+    // The first picture sets the style, as its card says.
+    if (one.kind === 'image' && !styled) {
+      styled = true;
+      await api(`/api/projects/${id}/assets/${assets.at(-1).id}`, { method: 'PUT', body: { use: true } });
+    }
+  }
+}
 
 function showKind(kind, look) {
   document.body.dataset.kind = kind;
   document.body.dataset.maker = isFilm(look) ? 'film' : is3d(look) ? '3d' : 'ai';
 }
 function showForm() {
-  const look = $('#new-look').value;
+  const look = settings ? settings.options.look : $('#new-look').value;
   showKind(formKind(), look);
   const [first, second] = document.querySelectorAll('#new-form [name=go]');
   first.textContent = isFilm(look) ? 'Make a quick preview' : 'Make my video';
@@ -115,7 +231,7 @@ function showForm() {
 function setUpForm() {
   if ($('#idea').value.startsWith('In this town')) $('#idea').value = '';
   const kind = formKind();
-  const form = FORMS[kind];
+  const form = mode.base === 'town' || kind === 'star' || kind === 'own' ? FORMS[kind] : { ...FORMS.memory, title: mode.ask, placeholder: mode.example, hint: mode.base === 'pov' ? FORMS.memory.hint : 'Say who is in it, where it is and what happens. The app writes the shots.' };
   $('#idea').required = kind !== 'own';
   $('#idea-title').textContent = form.title;
   $('#idea-hint').textContent = form.hint;
@@ -124,11 +240,19 @@ function setUpForm() {
   $('#scene-count').replaceChildren(...form.lengths.map(([value, label]) => el('option', { value, textContent: label })));
   $('#new-look').replaceChildren(...lookOptions(kind));
   $('#new-look').value = form.look;
+  setUpSettings();
   showForm();
   // A story needs a narrator, so start with the first Mac voice.
   $('#new-voice').selectedIndex = kind !== 'memory' && $('#new-voice').options.length > 1 ? 1 : 0;
+  // A saved kind of town video brings its own episode settings, look and voice.
+  const saved = mode.base === 'town' && (presetNow()?.settings || (mode.own && mode.settings));
+  $('#usual').hidden = !!saved;
+  if (saved) {
+    $('#new-look').value = saved.options.look;
+    if (voices.some((v) => v.name === saved.options.voice)) $('#new-voice').value = saved.options.voice;
+    showForm();
+  }
 }
-for (const input of document.querySelectorAll('#new-form [name=kind]')) input.addEventListener('change', setUpForm);
 $('#new-look').addEventListener('change', showForm);
 
 // The star's picture is chosen or pasted, and sent once the video exists.
@@ -160,7 +284,7 @@ async function makeOwn() {
   button.textContent = 'Getting your video ready';
   let created;
   try {
-    created = await api('/api/projects', { method: 'POST', body: { idea, options: { kind: 'own' } } });
+    created = await api('/api/projects', { method: 'POST', body: { idea, mode: mode.id, options: { kind: 'own' } } });
     await api(`/api/projects/${created.id}/clip`, { method: 'POST', raw: ownClip, type: ownClip.type || 'video/mp4' });
     await api(`/api/projects/${created.id}/runs`, { method: 'POST', body: { kind: 'own' } });
   } catch (err) {
@@ -202,26 +326,33 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
   const star = formKind() === 'star';
   if (star && !starPicture) throw new Error('Choose a picture of your star first.');
   const button = e.submitter?.value || 'video';
-  const then = isFilm($('#new-look').value) ? { video: 'preview', pictures: 'write' }[button] : button;
+  const then = !settings && isFilm($('#new-look').value) ? { video: 'preview', pictures: 'write' }[button] : button;
   const created = await api('/api/projects', {
     method: 'POST',
     body: {
       idea: $('#idea').value,
       sceneCount: Number($('#scene-count').value),
       then,
+      mode: mode.id,
+      preset: $('#preset').value || undefined,
+      wait: added.length > 0 && !!settings,
+      setup: settings?.setup,
       starter: formKind() === 'story' && $('#idea').value === HUSS ? 'huss' : undefined,
-      options: { kind: formKind(), movement: $('#new-movement').value, year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: formKind() === 'memory' && $('#new-view').value === 'yes', voice: $('#new-voice').value },
+      options: settings ? { ...settings.options, kind: formKind() } : { kind: formKind(), movement: $('#new-movement').value, year: $('#new-year').value || null, look: $('#new-look').value, firstPerson: formKind() === 'memory' && $('#new-view').value === 'yes', voice: $('#new-voice').value },
     },
   });
-  if (star) {
+  const more = !!settings && added.length > 0;
+  if (star || more) {
     try {
-      await api(`/api/projects/${created.id}/reference`, { method: 'POST', raw: starPicture, type: starPicture.type });
+      if (star) await api(`/api/projects/${created.id}/reference`, { method: 'POST', raw: starPicture, type: starPicture.type });
+      if (more) await sendAdded(created.id);
     } catch (err) {
       await api(`/api/projects/${created.id}`, { method: 'DELETE', body: {} }); // nothing can be made without the picture
       throw err;
     }
     await api(`/api/projects/${created.id}/runs`, { method: 'POST', body: { kind: 'write', sceneCount: Number($('#scene-count').value), then } });
     setStar(null);
+    if (more) { added = []; countAdded(); showAdded(); }
   }
   $('#idea').value = '';
   await refreshStatus();
@@ -240,8 +371,8 @@ async function flushSave() {
   if (!saveTimer || !project) return;
   clearTimeout(saveTimer);
   saveTimer = null;
-  const { id, title, scenes, options, cast, lines } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options, cast, lines } });
+  const { id, title, scenes, options, cast, lines, setup } = project;
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options, cast, lines, setup } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -267,7 +398,11 @@ function render() {
   $('#new-form').hidden = !!project;
   $('#project').hidden = !project;
   cards = new Map();
-  if (!project) return showForm();
+  if (!project) {
+    document.body.dataset.setup = settings ? 'yes' : 'no';
+    return showForm();
+  }
+  document.body.dataset.setup = project.setup ? 'yes' : 'no';
   project.cast ??= {};
   showKind(project.options.kind, project.options.look);
   const filmed = projectIsFilm();
@@ -276,17 +411,43 @@ function render() {
   $('#look').replaceChildren(...others);
   $('#look').closest('label').hidden = others.length < 2;
   $('#title').value = project.title;
-  $('#idea-line').textContent = isOwn() ? '' : project.idea;
+  $('#idea-line').textContent = [project.modeName, isOwn() ? '' : project.idea].filter(Boolean).join(' · ');
+  renderSetup();
   $('#parts-title').textContent = isOwn() ? 'Your captions' : filmed ? 'Your story' : 'Your shots';
   $('#add-shot').textContent = filmed ? 'Add a line' : 'Add a shot';
   $('#rewrite').textContent = filmed ? 'Write a new story from the idea' : 'Write new shots from the idea';
-  $('#voice-title').textContent = filmed ? 'Voice, music and captions' : 'Voice, music and look';
+  $('#voice-title').textContent = filmed ? 'Voice, music and captions' : project.setup ? 'Music and picture quality' : 'Voice, music and look';
   renderLines();
   for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).value = project.options[key];
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
   renderShots();
   refresh();
+}
+
+// A video made in a mode has its own copy of the settings, and its own pictures, videos and characters.
+function renderSetup() {
+  const { id } = project;
+  if (project.setup) {
+    const kind = project.options.kind;
+    const from = modes.find((m) => m.id === project.setup.base);
+    const list = looks.filter((l) => l.id === project.options.look || (!projectIs3d() && (from?.looks.includes(l.id) || (kind === 'star' && !l.stage))));
+    setupPanel($('#project-setup'), { settings: project, looks: list, voices, star: kind === 'star', changed: () => { changed(); $('#voice').value = project.options.voice; for (const update of cards.values()) update(); } });
+    const keep = (saved) => { if (project?.id === id) { project.assets = saved.assets; take(saved); } };
+    $('#project-assets-card').hidden = projectIs3d();
+    assetBox($('#project-assets'), {
+      list: () => project.assets,
+      add: async ({ file, ...what }) => { await flushSave(); keep(await sendAsset(id, { ...what, raw: file })); },
+      change: async (asset, what) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'PUT', body: what })),
+      remove: async (asset) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'DELETE', body: {} })),
+      pickFile,
+    });
+  }
+  $('#project-save').hidden = isOwn();
+  $('#project-save').replaceChildren(saveBox(async (body) => {
+    await flushSave();
+    takeModes(await api('/api/presets', { method: 'POST', body: { ...body, projectId: id } }));
+  }, { label: 'Save this video\'s settings for new videos' }));
 }
 
 // What was said in the person's own clip, line by line.
@@ -460,7 +621,7 @@ function pickFile(accept, use) {
   input.click();
 }
 
-const start = safely(async (body) => {
+const startWork = safely(async (body) => {
   await flushSave();
   await api(`${base()}/runs`, { method: 'POST', body });
   await refreshStatus();
@@ -571,7 +732,7 @@ function lineCard(scene, i) {
   const cuts = el('div', { class: 'cuts' });
   const voice = el('div', { class: 'row' });
   const reader = el('p', { class: 'hint' });
-  const seeIt = el('button', { textContent: 'See it move', onclick: () => start({ kind: 'clip', sceneId: scene.id }) });
+  const seeIt = el('button', { textContent: 'See it move', onclick: () => startWork({ kind: 'clip', sceneId: scene.id }) });
   const choices = shotChoices(scene, changed, seeIt);
   let shown = '';
   let shownVoice = null;
@@ -648,7 +809,7 @@ function shotCard(scene, i) {
     changed();
   };
   const field = (label, key, rows) => el('label', {}, [label, el('textarea', { value: scene[key], rows, maxLength: key === 'narration' ? 400 : 900, oninput: edit(key) })]);
-  const shotRun = (body) => start({ sceneId: scene.id, ...body });
+  const shotRun = (body) => startWork({ sceneId: scene.id, ...body });
   const redoPicture = el('button', { textContent: 'Try a different picture', onclick: () => shotRun({ kind: 'picture' }) });
   const redoClip = el('button', { textContent: 'Try different movement', onclick: () => shotRun({ kind: 'clip' }) });
   const applyChange = el('button', {
@@ -823,14 +984,14 @@ for (const key of ['people', 'look', 'quality', 'voice', 'pitch', 'tune', 'music
 for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).addEventListener('change', (e) => { project.options[key] = e.target.checked; changed(); });
 $('#year').addEventListener('change', (e) => { project.options.year = e.target.value || null; changed(); });
 $('#look').addEventListener('change', render); // 3D shots have different controls
-for (const id of ['#make', '#make-pictures']) $(id).addEventListener('click', (e) => start({ kind: isOwn() ? 'own' : e.target.value }));
+for (const id of ['#make', '#make-pictures']) $(id).addEventListener('click', (e) => startWork({ kind: isOwn() ? 'own' : e.target.value }));
 $('#stop').addEventListener('click', safely(async () => {
   await api(`${base()}/stop`, { method: 'POST', body: {} });
   await refreshStatus();
   refresh();
 }));
 $('#rewrite').addEventListener('click', () => {
-  if (confirm(projectIsFilm() ? 'Replace this story with a new one? The clips of the current one are deleted.' : 'Replace all shots with new ones? The pictures and clips of the current shots are deleted.')) start({ kind: 'write' });
+  if (confirm(projectIsFilm() ? 'Replace this story with a new one? The clips of the current one are deleted.' : 'Replace all shots with new ones? The pictures and clips of the current shots are deleted.')) startWork({ kind: 'write' });
 });
 $('#test-export').addEventListener('click', safely(async (e) => {
   e.target.disabled = true;
@@ -905,8 +1066,9 @@ function showUsual() {
 }
 
 (async function boot() {
-  const { looks: all, voices, rules: ideas, ready } = await api('/api/choices');
+  const { looks: all, voices: found, rules: ideas, ready } = await api('/api/choices');
   looks = all;
+  voices = found;
   for (const s of document.querySelectorAll('.voices')) {
     s.append(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...voices.map((v) => el('option', { value: v.name, textContent: v.label })));
   }
@@ -924,7 +1086,9 @@ function showUsual() {
       return usual.mine;
     },
   });
-  setUpForm();
+  takeModes(await api('/api/modes'));
+  chooseMode('town');
+  takeModes({ modes, presets });
   await refreshStatus();
   const budget = await api('/api/budget');
   $('#cost').textContent = budget.paidGenerationEnabled && budget.paidProvider

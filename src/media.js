@@ -5,6 +5,7 @@ import path from 'node:path';
 import { delivery, magicWord } from './delivery.js';
 import { ENDING } from './film.js';
 import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
+import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isStage, pictureKey, stageKey } from './storyboard.js';
 import { describeEpisode, episodeKey } from './town-episode.js';
 
@@ -24,7 +25,10 @@ export function setStar(project, file, made) {
   if (project.star) fs.rmSync(path.join(mediaDir(project.id), project.star.file), { force: true });
   project.star = { file, key: starKey(made) };
 }
-const keyOfPicture = (project, scene) => pictureKey(scene, project.options, currentStar(project)?.file);
+export function keyOfPicture(project, scene) {
+  const [star, added] = [currentStar(project)?.file, assetsKey(project, scene)];
+  return pictureKey(scene, project.options, added ? [star, added] : star);
+}
 
 export function currentPicture(project, scene) {
   const m = mediaOf(project, scene.id);
@@ -108,7 +112,7 @@ export function dropUnusedMedia(project) {
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file]),
-  project.options.voice, project.options.pitch, project.options.captions, project.options.effects, !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
+  project.options.voice, project.options.pitch, project.options.captions, project.options.effects, ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
 ));
 
 // What the page needs to show for each shot.
