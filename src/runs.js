@@ -18,7 +18,7 @@ import { FILM, joinFilm, lastFrame, layCanOver, referenceSheet, skyOf } from './
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, carriesCan, hasHero, HERO, heroTemplate, inTakes, laterPrompt, putRight, realCanPrompt, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
-import { isNarrated, needsTake, placeLines, recordSpare, recordTake, setTake, spokenOnly } from './narration.js';
+import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { isScenes, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
@@ -397,7 +397,7 @@ function paceShots(scenes, setup, options) {
 async function speak(run) {
   if (run.mute) return;
   const project = store.getProject(run.projectId);
-  if (needsTake(project, { better: !run.spare })) return recordLines(run, project);
+  if (needsTake(project, { better: !run.tried })) return recordLines(run, project);
   const { options } = project;
   const scenes = project.scenes.filter((s) => needsSpeech(project, s));
   if (!scenes.length) return;
@@ -430,28 +430,27 @@ async function speak(run) {
   });
 }
 
-// The emotional narrator says all lines in one take. When he can't, a free voice of this Mac says them, and the video says why.
+// The emotional narrator says all lines in one take. When he can't, a voice of this Mac says them, and the video says why.
 async function takesOf(run, project) {
   const how = { workDir: path.join(store.projectDir(project.id), 'listen'), onStop: (stop) => { run.kill = stop; } };
-  const failed = run.spare;
-  try {
-    if (!canPerform()) throw new Error(onlyHere() ? '"Only on this Mac" is switched on' : 'ElevenLabs is not connected');
-    if (failed) throw new Error(failed.why);
-    return await recordTake(project, how);
-  } catch (err) {
-    check(run)();
-    run.step = 'Recording a free voice';
-    // Chosen: nothing went wrong, so the video counts as finished.
-    const spare = failed ?? { why: err.message, chosen: !canPerform() };
+  const makers = { sean: recordTake, here: recordHere, spare: recordSpare };
+  // Not having ElevenLabs is a choice, so then nothing went wrong and the video counts as finished.
+  run.instead ??= canPerform() ? null : { why: onlyHere() ? '"Only on this Mac" is switched on' : 'ElevenLabs is not connected', chosen: true };
+  const [first, ...others] = narrators().filter((by) => !(run.tried || []).includes(by));
+  let worse = null;
+  for (const by of [first, ...others]) {
+    if (by !== 'sean') run.step = by === 'here' ? 'Recording the voice on this Mac, which takes a few minutes' : 'Recording a free voice';
     try {
-      const takes = await recordSpare(project, how);
-      run.spare = spare;
-      return takes;
-    } catch (worse) {
+      return await makers[by](project, how);
+    } catch (err) {
       check(run)();
-      throw new Error(`${spare.why}, and ${worse.message}`);
+      console.error(err.message);
+      worse = err;
+      run.tried = [...(run.tried || []), by];
+      if (by !== 'spare') run.instead = { why: err.message, chosen: false };
     }
   }
+  throw new Error(`${run.instead.why}, and ${worse.message}`);
 }
 async function recordLines(run, project) {
   run.step = 'Recording the narrator';
@@ -879,8 +878,11 @@ async function join(run) {
   });
   if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
   if (run.unspoken) warnings.push(`The narrator is not in this video, because ${run.unspoken}. When that is solved, make the video again. Your pictures and clips stay as they are.`);
-  if (!run.unspoken && narrated && project.scenes.some((s) => currentSpeech(project, s)?.spare)) warnings.push(`A free voice on this Mac says the narrator's lines${run.spare ? `, because ${run.spare.why}` : ''}. It sounds flatter than the emotional narrator.`);
-  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken || run.spare?.chosen === false ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })) });
+  const speakers = narrated && !run.unspoken ? project.scenes.map((s) => currentSpeech(project, s)?.by) : [];
+  const because = run.instead ? `, because ${run.instead.why}` : '';
+  if (speakers.includes('spare')) warnings.push(`A free voice on this Mac says the narrator's lines${because}. It sounds flatter than the emotional narrator.`);
+  else if (speakers.includes('here') && run.instead?.chosen === false) warnings.push(`The emotional voice on this Mac says the narrator's lines${because}.`);
+  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken || run.instead?.chosen === false ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })) });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.

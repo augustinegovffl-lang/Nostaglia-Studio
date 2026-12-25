@@ -29,6 +29,7 @@ import { blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
 import { listVoices } from './src/voice.js';
 import { changeNarrator, narratorStatus } from './src/elevenlabs.js';
+import { canFeel } from './src/feeling.js';
 import { cleanClip, correctLine, ownKey } from './src/own.js';
 import { lookAtPicture } from './src/look.js';
 import { PICTURE } from './src/comfy.js';
@@ -228,8 +229,8 @@ async function handle(req, res) {
     // Who writes the scripts. The key only ever goes in, never out.
     if (a === 'writer' && m === 'GET') return send(res, 200, claudeStatus());
     if (a === 'writer' && m === 'PUT') return send(res, 200, await changeClaude(await readBody(req)));
-    if (a === 'narrator' && m === 'GET') return send(res, 200, narratorStatus());
-    if (a === 'narrator' && m === 'PUT') return send(res, 200, await changeNarrator(await readBody(req)));
+    if (a === 'narrator' && m === 'GET') return send(res, 200, { ...narratorStatus(), here: canFeel() });
+    if (a === 'narrator' && m === 'PUT') return send(res, 200, { ...await changeNarrator(await readBody(req)), here: canFeel() });
     // What worked before in each mode.
     if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
     // The production modes, what each of them starts with, and what somebody saved.

@@ -292,7 +292,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
       if (voiceKey !== shownVoice) {
         shownVoice = voiceKey;
         record.disabled = busy;
-        record.title = narrator ? 'Uses credits of your ElevenLabs plan' : '';
+        record.title = narrator ? 'Uses credits of your ElevenLabs plan, if it is connected' : '';
         voiceBox.replaceChildren(
           ...(state.voice && !state.recording ? [el('audio', { src: state.voice.url, controls: true, preload: 'metadata' })] : []),
           ...(!state.voice && scene.narration.trim() && (voice || narrator) ? [record] : []),
@@ -386,7 +386,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
       el('div', { class: 'fields' }, [
         lights,
         pick('Look', { '': page.looks().map((l) => [l.id, l.label]) }, options.look, set('look')),
-        pick('Who says the words', { '': [['', 'Nobody, or my own recording'], ...page.voices().map((v) => [v.name, `${v.label} (on this Mac, free)`]), [SEAN, 'Sean from ElevenLabs (uses your credits)']] }, options.narrator ? SEAN : options.voice, (v) => {
+        pick('Who says the words', { '': [['', 'Nobody, or my own recording'], ...page.voices().map((v) => [v.name, `${v.label} (on this Mac, free)`]), [SEAN, 'The emotional narrator (Sean uses your ElevenLabs credits)']] }, options.narrator ? SEAN : options.voice, (v) => {
           Object.assign(options, { narrator: v === SEAN, voice: v === SEAN ? '' : v });
           changed();
           update();

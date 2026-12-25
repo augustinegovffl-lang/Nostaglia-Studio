@@ -7,6 +7,7 @@ import { RATE, decode } from './mix.js';
 import { mediaDir, mediaOf } from './shot-files.js';
 import { fingerprint } from './storyboard.js';
 import { canPerform, MODEL, narratorVoice, perform } from './elevenlabs.js';
+import { BETWEEN, FEELING, canFeel, feel } from './feeling.js';
 import { canListen, hear } from './own.js';
 import { listVoices, speakLines } from './voice.js';
 
@@ -30,7 +31,7 @@ Rules for the hero's reaction:
 
 // ---------- One take for the whole video ----------
 export const script = (project) => project.scenes.filter(speaks).map((s) => s.narration.trim()).join(' [long pause]\n');
-const takeKey = (project) => fingerprint('take 1', script(project), narratorVoice(), MODEL);
+const takeKey = (project, by) => (by === 'here' ? fingerprint('take 1', script(project), FEELING) : fingerprint('take 1', script(project), narratorVoice(), MODEL));
 const lineKey = (scene) => fingerprint('take line 1', scene.narration);
 
 export const currentTake = (project, scene) => {
@@ -38,9 +39,13 @@ export const currentTake = (project, scene) => {
   return take && speaks(scene) && take.key === lineKey(scene) ? take : null;
 };
 // One changed line means a new take, because the feeling runs through all of it. A line with somebody's own recording needs none.
-// Lines of the free voice are said again as soon as the real narrator can be asked, unless he just failed (better: false).
+// Who can say the lines, the best first: Sean from ElevenLabs, the voice with feeling on this Mac, or any voice this computer has.
+export const narrators = () => [...(canPerform() ? ['sean'] : []), ...(canFeel() ? ['here'] : []), 'spare'];
+const RANK = ['sean', 'here', 'spare'];
+const couldBeBetter = (take) => RANK.indexOf(narrators()[0]) < RANK.indexOf(take.by || 'sean');
+// Lines are said again as soon as somebody better can say them, unless he was just tried (better: false).
 export const needsTake = (project, { better = true } = {}) => isNarrated(project.options)
-  && project.scenes.some((s) => speaks(s) && !mediaOf(project, s.id).recording && (!currentTake(project, s) || (better && currentTake(project, s).spare && canPerform())));
+  && project.scenes.some((s) => speaks(s) && !mediaOf(project, s.id).recording && (!currentTake(project, s) || (better && couldBeBetter(currentTake(project, s)))));
 
 const plain = (word) => word.toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
@@ -152,7 +157,7 @@ export async function recordTake(project, { workDir, onStop = () => {} }) {
   const scenes = project.scenes.filter(speaks);
   const lines = scenes.map((s) => s.narration);
   const dir = mediaDir(project.id);
-  const key = takeKey(project);
+  const key = takeKey(project, 'sean');
   const file = path.join(dir, `take-${key}.mp3`);
   const notes = path.join(dir, `take-${key}.json`);
   if (!fs.existsSync(file) || !fs.existsSync(notes)) fs.writeFileSync(notes, JSON.stringify((await perform(script(project), file, onStop)) || {}));
@@ -160,12 +165,39 @@ export async function recordTake(project, { workDir, onStop = () => {} }) {
   if (times.some((t) => !t) && canListen()) times = findLines(lines, await hear(file, workDir, (child) => onStop(() => child.kill('SIGKILL'))));
   const missing = times.findIndex((t) => !t);
   if (missing >= 0) throw new Error(`the line "${spokenOnly(lines[missing])}" could not be found in the recording. Change a word in it, and he says it again`);
-  const parts = cutTake(level(await decode(file)), times);
-  return scenes.map((scene, i) => {
-    const name = `line-${scene.id.replaceAll('-', '').slice(0, 8)}-${Date.now()}.wav`;
-    writeWav(path.join(dir, name), parts[i]);
-    return { sceneId: scene.id, file: name, seconds: parts[i].length / RATE, key: lineKey(scene) };
-  });
+  return shareOut(project, scenes, cutTake(level(await decode(file)), times));
+}
+// Every scene gets its own part of the take.
+const shareOut = (project, scenes, parts, by) => scenes.map((scene, i) => {
+  const name = `line-${scene.id.replaceAll('-', '').slice(0, 8)}-${Date.now()}.wav`;
+  writeWav(path.join(mediaDir(project.id), name), parts[i]);
+  return { sceneId: scene.id, file: name, seconds: parts[i].length / RATE, key: lineKey(scene), ...(by && { by }) };
+});
+
+// The same, said on this Mac. The take is kept too, because saying it takes minutes.
+export async function recordHere(project, { workDir, onStop = () => {} }) {
+  const scenes = project.scenes.filter(speaks);
+  const dir = mediaDir(project.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `take-${takeKey(project, 'here')}.wav`);
+  const notes = file.replace(/wav$/, 'json');
+  if (!fs.existsSync(file) || !fs.existsSync(notes)) {
+    const times = [];
+    const sounds = [];
+    let at = 0;
+    for (const part of await feel(scenes.map((s) => s.narration), { workDir, find: findLines, onStop })) {
+      const sound = await decode(part.file);
+      times.push(...part.times.map((t) => ({ start: t.start + at, end: t.end + at })));
+      sounds.push(sound, new Float32Array(Math.round(BETWEEN * RATE)));
+      at += sound.length / RATE + BETWEEN;
+    }
+    const all = new Float32Array(sounds.reduce((n, s) => n + s.length, 0));
+    sounds.reduce((n, s) => { all.set(s, n); return n + s.length; }, 0);
+    writeWav(file, all);
+    fs.writeFileSync(notes, JSON.stringify(times));
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+  return shareOut(project, scenes, cutTake(level(await decode(file)), JSON.parse(fs.readFileSync(notes, 'utf8'))), 'here');
 }
 
 // The same lines in a free voice of this Mac, for when ElevenLabs can't or may not be asked. It can't act, so the cues are left out.
@@ -183,7 +215,7 @@ export async function recordSpare(project, { workDir, onStop = () => {} }) {
   for (const { scene, file, target } of lines) {
     const sound = level(await decode(target));
     writeWav(target, sound);
-    takes.push({ sceneId: scene.id, file, seconds: sound.length / RATE, key: lineKey(scene), spare: true });
+    takes.push({ sceneId: scene.id, file, seconds: sound.length / RATE, key: lineKey(scene), by: 'spare' });
   }
   return takes;
 }
