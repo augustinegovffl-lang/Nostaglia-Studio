@@ -9,7 +9,7 @@ import { fingerprint } from './storyboard.js';
 import { MODEL, narratorVoice, perform } from './elevenlabs.js';
 import { canListen, hear } from './own.js';
 
-export const isNarrated = (options) => options.kind === 'nostalgia' && options.narrator === true;
+export const isNarrated = (options) => ['nostalgia', 'scenes'].includes(options.kind) && options.narrator === true;
 
 // Words in square brackets are for the actor: "[swallows] I stopped."
 export const spokenOnly = (line) => line.replace(/\[[^\]]*\]/g, ' ').replace(/\s+([.,!?])/g, '$1').replace(/\s+/g, ' ').trim();

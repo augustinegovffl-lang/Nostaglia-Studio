@@ -20,6 +20,10 @@ const SIGNS = {
     ['cartoons?|anime|claymation|clay|stop[- ]motion|comic|pixel art|puppets?|animated', 3], ['funny|silly|hilarious|weird|joke|goofy', 2],
     ['talking (dog|cat|animal|bird|fish|toaster|\\p{L}+)|gets a job|first day as', 1],
   ],
+  scenes: [
+    ['image[- ]to[- ]video|scene editor|(starting|start|first|opening) (frame|picture|image)', 5],
+    ['(bring|make|turn) (this|these|my|the|a) (\\p{L}+ )?(pictures?|photos?|images?|scenes?|drawings?) (to life|come alive|move|into a (video|clip))|animate (this|these|my|the) (\\p{L}+ )?(pictures?|photos?|images?|scenes?|drawings?|characters?)', 5],
+  ],
   cinematic: [['cinematic|movie|short film|film|trailer|epic|dramatic|drama|thriller', 3], ['realistic|photorealistic|real life', 1]],
 };
 
@@ -55,7 +59,7 @@ export function understand(text, { modes, presets = [], people = [] }) {
   let id = preset?.mode || own?.id || (has(said, 'in this town|town (where|with one)') ? 'town' : named?.id);
   if (!id) {
     const points = Object.fromEntries(Object.entries(SIGNS).map(([mode, signs]) => [mode, count(said, signs)]));
-    if (people.some((name) => has(said, escaped(name)))) points.gaming += 4;
+    if (people.some((name) => has(said, escaped(name)))) points.gaming += points.scenes ? 0 : 4;
     // A cartoon character in the real world is not a cartoon.
     if (points.cartoon && has(said, 'real (life|world)|photorealistic|realistic') && has(said, '(cartoon|game) (character|hero|driver)s?')) points.gaming += 3;
     const [best, most] = Object.entries(points).reduce((a, b) => (b[1] > a[1] ? b : a));

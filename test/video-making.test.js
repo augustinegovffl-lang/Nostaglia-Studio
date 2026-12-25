@@ -71,15 +71,16 @@ test('redoing one shot leaves the others alone, and can be undone', async () => 
   let from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId, instruction: 'Remove the lamp' });
   assert.equal((await finished(id)).status, 'done');
-  assert.match(Object.values(comfy.log.at(-1)).find((n) => n.class_type === 'RunnerEdit').inputs.prompt, /^Remove the lamp/);
+  assert.match(Object.values(comfy.log.at(-2)).find((n) => n.class_type === 'RunnerEdit').inputs.prompt, /^Change image 1: Remove the lamp\./);
   let p = await get(id);
   assert.notEqual(p.shots[sceneId].picture, before.shots[sceneId].picture);
-  assert.equal(p.shots[sceneId].clip, null);
+  assert.ok(p.shots[sceneId].clip && p.shots[sceneId].clip !== before.shots[sceneId].clip, 'it moved before, so it moves again');
+  assert.deepEqual(kinds(from).slice(-1), ['LTX2MLXGenerate']);
 
   from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
   assert.equal((await finished(id)).status, 'done');
-  assert.deepEqual(kinds(from), ['LTX2MLXGenerate']);
+  assert.deepEqual(kinds(from), []);
 
   p = (await call('POST', `/api/projects/${id}/shots/${sceneId}/version`, { kind: 'picture', file: p.shots[sceneId].pictures[0].file })).body;
   assert.equal(p.shots[sceneId].picture, before.shots[sceneId].picture);

@@ -51,7 +51,7 @@ test('the first test makes three pictures of one scene, and keeps how each was m
   assert.equal(new Set(jobs.map((j) => j.inputs.seed)).size, 3);
   const { prompt } = jobs[0].inputs;
   assert.match(prompt, /^A tall photograph taken by somebody standing.*two bare hands hold an old metal toolbox/);
-  assert.match(prompt, /red sunset/);
+  assert.match(prompt, /looking straight ahead\..*breathtaking.*sunset.*crimson.*orange hair/);
   assert.match(prompt, /orange hair/);
   assert.doesNotMatch(prompt, /HERO/);
   const [scene] = p.scenes;
@@ -82,24 +82,32 @@ test('a picture and a clip can be made exactly again', async () => {
   assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId, again: 'nothing.png' })).status, 404);
 });
 
+test('asking for the pictures first shows a picture of every scene, and those are what moves', async () => {
+  const from = comfy.log.length;
+  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'pictures', options: { kind: 'nostalgia' } });
+  assert.equal((await finished(body.id)).status, 'done');
+  const p = await get(body.id);
+  assert.ok(p.scenes.every((s) => p.shots[s.id].picture && !s.follows));
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'video' });
+  assert.equal((await finished(p.id)).status, 'done');
+  const after = await get(p.id);
+  assert.deepEqual(after.scenes.map((s) => after.shots[s.id].picture), p.scenes.map((s) => p.shots[s.id].picture));
+  assert.equal(made(from).length, 4 + 4);
+});
+
 test('an idea becomes one long take, with a fresh picture every third scene', async () => {
   const from = comfy.log.length;
-  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'pictures', options: { kind: 'nostalgia', light: 'dusk' } });
-  let run = await finished(body.id);
+  const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'video', options: { kind: 'nostalgia', light: 'dusk' } });
+  const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   let p = await get(body.id);
   assert.deepEqual(p.scenes.map((s) => s.follows), [false, true, true, false]);
-  assert.deepEqual(p.scenes.map((s) => !!p.shots[s.id].picture), [true, false, false, true], 'the others wait for the clip before them');
   assert.deepEqual([p.options.captions, p.options.voice, p.options.firstPerson, p.options.year], [false, '', true, null]);
-  const pictures = made(from);
+  const pictures = made(from).filter((j) => /Runner/.test(j.class_type));
   assert.equal(pictures.length, 2);
   assert.match(pictures[1].inputs.prompt, /Image 1 shows the cartoon hero/);
-  assert.match(pictures[1].inputs.prompt, /green hair.*Blue dusk/);
+  assert.match(pictures[1].inputs.prompt, /Blue dusk.*green hair/);
 
-  await call('POST', `/api/projects/${body.id}/runs`, { kind: 'video' });
-  run = await finished(body.id);
-  assert.equal(run.status, 'done', run.error);
-  p = await get(body.id);
   assert.equal(made(from).length, 2 + 4, 'a joined scene needs no picture of its own');
   assert.ok(Math.abs(p.exports[0].durationSec - 4 * (121 / 24)) < 0.3);
   assert.deepEqual(p.exports[0].warnings, []);
@@ -132,6 +140,22 @@ test('a scene without the hero does not mention the hero', async () => {
   const { prompt } = made(from)[1].inputs;
   assert.match(prompt, /Leave out the cartoon hero/);
   assert.doesNotMatch(prompt, /raincoat/);
+});
+
+test('a new hero who is only described in words works with the can, the sunset and the narrator', async () => {
+  tools.setAnswer(JSON.stringify({ title: 'Out of gas', same: 'A round robot with a yellow raincoat.', shots: [
+    { title: 'a', picture: 'HERO sits by a van on a green hill, with a red gas can beside him. The pale golden sky glows.', motion: 'HERO blinks.', line: 'You waited for me.' },
+    { title: 'b', picture: 'HERO stands by the van.', motion: 'HERO nods.', line: 'All these years.' },
+  ] }));
+  const { body } = await call('POST', '/api/projects', { idea: 'A little robot runs out of gas on a hill, and I bring him a fuel can. A narrator talks to him.', sceneCount: 2, then: 'pictures', options: { kind: 'nostalgia', narrator: true } });
+  const run = await finished(body.id);
+  assert.equal(run.status, 'done', run.error);
+  const p = await get(body.id);
+  assert.deepEqual(p.scenes.map((s) => s.narration), ['You waited for me.', 'All these years.']);
+  const [one, two] = p.scenes.map((s) => p.shots[s.id].made.picture.prompt);
+  assert.match(one, /fist is closed around the handle on top of the fuel can.*breathtaking.*yellow raincoat.*three-dimensional figure/);
+  assert.doesNotMatch(one, /beside him|pale golden|You waited/);
+  assert.match(two, /breathtaking.*Keep the hero exactly the same.*yellow raincoat/);
 });
 
 test('a memory goes on as gaming nostalgia with the same picture, which can move', async () => {

@@ -88,7 +88,7 @@ test('every scene copies the character from the supplied pictures, and things on
   // The same sheet of the character every time. The second reference is the jeep, or the first picture for the place.
   assert.equal(new Set([one, two, three, four].map((r) => r.from[0])).size, 1);
   assert.equal(one.from[1], jeep.pictures[0].file);
-  assert.equal(two.from[1], made.shots[made.scenes[0].id].pictures[0].file);
+  assert.equal(two.from[1], `sky-${made.shots[made.scenes[0].id].pictures[0].file}`);
   assert.match(three.from[1], /^sheet-/, 'the can, beside the first picture for the same sky');
   assert.match(three.prompt, /20 litre can.*shows the same place a moment earlier/);
   assert.equal(jobs(from)[0].inputs.reference?.length, 2);
@@ -121,8 +121,12 @@ test('what the viewer brings is in their hands, and their own body stays out of 
   assert.match(scenes[0].visual, /two hands hold the Fuel can by its handle\.$/);
   assert.match(scenes[1].visual, /^The Fuel can lies in the grass\. HERO waits/);
   const prompt = (visual) => heroPicturePrompt({ visual, light: 'red', nameIn, noText: '' });
-  assert.doesNotMatch(prompt(scenes[0].visual), /knee|leg|viewer/i);
+  assert.doesNotMatch(prompt(scenes[0].visual), /knees|leg|viewer|two bare hands/i);
+  assert.match(prompt(scenes[0].visual), /fist is closed around the handle on top of the Fuel can.*half as wide as the whole picture/);
+  assert.match(prompt('The viewer\'s two hands hold the Fuel can out to HERO.'), /two bare hands hold the Fuel can out.*fills the lower third/);
+  assert.match(prompt('The viewer\'s two hands tilt the Fuel can over the Jeep.'), /two bare hands tilt.*large and close/);
   assert.match(prompt(scenes[0].visual), /looks straight into the lens/);
+  assert.doesNotMatch(prompt('HERO waits. The soft golden sky is pale.'), /pale/, 'the chosen light decides about the sky');
   assert.doesNotMatch(prompt('HERO walks away over the hill.'), /lens|from the front/);
 });
 
@@ -152,7 +156,7 @@ test('one place belongs to every scene, several characters share a sheet, and a 
   assert.match(p.scenes[0].visual, /^Jeep has stopped/);
   assert.match(prompt, /never a lifelike human/);
   assert.match(prompt, /the second picture from the left in image 2/i);
-  assert.match(prompt, /The scene is in this place/);
+  assert.match(prompt, /Take only the shapes of the land/);
   assert.doesNotMatch(prompt, /another cartoon character/, 'a character who is not in the scene is not mentioned');
 
   p.scenes[0].visual = 'HERO throws a ball to Dog.';
