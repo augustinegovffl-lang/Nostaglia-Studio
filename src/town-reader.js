@@ -454,6 +454,7 @@ const WHEELS = [
 ];
 const ASLEEP =
   /\b(?:the (?:whole|entire) (?:town|school|class|street|city)|every(?:body|one)|all of them|they all)\b.*\b(?:asleep|slept|sleeps?|sleeping|snor\w+)\b/i;
+const WHOLE_TOWN = /^\W*(?:(?:and|but|so|then|suddenly|soon),? )?the (?:whole|entire) (?:town|city|street)\b/i; // they don't fit in a room
 const FOR_ALL = /\bfor (everybody|everyone|all of us|the (whole|entire) (town|school|class|street))\b/i;
 const CROWDS =
   /\b(everybody|everyone|the whole (town|school|class|street)|people|guests|guards|kids|children|students|teachers|sons|men|women|neighbou?rs|they all|all of them|nobody|crowd|class)\b/i;
@@ -907,7 +908,7 @@ export function readStory({ scenes = [], cast = {} }) {
           ? { name: set[0], inside: set[1] }
           : spot
             ? { name: spot[0], inside: spot[1] }
-            : moment?.kind === 'out' || moment?.out
+            : moment?.kind === 'out' || moment?.out || (!moment && memory.place?.inside && WHOLE_TOWN.test(told))
               ? { name: 'outside', inside: false }
               : back?.place || (scene.aside ? { name: 'bedroom', inside: true } : null);
     if (place) memory.place = place;

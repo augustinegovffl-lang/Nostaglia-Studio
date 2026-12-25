@@ -487,6 +487,28 @@ test('signs, numbers and crowds of twins are read from plain words', () => {
   assert.equal(inStock('Dad sold the car for a horse.').what, 'horse');
 });
 
+test('the whole town meets outside, because it does not fit in a room', () => {
+  const plan = directLines('In this town, it is illegal to smile.', 'Kevin walked into the bank.', 'The whole town held their breath.');
+  const [bank, town] = ['bank', 'whole town'].map((words) => plan.shots.find((s) => s.says.includes(words)));
+  assert.equal(bank.place, 'bank');
+  assert.ok(!town.place, town.place);
+});
+
+test('somebody without secrets goes on thinking until he points at somebody else', () => {
+  const plan = directLines(
+    'In this town, you pay for everything with secrets.',
+    'Mike wanted a soda.',
+    'The cashier said, "That\'ll be one secret."',
+    "But Mike didn't have any secrets, so he used Kevin's.",
+  );
+  const [before, now] = ["didn't", 'used'].map((word) =>
+    plan.shots.find((s) => s.says.includes(word)).people.find((p) => p.who === 'mike'),
+  );
+  assert.equal(before.beats.at(-1).do, 'think');
+  assert.equal(now.do, 'think');
+  assert.equal(now.beats[0].do, 'point');
+});
+
 test('everything in the storeroom has words, and everything with words is in the storeroom', () => {
   for (const { what, hat } of STOCK) assert.ok(known.things.includes(what), `${what} ${hat || ''}`);
 });
