@@ -12,6 +12,7 @@ import { isAboutMovement, sceneAt } from './change.js';
 import { sceneEditor } from './scene-page.js';
 import { narratorWindow } from './narrator-page.js';
 import { queueList } from './queue-page.js';
+import { referencePage } from './reference-page.js';
 
 let project = null;
 let chosen = null; // ids of the profiles for the new video, once the person chooses them; until then the text decides
@@ -638,14 +639,15 @@ async function flushSave() {
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   // Making the pictures first gives scenes their own start.
   let moved = false;
-  if (!saveTimer) for (const s of saved.scenes || []) { const mine = project.scenes.find((x) => x.id === s.id); if (mine) { mine.follows = s.follows; if (mine.motion !== s.motion) { mine.motion = s.motion; moved = true; } if (s.direct) { mine.start = s.start; Object.assign(mine.direct, s.direct); } } }
+  if (!saveTimer) for (const s of saved.scenes || []) { const mine = project.scenes.find((x) => x.id === s.id); if (mine) { mine.follows = s.follows; mine.mine = s.mine; if (mine.motion !== s.motion) { mine.motion = s.motion; moved = true; } if (s.direct) { mine.start = s.start; Object.assign(mine.direct, s.direct); } } }
   if (moved) renderShots(); // a change that was typed at a clip is in its description now
   refresh();
+  references.saved({ ...saved, scenes: saved.scenes ?? project.scenes });
 }
 
 // ---------- Project page ----------
@@ -679,8 +681,10 @@ function render() {
   for (const key of ['people', 'look', 'light', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).value = project.options[key];
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
+  references.clear();
   renderShots();
   refresh();
+  references.saved(project);
 }
 
 // A video made in a mode has its own copy of the settings, and its own pictures, videos and characters.
@@ -747,7 +751,7 @@ function refresh() {
   $('#notice').textContent = project.notice || '';
   $('#workspace').hidden = !project.scenes.length && !(isOwn() && project.clip && !busy);
 
-  if (project.options.kind === 'nostalgia') refreshMasters(busy);
+  if (project.options.kind === 'nostalgia') references.refresh(busy);
   if (projectIsFilm()) refreshFilm(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
@@ -765,7 +769,7 @@ function refreshActions(busy) {
   const threeD = projectIs3d();
   const pictures = threeD ? 0 : project.scenes.filter((s, i) => !states[i].picture && s.start !== 'follow').length; // that one starts on a clip
   const video = (project.exports || []).find((x) => x.film);
-  $('#actions').hidden = busy || (!clips && video?.key === project.filmKey);
+  $('#actions').hidden = busy || project.toApprove?.length > 0 || (!clips && video?.key === project.filmKey);
   $('#todo').textContent = isScenes() && !video && states.length === 1 && clips
     ? 'Set up your scene below and press "Make this scene". Add more scenes when you like it, then make the whole video here.'
     : video ? 'You made changes. Press the button to put them in your video.'
@@ -912,6 +916,9 @@ const startWork = safely(async (body) => {
 });
 
 // ---------- The scene editor ----------
+const references = referencePage($('#masters'), {
+  project: () => project, api, base, safely, take, flush: () => flushSave(), changed, pickFile, startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
+});
 const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'), box: $('#scene'), world: $('#scene-world') }, {
   project: () => project, busy: () => isActive(myRun()), working: () => (isActive(myRun()) ? myRun().workingOn : null), ready: () => !!engine?.ready,
   voices: () => voices, looks: () => lookOptions('scenes', project.options.look).map((o) => ({ id: o.value, label: o.textContent })),
@@ -1111,6 +1118,7 @@ function shotCard(scene, i) {
   const tryThree = el('button', { textContent: 'Make 3 to choose from', onclick: () => shotRun({ kind: 'picture', tries: 3 }) });
   const copied = el('div', { class: 'copied' });
   let shownCopied = '';
+  const gets = project.options.kind === 'nostalgia' ? references.scene(scene) : null;
   const recipes = el('div', { class: 'recipe' });
   let shownRecipes = '';
   const redoClip = el('button', { textContent: 'Try different movement', onclick: () => shotRun({ kind: 'clip' }) });
@@ -1157,10 +1165,11 @@ function shotCard(scene, i) {
     ownPicture.disabled = busy;
 
     // Beside the result, what it should look like.
-    const from = JSON.stringify(state.uses || []);
+    gets?.update();
+    const from = JSON.stringify(gets ? [] : state.uses || []);
     if (from !== shownCopied) {
       shownCopied = from;
-      copied.replaceChildren(...(state.uses || []).flatMap((u) => [
+      copied.replaceChildren(...JSON.parse(from).flatMap((u) => [
         el('span', { class: 'hint', textContent: `Compare with ${u.name}` }),
         el('div', { class: 'thumbs' }, u.pictures.map((src) => el('a', { href: src, target: '_blank' }, [el('img', { src, alt: u.name })]))),
       ]));
@@ -1190,7 +1199,7 @@ function shotCard(scene, i) {
   });
 
   return el('article', { class: 'card shot' }, [
-    el('div', {}, [media, versions, change, copied]),
+    el('div', {}, [media, versions, ...(gets ? [gets.checks] : []), change, copied]),
     el('div', { class: 'shot-text' }, [
       el('input', { class: 'shot-title', value: scene.title, maxLength: 80, oninput: edit('title'), 'aria-label': `Title of shot ${i + 1}` }),
       ...(silent && !scene.narration ? [] : [field('Words', 'narration', 2), reader, said]),
@@ -1203,6 +1212,7 @@ function shotCard(scene, i) {
           }), 'Really moves (off means a quick zoom on the picture)']),
           ...(i > 0 ? [el('label', { class: 'tick' }, [follows, 'Carries straight on from the shot before, as one long take'])] : []),
           field(project.options.kind === 'nostalgia' ? 'Description of the picture (write HERO for your hero)' : 'Description of the picture', 'visual', 4),
+          ...(gets ? [gets.box] : []),
           field('Description of the movement and sound', 'motion', 2),
           recipes,
         ]),
@@ -1270,63 +1280,10 @@ function recipeOf(scene, i, kind, state, busy) {
     el('p', { class: 'hint', textContent: `Seed ${made.seed}. ${made.model}, ${made.width}x${made.height}.\n${made.prompt}` }),
     el('div', { class: 'row' }, [
       el('button', { textContent: 'Make exactly this again', disabled: busy || !engine?.ready, onclick: () => startWork({ kind, sceneId: scene.id, again: state[`${kind}s`].find((v) => v.current)?.file }) }),
+      ...(project.options.kind === 'nostalgia' ? [el('button', { textContent: 'Use this seed from now on', onclick: () => { references.seedOf(scene, made.seed); renderShots(); refresh(); } })] : []),
       el('button', { textContent: 'Save this recipe', onclick: save }),
     ]),
   ]);
-}
-
-// Gaming nostalgia: one picture sets the place for all others, and one sets the character.
-const MASTERS = {
-  place: { title: 'Place, light and view', ask: 'Tap the picture with the best place and light.' },
-  hero: { title: 'Character', ask: 'Tap the face of the character you want, in the picture where it looks best.' },
-};
-let choosing = null; // which of the two is being chosen
-let shownMasters = '';
-function refreshMasters(busy) {
-  const all = project.scenes.flatMap((scene, i) => (project.shots[scene.id]?.pictures || []).map((v, n, list) => ({ file: v.file, name: `Picture ${i + 1}${list.length > 1 ? `, version ${n + 1}` : ''}` })));
-  const box = $('#masters');
-  box.hidden = !all.length || projectIs3d();
-  const now = JSON.stringify([project.id, project.masters, all, busy, choosing, engine?.ready]);
-  if (box.hidden || now === shownMasters) return;
-  shownMasters = now;
-  const src = (file) => `/files/${project.id}/media/${file}`;
-  const set = (kind, body) => safely(async () => {
-    await flushSave();
-    const made = await api(`${base()}/masters/${kind}`, { method: body ? 'POST' : 'DELETE', body });
-    choosing = null;
-    take(made);
-    refresh();
-  });
-  const slot = (kind) => {
-    const file = project.masters?.[kind];
-    return el('div', { class: 'master' }, [
-      el('strong', { textContent: MASTERS[kind].title }),
-      file ? el('img', { src: src(file), alt: MASTERS[kind].title }) : el('div', { class: 'none', textContent: 'Not chosen' }),
-      el('button', { textContent: file ? 'Choose another' : 'Choose', disabled: busy, onclick: () => { choosing = choosing === kind ? null : kind; refreshMasters(busy); } }),
-      ...(file ? [el('button', { class: 'text', textContent: 'Remove', disabled: busy, onclick: set(kind) })] : []),
-    ]);
-  };
-  box.replaceChildren(
-    el('h3', { textContent: 'Keep it the same in every picture' }),
-    el('p', { class: 'hint', textContent: 'Choose the picture with the best place, and the one with the best character. All other pictures copy them.' }),
-    el('div', { class: 'masters' }, [slot('place'), slot('hero')]),
-    ...(choosing ? [
-      el('p', { textContent: MASTERS[choosing].ask }),
-      el('div', { class: 'choices' }, all.map(({ file, name }) => el('button', {
-        'aria-label': name,
-        onclick: (e) => {
-          const r = e.currentTarget.querySelector('img').getBoundingClientRect();
-          // Without a mouse or finger, the middle of the picture is meant.
-          const [x, y] = e.detail ? [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] : [0.5, 0.5];
-          set(choosing, { file, x, y })();
-        },
-      }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: name })]))),
-    ] : []),
-    ...(project.masters && !choosing ? [
-      el('button', { class: 'primary', textContent: 'Make all pictures new', disabled: busy || !engine?.ready, onclick: () => startWork({ kind: 'write', then: 'pictures' }) }),
-      el('p', { class: 'hint', textContent: 'Only pictures are made. Nothing moves until you say so, and the pictures from before stay as older versions.' }),
-    ] : []),
-  );
 }
 
 function versionPicker(scene, kind, list, busy) {

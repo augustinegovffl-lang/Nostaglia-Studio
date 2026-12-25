@@ -20,7 +20,7 @@ export const showsSomebodyReal = (project, scene) => { const base = baseOf(proje
 
 // The characters and things in a scene, the main character first: the chosen one, and everything else that its text names.
 export function castOf(project, scene) {
-  const uses = (project.uses ?? []).filter((u) => u.type !== 'place');
+  const uses = (project.uses ?? []).filter((u) => !['place', 'style'].includes(u.type));
   const { who } = scene.direct;
   const main = who === 'nobody' ? null : uses.find((u) => u.id === who) || heroOf(project);
   const text = `${scene.visual} ${scene.motion}`;
@@ -35,9 +35,11 @@ export function sceneKey(project, scene) {
   const cast = castOf(project, scene).map((u) => [u.name, u.description, !!u.person, !!u.drawn, u.size, u.pictures]);
   const place = (project.uses ?? []).find((u) => u.type === 'place');
   return fingerprint('scene 1', scene.start, scene.visual, poseKey(scene), cast, base?.crop,
-    base ? null : [o.lighting, scene.direct.elsewhere ? '' : o.place, o.look, o.style, o.sameLook, place?.pictures]);
+    base ? null : [o.lighting, scene.direct.elsewhere ? '' : o.place, o.look, o.style, o.sameLook, place?.pictures, ...(styleOf(project) ? [styleOf(project)] : [])]);
 }
 
+// The picture that shows the look, when somebody added one.
+const styleOf = (project) => (project.uses ?? []).find((u) => u.type === 'style')?.pictures[0];
 const at = (project, file) => path.join(mediaDir(project.id), file);
 
 // Up to four small pictures side by side. One character alone is shown from every side; with others, each gets fewer.
@@ -54,9 +56,9 @@ async function sheetOf(project, cast) {
   return { file, cast: shown.map(({ pictures: p, ...c }) => ({ ...c, views: p.length })) };
 }
 
-// What the picture model gets for a scene: a prompt, and at most two pictures. The character always comes from the supplied
+// What the picture model gets for a scene: a prompt, and a few pictures (limit). The character always comes from the supplied
 // pictures and never from an earlier scene, so it can't change a little more with every scene.
-export async function scenePicture(project, scene, currentPicture) {
+export async function scenePicture(project, scene, currentPicture, limit = 2) {
   const { options } = project;
   const base = baseOf(project, scene);
   if (USES_BASE.includes(scene.start) && !base) throw new Error(`Add your own picture to "${scene.title}" first, or let the app make one from your words.`);
@@ -81,7 +83,8 @@ export async function scenePicture(project, scene, currentPicture) {
     const file = earlier || saved;
     if (file) place = { image: add(file), saved: !earlier };
   }
-  return { prompt: scenePicturePrompt({ scene, options, look: LOOKS[options.look].prompt, base: base && 1, sheet, place, says, noText: NO_TEXT }), from };
+  const style = !base && from.length < limit && styleOf(project) ? { image: add(styleOf(project)) } : null;
+  return { prompt: scenePicturePrompt({ scene, options, style, look: LOOKS[options.look].prompt, base: base && 1, sheet, place, says, noText: NO_TEXT }), from };
 }
 
 // The current picture once more, with the character as it is in the supplied pictures.

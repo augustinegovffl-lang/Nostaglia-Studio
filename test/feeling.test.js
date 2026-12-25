@@ -59,7 +59,12 @@ async function call(method, url, body) {
 async function finished(id) {
   for (;;) {
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
-    if (!['queued', 'running'].includes(run.status)) { assert.equal(run.status, 'done', run.error); return (await call('GET', `/api/projects/${id}`)).body; }
+    if (!['queued', 'running'].includes(run.status)) {
+      assert.equal(run.status, 'done', run.error);
+      const p = (await call('GET', `/api/projects/${id}`)).body;
+      if (!p.toApprove.length) return p;
+      await call('POST', `/api/projects/${id}/parts/approve`, {});
+    }
     await new Promise((r) => setTimeout(r, 40));
   }
 }

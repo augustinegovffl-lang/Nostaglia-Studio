@@ -56,12 +56,13 @@ export async function engineStatus() {
   return { ready: missing.length === 0, ready3d: !missing.includes('FFmpeg'), missing, running, writer: !!writerModelDir() && fs.existsSync(pythonPath()) };
 }
 
-// The app's own node, which lets a clip end on a chosen picture.
-const NODE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'nostalgia_take.py');
+// The app's own nodes, which let a clip end on a chosen picture, and a picture be copied from four others.
+const SCRIPTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 function addNode() {
   const dir = path.join(comfyDir(), 'custom_nodes', 'nostalgia-studio');
   fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(NODE, path.join(dir, '__init__.py'));
+  fs.copyFileSync(path.join(SCRIPTS, 'nostalgia_worker.py'), path.join(dir, 'nostalgia_worker.py'));
+  fs.copyFileSync(path.join(SCRIPTS, 'nostalgia_take.py'), path.join(dir, '__init__.py'));
 }
 
 // Start ComfyUI if it isn't answering yet, and wait until it does.

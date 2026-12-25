@@ -43,6 +43,18 @@ async function quit(signal) {
 test.after(() => { app?.kill('SIGKILL'); comfy.close(); });
 const make = async (idea) => (await call('POST', '/api/projects', { idea, sceneCount: 2, then: 'video', options: { kind: 'nostalgia' } })).body.id;
 
+// Everything is made, and the pictures that a video asks about are approved on the way.
+const allMade = () => until(async () => {
+  const s = await status();
+  if (s.runs.some((r) => ['queued', 'running'].includes(r.status))) return null;
+  for (const { projectId } of s.runs) {
+    if (!(await call('GET', `/api/projects/${projectId}`)).body.toApprove.length) continue;
+    await call('POST', `/api/projects/${projectId}/parts/approve`, {});
+    return null;
+  }
+  return s;
+});
+
 const ids = [];
 test('three videos wait in line, and the last can be made next', async () => {
   await open();
@@ -71,7 +83,7 @@ test('a crash loses nothing either, and carrying on finishes every video', async
   const { body } = await call('POST', '/api/queue', { what: 'carry-on' });
   assert.deepEqual(body.left, []);
   assert.deepEqual(body.runs.map((r) => r.projectId), [ids[0], ids[2], ids[1]]);
-  const { runs } = await until(async () => { const s = await status(); return s.runs.every((r) => !['queued', 'running'].includes(r.status)) && s; });
+  const { runs } = await allMade();
   assert.deepEqual(runs.map((r) => r.status), ['done', 'done', 'done']);
   for (const id of ids) assert.equal((await call('GET', `/api/projects/${id}`)).body.exports.length, 1);
   assert.deepEqual(saved(), []);
@@ -87,7 +99,7 @@ test('a change that is already worked in is not made twice', async () => {
   assert.deepEqual(saved(), [{ projectId: ids[0], kind: 'video' }]);
   await open();
   await call('POST', '/api/queue', { what: 'carry-on' });
-  await until(async () => (await status()).runs[0].status === 'done');
+  await allMade();
   const edits = comfy.log.slice(from).filter((g) => JSON.stringify(g).includes('a red hat'));
   assert.equal(edits.length, 1);
 });

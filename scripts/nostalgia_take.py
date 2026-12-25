@@ -1,12 +1,15 @@
-"""One small node for ComfyUI: an LTX-2.3 clip that starts on one picture and ends on another.
+"""Two small nodes for ComfyUI: an LTX-2.3 clip that starts on one picture and ends on another, and a FLUX.2 klein picture that is
+copied from up to four others.
 
-The installed LTX-2 MLX add-on only takes a starting picture, though the video tools under it take more. The app copies this file to
-ComfyUI/custom_nodes/nostalgia-studio/__init__.py before it starts ComfyUI. It downloads nothing.
+The installed add-ons take fewer pictures than the tools under them. The app copies this file to
+ComfyUI/custom_nodes/nostalgia-studio/__init__.py, with nostalgia_worker.py beside it, before it starts ComfyUI. It downloads nothing.
 """
 
 import os
 import shutil
+import sys
 import tempfile
+from pathlib import Path
 
 import folder_paths
 import numpy as np
@@ -73,5 +76,53 @@ class NostalgiaTake:
         return {"ui": {"images": [{"filename": filename, "subfolder": subfolder, "type": "output"}], "animated": (True,)}}
 
 
-NODE_CLASS_MAPPINGS = {"NostalgiaTake": NostalgiaTake}
-NODE_DISPLAY_NAME_MAPPINGS = {"NostalgiaTake": "One take, from picture to picture"}
+class NostalgiaEdit:
+    CATEGORY = "Nostalgia Studio"
+    FUNCTION = "make"
+    RETURN_TYPES = ("IMAGE",)
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        whole = lambda default: ("INT", {"default": default, "min": 0, "max": 0xFFFFFFFF})  # noqa: E731
+        return {
+            "required": {
+                "pipeline": ("MFLUX_RUNNER_Q8",),
+                "prompt": ("STRING", {"multiline": True, "default": ""}),
+                "width": whole(672),
+                "height": whole(1248),
+                "steps": whole(4),
+                "seed": whole(0),
+                "image": ("IMAGE",),
+            },
+            "optional": {f"image_{n}": ("IMAGE",) for n in (2, 3, 4)},
+        }
+
+    @classmethod
+    def IS_CHANGED(cls, **_):
+        return float("nan")  # a picture that is asked for again is made again
+
+    def make(self, pipeline, prompt, width, height, steps, seed, image, image_2=None, image_3=None, image_4=None):
+        # The add-on's own parts, found through the model that it handed over, whatever its folder is called.
+        base = type(pipeline).__module__.rsplit(".", 1)[0]
+        part = lambda name: sys.modules[f"{base}.{name}"]  # noqa: E731
+        shared, runner, engine = part("comfy_nodes.execution"), part("runner"), part("engine")
+        if error := part("runtime").runtime_error():
+            raise RuntimeError(error)
+        images = [shared.rgb(t) for t in (image, image_2, image_3, image_4) if t is not None]
+        job = dict(vars(pipeline), task="edit", prompt=prompt, width=width, height=height, steps=steps, seed=seed,
+                   source_size=images[0].size, worker=str(runner.WORKER))
+        # Everything but the number of pictures is checked by the add-on itself.
+        command, job["steps"] = engine.REGISTRY.plan(job, min(2, len(images)))
+        engine.REGISTRY.check_files(job, command)
+        bar = shared.ProgressBar(job["steps"] + 2)
+        own = runner.WORKER
+        runner.WORKER = Path(__file__).with_name("nostalgia_worker.py")
+        try:
+            made = runner.run(job, shared.nodes.before_node_execution, bar.update_absolute, images)
+        finally:
+            runner.WORKER = own
+        return (shared.as_image(made),)
+
+
+NODE_CLASS_MAPPINGS = {"NostalgiaTake": NostalgiaTake, "NostalgiaEdit": NostalgiaEdit}
+NODE_DISPLAY_NAME_MAPPINGS = {"NostalgiaTake": "One take, from picture to picture", "NostalgiaEdit": "A picture copied from up to four"}

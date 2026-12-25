@@ -1,0 +1,367 @@
+// Small jobs on the pixels of a picture. A picture model repaints everything a little each time it changes something, also what it
+// was told to keep, so what must stay the same isn't left to it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+
+const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
+const [W, H] = [672, 1248];
+const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'held-can.png');
+
+// Every pixel, as bytes.
+async function read(file, { width = W, height = H, filter = '', alpha = false } = {}) {
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${width}:${height}:flags=area,${filter}format=${alpha ? 'rgba' : 'rgb24'}`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer', maxBuffer: 2 ** 26 });
+  return stdout;
+}
+const write = (pixels, target, { width = W, height = H, alpha = false } = {}) => new Promise((resolve, reject) => {
+  const child = spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', alpha ? 'rgba' : 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], { stdio: ['pipe', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.on('data', (d) => { said += d; });
+  child.stdin.on('error', () => {}); // the exit code says it
+  child.on('error', reject);
+  child.on('close', (code) => (code ? reject(new Error(`The picture could not be saved. ${said.slice(-300)}`)) : resolve()));
+  child.stdin.end(pixels);
+});
+
+// The average around every spot, r pixels in each direction. Three times is close to a soft blur.
+function soften(values, w, h, r, times = 3) {
+  let from = Float32Array.from(values);
+  let to = new Float32Array(from.length);
+  const line = (start, step, n) => {
+    let sum = 0;
+    const at = (i) => from[start + Math.min(n - 1, Math.max(0, i)) * step];
+    for (let i = -r; i <= r; i += 1) sum += at(i);
+    for (let i = 0; i < n; i += 1) {
+      to[start + i * step] = sum / (2 * r + 1);
+      sum += at(i + r + 1) - at(i - r);
+    }
+  };
+  for (let t = 0; t < times; t += 1) {
+    for (let y = 0; y < h; y += 1) line(y * w, 1, w);
+    [from, to] = [to, from];
+    for (let x = 0; x < w; x += 1) line(x, w, h);
+    [from, to] = [to, from];
+  }
+  return from;
+}
+
+// ---------- The place without the can ----------
+// A picture that this app made with a can in the viewer's hand has both at a known spot. Asked to remove them, FLUX leaves them there,
+// so they are painted over first: with grass from beside them below, and above with the colours around them, for FLUX to make sharp.
+// Grain goes too. Returns whether there was a can.
+function redAt(pixels, held) {
+  // The front of the can, below the handle and the hand, and the ground beside it: in a red sunset that can be red as well.
+  const [front, beside] = [[0, 0], [0, 0]];
+  for (let i = W * 900; i < W * H; i += 1) {
+    const spot = held[i * 4 + 3] >= 128 ? i % W < W * 0.88 && front : i % W < W * 0.27 && beside;
+    if (!spot) continue;
+    spot[0] += 1;
+    const [r, g, b] = [pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]];
+    if (r > 1.6 * g && r > 1.6 * b) spot[1] += 1;
+  }
+  const [red, around] = [front, beside].map(([n, reds]) => reds / n);
+  return red > 0.6 && red - around > 0.25;
+}
+export const hasCan = async (picture) => redAt(...await Promise.all([read(picture), read(HELD_CAN, { alpha: true })]));
+export async function uncover(picture, target) {
+  const clean = await read(picture, { filter: 'hqdn3d=6:5:0:0,' });
+  const held = await read(HELD_CAN, { alpha: true });
+  const covered = new Float32Array(W * H);
+  let left = W;
+  for (let i = 0; i < W * H; i += 1) {
+    if (held[i * 4 + 3] < 128) continue;
+    covered[i] = 1;
+    left = Math.min(left, i % W);
+  }
+  if (!redAt(clean, held)) { await write(clean, target); return false; }
+
+  // Pictures from before have the hand a little elsewhere, so a wide edge goes with it.
+  const hole = soften(covered, W, H, 12, 2).map((v) => (v > 0.02 ? 1 : 0));
+  left = Math.max(40, left - 24);
+  // The colours around the hole grow into it, in a small copy of the picture.
+  const s = 8;
+  const [w, h] = [W / s, H / s];
+  const small = [0, 1, 2].map(() => new Float32Array(w * h));
+  const open = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const sum = [0, 0, 0];
+    let k = 0;
+    for (let dy = 0; dy < s; dy += 1) for (let dx = 0; dx < s; dx += 1) {
+      const i = (y * s + dy) * W + x * s + dx;
+      if (hole[i]) continue;
+      k += 1;
+      for (let c = 0; c < 3; c += 1) sum[c] += clean[i * 3 + c];
+    }
+    if (k > (s * s) / 2) for (let c = 0; c < 3; c += 1) small[c][y * w + x] = sum[c] / k; else open[y * w + x] = 1;
+  }
+  for (const channel of small) {
+    const known = channel.filter((_, i) => !open[i]);
+    const middle = known.reduce((a, b) => a + b, 0) / known.length;
+    for (let i = 0; i < w * h; i += 1) if (open[i]) channel[i] = middle;
+    for (let t = 0; t < 1500; t += 1) {
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+        const i = y * w + x;
+        if (open[i]) channel[i] = (channel[x ? i - 1 : i] + channel[x < w - 1 ? i + 1 : i] + channel[y ? i - w : i] + channel[y < h - 1 ? i + w : i]) / 4;
+      }
+    }
+  }
+  const out = Buffer.from(clean);
+  const edge = soften(hole, W, H, 3, 2);
+  const grass = H * 0.75; // from here down there is only ground beside the can
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const i = y * W + x;
+    const share = Math.min(1, edge[i] * 1.6);
+    if (!share) continue;
+    const ground = Math.min(1, Math.max(0, (y - grass) / 60 + 0.5));
+    // Mirrored back and forth, so there is no seam.
+    const turn = Math.abs(x - left) % (2 * left);
+    const beside = y * W + Math.round(turn < left ? left - 1 - turn : turn - left);
+    const [sx, sy] = [Math.min(w - 1.001, Math.max(0, (x + 0.5) / s - 0.5)), Math.min(h - 1.001, Math.max(0, (y + 0.5) / s - 0.5))];
+    const [x0, y0] = [Math.floor(sx), Math.floor(sy)];
+    for (let c = 0; c < 3; c += 1) {
+      const v = (a, b) => small[c][(y0 + b) * w + x0 + a];
+      const around = (v(0, 0) * (1 - sx + x0) + v(1, 0) * (sx - x0)) * (1 - sy + y0) + (v(0, 1) * (1 - sx + x0) + v(1, 1) * (sx - x0)) * (sy - y0);
+      const fill = clean[beside * 3 + c] * ground + around * (1 - ground);
+      out[i * 3 + c] = Math.round(clean[i * 3 + c] * (1 - share) + fill * share);
+    }
+  }
+  await write(out, target);
+  return true;
+}
+
+// ---------- The same light ----------
+// Which level of a colour becomes which, so that a picture has the light of another one of the same place. What differs most between
+// the two, such as somebody who stands in one of them, doesn't count.
+// Where the two show the same shapes, however light or dark they are.
+function sameShapes(from, to, { width, height }) {
+  const n = width * height;
+  const grey = (p) => Float32Array.from({ length: n }, (_, i) => p[i * 3] * 0.4 + p[i * 3 + 1] * 0.4 + p[i * 3 + 2] * 0.2);
+  const mean = (values) => soften(values, width, height, 5, 1);
+  const [a, b] = [grey(from), grey(to)];
+  const [ma, mb, aa, bb, ab] = [a, b, a.map((v) => v * v), b.map((v) => v * v), a.map((v, i) => v * b[i])].map(mean);
+  const same = a.map((_, i) => ((ab[i] - ma[i] * mb[i]) / Math.sqrt(Math.max(4, aa[i] - ma[i] ** 2) * Math.max(4, bb[i] - mb[i] ** 2)) > 0.7 ? 1 : 0));
+  return same.reduce((sum, v) => sum + v, 0) > n * 0.06 ? same : new Float32Array(n).fill(1);
+}
+function curvesFrom(from, to, size) {
+  const n = size.width * size.height;
+  const same = sameShapes(from, to, size);
+  const STEPS = 17;
+  const levels = (v) => (v / 255) * (STEPS - 1);
+  let trusted = same;
+  let curves;
+  for (let round = 0; round < 4; round += 1) {
+    curves = [0, 1, 2].map((c) => {
+      const [sum, weight] = [new Float64Array(STEPS), new Float64Array(STEPS)];
+      for (let i = 0; i < n; i += 1) {
+        if (!trusted[i]) continue;
+        const l = levels(from[i * 3 + c]);
+        const a = Math.min(STEPS - 2, Math.floor(l));
+        for (const [k, part] of [[a, 1 - l + a], [a + 1, l - a]]) { sum[k] += to[i * 3 + c] * part; weight[k] += part; }
+      }
+      // Levels that hardly occur follow their neighbours.
+      const all = sum.map((_, k) => {
+        let [a, b] = [0, 0];
+        for (let j = 0; j < STEPS; j += 1) { const near = Math.exp(-((j - k) ** 2) / 1.2); a += sum[j] * near; b += weight[j] * near; }
+        return (a + ((k / (STEPS - 1)) * 255) * n * 0.0005) / (b + n * 0.0005);
+      });
+      for (let k = 1; k < STEPS; k += 1) all[k] = Math.max(all[k], all[k - 1]);
+      return all;
+    });
+    const off = Float32Array.from({ length: n }, (_, i) => [0, 1, 2].reduce((d, c) => d + Math.abs(bend(curves[c], from[i * 3 + c]) - to[i * 3 + c]), 0));
+    const known = off.filter((_, i) => same[i]).sort();
+    const limit = known[Math.floor((known.length - 1) * 0.85)];
+    trusted = same.map((v, i) => (v && off[i] <= limit ? 1 : 0));
+  }
+  return { curves, trusted };
+}
+function bend(curve, v) {
+  const l = (v / 255) * (curve.length - 1);
+  const a = Math.min(curve.length - 2, Math.floor(l));
+  return curve[a] * (1 - l + a) + curve[a + 1] * (l - a);
+}
+// How much light is missing in every part of the picture, softly, seen only where the two show the same.
+function lightField(pixels, to, trusted, { width, height }) {
+  const known = soften(trusted, width, height, 7);
+  return [0, 1, 2].map((c) => {
+    const off = soften(Float32Array.from(trusted, (t, i) => (t ? to[i * 3 + c] - pixels[i * 3 + c] : 0)), width, height, 7);
+    return off.map((v, i) => Math.min(30, Math.max(-30, v / (known[i] + 0.05))));
+  });
+}
+const SMALL = { width: 84, height: 156 };
+// Between the spots of a small field.
+function spread(field, { width, height }, x, y) {
+  const [sx, sy] = [Math.min(width - 1.001, Math.max(0, ((x + 0.5) * width) / W - 0.5)), Math.min(height - 1.001, Math.max(0, ((y + 0.5) * height) / H - 0.5))];
+  const [x0, y0] = [sx | 0, sy | 0];
+  const [a, b, i] = [sx - x0, sy - y0, y0 * width + x0];
+  return (field[i] * (1 - a) + field[i + 1] * a) * (1 - b) + (field[i + width] * (1 - a) + field[i + width + 1] * a) * b;
+}
+async function inLightOf(picture, reference) {
+  const [from, to, pixels] = await Promise.all([read(picture, SMALL), read(reference, SMALL), read(picture)]);
+  const { curves, trusted } = curvesFrom(from, to, SMALL);
+  const near = Float32Array.from(from, (v, i) => bend(curves[i % 3], v));
+  const field = lightField(near, to, trusted, SMALL);
+  const tables = curves.map((curve) => Float32Array.from({ length: 256 }, (_, v) => bend(curve, v)));
+  const out = Buffer.alloc(pixels.length);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) for (let c = 0; c < 3; c += 1) {
+    const i = (y * W + x) * 3 + c;
+    out[i] = Math.min(255, Math.max(0, Math.round(tables[c][pixels[i]] + spread(field[c], SMALL, x, y))));
+  }
+  return { pixels, out };
+}
+export const matchLight = async (picture, reference, target) => write((await inLightOf(picture, reference)).out, target);
+
+// ---------- The same place ----------
+// Somebody was put into a place, and the model painted the place again along the way. Only the part with the hero is taken from
+// its picture. Everything else is the place itself, so it is the same in every scene.
+// most: how many separate things may be new in the picture. What is painted beyond that, such as the hero a second time, is left out.
+// Returns { share, extra, beside }: how much of the picture is new, how many things were left out, and whether two figures seem to
+// stand side by side.
+export async function keepPlace(picture, place, target, { most = Infinity } = {}) {
+  const [{ pixels, out }, behind] = await Promise.all([inLightOf(picture, place), read(place)]);
+  const s = 4;
+  const [w, h] = [W / s, H / s];
+  const shrink = (from) => {
+    const small = [0, 1, 2].map(() => new Float32Array(w * h));
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) for (let c = 0; c < 3; c += 1) small[c][(y / s | 0) * w + (x / s | 0)] += from[(y * W + x) * 3 + c] / (s * s);
+    return small.map((v) => soften(v, w, h, 2, 2));
+  };
+  const [a, b] = [shrink(out), shrink(behind)];
+  const off = a[0].map((_, i) => Math.abs(a[0][i] - b[0][i]) + Math.abs(a[1][i] - b[1][i]) + Math.abs(a[2][i] - b[2][i]));
+  // What clearly differs, with what differs a little right next to it, such as a shadow. Small spots are only repainted grass.
+  const fresh = new Float32Array(w * h);
+  const seen = new Uint8Array(w * h);
+  const spots = [];
+  for (let i = 0; i < w * h; i += 1) {
+    if (seen[i] || off[i] < 40) continue;
+    const spot = [i];
+    seen[i] = 1;
+    let strong = 0;
+    for (let k = 0; k < spot.length; k += 1) {
+      const j = spot[k];
+      if (off[j] > 90) strong += 1;
+      const x = j % w;
+      for (const next of [x && j - 1, x < w - 1 && j + 1, j - w, j + w]) if (next !== false && next >= 0 && next < w * h && !seen[next] && off[next] >= 40) { seen[next] = 1; spot.push(next); }
+    }
+    if (strong > w * h * 0.004) spots.push(spot);
+  }
+  // Parts of one thing lie close together, such as a raised hand in front of the sky, so they count as one.
+  const things = [];
+  for (const spot of spots.sort((x, y) => y.length - x.length)) {
+    const [xs, ys] = [spot.map((j) => j % w), spot.map((j) => j / w | 0)];
+    const box = [xs, ys].flatMap((v) => [v.reduce((m, n) => Math.min(m, n)), v.reduce((m, n) => Math.max(m, n))]);
+    const near = things.find(({ box: t }) => box[0] < t[1] + 6 && box[1] > t[0] - 6 && box[2] < t[3] + 6 && box[3] > t[2] - 6);
+    if (near) near.spots.push(spot); else things.push({ box, spots: [spot] });
+  }
+  for (const thing of things.slice(0, most)) for (const spot of thing.spots) for (const j of spot) fresh[j] = 1;
+  const extra = Math.max(0, things.length - most);
+  // Nothing of the place shows through the hero.
+  const outside = new Uint8Array(w * h);
+  const open = [];
+  for (let i = 0; i < w * h; i += 1) if (!fresh[i] && (i < w || i >= w * (h - 1) || i % w === 0 || i % w === w - 1)) { outside[i] = 1; open.push(i); }
+  while (open.length) {
+    const j = open.pop();
+    const x = j % w;
+    for (const next of [x && j - 1, x < w - 1 && j + 1, j - w, j + w]) if (next !== false && next >= 0 && next < w * h && !outside[next] && !fresh[next]) { outside[next] = 1; open.push(next); }
+  }
+  const hero = outside.map((v) => 1 - v);
+  // Two figures that touch can't be told apart safely, and cutting could hurt the right one. Two tall parts with a gap between them are reported.
+  const tall = Array.from({ length: w }, (_, x) => { let sum = 0; for (let y = 0; y < h; y += 1) sum += hero[y * w + x]; return sum; });
+  const top = tall.indexOf(Math.max(...tall));
+  const beside = [-1, 1].some((way) => {
+    let low = tall[top];
+    for (let x = top; x >= 0 && x < w; x += way) {
+      low = Math.min(low, tall[x]);
+      if (tall[x] > tall[top] * 0.4 && low < tall[x] * 0.7) return true;
+    }
+    return false;
+  });
+  // A wide edge goes with it, for what looks so much like the place that it wasn't noticed.
+  const near = soften(hero, w, h, 14, 1).map((v) => (v > 0.002 ? 1 : 0));
+  const share = near.reduce((sum, v) => sum + v, 0) / near.length;
+  const around = soften(near, w, h, 3);
+  // Only well inside the hero, or a pale edge would show.
+  const inner = soften(soften(hero, w, h, 1, 2).map((v) => (v > 0.95 ? 1 : 0)), w, h, 1, 2);
+  const mixed = Buffer.alloc(out.length);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const m = spread(around, { width: w, height: h }, x, y);
+    // The hero is lit by the same sky, but keeps most of the colours of skin and cloth.
+    const own = m ? spread(inner, { width: w, height: h }, x, y) * 0.45 : 0;
+    for (let c = 0; c < 3; c += 1) {
+      const i = (y * W + x) * 3 + c;
+      mixed[i] = Math.round(behind[i] * (1 - m) + (out[i] * (1 - own) + pixels[i] * own) * m);
+    }
+  }
+  await write(mixed, target);
+  return { share, extra, beside };
+}
+
+// ---------- Something alone on a plain background ----------
+// Cuts it out along its own edge, by letting the background run in from the sides. Returns null when the background isn't plain, and
+// otherwise { left, top, width, height, area }, in parts of the picture. holes: also what is closed in, such as inside a handle. The cut-out keeps the size of the picture it came from.
+export async function cutOut(picture, target, { holes = false } = {}) {
+  const size = await sizeOf(picture);
+  if (!size) return null;
+  const scale = Math.min(1, 1280 / Math.max(size.width, size.height));
+  const [w, h] = [size.width, size.height].map((v) => Math.max(2, Math.round(v * scale)));
+  const pixels = await read(picture, { width: w, height: h, alpha: true });
+  const n = w * h;
+  const rim = [];
+  for (let x = 0; x < w; x += 1) rim.push(x);
+  for (let y = 0; y < h; y += 1) rim.push(y * w, y * w + w - 1);
+  // See-through already.
+  const clear = rim.filter((i) => pixels[i * 4 + 3] < 20).length > rim.length * 0.5;
+  const plain = [0, 1, 2].map((c) => rim.map((i) => pixels[i * 4 + c]).sort((a, b) => a - b)[rim.length >> 1]);
+  const off = (i) => (clear ? pixels[i * 4 + 3] : Math.max(...plain.map((v, c) => Math.abs(pixels[i * 4 + c] - v))));
+  const limit = 26;
+  if (!clear && rim.filter((i) => off(i) < limit).length < rim.length * 0.6) return null;
+  const outside = new Uint8Array(n);
+  const open = [];
+  for (let i = 0; i < n; i += 1) if ((i < w || i >= n - w || i % w === 0 || i % w === w - 1) && off(i) < limit) { outside[i] = 1; open.push(i); }
+  while (open.length) {
+    const j = open.pop();
+    const x = j % w;
+    for (const next of [x && j - 1, x < w - 1 && j + 1, j - w, j + w]) if (next !== false && next >= 0 && next < n && !outside[next] && off(next) < limit) { outside[next] = 1; open.push(next); }
+  }
+  // What shows through a closed shape, such as the handle of a can. Not for characters, whose clothes may have the same colour.
+  if (holes) {
+    const seen = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) {
+      if (outside[i] || seen[i] || off(i) >= limit) continue;
+      const hole = [i];
+      seen[i] = 1;
+      for (let k = 0; k < hole.length; k += 1) {
+        const x = hole[k] % w;
+        for (const next of [x && hole[k] - 1, x < w - 1 && hole[k] + 1, hole[k] - w, hole[k] + w]) if (next !== false && next >= 0 && next < n && !outside[next] && !seen[next] && off(next) < limit) { seen[next] = 1; hole.push(next); }
+      }
+      if (hole.length > n * 0.0003) for (const j of hole) outside[j] = 1;
+    }
+  }
+  let [left, top, right, bottom, area] = [w, h, -1, -1, 0];
+  for (let i = 0; i < n; i += 1) if (!outside[i]) { area += 1; left = Math.min(left, i % w); right = Math.max(right, i % w); top = Math.min(top, i / w | 0); bottom = Math.max(bottom, i / w | 0); }
+  if (area < n * 0.01) return null;
+  const inside = soften(outside.map((v) => 1 - v), w, h, 1, 2);
+  const out = Buffer.from(pixels);
+  // A little inside the edge, so that nothing of the background comes along.
+  for (let i = 0; i < n; i += 1) out[i * 4 + 3] = Math.round(Math.min(pixels[i * 4 + 3], 255 * Math.min(1, Math.max(0, (inside[i] - 0.5) * 2.2))));
+  await write(out, target, { width: w, height: h, alpha: true });
+  return { left: left / w, top: top / h, width: (right - left + 1) / w, height: (bottom - top + 1) / h, area: area / n };
+}
+
+// The size of a PNG, from its first bytes.
+export async function sizeOf(file) {
+  const handle = await fs.promises.open(file);
+  try {
+    const { buffer } = await handle.read(Buffer.alloc(24), 0, 24, 0);
+    return buffer.toString('latin1', 1, 4) === 'PNG' ? { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) } : null;
+  } finally {
+    await handle.close();
+  }
+}
+
+// How different two pictures are, from 0 to 255.
+export async function difference(one, two) {
+  const [a, b] = await Promise.all([one, two].map((f) => read(f, SMALL)));
+  return a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+}

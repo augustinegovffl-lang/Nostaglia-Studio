@@ -119,7 +119,7 @@ export function assetsKey(project, scene) {
 
 // What a picture is copied from: up to two pictures, and a sentence for each. other: { file, says, first }, which comes last,
 // when there is room, or first.
-export function referencesFor(project, scene, other) {
+export function referencesFor(project, scene, other, limit = 2) {
   const cast = inShot(project, scene);
   const style = styleOf(project);
   const wanted = [
@@ -131,7 +131,7 @@ export function referencesFor(project, scene, other) {
     ...(other && !other.first ? [other] : []),
   ].filter((r) => r.file);
   if (other?.first) wanted.unshift(other);
-  wanted.splice(2);
+  wanted.splice(limit);
   const told = cast.filter((a) => a.description).map((a) => `${a.name}: ${a.description.replace(/[.!]*$/, '.')}`);
   if (!cast.length && !style) return null;
   return {

@@ -57,7 +57,7 @@ export function aboutSheet({ image, cast }) {
 }
 
 // base: the number of the person's own picture. sheet: see above. place: { image, saved } shows the place, from the library or an earlier scene.
-export function scenePicturePrompt({ scene, options, look, base, sheet, place, says, noText }) {
+export function scenePicturePrompt({ scene, options, look, base, sheet, place, style, says, noText }) {
   const d = scene.direct;
   const characters = sheet?.cast.filter((c) => c.type === 'character') ?? [];
   const acting = d.who === 'nobody' ? '' : posing(d);
@@ -77,7 +77,8 @@ export function scenePicturePrompt({ scene, options, look, base, sheet, place, s
     sheet && `${aboutSheet(sheet)} Leave the backgrounds of image ${sheet.image} out.`,
     place && (place.saved ? `Image ${place.image} shows the place. Use its shapes, buildings and ground.`
       : `Image ${place.image} shows the same place a moment earlier. Use its surroundings, light and colours, seen from a new camera position${characters.length ? '' : ', and leave out everybody in it'}.`),
-    (sheet || place) && 'Create one completely new picture.',
+    style && `Image ${style.image} shows only the look: take the light, the colours and the mood from it, and none of the things or people in it.`,
+    (sheet || place || style) && 'Create one completely new picture.',
     look, options.style, noText,
   ].filter(Boolean).join(' ');
 }
