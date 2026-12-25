@@ -54,7 +54,8 @@ export function mixPose(a, b, p) {
 // ---------- How they look ----------
 // Every builder gets joints to hang its blocks on. hip: how high the legs begin, face: where the middle of the face is,
 // four: it has two pairs of legs. at: where the joints sit (from the middle of the body; mouth, eyes, ears, hat and held from
-// the head), wide: how far the legs are apart, lid: [height, size] of the eyelids, droop: how far the tail hangs or stands.
+// the head), wide: how far the legs are apart, droop: how far the tail hangs or stands, lid: how far the eyes are closed when it
+// feels nothing, lids: how high the eyes are, how big, how tall the eyelid is, and how far it comes out to close in front of the eye.
 const EYES = (b, x, y, z, r, { gloss = '#1b171f' } = {}) => {
   for (const s of [-1, 1]) {
     b.geo('gloss', gloss, ball(r, 16), [s * x, y, z], { size: [0.7, 1.15, 1] });
@@ -163,7 +164,7 @@ const KINDS = {
     wide: 0.3,
     droop: 0,
     lid: 0.46,
-    lids: [0.29, 0.105],
+    lids: [0.29, 0.105, 0.16, 0.025],
     hops: true,
     at: {
       tail: [0, 0.2, -0.68],
@@ -228,7 +229,7 @@ const KINDS = {
     wide: 0.25,
     droop: -0.7,
     four: true,
-    lids: [0.3, 0.085],
+    lids: [0.3, 0.085, 0.14, 0.02],
     at: {
       tail: [0, 0.42, -0.72],
       mouth: [0, -0.1, 0.34],
@@ -287,7 +288,7 @@ const KINDS = {
     droop: -0.35,
     four: true,
     lid: 0.34,
-    lids: [0.26, 0.09],
+    lids: [0.26, 0.09, 0.14, 0.035],
     at: {
       tail: [0, 0.34, -0.6],
       mouth: [0, 0.0, 0.32],
@@ -343,7 +344,7 @@ const KINDS = {
     wide: 0.12,
     droop: 0,
     lid: 0.2,
-    lids: [0.15, 0.045],
+    lids: [0.15, 0.045, 0.09, 0.016],
     at: {
       tail: [0, 0.2, -0.42],
       neck: [
@@ -412,7 +413,7 @@ const KINDS = {
     droop: 0.12,
     four: true,
     lid: 0.3,
-    lids: [0.44, 0.105],
+    lids: [0.44, 0.105, 0.16, 0.065],
     at: {
       tail: [0, 1.0, -1.24],
       mouth: [0, -0.14, 0.4],
@@ -485,7 +486,7 @@ const KINDS = {
     droop: 0,
     four: true,
     lid: 0.42,
-    lids: [0.92, 0.15],
+    lids: [0.92, 0.15, 0.2, 0.09],
     at: {
       tail: [0, 0, -1],
       mouth: [0, 0.02, 0.32],
@@ -786,8 +787,15 @@ export class Animal {
     ]) {
       const lid = J[`lid${side}`];
       const shut = clamp(Math.max(p.lid, this.make.lid ?? 0) + (p.eye < 1 ? 1 - p.eye : 0) - Math.max(0, p.eye - 1) * 2);
-      const [height, r] = this.make.lids;
-      lid.position.y = height + r * 1.25 - shut * r * 2.1;
+      const [height, r, tall, out] = this.make.lids;
+      const drop = 2.1 * shut + 0.4 * shut ** 4;
+      lid.position.y = height + r * (1.25 - drop);
+      if (tall) {
+        const [x, , z] = this.make.at.eyes;
+        lid.scale.y = Math.max(1, (r * (0.35 + drop)) / tall);
+        if (this.kind === 'pigeon') lid.position.x = e * (x + out * shut * shut);
+        else lid.position.z = z + out * shut * shut;
+      }
       lid.rotation.set(
         this.kind === 'goose' || this.kind === 'pigeon' ? p.brow * 0.7 : 0,
         0,
@@ -801,8 +809,8 @@ export class Animal {
       if (this.kind === 'goose') {
         lid.rotation.order = 'YXZ';
         lid.rotation.set(0, e * 0.8, e * p.brow * 0.55);
-        lid.position.set(e * 0.196, 0.325, 0.272);
-        lid.scale.y = 0.34 + 0.72 * shut;
+        lid.position.set(e * (0.196 + 0.026 * shut * shut), 0.325, 0.272 + 0.026 * shut * shut);
+        lid.scale.y = 0.34 + 0.72 * shut + 0.2 * shut ** 4;
       } // a strip over the eye: tilted inwards it looks angry, slid down it is a blink
       if (J[`wing${side}`]) {
         const open = p.spread > 0.02;
