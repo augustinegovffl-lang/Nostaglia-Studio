@@ -496,6 +496,25 @@ test('the whole town meets outside, because it does not fit in a room', () => {
   assert.ok(!town.place, town.place);
 });
 
+test('whoever is asleep stays asleep, and a surprise stays in the room where it was found', () => {
+  const plan = directLines(
+    'In this town, sleeping is illegal.',
+    'Mike sleeps standing up, in the middle of the road.',
+    'Cars drive around him.',
+    'One night, Kevin hid under his bed.',
+    'Somebody was already there.',
+    'It was the mayor.',
+    'The mayor whispered, "I made the law so I could have the quiet."',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const does = (words, who) => about(words).people.find((p) => p.who === who)?.do;
+  for (const words of ['Mike sleeps', 'middle of the road', 'Cars drive']) assert.equal(does(words, 'mike'), 'slump', words);
+  assert.equal(does('already there', 'kevin'), 'gasp');
+  assert.ok(!about('already there').people.some((p) => p.who === 'mike'), 'nobody knows yet who it is');
+  for (const words of ['It was the mayor', 'made the law']) assert.equal(about(words).place, 'bedroom', words);
+  assert.equal(about('made the law').mood, 'night');
+});
+
 test('somebody without secrets goes on thinking until he points at somebody else', () => {
   const plan = directLines(
     'In this town, you pay for everything with secrets.',

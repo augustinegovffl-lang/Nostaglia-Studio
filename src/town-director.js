@@ -399,6 +399,7 @@ function settle(facts) {
   let scene = -1;
   let light = 'morning';
   let said = null; // the last time of day in the text
+  let met = null; // "It was the mayor." Whoever turned out to be here stays here.
   const always = facts
     .slice(0, 2)
     .map((f) => f.light)
@@ -424,7 +425,8 @@ function settle(facts) {
     if (want?.name === 'outside') want = now?.inside ? open(now) : now || next();
     const family =
       f.who.find((id) => FAMILY.includes(id)) || (f.beasts.some((b) => b.kind === 'rabbit') && f.item === 'cabbage' && !f.place);
-    if (!want && f.part) want = now; // the second half of a line stays where the first half was
+    if (f.here) met = f.star;
+    if (!want && (f.part || f.here)) want = now; // the second half of a line stays where the first half was, and so does a surprise
     if (kind === 'door') want = { name: 'home', inside: false };
     else if (kind === 'ram')
       want = want?.inside ? want : WITHIN[want?.name] ? { name: WITHIN[want.name], inside: true } : { name: 'shop', inside: true };
@@ -458,7 +460,7 @@ function settle(facts) {
     const [last, then] = [facts[i - 1], facts[i + 1]];
     if (!want && f.star && !f.act.go && last && !last.who.includes(f.star) && then?.star === f.star && then.place?.name !== '*')
       want = then.place;
-    if (!want && f.star === 'mayor' && !['square', 'office'].includes(now?.name))
+    if (!want && f.star === 'mayor' && met !== 'mayor' && !['square', 'office'].includes(now?.name))
       want = used.square ? { name: 'office', inside: true } : { name: 'square', inside: false };
     if (!want) want = now && !(stayed >= 7 && !f.quotes.length) ? now : next();
     if (
@@ -484,13 +486,13 @@ function settle(facts) {
     // The day goes by while the story does. The light only changes when the place does.
     const f1 = i / Math.max(1, n - 1);
     const base = order[f1 < 0.14 ? 0 : f1 < 0.42 ? 1 : f1 < 0.6 ? 2 : f1 < 0.78 ? 3 : 4];
-    if (f.light) said = { light: f.light, i };
+    if (f.light) said = { light: f.light, i, lasts: /\b(one|that|the same) night\b/i.test(f.told) ? 16 : 8 }; // "One night, Kevin yawned."
     if (moved || f.light)
       light =
         f.light ||
         always ||
         (['dry', 'shriek', 'self-drive'].includes(kind) && light) || // still the same afternoon
-        (said && i - said.i < 8 && said.light !== 'rain' ? said.light : null) ||
+        (said && i - said.i < said.lasts && said.light !== 'rain' ? said.light : null) ||
         (['night', 'dusk'].includes(light) && order.indexOf(base) < 3 && !moved ? light : base);
     if (kind === 'ram' && before) {
       now = before;

@@ -97,8 +97,14 @@ const ITEMS = [
   ['bag', /\b(bag|shopping|groceries)\b/i],
 ];
 
+// "Somebody was already there." Nobody knows who yet, so the picture is the face of whoever found out.
+const LURKS =
+  /\b(?:somebody|someone|something) (?:else )?was (?:already |still |also )?(?:there|inside|home|waiting|in there|under there|behind \w+)\b/i;
+// "It was the mayor." So the mayor is right here.
+const REVEALS = /^(?:and |but )?(?:it|that) was (?:only |just )?(?:the |my |his |her |our |a )?/i;
 // What somebody does when a word is said. The first one that fits counts.
 const VERBS = [
+  [LURKS, { do: 'gasp', feel: 'shocked' }],
   [/\bgot (the \w+|it|them) back\b/i, { do: 'hold-up', feel: 'proud', sound: ['ding', -10] }],
   [/\b(did(n't| not) have|had no|ran out of) (any|a|an|money|time|more)\b/i, { do: 'shrug', feel: 'worried' }],
   [/\bbeg(s|ged|ging)?\b/i, { do: 'beg', feel: 'sad' }],
@@ -572,6 +578,7 @@ export function readStory({ scenes = [], cast = {} }) {
         /\b(my|our)\b(?= (mom|mother|mum|dad|father|grandma|granny|best friend|uncle|aunt|teacher|neighbou?r|sister|brother))/gi,
         'the',
       )
+      .replace(LURKS, (it) => it.replace(/^\w+/, 'it'))
       .replace(/\b(I|me)\b/g, (word) => (teller === 'kevin' ? word : { greg: 'the officer' }[teller] || `the ${teller}`));
     const loose = new Set(['kid', 'man', 'woman', 'girl']);
     const mentions = [...every(REGULARS, named), ...every(OTHERS, named).filter((id) => !(actors.length && loose.has(id)))];
@@ -887,7 +894,25 @@ export function readStory({ scenes = [], cast = {} }) {
     }
     // After hard words the picture is of whoever heard them.
     const heard = QUIET.test(told) && !quotes.length && !crowd && !subject && memory.heard?.i === i - 1 ? memory.heard.who : null;
-    if (!star && !moment && !beasts.length && !crowd) star = scene.aside ? teller : heard || (other && pronoun ? other : 'kevin');
+    if (!star && !moment && !beasts.length && !crowd) {
+      // "Mike sleeps standing up, in the middle of the road." The second half goes on with the same person, who is still doing it.
+      const same = byName && scene.part && !scene.aside && !quotes.length && isPerson(memory.subject) && !(other && pronoun);
+      if (same && !heard && !act.do && memory.did?.do && /^(in|on|at|under|behind|inside|outside|next to|near)\b/i.test(told))
+        Object.assign(act, memory.did, act.feel && { feel: act.feel });
+      const theirs = byName && !quotes.length && isPerson(memory.subject) && /\b(his|her)\b/i.test(told); // "The dream was about his car."
+      star = scene.aside ? teller : heard || (other && pronoun ? other : same || theirs ? memory.subject : 'kevin');
+    }
+    // Whoever is asleep stays asleep until somebody says something else: "Cars drive around him."
+    if (
+      byName &&
+      star === memory.subject &&
+      memory.did?.do === 'slump' &&
+      !act.do &&
+      !moment &&
+      !quotes.length &&
+      !/\b(a?wake|woke)\b/i.test(told)
+    )
+      Object.assign(act, memory.did);
     if (speaker && listener) memory.heard = { who: listener, i };
 
     const set = stage.set && SETS[stage.set];
@@ -933,6 +958,7 @@ export function readStory({ scenes = [], cast = {} }) {
     if (group) memory.they = { ...group, i };
     else if (loud) memory.they = null;
     memory.subject = moment?.kind === 'moon' ? 'moon' : star || beasts[0]?.kind || memory.subject;
+    memory.did = { do: act.do, feel: act.feel };
     if (beasts.length) memory.beast = beasts[0].kind;
     if (speaker || moment?.kind === 'pull-up') {
       memory.talked = speaker || moment.of;
@@ -993,6 +1019,7 @@ export function readStory({ scenes = [], cast = {} }) {
           ? beasts[0].kind
           : null,
       turn: /^(but|then|turns out|suddenly)\b/i.test(told),
+      here: !quotes.length && REVEALS.test(told) && first([...REGULARS, ...OTHERS, ...beings], named.replace(REVEALS, ''))?.index === 0,
       key: keyOf(
         words,
         moment?.kind === 'moon' && !moonTalks ? moment.to : (moment?.at ?? act.at ?? strong.at(-1) ?? words.length - 1),
