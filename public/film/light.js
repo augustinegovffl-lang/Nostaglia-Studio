@@ -165,6 +165,8 @@ export function createFilm(canvas, { width = 1080, height = 1920, sunMap = 2048,
       depthBuffer: false,
       ...more,
     });
+  // Adding up many drawings needs fine colour steps. A computer that can't do that gets coarser ones, which look almost the same.
+  const fine = ['EXT_color_buffer_float', 'EXT_float_blend', 'OES_texture_float_linear'].every((name) => renderer.extensions.has(name));
   let pass;
   let sum;
   let soft;
@@ -175,7 +177,7 @@ export function createFilm(canvas, { width = 1080, height = 1920, sunMap = 2048,
     for (const t of [pass, sum, soft, ...down, ...up]) t?.dispose();
     pass = target(W, H, THREE.HalfFloatType, { depthBuffer: true });
     pass.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
-    sum = target(W, H, THREE.FloatType);
+    sum = target(W, H, fine ? THREE.FloatType : THREE.HalfFloatType);
     soft = target(W, H, THREE.HalfFloatType);
     down = [];
     up = [];

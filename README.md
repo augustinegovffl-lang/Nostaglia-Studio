@@ -1,11 +1,22 @@
 # Nostalgia Studio
 
-Type a strange rule for a funny "In this town" story, or a memory, press one button, and get a finished vertical video. Everything is made on your own Mac with free AI models. **No paid services and no online services.**
+Type a strange rule for a funny "In this town" story, or a memory, press one button, and get a finished vertical video. Everything is made on your own Mac with free tools and AI models. **No paid services and no online services.**
 
-1. Choose **Funny weird story** or **A memory**, type your idea, pick a look, and choose **Make my video**, or **Show me the pictures first** to check them before the slower part.
-2. The app writes the shots, makes each one, and joins everything with voice, captions and sound into a 1080×1920 MP4. The **Blocky 3D world** and **Cube 3D world** looks are real 3D scenes drawn by the page itself, so it has to stay open while they are drawn. The other looks use the AI picture and video models.
-3. Change any shot. In the 3D looks, choose another place, camera, action or face, and dress the characters. In the others, ask for a change in plain words, try another picture, use your own photo, edit the words, or use your own voice instead of the narrator. Under **Voice, music and look** you can choose how high the voice is; new stories start with a fast, high one. **Update my video** makes only what changed.
+1. Choose **Funny weird story** or **A memory**, type your idea and pick a look. Town stories start with **Film town**, the best one.
+2. Choose **Make a quick preview**. The app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
+3. Change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
 4. **Save to Downloads** when you like it.
+
+Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by the page itself, so the page has to stay open while the app is filming. The other looks use the AI picture and video models.
+
+## The Film town look
+
+A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad and Homeless Dave) lives in one town with twelve places outside and thirteen furnished rooms. An automatic director reads the story and chooses the place, the light, who does what, the camera and the sound effects.
+
+- **The narrator comes first.** The app records the story, hears when every word is said, and only then films. Movements, cuts, captions and sounds follow the words.
+- **Change this shot** has a list for where, light, who, what they do, face, what they hold, how close, people around them, and the big moment. **Film it another way** asks the director for another idea, and **See it move** films one line.
+- **Episode settings** hold the numbers every new video starts with: about 70 seconds (65 to 75), 190 to 220 words, 15 to 25 camera shots, 4 to 6 funny moments, a high voice at 210 words a minute, and 1080×1920 at 30 pictures a second. Change them for all future videos in the new video form, or for one video on its own page. **Back to the standard** brings these numbers back.
+- There is no music unless you add some.
 
 ## Install or update on a Mac
 
@@ -21,11 +32,11 @@ The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missi
 
 | Tool | Used for |
 | --- | --- |
-| ComfyUI with the mflux Runner and ltx2-mlx add-ons | Runs the picture and video models, which the 3D looks don't need. The app starts and stops it by itself |
+| ComfyUI with the mflux Runner and ltx2-mlx add-ons | Runs the picture and video models, which Film town and the 3D looks don't need. The app starts and stops it by itself |
 | FLUX.2 klein 4B (8-bit) | Pictures |
 | LTX-2.3 distilled (8-bit) | Clips with natural sound |
 | Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The town narrator. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
-| NVIDIA Parakeet 110M (CC BY 4.0) through sherpa-onnx | Hears the words in your own clips for the captions. The installer adds it, about 100 MB |
+| NVIDIA Parakeet 110M (CC BY 4.0) through sherpa-onnx | Hears when each word is said, for Film town and for the captions on your own clips. The installer adds it, about 100 MB. Without it, Film town guesses the times |
 | YuNet face finder (MIT) through OpenCV | Checks your pictures for people. Comes with the app |
 | Gemma 3 12B (4-bit) | Writes the shots. Without it, the app uses a simple template and says so |
 
@@ -48,6 +59,23 @@ npm start   # http://127.0.0.1:5173
 | `FFMPEG_PATH` | An FFmpeg that isn't on your `PATH`. `ffprobe` must be next to it |
 
 The server listens on `127.0.0.1` only, so other devices on your network can't reach it.
+
+## Make an episode from the Terminal
+
+`scripts/town/town.mjs` does the same work as the Film town look one step at a time, for episodes that are directed by hand. An episode is one file in `town/episodes/`, and the finished files go to `town/work/`.
+
+```bash
+node scripts/town/town.mjs                                        # every command
+node scripts/town/town.mjs draft town/episodes/new.json --story story.txt   # a story becomes a whole plan
+node scripts/town/town.mjs check town/episodes/new.json           # finds floating feet, hidden faces, captions over faces and more
+node scripts/town/town.mjs preview town/episodes/new.json         # a small video to judge
+node scripts/town/town.mjs render town/episodes/new.json          # the full size
+node scripts/town/town.mjs study reference.mp4                    # measures any video: cuts, light, loudness, pace, pitch
+```
+
+The commands that draw need Playwright with Chromium. The app itself doesn't.
+
+Two Claude Code skills come with the repository. `.claude/skills/in-this-town-director` holds the creative standards, and `.claude/skills/in-this-town-production` explains the plan format, the library of characters, moves, places and sounds, and the engine.
 
 ## Run the tests
 
@@ -80,7 +108,13 @@ src/writer.js        Idea to shots, with the local Gemma 3 model
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
 src/ready-stories.js Finished scripts behind "Surprise me"
-public/stage-moments.js  Big moments in 3D: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
+src/town-reader.js   Film town: finds places, people, actions and jokes in the words of a story
+src/town-director.js Film town: turns a story into shots with acting, cameras, light and sounds
+src/town-moments.js  Film town: the big moments, such as a crash, a chase or a wall
+src/town-episode.js  Film town in the app: episode settings, what needs filming again, joining
+src/episode.js       Records the narrator, times every word, and places the cuts
+src/mix.js           Mixes voice, sound effects and music in stereo at one loudness
+src/rules.js         What every episode is held to: length, words, shots, jokes, twist
 src/sounds.js        Piano tune and the sounds of the big moments, all made in code
 src/comfy.js         Sends picture and clip jobs to ComfyUI
 src/local.js         Finds the AI tools, starts and stops ComfyUI
@@ -92,11 +126,16 @@ src/budget.js        Estimates, hard cap, approvals, spend ledger
 src/video.js         FFmpeg helpers and the coloured card test
 src/storage.js       JSON files in the data folder
 scripts/             Python helpers, run with the AI tools' own Python
+scripts/town/        The same work from the Terminal, one step at a time
+town/                Episodes, the standard numbers (settings.json) and 78 sound effects
 public/              The page (HTML, CSS, plain JS, no build step)
-  stage.js           3D characters, places, things and movement, all original designs
+  film/              The Film town engine: people, animals, moves, faces, rooms, streets, light, camera, captions
+  episode-page.js    Film town in the page: settings, shot changes, pictures and filming
+  stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
+  stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
   stage-words.js     Every choice a 3D shot can use, and its validation
   blocks.js          Shot previews, and drawing shots for the video
-  vendor/three/      three.js r188 (MIT licence)
+  vendor/            three.js r188 (MIT licence) and the Montserrat font (SIL Open Font License)
 mac/                 Installer and the Desktop icon's launcher
 config/budget.json   Hard cap, prices, paid-generation switch
 test/                node:test tests
@@ -108,10 +147,12 @@ test/                node:test tests
 | --- | --- | --- |
 | GET | `/api/status` | AI tools and the current work |
 | GET | `/api/projects` | List projects |
-| POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `video`, `pictures` or empty |
-| GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options }`, delete |
-| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction }`. `kind` is `write`, `pictures`, `video`, `picture`, `clip` or `join` |
-| GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames` |
+| GET / PUT | `/api/episode-settings` | The numbers every new Film town video starts with |
+| POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |
+| GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options, episode }`, delete |
+| GET | `/api/projects/:id/film` | The timed plan of a Film town video, for the page to draw |
+| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip` or `join` |
+| GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames`, and says goodbye with `/api/draw/left` |
 | POST | `/api/projects/:id/stop` | Stop the current work |
 | POST | `/api/projects/:id/shots/:shot/picture` | Use an uploaded picture |
 | POST / DELETE | `/api/projects/:id/shots/:shot/recording` | Add or remove a voice recording |
@@ -126,3 +167,7 @@ test/                node:test tests
 | POST | `/api/projects/:id/paid-generate` | `{ approvalId }`: always refused in this version |
 
 Write requests must send `Content-Type: application/json`, or the file's own `image/` or `audio/` type for uploads.
+
+## Credits
+
+All characters, places and things are our own designs, and the project isn't connected to Roblox. The soft light of Film town averages many drawings of every picture, an idea from [krisuuu2/code-animation-skill](https://github.com/krisuuu2/code-animation-skill) (MIT). The shot recipes, acting notes and checks were inspired by [nurdamiron/claude-skill-blender-3d-shorts](https://github.com/nurdamiron/claude-skill-blender-3d-shorts), [Haseeburrahmann/3d-animator-skill](https://github.com/Haseeburrahmann/3d-animator-skill) and [manfye/blender-film-making](https://github.com/manfye/blender-film-making) (all MIT). The sound effects are free CC0 recordings from Freesound; `town/sounds/library.json` names every maker.

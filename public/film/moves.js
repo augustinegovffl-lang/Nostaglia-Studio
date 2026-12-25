@@ -227,7 +227,8 @@ const folded = on((k, o) => {
 });
 const behind = on({ ...pair([0.3, 0.12, -0.52], { pole: [1, 0, 0.3] }), bend: -0.05 }, { e: 0.35 });
 const think = on((k) => ({
-  ...armTo('R', [-0.26, 1.3, 0.5], { pole: [0.3, -1, 0.2] }),
+  // The hand taps the chin and leaves the mouth free.
+  ...armTo('R', [-0.2, 1.1 + 0.025 * max(0, sin(k * 5)), 0.62], { pole: [0.3, -1, 0.2] }),
   ...armTo('L', [-0.1, 0.62, 0.5], { pole: [0.5, -1, 0] }),
   nod: 0.06 + 0.04 * sin(k * 2.2),
   tip: 0.14,
