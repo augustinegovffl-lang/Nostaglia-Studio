@@ -1495,7 +1495,8 @@ export const SCENES = {
       ],
     });
     c.hold(1.9, 3);
-    c.sound('whoosh-1', `${shows}-0.1`, { gain: -16 });
+    c.out.quiet = true; // every word of the last joke counts
+    c.sound('whoosh-1', `${shows}-0.1`, { gain: -23 });
     c.sound('record-scratch', to, { gain: -13 });
     c.sound('switch', click, { gain: -2, pitch: 1.3 });
     c.sound('thud-2', `${click}+0.62`, { gain: -3 });
