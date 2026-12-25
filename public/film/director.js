@@ -936,6 +936,7 @@ export async function createEpisode(
           from: at,
           until: moods[i + 1]?.at,
           clock: clock.from,
+          side: p.snores,
           at: () => actor.person.J.head.localToWorld(head.set(0, 0.66 * actor.person.S.head, 0)).toArray(),
           eye: (k) => view(k - clock.ahead).eye,
         });

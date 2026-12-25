@@ -1598,13 +1598,13 @@ export const SCENES = {
     c.put(who, {
       ...lies,
       look: 'nothing',
-      ...(c.f.moment.now ? { feel: 'asleep' } : { feel: 'sleepy', beats: [{ at: `${T}+0.35`, feel: 'happy' }] }),
+      ...(c.f.moment.now ? { feel: 'asleep', snores: -1 } : { feel: 'sleepy', beats: [{ at: `${T}+0.35`, feel: 'happy' }] }),
     });
     c.thing(what, { at: [x + 0.72, 1.5, z - 1.35], turn: 6, size, ...(what === 'nightlight' && { power: 2.6 }) });
     c.thing('blanket', { at: [x, 1.66, z + 1.35 + down] });
+    const head = z - 1.6 + down;
     if (!c.f.aside) {
       // The story goes on right here, so whoever is in the bed stays in it. Nobody wears a top hat to bed.
-      const head = z - 1.6 + down;
       const view = { who, eye: [x + 0.6, 6, head + 2.9], aim: [x - 0.12, 1.9, head + 0.1], lens: 38, fixed: true, focus: who, soft: 0.012 };
       c.scene.left = { things: [...c.out.things], cars: [], crowds: [], stays: new Map([[who, lies]]), view };
       if (cap) c.scene.worn = new Map([...(c.scene.worn || []), [who, { kind: 'hat', at: [0, 1.02, 0], look: { hat: 'nightcap' } }]]);
@@ -1613,7 +1613,8 @@ export const SCENES = {
     c.sound('sigh', `${c.last}+0.2`, { gain: -14 });
     if (cap) {
       const { who: lying, ...view } = c.scene.left.view;
-      return c.film({ ...view, eye: [x + 0.9, 7, z + 3.9], eyeTo: [x + 0.7, 6.5, z + 3.1], aimTo: view.aim, lens: 41 });
+      const aim = [x - 0.32, 2, head + 0.1];
+      return c.film({ ...view, eye: [x + 0.6, 7.2, z + 4.2], eyeTo: [x + 0.4, 6.7, z + 3.4], aim, aimTo: aim, lens: 45 });
     }
     return c.film({
       eye: [x + 0.9, 5.7, z + 3.9],

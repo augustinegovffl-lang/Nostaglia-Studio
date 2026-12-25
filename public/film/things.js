@@ -991,7 +991,7 @@ export function puffs(
 }
 // "Z z z": letters that rise from somebody who is fast asleep, each a little bigger than the one before.
 // at: where the head is. eye: where the camera is, because letters are read from the front.
-// clock: what time it is when k is 0, so the letters go on rising through a cut.
+// clock: what time it is when k is 0, so the letters go on rising through a cut. side: right (1) or left (-1) of the head.
 const LETTER = [
   [-0.5, 0.5],
   [0.5, 0.5],
@@ -1004,7 +1004,7 @@ const LETTER = [
   [0.14, 0.26],
   [-0.5, 0.26],
 ];
-export function snores(parent, { at, eye, from = 0, until = Infinity, clock = 0, every = 0.42, count = 4, size = 0.7 } = {}) {
+export function snores(parent, { at, eye, from = 0, until = Infinity, clock = 0, side = 1, every = 0.42, count = 4, size = 0.7 } = {}) {
   const shape = new THREE.Shape(LETTER.map(([x, y]) => new THREE.Vector2(x, y)));
   const cut = (wider) =>
     new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: wider, bevelSegments: 2 });
@@ -1027,7 +1027,7 @@ export function snores(parent, { at, eye, from = 0, until = Infinity, clock = 0,
       const born = k - f * life;
       const s = born < from || k > until ? 0 : far * size * (0.42 + 0.62 * f) * smooth(f / 0.14) * (1 - smooth((f - 0.8) / 0.2));
       // From the cheek up past the corner of the hat, in front of it, so they fit in a close-up too.
-      const [right, near] = [0.72 + 0.3 * f + 0.1 * Math.sin(f * 7 + i), 0.95];
+      const [right, near] = [side * (0.72 + 0.3 * f + 0.1 * Math.sin(f * 7 + i)), 0.95];
       const px = x + right * Math.cos(turn) + near * Math.sin(turn);
       const pz = z - right * Math.sin(turn) + near * Math.cos(turn);
       const py = y + 0.1 + 2 * f;
