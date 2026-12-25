@@ -405,6 +405,7 @@ function settle(facts) {
     .map((f) => f.light)
     .find((l) => l && l !== 'rain');
   let away = false; // a rule about the night is a story at night
+  let asleep = false; // "The whole town fell asleep." Out in the street nobody gets up again before somebody wakes them.
   const open = (w) => (w?.inside ? { name: OUTSIDE_OF[w.name] || 'street', inside: false } : w);
   return facts.map((f, i) => {
     let want =
@@ -425,7 +426,7 @@ function settle(facts) {
     if (want?.name === 'outside') want = now?.inside ? open(now) : now || next();
     const family =
       f.who.find((id) => FAMILY.includes(id)) || (f.beasts.some((b) => b.kind === 'rabbit') && f.item === 'cabbage' && !f.place);
-    if (f.here) met = f.star;
+    if (f.here || kind === 'sleep') met = f.star;
     if (!want && (f.part || f.here)) want = now; // the second half of a line stays where the first half was, and so does a surprise
     if (kind === 'door') want = { name: 'home', inside: false };
     else if (kind === 'ram')
@@ -440,7 +441,7 @@ function settle(facts) {
     else if (['lights', 'bump'].includes(kind)) want = (want || now)?.inside ? next() : want || now;
     else if (kind === 'press') want = want || now;
     else if (AT_THE_COUNTER.has(kind)) want = want || (now?.inside && POSTS[now.name] ? now : { name: 'shop', inside: true });
-    else if (['dry', 'stop-for'].includes(kind)) want = f.byHand ? want : road();
+    else if (['dry', 'stop-for', 'swerve'].includes(kind)) want = f.byHand ? want : road();
     else if (kind === 'trade') want = want || { name: 'home', inside: false };
     else if (kind === 'jail') want = want || { name: 'police', inside: true };
     else if (kind in SCENES) want = want || now;
@@ -496,9 +497,11 @@ function settle(facts) {
         (['night', 'dusk'].includes(light) && order.indexOf(base) < 3 && !moved ? light : base);
     if (kind === 'ram' && before) {
       now = before;
-      away = true;
+      away = true; // a quick look at somewhere else
     }
-    /* a quick look at somewhere else */ return { place: want, light, scene, moved };
+    if (kind === 'asleep') asleep = /\b(fell|fall|were|was) (fast )?asleep\b/i.test(f.told);
+    else if (['morning', 'day'].includes(f.light) || /\b(woke|wakes?|got up|alarm)\b/i.test(f.told)) asleep = false;
+    return { place: want, light, scene, moved, asleep: asleep && kind !== 'asleep' && !want.inside };
   });
 }
 
@@ -1279,7 +1282,8 @@ function quiet(c, scene, memory) {
   ].filter((id) => id !== 'man' || id === main);
   for (const id of [...(scene.behind ? scene.left.stays : scene.spots).keys()])
     // nobody stands in front of the open door
-    if (!mine.includes(id) && mine.length < (place.deck ? 1 : 4) && !(f.crowd && !c.isBeast(id))) mine.push(id);
+    if (!mine.includes(id) && mine.length < (place.deck ? 1 : 4) && !(f.crowd && !c.isBeast(id)) && !(scene.asleep && id !== 'kevin'))
+      mine.push(id);
   // A whole crowd of stairs needs all the room there is.
   const alone = FURNITURE.has(main) && c.many(main);
   const person = (id) => !c.isBeast(id) || f.mayorIs[id];
@@ -1413,6 +1417,7 @@ function quiet(c, scene, memory) {
     }
     // Whoever landed in a cake says it from the cake.
     if (kept?.do) {
+      if (scene.left.view) spec.face = kept.face; // nobody turns round in a bed
       spec.do = kept.do;
       spec.o = kept.o;
       delete spec.to;
@@ -1577,15 +1582,18 @@ function quiet(c, scene, memory) {
     const list = [
       ...(place.inside ? place.standing : place.standing.filter((q) => Math.hypot(q[0] - place.o[0], q[1] - place.o[1]) > 3.4)),
     ].slice(0, n);
-    const does = list.map((_, i) => (rule && i % 2 ? rule : IDLE[(i * 3 + place.name.length) % IDLE.length]));
+    const does = list.map((_, i) =>
+      scene.asleep ? ['lie-back', 'lie-flat'][i % 2] : rule && i % 2 ? rule : IDLE[(i * 3 + place.name.length) % IDLE.length],
+    );
     list.forEach((q, i) => {
       if (![...people].some((id) => Math.hypot(flat(placeOf(id).at)[0] - q[0], flat(placeOf(id).at)[1] - q[1]) < 1.5))
         c.extra(i, {
           at: q,
           face: Math.round(c.face(c.r() * 120 - 60)),
           do: does[i],
-          feel: 'calm',
+          feel: scene.asleep ? 'asleep' : 'calm',
           hold: does[i] === 'phone' ? 'phone' : does[i] === 'drink' ? 'cup' : undefined,
+          look: scene.asleep ? 'nothing' : undefined,
         });
     });
     if (place.inside)
@@ -1718,11 +1726,30 @@ function quiet(c, scene, memory) {
       soft: 0.02,
       ...(f.hand?.size && { size: f.hand.size, tall: undefined }),
     };
-  else camera = angle(memory, role, on, s, c.r, f.hand);
+  else if (scene.left?.view?.who === on) {
+    const { who, ...view } = scene.left.view; // somebody in a bed is seen from above
+    camera = view;
+  } else camera = angle(memory, role, on, s, c.r, f.hand);
+  // What somebody holds up is in front of them, seen from the side of that hand. From the other side it leaves the picture.
+  const shown = body?.do === 'hold-up' && [body.hold].flat()[0]?.hand;
+  if (shown && camera.side !== undefined) {
+    for (const v of [camera, ...camera.or]) if (Math.abs(v.side) > 15) v.side = Math.abs(v.side) * (shown === 'L' ? 1 : -1);
+    memory.last = { ...memory.last, side: camera.side };
+  }
   // A face that is painted on the front cannot be seen from the side.
   if (FURNITURE.has(camera.on) && camera.side !== undefined)
     for (const v of [camera, ...(camera.or || [])]) if (v.side !== undefined) v.side = Math.round(v.side * 0.6);
   if (camera.eye || act.go) memory.last = camera;
+  // The camera runs along, so nobody in the background may stand where it comes to a stop.
+  if (camera.follow && body?.to) {
+    const way = [Math.sin(camera.from * RAD), Math.cos(camera.from * RAD)];
+    out.people = out.people.filter((p) => {
+      if (!p.extra) return true;
+      const [x, z] = [flat(p.at)[0] - body.to[0], flat(p.at)[1] - body.to[1]];
+      const near = Math.min(11, Math.max(0, x * way[0] + z * way[1]));
+      return Math.hypot(x - near * way[0], z - near * way[1]) > 2.6;
+    });
+  }
   if (camera.size && !camera.follow && !camera.then && !f.hand?.size && !f.crowd?.gift) {
     const two = both &&
       !said &&
@@ -1746,7 +1773,10 @@ function quiet(c, scene, memory) {
     else if (partner && c.seconds > 1 && scene.whips < 3 && !c.isBeast(partner)) {
       scene.whips += 1;
       c.hold(0.62);
-      camera.then = [{ at: `${quoteAt[1]}+0.14`, in: 0.13, on: partner, size: 'close', side: -14 * s, up: 2 }];
+      const { who: lies, ...view } = scene.left?.view || {};
+      camera.then = [
+        { at: `${quoteAt[1]}+0.14`, in: 0.13, ...(lies === partner ? view : { on: partner, size: 'close', side: -14 * s, up: 2 }) },
+      ];
     } else if (c.seconds > 2 && later)
       camera.then = [
         { at: later, in: 0.17, size: body2 ? 'medium' : CLOSER[camera.size], side: Math.round(camera.side * 0.6), up: camera.up },
@@ -1969,6 +1999,7 @@ function shoot(story, lines, settings) {
     const { memory, turns } = state;
     if (!state.scenes.has(w.scene)) state.scenes.set(w.scene, { id: w.scene, spots: new Map(), whips: 0, fresh: true, rule });
     const scene = state.scenes.get(w.scene);
+    scene.asleep = w.asleep;
     state.scene = scene;
     const again = f.hand?.again || 0;
     const c = new Shot({
@@ -2049,7 +2080,7 @@ function shoot(story, lines, settings) {
       keys: [plainKey(f.words[f.key])].filter(Boolean),
     });
     scene.fresh = false;
-    out.fact = { ...f, scene: w.scene, kind, big: !quietly(f) && kind !== 'six-seven', seconds: c.seconds, c };
+    out.fact = { ...f, scene: w.scene, asleep: w.asleep, kind, big: !quietly(f) && kind !== 'six-seven', seconds: c.seconds, c };
     lamps(out, c, f, w, kind);
     return out;
   }
@@ -2170,8 +2201,8 @@ export function directTown(story, { settings: wanted } = {}) {
 // One joke in the background of every wide enough picture, until they are used up. Gives back which joke is in which shot.
 const sizeOf = (s) => (s.camera.eye ? 'wide' : s.camera.size);
 function fitsIn(s, gag) {
-  const { c, star, who, big, crowd, act } = s.fact;
-  if (big || c.f1.deck || crowd || act.go || !['wide', 'full', 'medium'].includes(sizeOf(s))) return false;
+  const { c, star, who, big, crowd, act, asleep } = s.fact;
+  if (big || asleep || c.f1.deck || crowd || act.go || !['wide', 'full', 'medium'].includes(sizeOf(s))) return false;
   return !(gag.where === 'outside' && c.inside) && !who.includes(gag.who) && !c.has(gag.who) && star !== gag.who;
 }
 function play(s, gag) {

@@ -515,6 +515,57 @@ test('whoever is asleep stays asleep, and a surprise stays in the room where it 
   assert.equal(about('made the law').mood, 'night');
 });
 
+test('a town that fell asleep sleeps on, until somebody wakes it', () => {
+  const plan = directLines(
+    'In this town, sleeping is illegal.',
+    'Mike sleeps standing up, in the middle of the road.',
+    'Cars drive around him.',
+    'The whole town fell asleep in the street.',
+    'Even Officer Greg was snoring standing up, just like Mike.',
+    'Only Homeless Dave was awake.',
+    'The next morning, everybody woke up.',
+    'Kevin went to the park.',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const person = (words, who) => about(words).people.find((p) => p.who === who);
+  assert.equal(about('Mike sleeps').where, 'street', 'the first half of the line happens on the road too');
+  assert.equal(about('Cars drive').moment, 'swerve');
+  assert.equal(about('Cars drive').cars.length, 2);
+  for (const [words, who] of [
+    ['Cars drive', 'mike'],
+    ['Greg was snoring', 'greg'],
+    ['just like Mike', 'mike'],
+  ])
+    assert.equal(person(words, who).feel, 'asleep', words);
+  for (const words of ['Greg was snoring', 'Only Homeless Dave'])
+    for (const p of about(words).people.filter((x) => x.extra)) assert.equal(p.feel, 'asleep', words);
+  assert.notEqual(person('Only Homeless Dave', 'dave').feel, 'asleep');
+  assert.ok(!about('to the park').people.some((p) => p.feel === 'asleep'), 'the next day they are up again');
+});
+
+test('whoever sleeps in a bed stays in it, and is filmed from above', () => {
+  const plan = directLines(
+    'In this town, sleeping is illegal.',
+    'Chad bought a robot to sleep for him.',
+    'Kevin ran home, but somebody was already in his bed.',
+    'The mayor was sleeping in it with a teddy bear.',
+    'The mayor whispered, "I made the law so I could have some quiet."',
+  );
+  const about = (words) => plan.shots.find((s) => s.says.includes(words));
+  const mayor = (words) => about(words).people.find((p) => p.who === 'mayor');
+  assert.ok(!about('Chad bought').people.some((p) => p.feel === 'asleep'), 'the robot was for that');
+  assert.equal(about('already in his bed').people.find((p) => p.who === 'kevin').do, 'gasp');
+  assert.equal(about('teddy bear').moment, 'sleep');
+  assert.deepEqual([mayor('teddy bear').do, mayor('teddy bear').feel], ['lie-back', 'asleep']);
+  assert.deepEqual(mayor('made the law').at, mayor('teddy bear').at);
+  assert.equal(mayor('made the law').do, 'lie-back');
+  assert.ok(mayor('made the law').talk);
+  const kinds = about('made the law').things.map((o) => o.kind);
+  for (const kind of ['teddy', 'blanket', 'hat']) assert.ok(kinds.includes(kind), kind);
+  const { eye } = about('made the law').camera;
+  assert.ok(eye[1] > 5, 'over the blanket');
+});
+
 test('somebody without secrets goes on thinking until he points at somebody else', () => {
   const plan = directLines(
     'In this town, you pay for everything with secrets.',

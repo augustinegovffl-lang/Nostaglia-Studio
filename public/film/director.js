@@ -922,6 +922,26 @@ export async function createEpisode(
       else if (stuff[kind]) add(stuff[kind](root, { ...o, from }));
       else throw new Error(`There is no effect called "${kind}" (shot ${index + 1}).`);
     }
+    for (const p of shot.people || []) {
+      const clock = clockFor(p);
+      const moods = [
+        { feel: p.feel, at: -99 },
+        ...(p.beats || []).filter((b) => b.feel).map((b) => ({ feel: b.feel, at: clock.when(b.at) })),
+      ];
+      const actor = actors.get(p.as || p.who);
+      moods.forEach(({ feel, at }, i) => {
+        if (feel !== 'asleep' || !actor?.person) return;
+        const head = new THREE.Vector3();
+        const run = stuff.snores(root, {
+          from: at,
+          until: moods[i + 1]?.at,
+          clock: clock.from,
+          at: () => actor.person.J.head.localToWorld(head.set(0, 0.66 * actor.person.S.head, 0)).toArray(),
+          eye: (k) => view(k - clock.ahead).eye,
+        });
+        updates.push((k) => run(k + clock.ahead));
+      });
+    }
     const near = shot.near || view(long / 2).aim;
     const town = shot.place ? roomOf(shot.place, mood) : townOf(mood, near);
     const set = {

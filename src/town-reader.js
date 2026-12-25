@@ -99,7 +99,7 @@ const ITEMS = [
 
 // "Somebody was already there." Nobody knows who yet, so the picture is the face of whoever found out.
 const LURKS =
-  /\b(?:somebody|someone|something) (?:else )?was (?:already |still |also )?(?:there|inside|home|waiting|in there|under there|behind \w+)\b/i;
+  /\b(?:somebody|someone|something) (?:else )?was (?:already |still |also )?(?:there|inside|home|waiting|sleeping|in there|under there|behind \w+|in (?:his|her|my|the) \w+)\b/i;
 // "It was the mayor." So the mayor is right here.
 const REVEALS = /^(?:and |but )?(?:it|that) was (?:only |just )?(?:the |my |his |her |our |a )?/i;
 // What somebody does when a word is said. The first one that fits counts.
@@ -128,7 +128,11 @@ const VERBS = [
   [/\bwhisper\w*\b/i, { do: 'whisper', feel: 'suspicious' }],
   [/\b(drinks?|drank|drinking|sips?|sipped)\b/i, { do: 'drink', feel: 'calm', hold: 'cup' }],
   [/\b(eats?|ate|eating|chew\w*|bit|bites?)\b/i, { do: 'eat', feel: 'happy', hold: 'sandwich', sound: ['crunch-1', -14] }],
-  [/\b(sleeps?|slept|asleep|snor\w+|nap\w*|tired)\b/i, { do: 'slump', feel: 'sleepy', sound: ['sigh', -16] }],
+  [
+    /\b((went|goes?|going) to sleep|(?<!\bto )sleeps?|slept|asleep|snor\w+|nap\w*)\b/i,
+    { do: 'slump', feel: 'asleep', sound: ['sigh', -16] },
+  ],
+  [/\btired\b/i, { do: 'slump', feel: 'sleepy', sound: ['sigh', -16] }],
   [/\b(faint\w*|passed out|collaps\w+)\b/i, { do: 'faint', feel: 'dizzy', sound: ['thud-1', -9] }],
   [/\b(trip|trips|tripped|stumbl\w+)\b/i, { do: 'trip', feel: 'shocked', sound: ['thud-2', -8] }],
   [/\b(slip|slips|slipped)\b/i, { do: 'slip', feel: 'shocked', sound: ['bonk-2', -9] }],
@@ -289,6 +293,11 @@ const DEALS = [
   ['announce', /\b(?:grabbed|took|picked up|got) (?:a|the|his|her) (?:microphone|mic|megaphone|loudspeaker)\b/i, (m, x) => x.person && {}],
   ['stop-for', /\bstopped (?:the|his|her|a|their) (bus|car|taxi|truck|tractor)\b/i, (m, x) => ({ of: x.victim })],
   [
+    'swerve',
+    /\b(?:cars?|taxis?|trucks?|bus(?:es)?|traffic|everybody) (?:just |all |ha[ds] to |have to )*(?:drives?|drove|goes|go|went|swerves?|swerved|steers?|steered) (?:right )?around (\w+)\b/i,
+    (m, x) => x.whom(m[1]) && { of: x.whom(m[1]), asleep: x.asleep },
+  ],
+  [
     'pull-up',
     /\bpulled up\b/i,
     (m, x) => {
@@ -365,7 +374,13 @@ const DEALS = [
     (m, x) => x.coin && x.person && x.item && { what: x.item },
   ],
   ['whisper', /\bwhisper(?:ed|s)\b/i, (m, x) => x.coin && x.person && {}],
-  ['sleep', /\b(?:sleeps?|slept|sleeping)\b.* with (?:a|an|the|his|her|my)\b/i, (m, x) => x.person && x.item && { what: x.item }],
+  [
+    'sleep',
+    /\b(?:sleeps?|slept|sleeping)\b.* with (?:a|an|the|his|her|my)\b/i,
+    (m, x) =>
+      x.person &&
+      (x.item || x.toy) && { what: x.item || x.toy.what, size: x.toy?.size, now: /\b(?:is|was) (?:still )?sleeping\b/i.test(x.told) },
+  ],
   ['hug', /\bhug(?:s|ged|ging)?\b/i, (m, x) => x.person && (x.item || x.others[0]) && { what: x.item, of: x.others[0] }],
   ['wash', /\bcar ?wash\b/i, (m, x) => x.person && {}],
   ['swoon', /\bfaint(?:ed|s)\b/i, (m, x) => Object.values(POSTS).includes(x.star) && {}],
@@ -428,7 +443,7 @@ const PLACES = [
   ['square', false, /\b(square|wedding|speech|statue|fountain|on (the|his|her|a|our) roof)\b/i],
   ['school', false, /\bschool\b/i],
   ['forty-one house', false, /\bsons\b/i],
-  ['street', false, /\b(street|neighbou?rs?|sky)\b/i],
+  ['street', false, /\b(street|road|sidewalk|crosswalk|neighbou?rs?|sky)\b/i],
 ];
 // The places of the story writer, in the places of the town. "*" is any street that was not used yet.
 const SETS = {
@@ -463,7 +478,7 @@ const ASLEEP =
 const WHOLE_TOWN = /^\W*(?:(?:and|but|so|then|suddenly|soon),? )?the (?:whole|entire) (?:town|city|street)\b/i; // they don't fit in a room
 const FOR_ALL = /\bfor (everybody|everyone|all of us|the (whole|entire) (town|school|class|street))\b/i;
 const CROWDS =
-  /\b(everybody|everyone|the whole (town|school|class|street)|people|guests|guards|kids|children|students|teachers|sons|men|women|neighbou?rs|they all|all of them|nobody|crowd|class)\b/i;
+  /\b(everybody|everyone|the whole (town|school|class|street|restaurant|diner|bank|bus|store|shop|room)|people|guests|guards|kids|children|students|teachers|sons|men|women|neighbou?rs|they all|all of them|nobody|crowd|class)\b/i;
 const YOUNG = /\b(kids|children|students|sons|class|brothers|sisters|boys|girls)\b/i;
 const QUIET = /\b(quiet|silent|silence|froze|stopped|nobody (moved|said|breathed|talked)|the end)\b/i;
 
@@ -716,6 +731,8 @@ export function readStory({ scenes = [], cast = {} }) {
       victim: [memory.subject, memory.he, memory.other, 'kevin'].find((id) => isPerson(id) && id !== star),
       owner: memory.owns && memory.owns.line === scene.line ? memory.owns.who : null,
       boat: memory.boat && i - memory.boat.i < 5 ? memory.boat.who : null,
+      asleep: memory.did?.feel === 'asleep',
+      toy: inStock(told),
       stock: /\bbab(y|ies)\b/i.test(told.split(' ').slice(0, 3).join(' ')) ? 'baby' : null, // the only thing in the storeroom that can go to jail
     };
     for (const [kind, sign, fits] of moonTalks ? [] : DEALS) {
@@ -723,7 +740,7 @@ export function readStory({ scenes = [], cast = {} }) {
       const more = m && fits(m, about);
       if (!more) continue;
       moment = { kind, at: where(m), to: where({ index: m.index + m[0].length - 1 }), ...more };
-      if (['dry', 'gets', 'owns'].includes(kind) || more.by === 'crowd' || !star) star = more.of || star;
+      if (['dry', 'gets', 'owns', 'swerve'].includes(kind) || more.by === 'crowd' || !star) star = more.of || star;
       break;
     }
     for (const [kind, sign, source] of quotes.length && speaker ? SAYINGS : []) {
@@ -913,6 +930,9 @@ export function readStory({ scenes = [], cast = {} }) {
       !/\b(a?wake|woke)\b/i.test(told)
     )
       Object.assign(act, memory.did);
+    // "Greg was snoring standing up, just like Mike." So Mike does it too.
+    if (byName && scene.part && !act.do && !moment && !quotes.length && memory.did?.do && /^(just |exactly )?like \S+$/i.test(told.trim()))
+      Object.assign(act, memory.did);
     if (speaker && listener) memory.heard = { who: listener, i };
 
     const set = stage.set && SETS[stage.set];
@@ -1036,6 +1056,9 @@ export function readStory({ scenes = [], cast = {} }) {
     const answer = next?.speaker && next.speaker !== f.speaker && !stranger ? next.speaker : null;
     if (answer && f.speaker && f.listener && !sure) f.listener = answer;
     if (answer && f.moment?.kind === 'door' && answer !== f.star) f.behind = answer;
+    // "Mike sleeps standing up, in the middle of the road." The first half happens there too. "Kevin yawned. The whole restaurant screamed."
+    const there = scenes[i + 1]?.part ? /^(in|on|at|behind|under|outside|next to)\b/i.test(next.told) : next?.crowd && !next.star && f.star;
+    if (byName && !f.place && !f.act.go && next?.place && there) f.place = next.place;
     return f;
   });
 }

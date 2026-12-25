@@ -831,6 +831,51 @@ export const SCENES = {
       ],
     });
   },
+  // Cars go round whoever is in the middle of the road, one on each side. The one in the middle never finds out.
+  swerve(c) {
+    const { of: who, asleep } = c.f.moment;
+    const [x, z] = c.f1.o;
+    const spot = (dx, dz) => [round(x + dx), round(z + dz)];
+    const passes = [0.72, 1.5];
+    const speed = 24;
+    c.hold(0.55, 2.3);
+    c.put(who, {
+      at: spot(0, 0),
+      face: 0,
+      do: asleep ? 'slump' : 'stand',
+      feel: asleep ? 'asleep' : 'deadpan',
+      look: asleep ? 'nothing' : 'camera',
+    });
+    passes.forEach((t, i) => {
+      const side = i ? 1 : -1;
+      c.car({
+        kind: 'hatch',
+        tint: i ? '#3aa0ff' : '#f2b01e',
+        at: spot(0.3 * side, -46),
+        to: [spot(0.3 * side, -15), spot(3.7 * side, -6), spot(3.9 * side, 4), spot(3.9 * side, 60)],
+        speed,
+        start: round(t - 47 / speed),
+        beams: true,
+        as: `passing-${i + 1}`,
+      });
+      c.sound('car-pass', Math.max(0, t - 0.55), { gain: -15, pitch: i ? 1.12 : 0.96 });
+      c.sound('car-horn', Math.max(0, t - 0.3), { gain: -19, pitch: i ? 1.2 : 0.9 });
+      c.sound('whoosh-low', t - 0.05, { gain: -16 });
+    });
+    const y = c.floor;
+    return c.film({
+      eye: [round(x + 0.5), round(y + 1.7), round(z + 13)],
+      aim: [round(x), round(y + 3), round(z)],
+      eyeTo: [round(x + 0.3), round(y + 1.8), round(z + 11.6)],
+      aimTo: [round(x), round(y + 3), round(z)],
+      lens: 44,
+      focus: who,
+      see: [who],
+      soft: 0.008,
+      shake: passes.map((t) => [t, 0.25]),
+      then: [{ at: passes[1] - 0.12, in: 0.16, on: who, size: 'close', from: 12, up: -16 }], // from below: under a cap, a sleeping face is hidden
+    });
+  },
   // Somebody rich stops in front of something expensive.
   'pull-up'(c) {
     const road = curb(c);
@@ -1543,27 +1588,33 @@ export const SCENES = {
   // Big enough for the dark, not big enough to sleep in it alone.
   sleep(c) {
     const who = c.star;
-    const { what } = c.f.moment;
+    const { what, size = what === 'nightlight' ? 0.86 : 1.2 } = c.f.moment;
     const T = c.find(/^(night|light|lamp|duck|with)/i) || c.word;
     const [x, y, z] = c.bed;
+    const cap = who !== 'kevin' && !c.f.aside; // it needs room between the head and the end of the bed
+    const down = cap ? 0.8 : 0;
+    const lies = { at: [x - 0.42, y, round(z + down)], face: 0, do: 'lie-back' };
     c.out.mood = 'night';
     c.put(who, {
-      at: [x - 0.42, y, z],
-      face: 0,
-      do: 'lie-back',
-      feel: 'sleepy',
+      ...lies,
       look: 'nothing',
-      beats: [{ at: `${T}+0.35`, feel: 'happy' }],
+      ...(c.f.moment.now ? { feel: 'asleep' } : { feel: 'sleepy', beats: [{ at: `${T}+0.35`, feel: 'happy' }] }),
     });
-    c.thing(what, {
-      at: [x + 0.72, 1.5, z - 1.35],
-      turn: 6,
-      size: what === 'nightlight' ? 0.86 : 1.2,
-      ...(what === 'nightlight' && { power: 2.6 }),
-    });
-    c.thing('blanket', { at: [x, 1.66, z + 1.35] });
+    c.thing(what, { at: [x + 0.72, 1.5, z - 1.35], turn: 6, size, ...(what === 'nightlight' && { power: 2.6 }) });
+    c.thing('blanket', { at: [x, 1.66, z + 1.35 + down] });
+    if (!c.f.aside) {
+      // The story goes on right here, so whoever is in the bed stays in it. Nobody wears a top hat to bed.
+      const head = z - 1.6 + down;
+      const view = { who, eye: [x + 0.6, 6, head + 2.9], aim: [x - 0.12, 1.9, head + 0.1], lens: 38, fixed: true, focus: who, soft: 0.012 };
+      c.scene.left = { things: [...c.out.things], cars: [], crowds: [], stays: new Map([[who, lies]]), view };
+      if (cap) c.scene.worn = new Map([...(c.scene.worn || []), [who, { kind: 'hat', at: [0, 1.02, 0], look: { hat: 'nightcap' } }]]);
+    }
     c.sound('switch', T, { gain: -9 });
     c.sound('sigh', `${c.last}+0.2`, { gain: -14 });
+    if (cap) {
+      const { who: lying, ...view } = c.scene.left.view;
+      return c.film({ ...view, eye: [x + 0.9, 7, z + 3.9], eyeTo: [x + 0.7, 6.5, z + 3.1], aimTo: view.aim, lens: 41 });
+    }
     return c.film({
       eye: [x + 0.9, 5.7, z + 3.9],
       aim: [x + 0.06, 1.8, z - 0.9],
@@ -1682,6 +1733,7 @@ const NEEDS = {
   enter: (c) => c.inside && !!c.f1.spots.door,
   out: (c) => open(c) && !['bus stop', 'square', 'park', 'forty-one house'].includes(c.f1.name),
   'stop-for': (c) => open(c) && ['street', 'shops', 'crossing'].includes(c.f1.name),
+  swerve: (c) => open(c) && ['street', 'shops', 'crossing'].includes(c.f1.name),
   'pull-up': (c) => open(c) && !!curb(c),
   'self-drive': (c) => open(c) && !!curb(c),
   trade: (c) => open(c) && c.star,

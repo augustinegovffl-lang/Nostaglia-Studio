@@ -321,7 +321,7 @@ export const SHOWS = {
         at: c.at(x, z),
         face: c.face([4, -9, 12, -5][i % 4]),
         do: i % 4 === 3 ? 'lie-flat' : 'lie-back',
-        feel: 'sleepy',
+        feel: 'asleep',
         look: 'nothing',
       };
       if (i < known.length) c.put(known[i], spec);

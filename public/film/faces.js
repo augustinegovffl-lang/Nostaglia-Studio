@@ -40,6 +40,7 @@ export const FEELINGS = {
   proud: { arc: 0.75, smile: 0.7, browY: 14, skew: 0.2 },
   smug: { lid: 0.42, smile: 0.55, skew: 0.55, browSkew: 1, browTilt: 0.1 },
   sleepy: { lid: 0.62, smile: -0.05, browY: -2, browTilt: -0.12 },
+  asleep: { lid: 1, smile: 0, open: 0.26, round: 0.9, wide: 0.36, browY: 6, browTilt: -0.1 },
   bored: { lid: 0.52, smile: -0.12, browY: -6 },
   shocked: { eye: 1.42, ring: 1, browY: 34, browTilt: -0.12, open: 0.72, round: 1, smile: 0, wide: 0.52 },
   scared: { eye: 1.25, ring: 0.8, browY: 24, browTilt: -0.42, smile: -0.35, clench: 1, sweat: 1, wide: 0.95 },
