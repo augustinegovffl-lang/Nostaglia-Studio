@@ -22,7 +22,7 @@ Each line is a rule. The words in brackets say how it is checked.
 - Original, Roblox-inspired blocky 3D characters. Never Roblox's own characters, items or logos.
 - Natural walking and running, with head, arms, torso and legs moving on their own. (moves in `public/film/moves.js`)
 - People look at whoever speaks or at what just happened: eyes first, then the head. (`look`)
-- Everybody blinks, breathes and shifts weight; nobody ever stands frozen. (built in; `static` check)
+- Everybody blinks, breathes and shifts weight; nobody ever stands frozen. (built in; `check` finds anybody who is as still as a photo)
 - Reactions to absurd things are exaggerated, or completely absent. Nothing in between is funny.
 - Feet stand on the ground and don't slide; hands hold what they hold. (`check` finds floating, sinking and sliding feet)
 - Clothes, hair and accessories make a person recognisable as a black shape.
