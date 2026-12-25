@@ -1,0 +1,523 @@
+// The work queue. One job runs at a time, because one AI model fills a 24 GB Mac.
+import fs from 'node:fs';
+import path from 'node:path';
+import * as store from './storage.js';
+import { clipGraph, newSeed, pictureGraph, runJob, uploadImage } from './comfy.js';
+import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
+import { drawClip } from './draw.js';
+import { speakLines } from './voice.js';
+import { addVersion, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
+import { clipKey, clipPrompt, editPrompt, generateStoryboard, isFilm, isStage, pictureKey, picturePrompt, stageKey, starPrompt, yearIn } from './storyboard.js';
+import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
+import { paceStory, storyTemplate, templateCast } from './stories.js';
+import { writeShots } from './writer.js';
+import { FILM, joinFilm } from './film.js';
+import { soundsOf } from './sounds.js';
+import { canListen, dressClip, listen, ownKey } from './own.js';
+
+class Stopped extends Error {}
+
+// preview: a small, quick version of the whole video, for the film look only.
+const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own'];
+const runs = []; // oldest first; finished ones stay until the same project starts again
+let working = false;
+
+const active = (r) => r.status === 'queued' || r.status === 'running';
+export const activeRun = (projectId) => runs.find((r) => r.projectId === projectId && active(r));
+
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0 }) {
+  if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
+  if (!['video', 'preview', 'pictures'].includes(then)) then = null;
+  if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
+  const project = store.getProject(projectId);
+  if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
+  if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
+  if (['picture', 'clip'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
+    throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
+  }
+  if (!isFilm(project.options)) {
+    if (kind === 'preview') kind = 'video';
+    if (then === 'preview') then = 'video';
+  }
+  for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
+  const run = {
+    projectId, kind, sceneId, then, count, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
+    instruction: String(instruction).trim().slice(0, 500), workingOn: null, stopping: false, kill: null,
+  };
+  runs.push(run);
+  next();
+  return publicRun(run);
+}
+
+export function stopRun(projectId) {
+  const run = activeRun(projectId);
+  if (!run) return;
+  run.stopping = true;
+  if (run.status === 'queued') run.status = 'stopped';
+  else {
+    run.step = 'Stopping';
+    run.kill?.();
+  }
+}
+
+export function stopAll() {
+  for (const run of runs) stopRun(run.projectId);
+}
+
+export function publicRun(run) {
+  const { projectId, kind, sceneId, status, step, total, error, workingOn } = run;
+  const done = run.done + (run.part || 0);
+  // Count down between updates, but never promise that it's over.
+  const passed = run.estimatedAt ? (Date.now() - run.estimatedAt) / 1000 : 0;
+  const secondsLeft = run.secondsLeft === null ? null : Math.max(5, Math.round(run.secondsLeft - passed));
+  return { projectId, kind, sceneId, status, step, done, total, error, workingOn, secondsLeft };
+}
+export const listRuns = () => runs.map(publicRun);
+
+async function next() {
+  if (working) return;
+  const run = runs.find((r) => r.status === 'queued');
+  if (!run) return keepAwake(false);
+  working = true;
+  keepAwake(true);
+  run.status = 'running';
+  try {
+    await perform(run);
+    run.status = run.stopping ? 'stopped' : 'done';
+  } catch (err) {
+    run.status = run.stopping || err instanceof Stopped ? 'stopped' : 'failed';
+    if (run.status === 'failed') {
+      console.error(err);
+      run.error = err.message;
+    }
+  }
+  run.kill = null;
+  run.workingOn = null;
+  run.secondsLeft = null;
+  working = false;
+  next();
+}
+
+const check = (run) => () => {
+  if (run.stopping) throw new Stopped();
+};
+
+// Change the saved project in one go, so edits made in the page meanwhile are never lost.
+function change(run, edit) {
+  const project = store.getProject(run.projectId);
+  if (!project) throw new Stopped();
+  edit(project);
+  return store.saveProject(project);
+}
+
+async function perform(run) {
+  if (run.kind === 'own') return dress(run);
+  if (run.kind === 'write') {
+    await write(run);
+    if (!run.then) return;
+    run.kind = run.then;
+  }
+  if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
+  if (run.kind === 'star') return makeStar(run);
+  if (run.kind === 'picture') {
+    if (starNeeded(store.getProject(run.projectId))) await makeStar(run);
+    return makePicture(run, run.sceneId);
+  }
+  if (run.kind === 'clip') {
+    const project = store.getProject(run.projectId);
+    if (isStage(project.options)) {
+      await speak(run);
+      return drawShot(run, run.sceneId);
+    }
+    if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) await makePicture(run, run.sceneId);
+    return makeClip(run, run.sceneId);
+  }
+  // Look again after every job, so text changed in the page along the way is picked up.
+  while (run.kind !== 'join') {
+    check(run)();
+    if (run.kind === 'video') await speak(run);
+    const project = change(run, () => {});
+    const stage = isStage(project.options);
+    const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
+    const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
+    estimate(run, project, pictures, clips);
+    if (pictures.length && starNeeded(project)) await makeStar(run);
+    else if (pictures.length) await makePicture(run, pictures[0].id);
+    else if (clips.length) await (stage ? drawShot : makeClip)(run, clips[0].id);
+    else break;
+    run.done += 1;
+  }
+  if (run.kind === 'pictures') return;
+  await speak(run);
+  await join(run);
+}
+
+async function write(run) {
+  const { idea, options, episode } = store.getProject(run.projectId);
+  run.step = isFilm(options) ? 'Writing the story' : 'Writing the shots';
+  const count = run.count;
+  const story = options.kind !== 'memory';
+  let written;
+  let notice = null;
+  try {
+    written = await writeShots({ idea, count, options, episode }, (child) => { run.kill = () => child.kill('SIGKILL'); });
+  } catch (err) {
+    check(run)();
+    console.error(err);
+    written = { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : generateStoryboard(idea, count) };
+    notice = `These shots come from a simple built-in template, because ${err.message}. Edit the text before making the video.`;
+  }
+  run.kill = null;
+  check(run)();
+  change(run, (p) => {
+    p.scenes = story ? paceStory(written.scenes, options.movement) : written.scenes;
+    p.notice = notice;
+    if (written.title) p.title = written.title;
+    p.options.people = written.people;
+    if (written.cast) p.cast = options.kind === 'star' ? { ...written.cast, narrator: { ...written.cast.narrator, ...p.looks } } : written.cast;
+    if (!story) p.options.year ??= written.year ?? yearIn(idea) ?? 1996;
+    dropUnusedMedia(p);
+  });
+  // Template shots are only a starting point, so don't spend an hour turning them into a video.
+  if (notice) run.then = null;
+}
+
+// Make the voice for every shot whose words changed. A voice that fails is left out, with a warning.
+async function speak(run) {
+  if (run.mute) return;
+  const project = store.getProject(run.projectId);
+  const { options } = project;
+  const scenes = project.scenes.filter((s) => needsSpeech(project, s));
+  if (!scenes.length) return;
+  run.step = 'Recording the voice';
+  const dir = mediaDir(project.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = scenes.map((s) => {
+    const { recording } = mediaOf(project, s.id);
+    const file = `speech-${shortId(s.id)}-${Date.now()}.wav`;
+    return { pieces: speechPlan(project, s), file, key: speechKey(project, s), target: path.join(dir, file), recording: recording && path.join(dir, recording.file) };
+  });
+  let made;
+  try {
+    made = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: options.kind !== 'memory', workDir: path.join(store.projectDir(project.id), 'speech') },
+      (child) => { run.kill = () => child.kill('SIGKILL'); });
+  } catch (err) {
+    check(run)();
+    console.error(err);
+    run.mute = true;
+    return;
+  } finally {
+    run.kill = null;
+  }
+  check(run)();
+  change(run, (p) => {
+    scenes.forEach(({ id }, i) => {
+      if (p.scenes.some((s) => s.id === id)) setSpeech(p, id, { file: lines[i].file, ...made[i], key: lines[i].key });
+      else fs.rmSync(lines[i].target, { force: true });
+    });
+  });
+}
+
+// Run one ComfyUI job. If the engine crashed and this app runs it, start it again and retry once.
+async function generate(run, build, target) {
+  for (let attempt = 0; ; attempt += 1) {
+    check(run)();
+    if (!(await comfyRunning())) run.step = 'Starting the AI engine';
+    await ensureComfy(check(run));
+    const { label, job } = await build();
+    check(run)();
+    run.step = label;
+    try {
+      return await runJob(job, target, check(run));
+    } catch (err) {
+      if (!err.engineLost || attempt > 0) throw err;
+      await stopComfy();
+    }
+  }
+}
+
+const position = (project, sceneId) => {
+  const i = project.scenes.findIndex((s) => s.id === sceneId);
+  if (i < 0) throw new Error('That shot no longer exists.');
+  return i;
+};
+const shortId = (id) => id.replaceAll('-', '').slice(0, 8);
+
+// Redraw whoever is in the user's picture in the chosen style, once, so every shot can copy the same star.
+async function makeStar(run) {
+  const file = `star-${Date.now()}.png`;
+  const target = path.join(mediaDir(run.projectId), file);
+  const started = Date.now();
+  let made;
+  await generate(run, async () => {
+    made = store.getProject(run.projectId);
+    return {
+      label: 'Drawing your star',
+      job: pictureGraph({ prompt: starPrompt(made.options), seed: newSeed(), image: await uploadImage(path.join(mediaDir(made.id), made.reference.file)) }),
+    };
+  }, target);
+  remember('picture', (Date.now() - started) / 1000);
+  change(run, (p) => setStar(p, file, made));
+}
+
+async function makePicture(run, sceneId) {
+  const file = `picture-${shortId(sceneId)}-${Date.now()}.png`;
+  const target = path.join(mediaDir(run.projectId), file);
+  const started = Date.now();
+  let key;
+  run.workingOn = { sceneId, what: 'picture' };
+  await generate(run, async () => {
+    const project = store.getProject(run.projectId);
+    const i = position(project, sceneId);
+    const scene = project.scenes[i];
+    const { options } = project;
+    const star = currentStar(project);
+    key = pictureKey(scene, options, star?.file);
+    const upload = (v) => uploadImage(path.join(mediaDir(project.id), v.file));
+    const seed = newSeed();
+    const current = currentPicture(project, scene);
+    if (run.kind === 'picture' && run.instruction && current) {
+      return { label: `Changing picture ${i + 1}`, job: pictureGraph({ prompt: editPrompt(run.instruction), seed, image: await upload(current) }) };
+    }
+    // Later shots copy the people and style from the first picture that is ready.
+    const model = star || options.sameLook && project.scenes.slice(0, i).map((s) => currentPicture(project, s)).find(Boolean);
+    return {
+      label: `Making picture ${i + 1} of ${project.scenes.length}`,
+      job: pictureGraph({ prompt: picturePrompt(scene, options, !!model), seed, image: model ? await upload(model) : undefined }),
+    };
+  }, target);
+  remember('picture', (Date.now() - started) / 1000);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === sceneId)) addVersion(p, sceneId, 'picture', { file, key });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
+async function makeClip(run, sceneId) {
+  const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
+  const target = path.join(mediaDir(run.projectId), file);
+  const started = Date.now();
+  let key;
+  let picture;
+  let size;
+  run.workingOn = { sceneId, what: 'clip' };
+  // The video model can't be interrupted, so stopping means stopping the engine that runs it.
+  run.kill = () => { if (ownsComfy()) stopComfy(); };
+  await generate(run, async () => {
+    const project = store.getProject(run.projectId);
+    const i = position(project, sceneId);
+    const scene = project.scenes[i];
+    const { options } = project;
+    picture = currentPicture(project, scene);
+    key = clipKey(scene, options, picture.file);
+    size = { quality: options.quality, seconds: scene.durationSec };
+    const image = await uploadImage(path.join(mediaDir(project.id), picture.file));
+    return {
+      label: `Making clip ${i + 1} of ${project.scenes.length}`,
+      job: clipGraph({ prompt: clipPrompt(scene, options), seed: newSeed(), image, ...size }),
+    };
+  }, target);
+  run.kill = null;
+  remember(`clip-${size.quality}`, (Date.now() - started) / 1000 / size.seconds);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === sceneId)) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
+async function drawShot(run, sceneId) {
+  const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
+  const target = path.join(mediaDir(run.projectId), file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const project = store.getProject(run.projectId);
+  const i = position(project, sceneId);
+  const scene = project.scenes[i];
+  const { options, cast = {} } = project;
+  const seconds = stageSeconds(project, scene);
+  const started = Date.now();
+  run.workingOn = { sceneId, what: 'clip' };
+  run.step = `Drawing shot ${i + 1} of ${project.scenes.length}`;
+  await drawClip({ stage: scene.stage, cast, look: options.look, seconds }, target, { check: check(run), onProgress: (part) => { run.part = part; } });
+  run.part = 0;
+  remember('drawing', (Date.now() - started) / 1000 / seconds);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === sceneId)) addVersion(p, sceneId, 'clip', { file, key: stageKey(scene, options, project.cast, seconds) });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
+// ---------- The film look: the narrator first, then every line is filmed, then the sound ----------
+async function makeEpisode(run) {
+  // Its pictures are drawn by the page the moment somebody looks at them.
+  if (!['preview', 'video', 'clip', 'join'].includes(run.kind)) return;
+  const small = run.kind !== 'video';
+  const only = run.kind === 'clip' ? run.sceneId : null;
+  // Look again after every line, so text changed in the page along the way is picked up.
+  while (run.kind !== 'join') {
+    check(run)();
+    let project = change(run, () => {});
+    if (!run.mute && needsVoice(project)) {
+      await narrate(run, project);
+      project = store.getProject(run.projectId);
+    }
+    const todo = linesToFilm(project, small).filter((s) => !only || s.id === only);
+    estimateFilm(run, project, todo, small);
+    if (!todo.length) break;
+    await filmLine(run, project, todo[0], small);
+    run.done += 1;
+  }
+  if (only) return;
+  check(run)();
+  run.workingOn = null;
+  run.secondsLeft = null;
+  run.step = 'Mixing the sound';
+  const project = store.getProject(run.projectId);
+  const now = new Date().toISOString();
+  const file = `${small ? 'preview' : 'video'}-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(store.projectDir(project.id), 'exports', file);
+  const key = filmKey(project);
+  const { seconds, warnings } = await joinEpisode(project, { small, target, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); } });
+  run.kill = null;
+  // With a warning it doesn't count as finished, so the button to try again stays there.
+  addFilm(run, { file, target, seconds, warnings, plain: false, key: warnings.length ? null : key, now, preview: small, size: pictureOf(project, small) });
+}
+
+// A voice that fails is left out, with a warning, just like in the other looks.
+async function narrate(run, project) {
+  run.step = 'Recording the narrator';
+  try {
+    await recordVoice(project, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); }, onStep: (step) => { run.step = step === 'voice' ? 'Recording the narrator' : 'Listening for the time of every word'; } });
+  } catch (err) {
+    check(run)();
+    console.error(err);
+    run.mute = true;
+  } finally {
+    run.kill = null;
+  }
+  check(run)();
+}
+
+async function filmLine(run, project, scene, small) {
+  const file = `clip-${shortId(scene.id)}-${Date.now()}.mp4`;
+  const target = path.join(mediaDir(project.id), file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const { shot, version } = filmJob(project, scene, small);
+  const started = Date.now();
+  run.workingOn = { sceneId: scene.id, what: 'clip' };
+  run.step = `Filming line ${position(project, scene.id) + 1} of ${project.scenes.length}`;
+  await drawClip(shot, target, { check: check(run), codec: await clipCodec(small), onProgress: (part) => { run.part = part; } });
+  run.part = 0;
+  remember(small ? 'film-preview' : 'film', (Date.now() - started) / 1000 / shot.frames);
+  change(run, (p) => {
+    if (p.scenes.some((s) => s.id === scene.id)) addClip(p, scene.id, { file, ...version });
+    else fs.rmSync(target, { force: true });
+  });
+}
+
+async function join(run) {
+  check(run)();
+  run.workingOn = null;
+  run.secondsLeft = null;
+  run.step = 'Joining the video';
+  const project = store.getProject(run.projectId);
+  const { options } = project;
+  const at = (v) => (v ? path.join(mediaDir(project.id), v.file) : null);
+  const clips = project.scenes.map((scene) => (isStill(project, scene) ? currentPicture : currentClip)(project, scene));
+  const key = filmKey(project);
+  if (clips.some((c) => !c)) throw new Error('Some shots are not finished yet.');
+  const now = new Date().toISOString();
+  const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(store.projectDir(project.id), 'exports', file);
+  const { warnings, seconds, plain } = await joinFilm({
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), seconds: scene.durationSec, voice: at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
+    story: options.kind !== 'memory',
+    effects: options.effects,
+    captions: options.captions,
+    music: at(project.music),
+    tune: options.tune,
+    musicLevel: options.musicLevel,
+    workDir: path.join(store.projectDir(project.id), 'join'),
+    target,
+    plain: withoutMusic(target),
+    onStep: (i) => {
+      check(run)();
+      run.step = i < clips.length ? `Joining shot ${i + 1} of ${clips.length}` : 'Finishing the sound';
+    },
+  });
+  if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
+  addFilm(run, { file, target, seconds, warnings, plain, key, now });
+}
+
+// A clip the person filmed. Its words are heard once, and can be corrected before making it again.
+async function dress(run) {
+  const project = store.getProject(run.projectId);
+  const dir = store.projectDir(project.id);
+  const clip = path.join(mediaDir(project.id), project.clip.file);
+  let { lines } = project;
+  let warning = null;
+  if (!lines && project.options.captions) {
+    run.step = 'Listening to what you say';
+    try {
+      if (!canListen()) throw new Error('the listener is not installed');
+      lines = await listen(clip, path.join(dir, 'listen'), (child) => { run.kill = () => child.kill('SIGKILL'); });
+      if (!lines.length) warning = 'No words were heard, so there are no captions.';
+    } catch (err) {
+      check(run)();
+      console.error(err);
+      warning = 'The words could not be written down, so there are no captions. Paste the install line again to add the part that listens.';
+    }
+    run.kill = null;
+    check(run)();
+    if (lines) change(run, (p) => { if (p.clip.file === project.clip.file) p.lines = lines; });
+  }
+  run.step = 'Making your video';
+  const now = new Date().toISOString();
+  const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(dir, 'exports', file);
+  const { options, music } = project;
+  const { seconds, warnings, plain } = await dressClip({ clip, lines, options, music: music && path.join(mediaDir(project.id), music.file), workDir: path.join(dir, 'join'), target, plain: withoutMusic(target) });
+  if (warning) warnings.push(warning);
+  addFilm(run, { file, target, seconds, warnings, plain, key: ownKey({ ...project, lines }), now });
+}
+
+const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
+function addFilm(run, { file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+  change(run, (p) => {
+    // A preview is only there to be judged, so the newest one is enough.
+    const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
+    for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
+    p.exports = [
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: 0, film: true, preview, key, createdAt: now },
+      ...(p.exports || []).filter((x) => !old.includes(x)),
+    ].slice(0, 10);
+  });
+}
+
+// ---------- Time left, learned from earlier jobs on this Mac ----------
+const TIMINGS = () => path.join(store.dataDir(), 'timings.json');
+
+function remember(name, seconds) {
+  const all = store.readJson(TIMINGS(), {});
+  all[name] = [...(all[name] || []), seconds].slice(-5);
+  store.writeJson(TIMINGS(), all);
+}
+
+function usual(name) {
+  const list = store.readJson(TIMINGS(), {})[name];
+  return list ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : NaN;
+}
+function estimateFilm(run, project, todo, small) {
+  run.total = run.done + todo.length;
+  const parts = partsOf(project);
+  const left = todo.reduce((n, s) => n + parts[s.id].frames, 0) * usual(small ? 'film-preview' : 'film');
+  run.secondsLeft = Number.isFinite(left) ? left : null;
+  run.estimatedAt = Date.now();
+}
+
+function estimate(run, project, pictures, clips) {
+  run.total = run.done + pictures.length + clips.length;
+  const left = (pictures.length ? pictures.length * usual('picture') : 0)
+    + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
+  run.secondsLeft = Number.isFinite(left) ? left : null;
+  run.estimatedAt = Date.now();
+}

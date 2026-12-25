@@ -1,0 +1,272 @@
+// Turns an idea into shots with the Gemma 3 model that is already on this Mac.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { localEnv, pythonPath, writerModelDir } from './local.js';
+import { newSeed } from './comfy.js';
+import { cleanYear, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { cleanCast, WORDS } from '../public/stage-words.js';
+import { READY } from './ready-stories.js';
+import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
+
+export function writerPrompt({ idea, count, firstPerson, year, look = 'film' }) {
+  const words = Math.floor(LIMITS.maxDuration * 2.2);
+  const system = `You write short vertical nostalgia videos. A video is a row of separate ${LIMITS.maxDuration} second AI clips. For each clip, a picture model first makes the opening picture, then a video model makes it move.
+
+Rules for "year":
+- ${year ? `It is ${year}.` : 'The year the memory happens. If the idea gives no year or age to work it out from, choose one between 1988 and 2002 that suits it.'} Every object, piece of clothing and piece of furniture must fit that year.
+
+Rules for "picture":
+- Show the memory's main activity happening right now, with the objects it needs in plain view and in use. For a memory of playing a video game, that is the switched-on television, the console and the controllers in people's hands. Never show people just sitting there.
+- Two or three plain sentences about one frozen moment: the place, the objects, the light, and who is where.
+- The picture model sees one shot at a time and remembers nothing, so describe the place and people in full every time.
+- Describe every period object by how it looks, because the picture model draws modern ones otherwise: "a bulky tube television with a small curved screen", not "a TV". Avoid vague words like "nostalgic".
+- No readable words, logos or brand names. No famous people. Use original characters and designs, never ones from existing films, shows or games.
+${firstPerson ? "- Everything is seen through the viewer's own eyes. In each shot, either the viewer's two hands hold or touch one named object in the lower middle of the picture, or leave the viewer's hands out completely. Never mention the viewer's legs or feet. Never show the viewer's face or body from outside." : '- The camera watches the scene from close by, like a film.'}
+${LOOKS[look].drawn ? `- The style is ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.` : ''}
+
+Rules for "motion":
+- One or two sentences with one small, simple movement that fits in ${LIMITS.maxDuration} seconds, then the natural sounds. No speech and no cuts.
+
+Rules for "line" (the narration):
+- At most ${words} words, spoken by an adult remembering. Plain, specific and honest, never like an advert.
+- Read in order, the lines tell one small story: a first line that makes people stop scrolling, a turn near the end, and a quiet last line.
+
+Rules for "same":
+- One or two sentences on what must look identical in every shot: the main people's age, hair and clothing, or the main object. Leave it empty if nothing repeats.
+
+Answer with JSON only, in exactly this form:
+{"title": "...", "year": 1996, "same": "...", "shots": [{"title": "...", "picture": "...", "motion": "...", "line": "..."}]}`;
+  return { system, user: `Write exactly ${count} shots for this idea:\n${idea}` };
+}
+
+const slug = (v) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 31);
+
+const readJson = (text) => {
+  try {
+    return JSON.parse(text.replace(/,(\s*[\]}])/g, '$1'));
+  } catch {
+    return null;
+  }
+};
+
+// The end of the { } block that starts at a place in the text, or -1 when it is never closed.
+function blockEnd(text, from) {
+  let depth = 0;
+  let quoted = false;
+  for (let i = from; i < text.length; i += 1) {
+    if (quoted && text[i] === '\\') i += 1;
+    else if (text[i] === '"') quoted = !quoted;
+    else if (!quoted && text[i] === '{') depth += 1;
+    else if (!quoted && text[i] === '}' && (depth -= 1) === 0) return i + 1;
+  }
+  return -1;
+}
+
+// In a long answer the model sometimes closes a bracket too many or too few. Then every
+// shot is read on its own, so one slip does not cost the whole story.
+function rescue(answer) {
+  const block = (at) => (at < 0 || blockEnd(answer, at) < 0 ? null : readJson(answer.slice(at, blockEnd(answer, at))));
+  const list = answer.search(/"shots"\s*:/);
+  if (list < 0) return null;
+  const data = { shots: [] };
+  for (const key of ['title', 'same', 'narrator']) data[key] = readJson(answer.match(new RegExp(`"${key}"\\s*:\\s*("(?:[^"\\\\]|\\\\.)*")`))?.[1] || 'null') ?? undefined;
+  const cast = answer.search(/"cast"\s*:\s*\{/);
+  data.cast = cast < 0 ? null : block(answer.indexOf('{', cast));
+  for (const start of answer.slice(list).matchAll(/\{\s*"(?:line|title|picture|set)"\s*:/g)) {
+    const shot = block(list + start.index);
+    if (shot) data.shots.push(shot);
+  }
+  return data;
+}
+
+// The model likes to dress everybody the same, and to make faces yellow.
+const TOPS = ['#e8413c', '#f2b632', '#2f8fe0', '#e35aa0', '#7a3fc4', '#28b07a', '#ff8a3c', '#f7f7f2'];
+const LEGS = ['#34406b', '#6b4a35', '#54505e', '#2f6b5c'];
+const SKINS = ['#ffdcb8', '#f3c9a2', '#eab38c', '#d99a6c', '#a86b43', '#75462c'];
+const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const apart = (a, b) => Math.hypot(...parts(a).map((v, i) => v - parts(b)[i]));
+export function tellApart(cast) {
+  const worn = [cast.narrator?.topColour].filter(Boolean);
+  Object.entries(cast).forEach(([who, look], n) => {
+    if (who === 'narrator') return;
+    look.skin = SKINS.reduce((best, s) => (apart(s, look.skin) < apart(best, look.skin) ? s : best));
+    if (worn.some((c) => apart(c, look.topColour) < 60) || apart(look.topColour, look.legs) < 40) look.topColour = TOPS.find((c) => worn.every((w) => apart(c, w) >= 60)) || TOPS[n % TOPS.length];
+    if (apart(look.topColour, look.legs) < 40) look.legs = LEGS.find((c) => apart(c, look.topColour) >= 40);
+    worn.push(look.topColour);
+  });
+  return cast;
+}
+
+// The big moment a line asks for.
+const MOMENT_WORDS = [
+  ['door', /\b(open\w*|clos\w+|slam\w*|shut) the door\b/i],
+  ['six-seven', /\bsix[ ,-]*seven\b|\b67\b/i],
+  ['wall', /\bthrough (a|the|two|three|every) (\w+ )?(wall|door|fence|window)s?\b/i],
+  ['rain', /\b(rained|raining|rains|pours|poured|everywhere)\b/i],
+  ['launch', /\b(explod\w*|blew up|blows up|into the (sky|air|clouds)|to the moon|flew (away|off))\b/i],
+  ['chase', /\b(chas\w+|ran after|runs? after|ran away|runs? away|got away)\b|^(then )?(through|down|past|across) (a|the|my)\b/i],
+  ['grab', /\b(stole|steals?|snatch\w*|grabbed|took) (my|the|his|her|a)\b/i],
+  ['dive', /\b(dived?|dove|tackl\w+|jumped on|caught)\b/i],
+  ['crash', /\b(crash\w*|fell|falls|lands|landed|dropped)\b/i],
+  ['appear', /\bappear(s|ed)?\b|\bpop(s|ped) (up|out)\b/i],
+  ['stare', /\b(did not care|didn't care|said nothing|didn't blink|did not blink|stared|stares)\b/i],
+];
+const ANIMALS = ['rabbit', 'goose', 'pigeon', 'dog', 'cat', 'snail'];
+function momentOf(shot, actors, props) {
+  const animal = props.some((p) => ANIMALS.includes(p));
+  const told = String(shot.line ?? '').replace(/["“][^"”]*["”]/g, (said) => (/six/i.test(said) ? said : ''));
+  // Some need an animal, and some need somebody they happen to.
+  const fits = (m) => WORDS.moment.includes(m) && !(['grab', 'dive', 'appear'].includes(m) && !animal) && !(['crash', 'launch', 'door'].includes(m) && !actors.length);
+  // What the line says counts more than what the model picked.
+  const moment = [...MOMENT_WORDS.filter(([, words]) => words.test(told)).map(([m]) => m), shot.moment].find(fits);
+  if (['chase', 'wall'].includes(moment) && !actors.length) actors.push({ who: 'narrator', do: 'run', face: 'scared' });
+  return moment;
+}
+
+// The model sometimes puts a thing to hold among the props or an animal among the people, or leaves a scene empty.
+function tidyStage(shot) {
+  const named = (Array.isArray(shot.actors) ? shot.actors : []).map((a) => ({ ...a, who: slug(a?.who) })).filter((a) => a.who);
+  // An animal is a thing on the stage, not somebody with clothes and hair.
+  const actors = named.filter((a) => !WORDS.prop.includes(a.who));
+  const animals = named.filter((a) => WORDS.prop.includes(a.who)).map((a) => a.who);
+  const listed = Array.isArray(shot.props) ? shot.props : [];
+  // What the line names has to be there to see.
+  const spoken = String(shot.line ?? '').toLowerCase().match(/[a-z]+/g) || [];
+  const mentioned = WORDS.prop.filter((p) => spoken.includes(p) || spoken.includes(p === 'goose' ? 'geese' : `${p}s`));
+  const props = [...listed, ...[...new Set([...animals, ...mentioned])].filter((p) => !listed.includes(p))];
+  const crowd = shot.crowd && typeof shot.crowd === 'object' ? shot.crowd : { count: Number(shot.crowd) || 0, do: actors[0]?.do, face: actors[0]?.face };
+  const thing = props.find((p) => WORDS.hold.includes(p) && !WORDS.prop.includes(p));
+  if (thing && actors.length && !actors.some((a) => a.hold)) actors[0].hold = thing;
+  // The town from above only shows big crowds. Anybody else would be a dot.
+  if (shot.set === 'town' && (props.length || !(crowd.count >= 12))) Object.assign(shot, { set: 'street', camera: shot.camera === 'wide' && !(crowd.count > 4) ? 'medium' : shot.camera });
+  if (!actors.length && !(crowd.count > 0) && !props.some((p) => WORDS.prop.includes(p))) {
+    if (['town', 'street', 'square'].includes(shot.set)) Object.assign(crowd, { count: 14, do: 'look', face: 'shocked' });
+    else actors.push({ who: 'narrator', do: 'look', face: 'shocked' });
+  }
+  return { ...shot, actors, crowd, props, moment: momentOf(shot, actors, props) };
+}
+
+// Find the JSON in the model's answer and check it. Returns null when it can't be used.
+export function parseShots(answer, count) {
+  const start = answer.indexOf('{');
+  if (start < 0) return null;
+  const data = readJson(answer.slice(start, answer.lastIndexOf('}') + 1)) || rescue(answer);
+  if (!data) return null;
+  const shots = (Array.isArray(data.shots) ? data.shots : [])
+    .filter((s) => (typeof s?.picture === 'string' && s.picture.trim()) || typeof s?.set === 'string')
+    .slice(0, count);
+  // Long stories can come out a little short, and that's fine.
+  if (shots.length < Math.ceil(count * (count > 12 ? 0.6 : 1))) return null;
+  const title = typeof data.title === 'string' ? data.title.trim().slice(0, 80) : '';
+  if (shots.every((s) => s.set)) {
+    const cast = Object.entries(data.cast && typeof data.cast === 'object' ? data.cast : {}).map(([who, look]) => [slug(who), look]);
+    return {
+      title, year: null, people: '', cast: tellApart(cleanCast({ narrator: STAR, ...Object.fromEntries(cast.filter(([who]) => who !== 'narrator')) })),
+      scenes: sanitizeScenes(shots.map((s) => ({
+        title: s.title, narration: s.line,
+        stage: tidyStage(s),
+      }))),
+    };
+  }
+  const narrator = typeof data.narrator === 'string' && data.narrator.trim() ? data.narrator.trim() : 'the narrator kid';
+  return {
+    title,
+    year: cleanYear(data.year),
+    people: typeof data.same === 'string' ? data.same.trim() : '',
+    scenes: sanitizeScenes(shots.map((s) => ({ title: s.title, visual: String(s.picture ?? '').replace(/\bNARRATOR\b/g, () => narrator), motion: s.motion, narration: s.line }))),
+  };
+}
+
+export async function writeShots({ idea, count, options, episode }, onChild) {
+  const model = writerModelDir();
+  const film = LOOKS[options.look].film;
+  // The film look needs no more than the lines, so a finished script works without the AI writer.
+  if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
+  if (!model) throw new Error('the AI writer (Gemma 3) was not found');
+  if (options.kind !== 'memory') return writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words }, (prompt) => ask({ model, ...prompt, seed: newSeed() }, onChild));
+  const prompt = writerPrompt({ idea, count, ...options });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const answer = await ask({ model, ...prompt, max_tokens: 600 + count * 350, seed: newSeed() }, onChild);
+    const shots = parseShots(answer, count);
+    if (shots) return shots;
+  }
+  throw new Error(UNREADABLE);
+}
+
+const UNREADABLE = 'the AI writer gave an answer that could not be read';
+
+// The lines of a story from the numbered list that the model wrote.
+export function parseLines(answer, count, kind) {
+  const lines = [...answer.matchAll(/^[ \t*]*\d+[.)][ \t]*(.+)$/gm)]
+    .map(([, line]) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*/g, '').trim())
+    .filter(Boolean).slice(0, count);
+  return lines.length >= Math.ceil(count * 0.6) && (kind === 'star' || /^in this town/i.test(lines[0])) ? lines : null;
+}
+
+// Put the finished lines back with their scenes, by number. A line without a scene shows the narrator.
+export function matchShots(answer, lines, look, kind) {
+  const start = answer.indexOf('{');
+  if (start < 0) return null;
+  const data = readJson(answer.slice(start, answer.lastIndexOf('}') + 1)) || rescue(answer);
+  const shots = (Array.isArray(data?.shots) ? data.shots : []).filter((s) => s && typeof s === 'object');
+  const numbered = shots.some((s) => Number(s.line) > 0);
+  const matched = lines.map((line, i) => (numbered ? shots.find((s) => Number(s.line) === i + 1) : shots[i]));
+  if (matched.filter(Boolean).length < lines.length * 0.6) return null;
+  const spare = LOOKS[look].stage
+    ? { set: 'street', camera: 'close', actors: [{ who: 'narrator', do: 'look', face: 'calm' }] }
+    : { picture: `${kind === 'star' ? 'STAR' : 'NARRATOR'} looks straight at us with a calm face.`, motion: 'A slow blink.' };
+  // "My snail, Pip" makes Pip a snail in every scene, not a person.
+  const pets = Object.fromEntries([...lines.join(' ').matchAll(new RegExp(`\\b(${WORDS.prop.join('|')}),? (?:called |named )?([A-Z][a-z]+)`, 'g'))].map(([, animal, name]) => [slug(name), animal]));
+  for (const shot of matched) for (const actor of Array.isArray(shot?.actors) ? shot.actors : []) if (actor) actor.who = pets[slug(actor.who)] ?? actor.who;
+  for (const name of Object.keys(pets)) for (const who of Object.keys(data.cast ?? {})) if (slug(who) === name) delete data.cast[who];
+  const story = parseShots(JSON.stringify({ ...data, shots: matched.map((s, i) => ({ ...(s ?? spare), line: lines[i] })) }), lines.length);
+  // Whoever is being chased stays in the chase from one shot to the next.
+  const runs = (shot) => ['grab', 'chase', 'wall'].includes(shot?.stage?.moment);
+  story?.scenes.forEach((shot, i, all) => {
+    if (!runs(shot) || !runs(all[i - 1]) || shot.stage.props.some((p) => ANIMALS.includes(p))) return;
+    shot.stage.props = [...all[i - 1].stage.props.filter((p) => ANIMALS.includes(p) || p === 'cabbage'), ...shot.stage.props].slice(0, 4);
+  });
+  return story;
+}
+
+// The five finished scripts, for a story that is long enough.
+const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null;
+// In the film look a director works out the pictures (src/town-director.js).
+const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
+
+export async function writeStory({ idea, count, look, kind, words }, tell) {
+  const twice = async (prompt, read) => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = read(await tell(prompt));
+      if (result) return result;
+    }
+    throw new Error(UNREADABLE);
+  };
+  const film = LOOKS[look].film;
+  const lines = (kind !== 'star' && readyLines(idea, count)) || await twice({ ...linesPrompt({ idea, count, kind, film, words }), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind));
+  if (film) return linesOnly(lines);
+  return twice({ ...storyPrompt({ look, lines, kind }), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind));
+}
+
+function ask(job, onChild) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(pythonPath(), [SCRIPT], { env: localEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    onChild(child);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 15 * 60 * 1000);
+    let out = '';
+    let err = '';
+    child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
+    child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-2000)));
+    child.stdin.on('error', () => {}); // the close handler reports what went wrong
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve(out.split('<<<ANSWER>>>').pop());
+      return reject(new Error(`the AI writer stopped: ${err.trim().split('\n').pop() || `code ${code}`}`));
+    });
+    child.stdin.end(JSON.stringify(job));
+  });
+}

@@ -1,0 +1,122 @@
+// 3D shots are drawn by the app's own page, because the browser can use the Mac's graphics chip.
+// The page asks for a shot, sends its frames as JPEGs, and FFmpeg turns them into a clip here.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import { newId } from './storage.js';
+import { FILM, videoCodec } from './film.js';
+import { FFMPEG } from './video.js';
+
+const WAIT_MS = 20000; // how long the page's question stays open when there is nothing to draw
+const HANDOVER_MS = 8000; // another page may take over a shot after this much silence
+const FILM_HANDOVER_MS = 90000; // building the whole town for the film look takes a while
+const GIVE_UP_MS = () => Number(process.env.NOSTALGIA_DRAW_WAIT_MS) || 5 * 60 * 1000;
+
+let job = null;
+let waiting = []; // pages asking for work
+
+const problem = (status, message) => Object.assign(new Error(message), { status });
+
+// Draw one shot. shot: { stage, cast, look, seconds }, or for the film look { episode, first, frames, width, height, fps, ... }
+// from src/town-episode.js. codec: how FFmpeg saves it. onProgress gets a number from 0 to 1.
+export async function drawClip(shot, target, { check, onProgress, codec }) {
+  codec ||= [...await videoCodec(), '-pix_fmt', 'yuv420p'];
+  const whole = { ...FILM, ...shot };
+  const frames = whole.frames ??= Math.ceil(shot.seconds * whole.fps);
+  try {
+    await new Promise((resolve, reject) => {
+      job = {
+        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, resolve, reject,
+      };
+      job.timer = setInterval(() => {
+        try {
+          check();
+          if (Date.now() - job.seen > GIVE_UP_MS()) throw new Error('The shots are drawn by this page, so it has to stay open.');
+        } catch (err) {
+          reject(err);
+        }
+      }, 250);
+      for (const wake of waiting.splice(0)) wake();
+    });
+  } catch (err) {
+    fs.rmSync(target, { force: true });
+    throw err;
+  } finally {
+    clearInterval(job.timer);
+    job.ffmpeg?.kill('SIGKILL');
+    job = null;
+  }
+}
+
+function offer(page) {
+  if (job?.got === job?.frames) return null; // nothing to draw, or FFmpeg is saving the last frames
+  if ((job.page && job.page !== page && Date.now() - job.seen < job.handover)) return null;
+  Object.assign(job, { page, seen: Date.now(), got: 0 });
+  // Always from the first frame, also when a page was reloaded halfway.
+  job.ffmpeg?.kill('SIGKILL');
+  const fps = String(job.public.fps);
+  const ffmpeg = spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'mjpeg', '-framerate', fps, '-i', '-',
+    ...job.codec, '-r', fps, job.target], { stdio: ['pipe', 'ignore', 'pipe'] });
+  const mine = job;
+  let err = '';
+  ffmpeg.stderr.on('data', (d) => { err = (err + d).slice(-1000); });
+  ffmpeg.stdin.on('error', () => {}); // the close handler reports what went wrong
+  ffmpeg.on('error', mine.reject);
+  ffmpeg.on('close', (code) => {
+    if (mine.ffmpeg !== ffmpeg) return;
+    if (code === 0 && mine.got === mine.frames) mine.resolve();
+    else mine.reject(new Error(err.trim().split('\n').pop() || 'FFmpeg could not save the drawn shot.'));
+  });
+  job.ffmpeg = ffmpeg;
+  return { id: job.id, ...job.public };
+}
+
+// The page's question "is there anything to draw?". It is answered as soon as there is.
+// gone: a signal for when the page closes while it waits, so that no shot is given to a page that isn't there.
+export async function nextDrawing(page, gone) {
+  const found = offer(page);
+  if (found) return found;
+  await new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      gone?.removeEventListener('abort', done);
+      waiting = waiting.filter((wake) => wake !== done);
+      resolve();
+    };
+    const timer = setTimeout(done, WAIT_MS);
+    timer.unref();
+    gone?.addEventListener('abort', done);
+    waiting.push(done);
+  });
+  return gone?.aborted ? null : offer(page);
+}
+
+export async function takeFrames({ id, page, from, count, bytes }) {
+  if (!job || job.id !== id || job.page !== page || job.got !== from || from + count > job.frames || !(count > 0)) throw problem(409, 'That shot is no longer being drawn.');
+  job.got += count;
+  job.seen = Date.now();
+  job.onProgress(job.got / job.frames);
+  const { ffmpeg, frames, got } = job;
+  if (!ffmpeg.stdin.write(bytes)) {
+    await new Promise((resolve) => {
+      const done = () => {
+        ffmpeg.stdin.off('drain', done);
+        ffmpeg.off('close', done);
+        resolve();
+      };
+      ffmpeg.stdin.on('drain', done);
+      ffmpeg.on('close', done);
+    });
+  }
+  if (got === frames) ffmpeg.stdin.end();
+}
+
+export function drawingFailed({ id, page, message }) {
+  if (job?.id === id && job.page === page) job.reject(new Error(`The browser could not draw this shot (${String(message).slice(0, 200)}). Try opening the app in Chrome or Safari.`));
+}
+
+// The page was closed or reloaded, so another one can go on right away.
+export function pageLeft(page) {
+  if (job?.page !== page) return;
+  job.page = null;
+  for (const wake of waiting.splice(0)) wake();
+}

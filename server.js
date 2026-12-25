@@ -1,0 +1,442 @@
+// Nostalgia Studio: local-first server. No dependencies, no paid APIs.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pipeline } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import * as store from './src/storage.js';
+import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, sceneTotal, LOOKS } from './src/storyboard.js';
+import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, planKey, saveEpisodeSettings } from './src/town-episode.js';
+import { hussStory } from './src/huss.js';
+import { READY } from './src/ready-stories.js';
+import { RULES, ruleOf } from './src/stories.js';
+import * as budget from './src/budget.js';
+import { renderTestVideo, ffmpegCaps } from './src/video.js';
+import { engineStatus, stopComfy } from './src/local.js';
+import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
+import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf } from './src/media.js';
+import { cleanMusic, cleanPicture, cleanReference, cleanVoice, probe } from './src/film.js';
+import { listVoices } from './src/voice.js';
+import { cleanClip, correctLine, ownKey } from './src/own.js';
+import { lookAtPicture } from './src/look.js';
+import { PICTURE } from './src/comfy.js';
+import { cleanCast } from './public/stage-words.js';
+import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ROOT, 'public');
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT) || 5173;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+  '.mp4': 'video/mp4',
+  '.svg': 'image/svg+xml',
+  '.wav': 'audio/wav',
+  '.woff2': 'font/woff2',
+};
+const MAX_UPLOAD = 200 * 1024 * 1024;
+const MAX_CLIP = 800 * 1024 * 1024; // a few minutes from a phone
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function send(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+async function readBytes(req, limit) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, 'That file is too large.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readBody(req) {
+  const bytes = await readBytes(req, 256 * 1024);
+  if (!bytes.length) return {};
+  try {
+    return JSON.parse(bytes.toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'invalid JSON');
+  }
+}
+
+function needProject(id) {
+  const p = store.getProject(id);
+  if (!p) throw new HttpError(404, 'project not found');
+  // Projects from the first version have no options yet.
+  p.options = sanitizeOptions({}, p.options);
+  return p;
+}
+
+// A video in the film look keeps the episode settings it was made with, also when the usual ones change later.
+const withEpisode = (project) => {
+  if (isFilm(project.options)) project.episode ??= episodeSettings().mine;
+  return project;
+};
+// Every town story starts the same way, so in the film look its name is the rule itself.
+function titleOf(idea, options, ready) {
+  if (ready) return ready.title;
+  const name = isFilm(options) ? ruleOf(idea).replace(/^./u, (c) => c.toUpperCase()) : idea;
+  return name.length > 48 ? `${name.slice(0, 45)}...` : name;
+}
+const linesFor = (project, asked) => (isFilm(project.options) ? lineCount(withEpisode(project).episode) : sceneTotal(asked));
+
+// Music the person chose for all their short videos. Each new video gets its own copy.
+const usualMusic = () => path.join(store.dataDir(), 'usual-music.wav');
+const usualName = () => store.readJson(path.join(store.dataDir(), 'usual-music.json'), null)?.name;
+function useUsualMusic(project) {
+  if (!usualName() || !fs.existsSync(usualMusic())) return;
+  const file = `music-${Date.now()}.wav`;
+  fs.mkdirSync(mediaDir(project.id), { recursive: true });
+  fs.copyFileSync(usualMusic(), path.join(mediaDir(project.id), file));
+  project.music = { file, name: usualName() };
+  store.saveProject(project);
+}
+
+function needScene(project, sceneId) {
+  const scene = project.scenes.find((s) => s.id === sceneId);
+  if (!scene) throw new HttpError(404, 'That shot no longer exists.');
+  return scene;
+}
+
+const view = (project) => {
+  const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
+  return { ...project, shots: describeMedia(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+};
+
+// Save an uploaded photo or recording, convert it, and return the new file's name.
+async function takeUpload(req, id, { type, name, convert, limit = MAX_UPLOAD }) {
+  if (!String(req.headers['content-type']).startsWith(`${type}/`)) throw new HttpError(415, `Choose ${{ image: 'a picture', audio: 'a sound file', video: 'a video' }[type]}.`);
+  const bytes = await readBytes(req, limit);
+  if (!bytes.length) throw new HttpError(400, 'That file is empty.');
+  const dir = mediaDir(id);
+  fs.mkdirSync(dir, { recursive: true });
+  const raw = path.join(dir, `upload-${store.newId()}`);
+  fs.writeFileSync(raw, bytes);
+  try {
+    await convert(raw, path.join(dir, name));
+  } catch (err) {
+    if (err.status) throw err;
+    console.error(err);
+    throw new HttpError(400, 'That file could not be read. Try another one.');
+  } finally {
+    fs.rmSync(raw, { force: true });
+  }
+  return name;
+}
+
+function serveFile(req, res, file, root) {
+  const resolved = path.resolve(file);
+  if (!resolved.startsWith(path.resolve(root) + path.sep)) throw new HttpError(404, 'not found');
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) throw new HttpError(404, 'not found');
+  const { size } = fs.statSync(resolved);
+  const headers = { 'content-type': MIME[path.extname(resolved)] || 'application/octet-stream', 'accept-ranges': 'bytes' };
+  // Safari only plays video from servers that can send part of a file.
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  let start = 0;
+  let end = size - 1;
+  if (range && (range[1] || range[2])) {
+    start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    if (range[1] && range[2]) end = Math.min(end, Number(range[2]));
+    if (start > end) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` });
+      return res.end();
+    }
+    headers['content-range'] = `bytes ${start}-${end}/${size}`;
+  }
+  res.writeHead(headers['content-range'] ? 206 : 200, { ...headers, 'content-length': end - start + 1 });
+  if (size === 0) return res.end();
+  // pipeline() also closes the file when the browser stops listening halfway.
+  return pipeline(fs.createReadStream(resolved, { start, end }), res, () => {});
+}
+
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const parts = url.pathname.split('/').filter(Boolean);
+  const m = req.method;
+
+  // Another website could point its own name at this computer, so only answer to local names.
+  if (!['localhost', '127.0.0.1', HOST].includes(String(req.headers.host).replace(/:\d+$/, ''))) {
+    throw new HttpError(403, 'Open this page at http://127.0.0.1');
+  }
+  // Only accept writes that a form on another website can't send without the browser asking first.
+  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|image\/|audio\/|video\/)/.test(String(req.headers['content-type'] || ''))) {
+    throw new HttpError(415, 'content-type must be application/json');
+  }
+
+  if (parts[0] === 'api') {
+    const [, a, b, c, d, e] = parts;
+
+    if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
+
+    if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
+    if (a === 'choices' && m === 'GET') {
+      const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
+      return send(res, 200, { looks, rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
+    }
+    // The numbers for every new episode in the film look: how long, how many words and shots, how fast the narrator talks.
+    if (a === 'episode-settings' && m === 'GET') return send(res, 200, episodeSettings());
+    if (a === 'episode-settings' && m === 'PUT') return send(res, 200, saveEpisodeSettings(await readBody(req)));
+    if (a === 'quit' && m === 'POST') {
+      send(res, 200, { ok: true });
+      return shutDown();
+    }
+
+    // The open page draws the 3D shots, see src/draw.js.
+    if (a === 'draw') {
+      const page = url.searchParams.get('page') || '';
+      if (m === 'GET') {
+        const gone = new AbortController();
+        res.once('close', () => gone.abort());
+        return send(res, 200, { drawing: await nextDrawing(page, gone.signal) });
+      }
+      if (b && c === 'frames' && m === 'POST') {
+        const [from, count] = ['from', 'count'].map((k) => Number(url.searchParams.get(k)));
+        await takeFrames({ id: b, page, from, count, bytes: await readBytes(req, MAX_UPLOAD) });
+        return send(res, 200, { ok: true });
+      }
+      if (b === 'left' && m === 'POST') {
+        pageLeft(page);
+        return send(res, 200, { ok: true });
+      }
+      if (b && c === 'failed' && m === 'POST') {
+        drawingFailed({ id: b, page, message: (await readBody(req)).message });
+        return send(res, 200, { ok: true });
+      }
+    }
+
+    if (a === 'budget' && m === 'GET') {
+      return send(res, 200, { ...budget.budgetStatus(), approvals: budget.listApprovals() });
+    }
+
+    if (a === 'approvals' && b && c === 'decide' && m === 'POST') {
+      return send(res, 200, budget.decideApproval(b, await readBody(req)));
+    }
+
+    if (a === 'projects') {
+      if (!b && m === 'GET') return send(res, 200, store.listProjects());
+      if (!b && m === 'POST') {
+        const body = await readBody(req);
+        const idea = cleanIdea(body.idea);
+        if (!idea) throw new HttpError(400, 'Enter a nostalgia idea first.');
+        const options = sanitizeOptions(body.options);
+        const ready = body.starter === 'huss' ? hussStory(options.movement) : null;
+        const project = store.saveProject(withEpisode({
+          id: store.newId(),
+          title: titleOf(idea, options, ready),
+          idea,
+          options: ready ? { ...options, people: ready.people } : options,
+          scenes: ready ? ready.scenes : [],
+          cast: ready ? ready.cast : {},
+          ...(ready && { seed: ready.title }),
+          exports: [],
+          createdAt: new Date().toISOString(),
+        }));
+        if (options.kind !== 'memory' && !isFilm(options)) useUsualMusic(project);
+        // 3D shots can be looked at straight away, without making anything first.
+        if (ready && isStage(options) && ['pictures', 'write'].includes(body.then)) return send(res, 201, view(project));
+        if (ready) startRun(project.id, { kind: ['pictures', 'preview'].includes(body.then) ? body.then : 'video' });
+        // A star waits for its picture and an own video for its clip, which are sent next.
+        else if (!['star', 'own'].includes(options.kind)) startRun(project.id, { kind: 'write', count: linesFor(project, body.sceneCount), then: body.then });
+        return send(res, 201, view(project));
+      }
+      if (b && !c) {
+        if (m === 'GET') return send(res, 200, view(needProject(b)));
+        if (m === 'PUT') {
+          const body = await readBody(req); // before loading, so nothing can change in between
+          const project = needProject(b);
+          if (body.scenes !== undefined && activeRun(b)?.kind === 'write') throw new HttpError(409, 'The shots are still being written.');
+          if (body.title !== undefined) project.title = String(body.title).trim().slice(0, 80) || project.title;
+          if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
+          if (body.scenes !== undefined) project.scenes = sanitizeScenes(body.scenes);
+          if (body.cast !== undefined) project.cast = cleanCast(body.cast);
+          if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
+          if (body.options !== undefined) project.options = sanitizeOptions(body.options, project.options);
+          withEpisode(project);
+          if (body.episode !== undefined && isFilm(project.options)) project.episode = adjustSettings(project.episode, body.episode);
+          return send(res, 200, view(store.saveProject(project)));
+        }
+        if (m === 'DELETE') {
+          needProject(b);
+          if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+          store.deleteProject(b);
+          return send(res, 200, { ok: true });
+        }
+      }
+      if (b && c === 'runs' && m === 'POST') {
+        const body = await readBody(req);
+        const project = withEpisode(needProject(b));
+        store.saveProject(project);
+        return send(res, 202, startRun(b, { ...body, count: linesFor(project, body.sceneCount ?? (project.scenes.length || 5)) }));
+      }
+      // The timed plan of a video in the film look, so the page can draw its shots.
+      if (b && c === 'film' && m === 'GET') {
+        const project = needProject(b);
+        return send(res, 200, { film: isFilm(project.options) ? episodeView(project) : null });
+      }
+      if (b && c === 'stop' && m === 'POST') {
+        needProject(b);
+        stopRun(b);
+        return send(res, 200, { ok: true });
+      }
+      if (b && c === 'reference' && m === 'POST') {
+        if (needProject(b).options.kind !== 'star') throw new HttpError(400, 'Only a video about a picture can use one.');
+        const file = await takeUpload(req, b, { type: 'image', name: `reference-${Date.now()}.png`, convert: cleanReference });
+        const seen = await lookAtPicture(path.join(mediaDir(b), file));
+        const project = needProject(b);
+        // When nobody could check the picture, treat it as a person, to be on the safe side.
+        const { face = true, ...looks } = seen || {};
+        if (face && !project.options.person) {
+          project.options = sanitizeOptions({ person: true }, project.options);
+          project.notice = 'There seems to be a person in your picture, so they become a made character. The real life look is only for animals, places, things and made-up characters.';
+        }
+        if (project.reference) fs.rmSync(path.join(mediaDir(b), project.reference.file), { force: true });
+        project.reference = { file };
+        project.looks = looks;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'clip' && m === 'POST') {
+        if (needProject(b).options.kind !== 'own') throw new HttpError(400, 'This video is not made from your own clip.');
+        const file = await takeUpload(req, b, { type: 'video', name: `own-${Date.now()}.mp4`, convert: cleanClip, limit: MAX_CLIP });
+        const { seconds } = await probe(path.join(mediaDir(b), file));
+        const project = needProject(b);
+        if (project.clip) fs.rmSync(path.join(mediaDir(b), project.clip.file), { force: true });
+        project.clip = { file, seconds };
+        delete project.lines;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'usual-music' && m === 'POST') {
+        const { music } = needProject(b);
+        const { on } = await readBody(req);
+        if (on && !music) throw new HttpError(400, 'Add your music first.');
+        if (on) fs.copyFileSync(path.join(mediaDir(b), music.file), usualMusic());
+        else fs.rmSync(usualMusic(), { force: true });
+        store.writeJson(path.join(store.dataDir(), 'usual-music.json'), { name: on ? music.name : null });
+        return send(res, 200, view(needProject(b)));
+      }
+      if (b && c === 'music') {
+        let music = null;
+        needProject(b);
+        if (m === 'POST') {
+          let label;
+          try {
+            label = decodeURIComponent(url.searchParams.get('name') || '').slice(0, 120);
+          } catch {
+            label = '';
+          }
+          music = { file: await takeUpload(req, b, { type: 'audio', name: `music-${Date.now()}.wav`, convert: cleanMusic }), name: label || 'Your music' };
+        } else if (m !== 'DELETE') throw new HttpError(404, 'unknown endpoint');
+        const project = needProject(b);
+        if (project.music) fs.rmSync(path.join(mediaDir(b), project.music.file), { force: true });
+        project.music = music;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'shots' && d) {
+        needScene(needProject(b), d);
+        const short = d.replaceAll('-', '').slice(0, 8);
+        let edit;
+        if (e === 'picture' && m === 'POST') {
+          const file = await takeUpload(req, b, { type: 'image', name: `picture-${short}-${Date.now()}.png`, convert: (raw, out) => cleanPicture(raw, out, PICTURE) });
+          const person = (await lookAtPicture(path.join(mediaDir(b), file)))?.face !== false;
+          edit = (p) => addVersion(p, d, 'picture', { file, own: true, person });
+        } else if (e === 'recording' && m === 'POST') {
+          const file = await takeUpload(req, b, { type: 'audio', name: `voice-${short}-${Date.now()}.wav`, convert: cleanVoice });
+          const { seconds } = await probe(path.join(mediaDir(b), file));
+          edit = (p) => setRecording(p, d, { file, seconds });
+        } else if (e === 'recording' && m === 'DELETE') {
+          edit = (p) => setRecording(p, d, null);
+        } else if (e === 'version' && m === 'POST') {
+          const { kind, file } = await readBody(req);
+          edit = (p, scene) => {
+            if (!['picture', 'clip'].includes(kind) || !chooseVersion(p, scene, kind, file)) throw new HttpError(404, 'That version no longer exists.');
+          };
+        } else throw new HttpError(404, 'unknown endpoint');
+        const project = needProject(b); // read again, because an upload takes time
+        edit(project, needScene(project, d));
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'estimate' && m === 'GET') {
+        return send(res, 200, budget.estimatePaid(needProject(b).scenes));
+      }
+      if (b && c === 'export' && m === 'POST') {
+        const project = needProject(b);
+        const result = await renderTestVideo(project);
+        const fresh = needProject(b); // re-read in case scenes were saved during the render
+        fresh.exports = [result, ...(fresh.exports || [])].slice(0, 10);
+        store.saveProject(fresh);
+        return send(res, 200, result);
+      }
+      if (b && c === 'approvals' && !d && m === 'POST') {
+        return send(res, 201, budget.requestApproval(needProject(b)));
+      }
+      if (b && c === 'paid-generate' && m === 'POST') {
+        const body = await readBody(req);
+        return send(res, 200, budget.runPaidGeneration(body.approvalId, needProject(b)));
+      }
+    }
+    throw new HttpError(404, 'unknown endpoint');
+  }
+
+  if (parts[0] === 'files' && m === 'GET') {
+    const [, id, folder, file] = parts;
+    if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
+      throw new HttpError(404, 'not found');
+    }
+    return serveFile(req, res, path.join(store.projectDir(id), folder, file), store.dataDir());
+  }
+
+  if (m === 'GET') {
+    const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+    return serveFile(req, res, path.join(PUBLIC, rel), PUBLIC);
+  }
+  throw new HttpError(404, 'not found');
+}
+
+function setRecording(project, sceneId, recording) {
+  const m = mediaOf(project, sceneId);
+  if (m.recording) fs.rmSync(path.join(mediaDir(project.id), m.recording.file), { force: true });
+  m.recording = recording;
+}
+
+let closing = false;
+async function shutDown() {
+  if (closing) return;
+  closing = true;
+  stopAll();
+  await stopComfy();
+  process.exit(0);
+}
+
+export function createServer() {
+  return http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      const status = err.status || (/not found|already running|no scenes|required/i.test(err.message) ? 400 : 500);
+      if (status >= 500) console.error(err);
+      if (!res.headersSent) send(res, status, { error: err.message });
+      else res.end();
+    });
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  budget.loadConfig(); // fail fast on a broken budget config
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, shutDown);
+  createServer().listen(PORT, HOST, () => {
+    console.log(`Nostalgia Studio running at http://${HOST}:${PORT}`);
+    console.log(`Data folder: ${store.dataDir()}`);
+  });
+}

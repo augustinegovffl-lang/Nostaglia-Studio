@@ -1,0 +1,231 @@
+// Joins the finished clips into one 1080x1920 video with narration, captions, natural
+// sound and optional music. Everything runs in FFmpeg on this computer.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { pythonPath } from './local.js';
+import { writeTune, writeNoise } from './sounds.js';
+import { FFMPEG, ffmpegCaps, run } from './video.js';
+
+export const FILM = { width: 1080, height: 1920, fps: 24 };
+const CAPTION = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'caption.py');
+// Seconds of quiet before and after the narration in each shot.
+const PACE = { memory: { lead: 0.25, tail: 0.35 }, story: { lead: 0.04, tail: 0.08 } };
+const ZOOM = 0.14;
+export const ENDING = 2.6;
+const FINISH = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
+export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
+// Pictures from a browser are full range and in the older colour system. Video apps expect the other one, so without this
+// the greens and blues of the film look come out too dark.
+export const COLOUR_TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
+export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...COLOUR_TAGS];
+
+// ffprobe sits next to ffmpeg.
+const ffprobe = () => {
+  const ffmpeg = FFMPEG();
+  return ffmpeg.includes('/') ? path.join(path.dirname(ffmpeg), 'ffprobe') : 'ffprobe';
+};
+
+export function output(cmd, args, input, onChild = () => {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    onChild(child);
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
+    child.stdin.on('error', () => {});
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').pop() || `exit ${code}`))));
+    child.stdin.end(input);
+  });
+}
+
+export async function probe(file) {
+  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file]));
+  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: (info.streams || []).some((s) => s.codec_type === 'video') };
+}
+
+// Turn any recording the browser or phone makes into a clean, even voice track.
+export const cleanVoice = (source, target) =>
+  run(FFMPEG(), [...quiet, '-i', source, '-vn', '-af', 'highpass=f=80,loudnorm=I=-16:TP=-2', '-ar', '48000', '-ac', '1', target]);
+
+export const cleanMusic = (source, target) =>
+  run(FFMPEG(), [...quiet, '-i', source, '-vn', '-af', 'loudnorm=I=-19:TP=-2', '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', target]);
+
+// Loops music under a voice, well below it. It dips a little more while somebody talks.
+const LEVELS = { quiet: 0.7, normal: 1.15, loud: 1.8 };
+export const underVoice = ({ voice, music, level, seconds }) =>
+  `${voice}asplit[voice][key];${music}aresample=48000,aformat=channel_layouts=stereo,volume=${LEVELS[level]},atrim=duration=${seconds},afade=t=in:d=0.4,afade=t=out:st=${Math.max(0, seconds - 1.5).toFixed(3)}:d=1.5[bed];`
+  + '[bed][key]sidechaincompress=threshold=0.03:ratio=3:attack=60:release=450[low];[voice][low]amix=inputs=2:normalize=0:duration=first';
+
+// Turn any photo into a PNG the tools can read, changed by an FFmpeg filter.
+async function convertPicture(source, target, filter) {
+  const convert = (file) => run(FFMPEG(), [...quiet, '-i', file, '-vf', filter, '-frames:v', '1', target]);
+  if (process.platform !== 'darwin') return convert(source);
+  // sips reads every photo format the Mac knows, including iPhone HEIC, and FFmpeg may not.
+  const png = `${source}.png`;
+  try {
+    await run('sips', ['-s', 'format', 'png', source, '--out', png]);
+    await convert(png);
+  } finally {
+    fs.rmSync(png, { force: true });
+  }
+}
+
+// Crop any photo to the tall shape the models use.
+export const cleanPicture = (source, target, { width, height }) =>
+  convertPicture(source, target, `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`);
+
+// Keep all of a picture that is only copied from, but not larger than the models can use.
+export const cleanReference = (source, target) =>
+  convertPicture(source, target, "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=16");
+
+// big: false for a full sentence, true for story words in the middle, 'low' to keep them off a face.
+export const drawCaption = (text, out, big) =>
+  output(pythonPath(), [CAPTION], JSON.stringify({ text, out, width: FILM.width, height: FILM.height, big }));
+
+// Stories show one or two words at a time. Each gets a share of the time by its length.
+export function captionPieces(text, from, to) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const pieces = [];
+  while (words.length) {
+    const first = words.shift();
+    const pair = words.length && (first + words[0]).length <= 9 && !/[.,!?]$/.test(first);
+    pieces.push(pair ? `${first} ${words.shift()}` : first);
+  }
+  const total = pieces.reduce((n, p) => n + p.length + 2, 0);
+  let at = from;
+  return pieces.map((piece) => {
+    const start = at;
+    at += ((piece.length + 2) / total) * (to - from);
+    return { text: piece, start, end: at };
+  });
+}
+
+// Slowly zoom in or out of a picture, a different way each time. Working at double size keeps it smooth.
+function moveStill(i, frames) {
+  const { width, height, fps } = FILM;
+  const p = `on/${Math.max(1, frames - 1)}`;
+  const zoom = i % 2 ? `${1 + ZOOM}-${ZOOM}*${p}` : `1+${ZOOM}*${p}`;
+  const side = ['0.5', '0.25', '0.75'][i % 3];
+  return `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width * 2}:${height * 2},`
+    + `zoompan=z='${zoom}':x='(iw-iw/zoom)*${side}':y='(ih-ih/zoom)*0.4':d=${frames}:s=${width}x${height}:fps=${fps}`;
+}
+
+export async function videoCodec() {
+  if ((await ffmpegCaps()).libx264) return ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
+  if (process.platform === 'darwin') return ['-c:v', 'h264_videotoolbox', '-b:v', '14M'];
+  return ['-c:v', 'mpeg4', '-q:v', '2'];
+}
+
+// shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
+export async function joinFilm({ shots, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
+  fs.rmSync(workDir, { recursive: true, force: true });
+  fs.mkdirSync(workDir, { recursive: true });
+  const warnings = new Set();
+  const { width, height, fps } = FILM;
+  const codec = await videoCodec();
+  const pace = story ? PACE.story : PACE.memory;
+  const whoosh = story && effects;
+  const noises = {};
+  const noise = (name) => {
+    if (!noises[name]) writeNoise(noises[name] = path.join(workDir, `${name}.wav`), name);
+    return noises[name];
+  };
+  let tune = music;
+  if (!tune && story && builtIn !== 'none') {
+    tune = path.join(workDir, 'tune.wav');
+    writeTune(tune);
+  }
+  const parts = [];
+  let total = 0;
+  try {
+    for (const [i, shot] of shots.entries()) {
+      onStep(i);
+      const clip = shot.still ? { seconds: 0, audio: false } : await probe(shot.clip);
+      const speech = shot.voice;
+      const spoken = speech ? pace.lead + (await probe(speech)).seconds + pace.tail : 0;
+      // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,
+      // so there are no pauses between the sentences.
+      // The last picture stays a moment, so the ending lands.
+      const length = story && speech ? Math.max(spoken, shot.least || 0, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken);
+      const frames = Math.ceil(length * fps);
+      const seconds = frames / fps;
+      total += seconds;
+
+      let words = [];
+      if (captions && shot.narration) {
+        words = story
+          ? (speech && shot.parts?.length ? shot.parts : [{ text: shot.narration, start: 0, end: speech ? spoken - pace.tail - pace.lead : seconds }])
+            .flatMap((p) => captionPieces(p.text, p.start + (speech ? pace.lead : 0), p.end + (speech ? pace.lead : 0)))
+          : [{ text: shot.narration, start: 0, end: seconds }];
+        words.at(-1).end = seconds;
+        try {
+          for (const [n, w] of words.entries()) {
+            w.file = path.join(workDir, `caption-${i}-${n}.png`);
+            await drawCaption(w.text, w.file, story);
+          }
+        } catch {
+          words = [];
+          warnings.add('Captions could not be drawn, so some shots have none.');
+        }
+      }
+
+      const inputs = ['-i', shot.clip];
+      const add = (...args) => { inputs.push(...args); return inputs.filter((a) => a === '-i').length - 1; };
+      const fades = story ? [] : [i === 0 && 'fade=t=in:d=0.4', i === shots.length - 1 && `fade=t=out:st=${(seconds - 0.6).toFixed(3)}:d=0.6`].filter(Boolean);
+      let picture = shot.still
+        ? `[0:v]${moveStill(i, frames)},setsar=1`
+        : `[0:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+      // The magic word hits the picture too: it jumps closer and shakes until the word is over.
+      const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
+      if (hits.length) {
+        picture += `,split[calm][copy];[copy]scale=${Math.round(width * 0.59) * 2}:-2,crop=${width}:${height}:x='(iw-ow)/2+45*sin(t*70)':y='(ih-oh)/2+40*cos(t*81)'[shaken];`
+          + `[calm][shaken]overlay=0:0:enable='${hits.join('+')}'`;
+      }
+      words.forEach((w, n) => {
+        picture += `[b${n}];[b${n}][${add('-i', w.file)}:v]overlay=0:0:enable='gte(t,${w.start.toFixed(3)})*lt(t,${w.end.toFixed(3)})'`;
+      });
+      const filters = [`${picture},trim=duration=${seconds},${[...fades, 'format=yuv420p'].join(',')}[v]`];
+      const natural = clip.audio ? '0:a' : `${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a`;
+      const fadeOut = clip.audio ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
+      filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},afade=t=in:d=0.05${fadeOut},apad,atrim=duration=${seconds}[n]`);
+      const mix = ['[n]'];
+      if (speech) {
+        filters.push(`[${add('-i', speech)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${pace.lead * 1000}:all=1,apad,atrim=duration=${seconds}[s]`);
+        mix.push('[s]');
+      }
+      const sounds = !effects ? [] : shot.sounds?.length ? shot.sounds : whoosh && i > 0 && i % 2 === 0 ? [{ name: 'whoosh', at: 0, volume: 0.35 }] : [];
+      sounds.filter((s) => s.at < seconds).forEach((s, n) => {
+        filters.push(`[${add('-i', noise(s.name))}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${s.volume},adelay=${Math.round(s.at * 1000)}:all=1,apad,atrim=duration=${seconds}[w${n}]`);
+        mix.push(`[w${n}]`);
+      });
+      filters.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first[a]`);
+      const part = `part-${i}.mkv`;
+      await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]',
+        ...codec, '-r', String(fps), '-c:a', 'pcm_s16le', part], { cwd: workDir, timeoutMs: 600000 });
+      parts.push(part);
+    }
+
+    onStep(shots.length);
+    fs.writeFileSync(path.join(workDir, 'parts.txt'), parts.map((p) => `file '${p}'`).join('\n'));
+    const even = 'loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000';
+    const args = [...quiet, '-f', 'concat', '-i', 'parts.txt'];
+    if (tune) {
+      args.push('-stream_loop', '-1', '-i', tune, '-filter_complex',
+        `[0:a]${even}[even];${underVoice({ voice: '[even]', music: '[1:a]', level: musicLevel, seconds: total })},alimiter=limit=0.85:level=false[a]`,
+        '-map', '0:v', '-map', '[a]');
+    } else {
+      args.push('-map', '0:v', '-map', '0:a', '-af', even);
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    await run(FFMPEG(), [...args, ...FINISH, target], { cwd: workDir, timeoutMs: 600000 });
+    // The same video without the music, for adding a song in TikTok or YouTube while posting.
+    if (tune && plain) await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', '-map', '0:v', '-map', '0:a', '-af', even, ...FINISH, plain], { cwd: workDir, timeoutMs: 600000 });
+    return { warnings: [...warnings], plain: !!(tune && plain), seconds: Math.round(total * 10) / 10 };
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "currency": "USD",
+  "hardCapUsd": 5.0,
+  "paidGenerationEnabled": false,
+  "paidProvider": null,
+  "prices": {
+    "_note": "Placeholder estimates only. Replace with your provider's real prices before enabling paid generation.",
+    "imagePerScene": 0.04,
+    "videoPerSecond": 0.1,
+    "voicePer1kChars": 0.3
+  }
+}

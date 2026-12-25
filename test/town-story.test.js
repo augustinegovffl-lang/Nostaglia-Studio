@@ -1,0 +1,475 @@
+// The film look, before anything is filmed: reading a story, planning its shots, and hanging them on the words.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sandbox } from './helpers.js';
+
+sandbox();
+const { READY } = await import('../src/ready-stories.js');
+const { hussStory } = await import('../src/huss.js');
+const { directTown } = await import('../src/town-director.js');
+const { guessEpisode, settingsOf } = await import('../src/episode.js');
+const { adjustSettings, lineCount } = await import('../src/town-episode.js');
+const { clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/timing.js');
+const { tooAlike } = await import('../public/film/framing.js');
+const { PARKED, TOWER, ground, inCar, slope } = await import('../public/film/places.js');
+const choices = await import('../public/film/choices.js');
+const { engine, names } = await import('../scripts/town/names.mjs');
+const { groupWords, placeCaption } = await engine('captions');
+const known = await names();
+
+const settings = settingsOf({});
+const huss = hussStory('few');
+const STORIES = [
+  { title: 'huss', cast: huss.cast, scenes: huss.scenes },
+  ...Object.entries(READY).map(([title, lines]) => ({ title, cast: {}, scenes: lines.map((narration) => ({ narration })) })),
+];
+const plans = STORIES.map((story) => directTown(story, { settings }));
+const withNotes = (story, line, notes) =>
+  directTown({ ...story, scenes: story.scenes.map((s, i) => (i === line ? { ...s, notes } : s)) }, { settings });
+const nameOf = (p) => p.as || p.who || p.kind;
+const everybody = (shot) => [...(shot.people || []), ...(shot.animals || [])];
+
+// Every moment in a plan has to be a word that is really said in that shot, or a number.
+const MOMENTS = [
+  'at',
+  'arrive',
+  'hit',
+  'pop',
+  'when',
+  'squashAt',
+  'hitAt',
+  'openAt',
+  'shutAt',
+  'onAt',
+  'tippedAt',
+  'ticketAt',
+  'appear',
+  'gone',
+  'from',
+  'until',
+  'start',
+  'lasts',
+];
+function faults(plan) {
+  const { shots, words } = guessEpisode(plan);
+  const wrong = [];
+  const clocks = shots.map(({ from, to }, i) => clockOf({ from, to, words: words.filter((w) => w.shot === i) }));
+  shots.forEach((shot, i) => {
+    const check = (key, moment, when) => {
+      try {
+        assert.ok(Number.isFinite(when(moment)));
+      } catch (err) {
+        wrong.push(`shot ${i + 1}, ${key}: ${err.message}`);
+      }
+    };
+    const look = (thing, clock) => {
+      if (Array.isArray(thing)) for (const x of thing) look(x, clock);
+      else if (thing && typeof thing === 'object') {
+        const when = thing.began ? clocks[i - thing.began] : clock; // it goes on from an earlier line of the same take
+        for (const [key, value] of Object.entries(thing)) {
+          if (key === 'talk' || key === 'chew') for (const moment of (value || []).flat()) check(key, moment, when);
+          else if (MOMENTS.includes(key) && typeof value === 'string' && !(key === 'from' && /^[a-z]+$/.test(value)))
+            check(key, value, when);
+          else look(value, when);
+        }
+      }
+    };
+    look(shot, clocks[i]);
+    const all = everybody(shot).map(nameOf);
+    if (new Set(all).size !== all.length) wrong.push(`shot ${i + 1}: somebody is there twice`);
+  });
+  return wrong;
+}
+
+test('every finished story becomes a whole plan by itself', () => {
+  plans.forEach((plan, n) => {
+    const { title } = STORIES[n];
+    assert.deepEqual(faults(plan), [], title);
+    const cuts = plan.shots.filter((s) => !s.continues);
+    assert.ok(cuts.length >= settings.shots.least && cuts.length <= settings.shots.most, `${title}: ${cuts.length} camera shots`);
+    assert.ok(plan.jokes.length >= settings.jokes.least, `${title}: ${plan.jokes.length} funny moments`);
+    assert.ok(plan.twist > plan.shots.length / 2, `${title}: the twist comes late`);
+    assert.deepEqual(
+      plan.shots
+        .map((s) => s.says)
+        .join(' ')
+        .split(/\s+/),
+      STORIES[n].scenes
+        .map((s) => s.narration)
+        .join(' ')
+        .split(/\s+/),
+      `${title}: every word is kept`,
+    );
+    assert.ok(
+      plan.shots.every((s) => everybody(s).length || s.crowds?.length),
+      `${title}: no empty places`,
+    );
+    assert.ok(new Set(plan.shots.map((s) => s.where)).size >= 5, `${title}: the story goes places`);
+  });
+});
+
+test('a plan only uses what the film engine has', () => {
+  const lists = { do: [...known.moves, ...known.tricks], feel: known.feelings, kind: null, mood: known.light, size: known.sizes };
+  plans.forEach((plan, n) => {
+    for (const [i, shot] of plan.shots.entries()) {
+      for (const p of everybody(shot)) {
+        for (const beat of [p, ...(p.beats || [])]) {
+          for (const key of ['do', 'feel'])
+            if (beat[key]) assert.ok(lists[key].includes(beat[key]), `${STORIES[n].title}, shot ${i + 1}: ${key} "${beat[key]}"`);
+        }
+      }
+      assert.ok(!shot.mood || lists.mood.includes(shot.mood), shot.mood);
+      if (shot.place) assert.ok(known.rooms.includes(shot.place), shot.place);
+      for (const c of [shot.camera, ...[shot.camera.then || []].flat()]) if (c.size) assert.ok(lists.size.includes(c.size), c.size);
+      for (const s of shot.sounds || []) assert.ok(known.sounds.includes(s.play), JSON.stringify(s));
+    }
+  });
+});
+
+test('cameras are compared by where they look from', () => {
+  const kevin = { on: 'kevin', size: 'full' };
+  assert.ok(tooAlike({ ...kevin, from: 10 }, { ...kevin, from: 350 }), 'around north');
+  assert.ok(!tooAlike({ ...kevin, from: 10 }, { ...kevin, from: 100 }));
+  assert.ok(tooAlike(kevin, { ...kevin, side: 30, up: 6 }));
+  assert.ok(!tooAlike(kevin, { ...kevin, on: 'mike' }) && !tooAlike(undefined, kevin));
+});
+
+test('two camera shots after each other never look the same', () => {
+  plans.forEach((plan, n) => {
+    const cuts = plan.shots.filter((s) => !s.continues);
+    const twins = cuts.filter(
+      (s, i) => i && s.where === cuts[i - 1].where && tooAlike(cuts[i - 1].camera, s.camera) && !s.camera.then && !cuts[i - 1].camera.then,
+    );
+    assert.ok(twins.length <= 1, `${STORIES[n].title}: ${twins.map((s) => s.says).join(' | ')}`);
+  });
+});
+
+test('a take over several lines is one piece: nobody vanishes, jumps or starts over', () => {
+  const id = (p) => p.as || p.who || `${p.kind}|${p.at}`;
+  const flat = (at) => (at.length > 2 ? [at[0], at[2]] : at);
+  let lines = 0;
+  plans.forEach((plan, n) => {
+    plan.shots.forEach((shot, i) => {
+      if (!shot.continues) return;
+      lines += 1;
+      const before = plan.shots[i - 1];
+      const where = `${STORIES[n].title}, shot ${i + 1}`;
+      const crowds = (s) => (s.crowds || []).map(({ began: _, ...c }) => c);
+      assert.deepEqual(crowds(shot), crowds(before), where);
+      const light = (s) => [s.mood, s.fill, (s.lights || []).map(({ at, power }) => [at, power])];
+      assert.deepEqual(light(shot), light(before), `${where}: the light stays`);
+      for (const key of ['people', 'animals', 'things', 'cars', 'effects']) {
+        const now = new Map((shot[key] || []).map((p) => [id(p), p]));
+        for (const old of before[key] || []) {
+          const p = now.get(id(old));
+          assert.ok(p, `${where}: ${id(old)} is gone`);
+          if (p.began) {
+            const { began: _, ...same } = p;
+            const { began = 0, ...first } = old;
+            assert.deepEqual([p.began, same], [began + 1, first], `${where}: ${id(old)} goes on`);
+          } else if (key === 'people' || key === 'animals') {
+            assert.ok(!old.to, `${where}: ${id(old)} was on the way somewhere`);
+            assert.deepEqual(flat(p.at), flat(old.at), `${where}: ${id(old)} stays where they are`);
+          }
+        }
+      }
+    });
+  });
+  assert.ok(lines > 40);
+});
+
+test('nobody stands in a car', () => {
+  const flat = (at) => (at.length > 2 ? [at[0], at[2]] : at);
+  plans.forEach((plan, n) => {
+    plan.shots.forEach((shot, i) => {
+      const cars = (shot.cars || []).filter((c) => !(c.y > 1.5)).map((c) => [c.kind || 'hatch', c.at, c.face || 0]);
+      if (!shot.place) cars.push(...PARKED.map(([kind, , x, z, face]) => [kind, [x, z], face]));
+      for (const p of [
+        ...(shot.people || []),
+        ...(shot.crowds || []).flatMap((c) => (c.spots || []).map((at) => ({ who: 'a guest', at }))),
+      ]) {
+        if (p.rides || p.do === 'sky-fall') continue;
+        for (const [kind, at, face] of cars)
+          assert.ok(inCar(...flat(p.at), kind, at, (face * Math.PI) / 180) <= 0.2, `${STORIES[n].title}, shot ${i + 1}: ${p.as || p.who}`);
+      }
+    });
+  });
+});
+
+test('when nobody runs, the police stop a snail', () => {
+  const tell = (...lines) => directTown({ title: 't', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings });
+  const plan = tell('In this town, running is illegal.', 'So nobody runs.', 'I was late for school.');
+  const snails = plan.shots.flatMap((s) => (s.things || []).filter((t) => t.kind === 'snail'));
+  assert.deepEqual(
+    snails.map((t) => t.ticket.replace(/\n/g, ' ')),
+    ['TOO FAST', 'TOO FAST AGAIN'],
+  );
+  assert.deepEqual(faults(plan), []);
+});
+
+test('a mayor who turns out to be a goose is there once', () => {
+  const plan = directTown(
+    { title: 't', cast: {}, scenes: ['Then the mayor did it.', 'In this town, the mayor is a goose,'].map((narration) => ({ narration })) },
+    { settings: { ...settings, shots: { least: 1, most: 2 } } },
+  );
+  assert.deepEqual(faults(plan), []);
+  assert.equal(plan.shots.at(-1).animals.filter((a) => a.as === 'mayor').length, 1);
+});
+
+test('a change by hand shows in its own line and leaves the other lines alone', () => {
+  const story = STORIES[1];
+  const usual = plans[1];
+  const line = 4;
+  for (const notes of [
+    { do: 'dance' },
+    { feel: 'cry' },
+    { hold: 'pizza' },
+    { camera: 'eyes' },
+    { who: 'grandma' },
+    { moment: 'launch' },
+    { crowd: 20 },
+    { again: 1 },
+  ]) {
+    const plan = withNotes(story, line, notes);
+    const what = JSON.stringify(notes);
+    const of = (p, i) => JSON.stringify(p.shots.filter((s) => s.line === i));
+    assert.notEqual(of(plan, line), of(usual, line), `${what} is seen`);
+    const others = story.scenes.map((_, i) => i).filter((i) => i !== line && of(plan, i) !== of(usual, i));
+    assert.ok(others.length <= 2, `${what} also changed lines ${others.map((i) => i + 1)}`);
+    assert.deepEqual(faults(plan), [], what);
+  }
+  // Another place counts until the story goes somewhere else.
+  const plan = withNotes(story, line, { place: 'club', light: 'night' });
+  assert.equal(plan.shots.find((s) => s.line === line).place, 'club');
+});
+
+test('everything in the lists of the page can be chosen for any line', () => {
+  const lists = {
+    who: choices.WHO,
+    do: choices.DOES,
+    feel: choices.FEELS,
+    hold: choices.HOLDS,
+    camera: choices.CLOSENESS,
+    moment: choices.MOMENT,
+    crowd: choices.CROWD,
+    place: choices.PLACE,
+    light: choices.LIGHT,
+  };
+  let turn = 0;
+  for (const [key, list] of Object.entries(lists)) {
+    for (const value of Object.keys(list)) {
+      const n = turn % STORIES.length;
+      const line = (turn * 7) % STORIES[n].scenes.length;
+      turn += 1;
+      const notes = choices.cleanNotes({ [key]: value });
+      assert.ok(notes && key in notes, `${key}=${value} is kept`);
+      assert.deepEqual(faults(withNotes(STORIES[n], line, notes)), [], `${key}=${value} in ${STORIES[n].title}, line ${line + 1}`);
+    }
+  }
+  assert.equal(choices.cleanNotes({ place: 'the moon', do: 'constructor', camera: 5 }), null);
+});
+
+test('the weather in the words is the weather in the picture, until something else is said', () => {
+  const lines = [
+    ['In this town, it rains every day.', 'rain', ['rain']],
+    ['So everybody owns a boat.', 'rain', ['rain']],
+    ['Then it snowed.', 'snow', ['snow']],
+    ['The mayor blamed me.', 'snow', ['snow']],
+    ['Then the sun came out.', 'day', []],
+  ];
+  const plan = directTown({ title: 'weather', scenes: lines.map(([narration]) => ({ narration })) }, { settings });
+  const falling = (s) => (s.effects || []).map((e) => e.kind).filter((kind) => kind === 'rain' || kind === 'snow');
+  assert.deepEqual(
+    plan.shots.map((s) => [s.says, s.mood, falling(s)]),
+    lines,
+  );
+  const hats = directTown({ title: 'hats', scenes: [{ narration: 'In this town, it rained hats.' }] }, { settings });
+  assert.deepEqual(falling(hats.shots[0]), [], 'hats fall from a dry sky');
+});
+
+test('strange, short and empty lines still make a plan', () => {
+  for (const lines of [
+    ['Hi.'],
+    ['In this town, it rains.', '', '"', 'And?'],
+    ['In this town, 404 geese owe me $5.', 'constructor.', 'Hé, señor Müller!'],
+    ['x'.repeat(400)],
+  ]) {
+    const scenes = lines.map((narration) => ({ narration }));
+    assert.deepEqual(faults(directTown({ title: 't', cast: {}, scenes }, { settings })), [], lines.join('|'));
+  }
+});
+
+test('moments can be words, numbers and both', () => {
+  const words = [
+    ['a', 1, 1.2],
+    ['kid', 1.2, 1.5],
+    ['falls', 1.6, 2],
+    ['a', 2.1, 2.2],
+  ].map(([text, start, end]) => ({ text, start, end }));
+  const when = clockOf({ from: 1, to: 3, words });
+  const near = (moment, seconds) => assert.ok(Math.abs(when(moment) - seconds) < 1e-9, `${moment} is ${when(moment)}`);
+  near('kid', 0.2);
+  near('kid.end', 0.5);
+  near('a#2', 1.1);
+  near('falls+0.4-0.1', 0.9);
+  near('end-0.5', 1.5);
+  near('start+0.25', 0.25);
+  near(0.7, 0.7);
+  assert.equal(when(undefined, 9), 9);
+  assert.throws(() => when('goose'), /"goose" is not said in this shot/);
+});
+
+test('words that were heard wrong still get their time', () => {
+  const heard = [
+    ['In', 0.1, 0.2],
+    ['this', 0.2, 0.4],
+    ['town', 0.4, 0.8],
+    ['us', 1, 1.2],
+    ['falls', 1.6, 2],
+  ].map(([text, start, end]) => ({ text, start, end }));
+  const words = matchWords(wordsOf('In this town, "huss" everybody falls.'), heard, 0, 2.2);
+  assert.deepEqual(
+    words.map((w) => Number(w.start.toFixed(1))),
+    [0.1, 0.2, 0.4, 1, 1.2, 1.6],
+  );
+  assert.ok(words.every((w, i) => w.end > w.start && (!i || w.start >= words[i - 1].start)));
+  // Nothing heard at all: the time is shared.
+  const guessed = matchWords(wordsOf('one two three'), [], 0, 1.5);
+  assert.ok(guessed.every((w, i) => w.end > w.start && (!i || w.start >= guessed[i - 1].end)) && guessed[2].end <= 1.5);
+  assert.deepEqual(wordsOf('Forty-one sons!'), ['Forty-', 'one', 'sons!']);
+});
+
+test('cuts follow the words', () => {
+  const cuts = cutsOf([{ says: 'a' }, { says: 'b', hold: 0.6 }, { lasts: 1.5 }], [{ start: 0.1, end: 1 }, { start: 1.4, end: 2 }, null]);
+  assert.deepEqual(cuts, [
+    { from: 0, to: 1.35 },
+    { from: 1.35, to: 2.6 },
+    { from: 2.6, to: 4.1 },
+  ]);
+});
+
+test('captions come in small groups, and stay off faces', () => {
+  const said = wordsOf('In this town, every time you lie, a goose appears. So nobody lies.');
+  let at = 0;
+  const words = said.map((text, i) => ({ text, start: at, end: (at += 0.25), shot: i < 10 ? 0 : 1 }));
+  for (const most of [1, 2, 4]) {
+    const groups = groupWords(
+      words.map((w) => ({ ...w })),
+      { most, letters: Math.max(15, most * 4 - 1) },
+    );
+    assert.ok(
+      groups.every((g) => g.words.length <= most),
+      `at most ${most}`,
+    );
+    assert.deepEqual(
+      groups.flatMap((g) => g.words.map((w) => w.text)).join(' '),
+      'In this town every time you lie a goose appears So nobody lies',
+    );
+    assert.ok(
+      groups.every((g, i) => g.end > g.start && (!i || g.start >= groups[i - 1].end - 1e-6)),
+      'one group at a time',
+    );
+  }
+  const covers = (y, box) => y + 0.075 > box.top && y - 0.075 < box.bottom;
+  const face = { left: 0.3, right: 0.7, top: 0.55, bottom: 0.75 };
+  assert.ok(!covers(placeCaption([face]), face));
+  // A face that fills the picture: over the forehead, not over the eyes or the mouth.
+  const huge = { left: -0.1, right: 1.1, top: 0.05, bottom: 0.85 };
+  assert.ok(placeCaption([huge]) < huge.top + 0.36 * 0.8);
+});
+
+test('a body goes over a curb in small steps, and never down the side of the tower', () => {
+  for (const [from, to] of [
+    [0, 16],
+    [16, 0],
+  ]) {
+    let last = slope(from, 40);
+    for (let i = 1; i <= 400; i += 1) {
+      const now = slope(from + ((to - from) * i) / 400, 40);
+      assert.ok(Math.abs(now - last) < 0.03, 'no jump at the edge of the road or the lawn');
+      last = now;
+    }
+    assert.equal(last, ground(to, 40));
+  }
+  assert.ok(Math.abs(slope(TOWER.at[0] + TOWER.reach - 0.2, TOWER.at[1]) - TOWER.high) < 1e-6);
+});
+
+const directLines = (...lines) => directTown({ title: 'test', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings });
+
+test('stairs and a toilet come to life when the story lets them, and only then', () => {
+  const plan = directLines(
+    'In this town, stairs only work if you compliment them.',
+    'The stairs said, "You said that yesterday."',
+    'I said, "Nice railing?"',
+    'Then the stairs ran away.',
+    'So I chased them.',
+    'They carried me all the way up.',
+    'I opened the door to the toilet.',
+    'The toilet said, "And what about me?"',
+  );
+  assert.deepEqual(faults(plan), []);
+  const shot = (words) => plan.shots.find((s) => s.says.includes(words));
+  const alive = (words, kind) => shot(words).animals.find((a) => a.kind === kind);
+  assert.ok(alive('stairs only work', 'stairs'), 'they are there from the first line on');
+  assert.ok(alive('You said that', 'stairs').talk, 'they move their own mouth');
+  assert.ok(!everybody(shot('You said that')).some((p) => p.who && p.talk), 'and nobody else does');
+  assert.ok(alive('Nice railing', 'stairs'), 'whoever is spoken to is in the picture');
+  assert.equal(alive('ran away', 'stairs').do, 'run');
+  assert.ok(alive('chased them', 'stairs'), '"them" are the stairs');
+  assert.equal(shot('carried me').people.find((p) => p.who === 'kevin').rides, 'stairs');
+  assert.ok(alive('opened the door', 'toilet'), 'whoever speaks next stands behind the door');
+  assert.ok(alive('what about me', 'toilet').talk);
+
+  const plain = directLines('In this town, nobody can be late.', 'I went up the stairs.', 'Then I ran to the toilet.');
+  for (const s of plain.shots) assert.ok(!everybody(s).some((a) => ['stairs', 'toilet'].includes(a.kind)), s.says);
+});
+
+test('whoever says something to me looks at me, whatever name is in it', () => {
+  const plan = directLines(
+    'In this town, kids fall from the sky.',
+    'A kid landed in the wedding cake.',
+    'He looked at me and said, "Dad?"',
+    'I said, "I am nine."',
+  );
+  const people = everybody(plan.shots.find((s) => s.says.includes('Dad?')));
+  assert.equal(people.find((p) => p.talk).look, 'kevin');
+  assert.ok(!people.some((p) => p.who === 'dad'), 'so nobody sends for the real one');
+});
+
+test('nobody moves their lips when a thing without a face talks', () => {
+  const plan = directLines('In this town, kitchens have opinions.', 'The fridge said, "Close me."', 'I said, "Sorry."');
+  const talking = (words) => everybody(plan.shots.find((s) => s.says.includes(words))).filter((p) => p.talk);
+  assert.equal(talking('Close me').length, 0);
+  assert.deepEqual(talking('Sorry').map(nameOf), ['kevin']);
+});
+
+test('episode settings follow each other and stay sensible', () => {
+  const usual = adjustSettings({});
+  assert.deepEqual(
+    [usual.length.ideal, usual.words, usual.shots, usual.jokes, usual.narrator.wordsAMinute],
+    [70, { least: 190, most: 220 }, { least: 15, most: 25 }, { least: 4, most: 6 }, 210],
+  );
+  assert.equal(usual.picture.fps, 30);
+  assert.ok(lineCount(usual) >= 30 && lineCount(usual) <= 40, `${lineCount(usual)} lines`);
+  const short = adjustSettings(usual, { length: { ideal: 35 } });
+  assert.ok(short.length.least < 35 && short.length.most > 35);
+  assert.ok(short.words.most < 120 && short.words.least > 80, 'a shorter video has fewer words');
+  assert.ok(short.shots.most < usual.shots.most);
+  const slow = adjustSettings(usual, { narrator: { wordsAMinute: 180 } });
+  assert.ok(slow.words.most < usual.words.most, 'a slower narrator says fewer words in the same time');
+  assert.equal(slow.length.ideal, 70);
+  const wild = adjustSettings(usual, {
+    length: { ideal: 9000 },
+    words: { least: 'x', most: -4 },
+    narrator: { pitch: 99, wordsAMinute: 'fast' },
+    captions: { most: 40 },
+    picture: { fps: 7 },
+    evil: true,
+  });
+  assert.equal(wild.length.ideal, 120);
+  assert.ok(wild.words.least <= wild.words.most && wild.words.least >= 20);
+  assert.ok(wild.narrator.pitch <= 2 && Number.isFinite(wild.narrator.wordsAMinute));
+  assert.ok(wild.captions.most <= 5 && [30, 60].includes(wild.picture.fps));
+  assert.ok(!('evil' in wild));
+  assert.deepEqual(adjustSettings(wild, { standard: true }), usual);
+});

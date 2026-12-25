@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nostalgia Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Nostalgia Studio</h1>
+    <span class="badge" id="engine">Checking the AI tools</span>
+    <button id="quit" class="quiet">Quit</button>
+  </header>
+
+  <p id="offline" class="banner bad" hidden>Nostalgia Studio is not running. Open it again from its icon, then reload this page.</p>
+  <p id="missing" class="banner bad" hidden></p>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <button id="new" class="primary wide">New video</button>
+      <ul id="project-list" class="project-list"></ul>
+    </aside>
+
+    <main>
+      <form id="new-form" class="card new-form">
+        <div class="kinds" role="radiogroup" aria-label="What do you want to make?">
+          <label><input type="radio" name="kind" value="story" checked> <span><strong>Funny weird story</strong> A town with one strange rule</span></label>
+          <label><input type="radio" name="kind" value="star"> <span><strong>Use my picture</strong> Whoever is in it becomes the star</span></label>
+          <label><input type="radio" name="kind" value="own"> <span><strong>Use my video</strong> Adds a high voice and captions</span></label>
+          <label><input type="radio" name="kind" value="memory"> <span><strong>A memory</strong> Something you remember</span></label>
+        </div>
+        <div class="for-star star-picture">
+          <h2>Who is the star?</h2>
+          <button type="button" id="star-pick" class="star-pick"><img id="star-preview" alt="" hidden><span id="star-text">Choose a picture, or paste one here</span></button>
+          <input type="file" id="star-file" accept="image/*" hidden>
+          <p class="hint">Use a clear picture with only the star in it. A photo of a real person becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
+        </div>
+        <div class="for-own star-picture">
+          <h2>Which video?</h2>
+          <button type="button" id="own-pick" class="star-pick"><video id="own-preview" muted playsinline hidden></video><span id="own-text">Choose a video you filmed</span></button>
+          <input type="file" id="own-file" accept="video/*,.mov,.mp4,.m4v" hidden>
+          <p class="hint">Up to 3 minutes. The app makes your voice high and writes what you say on the screen. You can add music too. Your picture stays as you filmed it.</p>
+        </div>
+        <div class="not-own">
+        <h2 id="idea-title">What do you remember?</h2>
+        <textarea id="idea" rows="5" maxlength="1500" required
+          placeholder="Building a blanket fort with my sister on a rainy Saturday in 1998, with torches and a stack of comics"></textarea>
+        <div class="row" id="surprise-row"><button type="button" id="surprise">Surprise me</button><button type="button" id="huss">Use the huss story</button></div>
+        <p class="hint" id="idea-hint"></p>
+        </div>
+        <div class="fields not-own">
+          <label class="not-film">Length
+            <select id="scene-count"></select>
+          </label>
+          <label>Look <select id="new-look" class="looks"></select></label>
+          <label class="for-memory">Year, if you know it
+            <input id="new-year" type="number" min="1900" max="2030" placeholder="1997">
+          </label>
+          <label>Voice <select id="new-voice" class="voices"></select></label>
+        </div>
+        <details class="for-film">
+          <summary id="usual-summary">Episode settings</summary>
+          <div id="usual-panel"></div>
+        </details>
+        <details class="for-ai not-own">
+          <summary>More choices</summary>
+          <div class="fields">
+            <label class="for-shorts for-ai">Movement
+              <select id="new-movement">
+                <option value="none">Zoom on every picture (fastest)</option>
+                <option value="few" selected>A few shots really move</option>
+                <option value="all">Every shot really moves (slowest)</option>
+              </select>
+            </label>
+            <label class="for-memory">Camera
+              <select id="new-view">
+                <option value="yes">Through your own eyes</option>
+                <option value="no">Watching the scene</option>
+              </select>
+            </label>
+          </div>
+        </details>
+        <div class="row">
+          <button class="primary big" name="go" value="video">Make my video</button>
+          <button class="big not-own" name="go" value="pictures">Show me the pictures first</button>
+        </div>
+        <p class="hint for-film">First you get a small, quick preview. When you like it, one more button makes the full video.</p>
+        <p class="hint">It's free and made on this Mac. You can change any part afterwards.</p>
+      </form>
+
+      <section id="project" hidden>
+        <input id="title" class="title-input" maxlength="80" aria-label="Video title">
+        <p id="idea-line" class="hint"></p>
+        <p id="notice" class="banner" hidden></p>
+
+        <div class="card" id="progress" hidden>
+          <div class="between"><strong id="step" aria-live="polite"></strong><button id="stop">Stop</button></div>
+          <progress id="bar" max="1"></progress>
+          <p class="hint" id="progress-note"></p>
+        </div>
+        <p id="failed" class="banner bad" role="alert" hidden></p>
+
+        <div class="card" id="film" hidden></div>
+
+        <div id="workspace">
+          <div class="card actions" id="actions">
+            <p id="todo"></p>
+            <div class="row">
+              <button id="make" class="primary big">Make my video</button>
+              <button id="make-pictures" class="big">Make the pictures first</button>
+            </div>
+          </div>
+
+          <div class="between"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
+          <div id="about" class="for-film"></div>
+          <div class="for-own">
+            <p class="hint">Fix any word that was heard wrong. Empty a line to leave it out.</p>
+            <div id="lines" class="lines"></div>
+          </div>
+          <div id="shots" class="shots"></div>
+          <button id="add-shot" class="not-own">Add a shot</button>
+
+          <details class="card for-3d">
+            <summary>Characters</summary>
+            <p class="hint">Change someone here and they change in every shot.</p>
+            <div id="cast" class="cast"></div>
+            <div class="row"><button id="add-character">Add a character</button></div>
+          </details>
+
+          <details class="card for-film">
+            <summary>Episode settings</summary>
+            <div id="episode-panel"></div>
+          </details>
+
+          <details class="card">
+            <summary id="voice-title">Voice, music and look</summary>
+            <label class="for-ai not-own">What stays the same in every shot
+              <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
+            </label>
+            <div class="fields">
+              <label class="for-memory">Year <input id="year" type="number" min="1900" max="2030"></label>
+              <label class="not-own">Look <select id="look" class="looks"></select></label>
+              <label class="for-ai not-own">Clip quality
+                <select id="quality">
+                  <option value="full">Best</option>
+                  <option value="draft">Quick draft</option>
+                </select>
+              </label>
+              <label class="not-own">Voice <select id="voice" class="voices"></select></label>
+              <label class="not-film">How high the voice is
+                <select id="pitch">
+                  <option value="1">Normal</option>
+                  <option value="1.15">A bit higher</option>
+                  <option value="1.3">High</option>
+                  <option value="1.4">High, like the town shorts</option>
+                  <option value="1.5">Squeaky</option>
+                  <option value="1.75">Very squeaky</option>
+                </select>
+              </label>
+              <label class="for-shorts not-film" id="tune-choice">Background music
+                <select id="tune">
+                  <option value="none">No music</option>
+                  <option value="piano">Calm piano</option>
+                </select>
+              </label>
+              <label>How loud the music is
+                <select id="musicLevel">
+                  <option value="quiet">Quiet</option>
+                  <option value="normal">Louder</option>
+                  <option value="loud">Loud</option>
+                </select>
+              </label>
+            </div>
+            <label class="tick for-memory"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
+            <label class="tick for-ai not-own"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
+            <label class="tick"><input type="checkbox" id="captions"> Show the words on screen</label>
+            <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add sound effects</label>
+            <div class="row" id="music"></div>
+          </details>
+
+          <details class="card">
+            <summary>Start over, delete and cost</summary>
+            <div class="row">
+              <button id="rewrite" class="not-own">Write new shots from the idea</button>
+              <button id="test-export" class="not-own not-film">Make a silent test with coloured cards</button>
+              <button id="delete" class="danger">Delete this video</button>
+            </div>
+            <div id="tests" class="hint"></div>
+            <h3>Cost</h3>
+            <p id="cost" class="hint"></p>
+          </details>
+        </div>
+      </section>
+    </main>
+  </div>
+  <input type="file" id="file" hidden>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

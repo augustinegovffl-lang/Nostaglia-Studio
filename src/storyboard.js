@@ -1,0 +1,277 @@
+// Storyboards: options, validation, prompts for the AI models, and a built-in template
+// for when the local AI writer isn't available. No network.
+import crypto from 'node:crypto';
+import { cleanStage } from '../public/stage-words.js';
+import { cleanNotes } from '../public/film/choices.js';
+import { newId } from './storage.js';
+
+export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
+
+export const LIMITS = {
+  minScenes: 1,
+  maxScenes: 40,
+  minDuration: 1,
+  maxDuration: 5, // the longest clip planned for a 24 GB Mac
+  maxIdea: 1500,
+  maxText: 900,
+};
+
+export const LOOKS = {
+  film: { label: 'Realistic film', prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.' },
+  camcorder: { label: '90s home video', prompt: 'Looks like a frame from a 1990s family camcorder tape: soft focus, slightly washed colours, gentle video noise, natural room light.' },
+  super8: { label: 'Super 8', prompt: 'Looks like Super 8 home movie film: warm faded colours, heavy fine grain, soft edges, glowing highlights.' },
+  disposable: { label: 'Disposable camera', prompt: 'Looks like a late 1990s disposable camera photo: direct flash, strong colours, dark corners, visible grain.' },
+  // Drawn and built worlds. These are the app's own designs, not those of an existing game or show.
+  cartoon: {
+    label: 'Cartoon',
+    drawn: true,
+    writer: 'a hand-drawn 2D cartoon with big expressive faces',
+    prompt: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, big expressive faces, simple painted background.',
+  },
+  // Styles for the star of a picture. Each one is clearly made, never a photo.
+  clay: {
+    label: 'Clay', drawn: true, writer: 'stop-motion clay figures on small handmade sets',
+    prompt: 'Original stop-motion clay animation: chunky modelling clay figures with visible fingerprints, round eyes, small handmade sets, soft studio light.',
+  },
+  film3d: {
+    label: '3D animated film', drawn: true, writer: 'a colourful 3D animated family film',
+    prompt: 'Original 3D animated family film: stylised characters with big expressive eyes and simple rounded shapes, soft bright light, rich colours.',
+  },
+  anime: {
+    label: 'Anime', drawn: true, writer: 'hand-drawn Japanese-style animation',
+    prompt: 'Original Japanese-style hand-drawn animation: clean ink lines, cel shading, large expressive eyes, detailed painted background.',
+  },
+  comic: {
+    label: 'Comic book', drawn: true, writer: 'a bold printed comic book',
+    prompt: 'Original comic book art: thick ink outlines, flat bold colours, halftone dots, dramatic angles, one single full picture without panels or speech bubbles.',
+  },
+  puppet: {
+    label: 'Puppets', drawn: true, writer: 'felt hand puppets on a small stage set',
+    prompt: 'Original felt and fleece hand puppets with yarn hair, button noses and wide mouths, stitched clothes, a small handmade stage set, soft studio light.',
+  },
+  painting: {
+    label: 'Painting', drawn: true, writer: 'a storybook painted in gouache',
+    prompt: 'Original storybook painting in thick gouache: visible brush strokes, simplified shapes, warm colours, textured paper.',
+  },
+  pixel: {
+    label: 'Pixel art', drawn: true, writer: 'detailed pixel art',
+    prompt: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges, simple characters.',
+  },
+  real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
+  // Filmed in 3D by the app itself, by a director that reads the story (src/town-director.js) and the film engine in public/film.
+  town: { label: 'Film town (best)', drawn: true, stage: true, film: true },
+  // Built in 3D by the app itself (public/stage.js), so characters look the same in every shot.
+  toys: { label: 'Blocky 3D world', drawn: true, stage: true },
+  cubes: { label: 'Cube 3D world', drawn: true, stage: true },
+};
+export const isStage = (options) => LOOKS[options.look].stage === true;
+export const isFilm = (options) => LOOKS[options.look].film === true;
+const isDrawn = (o) => LOOKS[o.look].drawn === true;
+const NO_TEXT = 'No text, no captions, no logos.';
+
+const STORY_PITCH = 1.4;
+const PERSON_LOOK = 'film3d';
+const OTHER_3D = 'toys'; // for videos that the film look can't make
+export const DEFAULTS = {
+  kind: 'memory', // or 'story': a funny "In this town" short, 'star': a funny short about somebody in a picture,
+  // or 'own': a clip the person filmed, with a high voice, captions and music
+  person: false, // the picture shows a real person, who is only ever shown as a made character
+  movement: 'few', // in stories, how many shots use the slow video model: none, few or all
+  effects: true, // stories only: whooshes
+  tune: 'none', // the built-in music behind short videos: piano or none
+  musicLevel: 'quiet', // quiet, normal or loud
+  look: 'film',
+  firstPerson: true,
+  sameLook: true, // use the first picture as the reference for the others
+  people: '',
+  year: null, // when it happened; decides what the objects look like
+  quality: 'full',
+  voice: '', // name of a Mac voice, or empty for none
+  pitch: 1, // how much higher the voice is played, 1 to 2
+  captions: true,
+};
+
+const BEATS = [
+  ['The hook', (idea) => `Remember ${idea}?`, 'the first glimpse of it, up close', 'Hands slowly reach towards it. Quiet room sound.'],
+  ['The setting', () => 'It always started the same way.', 'the whole place where it happened, seen from the doorway', 'A slow step forward into the room. Soft footsteps.'],
+  ['The details', () => 'The little things nobody else noticed.', 'small worn objects from that time on a table', 'Dust drifts through the light. A clock ticks.'],
+  ['The moment', () => 'And for a second, everything felt simple.', 'the single most memorable moment', 'A slow push in. Warm, quiet sound.'],
+  ['The company', () => 'Someone was always there with you.', 'a friend sitting beside you, seen from the side', 'The friend turns and smiles. Soft laughter.'],
+  ['The ritual', () => 'You knew every step by heart.', 'hands in the middle of doing it', 'The hands move calmly and surely. Small clicks and rustles.'],
+  ['The light', () => 'The afternoon felt endless.', 'low sunlight through a window onto the floor', 'Curtains sway a little. Birds outside.'],
+  ['The sound', () => 'You could hear it from the next room.', 'a hallway leading to a glowing open door', 'A slow walk towards the glow. Muffled sound grows clearer.'],
+  ['The end of the day', () => 'Then somebody called you home.', 'the street outside at dusk with porch lights on', 'The lights flicker on one by one. Crickets.'],
+  ['The quiet', () => 'You never knew it was the last time.', 'the same place, now empty and still', 'Nothing moves except dust in the light. Silence.'],
+  ['The return', (idea) => `We grew up. But ${idea} never really left.`, 'the same thing today, a little faded', 'Hands pick it up gently. A soft breath.'],
+];
+const LAST = ['Call back', () => 'Who was there with you?', 'a wide last look back at the whole scene', 'The camera slowly drifts away. The sound fades.'];
+
+export function cleanIdea(raw) {
+  return String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.maxIdea);
+}
+
+export function generateStoryboard(rawIdea, sceneCount = 5) {
+  const idea = cleanIdea(rawIdea);
+  if (!idea) throw new Error('idea is required');
+  const count = sceneTotal(sceneCount);
+  // The hook always comes first and the closing beat last.
+  const beats = count >= 2 ? [...BEATS.slice(0, count - 1), LAST] : [BEATS[0]];
+  const short = idea.length > 80 ? 'those days' : idea.replace(/[.!?]+$/, '');
+  return sanitizeScenes(beats.map(([title, narration, visual, motion]) => ({
+    title,
+    narration: narration(short),
+    visual: `${idea}: ${visual}.`,
+    motion,
+    durationSec: LIMITS.maxDuration,
+  })));
+}
+
+export const sceneTotal = (n) => clampInt(n, LIMITS.minScenes, LIMITS.maxScenes, 5);
+
+// Validate and normalise scenes coming from the browser or the AI writer.
+export function sanitizeScenes(scenes) {
+  if (!Array.isArray(scenes)) throw new Error('scenes must be an array');
+  if (scenes.length > LIMITS.maxScenes) throw new Error(`at most ${LIMITS.maxScenes} scenes`);
+  const seen = new Set();
+  return scenes.map((s, i) => {
+    let id = typeof s?.id === 'string' && /^[a-z0-9-]{1,64}$/.test(s.id) ? s.id : newId();
+    if (seen.has(id)) id = newId();
+    seen.add(id);
+    return {
+      id,
+      title: text(s?.title, 80) || `Shot ${i + 1}`,
+      narration: text(s?.narration, 400),
+      visual: text(s?.visual, LIMITS.maxText),
+      motion: text(s?.motion, LIMITS.maxText),
+      stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks
+      notes: cleanNotes(s?.notes), // what somebody changed by hand, for the film look
+      still: s?.still === true, // a picture that the app zooms, instead of a clip
+      durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
+      color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
+    };
+  });
+}
+
+// Merge options from the browser over the current ones, ignoring anything invalid.
+export function sanitizeOptions(input = {}, current = {}) {
+  const o = { ...DEFAULTS, ...current };
+  // "In this town" shorts are known for a fast, high voice, so new stories start with one.
+  if (['story', 'star', 'own'].includes(input.kind) && current.pitch === undefined) o.pitch = STORY_PITCH;
+  if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
+  if (['memory', 'story', 'star', 'own'].includes(input.kind)) o.kind = input.kind;
+  if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
+  if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
+  if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
+  if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person']) {
+    if (typeof input[key] === 'boolean') o[key] = input[key];
+  }
+  if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
+  if (input.year !== undefined) o.year = cleanYear(input.year);
+  if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
+  if (o.kind !== 'memory') o.firstPerson = false;
+  // The film town has its own people, so it only tells "In this town" stories.
+  if (isFilm(o) && o.kind !== 'story') o.look = o.kind === 'memory' ? DEFAULTS.look : OTHER_3D;
+  // A real person never appears as if filmed, whatever the page asks for.
+  if (current.person) o.person = true;
+  if (o.person && !isDrawn(o)) o.look = PERSON_LOOK;
+  if (typeof input.voice === 'string' && !input.voice.startsWith('-')) o.voice = text(input.voice, 80);
+  return o;
+}
+
+// ---------- Prompts ----------
+export function cleanYear(value) {
+  const year = Number(value);
+  return Number.isInteger(year) && year >= 1900 && year <= 2030 ? year : null;
+}
+export const yearIn = (text) => cleanYear(/\b(19\d\d|20[0-3]\d)\b/.exec(text)?.[1]);
+
+function pointOfView(options, visual) {
+  if (!options.firstPerson) return '';
+  // Half-seen hands and legs come out misshapen, so show hands clearly or not at all.
+  const hands = /\bhands?\b/i.test(visual)
+    ? `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`
+    : "None of the viewer's own body is in the picture.";
+  return `First-person view through the viewer's own eyes, at eye level. ${hands} The viewer's face and legs are never seen.`;
+}
+
+// Picture models draw today's version of an object unless told what it looked like then.
+const THEN = [
+  { word: /\b(tv|television|telly)\b/i, until: 1964, looks: 'The television is a small black-and-white set in a wooden cabinet.' },
+  { word: /\b(tv|television|telly)\b/i, from: 1965, until: 2004, looks: 'The television is a heavy, bulky tube set with a deep plastic back, a thick frame and a small curved glass screen.' },
+  { word: /\b(video ?games?|game console|console|controllers?|gamepads?)\b/i, from: 1983, until: 2004, looks: 'The game console is a plain plastic box with corded controllers. The television is switched on and glowing with a simple made-up game of blocky coloured shapes.' },
+  { word: /\b(computer|pc|monitor)\b/i, from: 1983, until: 2003, looks: 'The computer is a beige desktop with a deep, bulky tube monitor.' },
+  { word: /\b(phone|telephone)\b/i, until: 1999, looks: 'The telephone is a landline with a coiled cord.' },
+];
+
+function period(year, visual) {
+  if (!year) return '';
+  const objects = THEN.filter((t) => t.word.test(visual) && year >= (t.from ?? 0) && year <= t.until).map((t) => t.looks);
+  return [`The year is ${year}. Everything in the room or street is ordinary, used and from that time.`, ...objects].join(' ');
+}
+
+export function picturePrompt(scene, options, withReference) {
+  const reference = withReference && options.kind === 'star'
+    ? 'Image 1 shows the main character. Keep them exactly as recognisable as in image 1: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image 1. Create a completely new picture:'
+    : withReference && options.kind === 'story'
+    ? 'Use image 1 only as the reference for the art style, the town and anyone described again here. Leave out everyone else from image 1. Create a completely new picture with a new camera position:'
+    : withReference ? 'Use image 1 only as the reference for the people, their clothing, the period and the colours. Create a completely new picture with a new camera position:'
+    : '';
+  // Anyone mentioned here turns up in the picture, so stories describe people only in their own shots.
+  const only = options.kind !== 'memory' ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
+  // The word STAR itself would end up painted on things.
+  const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
+  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, NO_TEXT]
+    .filter(Boolean).join(' ');
+}
+
+// The star of the user's picture, redrawn once in the chosen style. Every shot copies this one.
+export const starPrompt = (options) => [
+  options.person
+    ? 'Turn the person in image 1 into an original made character. Keep what makes them easy to recognise: the same hairstyle and hair colour, the same skin colour, the same expression and the same clothes in the same colours. Add nothing to the face or head that image 1 does not show.'
+    : 'Show the main subject of image 1 again, easy to recognise: the same colours, markings, shape, clothes and details.',
+  'Only this one subject, the whole of it from top to bottom, in the middle, facing the viewer, on a plain light background.',
+  LOOKS[options.look].prompt, NO_TEXT,
+].join(' ');
+
+export const editPrompt = (instruction) =>
+  `${instruction} Keep everything else in image 1 exactly the same: people, faces, hands, clothing, place, light and framing. ${NO_TEXT}`;
+
+export const clipPrompt = (scene, options) => [
+  'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
+  'One continuous shot, no cuts, no scene change.',
+  isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
+  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : 'Slow, steady camera.',
+  scene.motion || 'Very small natural movement. Quiet room sound.',
+  isDrawn(options) ? 'Playful matching sounds, no speech, no music.' : 'Natural sound only, no speech, no music.',
+].filter(Boolean).join(' ');
+
+// Fingerprints of what a picture or clip was made from. A changed one needs making again.
+export const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+export const pictureKey = (scene, o, star) => fingerprint(
+  scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
+  ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
+);
+export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson);
+
+export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 3', scene.stage, cast, o.look, seconds);
+
+export function totalDuration(scenes) {
+  return scenes.reduce((sum, s) => sum + s.durationSec, 0);
+}
+
+function text(v, max) {
+  return String(v ?? '').trim().slice(0, max);
+}
+
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, n)) * 10) / 10;
+}
+
+function clampInt(v, min, max, fallback) {
+  const n = Number.parseInt(v, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
