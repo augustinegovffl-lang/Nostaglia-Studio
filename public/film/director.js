@@ -412,6 +412,7 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
           f.smile = -0.12;
           f.blush = Math.max(f.blush, 0.25);
         }
+      if (f.tears > 0.05) f.flow = (T * 1.8) % 1;
       person.face.show(f);
       person.curl(f.smile);
       return p;

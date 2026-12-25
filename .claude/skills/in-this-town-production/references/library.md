@@ -31,7 +31,7 @@ The nine regulars have their own way of standing (`MANNER`): `stand` is enough. 
 
 `calm deadpan happy smile laugh grin sweet proud smug sleepy bored shocked scared scream panic worried sad cry angry furious yell stern suspicious confused dizzy puffed huss hopeful wise`
 
-A moustache covers the mouth, so its ends say the same thing: they go up with a smile and hang down when somebody is sad.
+A moustache covers the mouth, so its ends say the same thing: they go up with a smile and hang down when somebody is sad. With `cry`, tears run down both cheeks to the chin, so the face has to be seen from the front.
 
 ## People
 

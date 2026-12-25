@@ -1190,7 +1190,7 @@ export const SCENES = {
       { at: [1.7, 4.9, 4.4], tint: '#ffe6c4', power: 46, reach: 13 },
       { at: [3.4, 5.4, 1.8], tint: '#fff1da', power: 15, reach: 12 },
     ];
-    if (poor !== greg) c.put(poor, { at: [cell[0] + 1.2, -0.62], face: 212, do: 'wail', feel: 'cry', look: [cell[0], 3, cell[1]] });
+    if (poor !== greg) c.put(poor, { at: [cell[0] + 1.18, -0.5], face: 312, do: 'wail', feel: 'cry', look: 'nothing' });
     c.sound('metal-smash', T, { gain: -18 });
     c.sound('rattle-1', `${T}+0.1`, { gain: -11 });
     c.sound('thud-2', `${c.last}+0.2`, { gain: -5 });
@@ -1210,9 +1210,9 @@ export const SCENES = {
         {
           at: `${c.last.replace(/\.end$/, '')}-0.12`,
           in: 0.18,
-          eye: [4.5, 3.4, 6.4],
-          aim: [4.96, 3.15, -3.2],
-          lens: 40,
+          eye: [4.55, 3.4, 6.6],
+          aim: [5.26, 3.15, -3.2],
+          lens: 42,
           focus: [4.55, 3, -3.2],
           soft: 0.006,
         },

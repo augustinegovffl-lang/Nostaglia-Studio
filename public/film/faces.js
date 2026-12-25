@@ -22,6 +22,7 @@ const REST = {
   skew: 0,
   blush: 0,
   tears: 0,
+  flow: 0, // how far the tears have run, from 0 to 1 and again
   sweat: 0,
   wobble: 0,
   clench: 0,
@@ -121,6 +122,7 @@ export function drawFace(canvas, style, f) {
         ])
           oval(256 + s * 138 + x, 296 + y, 9, 9, 'rgba(150,84,48,.55)');
     }
+  if (f.tears > 0.05) for (const s of [-1, 1]) weep(g, f, [256 + s * (gap + (dots ? 4 : 12)), eyeY + 12], 256 + s * (dots ? 138 : 152));
   // Eyes
   if (style.eyes !== 'shades')
     for (const s of [-1, 1]) {
@@ -165,12 +167,6 @@ export function drawFace(canvas, style, f) {
       if (f.lid > 0.06) line(`M ${x - w * 0.62} ${lidY} L ${x + w * 0.62} ${lidY}`, dots ? 11 : 13);
       if (f.low > 0.2) line(`M ${x - w * 0.42} ${lowY} Q ${x} ${lowY - 5} ${x + w * 0.42} ${lowY}`, 8);
       if (style.lashes) line(`M ${x + s * w * 0.5} ${lidY + 12} l ${s * 20} -12`, 9);
-      if (f.tears > 0.1) {
-        g.fillStyle = 'rgba(110,190,255,.85)';
-        g.beginPath();
-        g.roundRect(x - 17, y + 16, 34, 190, 15);
-        g.fill();
-      }
     }
   // Brows
   if (style.eyes !== 'shades' || f.browY > 12)
@@ -212,6 +208,30 @@ export function drawFace(canvas, style, f) {
     }
 }
 
+// A stream of tears from one eye, past the corner of the mouth and down to the chin. The light in it runs down.
+function weep(g, f, [x, y], side) {
+  const path = new Path2D(`M ${x} ${y} C ${x} ${y + 62} ${side} ${y + 48} ${side} ${y + 138} L ${side} 540`);
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, 512, mix(y, 520, clamp(f.tears)));
+  g.clip();
+  for (const [ink, thick] of [
+    ['#4b9ed6', 42],
+    ['#8fd4ff', 31],
+  ]) {
+    g.strokeStyle = ink;
+    g.lineWidth = thick;
+    g.stroke(path);
+  }
+  g.strokeStyle = 'rgba(255,255,255,.9)';
+  g.lineWidth = 8;
+  g.setLineDash([44, 64]);
+  g.lineDashOffset = -108 * f.flow;
+  g.translate(-5, 0);
+  g.stroke(path);
+  g.restore();
+}
+
 function mouth(g, style, f, oval, line) {
   const cx = 256 + f.skew * 26;
   const y = style.mouthY ?? (style.eyes === 'dots' ? 348 : 366);
@@ -251,10 +271,13 @@ function mouth(g, style, f, oval, line) {
     if (f.round > 0.55) p.ellipse(cx, y + 6, Math.max(14, half * 0.78), Math.max(13, h * 0.62), 0, 0, Math.PI * 2);
     else {
       const lift = Math.max(0, f.smile);
-      p.moveTo(lx, ly);
-      p.quadraticCurveTo(cx, y + curve * 0.42 - (f.smile < 0 ? 26 * -f.smile : 0), rx, ry);
-      p.bezierCurveTo(rx + 2, y + h * (0.55 + 0.3 * lift), cx + half * 0.6, y + h, cx, y + h);
-      p.bezierCurveTo(cx - half * 0.6, y + h, lx - 2, y + h * (0.55 + 0.3 * lift), lx, ly);
+      const sag = clamp((-f.smile - 0.5) / 0.3) * h; // a mouth that cries has its corners down
+      const low = y + h - 0.16 * sag;
+      const side = y + h * (0.55 + 0.3 * lift) + 0.34 * sag;
+      p.moveTo(lx, ly + 0.5 * sag);
+      p.quadraticCurveTo(cx, y + curve * 0.42 - (f.smile < 0 ? 26 * -f.smile : 0) - 0.5 * sag, rx, ry + 0.5 * sag);
+      p.bezierCurveTo(rx + 2, side, cx + half * 0.6, low, cx, low);
+      p.bezierCurveTo(cx - half * 0.6, low, lx - 2, side, lx, ly + 0.5 * sag);
     }
     g.fillStyle = '#54141f';
     g.fill(p);
