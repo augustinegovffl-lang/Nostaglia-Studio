@@ -8,64 +8,142 @@ const heroWord = /(\bthe )?\bHERO\b/g;
 export const hasHero = (text) => /\bHERO\b/.test(text);
 
 export const LIGHTS = {
-  red: { label: 'Red sunset', prompt: 'Dramatic red sunset: a low red sun behind the horizon, crimson and purple clouds, deep warm shadows.' },
-  golden: { label: 'Golden hour', prompt: 'Golden hour: a low golden sun, long soft shadows, warm haze in the air.' },
-  dusk: { label: 'Blue dusk', prompt: 'Blue dusk just after sunset: a deep blue sky, the last orange strip on the horizon, soft dim light.' },
-  misty: { label: 'Misty morning', prompt: 'Misty early morning: pale sun through low fog, dew on the grass, soft cool light.' },
+  red: { label: 'Red sunset', prompt: 'Dramatic red sunset: a big red sun half behind the hills on the left, long crimson and purple clouds across the whole sky, deep warm shadows falling to the right.' },
+  golden: { label: 'Golden hour', prompt: 'Golden hour: a low golden sun on the left, a clear pale gold sky, long soft shadows falling to the right, warm haze in the air.' },
+  dusk: { label: 'Blue dusk', prompt: 'Blue dusk just after sunset: a deep blue sky without clouds, the last orange strip on the horizon on the left, soft dim light.' },
+  misty: { label: 'Misty morning', prompt: 'Misty early morning: a pale sun on the left through low fog, a white sky, dew on the grass, soft cool light.' },
 };
 export const DEFAULT_LIGHT = 'red';
 
 export const PLAIN_HERO = 'a hand-drawn 2D cartoon adventurer with a big round nose, a colourful jacket and an oversized backpack';
 
+const FIGURE = 'Show it as a three-dimensional figure, as in a modern 3D animated film: smooth sculpted shapes, real cloth and hair, soft shading.';
+const DRAWN = 'It is a flat, hand-drawn 2D cartoon, with thick black ink outlines around every shape and flat colours.';
+// How big a thing really is, because in a reference picture a fuel can is as large as a jeep. Said by the person, or known.
+const SIZES = [
+  [/\b(fuel|gas|petrol|jerry) ?(can|canister)\b/i, 'a full-size 20 litre can, half a metre tall, as tall as a forearm with its hand and much bigger than a hand'],
+  [/\btool ?box\b/i, 'full size, half a metre long, wider than two hands'],
+  [/\b(jeep|car|buggy|truck|van)\b/i, 'full size, about four metres long, its bonnet as high as a grown man\'s chest'],
+  [/\b(motor|dirt) ?bike|motorcycle\b/i, 'full size, about two metres long, its seat as high as a grown man\'s hips'],
+];
+const sizeOf = ({ size, name, type }) => (size ? `life-sized, ${size}` : SIZES.find(([word]) => word.test(name))?.[1] ?? (type === 'vehicle' ? 'a full-size vehicle that a grown man can drive' : 'life-sized, as big as in real life'));
+const SAME_HERO = 'The cartoon hero is made in exactly the same style as there, but in a new pose.';
 const COUNTS = ['', '', 'two views', 'three views', 'four views'];
 const PLACES = ['first', 'second', 'third', 'fourth'];
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
 const HAS_THE = /\b(the|a|an|this|that|my|your|his|her|its|their)\s+([\p{L}-]+\s+)?$/iu;
 
+// What the viewer sees of themselves. A picture model paints whatever it reads about, also after "no" or "never", so the words
+// for legs, knees or a body are left out completely instead of forbidden.
+const BODY = /\b(viewer|photographer)('s)?\b[^.]*\b(knees?|legs?|lap|feet|foot|boots|shoes|thighs?|body|chest)\b/i;
+const HANDS = /\b(the )?viewer's (own )?(two )?(bare )?hands?(, in [^,.]*sleeves,)?/gi;
+const sentences = (text) => text.match(/[^.!?]+[.!?]*\s*/g) || [];
+function throughTheirEyes(visual) {
+  const kept = sentences(visual).filter((s) => !BODY.test(s));
+  const hands = kept.filter((s) => s.search(HANDS) >= 0).map((s) => s.trim());
+  const rest = kept.filter((s) => s.search(HANDS) < 0).join('').trim();
+  const plain = (t) => t.replace(HANDS, 'the photographer\'s own two bare hands').replace(/\bthe viewer\b/gi, 'the camera').replace(/\bviewer\b/gi, 'camera');
+  return {
+    view: ['A tall photograph taken by somebody standing upright, with the camera at eye level, looking straight ahead.',
+      ...(hands.length ? [
+        ...hands.map((h) => capital(plain(h))),
+        'These two hands reach in from the bottom edge, close to the camera and in sharp focus, complete and natural, with bare forearms.',
+      ] : ['Open ground fills the bottom of the picture.'])].join(' '),
+    rest: plain(rest),
+  };
+}
+
+// The hero faces the camera, unless the scene says otherwise.
+const TURNED = /\bHERO\b[^.]*\b(walks? away|drives?|leaves|runs? away|from behind|his back|her back|over one shoulder|back turned)\b/i;
+const BUSY = /\bHERO\b[^.]*\blook(s|ing)? (at|into|down|under|for|up at)\b(?! the viewer)/i;
+const facing = (visual) => (!hasHero(visual) || TURNED.test(visual) ? ''
+  : `The cartoon hero is turned towards the camera, seen from the front, with the whole face visible${BUSY.test(visual) ? '' : ', and looks straight into the lens'}.`);
+
 // sheets: what the one or two pictures that FLUX copies from show, see referencesFor in runs.js.
-//   { kind: 'characters' | 'things', shows: [{ type, name, description, person, views, hero }] } or { kind: 'scene', hero }
-export function heroPicturePrompt({ visual, hero, light, view, sheets = [], noText, nameIn }) {
+//   { kind: 'characters' | 'things', shows: [{ type, name, description, person, drawn, size, views, hero }] } or { kind: 'scene', hero }
+export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, nameIn }) {
   const supplied = sheets.flatMap((sheet, n) => (sheet.shows || []).map((s, k) => {
     const where = sheet.shows.length === 1 ? `image ${n + 1}` : `the ${PLACES[k]} picture from the left in image ${n + 1}`;
-    return { ...s, where, called: s.hero ? 'cartoon hero' : `${s.type === 'character' ? 'cartoon character' : s.type} from ${where}` };
+    return { ...s, where, called: s.hero ? 'cartoon hero' : `${{ character: 'cartoon character', place: 'place', scene: 'scene' }[s.type] ?? s.name.toLowerCase()} from ${where}` };
   }));
   const characters = supplied.filter((s) => s.type === 'character');
   const copied = characters.some((s) => s.hero); // the hero comes from pictures, so words about the looks would only disagree
 
-  // Names are swapped for what they are, because a picture model likes to paint names.
-  let words = visual.replace(heroWord, 'the cartoon hero');
-  for (const [i, s] of supplied.entries()) words = words.replace(nameIn(s.name), `\u0000${i}\u0000`);
-  words = words.replace(/\u0000(\d+)\u0000/g, (_, i, at, all) => `${HAS_THE.test(all.slice(0, at)) ? '' : 'the '}${supplied[i].called}`);
+  // Names of people and places are swapped for what they are, because a picture model likes to paint names.
+  const swap = (text) => {
+    let words = text.replace(heroWord, 'the cartoon hero');
+    for (const [i, s] of supplied.entries()) if (s.name) words = words.replace(nameIn(s.name), `\u0000${i}\u0000`);
+    return words.replace(/\u0000(\d+)\u0000/g, (_, i, at, all) => `${HAS_THE.test(all.slice(0, at)) ? '' : 'the '}${supplied[i].called}`);
+  };
+  const { view, rest } = throughTheirEyes(visual);
 
   const about = supplied.map((s) => {
-    const shows = `${capital(s.where)} shows ${s.hero ? 'the cartoon hero' : s.type === 'character' ? 'another cartoon character' : `the ${s.type}`}${s.views > 1 ? `, the same one in ${COUNTS[s.views]}` : ''}${s.description ? ` (${s.description})` : ''}.`;
-    if (s.person) return `${shows} Turn this person into a clearly drawn cartoon character with bold outlines, never a lifelike human, and keep the hairstyle, colours and clothes.`;
-    if (s.type === 'character') return `${shows} Keep this character exactly: the same face, head shape, body proportions, clothes, colours and original cartoon art style. Don't redesign it and don't make it a lifelike human.`;
-    if (s.type === 'place') return `${shows} The scene is in this place, with the same land, landmarks and colours, but real, as in a photograph. Leave out everybody in it.`;
-    return `${shows} Keep its exact shape, parts and colours, but make it a real, solid object of real materials, as in a photograph. Leave out everybody in it.`;
+    if (s.type === 'scene') return `${capital(s.where)} shows the same place a moment earlier. Use exactly its sky, clouds, sun, light and hills. ${copied && s.withHero ? SAME_HERO : 'Leave out everybody in it.'}`;
+    const shows = `${capital(s.where)} shows ${s.hero ? 'the cartoon hero' : s.type === 'character' ? 'another cartoon character' : `the ${s.type === 'place' ? 'place' : s.name.toLowerCase()}`}${s.views > 1 ? `, the same one in ${COUNTS[s.views]}` : ''}${s.description ? ` (${s.description})` : ''}.`;
+    if (s.person) return `${shows} Turn this person into a clearly made-up cartoon character with exaggerated, simple shapes, never a lifelike human, and keep the hairstyle, colours and clothes. ${s.drawn ? DRAWN : FIGURE}`;
+    if (s.type === 'character') return `${shows} Keep this character exactly: the same face, head shape, body proportions, clothes and colours. ${s.drawn ? DRAWN : FIGURE}`;
+    if (s.type === 'place') return `${shows} The scene is in this place, with the same shapes of the land, but real, as in a photograph. Leave out everybody in it.`;
+    return `${shows} It is ${sizeOf(s)}. Keep its exact shape, parts and colours, but make it a real, solid object of real materials, as in a photograph. Leave out everybody in it.`;
   });
   for (const [n, sheet] of sheets.entries()) {
     if (sheet.kind !== 'scene') continue;
     about.push(sheet.hero && !copied && hasHero(visual)
       ? `Image ${n + 1} shows the cartoon hero, the place and the light. Keep the hero exactly the same: the same face, hair, clothes, colours, outlines and proportions.`
-      : `Use image ${n + 1} only as the reference for the place, the light and the colours. Leave out the cartoon hero and everybody else in image ${n + 1}.`);
+      : `Image ${n + 1} shows the same place a moment earlier. Use exactly its sky, clouds, sun, light and hills. ${copied && sheet.hero ? SAME_HERO : `Leave out the cartoon hero and everybody else in image ${n + 1}.`}`);
   }
   const shown = hasHero(visual) || characters.length > 0;
+  const drawn = !characters.length || characters.some((c) => c.drawn);
+  // What is where comes first, because a picture model listens best to the beginning.
   return [
+    swap(view),
+    swap(rest),
+    facing(visual),
     ...about,
     supplied.length && 'Leave out the backgrounds, buttons, numbers and writing of the reference pictures.',
-    sheets.length && 'Create one completely new picture with a new camera position:',
-    view,
-    'A real photograph of a real place.',
-    words,
+    sheets.length && 'Create one completely new picture with a new camera position.',
     shown && (characters.length
-      ? 'Only the cartoon characters keep their drawn game look, solid and really standing there at full size. Everything else is photographed.'
-      : `The cartoon hero is ${hero || PLAIN_HERO}. The hero is the only drawn thing in the photograph, with bold black outlines and flat cartoon colours, solid and really standing there.`),
-    shown && 'The light of the place falls on the hero too: a bright coloured edge on the side towards the sun, the rest in soft, tinted shade.',
-    `${LIGHTS[light].prompt} The same light and colour fall on ${shown ? 'the hero and ' : ''}everything else, with natural shadows where things touch the ground.`,
-    'Photorealistic surroundings, detailed natural textures, natural shadows and reflections, soft film grain.',
+      ? `Only the cartoon characters look ${drawn ? 'drawn, like a cartoon cel standing in a real photograph' : 'like figures from a 3D animated film'}, at full size, with their feet on the ground. Everything else is a real photograph of a real place.`
+      : `The cartoon hero is ${hero || PLAIN_HERO}. The hero is the only drawn thing in the photograph, with bold black outlines and flat cartoon colours, really standing there.`),
+    `${LIGHTS[light].prompt} The same light and colour fall on everything, with natural shadows where things touch the ground.`,
+    shown && (drawn ? 'The flat colours of the hero are tinted by this light, with one bright edge on the side of the sun, and the hero throws a real shadow on the ground.'
+      : 'The light falls on the hero too, with a bright edge on the side of the sun.'),
+    'Photorealistic surroundings, detailed natural textures, soft film grain.',
     noText,
   ].filter(Boolean).join(' ');
+}
+
+// ---------- What the viewer brings ----------
+const FUEL = /\b(gas|gasoline|petrol|jerry|fuel)[ -]?(can|canister|container)\b/gi;
+const BRINGS = /\bI\b[^.!?]*\b(bring|give|carry|hand|deliver|hold|help|come|show up|arrive|have|refuel|fill)/i;
+const GOES_TO_GET = /\bI\b[^.!?]*\b(find|look for|search|pick(ing)? up|go and get|fetch)/i;
+// The prop that the viewer has in their hands from the start: "he runs out of gas and I bring him the fuel can".
+export function broughtBy(idea, uses, nameIn) {
+  const props = uses.filter((u) => u.type === 'prop');
+  const empty = /\bout of (gas|fuel|petrol)\b/i.test(idea) && props.find((p) => p.name.search(FUEL) >= 0);
+  if (GOES_TO_GET.test(idea)) return null;
+  if (empty) return empty;
+  if (!BRINGS.test(idea)) return null;
+  return props.find((p) => nameIn(p.name).test(idea)) || (props.length === 1 ? props[0] : null);
+}
+// A small writer model forgets such things, so they are put right here: the hero is in every scene, and what the viewer brings
+// is in their hands in the first one.
+export function putRight(scenes, uses, brought, nameIn) {
+  const can = uses.find((u) => u.type === 'prop' && u.name.search(FUEL) >= 0);
+  if (can) for (const s of scenes) for (const key of ['visual', 'motion']) s[key] = s[key].replace(FUEL, can.name);
+  if (uses.some((u) => u.type === 'character')) {
+    for (const s of scenes) if (!hasHero(s.visual) && !uses.some((u) => u.type === 'character' && nameIn(u.name).test(s.visual))) s.visual += ' HERO waits about four metres away in the background and looks at the viewer.';
+  }
+  const [first] = scenes;
+  if (!brought || !first) return;
+  const has = (t) => nameIn(brought.name).test(t);
+  const without = (t) => {
+    if (!has(t) || t.search(HANDS) >= 0) return has(t) ? '' : t;
+    // Only the part about the prop goes, when the sentence is about more: "HERO stands by the Jeep, with the Fuel can beside him."
+    const left = t.replace(/\s*(next to|beside|near|by) (him|her|it|them)(?=[.!?]*\s*$)/, '').replace(/[.!?]*\s*$/, '').split(/,\s*|\s+(?=and\b|with\b|next to\b|beside\b|near\b)/).filter((part) => !has(part));
+    return left.length && /\p{Lu}/u.test(left[0]) ? `${left.join(' ')}. ` : '';
+  };
+  const rest = sentences(first.visual).filter((t) => t.search(HANDS) < 0 || has(t)).map(without).join('').trim();
+  first.visual = `${rest || 'HERO stands on a grassy hillside, about four metres away.'} The viewer's two hands hold the ${brought.name} ${/can|canister|box|bucket|bag|case|lantern/i.test(brought.name) ? 'by its handle' : 'firmly'}.`;
 }
 
 export const heroClipPrompt = ({ motion, visual }) => [
@@ -81,12 +159,13 @@ export const heroClipPrompt = ({ motion, visual }) => [
 const TAKE = 3;
 export const inTakes = (scenes) => scenes.map((s, i) => ({ ...s, narration: '', follows: i % TAKE !== 0 }));
 
-export function heroWriterPrompt({ idea, count, seconds, uses = [] }) {
+export function heroWriterPrompt({ idea, count, seconds, uses = [], brought }) {
   const [hero, ...others] = [uses.find((u) => u.type === 'character'), ...uses].filter((u, i, all) => all.indexOf(u) === i && (u || i === 0));
   const about = (u) => `${u.name}${u.description ? `, ${u.description}` : ''}`;
   const given = [
     hero && `- The hero is ready: ${about(hero)}. Still write HERO in the pictures.`,
     ...others.map((u) => `- A ${u.type} is ready: ${about(u)}. Write its name, ${u.name}, in every picture that shows it, and don't describe its looks.`),
+    brought && `- The viewer arrives with the ${brought.name}. In the first picture, the viewer's two hands hold it. It is nowhere else until the viewer gives it to HERO.`,
   ].filter(Boolean);
   const system = `You write short vertical videos in which somebody meets a cartoon hero like those from their childhood games, out in the real world. The viewer sees everything through their own eyes. A video is a row of ${seconds} second AI clips. A picture model makes the opening picture of a clip, then a video model makes it move.
 
@@ -100,8 +179,10 @@ ${given.length ? `What is ready, and belongs in the story:\n${given.join('\n')}\
 
 Rules for "picture":
 - Two or three plain sentences about one frozen moment: the place, the objects, how far away everything is, and what is where.
-- Write HERO wherever the hero is in the picture, and never describe the hero's looks there. Leave the hero out of a scene that is only about an object.
+- Write HERO wherever the hero is in the picture, and never describe the hero's looks there.${hero ? '' : ' Leave the hero out of a scene that is only about an object.'}
 - The picture model remembers nothing, so describe the place and the important object in full every time.
+${hero ? '- HERO is in every picture. While the viewer handles an object, HERO waits a few metres away in the background.\n' : ''}- In a scene with the hero, say that HERO looks at the viewer, unless HERO is walking or driving away.
+- An object is in one place only: in the viewer's hands, in HERO's hands, or on the ground.
 - Either the viewer's two hands hold or touch one named object at the bottom of the picture, or leave hands out completely. Never mention the viewer's face, legs or feet.
 - Only the hero is drawn. Everything else is real, worn and ordinary.
 - No readable words, logos or brand names.
@@ -147,8 +228,8 @@ export function firstTest(uses, clean) {
           : 'An old mint-green camper van has broken down on a dirt track across a steep rural hillside, the flap below its windscreen open on the engine, thin steam rising.',
         `HERO stands beside it, ${vehicle ? '' : 'as tall as the van\'s side mirror, '}about four metres away, looks straight at the viewer with worried eyes and waves for help.`,
         'Wind-bent grass, loose stones and tyre tracks in the dirt, dark hills behind.',
-        prop ? `The viewer's two hands, in denim jacket sleeves, hold ${prop} firmly at the bottom of the picture.`
-          : 'The viewer\'s two hands, in denim jacket sleeves, hold an old metal toolbox firmly by its two short sides, fingers wrapped underneath.',
+        prop ? `The viewer's two hands hold ${prop} firmly.`
+          : 'The viewer\'s two hands hold an old metal toolbox firmly by its two short sides, fingers wrapped underneath.',
       ].join(' '),
       motion: `The viewer walks three slow steps closer along the dirt track, the view bobbing gently with every step. HERO waves one arm, then lets it sink and smiles with relief. ${vehicle ? 'The' : 'Steam drifts from the engine and the'} grass bends in the wind. Footsteps on gravel, soft wind${vehicle ? '' : ', a faint hiss of steam'}.`,
     }])),

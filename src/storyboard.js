@@ -235,7 +235,7 @@ function period(year, visual) {
 
 export function picturePrompt(scene, options, withReference, sheets) {
   if (options.kind === 'nostalgia') {
-    return heroPicturePrompt({ visual: scene.visual, hero: options.people, light: options.light, view: pointOfView(options, scene.visual), sheets, nameIn, noText: NO_TEXT });
+    return heroPicturePrompt({ visual: scene.visual, hero: options.people, light: options.light, sheets, nameIn, noText: NO_TEXT });
   }
   const reference = typeof withReference === 'string' ? withReference : withReference && options.kind === 'star'
     ? 'Image 1 shows the main character. Keep them exactly as recognisable as in image 1: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image 1. Create a completely new picture:'
@@ -279,7 +279,7 @@ export const pictureKey = (scene, o, star, uses = []) => fingerprint(
   scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
   ...(o.style ? [{ style: o.style }] : []),
-  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, u.pictures])] : []),
+  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures])] : []),
 );
 export const clipKey = (scene, o, pictureFile) => fingerprint(pictureFile, scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []));
 

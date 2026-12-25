@@ -16,7 +16,7 @@ import { linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
 import { FILM, joinFilm, lastFrame, referenceSheet } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
-import { hasHero, HERO, heroTemplate } from './nostalgia.js';
+import { broughtBy, hasHero, HERO, heroTemplate, putRight } from './nostalgia.js';
 import { soundsOf } from './sounds.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
 
@@ -209,6 +209,7 @@ async function write(run) {
     // The writer may call the hero by name.
     const { name } = (hero && heroOf(p)) || {};
     if (name) for (const s of p.scenes) for (const key of ['visual', 'motion']) s[key] = s[key].replace(nameIn(name), HERO);
+    if (hero && written.by) putRight(p.scenes, p.uses ?? [], broughtBy(idea, p.uses ?? [], nameIn), nameIn);
     if (!story && !hero) p.options.year ??= written.year ?? yearIn(idea) ?? (setup && setup.base !== 'pov' ? null : 1996);
     dropUnusedMedia(p);
   });
@@ -334,7 +335,12 @@ async function referencesFor(project, i) {
   if (project.options.kind !== 'nostalgia') return { files: model ? [model.file] : [] };
   // An earlier scene already shows the place, with the same light, so it is the better reference for it.
   let used = usedIn(project, scene);
-  if (model && used.every((u) => ['character', 'place'].includes(u.type))) used = used.filter((u) => u.type !== 'place');
+  if (model) {
+    used = used.filter((u) => u.type !== 'place');
+    const things = used.filter((u) => u.type !== 'character').length;
+    // Without a free picture of its own, it stands beside the things.
+    if (things && used.length > things) used = [...used.slice(0, VIEWS + used.length - things - 1), { type: 'scene', name: '', withHero: model.hero, pictures: [model.file] }];
+  }
   const sheets = [];
   const files = [];
   for (const [kind, all] of [['characters', used.filter((u) => u.type === 'character')], ['things', used.filter((u) => u.type !== 'character')]]) {
@@ -349,7 +355,7 @@ async function referencesFor(project, i) {
       if (!fs.existsSync(target)) await referenceSheet(pictures.map((f) => path.join(mediaDir(project.id), f)), target);
     }
     files.push(file);
-    sheets.push({ kind, shows: shows.map((u) => ({ type: u.type, name: u.name, description: u.description, person: u.person, hero: u === heroOf(project), views: shows.length === 1 ? pictures.length : 1 })) });
+    sheets.push({ kind, shows: shows.map((u) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views: shows.length === 1 ? pictures.length : 1 })) });
   }
   if (model && files.length < 2) {
     files.push(model.file);

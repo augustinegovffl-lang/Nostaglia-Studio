@@ -7,7 +7,9 @@ const TYPES = {
   prop: ['Props', 'Add a prop', ''],
   place: ['Places', 'Add a place', ''],
 };
+const SIZE = 'Such as: half a metre tall, 20 litres';
 const MOST = 8;
+const DRAWN = 'Stays a flat drawing with black outlines, instead of 3D';
 const COUNTED = (n) => (n === 1 ? '1 picture' : `${n} pictures`);
 
 // Fills box and keeps it up to date.
@@ -21,7 +23,7 @@ export function libraryPanel(box, { api, used, use, safely }) {
   const copyOf = (p) => used().find((u) => (u.id ?? u) === p.id);
   const isOld = (p) => {
     const copy = copyOf(p);
-    return !!copy?.id && JSON.stringify([copy.name, copy.description, copy.pictures]) !== JSON.stringify([p.name, p.description, p.pictures.map((x) => x.file)]);
+    return !!copy?.id && JSON.stringify([copy.name, copy.description, !!copy.drawn, copy.size || '', copy.pictures]) !== JSON.stringify([p.name, p.description, !!p.drawn, p.size || '', p.pictures.map((x) => x.file)]);
   };
 
   const reload = async () => {
@@ -55,6 +57,8 @@ export function libraryPanel(box, { api, used, use, safely }) {
     const description = el('input', { maxLength: 400, placeholder: 'Only what the pictures don\'t make clear' });
     const game = el('input', { maxLength: 60, placeholder: 'Everything with the same game belongs together' });
     const person = el('input', { type: 'checkbox' });
+    const size = el('input', { maxLength: 120, placeholder: SIZE });
+    const drawn = el('input', { type: 'checkbox' });
     const list = el('div', { class: 'thumbs' });
     const input = chooser((more) => {
       files = [...files, ...more].slice(0, MOST);
@@ -65,7 +69,7 @@ export function libraryPanel(box, { api, used, use, safely }) {
       if (!files.length) throw new Error('Choose at least one picture first.');
       save.disabled = true;
       try {
-        const made = await api('/api/library', { method: 'POST', body: { type, name: name.value, description: description.value, game: game.value, person: person.checked } });
+        const made = await api('/api/library', { method: 'POST', body: { type, name: name.value, description: description.value, game: game.value, person: person.checked, drawn: drawn.checked, size: size.value } });
         try {
           await send(made.id, files);
         } catch (err) {
@@ -84,7 +88,8 @@ export function libraryPanel(box, { api, used, use, safely }) {
       list,
       el('label', {}, ['Game (optional)', game]),
       el('label', {}, ['Description (optional)', description]),
-      ...(type === 'character' ? [el('label', { class: 'tick' }, [person, 'These are photos of a real person (they become a cartoon character)'])] : []),
+      ...(['vehicle', 'prop'].includes(type) ? [el('label', {}, ['Real size (optional)', size])] : []),
+      ...(type === 'character' ? [el('label', { class: 'tick' }, [drawn, DRAWN]), el('label', { class: 'tick' }, [person, 'These are photos of a real person (they become a cartoon character)'])] : []),
       el('div', { class: 'row' }, [save, el('button', { type: 'button', class: 'quiet', textContent: 'Cancel', onclick: () => { adding = null; draw(); } })]),
     ]);
   }
@@ -107,6 +112,8 @@ export function libraryPanel(box, { api, used, use, safely }) {
         el('label', {}, ['Name', el('input', { value: p.name, maxLength: 40, onchange: set('name') })]),
         el('label', {}, ['Game (optional)', el('input', { value: p.game || '', maxLength: 60, onchange: set('game') })]),
         el('label', {}, ['Description (optional)', el('input', { value: p.description, maxLength: 400, onchange: set('description') })]),
+        ['vehicle', 'prop'].includes(p.type) ? el('label', {}, ['Real size (optional)', el('input', { value: p.size || '', maxLength: 120, placeholder: SIZE, onchange: set('size') })]) : null,
+        p.type === 'character' ? el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: !!p.drawn, onchange: (e) => change(() => api(`/api/library/${p.id}`, { method: 'PUT', body: { drawn: e.target.checked } }))() }), DRAWN]) : null,
         el('div', { class: 'row' }, [
           el('button', { type: 'button', textContent: 'Add pictures', disabled: p.pictures.length >= MOST, onclick: () => input.click() }), input,
           el('button', {
