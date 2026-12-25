@@ -239,7 +239,7 @@ export const SCENES = {
       feel: 'hopeful',
       beats: [
         { at: T, do: 'shrug', feel: 'worried', look: 'camera' },
-        { at: `${c.last}-0.15`, do: 'think', feel: 'suspicious', look: 'nothing' },
+        { at: `${c.last}-0.15`, do: 'think', feel: 'suspicious', look: 'camera' },
       ],
     });
     seller(c, D, { do: 'folded', look: c.star });
@@ -718,12 +718,14 @@ export const SCENES = {
     const [me, him] = desk ? [desk.at(0.3), desk.at(-3.1, 1.2)] : [c.at(0, 0), c.at(-3.4, -2)];
     const front = desk ? desk.seller : c.face(0);
     c.hold(0.7, 1.8);
+    const last = c.facts[c.f.i - 1];
+    const thinks = desk && last?.moment?.kind === 'broke' && last.star === by; // still looking for something to pay with
     c.put(by, {
       at: me,
       face: desk ? desk.buyer : c.face(0),
-      do: 'stand',
-      feel: 'confused',
-      look: desk ? c.seller : 'camera',
+      ...(thinks
+        ? { do: 'think', feel: 'suspicious', look: 'camera' }
+        : { do: 'stand', feel: 'confused', look: desk ? c.seller : 'camera' }),
       beats: [{ at: T, do: 'point', face: of, feel: 'grin', look: of }],
     });
     const food = c.facts
