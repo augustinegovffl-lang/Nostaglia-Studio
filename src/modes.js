@@ -29,7 +29,7 @@ export const MODES = {
     looks: Object.keys(LOOKS),
   },
   gaming: {
-    name: 'Gaming Nostalgia',
+    name: 'Cinematic Gaming Nostalgia',
     line: 'A cartoon hero from a childhood game, in the real world',
     starts: [IDEA],
     looks: REAL,

@@ -45,7 +45,7 @@ const picture = make('png', '-f', 'lavfi', '-i', 'color=red:s=300x400', '-frames
 
 test('there are six modes, and every one starts with a look it knows', async () => {
   const { modes, presets } = (await call('GET', '/api/modes')).body;
-  assert.deepEqual(modes.map((m) => m.name), ['In This Town', 'Gaming Nostalgia', 'First-Person POV', 'Cartoon Shorts', 'Cinematic Shorts', 'Custom Creation']);
+  assert.deepEqual(modes.map((m) => m.name), ['In This Town', 'Cinematic Gaming Nostalgia', 'First-Person POV', 'Cartoon Shorts', 'Cinematic Shorts', 'Custom Creation']);
   assert.deepEqual(presets, []);
   for (const m of modes.filter((x) => x.id !== 'town')) {
     assert.ok(m.looks.includes(m.settings.options.look), m.name);
@@ -95,7 +95,7 @@ test('a gaming video is made without any words', async () => {
   assert.equal(status, 201);
   assert.equal((await finished(body.id)).status, 'done');
   const p = await get(body.id);
-  assert.equal(p.modeName, 'Gaming Nostalgia');
+  assert.equal(p.modeName, 'Cinematic Gaming Nostalgia');
   assert.equal(p.scenes.length, 6);
   assert.ok(p.scenes.every((s) => s.narration === '' && s.durationSec === 5 && !s.still));
   assert.match(promptOf(comfy.log.at(-1)).prompt, /both cast the same soft shadows/);
