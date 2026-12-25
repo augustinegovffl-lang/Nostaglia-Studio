@@ -712,7 +712,8 @@ export function readStory({ scenes = [], cast = {} }) {
   // Whoever answers is who it was said to, and whoever speaks first when a door opens was standing behind it.
   return facts.map(({ sure, ...f }, i) => {
     const next = facts[i + 1];
-    const answer = next?.speaker && next.speaker !== f.speaker ? next.speaker : null;
+    const stranger = next?.moment || /^(and |then |but |so )?(a|an|one|some\w*) /i.test(next?.told || ''); // "One kid yelled": nobody was talking to them
+    const answer = next?.speaker && next.speaker !== f.speaker && !stranger ? next.speaker : null;
     if (answer && f.speaker && f.listener && !sure) f.listener = answer;
     if (answer && f.moment?.kind === 'door' && answer !== f.star) f.behind = answer;
     return f;

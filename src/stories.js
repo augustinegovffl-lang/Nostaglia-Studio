@@ -85,7 +85,7 @@ const REGULARS = `The town has people that viewers know. Two to five of them are
 - Officer Greg gives everybody a ticket for breaking the rule.
 - Chad is rich and always showing off.
 - Homeless Dave knows everything before it happens, and nobody listens.
-The town also has a goose, a rabbit, a dog, a cat, a cow, pigeons and a snail, a school with a gym and a canteen, a supermarket, a diner, a nightclub, a hospital, a police station, the mayor's office, a park, a town square and a water tower. Let things happen there.
+The town also has a goose, a rabbit, a dog, a cat, a cow, pigeons and a snail, stairs and a toilet that walk and talk when the rule is about them, a school with a gym and a canteen, a supermarket, a diner, a nightclub, a hospital, a police station, the mayor's office, a park, a town square and a water tower. Let things happen there.
 `;
 
 export function linesPrompt({ idea, count, kind, film = false, words = null, memes = [...MEMES].sort(() => Math.random() - 0.5).slice(0, 2) }) {

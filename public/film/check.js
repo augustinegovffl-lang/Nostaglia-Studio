@@ -152,7 +152,7 @@ export function checkEpisode(episode, { every = 3, only = null } = {}) {
         const far = old ? chest.distanceTo(old.chest) : 0;
         if ((far * fps) / every > 24 && !LOOSE.has(move) && !LOOSE.has(old.move))
           say(i + 1, t, 'sudden jump', { who: a.id, text: `${a.id} is suddenly ${round(far / 2, 1)} m further on (${move})` }, 1);
-        if (LOOSE.has(move) || a.spec.steady === false || a.spec.lift) {
+        if (LOOSE.has(move) || a.spec.steady === false || a.spec.lift || a.spec.rides) {
           before.delete(a.id);
           jumped.set(a.id, k);
           continue;

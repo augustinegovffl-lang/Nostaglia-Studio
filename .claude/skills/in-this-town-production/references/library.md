@@ -41,7 +41,9 @@ The nine regulars have their own way of standing (`MANNER`): `stand` is enough. 
 
 ## Animals
 
-`goose rabbit dog cat pigeon cow snail`. All of them: `stand walk run sit sleep drive startled look-up sky-fall dance jump faint`, and most of the faces above through `feel` (eyelids, brows, mouth and ears). Goose also `honk steal fly peck hold`, pigeon `fly peck honk`, rabbit `huss chew-slowly`, dog, cat, cow and snail `bark` (their own sound). `hat` makes a mayor of a goose.
+`goose rabbit dog cat pigeon cow snail stairs toilet`. All of them: `stand walk run sit sleep drive startled look-up sky-fall dance jump faint`, and most of the faces above through `feel` (eyelids, brows, mouth and ears). Goose also `honk steal fly peck hold`, pigeon `fly peck honk`, rabbit `huss chew-slowly`, dog, cat, cow and snail `bark` (their own sound). `hat` makes a mayor of a goose.
+
+`stairs` (four red sneakers, a carpet for a tongue) and `toilet` (yellow boots, a pink plush lid for a mouth) are things that came to life. They are as big as people, move their mouth with `talk`, and carry somebody with `rides: "stairs"` on that person. The automatic director only uses them when the story lets them do or say something: "I went up the stairs" stays an ordinary line.
 
 ## Cars
 

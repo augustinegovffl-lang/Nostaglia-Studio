@@ -391,6 +391,43 @@ test('a body goes over a curb in small steps, and never down the side of the tow
   assert.ok(Math.abs(slope(TOWER.at[0] + TOWER.reach - 0.2, TOWER.at[1]) - TOWER.high) < 1e-6);
 });
 
+const directLines = (...lines) => directTown({ title: 'test', cast: {}, scenes: lines.map((narration) => ({ narration })) }, { settings });
+
+test('stairs and a toilet come to life when the story lets them, and only then', () => {
+  const plan = directLines(
+    'In this town, stairs only work if you compliment them.',
+    'The stairs said, "You said that yesterday."',
+    'I said, "Nice railing?"',
+    'Then the stairs ran away.',
+    'So I chased them.',
+    'They carried me all the way up.',
+    'I opened the door to the toilet.',
+    'The toilet said, "And what about me?"',
+  );
+  assert.deepEqual(faults(plan), []);
+  const shot = (words) => plan.shots.find((s) => s.says.includes(words));
+  const alive = (words, kind) => shot(words).animals.find((a) => a.kind === kind);
+  assert.ok(alive('stairs only work', 'stairs'), 'they are there from the first line on');
+  assert.ok(alive('You said that', 'stairs').talk, 'they move their own mouth');
+  assert.ok(!everybody(shot('You said that')).some((p) => p.who && p.talk), 'and nobody else does');
+  assert.ok(alive('Nice railing', 'stairs'), 'whoever is spoken to is in the picture');
+  assert.equal(alive('ran away', 'stairs').do, 'run');
+  assert.ok(alive('chased them', 'stairs'), '"them" are the stairs');
+  assert.equal(shot('carried me').people.find((p) => p.who === 'kevin').rides, 'stairs');
+  assert.ok(alive('opened the door', 'toilet'), 'whoever speaks next stands behind the door');
+  assert.ok(alive('what about me', 'toilet').talk);
+
+  const plain = directLines('In this town, nobody can be late.', 'I went up the stairs.', 'Then I ran to the toilet.');
+  for (const s of plain.shots) assert.ok(!everybody(s).some((a) => ['stairs', 'toilet'].includes(a.kind)), s.says);
+});
+
+test('nobody moves their lips when a thing without a face talks', () => {
+  const plan = directLines('In this town, kitchens have opinions.', 'The fridge said, "Close me."', 'I said, "Sorry."');
+  const talking = (words) => everybody(plan.shots.find((s) => s.says.includes(words))).filter((p) => p.talk);
+  assert.equal(talking('Close me').length, 0);
+  assert.deepEqual(talking('Sorry').map(nameOf), ['kevin']);
+});
+
 test('episode settings follow each other and stay sensible', () => {
   const usual = adjustSettings({});
   assert.deepEqual(

@@ -32,6 +32,8 @@ Measured in the short Augustin sent as an example (75 seconds, 24 December 2026)
 | --- | --- |
 | Somebody floats or sinks | Wrong height of the ground: `[x, z]` finds it by itself, `[x, height, z]` doesn't. |
 | Feet slide | Speed and stride don't fit: use `arrive` with enough distance, or `run` instead of `walk`. |
+| Somebody jumps or starts over in the middle of a take | Same spot in every line of the take, and `began` for whoever goes on with the same thing. |
+| Somebody stands inside a car or another person | Move them: `check` names both. Parked cars are in `PARKED` in `places.js`. |
 | A face is dark | Turn the person towards the sun or a lamp, or add `fill`. At night always `fill`. |
 | Somebody blocks the view | `scout: true`, or `side` to the other side, or move the extra. |
 | Two shots look alike | Another `size` (two steps) or `side` (30 degrees). |

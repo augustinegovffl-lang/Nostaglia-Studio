@@ -12,6 +12,7 @@ import { readStory, wordTime } from './town-reader.js';
 const RAD = Math.PI / 180;
 const round = (v) => Math.round(v * 100) / 100;
 const BEASTS = ['rabbit', 'goose', 'pigeon', 'dog', 'cat', 'cow', 'snail', 'stairs', 'toilet'];
+const BUILDINGS = ['school', 'square', 'police', 'hospital', 'home'];
 const FURNITURE = new Set(['stairs', 'toilet']); // alive, and playing along like a person: with a place of their own, feelings, and somebody on top
 const tidy = (value) => JSON.parse(JSON.stringify(value)); // drops everything that is undefined
 // About how long the narrator needs, in seconds. Measured on a whole recorded story at speed 1.1: long words take longer.
@@ -397,7 +398,7 @@ const POOL = Array.from({ length: 40 }, (_, i) => `n${201 + i * 3}`);
 const IDLE = ['stand', 'phone', 'stand', 'whisper', 'stand', 'folded', 'think', 'stand', 'point', 'drink'];
 const QUIRKS = { runs: 'creep', lies: 'hold-breath', talks: 'hold-breath', breathes: 'hold-breath', moves: 'stiff' };
 
-// Jokes that nobody mentions. Each one is used once. at: the frame of the place, back: how far behind the star.
+// Jokes that nobody mentions. Each one is used once. side: left (-1) or right (1) behind the star, where only one of them fits.
 const GAGS = [
   {
     who: 'grandma',
@@ -441,6 +442,7 @@ const GAGS = [
   {
     who: 'dave',
     where: 'any',
+    side: 1,
     play: (c) => {
       c.put('dave', {
         at: c.back(3.9),
@@ -455,6 +457,7 @@ const GAGS = [
   {
     who: 'chad',
     where: 'any',
+    side: -1,
     play: (c) => {
       c.put('chad', { at: c.back(-4), face: c.face(20), do: 'flex', feel: 'smug', look: 'nothing' });
     },
@@ -462,6 +465,7 @@ const GAGS = [
   {
     who: 'dad',
     where: 'any',
+    side: -1,
     play: (c) => {
       const q = c.back(-3.8);
       c.put('dad', { at: q, face: c.face(24), do: 'rain-money', hold: { kind: 'cash', hand: 'L' }, feel: 'proud', look: 'nothing' });
@@ -479,6 +483,7 @@ const GAGS = [
   {
     who: 'mike',
     where: 'any',
+    side: 1,
     play: (c) => {
       c.put('mike', { at: c.back(3.7), face: c.face(150), do: 'wave', feel: 'happy', look: 'nothing' });
     },
@@ -502,6 +507,7 @@ const GAGS = [
   {
     who: 'mom',
     where: 'any',
+    side: -1,
     play: (c) => {
       c.put('mom', { at: c.back(-3.9), face: c.face(28), do: 'stop', feel: 'stern', look: 'camera' });
     },
@@ -509,6 +515,7 @@ const GAGS = [
   {
     who: 'pigeon',
     where: 'any',
+    side: 1,
     play: (c) => {
       const q = c.back(3.4);
       for (let i = 0; i < 3; i += 1)
@@ -1601,7 +1608,17 @@ function quiet(c, scene, memory) {
       const w = c.wideView();
       if (w)
         camera = { ...w, then: [{ at: later || 0.75, in: 0.2, ...(two || { on, size: 'medium', side: camera.side, up: camera.up }) }] };
-    } else if (scene.fresh && !said && f.place && !act.do && !f.hand?.size && !(f.hand?.again % 2)) camera = c.wideView() || camera;
+    } else if (
+      scene.fresh &&
+      !said &&
+      f.place &&
+      BUILDINGS.includes(place.name) &&
+      !c.isBeast(on) &&
+      !act.do &&
+      !f.hand?.size &&
+      !(f.hand?.again % 2)
+    )
+      camera = c.wideView() || camera; // "My school has four floors": there it is
     else if (two && !f.hand?.size) camera = { ...two, move: 'push', by: 0.1, or: [{ from: Math.round(c.face(-14 * s)) }, { up: 12 }] };
     else if (partner && c.seconds > 1 && scene.whips < 3 && !c.isBeast(partner)) {
       scene.whips += 1;
@@ -2018,11 +2035,17 @@ function joke(shots, order) {
   const left = order.filter((g) => !GAGS[g].instead || !shots.some((s) => s.fact.kind === GAGS[g].instead));
   const told = new Map();
   let last = -9;
+  let where = null;
+  let sides = new Set();
   shots.forEach((s, i) => {
+    const place = `${s.place || ''} ${s.near}`;
+    if (place !== where) sides = new Set();
+    where = place;
     if (i - last < 2) return;
-    const here = left.findIndex((g) => fitsIn(s, GAGS[g]));
+    const here = left.findIndex((g) => fitsIn(s, GAGS[g]) && !sides.has(GAGS[g].side));
     if (here < 0) return;
     const [g] = left.splice(here, 1);
+    if (GAGS[g].side) sides.add(GAGS[g].side);
     play(s, GAGS[g]);
     told.set(i, g);
     last = i;

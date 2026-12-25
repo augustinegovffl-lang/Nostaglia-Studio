@@ -68,6 +68,8 @@ export const WHO = {
   cat: 'A cat',
   cow: 'A cow',
   snail: 'A snail',
+  stairs: 'Talking stairs',
+  toilet: 'A talking toilet',
 };
 
 // name of the move -> [what the page calls it, how the face looks with it, more]. go: somebody travels. seat: on a chair, when there is one.
