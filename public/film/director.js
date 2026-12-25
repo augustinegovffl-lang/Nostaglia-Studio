@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { clamp, dice, drift, hash, mix, smooth } from './kit.js';
 import { createFilm, MOODS } from './light.js';
-import { buildTown, drivable, ground } from './town.js';
+import { buildTown, drivable } from './town.js';
 import { buildRoom } from './rooms.js';
-import { moodOf } from './places.js';
+import { ground, moodOf, slope, uneven } from './places.js';
 import { Person, blend } from './people.js';
 import { lookOf } from './cast.js';
 import { MANNER, arms, layer, move } from './moves.js';
@@ -253,8 +253,42 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
   const placeAt = (k) => {
     if (spec.rides) return seatOf(spec, k);
     const w = path.at(k);
-    const y = fixedY ?? (flat ? 0 : ground(w.x, w.z));
+    const y = fixedY ?? (flat ? 0 : slope(w.x, w.z));
     return { ...w, y };
+  };
+  // On the edge of a pavement every foot finds its own height, and the body stays low until the second foot is up too.
+  // Gives the height under both feet, or null where the ground is flat.
+  const turned = (x, z, a) => [x * Math.cos(a) + z * Math.sin(a), z * Math.cos(a) - x * Math.sin(a)];
+  const footing = (p, w, turn) => {
+    if (fixedY !== null || flat || spec.rides || !uneven(w.x, w.z)) return null;
+    if (p.loose > 0.5 || Math.abs(p.lean) > 0.4 || Math.abs(p.roll) > 0.4) return null;
+    return [-1, 1].map((s) => {
+      const q = s < 0 ? 'R' : 'L';
+      const under = (...spot) => {
+        const [dx, dz] = turned(...spot, s * p[`f${q}t`]);
+        const [a, b] = turned((s * person.S.leg + p[`f${q}x`] + dx) * size, (p[`f${q}z`] + dz) * size, p.turn);
+        const [x, z] = turned(a + p.x, b + p.z, turn);
+        return ground(w.x + x, w.z + z);
+      };
+      const [toes, heel] = [0.48, -0.34];
+      const down = Math.max(...[-0.3, 0.3].flatMap((x) => [under(x, toes), under(x, heel)]));
+      // A foot in the air rises before the curb and comes down after it.
+      const mean = (from, by) => [0, 1, 2, 3, 4].reduce((sum, i) => sum + under(0, from + i * by) / 5, 0);
+      return mix(down, Math.max(down, mean(toes, 0.2), mean(heel, -0.2)), smooth(p[`f${q}y`] / 0.12));
+    });
+  };
+  const climb = (p, w, turn, k) => {
+    const feet = footing(p, w, turn);
+    if (!feet) return w.y;
+    const times = [-0.1, -0.05, 0, 0.05, 0.1];
+    const y = times.reduce((sum, d) => {
+      const there = placeAt(k + d);
+      const under = d ? footing(poseAt(k + d, there), there, facing(k + d, there)[0]) : feet;
+      return sum + Math.min(there.y, ...(under || [there.y])) / times.length;
+    }, 0);
+    p.fRy += (feet[0] - y) / size;
+    p.fLy += (feet[1] - y) / size;
+    return y;
   };
   return {
     id,
@@ -282,6 +316,7 @@ function actorOf(spec, { person, id, when, seconds, seed, find, eye, plan, from,
       const w = placeAt(k);
       const [turn, turning] = facing(k, w);
       const p = alive({ ...poseAt(k, w) }, from + k);
+      w.y = climb(p, w, turn, k);
       const busy = BUSY.has(nowDoing(k));
       if (turning > 0.25 && !w.moving) {
         const f = Math.sin(k * 26);

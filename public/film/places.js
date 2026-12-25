@@ -26,6 +26,26 @@ export function ground(x, z) {
   if ((a < edge && b < 165) || (b < edge && a < 165)) return 0.23;
   return -0.12;
 }
+const STEP = 0.5; // anything higher than this is not a step but a wall, such as the edge of the tower's deck
+const around = Array.from({ length: 40 }, (_, i) => [0.8 * Math.sqrt((i + 0.5) / 40), i * 2.4]).map(([r, a]) => [
+  r * Math.cos(a),
+  r * Math.sin(a),
+]);
+const sides = (r) => [
+  [r, 0],
+  [-r, 0],
+  [0, r],
+  [0, -r],
+];
+// Is there a curb within reach of somebody's feet?
+export const uneven = (x, z, reach = 1.3) => sides(reach).some(([a, b]) => ground(x + a, z + b) !== ground(x, z));
+// How high a body is while it goes over a curb: a short slope instead of a jump.
+export function slope(x, z) {
+  const here = ground(x, z);
+  if (!uneven(x, z, 0.8)) return here;
+  const heights = around.map(([a, b]) => ground(x + a, z + b));
+  return heights.reduce((sum, h) => sum + (Math.abs(h - here) < STEP ? h : here), 0) / heights.length;
+}
 
 const chairs = (list, face, seat = SEAT) => list.map(([x, z]) => ({ at: [x, z], face, seat }));
 const grid = (xs, zs) => zs.flatMap((z) => xs.map((x) => [x, z]));

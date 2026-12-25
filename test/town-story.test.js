@@ -11,6 +11,7 @@ const { guessEpisode, settingsOf } = await import('../src/episode.js');
 const { adjustSettings, lineCount } = await import('../src/town-episode.js');
 const { clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/timing.js');
 const { tooAlike } = await import('../public/film/framing.js');
+const { TOWER, ground, slope } = await import('../public/film/places.js');
 const choices = await import('../public/film/choices.js');
 const { engine, names } = await import('../scripts/town/names.mjs');
 const { groupWords, placeCaption } = await engine('captions');
@@ -293,6 +294,22 @@ test('captions come in small groups, and stay off faces', () => {
   // A face that fills the picture: over the forehead, not over the eyes or the mouth.
   const huge = { left: -0.1, right: 1.1, top: 0.05, bottom: 0.85 };
   assert.ok(placeCaption([huge]) < huge.top + 0.36 * 0.8);
+});
+
+test('a body goes over a curb in small steps, and never down the side of the tower', () => {
+  for (const [from, to] of [
+    [0, 16],
+    [16, 0],
+  ]) {
+    let last = slope(from, 40);
+    for (let i = 1; i <= 400; i += 1) {
+      const now = slope(from + ((to - from) * i) / 400, 40);
+      assert.ok(Math.abs(now - last) < 0.03, 'no jump at the edge of the road or the lawn');
+      last = now;
+    }
+    assert.equal(last, ground(to, 40));
+  }
+  assert.ok(Math.abs(slope(TOWER.at[0] + TOWER.reach - 0.2, TOWER.at[1]) - TOWER.high) < 1e-6);
 });
 
 test('episode settings follow each other and stay sensible', () => {
