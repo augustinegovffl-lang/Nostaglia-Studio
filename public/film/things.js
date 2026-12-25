@@ -478,7 +478,23 @@ const make = {
   // The moon, with a face. It hangs in the sky (radius 1, so give it a size). onAt: when it is switched on. talkAt, hushAt: when it speaks.
   // hat: the colour of a woolly hat. flag: who has bought it. pole: where its flag stands: [x, y, lean, size].
   // bob: how much it floats up and down (0 when somebody sits on it).
-  moon(g, { onAt = -9, talkAt = 99, hushAt = 99, feel = 'sleepy', wakeAt = 99, wake = 'stern', asleep = false, gaze, hat, flag, pole: spotOf = [0.86, 0.42, -0.42, 1], bob = 0.03 }) {
+  moon(
+    g,
+    {
+      onAt = -9,
+      talkAt = 99,
+      hushAt = 99,
+      feel = 'sleepy',
+      wakeAt = 99,
+      wake = 'stern',
+      asleep = false,
+      gaze,
+      hat,
+      flag,
+      pole: spotOf = [0.86, 0.42, -0.42, 1],
+      bob = 0.03,
+    },
+  ) {
     const skin = new THREE.MeshStandardMaterial({ color: '#8f8a78', emissive: '#ffefc2', emissiveIntensity: 0, roughness: 1, fog: false });
     const spot = new THREE.MeshStandardMaterial({ color: '#7d7866', emissive: '#e3cf98', emissiveIntensity: 0, roughness: 1, fog: false });
     const still = { cast: false, receive: false };

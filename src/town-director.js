@@ -438,7 +438,8 @@ function settle(facts) {
     else if (kind === 'trade') want = want || { name: 'home', inside: false };
     else if (kind === 'jail') want = want || { name: 'police', inside: true };
     else if (kind in SCENES) want = want || now;
-    else if (!want && facts[i + 1]?.moment?.by === 'crowd') want = { name: 'square', inside: false }; // "Who is it?" And everybody points.
+    else if (!want && facts[i + 1]?.moment?.by === 'crowd')
+      want = { name: 'square', inside: false }; // "Who is it?" And everybody points.
     else if (kind === 'bus') want = { name: 'bus stop', inside: false };
     else if (['wall', 'slow'].includes(kind))
       want = f.byHand ? want : { name: now?.name === 'street' && !now.inside ? 'crossing' : 'street', inside: false };
@@ -1969,7 +1970,8 @@ function shoot(story, lines, settings) {
     const before = facts[i - 1];
     const soon = nouns.find((x) => x.i > i + 1);
     Object.assign(c, { scene, gadget, label, soon: soon ? `SOON:\n${soon.word.toUpperCase()}` : 'I TOLD\nYOU' });
-    if (!f.moment && before?.moment?.kind === 'beg' && f.star === before.moment.of && f.act.feel) f.moment = { kind: 'answer', of: before.star };
+    if (!f.moment && before?.moment?.kind === 'beg' && f.star === before.moment.of && f.act.feel)
+      f.moment = { kind: 'answer', of: before.star };
     if (f.moment?.kind in SCENES && !possible(c)) f.moment = null; // not in this place, or not with these people
     const kind = f.moment?.kind;
     queue(c);
@@ -2043,6 +2045,10 @@ function shoot(story, lines, settings) {
       changed.set(i, shot);
     }
     return picture(f, i, where[i], state);
+  });
+  // When the whole town answers in the next line, nobody else does.
+  shots.forEach((s, i) => {
+    if (shots[i + 1]?.fact.moment?.by === 'crowd') delete s.camera.then;
   });
   const everybody = [...facts, ...[...changed.values()].map((s) => s.fact)];
   const gags = [...GAGS.keys()].sort((a, b) => hash(a * 7.7 + number(name)) - hash(b * 7.7 + number(name)));

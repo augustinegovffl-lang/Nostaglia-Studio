@@ -443,26 +443,40 @@ export async function mixEpisode(
     for (let i = 0; i < n; i += 1) y[i] -= m[i] * 0.68 * talking[i];
     return y;
   });
+  // Can every word be heard? How far the voice stands above everything else, word by word, in the middle of speech sounds (300 to 4000 Hz).
+  const band = (x) => filter(filter(x, shape('highpass', 300)), shape('lowpass', 4000));
+  const clear = band(talk);
+  const CLEAR = 5;
+  const hear = () => {
+    const rest = band(Float32Array.from(others[0], (v, i) => (v + others[1][i]) / 2));
+    for (const w of plan.words || []) {
+      let [a, b] = [0, 0];
+      for (let i = Math.round(w.start * RATE); i < Math.min(n, w.end * RATE); i += 1) {
+        a += clear[i] ** 2;
+        b += rest[i] ** 2;
+      }
+      w.above = Math.round(100 * Math.log10((a + 1e-12) / (b + 1e-12))) / 10;
+    }
+    return (plan.words || []).filter((w) => w.above < CLEAR);
+  };
+  // Where a word would still get lost, everything else steps back a little further, for as long as that word lasts.
+  const room = new Float32Array(n).fill(1);
+  const soft = 0.05;
+  for (const w of hear()) {
+    const low = db(-Math.min(8, CLEAR + 0.6 - w.above));
+    const [from, to] = [w.start - soft, w.end + soft];
+    for (let i = Math.max(0, Math.round(from * RATE)); i < Math.min(n, to * RATE); i += 1) {
+      const t = i / RATE;
+      room[i] = Math.min(room[i], 1 - (1 - low) * smooth((t - from) / soft) * smooth((to - t) / soft));
+    }
+  }
+  for (const x of others) for (let i = 0; i < n; i += 1) x[i] *= room[i];
+  const masked = hear().map((w) => `${w.text} (${w.above} dB)`);
   const mix = others.map((x) => {
     const y = new Float32Array(n);
     for (let i = 0; i < n; i += 1) y[i] = talk[i] + x[i];
     return y;
   });
-  // Can every word be heard? How far the voice stands above everything else, word by word, in the middle of speech sounds (300 to 4000 Hz).
-  const band = (x) => filter(filter(x, shape('highpass', 300)), shape('lowpass', 4000));
-  const clear = band(talk);
-  const rest = band(Float32Array.from(talk, (v, i) => (mix[0][i] + mix[1][i]) / 2 - v));
-  const masked = [];
-  for (const w of plan.words || []) {
-    let [a, b] = [0, 0];
-    for (let i = Math.round(w.start * RATE); i < Math.min(n, w.end * RATE); i += 1) {
-      a += clear[i] ** 2;
-      b += rest[i] ** 2;
-    }
-    const above = 10 * Math.log10((a + 1e-12) / (b + 1e-12));
-    w.above = Math.round(above * 10) / 10;
-    if (above < 5) masked.push(`${w.text} (${w.above} dB)`);
-  }
   // The ceiling is a little lower than asked, because the sound of a video file (AAC) adds almost a decibel to the highest peaks.
   // Bring the whole mix to the goal. A few rounds, because holding back the peaks changes the loudness a little.
   // Without a voice the other sounds stay as loud as they would be behind one.

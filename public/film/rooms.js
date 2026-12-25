@@ -834,9 +834,13 @@ const ROOMS = {
         m.geo('metal', '#5a5f6b', ball(0.12, 10), [2.05 + cos((i * PI) / 5) * 1.7, sin((i * PI) / 5) * 1.7, 0.22]);
     });
     for (let i = 0; i < 16; i += 1)
-      m.box('plain', i % 3 ? '#7fbf82' : '#f2cf5a', [0.8, 0.24, 0.42], [4.7 + 0.86 * (i % 4), 0.13 + 0.25 * Math.floor(i / 8), -6 + 0.5 * (Math.floor(i / 4) % 2)], {
-        turn: 0.3 * (hash(i) - 0.5),
-      });
+      m.box(
+        'plain',
+        i % 3 ? '#7fbf82' : '#f2cf5a',
+        [0.8, 0.24, 0.42],
+        [4.7 + 0.86 * (i % 4), 0.13 + 0.25 * Math.floor(i / 8), -6 + 0.5 * (Math.floor(i / 4) % 2)],
+        { turn: 0.3 * (hash(i) - 0.5) },
+      );
     for (const e of [-1, 1]) {
       m.geo('concrete', '#f4eedf', tube(0.5, 0.56, 7.2, 20), [e * 8.2, 3.7, -6.6]);
       m.box('concrete', '#f4eedf', [1.4, 0.4, 1.4], [e * 8.2, 7.3, -6.6]);
@@ -865,16 +869,7 @@ const ROOMS = {
   // A tunnel with wet walls. The brushes are things of the shot, because they turn.
   'car wash'(dark) {
     const s = shell(
-      {
-        w: 15,
-        d: 26,
-        h: 8,
-        wall: '#bfe3f2',
-        low: ['tile', '#2f8fc4', 3],
-        floor: ['concrete', '#8d9aa6'],
-        ceiling: '#dff1f8',
-        holes: [],
-      },
+      { w: 15, d: 26, h: 8, wall: '#bfe3f2', low: ['tile', '#2f8fc4', 3], floor: ['concrete', '#8d9aa6'], ceiling: '#dff1f8', holes: [] },
       dark,
     );
     const m = new Batch();

@@ -283,7 +283,8 @@ const DEALS = [
   [
     'owns',
     new RegExp(`(?:\\bowns? (?:the|a|this)|^(?:and )?(?:the|a)) (?:whole |entire )?${PLOT}\\b`, 'i'),
-    (m, x) => (/\bowns?\b/i.test(m[0]) ? x.person : x.owner) && { of: /\bowns?\b/i.test(m[0]) ? x.star : x.owner, what: m[1].toLowerCase() },
+    (m, x) =>
+      (/\bowns?\b/i.test(m[0]) ? x.person : x.owner) && { of: /\bowns?\b/i.test(m[0]) ? x.star : x.owner, what: m[1].toLowerCase() },
   ],
   ['knows', /\bknows? everything\b/i, (m, x) => x.person && {}],
   [
@@ -296,7 +297,11 @@ const DEALS = [
     /\b(?:used|spent|sold) (\w+)'s(?: secrets?)?(?=[.,!?]|$)/i,
     (m, x) => x.coin && x.whom(m[1]) && { of: x.whom(m[1]), by: x.star, spends: true },
   ],
-  ['laugh-at', /\b(?:the (?:whole|entire) \w+|every(?:body|one)|they all) (?:was|were) (?:already )?laughing\b/i, (m, x) => ({ of: x.victim })],
+  [
+    'laugh-at',
+    /\b(?:the (?:whole|entire) \w+|every(?:body|one)|they all) (?:was|were) (?:already )?laughing\b/i,
+    (m, x) => ({ of: x.victim }),
+  ],
   [
     'enter',
     /\b(?:walked|came|ran|marched|strolled|burst|stormed) in\b(?! (?:the|a|an|my|his|her|our|their|front|circles|line|love|on|to|with)\b)/i,
@@ -309,7 +314,11 @@ const DEALS = [
   ],
   ['out', /\b(?:ran|rushed|stormed|walked) (?:right |straight )?out(?:side)?\b(?! of)/i, (m, x) => x.person && {}],
   ['want', /\b(?:want|need)(?:ed|s)? (?:a|an|some|one)\b/i, (m, x) => x.coin && x.person && x.item && {}],
-  ['buy', /^(?:and |then |but )*for (?:a|an|some|one|two|three|the|another)\b/i, (m, x) => x.coin && x.person && x.item && { what: x.item }],
+  [
+    'buy',
+    /^(?:and |then |but )*for (?:a|an|some|one|two|three|the|another)\b/i,
+    (m, x) => x.coin && x.person && x.item && { what: x.item },
+  ],
   ['whisper', /\bwhisper(?:ed|s)\b/i, (m, x) => x.coin && x.person && {}],
   ['sleep', /\b(?:sleeps?|slept|sleeping)\b.* with (?:a|an|the|his|her|my)\b/i, (m, x) => x.person && x.item && { what: x.item }],
   ['hug', /\bhug(?:s|ged|ging)?\b/i, (m, x) => x.person && (x.item || x.others[0]) && { what: x.item, of: x.others[0] }],
@@ -320,7 +329,11 @@ const DEALS = [
 const SAYINGS = [
   ['beg', /\bbeg(?:s|ged)\b/i, (x) => x.told],
   ['reveal', /\bI(?:'m| am) the (?:one|guy|man|person) (?:who|that)\b|\bit was me\b/i, (x) => x.spoken],
-  ['price', /\S/, (x) => (x.coin && Object.values(POSTS).includes(x.star) && x.spoken.toLowerCase().includes(x.coin.replace(/s$/, '')) ? x.spoken : '')],
+  [
+    'price',
+    /\S/,
+    (x) => (x.coin && Object.values(POSTS).includes(x.star) && x.spoken.toLowerCase().includes(x.coin.replace(/s$/, '')) ? x.spoken : ''),
+  ],
   ['confess', /^["']?(?:I|I'm|I've|my|we|our)\b/i, (x) => (x.coin ? x.spoken : '')],
 ];
 const OLD = /\b(used|stolen|rented|broken|fake|cursed|haunted|free|tiny|giant|wet)\b/i;
@@ -510,7 +523,10 @@ export function readStory({ scenes = [], cast = {} }) {
     // Who. "He" and "she" are whoever was talked about last.
     const teller = scene.aside ? memory.subject : 'kevin';
     const named = told
-      .replace(/\b(my|our)\b(?= (mom|mother|mum|dad|father|grandma|granny|best friend|uncle|aunt|teacher|neighbou?r|sister|brother))/gi, 'the')
+      .replace(
+        /\b(my|our)\b(?= (mom|mother|mum|dad|father|grandma|granny|best friend|uncle|aunt|teacher|neighbou?r|sister|brother))/gi,
+        'the',
+      )
       .replace(/\b(I|me)\b/g, (word) => (teller === 'kevin' ? word : { greg: 'the officer' }[teller] || `the ${teller}`));
     const loose = new Set(['kid', 'man', 'woman', 'girl']);
     const mentions = [...every(REGULARS, named), ...every(OTHERS, named).filter((id) => !(actors.length && loose.has(id)))];
@@ -651,7 +667,15 @@ export function readStory({ scenes = [], cast = {} }) {
     }
     for (const [kind, sign, source] of quotes.length && speaker ? SAYINGS : []) {
       const m = !moment && sign.exec(source(about));
-      if (m) moment = { kind, at: Math.max(0, words.findIndex((w) => plain(w) === plain(m[0].split(' ')[0]))), of: listener };
+      if (m)
+        moment = {
+          kind,
+          at: Math.max(
+            0,
+            words.findIndex((w) => plain(w) === plain(m[0].split(' ')[0])),
+          ),
+          of: listener,
+        };
     }
     for (const [kind, sign] of moment ? [] : MOMENTS) {
       const m = sign.exec(told);
@@ -771,7 +795,8 @@ export function readStory({ scenes = [], cast = {} }) {
     }
     // After hard words the picture is of whoever heard them.
     const heard = QUIET.test(told) && !quotes.length && !crowd && !subject && memory.heard?.i === i - 1 ? memory.heard.who : null;
-    if (!star && !moment && !beasts.length && !crowd) star = scene.aside ? teller : heard || (memory.other && pronoun ? memory.other : 'kevin');
+    if (!star && !moment && !beasts.length && !crowd)
+      star = scene.aside ? teller : heard || (memory.other && pronoun ? memory.other : 'kevin');
     if (speaker && listener) memory.heard = { who: listener, i };
 
     const set = stage.set && SETS[stage.set];

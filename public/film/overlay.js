@@ -76,17 +76,7 @@ export function drawPrint(g, picture, { note = '', turn = -5, zoom = 1.25, x = 0
   g.shadowColor = 'transparent';
   const cut = W / zoom;
   const tall = (cut * ih) / iw;
-  g.drawImage(
-    picture,
-    clamp(W * x - cut / 2, 0, W - cut),
-    clamp(H * y - tall / 2, 0, H - tall),
-    cut,
-    tall,
-    -iw / 2,
-    -h / 2 + edge,
-    iw,
-    ih,
-  );
+  g.drawImage(picture, clamp(W * x - cut / 2, 0, W - cut), clamp(H * y - tall / 2, 0, H - tall), cut, tall, -iw / 2, -h / 2 + edge, iw, ih);
   if (note) {
     g.font = `900 ${foot * 0.5}px ${CAPTION.font}`;
     g.textAlign = 'center';

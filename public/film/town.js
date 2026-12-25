@@ -1105,7 +1105,8 @@ function mansion(town, b, nights) {
       b.box('shingle', '#3f4a63', [31.6, 2.6, 12.4], [0, 14.9, 0], { bevel: 0.9 });
       for (const s of [-1, 1]) b.box('brick', '#a5503c', [1.8, 4, 1.8], [s * 10.6, 16.4, -2]);
       for (const x of [-13, -9, 9, 13])
-        for (const y of [3.9, 9.8]) windowOn(b, nights, dice(Math.round(x * 5 + y)), [2.5, 3.6], [x, y, 6.52], { trim: '#ffffff', shutters: '#3f7d62' });
+        for (const y of [3.9, 9.8])
+          windowOn(b, nights, dice(Math.round(x * 5 + y)), [2.5, 3.6], [x, y, 6.52], { trim: '#ffffff', shutters: '#3f7d62' });
       for (const x of [-4.4, 0, 4.4]) windowOn(b, nights, dice(Math.round(x * 7 + 3)), [2.3, 3.2], [x, 10, 6.52], { trim: '#ffffff' });
       for (let i = 0; i < 4; i += 1) b.box('concrete', '#e6decd', [15 - i * 0.8, 0.32, 6.4 - i * 1.1], [0, 0.18 + i * 0.3, 9.6 - i * 0.55]);
       for (const x of [-6, -3.1, 3.1, 6]) {

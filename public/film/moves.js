@@ -1062,7 +1062,17 @@ const row = (k, o = {}) => {
     seat(o.seat ?? 0.9, 0),
     armTo('R', [mix(-0.34, side > 0 ? 0.24 : -0.86, s), side > 0 ? 1.12 : 0.56 - 0.1 * s, 0.7 + 0.2 * dig * side], { pole: [1, -0.7, 0] }),
     armTo('L', [mix(0.34, side > 0 ? 0.86 : -0.24, s), side > 0 ? 0.56 - 0.1 * s : 1.12, 0.7 + 0.2 * dig * side], { pole: [1, -0.7, 0] }),
-    { bend: 0.16 + 0.12 * dig, twist: 0.26 * side * s, look: -0.2 * side * s, sway: -0.14 * side * s, nod: -0.08, bR: 0.5, bL: 0.5, sR: 1.3, sL: 1.3 },
+    {
+      bend: 0.16 + 0.12 * dig,
+      twist: 0.26 * side * s,
+      look: -0.2 * side * s,
+      sway: -0.14 * side * s,
+      nod: -0.08,
+      bR: 0.5,
+      bL: 0.5,
+      sR: 1.3,
+      sL: 1.3,
+    },
   );
 };
 const bite = (k) => {

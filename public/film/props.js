@@ -117,7 +117,8 @@ export const PROPS = {
       b.geo('plain', '#e9e4d6', ring(0.49, 0.025, 32), [0, 2.62, 0.37]);
       for (const s of [-1, 1]) {
         b.geo('plain', '#23262e', ball(0.075, 12), [s * 0.17, 2.72, 0.38], { size: [1, 1.25, 0.3] });
-        for (let i = -1; i < 2; i += 1) b.box('plain', '#23262e', [0.022, 0.09, 0.02], [s * 0.17 + i * 0.055, 2.84, 0.38], { roll: i * -0.4 });
+        for (let i = -1; i < 2; i += 1)
+          b.box('plain', '#23262e', [0.022, 0.09, 0.02], [s * 0.17 + i * 0.055, 2.84, 0.38], { roll: i * -0.4 });
         b.geo('plain', '#ff9aae', ball(0.08, 12), [s * 0.31, 2.55, 0.375], { size: [1, 0.7, 0.2] });
         b.geo('fabric', '#d8406a', bar(0.26, 0.24, 0.1, { bevel: 0.04, rings: 2 }), [s * 0.17, 2.02, 0.2], { roll: s * 0.24 });
       }
@@ -179,7 +180,8 @@ export const PROPS = {
         });
       }
     for (const z of [-2, 1.7]) b.box('wood', '#c98d54', [wide(z / LONG) * 1.78, 0.1, 0.6], [0, 0.84, z]);
-    for (let i = -3; i <= 3; i += 1) b.box('wood', '#b98046', [wide((i * 1.05) / LONG) * 1.2, 0.05, 0.12], [0, 0.24, i * 1.05], { bevel: 0.02 });
+    for (let i = -3; i <= 3; i += 1)
+      b.box('wood', '#b98046', [wide((i * 1.05) / LONG) * 1.2, 0.05, 0.12], [0, 0.24, i * 1.05], { bevel: 0.02 });
     if (patched) {
       // the tape is newer than the boat
       for (const [z, y, r, c] of [
@@ -240,7 +242,9 @@ export const PROPS = {
     for (let i = 0; i < 22; i += 1) {
       const [x, z] = [((i * 0.62) % 2.5) - 1.2, -0.86 + Math.floor(i / 4) * 0.46];
       b.geo('fabric', i % 3 ? '#ffd23f' : '#fbf7ee', ball(0.1, 10), [x, 0.78, z], { size: [1, 0.12, 1] });
-      b.geo('fabric', i % 3 ? '#ffd23f' : '#fbf7ee', ball(0.09, 10), [((i * 0.62) % 2.6) - 1.25, 0.14 + 0.4 * hash(i), 1.74], { size: [1, 1, 0.12] });
+      b.geo('fabric', i % 3 ? '#ffd23f' : '#fbf7ee', ball(0.09, 10), [((i * 0.62) % 2.6) - 1.25, 0.14 + 0.4 * hash(i), 1.74], {
+        size: [1, 1, 0.12],
+      });
     }
     b.build(g);
   },
@@ -250,7 +254,11 @@ export const PROPS = {
     for (let i = 0; i < 17; i += 1) {
       const [a, up] = [i * 2.4, 1 - i / 17];
       const far = 0.44 * Math.sqrt(1 - up);
-      b.geo('gloss', i % 4 ? '#ffffff' : '#e6f4ff', ball(0.17 + 0.1 * hash(i * 1.7), 14), [sin(a) * far, 0.05 + 0.42 * up, cos(a) * far * 0.92]);
+      b.geo('gloss', i % 4 ? '#ffffff' : '#e6f4ff', ball(0.17 + 0.1 * hash(i * 1.7), 14), [
+        sin(a) * far,
+        0.05 + 0.42 * up,
+        cos(a) * far * 0.92,
+      ]);
     }
     b.build(g);
   },
