@@ -17,7 +17,7 @@ export const LIGHTS = {
 };
 export const DEFAULT_LIGHT = 'red';
 
-export const PLAIN_HERO = 'a hand-drawn 2D cartoon adventurer with a big round nose, a colourful jacket and an oversized backpack';
+export const PLAIN_HERO = 'a cartoon adventurer with a big round nose, a colourful jacket and an oversized backpack';
 
 const FIGURE = 'Show it as a three-dimensional figure, as in a modern 3D animated film: smooth sculpted shapes, real cloth and hair, soft shading.';
 const DRAWN = 'It is a flat, hand-drawn 2D cartoon, with thick black ink outlines around every shape and flat colours.';
@@ -105,11 +105,11 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
   for (const [n, sheet] of sheets.entries()) {
     if (sheet.kind !== 'scene') continue;
     about.push(sheet.hero && !copied && hasHero(visual)
-      ? `Image ${n + 1} shows the cartoon hero, the place and the light. Keep the hero exactly the same: the same face, hair, clothes, colours, outlines and proportions.`
+      ? `Image ${n + 1} shows the cartoon hero, the place and the light. Keep the hero exactly the same: the same face, hair, clothes, colours, style and proportions, but in a new pose.`
       : `Image ${n + 1} shows the same place a moment earlier. Use its sky, clouds, sun, light and hills, seen from a new camera position. ${copied && sheet.hero ? SAME_HERO : `Leave out the cartoon hero and everybody else in image ${n + 1}.`}`);
   }
   const shown = hasHero(visual) || characters.length > 0;
-  const drawn = !characters.length || characters.some((c) => c.drawn);
+  const drawn = characters.some((c) => c.drawn);
   // What is where comes first, because a picture model listens best to the beginning.
   return [
     swap(view),
@@ -121,7 +121,7 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
     sheets.length && 'Create one completely new picture with a new camera position.',
     shown && (characters.length
       ? `Only the cartoon characters look ${drawn ? 'drawn, like a cartoon cel standing in a real photograph' : 'like figures from a 3D animated film'}, at full size and really there. Everything else is a real photograph of a real place.`
-      : `The cartoon hero is ${hero || PLAIN_HERO}. The hero is the only drawn thing in the photograph, with bold black outlines and flat cartoon colours, really standing there.`),
+      : `The cartoon hero is ${hero || PLAIN_HERO}. ${FIGURE.replace('Show it as', 'The hero is')} The hero is the only made-up thing in the photograph, at full size and really there.`),
     shown && (drawn ? 'The flat colours of the hero are tinted by this light, with one bright edge on the side of the sun, and the hero throws a real shadow on the ground.'
       : 'The light falls on the hero too, with a bright edge on the side of the sun.'),
     'Photorealistic surroundings, detailed natural textures, soft film grain.',
@@ -135,7 +135,10 @@ const BRINGS = /\bI\b[^.!?]*\b(bring|give|carry|hand|deliver|hold|help|come|show
 const GOES_TO_GET = /\bI\b[^.!?]*\b(find|look for|search|pick(ing)? up|go and get|fetch)/i;
 // The prop that the viewer has in their hands from the start: "he runs out of gas and I bring him the fuel can".
 export function broughtBy(idea, uses, nameIn) {
-  const props = uses.filter((u) => u.type === 'prop');
+  // Without a saved prop, the words are enough.
+  const said = CARRIED.exec(idea)?.[0].toLowerCase() ?? (/\bout of (gas|fuel|petrol)\b/i.test(idea) ? 'fuel can' : null);
+  const saved = uses.filter((u) => u.type === 'prop');
+  const props = saved.length || !said ? saved : [{ type: 'prop', name: said }];
   const empty = /\bout of (gas|fuel|petrol)\b/i.test(idea) && props.find((p) => p.name.search(FUEL) >= 0);
   if (GOES_TO_GET.test(idea)) return null;
   if (empty) return empty;
@@ -145,7 +148,7 @@ export function broughtBy(idea, uses, nameIn) {
 // A small writer model forgets such things, so they are put right here: the hero is in every scene, and what the viewer brings
 // is in their hands in the first one.
 export function putRight(scenes, uses, brought, nameIn) {
-  const can = uses.find((u) => u.type === 'prop' && u.name.search(FUEL) >= 0);
+  const can = [...uses, ...(brought ? [brought] : [])].find((u) => u.type === 'prop' && u.name.search(FUEL) >= 0);
   if (can) for (const s of scenes) for (const key of ['visual', 'motion']) s[key] = s[key].replace(FUEL, can.name);
   if (uses.some((u) => u.type === 'character')) {
     for (const s of scenes) if (!hasHero(s.visual) && !uses.some((u) => u.type === 'character' && nameIn(u.name).test(s.visual))) s.visual += ' HERO waits about four metres away in the background and looks at the viewer.';
@@ -202,7 +205,7 @@ ${hero ? '- HERO is in every picture. While the viewer handles an object, HERO w
 - An object is in one place only: in the viewer's hands, in HERO's hands, or on the ground.
 - Either the viewer's two hands hold or touch one named object at the bottom of the picture, or leave hands out completely. Never mention the viewer's face, legs or feet.
 - Leave out the sky, the sun, the weather and the colour of the light, because the app adds the same ones to every picture.
-- Only the hero is drawn. Everything else is real, worn and ordinary.
+- Only the hero is a cartoon figure. Everything else is real, worn and ordinary.
 - No readable words, logos or brand names.
 
 Rules for "motion":
@@ -238,7 +241,7 @@ export function firstTest(uses, clean) {
   const prop = name('prop');
   return {
     title: 'First test: the hillside',
-    people: 'a hand-drawn 2D cartoon boy adventurer with a big round nose, tall orange hair, a teal explorer jacket, a yellow scarf, beige trousers, brown boots and a huge brown backpack',
+    people: 'a cartoon boy adventurer with a big round nose, tall orange hair, a teal explorer jacket, a yellow scarf, beige trousers, brown boots and a huge brown backpack',
     scenes: clean(inTakes([{
       title: 'Somebody needs help',
       visual: [

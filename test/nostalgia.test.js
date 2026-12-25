@@ -142,6 +142,22 @@ test('a scene without the hero does not mention the hero', async () => {
   assert.doesNotMatch(prompt, /raincoat/);
 });
 
+test('a new hero who is only described in words works with the can, the sunset and the narrator', async () => {
+  tools.setAnswer(JSON.stringify({ title: 'Out of gas', same: 'A round robot with a yellow raincoat.', shots: [
+    { title: 'a', picture: 'HERO sits by a van on a green hill, with a red gas can beside him. The pale golden sky glows.', motion: 'HERO blinks.', line: 'You waited for me.' },
+    { title: 'b', picture: 'HERO stands by the van.', motion: 'HERO nods.', line: 'All these years.' },
+  ] }));
+  const { body } = await call('POST', '/api/projects', { idea: 'A little robot runs out of gas on a hill, and I bring him a fuel can. A narrator talks to him.', sceneCount: 2, then: 'pictures', options: { kind: 'nostalgia', narrator: true } });
+  const run = await finished(body.id);
+  assert.equal(run.status, 'done', run.error);
+  const p = await get(body.id);
+  assert.deepEqual(p.scenes.map((s) => s.narration), ['You waited for me.', 'All these years.']);
+  const [one, two] = p.scenes.map((s) => p.shots[s.id].made.picture.prompt);
+  assert.match(one, /fist is closed around the handle on top of the fuel can.*breathtaking.*yellow raincoat.*three-dimensional figure/);
+  assert.doesNotMatch(one, /beside him|pale golden|You waited/);
+  assert.match(two, /breathtaking.*Keep the hero exactly the same.*yellow raincoat/);
+});
+
 test('a memory goes on as gaming nostalgia with the same picture, which can move', async () => {
   tools.setAnswer(answer(1));
   const { body } = await call('POST', '/api/projects', { idea: 'A van', sceneCount: 1, then: 'pictures', options: { kind: 'memory', voice: 'Samantha' } });
