@@ -248,6 +248,23 @@ export const STAGED = {
     const on = lead && !c.crowdOf(by) ? [by, lead] : lead || by;
     const hero = lead && (!c.isBeast(lead) || c.crowdOf(by) || c.star === lead) ? lead : by;
     /* the one with a face that says it all */ const turn = (Math.atan2(dir[0], dir[1]) * 180) / Math.PI;
+    if (lead && hero === by && !c.canCarry(lead)) {
+      // A goose runs in front of somebody bigger. From the front both of them are in the picture, one above the other.
+      const [side, up, tall, lens] = (
+        c.inside
+          ? [
+              [-28, 5, 7.4, 42],
+              [-50, 9, 7.8, 40],
+            ]
+          : [
+              [-18, 9, 7, 40],
+              [44, 6, 8.6, 38],
+              [21, 5, 7.6, 44],
+              [-32, 3, 7.4, 46],
+            ]
+      )[n % (c.inside ? 2 : 4)];
+      return c.film({ on, size: 'full', tall, from: c.face(turn + side), up, follow: true, move: 'track', by: 0.1, soft: 0.02, lens });
+    }
     if (c.inside)
       return c.film(
         [
@@ -283,12 +300,14 @@ export const STAGED = {
     const hit = c.last;
     const size = (id) => (c.canCarry(id) ? { w: 2.9, h: 4 } : c.isBeast(id) ? { w: 1.7, h: 2 } : { w: 2.2, h: 3.5 });
     c.hold(0.7, 1.7);
+    // The first thing that touches the bricks is a nose, or a beak with a cabbage in it.
+    const reach = (id) => (c.canCarry(id) ? 1.9 : c.isBeast(id) ? 2.3 : 1);
     const go = (id, x, late) =>
       c.put(id, {
         at: c.at(x, -8.6 - late * 8),
         face: c.face(0),
         do: 'run',
-        to: c.at(x, -0.5),
+        to: c.at(x, -reach(id)),
         arrive: `${hit}+${late}`,
         feel: c.isBeast(id) ? 'panic' : 'yell',
         hold: c.isBeast(id) && c.item ? { kind: c.item, size: 0.72 } : undefined,
