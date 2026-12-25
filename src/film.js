@@ -79,6 +79,34 @@ const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 export const layCanOver = (scene, target, light) => run(FFMPEG(), [...quiet, '-i', scene, '-i', HELD_CAN,
   '-filter_complex', `[1:v]format=rgba,split[c][a];[a]alphaextract[m];[c]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[can];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][can]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
 
+// The same can and fist after FLUX made them real, cut out along the drawing, to lay over other pictures.
+export const cutFist = (picture, target) => run(FFMPEG(), [...quiet, '-i', picture, '-i', HELD_CAN,
+  '-filter_complex', '[1:v]format=rgba,alphaextract,erosion,gblur=sigma=0.8[m];[0:v]scale=672:1248:flags=lanczos,format=rgb24[c];[c][m]alphamerge,format=rgba[out]', '-map', '[out]', '-frames:v', '1', target]);
+// A place seen from closer by, or turned a little. blur is what a camera does to the things behind somebody who stands close.
+export async function viewOf(place, target, { width, height, zoom, x, y, blur }) {
+  const [w, h] = [width / zoom, height / zoom].map((v) => Math.round(v / 2) * 2);
+  await run(FFMPEG(), [...quiet, '-i', place, '-vf', `scale=${width}:${height}:flags=lanczos,crop=${w}:${h}:(iw-${w})*${x}:(ih-${h})*${y},scale=${width}:${height}:flags=lanczos,setsar=1${blur ? `,gblur=sigma=${blur.toFixed(2)}` : ''}`, '-frames:v', '1', target]);
+}
+// Without a file, it is the can alone.
+const CAN_ALONE = path.join(path.dirname(HELD_CAN), 'can.png');
+export const layOver = (picture, target, { file = CAN_ALONE, x, y, width }) => run(FFMPEG(), [...quiet, '-i', picture, '-i', file,
+  '-filter_complex', `[1:v]format=rgba,scale=${width}:-1:flags=lanczos[top];[0:v]format=rgba[s];[s][top]overlay=${x}:${y}:format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+
+// The box around somebody on a plain background, whose colour is that of the upper corners.
+export async function boxOf(file) {
+  const [w, h] = [168, 312];
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${w}:${h}:flags=area,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+  const at = (x, y) => [0, 1, 2].map((c) => stdout[(y * w + x) * 3 + c]);
+  const plain = [at(2, 2), at(w - 3, 2)];
+  const other = (x, y) => Math.min(...plain.map((p) => at(x, y).reduce((sum, v, c) => sum + Math.abs(v - p[c]), 0))) > 60;
+  // A few stray pixels are not somebody.
+  const columns = Array.from({ length: w }, (_, x) => Array.from({ length: h }, (__, y) => other(x, y)).filter(Boolean).length > h * 0.04);
+  const rows = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (__, x) => other(x, y)).filter(Boolean).length > w * 0.04);
+  if (!columns.includes(true) || !rows.includes(true)) return { left: 672 * 0.3, right: 672 * 0.7, top: 1248 * 0.08, bottom: 1248 * 0.95 };
+  const scale = 672 / w;
+  return { left: columns.indexOf(true) * scale, right: (columns.lastIndexOf(true) + 1) * scale, top: rows.indexOf(true) * scale, bottom: (rows.lastIndexOf(true) + 1) * scale };
+}
+
 // The tall part of somebody's own picture. x and y say which part, from 0 to 1, and zoom how close.
 export const cropPicture = (source, target, { width, height, x, y, zoom }) => {
   const w = `(min(iw,ih*${width}/${height})/${zoom})`;

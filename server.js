@@ -23,7 +23,7 @@ import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, carryOn, closeLine, forgetLeft, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun } from './src/runs.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
 import { scriptLines } from './public/script-lines.js';
-import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
+import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
 import { blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
@@ -429,6 +429,18 @@ async function handle(req, res) {
         if (d && m === 'PUT') changeAsset(project, d, body);
         else if (d && m === 'DELETE') removeAsset(project, d);
         else throw new HttpError(404, 'unknown endpoint');
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      // A picture that sets the place or the hero for all pictures of a gaming nostalgia video.
+      if (b && c === 'masters' && (m === 'POST' || m === 'DELETE')) {
+        const body = m === 'POST' ? await readBody(req) : null;
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        const name = body && await makeMaster(needProject(b), d, body);
+        const project = needProject(b);
+        const { [d]: _, ...rest } = project.masters ?? {};
+        const masters = name ? { ...rest, [d]: name } : rest;
+        if (Object.keys(masters).length) project.masters = masters;
+        else delete project.masters;
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'reference' && m === 'POST') {

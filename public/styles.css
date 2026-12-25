@@ -235,3 +235,12 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 .change-box textarea { font-weight: 400; }
 .change-box > button { width: 100%; margin-top: 0.4rem; }
 .text { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font-size: inherit; white-space: normal; }
+
+/* The pictures that set the place and the character of a gaming nostalgia video. */
+.masters { display: flex; gap: 1rem; margin-bottom: 0.75rem; }
+.master { display: grid; gap: 0.4rem; justify-items: start; align-content: start; }
+.master img, .master .none { width: 120px; aspect-ratio: 672 / 1248; object-fit: cover; border-radius: 8px; }
+.master .none { display: grid; place-items: center; border: 1px dashed currentColor; opacity: 0.6; }
+.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
+.choices button { display: grid; gap: 0.3rem; padding: 0; border: 0; background: none; font-size: 0.85rem; }
+.choices img { display: block; width: 100%; border-radius: 8px; }
