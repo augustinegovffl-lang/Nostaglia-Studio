@@ -108,6 +108,15 @@ const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 export const layCanOver = (scene, target, light) => run(FFMPEG(), [...quiet, '-i', scene, '-i', HELD_CAN,
   '-filter_complex', `[1:v]format=rgba,split[c][a];[a]alphaextract[m];[c]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[can];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][can]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
 
+// Somebody's own can in the fist, as large and in the same place as the app's own. can: { file, width, height, grip } from peel in pixels.js.
+const HAND = path.join(path.dirname(HELD_CAN), 'hand.png');
+export async function holdCan(can, scene, target, light) {
+  const width = 410;
+  const height = Math.round((can.height / can.width) * width);
+  await run(FFMPEG(), [...quiet, '-i', scene, '-i', can.file, '-i', HAND, '-filter_complex',
+    `[1:v]format=rgba,scale=${width}:${height}:flags=lanczos[c];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][c]overlay=${Math.round(382 - can.grip * width)}:796:format=rgb[o];`
+    + `[2:v]format=rgba,split[h][a];[a]alphaextract[m];[h]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[hand];[o][hand]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+}
 // A place seen from closer by, or turned a little. blur is what a camera does to the things behind somebody who stands close.
 export async function viewOf(place, target, { width, height, zoom, x, y, blur }) {
   const [w, h] = [width / zoom, height / zoom].map((v) => Math.round(v / 2) * 2);

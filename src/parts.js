@@ -11,7 +11,7 @@ import { cutSquare, plainReference, referenceSheet, sizeGuide } from './film.js'
 import { heroOf, nameIn, usedIn } from './library.js';
 import { shotBefore, takeHead } from './media.js';
 import { CAN, carriesCan, hasHero, heroHoldsCan, heroOnly, placeOnly, scenePieces, sitsIn, viewFor, withoutCan } from './nostalgia.js';
-import { cutOut, headOf as headIn, sizeOf } from './pixels.js';
+import { cutOut, headOf as headIn, peel, sizeOf } from './pixels.js';
 import { mediaDir } from './shot-files.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
@@ -164,6 +164,17 @@ async function guideOf(project, pictures, can) {
   return null;
 }
 
+// The person's own can, cut out and without the thick black edge of a game picture: { file, width, height, grip, edge }. Null without one.
+export async function canAlone(project) {
+  const picture = canOf(project)?.pictures.find((f) => has(project, f));
+  if (!picture) return null;
+  const name = `alone-${fingerprint(1, picture)}`;
+  const about = file(project, `${name}.json`);
+  if (!fs.existsSync(about)) fs.writeFileSync(about, JSON.stringify(await peel(file(project, picture), file(project, `${name}.png`))));
+  const found = JSON.parse(fs.readFileSync(about, 'utf8'));
+  return found && { ...found, file: `${name}.png` };
+}
+
 // The face of the hero from close by, out of the person's own picture. Null when the picture can't be cut out, or shows it large already.
 async function faceOf(project, picture) {
   const name = `face-${fingerprint(1, picture)}.png`;
@@ -215,7 +226,10 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
   }
   for (const u of named.filter((x) => x.type === 'character')) add('other', u, u.person ? null : u.pictures[0]);
   for (const u of named.filter((x) => x.type === 'prop' && !(CAN.test(x.name) && (holds || carriesCan(visual))))) add('thing', u, u.pictures[0]);
-  if (whole && carried) add('thing', can, can?.pictures[0]);
+  if (whole && carried) {
+    const alone = await canAlone(project);
+    add('thing', can, alone?.edge ? alone.file : can?.pictures[0], alone?.edge ? { name: `${can.name}, without its black edge` } : {});
+  }
   // Painted anew, the vehicle needs its own picture. Otherwise it is there already, in the place.
   if (shown && (whole || sitsIn(words))) for (const u of named.filter((x) => x.type === 'vehicle')) add('thing', u, u.pictures[0]);
   if (prepared && shown && star && !star.person) add('face', star, await faceOf(project, star.pictures[0]), { name: `The face of ${star.name}, from your picture` });

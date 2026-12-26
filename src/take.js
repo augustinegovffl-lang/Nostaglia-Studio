@@ -4,13 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { newSeed, PICTURE, REFERENCES } from './comfy.js';
-import { layCanOver, layOver, plainCanvas, viewOf } from './film.js';
+import { holdCan, layCanOver, layOver, plainCanvas, viewOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { lookAtPicture } from './look.js';
 import { mediaDir } from './shot-files.js';
 import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPrompt, placeOnly, realCanPrompt } from './nostalgia.js';
-import { canOf, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
-import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, uncover } from './pixels.js';
+import { canAlone, canOf, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
+import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, peel, uncover } from './pixels.js';
 import { NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
 
@@ -50,9 +50,9 @@ export async function planPart(project, part, limit) {
   }
   if (part.kind === 'hand') {
     const can = canOf(project);
-    const refs = placeRefs([{ role: 'guide', name: 'A drawing by the app, for the size and the grip', file: null, by: 'app' }, ...(can?.pictures ?? []).slice(0, 3).map((file) => ({ role: 'thing', name: can.name, file, by: 'you' }))], limit);
-    const own = refs.slice(1).map((r) => r.where);
-    return [{ says: 'Making the can in your hand', refs, prompt: mine || realCanPrompt({ light: options.light, about: can?.description, own: own.length ? own.join(' and ') : null, noText: NO_TEXT }) }];
+    const own = await canAlone(project);
+    const refs = placeRefs([own ? { role: 'thing', name: `Your ${can.name}, cut out and put into a drawn hand`, file: own.file, by: 'you' } : { role: 'guide', name: 'A drawing by the app, for the size and the grip', file: null, by: 'app' }], limit);
+    return [{ says: 'Making the can in your hand', refs, prompt: mine || realCanPrompt({ light: options.light, about: can?.description, own: !!own, noText: NO_TEXT }) }];
   }
   const { head } = part;
   const vehicle = placeUses(project, head).find((u) => u.type === 'vehicle');
@@ -88,12 +88,12 @@ export async function makePart({ project, part, paint, limit }) {
   if (part.kind === 'hand') {
     const [base, drawn, real, file] = [`canvas-${stamp}.png`, `drawn-${stamp}.png`, `real-${stamp}.png`, `${stamp}.png`];
     await plainCanvas(at(base), PICTURE);
-    await layCanOver(at(base), at(drawn), project.options.light);
-    const [guide, ...others] = steps[0].refs;
-    const refs = [{ ...guide, file: drawn }, ...others];
-    const from = await filesOf(project, refs);
+    const own = await canAlone(project);
+    if (own) await holdCan({ ...own, file: at(own.file) }, at(base), at(drawn), project.options.light);
+    else await layCanOver(at(base), at(drawn), project.options.light);
+    const from = [drawn];
     const checks = [];
-    // The app's own drawing, cut out: it says where the can belongs, and it is what is left when no painted one can be cut out.
+    // The drawing, cut out: it says where the can belongs, and it is what is left when no painted one can be cut out.
     const want = await cutOut(at(drawn), at(file), { holes: true });
     let made;
     let box = null;
@@ -101,7 +101,7 @@ export async function makePart({ project, part, paint, limit }) {
       made = await paint(n ? 'The can did not come out clean, making it once more' : steps[0].says, { prompt: steps[0].prompt, from, seed: seedFor(project, null, tries + n) }, real);
       box = await cutHeld(at(real), at(file), want);
     }
-    if (!box) checks.push(warn('None of the painted cans could be cut out cleanly, so this is the plain drawing by the app. Press "Make another one" to try again.'));
+    if (!box) checks.push(warn('None of the painted cans could be cut out cleanly, so this is the drawing they were made from. Press "Make another one" to try again.'));
     // What is approved is what goes into the scenes, not the picture it was cut from.
     const shown = `held-${stamp}.png`;
     await layOver(at(base), at(shown), { file: at(file), x: 0, y: 0, width: PICTURE.width });

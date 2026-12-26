@@ -1,5 +1,6 @@
 // Draws public/held-can.png: our own full-size fuel can, hanging from a fist, as seen by the person who carries it. The picture is
-// see-through and as large as a scene, so it can be laid over one. Also draws public/can.png, the can alone from the front. The app never runs this; it is only for changing the drawing.
+// see-through and as large as a scene, so it can be laid over one. Also draws public/can.png, the can alone from the front,
+// and public/hand.png, the fist and the arm alone, to close around the handle of somebody else's can. The app never runs this; it is only for changing the drawing.
 // Needs Playwright with Chromium:  node scripts/draw_held_can.mjs
 import fs from 'node:fs';
 import http from 'node:http';
@@ -34,7 +35,7 @@ const red = new T.MeshPhysicalMaterial({ map, roughness: 0.48, metalness: 0.15, 
 const dark = new T.MeshStandardMaterial({ color: 0x232323, roughness: 0.5, metalness: 0.6 });
 const skin = new T.MeshPhysicalMaterial({ color: 0xb5714f, roughness: 0.62, sheen: 0.4, sheenColor: 0xff9070 });
 const nail = new T.MeshPhysicalMaterial({ color: 0xe0b09a, roughness: 0.35 });
-const alone = location.hash === '#alone';
+const alone = location.hash === '#alone'; const empty = location.hash === '#hand';
 const add = (to, geometry, material) => { const m = new T.Mesh(geometry, material); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
 const tube = (to, points, radius, material, closed = false) => add(to, new T.TubeGeometry(new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)), closed, 'centripetal'), 80, radius, 20, closed), material);
 const ball = (to, p, radius, material, scale = [1, 1, 1]) => { const m = add(to, new T.SphereGeometry(radius, 32, 24), material); m.position.set(...p); m.scale.set(...scale); return m; };
@@ -75,6 +76,7 @@ const wrist = fist.localToWorld(new T.Vector3(0.03, 0.03, -0.012)); const elbow 
 const along = elbow.clone().sub(wrist); const length = along.length();
 const arm = add(scene, new T.LatheGeometry([[0, -0.03], [0.02, -0.026], [0.029, -0.005], [0.0285, 0.03], [0.031, 0.09], [0.04, 0.2], [0.046, 0.3], [0.047, length + 0.1]].map((p) => new T.Vector2(...p)), 48), skin);
 arm.visible = !alone; arm.position.copy(wrist); arm.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), along.normalize());
+if (empty) { can.children.forEach((m) => { m.visible = m === fist; }); }
 r.render(scene, cam); document.title = 'ready';
 </script>`;
 const server = http.createServer((req, res) => {
@@ -86,7 +88,7 @@ await new Promise((done) => server.once('listening', done));
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const tab = await browser.newPage();
 tab.on('pageerror', (e) => console.error(e));
-for (const [hash, name] of [['', 'held-can.png'], ['#alone', 'can.png']]) {
+for (const [hash, name] of [['', 'held-can.png'], ['#alone', 'can.png'], ['#hand', 'hand.png']]) {
 await tab.goto('about:blank');
 await tab.goto(`http://127.0.0.1:${server.address().port}/${hash}`);
 await tab.waitForFunction(() => document.title === 'ready', null, { timeout: 90000 });
@@ -101,7 +103,7 @@ const data = await tab.evaluate((alone) => {
   const cut = document.createElement('canvas'); cut.width = right - left + 1; cut.height = bottom - top + 1;
   cut.getContext('2d').drawImage(small, -left, -top);
   return cut.toDataURL('image/png');
-}, !!hash);
+}, hash === '#alone');
 fs.writeFileSync(path.join(PUBLIC, name), Buffer.from(data.split(',')[1], 'base64'));
 }
 await browser.close();

@@ -68,12 +68,12 @@ export function withoutCan(visual) {
   return hasHero(visual) && !hasHero(rest) ? `${rest} HERO stands about two metres away.`.trim() : rest;
 }
 const GLOW = { red: 'deep red-orange sunset light from the left', golden: 'warm golden light from the left', dusk: 'dim blue evening light', misty: 'soft, cool morning light' };
-// own: where the person's own pictures of the can are, such as "image 2".
+// own: image 1 shows the person's own can in the fist. Shown the can a second time, the model painted a second hand, and its lid as a watch.
 export const realCanPrompt = ({ light, about, own, noText }) => [
-  own ? `Image 1 shows where a can hangs from a fist, and how large it is. ${capital(own)} ${/ and /.test(own) ? 'show' : 'shows'} the real can. Replace the can in image 1 by exactly this one: the same shape, parts, colours, cap and marks. It has a handle, and the fist is closed around it.`
+  own ? 'Image 1 is a drawing of a can that hangs from a fist. Make the can, the fist and the forearm look real, as in a photograph. The can keeps exactly its shape, its parts and its colours, and becomes a solid thing of painted metal.'
     : 'Make the big fuel can, the fist and the forearm in image 1 look real, as in a photograph.',
   own ? about && `The can is ${about}.` : `The can is heavy old painted steel with worn paint, scratches, small dents and a little rust${about ? `. It is ${about}` : ''}.`,
-  'The fist and the forearm are those of a real adult, with natural skin, knuckles, fingernails and fine hairs, and the fingers are closed around the handle.',
+  'The fist and the forearm are those of a real adult, with natural skin, knuckles, fingernails and fine hairs, and the fingers are closed around the handle. The wrist is bare.',
   `They are lit by ${GLOW[light]}, with soft reflections on the metal and darker shadows on the other side.`,
   'Keep the can exactly as large as in image 1, more than half as wide as the picture, in exactly the same place and held in the same way.',
   'There is one can and one hand. The background stays the same plain light grey, without any shadow on it.',

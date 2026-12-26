@@ -11,7 +11,7 @@ const dir = sandbox();
 const tools = fakeTools(dir, '{}');
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { cutHeld, cutOut, hasCan, keepPlace, uncover } = await import('../src/pixels.js');
+const { cutHeld, cutOut, hasCan, keepPlace, peel, uncover } = await import('../src/pixels.js');
 const { layCanOver } = await import('../src/film.js');
 const { ownScenes, scenePieces } = await import('../src/nostalgia.js');
 const { nameIn } = await import('../src/library.js');
@@ -81,7 +81,7 @@ test('the person\'s own pictures go into every scene, the plan says so beforehan
   assert.ok(p.scenes.every((s) => !p.shots[s.id].picture));
   const [first, hand] = jobs();
   assert.match(first.inputs.prompt, /shows the old truck.*shows only the look/);
-  assert.match(hand.inputs.prompt, /Image 2 shows the real can.*Replace the can in image 1 by exactly this one/);
+  assert.match(hand.inputs.prompt, /drawing of a can that hangs from a fist.*exactly its shape/);
 
   const before = await plan(id);
   assert.deepEqual(before.parts.map((x) => [x.kind, x.asks, !!x.now.url]), [['place', true, true], ['hand', true, true]]);
@@ -262,7 +262,7 @@ test('separate scenes: the can waits for a yes, and one that fails three times b
   p = await get(p.id);
   assert.equal(jobs(from).length, 3, 'three tries, and no scene');
   assert.deepEqual([p.toApprove, p.shots[one.id].picture], [['hand'], null]);
-  assert.match(p.parts.hand.checks[0].text, /plain drawing by the app/);
+  assert.match(p.parts.hand.checks[0].text, /the drawing they were made from/);
   const cut = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', p.parts.hand.file);
   assert.ok(alpha(cut, 420, 1100) > 250 && alpha(cut, 60, 300) < 5, 'the drawing, cut out');
   comfy.paint = normal;
@@ -271,4 +271,18 @@ test('separate scenes: the can waits for a yes, and one that fails three times b
   p = await get(p.id);
   assert.equal(jobs(from).length, 4);
   assert.ok(p.shots[one.id].picture);
+});
+
+test('a game picture loses its thick black edge, and two arms are never taken', async () => {
+  const sticker = draw('sticker', '800x900', '0xd9d9d9', ['black', 150, 150, 500, 650], ['0xe01010', 210, 330, 380, 410], ['0xe01010', 260, 210, 200, 120], ['black', 310, 250, 100, 80]);
+  const target = path.join(dir, 'peeled.png');
+  const box = await peel(sticker, target);
+  assert.ok(box.edge && Math.abs(box.width - 380) < 12 && Math.abs(box.height - 530) < 12, JSON.stringify(box));
+  assert.ok(Math.abs(box.grip - 150 / 380) < 0.04);
+  assert.ok(alpha(target, 145, 75) < 20, 'the inside of the handle is open');
+  assert.equal((await peel(draw('dark', '500x700', 'white', ['0x101010', 100, 150, 300, 450]), target)).edge, false, 'a black can stays');
+
+  const two = path.join(dir, 'two-arms.png');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=0x999999:s=672x1248', '-vf', 'drawbox=170:660:360:420:0x8c1414:fill,drawbox=230:560:442:110:0xa06a55:fill,drawbox=400:800:272:110:0xa06a55:fill', '-frames:v', '1', two]);
+  assert.equal(await cutHeld(two, path.join(dir, 'two-cut.png'), WANT), null);
 });
