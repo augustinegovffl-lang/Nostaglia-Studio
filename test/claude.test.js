@@ -152,6 +152,14 @@ test('the next story learns from what was liked and disliked, in the same mode o
   assert.doesNotMatch(asked[1].messages[0].content, /Seagull/);
 });
 
+test('"Only on this Mac" keeps Claude out, and the key stays', async () => {
+  await call('PUT', '/api/only-here', { on: true });
+  const { body } = await call('GET', '/api/writer');
+  assert.deepEqual([body.on, body.hasKey, body.onlyHere], [false, true, true]);
+  await call('PUT', '/api/only-here', { on: false });
+  assert.equal((await call('GET', '/api/writer')).body.on, true);
+});
+
 test('taking the key out goes back to the free writer', async () => {
   const now = (await call('PUT', '/api/writer', { key: '' })).body;
   assert.deepEqual([now.hasKey, now.on], [false, false]);

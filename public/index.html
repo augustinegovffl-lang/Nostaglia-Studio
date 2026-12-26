@@ -12,6 +12,7 @@
   <header class="topbar">
     <h1>Nostalgia Studio</h1>
     <span class="badge" id="engine">Checking the AI tools</span>
+    <label class="tick only-here" title="Nothing is sent to paid services such as Claude or ElevenLabs. Your keys stay saved."><input type="checkbox" id="only-here"> Only on this Mac</label>
     <button id="writer-open" class="quiet">Script writer</button>
     <button id="narrator-open" class="quiet">Narrator</button>
     <button id="quit" class="quiet">Quit</button>
@@ -27,6 +28,7 @@
     <aside class="sidebar">
       <button id="new" class="primary wide">New video</button>
       <button id="new-scenes" class="wide">Open the scene editor</button>
+      <section id="queue" class="queue" aria-label="Videos being made" hidden></section>
       <ul id="project-list" class="project-list"></ul>
     </aside>
 

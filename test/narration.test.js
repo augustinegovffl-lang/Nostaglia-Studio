@@ -104,13 +104,15 @@ test('a line that is too long for its scene moves the next one, never over it', 
 });
 
 let id;
-test('without a key the video is still finished, and says why nobody speaks', async () => {
+test('without a key a free voice of this computer says the lines, and the video says so', async () => {
   const { body } = await call('POST', '/api/projects', { idea: 'Bill runs out of gas and I bring him the can', mode: 'gaming', setup: { seconds: 20 }, options: { narrator: true }, then: 'video' });
   id = body.id;
   const { run, p } = await finished(id);
   assert.equal(run.status, 'done', run.error);
   assert.deepEqual(p.scenes.map((s) => s.narration), LINES);
-  assert.match(p.exports[0].warnings.join(' '), /narrator is not in this video, because ElevenLabs is not connected/);
+  assert.match(p.exports[0].warnings.join(' '), /^A free voice on this Mac says the narrator's lines, because ElevenLabs is not connected\./);
+  assert.equal(p.exports[0].key, p.filmKey, 'nothing went wrong, so the video counts as finished');
+  assert.deepEqual(p.scenes.map((s) => !!p.shots[s.id].take), LINES.map(Boolean), 'every line has a voice');
   assert.equal(asked.length, 0);
 });
 
@@ -173,4 +175,26 @@ test('a changed line is a new take, the same lines are not, and a lost cut is no
     assert.match(p.exports[0].warnings.join(' '), /could not be found in the recording/);
   }
   assert.equal(asked.length, 2);
+});
+
+test('"Only on this Mac" asks nobody, and the real narrator comes back when it is switched off', async () => {
+  plan.letters = true;
+  assert.equal((await call('PUT', '/api/only-here', { on: true })).body.onlyHere, true);
+  const before = asked.length;
+  const scenes = (await finished(id)).p.scenes.map((s, i) => (i === 0 ? { ...s, narration: '[quiet] Hello again.' } : s));
+  await call('PUT', `/api/projects/${id}`, { scenes });
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
+  let { p } = await finished(id);
+  assert.equal(asked.length, before);
+  assert.match(p.exports[0].warnings.join(' '), /A free voice .* because "Only on this Mac" is switched on\./);
+  assert.equal(p.exports[0].key, p.filmKey);
+  assert.equal((await call('PUT', '/api/narrator', { key: KEY })).status, 400);
+
+  await call('PUT', '/api/only-here', { on: false });
+  ({ p } = await finished(id));
+  assert.notEqual(p.exports[0].key, p.filmKey, 'a better voice can be had, so the video can be made again');
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
+  ({ p } = await finished(id));
+  assert.equal(asked.length, before + 1);
+  assert.deepEqual(p.exports[0].warnings || [], []);
 });

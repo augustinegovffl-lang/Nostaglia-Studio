@@ -17,6 +17,7 @@ export const ltxDir = () => path.join(comfyDir(), 'models', 'mlx', 'LTX-2.3-Q8')
 export const narratorPython = () => path.join(base(), 'voice', 'venv', 'bin', 'python');
 export const listenerModel = () => path.join(base(), 'voice', 'parakeet-110m-en');
 export const narratorModel = () => path.join(base(), 'voice', 'kokoro-multi-lang-v1_0');
+export const feelingModel = () => path.join(base(), 'voice', 'maya1');
 const kleinDir = () => path.join(comfyDir(), 'models', 'mlx', 'FLUX.2-klein-4B-Q8');
 
 // Gemma 3 was downloaded as the video model's text reader. It also writes the shots.

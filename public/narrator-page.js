@@ -22,11 +22,13 @@ export function narratorWindow(box, { now, save }) {
     key.addEventListener('keydown', (e) => { if (e.key === 'Enter') keep.click(); });
     box.replaceChildren(
       el('div', { class: 'between' }, [el('h2', { textContent: 'The emotional narrator' }), el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => box.close() })]),
-      ...(n.ready ? [
+      ...(n.onlyHere ? [
+        el('p', { textContent: `${n.here ? 'The emotional voice on this Mac says his lines' : 'A free, flatter voice on this Mac says his lines'}, because "Only on this Mac" is switched on at the top. Switch it off to use ElevenLabs.` }),
+      ] : n.ready ? [
         el('p', { textContent: `${n.voice} speaks in Cinematic Gaming Nostalgia videos when you ask for a narrator.` }),
         el('p', { class: 'hint', textContent: `This month the app has used ${n.letters.toLocaleString('en-US')} of at most ${n.limit.toLocaleString('en-US')} letters.` }),
       ] : [
-        el('p', { textContent: 'A grown-up player who talks to the hero and tries not to cry. The voice comes from your own ElevenLabs account.' }),
+        el('p', { textContent: `A grown-up player who talks to the hero and tries not to cry. ${n.here ? 'The emotional voice on this Mac says his lines, for free. For Sean, connect your own ElevenLabs account.' : 'The voice comes from your own ElevenLabs account. Without it, a free voice on this Mac says his lines, but it sounds flatter.'}` }),
         el('label', {}, ['Paste your ElevenLabs key', key]),
         el('div', { class: 'row' }, [keep]),
       ]),

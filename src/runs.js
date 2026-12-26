@@ -22,12 +22,14 @@ import { arcFor, handsOver, tellArc } from './arc.js';
 import { finishPicture, makePart, seedFor, takePicture } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
-import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
+import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { isScenes, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
 import { readDirection, reactionAt } from '../public/scene-words.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
+import { canPerform } from './elevenlabs.js';
+import { onlyHere } from './alone.js';
 
 class Stopped extends Error {}
 
@@ -38,6 +40,56 @@ let working = false;
 
 const active = (r) => r.status === 'queued' || r.status === 'running';
 export const activeRun = (projectId) => runs.find((r) => r.projectId === projectId && active(r));
+
+// ---------- The line survives closing the app ----------
+// Everything that waits or runs is kept in a file. After opening the app again it is not started by itself, because that can take the
+// whole Mac for hours. It is offered instead.
+const lineFile = () => path.join(store.dataDir(), 'queue.json');
+let left = []; // what was not finished when the app closed
+let closing = false;
+
+// What is still to be done of a run. A change that is already worked in must not be made twice.
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, tries, done, instruction, rest }) {
+  if (rest !== undefined) return rest && { projectId, ...rest };
+  return { projectId, kind, sceneId, then, count, again, match, ask, instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
+}
+function keepLine() {
+  if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping).map(stillToDo).filter(Boolean)]);
+}
+// Called when the app starts.
+export function openLine() {
+  const kept = store.readJson(lineFile(), []);
+  left = (Array.isArray(kept) ? kept : []).filter((job) => !activeRun(job.projectId));
+}
+// Called when the app closes, so that stopping the work doesn't empty the line.
+export function closeLine() {
+  keepLine();
+  closing = true;
+}
+export const listLeft = () => left.map(({ projectId }) => ({ projectId, title: store.getProject(projectId)?.title })).filter((job) => job.title !== undefined);
+export function carryOn() {
+  for (const { projectId, ...job } of left.splice(0)) {
+    try {
+      startRun(projectId, job);
+    } catch (err) {
+      console.error(`Could not carry on with ${projectId}: ${err.message}`); // deleted, or already started again
+    }
+  }
+  keepLine();
+}
+export function forgetLeft() {
+  left = [];
+  keepLine();
+}
+// Make a waiting video the next one.
+export function putFirst(projectId) {
+  const from = runs.findIndex((r) => r.projectId === projectId && r.status === 'queued');
+  if (from < 0) return;
+  const [run] = runs.splice(from, 1);
+  const first = runs.findIndex((r) => r.status === 'queued');
+  runs.splice(first < 0 ? runs.length : first, 0, run);
+  keepLine();
+}
 
 // tries: how many versions to make of every missing picture. again: the file of a picture or clip to make once more,
 // from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
@@ -61,7 +113,9 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
     projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
     instruction: String(instruction).trim().slice(0, 500), workingOn: null, stopping: false, kill: null,
   };
+  left = left.filter((job) => job.projectId !== projectId);
   runs.push(run);
+  keepLine();
   next();
   return publicRun(run);
 }
@@ -75,6 +129,7 @@ export function stopRun(projectId) {
     run.step = 'Stopping';
     run.kill?.();
   }
+  keepLine();
 }
 
 export function stopAll() {
@@ -89,7 +144,7 @@ export function publicRun(run) {
   const secondsLeft = run.secondsLeft === null ? null : Math.max(5, Math.round(run.secondsLeft - passed));
   return { projectId, kind, sceneId, status, step, done, total, error, workingOn, secondsLeft };
 }
-export const listRuns = () => runs.map(publicRun);
+export const listRuns = () => runs.map((run) => ({ ...publicRun(run), title: store.getProject(run.projectId)?.title }));
 
 async function next() {
   if (working) return;
@@ -111,6 +166,7 @@ async function next() {
   run.kill = null;
   run.workingOn = null;
   run.secondsLeft = null;
+  keepLine();
   working = false;
   next();
 }
@@ -133,6 +189,7 @@ async function perform(run) {
     await write(run);
     if (!run.then) return;
     run.kind = run.then;
+    keepLine();
   }
   if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
   if (run.kind === 'star') return makeStar(run);
@@ -144,7 +201,8 @@ async function perform(run) {
   if (run.instruction && ['picture', 'clip'].includes(run.kind) && !isStage(store.getProject(run.projectId).options)) {
     await changeShot(run);
     if (run.then !== 'video') return;
-    Object.assign(run, { kind: 'video', instruction: '' });
+    Object.assign(run, { kind: 'video', instruction: '', rest: undefined });
+    keepLine();
   }
   if (run.kind === 'clip' && !run.again && inScenes(store.getProject(run.projectId).options)) return makeScene(run, run.sceneId);
   if (run.kind === 'picture') {
@@ -225,6 +283,13 @@ async function waitsForYes(run) {
 // Whether a scene gets a picture of its own, and not the last frame of the clip before.
 const ownPicture = (project, scene) => project.options.kind === 'nostalgia' || !shotBefore(project, scene);
 
+// The change is saved. All that can be left is moving the scene again, or the whole video when that was asked for.
+function changed(run, moves) {
+  run.instruction = '';
+  run.rest = run.then === 'video' ? { kind: 'video' } : moves ? { kind: 'clip', sceneId: run.sceneId } : null;
+  keepLine();
+}
+
 // What somebody typed at a finished picture or clip. A changed picture moves again when it moved before.
 async function changeShot(run) {
   const look = () => { const project = store.getProject(run.projectId); return [project, project.scenes[position(project, run.sceneId)]]; };
@@ -234,7 +299,7 @@ async function changeShot(run) {
     run.total = moved ? 2 : 1;
     await makePicture(run, run.sceneId);
     run.done = 1;
-    run.instruction = '';
+    changed(run, moved);
     [project, scene] = look();
     if (moved && !isStill(project, scene)) await (inScenes(project.options) ? makeScene : makeClip)(run, run.sceneId);
     return;
@@ -248,7 +313,7 @@ async function changeShot(run) {
     s.motion = motion.slice(0, LIMITS.maxText);
     if (s.direct) Object.assign(s.direct, readDirection(run.instruction));
   });
-  run.instruction = '';
+  changed(run, true);
   [project, scene] = look();
   if (inScenes(project.options)) return makeScene(run, run.sceneId);
   if (!currentPicture(project, scene)) await makePicture(run, run.sceneId);
@@ -378,7 +443,7 @@ function paceShots(scenes, setup, options) {
 async function speak(run) {
   if (run.mute) return;
   const project = store.getProject(run.projectId);
-  if (needsTake(project)) return recordLines(run, project);
+  if (needsTake(project, { better: !run.tried })) return recordLines(run, project);
   const { options } = project;
   const scenes = project.scenes.filter((s) => needsSpeech(project, s));
   if (!scenes.length) return;
@@ -411,11 +476,34 @@ async function speak(run) {
   });
 }
 
-// The emotional narrator says all lines in one take. Without it the video is still finished, and says why nobody speaks.
+const withoutSean = () => (canPerform() ? null : { why: onlyHere() ? '"Only on this Mac" is switched on' : 'ElevenLabs is not connected', chosen: true });
+
+// The emotional narrator says all lines in one take. When he can't, a voice of this Mac says them, and the video says why.
+async function takesOf(run, project) {
+  const how = { workDir: path.join(store.projectDir(project.id), 'listen'), onStop: (stop) => { run.kill = stop; } };
+  const makers = { sean: recordTake, here: recordHere, spare: recordSpare };
+  // Not having ElevenLabs is a choice, so then nothing went wrong and the video counts as finished.
+  run.instead ??= withoutSean();
+  const [first, ...others] = narrators().filter((by) => !(run.tried || []).includes(by));
+  let worse = null;
+  for (const by of [first, ...others]) {
+    if (by !== 'sean') run.step = by === 'here' ? 'Recording the voice on this Mac, which takes a few minutes' : 'Recording a free voice';
+    try {
+      return await makers[by](project, how);
+    } catch (err) {
+      check(run)();
+      console.error(err.message);
+      worse = err;
+      run.tried = [...(run.tried || []), by];
+      if (by !== 'spare') run.instead = { why: err.message, chosen: false };
+    }
+  }
+  throw new Error(`${run.instead.why}, and ${worse.message}`);
+}
 async function recordLines(run, project) {
   run.step = 'Recording the narrator';
   try {
-    const takes = await recordTake(project, { workDir: path.join(store.projectDir(project.id), 'listen'), onStop: (stop) => { run.kill = stop; } });
+    const takes = await takesOf(run, project);
     check(run)();
     change(run, (p) => {
       for (const { sceneId, ...take } of takes) {
@@ -913,7 +1001,13 @@ async function join(run) {
   });
   if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
   if (run.unspoken) warnings.push(`The narrator is not in this video, because ${run.unspoken}. When that is solved, make the video again. Your pictures and clips stay as they are.`);
-  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })) });
+  const speakers = narrated && !run.unspoken ? project.scenes.map((s) => currentSpeech(project, s)?.by) : [];
+  // The lines can be from an earlier run, for example when the shared pictures were looked at in between.
+  const instead = run.instead ?? withoutSean();
+  const because = instead ? `, because ${instead.why}` : '';
+  if (speakers.includes('spare')) warnings.push(`A free voice on this Mac says the narrator's lines${because}. It sounds flatter than the emotional narrator.`);
+  else if (speakers.includes('here') && instead?.chosen === false) warnings.push(`The emotional voice on this Mac says the narrator's lines${because}.`);
+  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken || run.instead?.chosen === false ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })) });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.

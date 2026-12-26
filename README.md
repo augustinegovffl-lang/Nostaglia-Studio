@@ -33,11 +33,19 @@ Either way the app reads the script before filming. When it is too short, repeat
 
 Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by the page itself, so the page has to stay open while the app is filming. The other looks use the AI picture and video models.
 
+## Only on this Mac
+
+Tick **Only on this Mac** at the top and nothing is sent to Claude or ElevenLabs, whatever keys are saved. The free writer writes, and a free voice says the narrator's lines. The keys stay, so taking the tick off brings both back.
+
+## Several videos at once
+
+Videos are made one after the other. The list on the left shows what is being made and what waits, and any of it can be stopped or moved up. The line is kept in `queue.json` in the data folder, so nothing is lost when the app closes or crashes. After opening the app again, **Carry on** starts it again.
+
 ## The emotional narrator
 
 In Cinematic Gaming Nostalgia, the grown-up player can talk to the hero, who answers only with face and body. Write "narrator" in your sentence, or tick it under the settings. The writer adds acting cues in square brackets, such as `[swallows]`, which are never heard as words.
 
-The voice is Sean from ElevenLabs, with the Eleven v4 model. Choose **Narrator** at the top right and paste a key that may use Text to Speech and read Voices and User. Sean has to be in **My Voices** there. All lines are said in one take, cut into the scenes and mixed over the wind and footsteps, so another take never makes a clip again. He uses only credits already in your plan, stops before they run out, and never uses more than 30,000 letters a month. Only his lines are sent to ElevenLabs.
+The voice is Sean from ElevenLabs, with the Eleven v4 model. Choose **Narrator** at the top right and paste a key that may use Text to Speech and read Voices and User. Sean has to be in **My Voices** there. All lines are said in one take, cut into the scenes and mixed over the wind and footsteps, so another take never makes a clip again. He uses only credits already in your plan, stops before they run out, and never uses more than 30,000 letters a month. Only his lines are sent to ElevenLabs. Without a key, with **Only on this Mac** ticked, or when ElevenLabs can't be asked, the emotional voice on the Mac says them: Maya1, which turns the cues into real chuckles, swallows and sighs. The installer offers it. Without that one, a plain free voice says the lines without the acting, and the video says so.
 
 ## The Film town look
 
@@ -93,11 +101,12 @@ The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missi
 | FLUX.2 klein 4B (8-bit) | Pictures |
 | LTX-2.3 distilled (8-bit) | Clips with natural sound |
 | Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The town narrator. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
+| Maya1 (Apache 2.0) with the SNAC decoder (MIT) | The emotional narrator without ElevenLabs. The installer asks first, because it is about 3.6 GB. It runs on the same tool as the free writer |
 | NVIDIA Parakeet 110M (CC BY 4.0) through sherpa-onnx | Hears when each word is said, for Film town and for the captions on your own clips. The installer adds it, about 100 MB. Without it, Film town guesses the times |
 | YuNet face finder (MIT) through OpenCV | Checks your pictures for people. Comes with the app |
 | Gemma 3 12B (4-bit) | Writes the shots. Without it, the app uses a simple template and says so |
 
-The app itself never downloads models; only the installer adds the narrator's voice and the caption listener. Check the LTX-2.3 licence before using it in a product for customers.
+The app itself never downloads models; only the installer adds the narrators' voices and the caption listener. Check the LTX-2.3 licence before using it in a product for customers.
 
 ## Run it from the source folder
 
@@ -169,7 +178,9 @@ src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
+src/alone.js         The "Only on this Mac" switch
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
+src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
 src/elevenlabs.js    Records him with somebody's own ElevenLabs key, within its limits
 src/ready-stories.js Finished scripts behind "Surprise me"
 src/town-reader.js   Film town: finds places, people, actions and jokes in the words of a story
@@ -211,6 +222,8 @@ test/                node:test tests
 | --- | --- | --- |
 | GET | `/api/status` | AI tools and the current work |
 | GET / PUT | `/api/narrator` | The emotional narrator: is it connected, or `{ key }`. The key never comes back out |
+| PUT | `/api/only-here` | `{ on }`: keep every paid online service out |
+| POST | `/api/queue` | `{ what }`: `carry-on` or `forget` for what was unfinished when the app closed, `first` with `projectId` to make a waiting video next |
 | GET | `/api/projects` | List projects |
 | GET / PUT | `/api/episode-settings` | The numbers every new Film town video starts with |
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |

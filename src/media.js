@@ -8,7 +8,7 @@ import { cropPicture, ENDING } from './film.js';
 import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
-import { currentTake, isNarrated } from './narration.js';
+import { currentTake, isNarrated, needsTake } from './narration.js';
 import { usedIn } from './library.js';
 import { isScenes } from './direct.js';
 import { spoken } from '../public/scene-words.js';
@@ -203,7 +203,7 @@ export function dropUnusedMedia(project) {
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : [])]),
   project.options.voice, project.options.pitch, project.options.captions, project.options.effects,
-  ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
+  ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file, ...(needsTake(project) ? ['a better take'] : []),
 ));
 
 // What the scene editor shows on top of that: the person's own picture, who is copied, and the voice of the line.

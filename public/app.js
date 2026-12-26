@@ -11,6 +11,7 @@ import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-pa
 import { isAboutMovement, sceneAt } from './change.js';
 import { sceneEditor } from './scene-page.js';
 import { narratorWindow } from './narrator-page.js';
+import { queueList } from './queue-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 
@@ -21,6 +22,8 @@ let profiles = []; // everybody and everything that is saved, see library.js
 let lights = [];
 let film = null; // for the film look: the plan of the open video, with a picture for every cut
 let runs = [];
+let left = []; // videos that were not finished when the app closed
+let shownQueue = '';
 let engine = null;
 let cards = new Map(); // shot id -> function that refreshes the card's picture, clip and buttons
 let saving = null;
@@ -1414,13 +1417,41 @@ window.addEventListener('beforeunload', (e) => {
 
 // ---------- Status ----------
 async function refreshStatus() {
-  ({ engine, runs } = await api('/api/status'));
+  const status = await api('/api/status');
+  ({ engine, runs, left } = status);
+  $('#only-here').checked = status.onlyHere;
+  showQueue();
   if (runs.some(isActive)) drawWhile(stillBusy, api);
   $('#engine').textContent = !engine.ready ? 'AI tools missing' : runs.some(isActive) ? 'Working' : 'Ready';
   $('#engine').classList.toggle('bad', !engine.ready);
   $('#missing').hidden = engine.ready;
   $('#missing').textContent = engine.ready ? '' : engine.ready3d ? `Town and 3D videos work. For the other looks this computer still misses ${engine.missing.join(', ')}.` : `Videos can't be made yet. Missing on this computer: ${engine.missing.join(', ')}.`;
 }
+
+// Only drawn again when something in it changed, so a button never goes away under somebody's finger.
+function showQueue() {
+  const now = { runs: runs.filter(isActive), left, openId: project?.id };
+  const state = JSON.stringify([left, now.openId, now.runs.map((r) => ({ ...r, secondsLeft: r.secondsLeft && duration(r.secondsLeft) }))]);
+  if (state === shownQueue) return;
+  shownQueue = state;
+  const then = (fn) => safely(async (what) => {
+    await fn(what);
+    await refreshStatus();
+    refresh();
+  });
+  queueList($('#queue'), {
+    ...now,
+    time: (seconds) => duration(seconds).toLowerCase(),
+    open: safely(openProject),
+    act: then((change) => api('/api/queue', { method: 'POST', body: change })),
+    stop: then((id) => api(`/api/projects/${id}/stop`, { method: 'POST', body: {} })),
+  });
+}
+
+$('#only-here').addEventListener('change', safely(async (e) => {
+  await api('/api/only-here', { method: 'PUT', body: { on: e.target.checked } });
+  showWriter(await api('/api/writer'));
+}));
 
 const stillBusy = async () => { await refreshStatus(); return runs.some(isActive); };
 

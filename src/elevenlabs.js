@@ -5,6 +5,7 @@
 // What is sent to ElevenLabs is only the text of the narrator's lines.
 import fs from 'node:fs';
 import path from 'node:path';
+import { mayGoOnline, onlyHere } from './alone.js';
 import { dataDir, readJson, writeJson } from './storage.js';
 
 export const MODEL = 'eleven_v4';
@@ -24,12 +25,14 @@ const problem = (message, status = 400) => Object.assign(new Error(message), { s
 // What the page may know. Never the key itself.
 export const narratorStatus = () => {
   const { key, voiceName } = saved();
-  return { ready: !!key, voice: voiceName, letters: usedThisMonth(), limit: LIMIT };
+  return { ready: !!key, voice: voiceName, letters: usedThisMonth(), limit: LIMIT, onlyHere: onlyHere() };
 };
+export const canPerform = () => !!saved().key && !onlyHere();
 export const narratorVoice = () => saved().voiceId;
 
 // In plain words, and without anything from the request.
 async function call(key, method, url, body, signal) {
+  mayGoOnline();
   let res;
   try {
     res = await fetch(`${process.env.NOSTALGIA_ELEVENLABS_URL || 'https://api.elevenlabs.io'}${url}`, {
@@ -81,6 +84,7 @@ export async function changeNarrator({ key }) {
 // Says the whole text in one go, so the feeling builds from line to line. Saves the sound and gives back when each letter is heard, if
 // ElevenLabs says so.
 export async function perform(text, target, onStop = () => {}) {
+  mayGoOnline();
   const { key, voiceId } = saved();
   if (!key) throw problem('ElevenLabs is not connected yet');
   if (usedThisMonth() + text.length > LIMIT) throw problem(`the narrator has reached the app's own limit of ${LIMIT.toLocaleString('en-US')} letters this month`);
