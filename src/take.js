@@ -9,7 +9,7 @@ import { heroOf, nameIn, usedIn } from './library.js';
 import { lookAtPicture } from './look.js';
 import { mediaDir } from './shot-files.js';
 import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPrompt, placeOnly, realCanPrompt } from './nostalgia.js';
-import { canAlone, canOf, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
+import { canAlone, canOf, closerPlace, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
 import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, peel, uncover } from './pixels.js';
 import { NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
@@ -174,11 +174,22 @@ export async function finishPicture(project, raw, target, { keep, over }) {
 // Makes the picture of one scene. Returns what is saved with the version.
 export async function takePicture({ project, scene, file, paint, limit, hand, tries = 0 }) {
   const at = (f) => path.join(mediaDir(project.id), f);
-  const plan = await planScene(project, scene, { limit });
+  let plan = await planScene(project, scene, { limit });
+  let bare = plan.place.file;
+  const checks = [];
+  if (plan.closer) {
+    const vehicle = project.uses.find((u) => u.type === 'vehicle' && nameIn(u.name).test(scene.visual)).name.toLowerCase();
+    const near = await closerPlace(project, bare, vehicle, paint);
+    if (near) bare = near;
+    else {
+      plan = await planScene(project, scene, { limit, closer: false });
+      checks.push(note(`The app could not move the ${vehicle} closer by itself, so its size is up to the model.`));
+    }
+  }
   const i = project.scenes.indexOf(scene);
   // The place from where the camera is now.
   const view = `view-${file}`;
-  await viewOf(at(plan.place.file), at(view), { ...PICTURE, ...plan.camera });
+  await viewOf(at(bare), at(view), { ...PICTURE, ...plan.camera });
   const refs = await filesOf(project, plan.refs, 1);
   const raw = `raw-${file}`;
   const made = await paint(`Making picture ${i + 1} of ${project.scenes.length}`, { prompt: plan.prompt, from: [view, ...refs], seed: seedFor(project, scene, tries), ...wayOf(project).size, steps: wayOf(project).steps }, raw);
@@ -190,7 +201,6 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   const keep = plan.laid ? { place: view, light: { width: W, height: H } } : plan.whole ? null : { place: view, ...(Number.isFinite(plan.most) && { most: plan.most }) };
   const { share, extra, beside, without } = await finishPicture(project, raw, file, { keep, over });
 
-  const checks = [];
   if (plan.shown && !plan.whole && share < 0.01) checks.push(warn('The character does not seem to be in this picture. Try again.'));
   if (share > 0.9) checks.push(note('The model painted the whole picture new, so the place can differ a little here.'));
   if (plan.unsized) checks.push(note('None of the character\'s pictures shows the whole body on a plain background, so the size of the can comes from words only. Look whether it is large enough.'));
@@ -201,7 +211,7 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   if (limit < REFERENCES && plan.refs.length >= limit) checks.push(note('The AI engine is still open from before the update, so several of your pictures shared one. Restart your Mac to send each of them at full size.'));
   if (tooLong(plan.prompt)) checks.push(warn('The text for the model is too long, so its end is not read. Make the description shorter.'));
   return {
-    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), way: project.options.way ?? 'plain', ...(keep && { keep }), ...(over && { over }), sent: [{ role: 'place', name: 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
+    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), way: project.options.way ?? 'plain', ...(keep && { keep }), ...(over && { over }), sent: [{ role: 'place', name: plan.closer ? 'The approved place, with its vehicle closer' : 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
     raw, without, checks, bare: plan.place.file,
   };
 }

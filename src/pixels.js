@@ -317,6 +317,70 @@ export async function keepPlace(picture, place, target, { most = Infinity } = {}
   return { share, extra, beside };
 }
 
+// ---------- The vehicle from closer by ----------
+// Asked for a larger vehicle, the model paints a second one next to the first. So the one in the place is moved closer here: it is what
+// differs between the place and the same place without it, and it is laid back larger. The hills and the sky stay where they are.
+// width: how wide it becomes, a little more than the picture so that whoever sits in it is seen well, and bottom: where its wheels stand, both in parts of the picture. Returns { zoom, box }, or null when no
+// single thing differs.
+export async function bringCloser(place, empty, target, { width = 1.08, bottom = 0.75, most = 1.8 } = {}) {
+  const n = W * H;
+  const [a, b] = await Promise.all([read(place), read(empty)]);
+  const off = soften(Float32Array.from({ length: n }, (_, i) => Math.abs(a[i * 3] - b[i * 3]) + Math.abs(a[i * 3 + 1] - b[i * 3 + 1]) + Math.abs(a[i * 3 + 2] - b[i * 3 + 2])), W, H, 3, 2);
+  const done = new Uint8Array(n);
+  let thing = [];
+  for (let i = 0; i < n; i += 1) {
+    if (done[i] || off[i] < 45) continue;
+    const spot = [i];
+    done[i] = 1;
+    for (let k = 0; k < spot.length; k += 1) {
+      const x = spot[k] % W;
+      for (const next of [x && spot[k] - 1, x < W - 1 && spot[k] + 1, spot[k] - W, spot[k] + W]) if (next !== false && next >= 0 && next < n && !done[next] && off[next] >= 45) { done[next] = 1; spot.push(next); }
+    }
+    if (spot.length > thing.length) thing = spot;
+  }
+  const xs = thing.map((i) => i % W).sort((p, q) => p - q);
+  const ys = thing.map((i) => i / W | 0).sort((p, q) => p - q);
+  // Without the last few pixels, such as a blade of grass that was painted anew.
+  const part = (all, k) => all[Math.round((all.length - 1) * k)];
+  const [left, right, top, low] = [part(xs, 0.002), part(xs, 0.998), part(ys, 0.002), part(ys, 0.998)];
+  if (thing.length < n * 0.02 || thing.length > n * 0.4 || right - left > W * 0.97 || low - top > H * 0.5) return null;
+  const zoom = Math.min(most, (W * width) / (right - left));
+  if (zoom < 1.05) return null;
+  // With what is close around it, and a soft edge, so that no rim is seen.
+  const shape = new Float32Array(n);
+  for (const i of thing) shape[i] = 1;
+  const wide = soften(shape, W, H, 6, 2).map((v) => (v > 0.15 ? 1 : 0));
+  // Nothing of the empty place shows through between its parts.
+  const outside = new Uint8Array(n);
+  const open = [];
+  for (let i = 0; i < n; i += 1) if (!wide[i] && (i < W || i >= n - W || i % W === 0 || i % W === W - 1)) { outside[i] = 1; open.push(i); }
+  while (open.length) {
+    const j = open.pop();
+    const x = j % W;
+    for (const next of [x && j - 1, x < W - 1 && j + 1, j - W, j + W]) if (next !== false && next >= 0 && next < n && !outside[next] && !wide[next]) { outside[next] = 1; open.push(next); }
+  }
+  const soft = soften(outside.map((v) => 1 - v), W, H, 3, 2);
+  const cut = Buffer.alloc(n * 4);
+  for (let i = 0; i < n; i += 1) { a.copy(cut, i * 4, i * 3, i * 3 + 3); cut[i * 4 + 3] = Math.round(255 * soft[i]); }
+  const piece = `${target}.piece.png`;
+  await write(cut, piece, { alpha: true });
+  const [w, h] = [W, H].map((v) => Math.round(v * zoom));
+  const [x, y] = [Math.round(W / 2 - ((left + right) / 2) * zoom), Math.round(H * bottom - low * zoom)];
+  // It is larger than the picture by now, so only the part that is seen is read back.
+  const large = await read(piece, { width: w, height: h, alpha: true });
+  fs.rmSync(piece, { force: true });
+  // Away from where it stood, it is the approved place itself.
+  const out = Buffer.from(a);
+  for (let i = 0; i < n * 3; i += 1) { const m = soft[i / 3 | 0]; out[i] = Math.round(a[i] * (1 - m) + b[i] * m); }
+  for (let v = Math.max(0, y); v < Math.min(H, y + h); v += 1) for (let u = Math.max(0, x); u < Math.min(W, x + w); u += 1) {
+    const [i, j] = [(v * W + u) * 3, ((v - y) * w + u - x) * 4];
+    const m = large[j + 3] / 255;
+    if (m) for (let c = 0; c < 3; c += 1) out[i + c] = Math.round(out[i + c] * (1 - m) + large[j + c] * m);
+  }
+  await write(out, target);
+  return { zoom, box: { left: (left * zoom + x) / W, right: (right * zoom + x) / W, top: (top * zoom + y) / H, bottom: (low * zoom + y) / H } };
+}
+
 // ---------- Something alone on a plain background ----------
 // Cuts it out along its own edge, by letting the background run in from the sides. Returns null when the background isn't plain, and
 // otherwise { left, top, width, height, area }, in parts of the picture. holes: also what is closed in, such as inside a handle. The cut-out keeps the size of the picture it came from.

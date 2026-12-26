@@ -7,11 +7,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { REFERENCES } from './comfy.js';
-import { plainReference, referenceSheet, sizeGuide } from './film.js';
+import { plainReference, referenceSheet, sizeGuide, topOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { shotBefore, takeHead } from './media.js';
-import { CAN, carriesCan, hasHero, heroHoldsCan, heroOnly, placeOnly, scenePieces, sitsIn, viewFor, withoutCan } from './nostalgia.js';
-import { cutOut, peel, sizeOf } from './pixels.js';
+import { CAN, carriesCan, emptyPrompt, hasHero, heroHoldsCan, heroOnly, placeOnly, scenePieces, sitsIn, viewFor, withoutCan } from './nostalgia.js';
+import { bringCloser, cutOut, matchLight, peel, sizeOf } from './pixels.js';
 import { mediaDir } from './shot-files.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
@@ -178,12 +178,41 @@ export async function canAlone(project) {
   return found && { ...found, file: `${name}.png` };
 }
 
+// The hero from the hips up, out of the person's own picture. Shown the legs, the model puts somebody who sits in a car on top of it.
+// Null when the picture can't be cut out, or doesn't show somebody from head to feet.
+async function upperOf(project, picture) {
+  const name = `upper-${fingerprint(1, picture)}.png`;
+  if (has(project, name)) return name;
+  const cut = file(project, `cut-${fingerprint(picture)}.png`);
+  const box = has(project, picture) && await cutOut(file(project, picture), cut);
+  const size = box && await sizeOf(file(project, picture));
+  if (!box || box.height * size.height < box.width * size.width * 1.3) return null;
+  await topOf(file(project, picture), file(project, name), box.top + box.height * 0.55);
+  return name;
+}
+
+// The place with its vehicle closer to the camera. The model takes the vehicle out once, and the app lays it back larger. Returns the
+// name of the picture, or null when that didn't work out.
+export async function closerPlace(project, place, vehicle, paint) {
+  const name = `closer-${fingerprint(1, place)}.png`;
+  if (has(project, name)) return name;
+  for (const seed of [1, 2]) {
+    const empty = `empty-${seed}-${fingerprint(1, place)}.png`;
+    if (!has(project, empty)) await paint(`Moving the ${vehicle} closer`, { prompt: emptyPrompt(vehicle, NO_TEXT), from: [place], seed }, empty);
+    const even = file(project, `even-${empty}`);
+    await matchLight(file(project, empty), file(project, place), even);
+    if (await bringCloser(file(project, place), even, file(project, name))) return name;
+  }
+  return null;
+}
+
 // Everything that a scene of a take is made from, and the exact words, before it is made:
 //   refs     what images 2 to 4 show, with who made them
 //   left     pictures that would belong in the scene, and why they aren't sent
 //   pieces, dropped   see scenePieces
 //   prompt   what is sent
-export async function planScene(project, scene, { limit = REFERENCES } = {}) {
+// closer: whether the app may move the vehicle closer, see closerPlace.
+export async function planScene(project, scene, { limit = REFERENCES, closer = true } = {}) {
   const head = headOf(project, scene);
   const place = partNamed(project, placeName(head));
   const star = heroOf(project);
@@ -204,7 +233,10 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
       wanted.push({ role: 'hero', name: star?.name ?? 'Your hero', description: star?.description, file: made?.file ?? null, by: 'app' });
     }
     // A photo of a real person is never sent to a picture that looks filmed.
-    if (star && !star.person) add('character', star, star.pictures[0]);
+    if (star && !star.person) {
+      const upper = laid && sitsIn(words) ? await upperOf(project, star.pictures[0]) : null;
+      add('character', star, upper ?? star.pictures[0], upper ? { name: `${star.name}, from the hips up` } : {});
+    }
     if (holds) {
       const from = [...(redraws(project) ? [partNamed(project, 'hero')?.file] : []), ...(star && !star.person ? star.pictures : [])].filter((f) => has(project, f));
       const guide = await guideOf(project, from, can?.pictures[0] ?? null);
@@ -219,7 +251,8 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
     add('thing', can, alone?.edge ? alone.file : can?.pictures[0], alone?.edge ? { name: `${can.name}, without its black edge` } : {});
   }
   // Painted anew, the vehicle needs its own picture. Otherwise it is there already, in the place.
-  if (shown && (whole || sitsIn(words))) for (const u of named.filter((x) => x.type === 'vehicle')) add('thing', u, u.pictures[0]);
+  const moved = !!(closer && laid && shown && sitsIn(words) && named.some((x) => x.type === 'vehicle'));
+  if (shown && !moved && (whole || sitsIn(words))) for (const u of named.filter((x) => x.type === 'vehicle')) add('thing', u, u.pictures[0]);
   if (shown && star && !star.person) for (const picture of star.pictures.slice(1)) add('character', star, picture, { spare: true });
 
   // Painted all at once, the can and the vehicle share a picture when there is no room for each.
@@ -238,14 +271,15 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
   const order = ['hero', 'character', 'guide', 'thing', 'other'];
   refs = placeRefs([...refs].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)), limit, 2);
   const left = wanted.filter((w) => !refs.some((r) => r.file === w.file)).map(({ name, file: f, spare }) => ({ name, file: f, why: scene.refs ? 'You chose others for this scene.' : spare && wanted.filter(own).length > views ? 'Several pictures of one character can turn into two characters.' : spare ? 'Another view of the same character. There is no room for more.' : 'There is no room for more pictures in this scene.' }));
+  if (moved) for (const u of named.filter((x) => x.type === 'vehicle')) left.push({ name: u.name, file: u.pictures[0], why: 'It is in the approved place already. Shown twice, it is painted twice.' });
 
-  const { pieces, dropped } = scenePieces({ visual, first: head === scene, camera, refs, drawn: star?.drawn, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], whole, laid, oneLook: prepared, noText: NO_TEXT });
+  const { pieces, dropped } = scenePieces({ visual, first: head === scene, camera, refs, drawn: star?.drawn, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], whole, laid, closer: moved, oneLook: prepared, noText: NO_TEXT });
   const written = pieces.map((p) => p.text).join(' ');
   return {
     head, place, camera, refs, left, unsized: holds && !refs.some((r) => r.role === 'guide'), pieces, dropped, written, prompt: scene.prompt || written,
     // How many separate new things the picture may have: the hero, and what is named with it.
     most: scene.prompt ? Infinity : Math.max(1, (shown ? 1 : 0) + refs.filter((r) => r.role === 'other').length + refs.filter((r) => r.role === 'thing' && !holds && !sitsIn(words)).length + (/\bon the (grass|ground|track)\b/.test(words) ? 1 : 0)),
-    shown, whole, laid,
+    shown, whole, laid, closer: moved,
   };
 }
 

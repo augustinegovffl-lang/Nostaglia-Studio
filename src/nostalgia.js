@@ -136,6 +136,8 @@ export function placeOnly(visual, uses = []) {
 export const heroOnly = (visual) => (hasHero(visual) ? sentences(visual).filter((s) => hasHero(s) || s.search(HANDS) >= 0).join('').trim() : visual);
 export const noHeroPrompt = (noText) => `Remove every person, cartoon character, hand and can from image 1. What was behind them is seen instead: the same ground, grass, hills and sky, and the whole vehicle with its open seats if there is one. Everything else stays exactly the same: the light, the strong colours, the clouds and the camera. It is a clean, sharp photograph of a real place, with fine natural detail in the grass, the dirt and the clouds. ${noText}`;
 
+export const emptyPrompt = (vehicle, noText) => `Remove the ${vehicle} from image 1. Where it was, the same ground, grass and hills go on, empty. Everything else stays exactly the same: the ground, the hills, the sky, the clouds, the sun, the strong colours and the camera. ${noText}`;
+
 // "Image 2", or "the second picture from the left in image 2" when several had to share one.
 const listed = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
 const KEEP = 'the same face, headwear, hair, body proportions, clothes and colours, with nothing added and nothing left out';
@@ -162,11 +164,11 @@ const LEFT_OUT = [
   [(s) => SKY.test(s) && !hasHero(s) && s.search(HANDS) < 0, 'The sky and the light come from the place, so that they stay the same in every scene.'],
 ];
 // The words for one scene, in pieces, so that somebody can see which ones are their own. refs: what images 2 to 4 show:
-// whole: everything is painted together, the can in the viewer's hand too unless it is laid in afterwards, and image 1 only shows the place and the light. oneLook:
-// the first picture of the hero decides about the clothes.
+// whole: everything is painted together, the can in the viewer's hand too unless it is laid in afterwards, and image 1 only shows the place and the light. closer: the vehicle in
+// image 1 was moved closer by the app. oneLook: the first picture of the hero decides about the clothes.
 //   { role: 'hero' (redrawn) | 'character' | 'guide' (the hero with the can, for its size) | 'other' | 'thing', name, description, where }
 // Returns { pieces: [{ text, by: 'you' | 'app', why }], dropped: [{ text, why }] }.
-export function scenePieces({ visual, first = false, camera, refs = [], drawn, nameIn, empty = true, uses = [], whole = false, laid = false, oneLook = false, noText }) {
+export function scenePieces({ visual, first = false, camera, refs = [], drawn, nameIn, empty = true, uses = [], whole = false, laid = false, closer = false, oneLook = false, noText }) {
   const dropped = [];
   let words = visual;
   const carried = whole && !laid && carriesCan(visual);
@@ -202,7 +204,7 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
   const about = refs.find((r) => ['character', 'guide', 'hero'].includes(r.role) && r.description)?.description;
   const app = (text, why) => ({ text, by: 'app', why });
   const pieces = [
-    whole ? app(`Make one new photograph with everything in it. Image 1 shows the place and the light: the same ground, hills, sky, clouds, sun and strong colours.${shown ? ' The cartoon hero is in it exactly once.' : ''}`, 'Everything is painted together, in the approved place and light.')
+    whole ? app(`Make one new photograph with everything in it. Image 1 shows ${closer ? `the place, the light and the ${vehicle.toLowerCase()}, seen from where the camera is: keep the same camera, and the same ${vehicle.toLowerCase()}, as large and in the same spot, standing firmly on the ground. Keep` : 'the place and the light:'} the same ground, hills, sky, clouds, sun and strong colours.${shown ? ' The cartoon hero is in it exactly once.' : ''}`, 'Everything is painted together, in the approved place and light.')
       : app(`Image 1 is a photograph of a place${empty ? ' with nobody in it' : ''}.${shown ? ` Put the cartoon hero into it, exactly once${holds ? ', together with the can' : ''}.` : ' Make the same photograph again, with this:'}`, 'Puts the hero into the approved place, once.'),
     shown && made && app(`${capital(made.where)} shows the cartoon hero.${own.length ? ` ${capital(listed(own))} ${own.length > 1 ? 'show' : 'shows'} the same hero in the original pictures, which decide about the face, the headwear and the clothes.` : ''}${about ? ` It is ${about}.` : ''}`, 'Says which picture shows your character.'),
     shown && !made && own.length > 0 && app(`${capital(listed(own))} ${own.length > 1 ? 'show the cartoon hero from different sides' : 'shows the cartoon hero'}${about ? ` (${about})` : ''}.`, 'Says which picture shows your character.'),
@@ -210,9 +212,9 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
     guide && app(`${capital(guide.where)} shows how large the can is next to the hero: as wide as the whole chest, with a handle on top.`, 'Words alone make the can too small.'),
     { text: capital(theirs || ''), by: 'you' },
     hands && app(hands, carried ? 'The can in your hand, painted with everything else.' : 'How your own hands are seen.'),
-    laid && shown && camera && camera.zoom <= 1.3 && app(`The camera is closer than in image 1${vehicle ? `: the ${vehicle.toLowerCase()} is large and fills the middle of the picture` : ''}. The hero is large, with the whole face clearly seen${sits ? ' above the doors' : ', a little left of the middle'}. Open grass fills the lower third.`, 'Leaves room for the can in your hand, which is laid in afterwards.'),
+    laid && shown && camera && camera.zoom <= 1.3 && !sits && app('The hero is close to the camera and large, a little left of the middle, with the whole face clearly seen. Open grass fills the lower right.', 'Leaves room for the can in your hand, which is laid in afterwards.'),
     shown && camera && !(laid && camera.zoom <= 1.3) && app(camera.words, 'How close the camera is, from the distance in your description.'),
-    sits && app(`The hero sits inside the ${vehicle.toLowerCase()}, in its driver's seat and behind its own steering wheel, with the legs inside. The only steering wheel is the one that belongs to the ${vehicle.toLowerCase()}.`, 'Somebody who sits at the wheel can\'t stand on the ground as well.'),
+    sits && app(`The hero sits low inside the ${vehicle.toLowerCase()}, down in its driver's seat, between the windshield and the seat back, with both hands on its own steering wheel. The ${vehicle.toLowerCase()} is a full-size, real one, much larger than the hero: the head is only about as wide as half the windshield, and the door hides everything below the chest. The only steering wheel is the one that belongs to the ${vehicle.toLowerCase()}.`, 'Somebody who sits at the wheel is smaller than the vehicle, and can\'t stand on the ground as well.'),
     shown && vehicle && !sits && !new RegExp(`\\b(in|inside|into|on|onto|under|behind) (the |his |her )?([\\p{L}-]+ ){0,2}${vehicle}\\b`, 'iu').test(kept) && app(`The hero is outside, on the ground beside the ${vehicle.toLowerCase()}, and its seats are empty.`, 'Otherwise the model likes to put somebody behind the wheel.'),
     shown && !whole && app('The feeling is subtle and believable, and shows mostly in the eyes and the brows.', 'Quiet feelings, as you asked.'),
     shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. Only the pose and the expression are new. ` : ''}${drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`}`, 'Keeps your character the same, in the look you chose (3D or drawn).'),
