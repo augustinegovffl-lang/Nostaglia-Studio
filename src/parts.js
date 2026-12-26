@@ -21,9 +21,13 @@ const has = (project, name) => !!name && fs.existsSync(file(project, name));
 // One long take is two scenes or more that carry on from each other.
 export function inTake(project, scene) {
   if (project.options.kind !== 'nostalgia') return false;
+  if (project.options.place === true) return true; // one place for all scenes was asked for
   const after = project.scenes[project.scenes.indexOf(scene) + 1];
   return !!shotBefore(project, scene) || !!(after && shotBefore(project, after) === scene);
 }
+
+// The scene that a scene's place is made for: the first of its take, or of the whole video when one place was asked for.
+const headOf = (project, scene) => (project.options.place === true ? project.scenes[0] : takeHead(project, scene));
 
 // ---------- Which parts there are ----------
 export const placeName = (head) => `place-${head.id.replaceAll('-', '').slice(0, 8)}`;
@@ -54,7 +58,7 @@ export function partKey(project, name, head) {
 // [{ name, kind, title, key, head }] in the order they are made.
 export function neededParts(project) {
   const scenes = project.options.kind === 'nostalgia' ? project.scenes.filter((s) => inTake(project, s)) : [];
-  const heads = [...new Set(scenes.map((s) => takeHead(project, s)))];
+  const heads = [...new Set(scenes.map((s) => headOf(project, s)))];
   const list = heads.map((head) => ({ name: placeName(head), kind: 'place', title: 'Place and light', head }));
   // A single picture gets the same can.
   if (scenes.some((s) => hasHero(s.visual)) && redraws(project)) list.push({ name: 'hero', kind: 'hero', title: 'Character' });
@@ -62,7 +66,7 @@ export function neededParts(project) {
   return list.map((p) => ({ ...p, key: partKey(project, p.name, p.head) }));
 }
 // Those that one scene is made from.
-export const partsFor = (project, scene) => neededParts(project).filter((p) => (p.kind === 'place' ? inTake(project, scene) && p.head === takeHead(project, scene) : p.kind === 'hero' ? inTake(project, scene) && hasHero(scene.visual) : carriesCan(scene.visual)));
+export const partsFor = (project, scene) => neededParts(project).filter((p) => (p.kind === 'place' ? inTake(project, scene) && p.head === headOf(project, scene) : p.kind === 'hero' ? inTake(project, scene) && hasHero(scene.visual) : carriesCan(scene.visual)));
 export function currentPart(project, part) {
   const saved = project.parts?.[part.name];
   // A place that somebody brought themselves is never replaced by a made one.
@@ -94,7 +98,7 @@ export function takeKey(project, scene) {
   const parts = neededParts(project);
   const fileOf = (name) => { const part = parts.find((p) => p.name === name); return (part && currentPart(project, part)?.file) ?? null; };
   return fingerprint('take 3', scene.visual, scene.prompt || null, scene.refs || null, usedIn(project, scene).filter((u) => u.type !== 'style').map(look),
-    fileOf(placeName(takeHead(project, scene))), hasHero(scene.visual) && [redraws(project), fileOf('hero')], carriesCan(scene.visual) && fileOf('hand'), project.round ?? 0);
+    fileOf(placeName(headOf(project, scene))), hasHero(scene.visual) && [redraws(project), fileOf('hero')], carriesCan(scene.visual) && fileOf('hand'), project.round ?? 0);
 }
 
 // ---------- What a scene is copied from ----------
@@ -162,7 +166,7 @@ async function guideOf(project, pictures, can) {
 //   pieces, dropped   see scenePieces
 //   prompt   what is sent
 export async function planScene(project, scene, { limit = REFERENCES } = {}) {
-  const head = takeHead(project, scene);
+  const head = headOf(project, scene);
   const place = partNamed(project, placeName(head));
   const star = heroOf(project);
   const { visual } = scene;
@@ -206,7 +210,7 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
   // The character comes first, and several views of one stand next to each other.
   const order = ['hero', 'character', 'guide', 'thing', 'other'];
   refs = placeRefs([...refs].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)), limit, 2);
-  const left = wanted.filter((w) => !refs.some((r) => r.file === w.file)).map(({ name, file: f, spare }) => ({ name, file: f, why: spare ? 'Another view of the same character. There is no room for more.' : scene.refs ? 'You chose others for this scene.' : 'There is no room for more pictures in this scene.' }));
+  const left = wanted.filter((w) => !refs.some((r) => r.file === w.file)).map(({ name, file: f, spare }) => ({ name, file: f, why: scene.refs ? 'You chose others for this scene.' : spare ? 'Another view of the same character. There is no room for more.' : 'There is no room for more pictures in this scene.' }));
 
   const { pieces, dropped } = scenePieces({ visual, first: head === scene, camera, refs, drawn: star?.drawn, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], noText: NO_TEXT });
   const written = pieces.map((p) => p.text).join(' ');

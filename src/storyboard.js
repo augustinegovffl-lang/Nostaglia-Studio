@@ -101,6 +101,7 @@ export const DEFAULTS = {
   pitch: 1, // how much higher the voice is played, 1 to 2
   captions: true,
   guided: true, // nostalgia only: when something is brought, tell the handover story (src/arc.js)
+  place: false, // nostalgia only: one place for all scenes, also when they don't carry on from each other
   redraw: false, // nostalgia only: copy a redrawn hero as well as the person's own pictures
   approve: true, // nostalgia only: stop after the place, the character and the can, until somebody has approved them
   seed: null, // the seed for every picture and clip, or a new one each time
@@ -195,7 +196,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
   if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
   if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
-  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person', 'narrator', 'guided', 'redraw', 'approve']) {
+  for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person', 'narrator', 'guided', 'redraw', 'approve', 'place']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
   if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);

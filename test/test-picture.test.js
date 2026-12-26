@@ -93,3 +93,32 @@ test('one test picture: the place, a yes, that scene, and nothing else', async (
   assert.equal(comfy.log.length - from, 4);
   assert.equal(p.shots[second.id].made.picture.seed, 777);
 });
+
+test('a video with separate scenes, or with one, gets a shared place too when it is asked for', async () => {
+  const hills = await call('POST', '/api/library', { type: 'place', name: 'Green hills' });
+  const file = path.join(dir, 'hills.png');
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=green:s=600x600', '-frames:v', '1', file]);
+  await call('POST', `/api/library/${hills.id}/pictures`, fs.readFileSync(file), 'image/png');
+  const [gus] = (await call('GET', '/api/library')).filter((u) => u.type === 'character');
+  const { id } = await call('POST', '/api/projects', { idea: 'Gus on a hill', sceneCount: 3, uses: [gus.id, hills.id], options: { kind: 'nostalgia' } });
+  let p = await finished(id);
+  p = await call('PUT', `/api/projects/${id}`, { ...p, scenes: p.scenes.map((s) => ({ ...s, follows: false })) });
+  const planned = async () => (await call('GET', `/api/projects/${id}/plan`));
+  assert.ok((await planned()).scenes[1].refs.some((r) => r.name === 'Green hills'), 'without a place, the hills are copied into the scene');
+  p = await call('PUT', `/api/projects/${id}`, { ...p, options: { ...p.options, place: true } });
+  const plan = await planned();
+  assert.deepEqual(plan.parts.map((x) => x.kind), ['place']);
+  for (const s of plan.scenes) {
+    assert.equal(s.refs[0].role, 'place');
+    assert.ok(!s.refs.some((r) => r.name === 'Green hills'));
+  }
+  const from = comfy.log.length;
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: p.scenes[1].id, ask: true });
+  p = await finished(id);
+  assert.equal(comfy.log.length - from, 1);
+  assert.equal(p.waiting.sceneId, p.scenes[1].id);
+  await call('POST', `/api/projects/${id}/parts/approve`, {});
+  p = await finished(id);
+  assert.equal(comfy.log.length - from, 2);
+  assert.equal(p.shots[p.scenes[1].id].made.picture.sent[0].role, 'place');
+});

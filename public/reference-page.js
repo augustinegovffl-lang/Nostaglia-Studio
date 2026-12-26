@@ -137,6 +137,8 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     testing = id ?? p.scenes[0].id;
     if (!id) testing = plan.scenes.reduce((most, x) => (x.refs.length > most.refs.length ? x : most)).id;
     Object.assign(p.options, { detail: 'best', redraw: false, approve: true });
+    // Older videos, and those with a single scene, have no shared place. The hero would stand in a copy of the pictures instead.
+    if (plan.scenes.find((x) => x.id === testing).refs[0]?.role !== 'place') p.options.place = true;
     p.scenes.find((s) => s.id === testing).seed ??= p.options.seed ?? Math.floor(Math.random() * 1e6);
     changed();
     await flush();
@@ -151,7 +153,9 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     const state = p.shots[testing] ?? {};
     const made = state.made?.picture;
     const sent = (made?.sent ?? []).map((r) => ({ ...r, url: src(r.file) }));
+    const info = plan.scenes.find((x) => x.id === testing);
     return testPanel({
+      picks: info ? picksOf(s, info, setIn(s)) : [],
       scenes: p.scenes.map((x, i) => { const info = plan.scenes.find((y) => y.id === x.id); return { s: x, i, refs: info?.refs ?? [], left: info?.left ?? [] }; }),
       at: testing, picture: state.picture, busy, ready: canMake(), asks: plan.parts.some((x) => x.asks), thumb, forced: plan.parts.some((x) => x.kind === 'hero'), report: made, changed,
       use: (id) => openTest(id), close: () => { testing = null; draw(true); },
@@ -214,6 +218,27 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     return (made ? made.map((r) => ({ ...r, url: src(r.file) })) : planned).filter((r) => r.url && r.role !== 'place' && r.role !== 'guide');
   };
 
+  const setIn = (s) => (change) => { Object.assign(s, change); for (const [k, v] of Object.entries(change)) if (v === undefined) delete s[k]; changed(); };
+  // The person's own pictures, to put into a scene or take out of it.
+  function picksOf(s, info, set) {
+    const mine = (project().uses ?? []).filter((u) => !u.person && !['place', 'style'].includes(u.type));
+    if (!mine.length) return [];
+    const used = new Set(info.refs.map((r) => r.file));
+    const toggle = (file) => {
+      const own = mine.flatMap((u) => u.pictures);
+      const list = s.refs ?? info.refs.map((r) => r.file).filter((f) => own.includes(f));
+      if (!list.includes(file) && list.length >= 3) return alert('A scene can copy three of your pictures, besides the place. Take one out first.');
+      set({ refs: list.includes(file) ? list.filter((f) => f !== file) : [...list, file] });
+    };
+    return [el('details', { open: info.chosen }, [
+      el('summary', { textContent: 'Choose the pictures yourself' }),
+      el('div', { class: 'picks' }, mine.flatMap((u) => u.pictures.map((file, i) => el('button', {
+        type: 'button', class: used.has(file) ? 'on' : '', 'aria-pressed': String(used.has(file)), 'aria-label': `${u.name}, picture ${i + 1}`, disabled: busy, onclick: () => toggle(file),
+      }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: u.name })])))),
+      ...(info.chosen ? [el('button', { class: 'text', textContent: 'Let the app choose again', onclick: () => set({ refs: undefined }) })] : []),
+    ])];
+  }
+
   // ---------- One scene ----------
   // Returns the parts of a scene's card: { box, checks }.
   function scene(s) {
@@ -232,26 +257,12 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
       ] : []));
       inside.hidden = !info;
       if (!info) return;
-      const set = (change) => { Object.assign(s, change); for (const [k, v] of Object.entries(change)) if (v === undefined) delete s[k]; changed(); };
-      const mine = (project().uses ?? []).filter((u) => !u.person && !['place', 'style'].includes(u.type));
-      const used = new Set(info.refs.map((r) => r.file));
-      const toggle = (file) => {
-        const own = mine.flatMap((u) => u.pictures);
-        const list = s.refs ?? info.refs.map((r) => r.file).filter((f) => own.includes(f));
-        if (!list.includes(file) && list.length >= 3) return alert('A scene can copy three of your pictures, besides the place. Take one out first.');
-        set({ refs: list.includes(file) ? list.filter((f) => f !== file) : [...list, file] });
-      };
+      const set = setIn(s);
       inside.replaceChildren(
         el('summary', { textContent: `What the model gets: ${info.refs.length} ${info.refs.length === 1 ? 'picture' : 'pictures'}${info.changed ? ' and your own words' : ''}` }),
         el('div', { class: 'sents' }, info.refs.map(thumb)),
         ...(info.left.length ? [el('p', { class: 'hint', textContent: `Not sent: ${info.left.map((l) => `${l.name}. ${l.why}`).join(' ')}` })] : []),
-        ...(mine.length ? [el('details', {}, [
-          el('summary', { textContent: 'Choose the pictures yourself' }),
-          el('div', { class: 'picks' }, mine.flatMap((u) => u.pictures.map((file, i) => el('button', {
-            type: 'button', class: used.has(file) ? 'on' : '', 'aria-pressed': String(used.has(file)), 'aria-label': `${u.name}, picture ${i + 1}`, disabled: busy, onclick: () => toggle(file),
-          }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: u.name })])))),
-          ...(info.chosen ? [el('button', { class: 'text', textContent: 'Let the app choose again', onclick: () => set({ refs: undefined }) })] : []),
-        ])] : []),
+        ...picksOf(s, info, set),
         el('details', {}, [
           el('summary', { textContent: 'The exact words' }),
           ...(info.changed ? [el('p', { class: 'hint', textContent: 'These are your own words. They are sent exactly like this.' })] : [
