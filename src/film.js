@@ -72,6 +72,8 @@ export async function referenceSheet(files, target) {
 
 // A supplied picture as the picture model gets it: whole, not larger than needed, and on plain grey where it is see-through.
 const GREY = '0xd9d9d9';
+// The upper part of a picture, down to y, from 0 to 1.
+export const topOf = (source, target, y) => run(FFMPEG(), [...quiet, '-i', source, '-vf', `crop=iw:trunc(ih*${y}):0:0`, '-frames:v', '1', target]);
 export const plainReference = (source, target, { width, height, sharper = false }) => run(FFMPEG(), [...quiet, '-i', source, '-filter_complex',
   // Never squeezed: what is over at the sides, less than 16 pixels, is cut off. Something enlarged gets its edges back.
   `[0:v]format=rgba,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1${sharper ? ',unsharp=5:5:0.6:5:5:0' : ''}[p];color=${GREY}:s=${width}x${height}[b];[b][p]overlay=format=rgb:shortest=1,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);

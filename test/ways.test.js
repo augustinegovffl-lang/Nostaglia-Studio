@@ -60,30 +60,29 @@ test('one press makes a scene in every way, and the best one is used for all', a
   await call('POST', `/api/projects/${id}/parts/approve`, {});
   p = await finished(id);
   const made = jobs(from);
-  assert.deepEqual(p.compared.ways.map((w) => [w.id, w.way]), [['mix', 'mix'], ['again', 'mix'], ['two', 'two'], ['fine', 'fine']]);
-  assert.deepEqual(made.map((m) => [m.width, m.height, m.steps, m.seed]), [[1008, 1872, 4, 99], [1008, 1872, 4, 100], [1008, 1872, 4, 99], [1008, 1872, 8, 99]]);
+  assert.deepEqual(p.compared.ways.map((w) => [w.id, w.way]), [['two', 'two'], ['two-2', 'two'], ['two-3', 'two'], ['fine', 'fine']]);
+  assert.deepEqual(made.map((m) => [m.width, m.height, m.steps, m.seed]), [[1008, 1872, 4, 99], [1008, 1872, 4, 100], [1008, 1872, 4, 101], [1008, 1872, 8, 99]]);
   assert.ok(!p.shots[scene.id].picture, 'nothing is chosen for them');
   const file = (f) => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media', f);
-  const [mix, , two] = p.compared.ways;
-  assert.deepEqual(mix.made.sent.map((r) => r.name), ['The approved place', 'Gus', 'Old Truck']);
+  const [two] = p.compared.ways;
   assert.deepEqual(two.made.sent.map((r) => r.name), ['The approved place', 'Gus', 'Gus', 'Old Truck']);
-  assert.match(mix.made.prompt, /exactly once.*The camera is closer than in image 1: the old truck is large/);
-  assert.doesNotMatch(mix.made.prompt, /\bcan\b/, 'the can is only told about where it is painted');
+  assert.match(two.made.prompt, /exactly once.*The hero is close to the camera and large/);
+  assert.doesNotMatch(two.made.prompt, /\bcan\b/, 'the can is only told about where it is painted');
   // The approved can lies on top, as large as the picture, and the light is that of the place.
-  assert.ok(mix.made.over.x + mix.made.over.width === 1008 && mix.made.keep.light);
-  assert.deepEqual(await sizeOf(file(mix.file)), { width: 1008, height: 1872 });
+  assert.ok(two.made.over.x + two.made.over.width === 1008 && two.made.keep.light);
+  assert.deepEqual(await sizeOf(file(two.file)), { width: 1008, height: 1872 });
   // Never squeezed, and small ones larger.
-  const big = await sizeOf(file(mix.made.from[1]));
+  const big = await sizeOf(file(two.made.from[1]));
   assert.ok(big.width * big.height > 0.55e6 && Math.abs(big.width / big.height - 256 / 520) < 0.02, JSON.stringify(big));
 
-  p = await call('POST', `/api/projects/${id}/way`, { id: 'again' });
-  assert.equal(p.options.way, 'mix');
-  assert.equal(p.compared.chosen, 'again');
+  p = await call('POST', `/api/projects/${id}/way`, { id: 'two-2' });
+  assert.equal(p.options.way, 'two');
+  assert.equal(p.compared.chosen, 'two-2');
   assert.ok(p.shots[scene.id].picture, 'it is the picture of its scene now');
-  assert.equal(p.shots[scene.id].made.picture.way, 'mix');
+  assert.equal(p.shots[scene.id].made.picture.way, 'two');
   // Exactly the same again keeps its size and steps.
   from = comfy.log.length;
-  await call('POST', `/api/projects/${id}/way`, { id: 'mix' });
+  await call('POST', `/api/projects/${id}/way`, { id: 'two' });
   p = await call('GET', `/api/projects/${id}`);
   await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: scene.id, again: p.shots[scene.id].picture.split('/').at(-1) });
   await finished(id);
@@ -113,4 +112,38 @@ test('the mood of the place comes over at every size, and a face keeps its colou
   const [sky, face] = [at(100, 100), at(500, 1040)];
   assert.ok(sky[1] < 90 && sky[0] > sky[1] + 40, `the sky is red: ${sky}`);
   assert.ok(face[0] > face[1] && face[1] > face[2] && face[0] > 150, `still a face: ${face}`);
+});
+
+test('somebody at the wheel: the app moves the one vehicle closer, and only shows the upper body', async () => {
+  const lib = (await call('GET', '/api/library')).assets ?? await call('GET', '/api/library');
+  const [gus, truck] = ['Gus', 'Old Truck'].map((name) => lib.find((a) => a.name === name));
+  const { id } = await call('POST', '/api/projects', { idea: 'Gus sits in the Old Truck', sceneCount: 2, uses: [gus.id, truck.id], options: { kind: 'nostalgia', detail: 'best' } });
+  let p = await finished(id);
+  const visual = 'The Old Truck stands on a slope. HERO sits behind the wheel of the Old Truck.';
+  p = await call('PUT', `/api/projects/${id}`, { scenes: p.scenes.map((s, i) => ({ ...s, follows: false, seed: 7, ...(i ? {} : { visual }) })), options: { ...p.options, way: 'two', approve: false, place: true } });
+  // The place has a red box at the lower middle, and without it the box is gone.
+  const hill = 'drawbox=0:0:672:600:0x903010:fill';
+  const paint = (inputs, target) => {
+    if (!inputs.prompt.startsWith('Remove the old truck') && inputs.width !== 672) return false;
+    const box = inputs.prompt.startsWith('Remove the old truck') ? '' : ',drawbox=150:760:380:230:0xc02020:fill';
+    return spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=0x405020:s=672x1248', '-vf', hill + box, '-frames:v', '1', target]).status === 0;
+  };
+  comfy.paint = paint;
+  const from = comfy.log.length;
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: p.scenes[0].id });
+  p = await finished(id);
+  // The box is as red as a can, so the app asks about the place first.
+  if (p.waiting) await call('POST', `/api/projects/${id}/parts/approve`, {});
+  p = await finished(id);
+  comfy.paint = null;
+  const { sent, prompt } = p.shots[p.scenes[0].id].made.picture;
+  assert.deepEqual(jobs(from).map((j) => /^Remove the old truck/.test(j.prompt)), [false, true, false], 'the place, the place without it, the scene');
+  assert.deepEqual(sent.map((r) => r.name), ['The approved place, with its vehicle closer', 'Gus, from the hips up', 'Gus']);
+  assert.match(prompt, /the light and the old truck, seen from where the camera is.*sits low inside the old truck.*much larger than the hero/);
+  assert.doesNotMatch(prompt, /\blegs?\b|camera is closer/);
+  const view = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media', sent[0].file);
+  const at = (x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', view, '-vf', `crop=4:4:${x}:${y},format=rgb24`, '-f', 'rawvideo', '-']).stdout.subarray(0, 3)];
+  const red = (c) => c[0] > 150 && c[1] < 60;
+  assert.ok(red(at(40, 800)) && red(at(630, 800)), 'it fills the width now');
+  assert.ok(!red(at(300, 975)), 'and the small one is gone');
 });
