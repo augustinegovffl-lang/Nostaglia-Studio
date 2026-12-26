@@ -68,12 +68,12 @@ export function withoutCan(visual) {
   return hasHero(visual) && !hasHero(rest) ? `${rest} HERO stands about two metres away.`.trim() : rest;
 }
 const GLOW = { red: 'deep red-orange sunset light from the left', golden: 'warm golden light from the left', dusk: 'dim blue evening light', misty: 'soft, cool morning light' };
-// own: where the person's own pictures of the can are, such as "image 2".
+// own: image 1 shows the person's own can in the fist. Shown the can a second time, the model painted a second hand, and its lid as a watch.
 export const realCanPrompt = ({ light, about, own, noText }) => [
-  own ? `Image 1 shows where a can hangs from a fist, and how large it is. ${capital(own)} ${/ and /.test(own) ? 'show' : 'shows'} the real can. Replace the can in image 1 by exactly this one: the same shape, parts, colours, cap and marks. It has a handle, and the fist is closed around it.`
+  own ? 'Image 1 is a drawing of a can that hangs from a fist. Make the can, the fist and the forearm look real, as in a photograph. The can keeps exactly its shape, its parts and its colours, and becomes a solid thing of painted metal.'
     : 'Make the big fuel can, the fist and the forearm in image 1 look real, as in a photograph.',
   own ? about && `The can is ${about}.` : `The can is heavy old painted steel with worn paint, scratches, small dents and a little rust${about ? `. It is ${about}` : ''}.`,
-  'The fist and the forearm are those of a real adult, with natural skin, knuckles, fingernails and fine hairs, and the fingers are closed around the handle.',
+  'The fist and the forearm are those of a real adult, with natural skin, knuckles, fingernails and fine hairs, and the fingers are closed around the handle. The wrist is bare.',
   `They are lit by ${GLOW[light]}, with soft reflections on the metal and darker shadows on the other side.`,
   'Keep the can exactly as large as in image 1, more than half as wide as the picture, in exactly the same place and held in the same way.',
   'There is one can and one hand. The background stays the same plain light grey, without any shadow on it.',
@@ -162,15 +162,15 @@ const LEFT_OUT = [
   [(s) => SKY.test(s) && !hasHero(s) && s.search(HANDS) < 0, 'The sky and the light come from the place, so that they stay the same in every scene.'],
 ];
 // The words for one scene, in pieces, so that somebody can see which ones are their own. refs: what images 2 to 4 show:
-// whole: everything is painted together, the can in the viewer's hand too, and image 1 only shows the place and the light. oneLook:
+// whole: everything is painted together, the can in the viewer's hand too unless it is laid in afterwards, and image 1 only shows the place and the light. oneLook:
 // the first picture of the hero decides about the clothes.
-//   { role: 'hero' (redrawn) | 'character' | 'face' (the hero's from close by) | 'guide' (the hero with the can, for its size) | 'other' | 'thing', name, description, where }
+//   { role: 'hero' (redrawn) | 'character' | 'guide' (the hero with the can, for its size) | 'other' | 'thing', name, description, where }
 // Returns { pieces: [{ text, by: 'you' | 'app', why }], dropped: [{ text, why }] }.
-export function scenePieces({ visual, first = false, camera, refs = [], drawn, nameIn, empty = true, uses = [], whole = false, oneLook = false, noText }) {
+export function scenePieces({ visual, first = false, camera, refs = [], drawn, nameIn, empty = true, uses = [], whole = false, laid = false, oneLook = false, noText }) {
   const dropped = [];
   let words = visual;
-  const carried = whole && carriesCan(visual);
-  if (carriesCan(visual) && !whole) {
+  const carried = whole && !laid && carriesCan(visual);
+  if (carriesCan(visual) && !carried) {
     words = withoutCan(visual);
     for (const s of sentences(visual)) if (holdsCan(s)) dropped.push({ text: s.trim(), why: 'The can in your hand is laid into the finished picture, so that it is always full size and only there once.' });
   }
@@ -195,7 +195,6 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
   const sits = shown && sitsIn(kept);
   const holds = shown && heroHoldsCan(kept);
   const guide = refs.find((r) => r.role === 'guide');
-  const face = refs.find((r) => r.role === 'face');
   const things = refs.filter((r) => r.role === 'thing');
   const made = refs.find((r) => r.role === 'hero');
   const own = refs.filter((r) => r.role === 'character').map((r) => r.where);
@@ -207,12 +206,12 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
       : app(`Image 1 is a photograph of a place${empty ? ' with nobody in it' : ''}.${shown ? ` Put the cartoon hero into it, exactly once${holds ? ', together with the can' : ''}.` : ' Make the same photograph again, with this:'}`, 'Puts the hero into the approved place, once.'),
     shown && made && app(`${capital(made.where)} shows the cartoon hero.${own.length ? ` ${capital(listed(own))} ${own.length > 1 ? 'show' : 'shows'} the same hero in the original pictures, which decide about the face, the headwear and the clothes.` : ''}${about ? ` It is ${about}.` : ''}`, 'Says which picture shows your character.'),
     shown && !made && own.length > 0 && app(`${capital(listed(own))} ${own.length > 1 ? 'show the cartoon hero from different sides' : 'shows the cartoon hero'}${about ? ` (${about})` : ''}.`, 'Says which picture shows your character.'),
-    face && app(`${capital(face.where)} shows the hero's face from close by.`, 'Keeps the face, which is small in your pictures.'),
     shown && !made && oneLook && own.length > 1 && app(`The clothes and the headwear are exactly those in ${own[0]}.`, 'Your pictures may show different clothes, and mixed they look like nobody.'),
     guide && app(`${capital(guide.where)} shows how large the can is next to the hero: as wide as the whole chest, with a handle on top.`, 'Words alone make the can too small.'),
     { text: capital(theirs || ''), by: 'you' },
     hands && app(hands, carried ? 'The can in your hand, painted with everything else.' : 'How your own hands are seen.'),
-    shown && camera && app(camera.words, 'How close the camera is, from the distance in your description.'),
+    laid && shown && camera && camera.zoom <= 1.3 && app(`The camera is closer than in image 1${vehicle ? `: the ${vehicle.toLowerCase()} is large and fills the middle of the picture` : ''}. The hero is large, with the whole face clearly seen${sits ? ' above the doors' : ', a little left of the middle'}. Open grass fills the lower third.`, 'Leaves room for the can in your hand, which is laid in afterwards.'),
+    shown && camera && !(laid && camera.zoom <= 1.3) && app(camera.words, 'How close the camera is, from the distance in your description.'),
     sits && app(`The hero sits inside the ${vehicle.toLowerCase()}, in its driver's seat and behind its own steering wheel, with the legs inside. The only steering wheel is the one that belongs to the ${vehicle.toLowerCase()}.`, 'Somebody who sits at the wheel can\'t stand on the ground as well.'),
     shown && vehicle && !sits && !new RegExp(`\\b(in|inside|into|on|onto|under|behind) (the |his |her )?([\\p{L}-]+ ){0,2}${vehicle}\\b`, 'iu').test(kept) && app(`The hero is outside, on the ground beside the ${vehicle.toLowerCase()}, and its seats are empty.`, 'Otherwise the model likes to put somebody behind the wheel.'),
     shown && !whole && app('The feeling is subtle and believable, and shows mostly in the eyes and the brows.', 'Quiet feelings, as you asked.'),
@@ -222,7 +221,7 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
     vehicle && app(`There is exactly one ${vehicle.toLowerCase()}, the one from image 1${whole ? '' : ', and it stays where it is'}.`, 'Prevents a second one.'),
     !whole && app('The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun and the strong colours, in the same positions.', 'Keeps the place and the light the same in every scene.'),
     refs.length > 0 && app(`Leave out the backgrounds of ${refs.length > 1 ? 'the other images' : refs[0].where}.`, 'Only the character and the things are copied from your pictures.'),
-    shown && app(whole ? 'The same sunlight falls on the hero, the things and the hand, with a bright edge on the side of the sun and dark contact shadows.' : 'The hero is really there, photographed together with the place: the same light and colours on the skin and the cloth, a bright edge on the side of the sun, soft reflections, and dark contact shadows where something touches something else.', 'Makes the hero belong in the place.'),
+    shown && app(whole ? `The same sunlight falls on the hero${laid ? ' and the things' : ', the things and the hand'}, with a bright edge on the side of the sun and dark contact shadows.` : 'The hero is really there, photographed together with the place: the same light and colours on the skin and the cloth, a bright edge on the side of the sun, soft reflections, and dark contact shadows where something touches something else.', 'Makes the hero belong in the place.'),
     app(`A clean, sharp photograph ${whole ? 'of a real place: uneven grass, dirt, and haze in the distance' : 'with fine natural detail'}. ${noText}`.trim(), 'No grain, no painted look, no writing.'),
   ].filter((p) => p && p.text);
   return { pieces, dropped };

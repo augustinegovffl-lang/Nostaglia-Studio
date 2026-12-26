@@ -15,7 +15,7 @@ import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
 import { changeMotion, linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
-import { WAYS } from './ways.js';
+import { COMPARED } from './ways.js';
 import { FILM, joinFilm, lastFrame, layOver, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
@@ -728,24 +728,23 @@ async function compareWays(run) {
     for (const { file } of p.compared?.ways ?? []) if (file) fs.rmSync(media(file), { force: true });
     p.compared = { sceneId, ways: [] };
   });
-  const ids = Object.keys(WAYS);
-  run.total = ids.length;
-  for (const [n, id] of ids.entries()) {
+  run.total = COMPARED.length;
+  for (const [n, { id, way, again, title, about }] of COMPARED.entries()) {
     run.workingOn = { sceneId, what: 'picture' };
     const limit = await engineLimit(run);
     const saved = store.getProject(run.projectId);
-    const project = { ...saved, options: { ...saved.options, way: id } };
+    const project = { ...saved, options: { ...saved.options, way } };
     const file = `compare-${id}-${Date.now()}.png`;
     const paint = painter(run, sceneId);
     let result;
     try {
-      const { made, checks, bare, without } = await takePicture({ project, scene: project.scenes[position(project, sceneId)], file, limit, hand: partNamed(project, 'hand'), paint: (_, job, name) => paint(`Version ${n + 1} of ${ids.length}: ${WAYS[id].title}`, job, name) });
-      result = { id, file, made, checks, bare, without };
+      const { made, checks, bare, without } = await takePicture({ project, scene: project.scenes[position(project, sceneId)], file, limit, tries: again, hand: partNamed(project, 'hand'), paint: (_, job, name) => paint(`Version ${n + 1} of ${COMPARED.length}: ${title}`, job, name) });
+      result = { id, way, title, about, file, made, checks, bare, without };
     } catch (err) {
       check(run)();
       if (err instanceof Stopped) throw err;
       console.error(err);
-      result = { id, error: err.message };
+      result = { id, way, title, about, error: err.message };
     }
     change(run, (p) => { p.compared.ways.push(result); });
     run.done += 1;
@@ -756,7 +755,8 @@ export function chooseWay(project, id) {
   const chosen = project.compared?.ways.find((w) => w.id === id && w.file);
   const scene = project.scenes.find((s) => s.id === project.compared?.sceneId);
   if (!chosen || !scene) throw Object.assign(new Error('That version no longer exists.'), { status: 404 });
-  project.options.way = id;
+  project.options.way = chosen.way ?? id;
+  project.compared.chosen = id;
   const { made, checks, bare, without } = chosen;
   const file = `picture-${shortId(scene.id)}-${Date.now()}.png`;
   fs.copyFileSync(path.join(mediaDir(project.id), chosen.file), path.join(mediaDir(project.id), file));

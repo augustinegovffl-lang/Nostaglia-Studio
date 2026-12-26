@@ -212,6 +212,26 @@ async function inLightOf(picture, reference) {
 }
 export const matchLight = async (picture, reference, target) => write((await inLightOf(picture, reference)).out, target);
 
+// The same mood for a picture that shows the place from another distance, so that nothing in it is where it was. Only how dark, how
+// red and how blue it is altogether moves towards the place, and not all the way, or faces would lose their colours.
+export async function matchMood(picture, reference, target, { width, height, strength = 0.8 }) {
+  const [from, to, pixels] = await Promise.all([read(picture, SMALL), read(reference, SMALL), read(picture, { width, height })]);
+  const n = from.length / 3;
+  const tables = [0, 1, 2].map((c) => {
+    const [a, b] = [from, to].map((all) => Float32Array.from({ length: n }, (_, i) => all[i * 3 + c]).sort());
+    // What is brighter than a part of the picture becomes as bright as the same part of the place, in soft steps.
+    const marks = Array.from({ length: 21 }, (_, k) => Math.min(n - 1, Math.round((k / 20) * n)));
+    const points = [[0, 0], ...marks.slice(1, -1).map((m) => [a[m], b[m]]), [255, 255]];
+    return Float32Array.from({ length: 256 }, (_, v) => {
+      let [sum, weight] = [0, 0];
+      for (const [x, y] of points) { const near = Math.exp(-(((v - x) / 24) ** 2)) + 1e-6; sum += (y - x) * near; weight += near; }
+      return Math.min(255, Math.max(0, v + (sum / weight) * strength));
+    });
+  });
+  const out = Buffer.from(pixels.map((v, i) => Math.round(tables[i % 3][v])));
+  await write(out, target, { width, height });
+}
+
 // ---------- The same place ----------
 // Somebody was put into a place, and the model painted the place again along the way. Only the part with the hero is taken from
 // its picture. Everything else is the place itself, so it is the same in every scene.
@@ -349,18 +369,62 @@ export async function cutOut(picture, target, { holes = false } = {}) {
   return { left: left / w, top: top / h, width: (right - left + 1) / w, height: (bottom - top + 1) / h, area: area / n };
 }
 
-// Where the head of somebody is who stands alone in a picture: { x, y, size } of a square, in pixels. cut: the cut-out, and box what
-// cutOut says about it. Null when it isn't seen from head to feet, because then the face is large already.
-export async function headOf(cut, box) {
-  const { width, height } = await sizeOf(cut);
-  const tall = box.height * height;
-  if (tall < box.width * width * 1.3) return null;
-  const size = Math.round(tall * 0.34);
-  const top = Math.round(box.top * height);
-  const pixels = await read(cut, { width, height, alpha: true });
-  let [sum, count] = [0, 0];
-  for (let y = top; y < top + size * 0.7; y += 1) for (let x = 0; x < width; x += 1) if (pixels[(y * width + x) * 4 + 3] > 128) { sum += x; count += 1; }
-  return count ? { x: Math.round(sum / count - size / 2), y: Math.round(top - size * 0.06), size } : null;
+// Pictures from games often have a thick black edge around them, like a sticker. Copied by the model it becomes a black shell behind the
+// thing, so it is peeled off, with what is black inside a handle. Saves only the thing, cut out and cropped, and returns
+// { width, height, grip, edge }: grip is the middle of its uppermost part, from 0 to 1, and edge whether there was a black one. Null when there is nothing to cut out.
+export async function peel(picture, target) {
+  const cut = `${target}.cut.png`;
+  try {
+    if (!await cutOut(picture, cut, { holes: true })) return null;
+    const { width: w, height: h } = await sizeOf(cut);
+    const n = w * h;
+    const pixels = await read(cut, { width: w, height: h, alpha: true });
+    const solid = Uint8Array.from({ length: n }, (_, i) => (pixels[i * 4 + 3] > 128 ? 1 : 0));
+    const light = (i) => Math.max(pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]);
+    const beside = (i) => [i % w ? i - 1 : -1, i % w < w - 1 ? i + 1 : -1, i - w, i + w].filter((j) => j >= 0 && j < n);
+    const spread = (list, test, done) => { for (let k = 0; k < list.length; k += 1) for (const j of beside(list[k])) if (!done[j] && test(j)) { done[j] = 1; list.push(j); } return list; };
+    const before = solid.reduce((a, b) => a + b, 0);
+    const gone = solid.map((v) => 1 - v);
+    let edge = false;
+    // The edge itself is soft, so it is looked at a few pixels further in.
+    let rim = [...gone.keys()].filter((i) => gone[i]);
+    const deep = Uint8Array.from(gone);
+    for (let t = 0; t < Math.max(4, w / 90); t += 1) { const next = []; for (const i of rim) for (const j of beside(i)) if (!deep[j]) { deep[j] = 1; next.push(j); } rim = next; }
+    if (rim.length && rim.filter((i) => light(i) < 60).length > rim.length * 0.6) { edge = true; gone.set(deep); spread(rim, (j) => light(j) < 75, gone); }
+    const seen = Uint8Array.from(gone);
+    const top = [...solid.keys()].find((i) => solid[i]) / w | 0;
+    const bottom = [...solid.keys()].findLast((i) => solid[i]) / w | 0;
+    for (let i = 0; i < n; i += 1) {
+      if (seen[i] || light(i) >= 45) continue;
+      seen[i] = 1;
+      const hole = spread([i], (j) => light(j) < 60, seen);
+      if (hole.length > before * 0.004 && (hole[hole.length >> 1] / w | 0) < top + (bottom - top) * 0.45) for (const j of hole) gone[j] = 1;
+    }
+    // Only the largest piece: a lid that hung on the black edge alone would float.
+    const found = Uint8Array.from(gone);
+    let best = [];
+    for (let i = 0; i < n; i += 1) if (!found[i]) { found[i] = 1; const piece = spread([i], () => true, found); if (piece.length > best.length) best = piece; }
+    // Something that is black itself stays as it is.
+    const kept = best.length > before * 0.35 ? Uint8Array.from({ length: n }) : solid;
+    if (kept !== solid) for (const i of best) kept[i] = 1;
+    const inside = soften(kept, w, h, 2, 2);
+    let [left, right, upper, lower] = [w, -1, h, -1];
+    for (let i = 0; i < n; i += 1) {
+      const a = Math.round(255 * Math.min(1, Math.max(0, (inside[i] - 0.6) * 3)));
+      pixels[i * 4 + 3] = a;
+      if (a > 20) { left = Math.min(left, i % w); right = Math.max(right, i % w); upper = Math.min(upper, i / w | 0); lower = Math.max(lower, i / w | 0); }
+    }
+    const [cw, ch] = [right - left + 1, lower - upper + 1];
+    if (cw < 8 || ch < 8) return null;
+    const out = Buffer.alloc(cw * ch * 4);
+    for (let y = 0; y < ch; y += 1) pixels.copy(out, y * cw * 4, ((y + upper) * w + left) * 4, ((y + upper) * w + right + 1) * 4);
+    let [sum, count] = [0, 0];
+    for (let y = 0; y < ch * 0.06; y += 1) for (let x = 0; x < cw; x += 1) if (out[(y * cw + x) * 4 + 3] > 128) { sum += x; count += 1; }
+    await write(out, target, { width: cw, height: ch, alpha: true });
+    return { width: cw, height: ch, grip: count ? sum / count / cw : 0.5, edge: edge && kept !== solid };
+  } finally {
+    fs.rmSync(cut, { force: true });
+  }
 }
 
 // ---------- The can in the viewer's hand ----------
@@ -399,9 +463,11 @@ export async function cutHeld(picture, target, want) {
     }
   };
   spread(open);
-  // The background further on, where the can hides it: the average of what is seen around it.
+  // The background further on, where the can hides it: the average of what is seen around it, or of all of it.
+  const all = outside.reduce((a, b) => a + b, 0);
+  const usual = smooth.map((v) => v.reduce((sum, p, i) => sum + p * outside[i], 0) / all);
   const known = soften(outside, W, H, 40, 2);
-  const behind = smooth.map((v) => { const sum = soften(v.map((p, i) => p * outside[i]), W, H, 40, 2); return sum.map((p, i) => (known[i] > 0.002 ? p / known[i] : NaN)); });
+  const behind = smooth.map((v) => { const sum = soften(v.map((p, i) => p * outside[i]), W, H, 40, 2); return sum.map((p, i) => (known[i] > 0.002 ? p / known[i] : usual[smooth.indexOf(v)])); });
   const alike = (i, most = limit) => behind.every((v, c) => Math.abs(smooth[c][i] - v[i]) < most);
   // The flood stops a little before the edge.
   for (let t = 0; t < 12; t += 1) {
@@ -439,6 +505,10 @@ export async function cutHeld(picture, target, want) {
   // further inside.
   const small = soften(outside.map((v) => 1 - v), W, H, 3, 2).map((v) => (v > 0.93 ? 1 : 0));
   const even = soften(small, W, H, 3, 2).map((v, i) => (v > 0.12 && !outside[i] ? 1 : 0));
+  // Two arms at the right side are two hands.
+  const arms = [];
+  for (let y = 0; y < H; y += 1) if (!outside[y * W + W - 3]) { if (y && !outside[(y - 1) * W + W - 3]) arms[arms.length - 1] += 1; else arms.push(1); }
+  if (arms.filter((n) => n > H * 0.03).length !== 1) return null;
   const inside = soften(even, W, H, 1, 2);
   const core = soften(even, W, H, 2, 2).map((v) => (v > 0.97 ? 1 : 0));
   const near = soften(core, W, H, 3, 2);

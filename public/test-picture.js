@@ -46,7 +46,7 @@ export function comparedPanel({ title, ways, busy, now, look, use, save }) {
   const good = ways.filter((w) => w.picture);
   return el('section', { class: 'test' }, [
     el('h3', { textContent: `Which one is best? ${title}` }),
-    el('p', { class: 'hint', textContent: 'The same words and seed every time. Tap a picture to see it large next to yours. The one you choose is how every scene is made from then on. Nothing else is made until you say so.' }),
+    el('p', { class: 'hint', textContent: 'The same words every time. Tap a picture to see it large next to yours. The one you choose is how every scene is made from then on. Nothing else is made until you say so.' }),
     el('div', { class: 'ways' }, ways.map((w) => el('div', { class: 'way' }, [
       el('strong', { textContent: w.title }),
       w.picture ? el('button', { class: 'plain', 'aria-label': `See ${w.title} large`, onclick: () => look(good.indexOf(w)) }, [el('img', { src: w.picture, alt: w.title })]) : el('p', { class: 'warn', textContent: `Did not work: ${w.error}` }),
@@ -56,7 +56,7 @@ export function comparedPanel({ title, ways, busy, now, look, use, save }) {
       ...(w.picture ? [el('button', { textContent: 'Use this one', disabled: busy, onclick: () => use(w.id) })] : []),
     ]))),
     ...(good.length ? [el('div', { class: 'row' }, [el('button', { textContent: 'Save them all as one picture', onclick: save })])] : []),
-    ...(now && now !== 'plain' ? [el('p', { class: 'hint', textContent: `Chosen: ${ways.find((w) => w.id === now)?.title ?? now}` })] : []),
+    ...(now ? [el('p', { class: 'hint', textContent: `Chosen: ${ways.find((w) => w.id === now)?.title ?? now}` })] : []),
   ]);
 }
 

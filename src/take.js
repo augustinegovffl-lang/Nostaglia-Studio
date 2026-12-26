@@ -4,13 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { newSeed, PICTURE, REFERENCES } from './comfy.js';
-import { layCanOver, layOver, plainCanvas, viewOf } from './film.js';
+import { holdCan, layCanOver, layOver, plainCanvas, viewOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { lookAtPicture } from './look.js';
 import { mediaDir } from './shot-files.js';
 import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPrompt, placeOnly, realCanPrompt } from './nostalgia.js';
-import { canOf, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
-import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, uncover } from './pixels.js';
+import { canAlone, canOf, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
+import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, peel, uncover } from './pixels.js';
 import { NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
 
@@ -50,9 +50,9 @@ export async function planPart(project, part, limit) {
   }
   if (part.kind === 'hand') {
     const can = canOf(project);
-    const refs = placeRefs([{ role: 'guide', name: 'A drawing by the app, for the size and the grip', file: null, by: 'app' }, ...(can?.pictures ?? []).slice(0, 3).map((file) => ({ role: 'thing', name: can.name, file, by: 'you' }))], limit);
-    const own = refs.slice(1).map((r) => r.where);
-    return [{ says: 'Making the can in your hand', refs, prompt: mine || realCanPrompt({ light: options.light, about: can?.description, own: own.length ? own.join(' and ') : null, noText: NO_TEXT }) }];
+    const own = await canAlone(project);
+    const refs = placeRefs([own ? { role: 'thing', name: `Your ${can.name}, cut out and put into a drawn hand`, file: own.file, by: 'you' } : { role: 'guide', name: 'A drawing by the app, for the size and the grip', file: null, by: 'app' }], limit);
+    return [{ says: 'Making the can in your hand', refs, prompt: mine || realCanPrompt({ light: options.light, about: can?.description, own: !!own, noText: NO_TEXT }) }];
   }
   const { head } = part;
   const vehicle = placeUses(project, head).find((u) => u.type === 'vehicle');
@@ -88,12 +88,12 @@ export async function makePart({ project, part, paint, limit }) {
   if (part.kind === 'hand') {
     const [base, drawn, real, file] = [`canvas-${stamp}.png`, `drawn-${stamp}.png`, `real-${stamp}.png`, `${stamp}.png`];
     await plainCanvas(at(base), PICTURE);
-    await layCanOver(at(base), at(drawn), project.options.light);
-    const [guide, ...others] = steps[0].refs;
-    const refs = [{ ...guide, file: drawn }, ...others];
-    const from = await filesOf(project, refs);
+    const own = await canAlone(project);
+    if (own) await holdCan({ ...own, file: at(own.file) }, at(base), at(drawn), project.options.light);
+    else await layCanOver(at(base), at(drawn), project.options.light);
+    const from = [drawn];
     const checks = [];
-    // The app's own drawing, cut out: it says where the can belongs, and it is what is left when no painted one can be cut out.
+    // The drawing, cut out: it says where the can belongs, and it is what is left when no painted one can be cut out.
     const want = await cutOut(at(drawn), at(file), { holes: true });
     let made;
     let box = null;
@@ -101,7 +101,7 @@ export async function makePart({ project, part, paint, limit }) {
       made = await paint(n ? 'The can did not come out clean, making it once more' : steps[0].says, { prompt: steps[0].prompt, from, seed: seedFor(project, null, tries + n) }, real);
       box = await cutHeld(at(real), at(file), want);
     }
-    if (!box) checks.push(warn('None of the painted cans could be cut out cleanly, so this is the plain drawing by the app. Press "Make another one" to try again.'));
+    if (!box) checks.push(warn('None of the painted cans could be cut out cleanly, so this is the drawing they were made from. Press "Make another one" to try again.'));
     // What is approved is what goes into the scenes, not the picture it was cut from.
     const shown = `held-${stamp}.png`;
     await layOver(at(base), at(shown), { file: at(file), x: 0, y: 0, width: PICTURE.width });
@@ -157,9 +157,13 @@ export async function finishPicture(project, raw, target, { keep, over }) {
   let from = raw;
   if (keep) {
     const kept = over ? `without-${target}` : target;
-    result = await keepPlace(at(raw), at(keep.place), at(kept), { most: keep.most ?? Infinity });
-    // Painted all over, so there is nothing left to put back. The light is still the same.
-    if (result.share > 0.9) await matchLight(at(raw), at(keep.place), at(kept));
+    // Painted new from another distance, only the light can be the same.
+    if (keep.light) await matchMood(at(raw), at(keep.place), at(kept), keep.light);
+    else {
+      result = await keepPlace(at(raw), at(keep.place), at(kept), { most: keep.most ?? Infinity });
+      // Painted all over, so there is nothing left to put back. The light is still the same.
+      if (result.share > 0.9) await matchLight(at(raw), at(keep.place), at(kept));
+    }
     from = kept;
   }
   if (over) await layOver(at(from), at(target), { ...over, file: at(over.file) });
@@ -180,9 +184,10 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   const made = await paint(`Making picture ${i + 1} of ${project.scenes.length}`, { prompt: plan.prompt, from: [view, ...refs], seed: seedFor(project, scene, tries), ...wayOf(project).size, steps: wayOf(project).steps }, raw);
 
   // Nobody holds a can equally high all the time. It always comes in from the right edge and the bottom, so the arm is never cut off.
-  const width = Math.round(PICTURE.width * (1 + (i % 4) * 0.05));
-  const over = carriesCan(scene.visual) && hand && !plan.whole ? { file: hand.file, x: PICTURE.width - width, y: Math.round(PICTURE.height * (1 - width / PICTURE.width)) + (i % 3) * 16, width } : undefined;
-  const keep = plan.whole ? null : { place: view, ...(Number.isFinite(plan.most) && { most: plan.most }) };
+  const { width: W, height: H } = (plan.whole && wayOf(project).size) || PICTURE;
+  const width = Math.round(W * (1 + (i % 4) * 0.05));
+  const over = carriesCan(scene.visual) && hand && (!plan.whole || plan.laid) ? { file: hand.file, x: W - width, y: Math.round(H * (1 - width / W)) + Math.round(((i % 3) * 16 * W) / PICTURE.width), width } : undefined;
+  const keep = plan.laid ? { place: view, light: { width: W, height: H } } : plan.whole ? null : { place: view, ...(Number.isFinite(plan.most) && { most: plan.most }) };
   const { share, extra, beside, without } = await finishPicture(project, raw, file, { keep, over });
 
   const checks = [];

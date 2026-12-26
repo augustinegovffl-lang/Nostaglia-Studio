@@ -72,9 +72,6 @@ export async function referenceSheet(files, target) {
 
 // A supplied picture as the picture model gets it: whole, not larger than needed, and on plain grey where it is see-through.
 const GREY = '0xd9d9d9';
-// A square out of a picture, such as a face. x, y, size in pixels; what lies outside of the picture is empty.
-export const cutSquare = (source, target, { x, y, size }) => run(FFMPEG(), [...quiet, '-i', source, '-vf',
-  `format=rgba,pad=iw+${2 * size}:ih+${2 * size}:${size}:${size}:color=${GREY},crop=${size}:${size}:${x + size}:${y + size}`, '-frames:v', '1', target]);
 export const plainReference = (source, target, { width, height, sharper = false }) => run(FFMPEG(), [...quiet, '-i', source, '-filter_complex',
   // Never squeezed: what is over at the sides, less than 16 pixels, is cut off. Something enlarged gets its edges back.
   `[0:v]format=rgba,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1${sharper ? ',unsharp=5:5:0.6:5:5:0' : ''}[p];color=${GREY}:s=${width}x${height}[b];[b][p]overlay=format=rgb:shortest=1,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
@@ -108,6 +105,15 @@ const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 export const layCanOver = (scene, target, light) => run(FFMPEG(), [...quiet, '-i', scene, '-i', HELD_CAN,
   '-filter_complex', `[1:v]format=rgba,split[c][a];[a]alphaextract[m];[c]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[can];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][can]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
 
+// Somebody's own can in the fist, as large and in the same place as the app's own. can: { file, width, height, grip } from peel in pixels.js.
+const HAND = path.join(path.dirname(HELD_CAN), 'hand.png');
+export async function holdCan(can, scene, target, light) {
+  const width = 410;
+  const height = Math.round((can.height / can.width) * width);
+  await run(FFMPEG(), [...quiet, '-i', scene, '-i', can.file, '-i', HAND, '-filter_complex',
+    `[1:v]format=rgba,scale=${width}:${height}:flags=lanczos[c];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][c]overlay=${Math.round(382 - can.grip * width)}:796:format=rgb[o];`
+    + `[2:v]format=rgba,split[h][a];[a]alphaextract[m];[h]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[hand];[o][hand]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+}
 // A place seen from closer by, or turned a little. blur is what a camera does to the things behind somebody who stands close.
 export async function viewOf(place, target, { width, height, zoom, x, y, blur }) {
   const [w, h] = [width / zoom, height / zoom].map((v) => Math.round(v / 2) * 2);
