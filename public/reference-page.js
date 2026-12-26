@@ -2,7 +2,7 @@
 // scene what the picture model really gets. It shows the app's own plan (src/plan.js), so nothing is sent that isn't seen here.
 import { el, pick } from './dom.js';
 import { compare } from './compare.js';
-import { saveReport, testPanel } from './test-picture.js';
+import { comparedPanel, saveCompared, saveReport, testPanel } from './test-picture.js';
 
 const BY = { you: 'yours', app: 'by the app' };
 const DETAIL = [['best', 'Largest pictures, slowest'], ['balanced', 'Balanced'], ['fast', 'Fewest and smallest, fastest']];
@@ -34,7 +34,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
   // Asks for the plan again when something that counts for it was saved.
   async function saved(p) {
     if (p.options.kind !== 'nostalgia' || !p.scenes.length) { plan = null; return; }
-    const now = JSON.stringify([p.id, p.scenes.map((s) => [s.id, s.visual, s.prompt, s.refs, s.follows]), p.uses, p.options, p.masters, p.parts, p.prompts, p.waiting, p.scenes.map((s) => p.shots[s.id]?.picture)]);
+    const now = JSON.stringify([p.id, p.scenes.map((s) => [s.id, s.visual, s.prompt, s.refs, s.follows]), p.uses, p.options, p.masters, p.parts, p.prompts, p.waiting, p.compared, p.scenes.map((s) => p.shots[s.id]?.picture)]);
     if (now === known) return;
     if (known.slice(0, 40) !== now.slice(0, 40)) { plan = null; testing = null; }
     known = now;
@@ -124,6 +124,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
       option('guided', 'Use the ready-made handover story', 'For stories in which you bring something. Off: the writer follows only your idea. To decide every scene yourself, write "Scene 1: … Scene 2: …" when you start a video. Counts when shots are written.'),
       forced ? el('p', { class: 'hint', textContent: 'The character is redrawn first, because you chose a scene for it, because there is no picture of it, or because it is marked as a real person.' })
         : option('redraw', 'Redraw the character once before the scenes', 'Off: your pictures are copied directly. On: one more picture is made from them, and both go along.'),
+      pick('How the pictures are made', { '': plan.ways.map((w) => [w.id, `${w.title}. ${w.about}`]) }, options.way ?? 'plain', (v) => { options.way = v; changed(); }),
       pick('How much the model copies from', { '': DETAIL }, options.detail ?? 'balanced', (v) => { options.detail = v; changed(); }),
       el('label', {}, ['Seed for every picture and clip (empty: a new one each time)', el('input', { type: 'number', min: 0, max: 2147483647, value: options.seed ?? '', placeholder: 'For example 1234', onchange: (e) => { options.seed = e.target.value === '' ? null : Number(e.target.value); changed(); } })]),
       el('p', { class: 'hint', textContent: 'The same seed, words and pictures give the same result again.' }),
@@ -132,20 +133,48 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
 
   // ---------- One scene to try things out ----------
   // Copies the person's own pictures at their largest, with a seed that stays.
-  const openTest = safely(async (id) => {
+  async function setUp(id) {
     const p = project();
-    testing = id ?? p.scenes[0].id;
-    if (!id) testing = plan.scenes.reduce((most, x) => (x.refs.length > most.refs.length ? x : most)).id;
     Object.assign(p.options, { detail: 'best', redraw: false, approve: true });
     // Older videos, and those with a single scene, have no shared place. The hero would stand in a copy of the pictures instead.
-    if (plan.scenes.find((x) => x.id === testing).refs[0]?.role !== 'place') p.options.place = true;
-    p.scenes.find((s) => s.id === testing).seed ??= p.options.seed ?? Math.floor(Math.random() * 1e6);
+    if (plan.scenes.find((x) => x.id === id).refs[0]?.role !== 'place') p.options.place = true;
+    p.scenes.find((s) => s.id === id).seed ??= p.options.seed ?? Math.floor(Math.random() * 1e6);
     changed();
     await flush();
     // A character taken from a finished scene is a redrawn one.
     if (p.masters?.hero) await send('/masters/hero', undefined, 'DELETE')();
+  }
+  // The scene that shows the most: every picture, and the can in the viewer's hand.
+  const fullest = () => {
+    const shows = (x) => x.refs.length + (x.dropped.some((d) => /^The can in your hand/.test(d.why)) ? 2 : 0);
+    return plan.scenes.reduce((most, x) => (shows(x) > shows(most) ? x : most)).id;
+  };
+  const openTest = safely(async (id = fullest()) => {
+    testing = id;
+    await setUp(id);
     draw(true);
   });
+  // The same scene in every way the app knows, with one press.
+  const compareWays = safely(async (id = fullest()) => {
+    testing = null;
+    project().options.way = 'plain';
+    await setUp(id);
+    await startWork({ kind: 'picture', sceneId: id, ask: true, compare: true });
+  });
+  function compared() {
+    const p = project();
+    const at = p.scenes.findIndex((s) => s.id === p.compared?.sceneId);
+    if (at < 0 || !p.compared.ways.length) return null;
+    const scene = p.scenes[at];
+    const ways = plan.ways.map((way) => ({ ...way, ...p.compared.ways.find((w) => w.id === way.id) })).filter((w) => w.file || w.error).map((w) => ({ ...w, picture: w.file && src(w.file) }));
+    const refs = [...new Map(ways.flatMap((w) => w.made?.sent ?? []).filter((r) => r.by === 'you').map((r) => [r.file, { ...r, url: src(r.file) }])).values()];
+    return comparedPanel({
+      title: `Scene ${at + 1}: ${scene.title}`, ways, busy, now: p.options.way,
+      look: (n) => compare(ways.filter((w) => w.file).map((w) => ({ title: w.title, picture: w.picture, refs, checks: w.checks })), n),
+      use: safely(async (id) => { p.options.way = id; await send('/way', { id })(); }),
+      save: safely(() => saveCompared({ title: `${p.title || 'My video'}, scene ${at + 1}`, ways, refs })),
+    });
+  }
   function test() {
     const p = project();
     if (!p.scenes.some((s) => s.id === testing)) return null;
@@ -169,7 +198,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     const p = project();
     box.hidden = !plan || !p?.scenes.length;
     if (box.hidden) return;
-    const now = JSON.stringify([known, plan, busy, choosing, canMake(), p.options.approve, p.options.redraw, testing, testing && [p.scenes.find((s) => s.id === testing)?.seed, p.shots[testing]?.picture, p.shots[testing]?.made?.picture]]);
+    const now = JSON.stringify([known, plan, busy, choosing, canMake(), p.options.way, p.options.approve, p.options.redraw, testing, testing && [p.scenes.find((s) => s.id === testing)?.seed, p.shots[testing]?.picture, p.shots[testing]?.made?.picture]]);
     if (now === shown && !force) return;
     shown = now;
     const asks = plan.parts.filter((x) => x.asks);
@@ -195,7 +224,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
         }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: name })]))),
       ] : []),
       el('div', { class: 'row' }, [
-        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? 'Yes, make my video' : plan.waiting?.ask ? 'Yes, make the test picture' : plan.waiting?.sceneId ? 'Yes, go on with this scene' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
+        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? 'Yes, make my video' : plan.waiting?.compare ? 'Yes, compare the settings' : plan.waiting?.ask ? 'Yes, make the test picture' : plan.waiting?.sceneId ? 'Yes, go on with this scene' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
           await send('/parts/approve', {})();
           if (!plan?.waiting) startWork({ kind: 'pictures' });
         } })] : []),
@@ -205,7 +234,11 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
         ] : []),
       ]),
       ...(ready.length && !asks.length ? [el('p', { class: 'hint', textContent: 'Only pictures are made. Your words stay, nothing moves until you say so, and the pictures from before stay as older versions.' })] : []),
-      ...(testing ? [test()].filter(Boolean) : [el('div', { class: 'row' }, [el('button', { textContent: 'Make one test picture', disabled: busy || !canMake(), onclick: () => openTest() })])]),
+      ...[compared()].filter(Boolean),
+      ...(testing ? [test()].filter(Boolean) : asks.length ? [] : [el('div', { class: 'row' }, [
+        el('button', { class: p.compared ? '' : 'primary', textContent: p.compared ? 'Compare the settings again' : 'Compare the settings on one scene', disabled: busy || !canMake(), onclick: () => compareWays(p.compared?.sceneId) }),
+        el('button', { textContent: 'Make one test picture', disabled: busy || !canMake(), onclick: () => openTest() }),
+      ])]),
       settings(),
     );
     for (const update of scenes.values()) update();

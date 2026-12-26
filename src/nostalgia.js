@@ -10,7 +10,7 @@ const heroWord = /(\bthe )?\bHERO\b/g;
 export const hasHero = (text) => /\bHERO\b/.test(text);
 
 export const LIGHTS = {
-  red: { label: 'Red sunset', prompt: 'A breathtaking, once-in-a-lifetime sunset fills the whole upper half of the picture: towering layered clouds burn in deep crimson, blood red and blazing orange, lit from below, with molten gold edges and dark violet between them. A huge glowing orange-red sun sits half behind the hills on the left and sends rays through the clouds. Rich, saturated colours and strong contrast. Red-orange light pours over the grass and everything on it, with long dark shadows falling to the right.' },
+  red: { label: 'Red sunset', prompt: 'A breathtaking, once-in-a-lifetime sunset fills the whole upper half of the picture: towering layered clouds burn in deep crimson, blood red and blazing orange, lit from below, with molten gold edges and dark violet between them. The glowing orange-red sun, as small as in a real photograph, sits half behind the hills on the left and sends rays through the clouds. Rich, saturated colours and strong contrast. Red-orange light pours over the grass and everything on it, with long dark shadows falling to the right.' },
   golden: { label: 'Golden hour', prompt: 'Golden hour: a low golden sun on the left, a clear pale gold sky, long soft shadows falling to the right, warm haze in the air.' },
   dusk: { label: 'Blue dusk', prompt: 'Blue dusk just after sunset: a deep blue sky without clouds, the last orange strip on the horizon on the left, soft dim light.' },
   misty: { label: 'Misty morning', prompt: 'Misty early morning: a pale sun on the left through low fog, a white sky, dew on the grass, soft cool light.' },
@@ -162,16 +162,19 @@ const LEFT_OUT = [
   [(s) => SKY.test(s) && !hasHero(s) && s.search(HANDS) < 0, 'The sky and the light come from the place, so that they stay the same in every scene.'],
 ];
 // The words for one scene, in pieces, so that somebody can see which ones are their own. refs: what images 2 to 4 show:
-//   { role: 'hero' (redrawn) | 'character' | 'guide' (the hero with the can, for its size) | 'other' | 'thing', name, description, where }
+// whole: everything is painted together, the can in the viewer's hand too, and image 1 only shows the place and the light. oneLook:
+// the first picture of the hero decides about the clothes.
+//   { role: 'hero' (redrawn) | 'character' | 'face' (the hero's from close by) | 'guide' (the hero with the can, for its size) | 'other' | 'thing', name, description, where }
 // Returns { pieces: [{ text, by: 'you' | 'app', why }], dropped: [{ text, why }] }.
-export function scenePieces({ visual, first = false, camera, refs = [], drawn, nameIn, empty = true, uses = [], noText }) {
+export function scenePieces({ visual, first = false, camera, refs = [], drawn, nameIn, empty = true, uses = [], whole = false, oneLook = false, noText }) {
   const dropped = [];
   let words = visual;
-  if (carriesCan(visual)) {
+  const carried = whole && carriesCan(visual);
+  if (carriesCan(visual) && !whole) {
     words = withoutCan(visual);
     for (const s of sentences(visual)) if (holdsCan(s)) dropped.push({ text: s.trim(), why: 'The can in your hand is laid into the finished picture, so that it is always full size and only there once.' });
   }
-  if (first) {
+  if (first && !whole) {
     const told = heroOnly(words);
     for (const s of sentences(words)) if (!told.includes(s.trim())) dropped.push({ text: s.trim(), why: 'The place shows this already. Told twice, it is painted twice.' });
     words = told;
@@ -184,36 +187,43 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
   const can = refs.find((r) => r.role === 'thing' && CAN.test(r.name));
   const named = (text) => refs.filter((r) => r.role === 'other').reduce((t, r) => t.replace(nameIn(r.name), `the other cartoon character from ${r.where}`), text.replace(/(^|[.!?]\s+)(?:the )?HERO\b/g, '$1The cartoon hero').replace(heroWord, 'the cartoon hero'));
   const { rest, view } = throughTheirEyes(kept);
-  const hands = kept.search(HANDS) >= 0 ? view.replace(/^.*?straight ahead\.\s*/, '') : '';
+  const seen = kept.search(HANDS) >= 0 ? view.replace(/^.*?straight ahead\.\s*/, '') : '';
+  const hands = !carried ? seen : can ? seen.replace(new RegExp(CAN, 'giu'), (all) => `${/^(a|an|the) /i.test(all) ? 'the ' : ''}big metal can from image ${can.image}`) : jerry(seen);
   const theirs = named(can ? rest.replace(new RegExp(CAN, 'giu'), `the big metal can from ${can.where}`) : jerry(rest));
   const shown = hasHero(kept);
   const [vehicle] = anyVehicle(uses).exec(kept) ?? [];
   const sits = shown && sitsIn(kept);
   const holds = shown && heroHoldsCan(kept);
   const guide = refs.find((r) => r.role === 'guide');
+  const face = refs.find((r) => r.role === 'face');
+  const things = refs.filter((r) => r.role === 'thing');
   const made = refs.find((r) => r.role === 'hero');
   const own = refs.filter((r) => r.role === 'character').map((r) => r.where);
   const looks = made?.where ?? own[0] ?? guide?.where;
   const about = refs.find((r) => ['character', 'guide', 'hero'].includes(r.role) && r.description)?.description;
   const app = (text, why) => ({ text, by: 'app', why });
   const pieces = [
-    app(`Image 1 is a photograph of a place${empty ? ' with nobody in it' : ''}.${shown ? ` Put the cartoon hero into it, exactly once${holds ? ', together with the can' : ''}.` : ' Make the same photograph again, with this:'}`, 'Puts the hero into the approved place, once.'),
+    whole ? app(`Make one new photograph with everything in it. Image 1 shows the place and the light: the same ground, hills, sky, clouds, sun and strong colours.${shown ? ' The cartoon hero is in it exactly once.' : ''}`, 'Everything is painted together, in the approved place and light.')
+      : app(`Image 1 is a photograph of a place${empty ? ' with nobody in it' : ''}.${shown ? ` Put the cartoon hero into it, exactly once${holds ? ', together with the can' : ''}.` : ' Make the same photograph again, with this:'}`, 'Puts the hero into the approved place, once.'),
     shown && made && app(`${capital(made.where)} shows the cartoon hero.${own.length ? ` ${capital(listed(own))} ${own.length > 1 ? 'show' : 'shows'} the same hero in the original pictures, which decide about the face, the headwear and the clothes.` : ''}${about ? ` It is ${about}.` : ''}`, 'Says which picture shows your character.'),
     shown && !made && own.length > 0 && app(`${capital(listed(own))} ${own.length > 1 ? 'show the cartoon hero from different sides' : 'shows the cartoon hero'}${about ? ` (${about})` : ''}.`, 'Says which picture shows your character.'),
+    face && app(`${capital(face.where)} shows the hero's face from close by.`, 'Keeps the face, which is small in your pictures.'),
+    shown && !made && oneLook && own.length > 1 && app(`The clothes and the headwear are exactly those in ${own[0]}.`, 'Your pictures may show different clothes, and mixed they look like nobody.'),
     guide && app(`${capital(guide.where)} shows how large the can is next to the hero: as wide as the whole chest, with a handle on top.`, 'Words alone make the can too small.'),
     { text: capital(theirs || ''), by: 'you' },
-    hands && app(hands, 'How your own hands are seen.'),
+    hands && app(hands, carried ? 'The can in your hand, painted with everything else.' : 'How your own hands are seen.'),
     shown && camera && app(camera.words, 'How close the camera is, from the distance in your description.'),
     sits && app(`The hero sits inside the ${vehicle.toLowerCase()}, in its driver's seat and behind its own steering wheel, with the legs inside. The only steering wheel is the one that belongs to the ${vehicle.toLowerCase()}.`, 'Somebody who sits at the wheel can\'t stand on the ground as well.'),
-    shown && app('The feeling is subtle and believable, and shows mostly in the eyes and the brows.', 'Quiet feelings, as you asked.'),
+    shown && vehicle && !sits && !new RegExp(`\\b(in|inside|into|on|onto|under|behind) (the |his |her )?([\\p{L}-]+ ){0,2}${vehicle}\\b`, 'iu').test(kept) && app(`The hero is outside, on the ground beside the ${vehicle.toLowerCase()}, and its seats are empty.`, 'Otherwise the model likes to put somebody behind the wheel.'),
+    shown && !whole && app('The feeling is subtle and believable, and shows mostly in the eyes and the brows.', 'Quiet feelings, as you asked.'),
     shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. Only the pose and the expression are new. ` : ''}${drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`}`, 'Keeps your character the same, in the look you chose (3D or drawn).'),
-    ...refs.filter((r) => r.role === 'thing').map((r) => app(`${capital(r.where)} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}${r.description ? ` (${r.description})` : ''}. Keep its exact shape, parts and colours, as a real, solid object.`, `Uses your picture of ${r.name}.`)),
+    ...(whole ? [things.length > 0 && app(`${capital(listed(things.map((r) => `${r.where} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}`)))}. Keep ${things.length > 1 ? 'their' : 'its'} exact shape, parts and colours, made of real metal, glass and paint.`, 'Uses your own pictures of the things.')] : things.map((r) => app(`${capital(r.where)} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}${r.description ? ` (${r.description})` : ''}. Keep its exact shape, parts and colours, as a real, solid object.`, `Uses your picture of ${r.name}.`))),
     ...refs.filter((r) => r.role === 'other').map((r) => app(`${capital(r.where)} shows the other cartoon character${r.description ? ` (${r.description})` : ''}. Keep the same face, clothes and colours.`, `Uses your picture of ${r.name}.`)),
-    vehicle && app(`There is exactly one ${vehicle.toLowerCase()}, the one from image 1, and it stays where it is.`, 'Prevents a second one.'),
-    app('The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun and the strong colours, in the same positions.', 'Keeps the place and the light the same in every scene.'),
+    vehicle && app(`There is exactly one ${vehicle.toLowerCase()}, the one from image 1${whole ? '' : ', and it stays where it is'}.`, 'Prevents a second one.'),
+    !whole && app('The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun and the strong colours, in the same positions.', 'Keeps the place and the light the same in every scene.'),
     refs.length > 0 && app(`Leave out the backgrounds of ${refs.length > 1 ? 'the other images' : refs[0].where}.`, 'Only the character and the things are copied from your pictures.'),
-    shown && app('The hero is really there, photographed together with the place: the same light and colours on the skin and the cloth, a bright edge on the side of the sun, soft reflections, and dark contact shadows where something touches something else.', 'Makes the hero belong in the place.'),
-    app(`A clean, sharp photograph with fine natural detail. ${noText}`.trim(), 'No grain, no painted look, no writing.'),
+    shown && app(whole ? 'The same sunlight falls on the hero, the things and the hand, with a bright edge on the side of the sun and dark contact shadows.' : 'The hero is really there, photographed together with the place: the same light and colours on the skin and the cloth, a bright edge on the side of the sun, soft reflections, and dark contact shadows where something touches something else.', 'Makes the hero belong in the place.'),
+    app(`A clean, sharp photograph ${whole ? 'of a real place: uneven grass, dirt, and haze in the distance' : 'with fine natural detail'}. ${noText}`.trim(), 'No grain, no painted look, no writing.'),
   ].filter((p) => p && p.text);
   return { pieces, dropped };
 }

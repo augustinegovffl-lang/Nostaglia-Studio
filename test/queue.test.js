@@ -104,6 +104,17 @@ test('a change that is already worked in is not made twice', async () => {
   assert.equal(edits.length, 1);
 });
 
+test('comparing one scene in every way is still that after a restart', async () => {
+  const { body: p } = await call('GET', `/api/projects/${ids[1]}`);
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'picture', sceneId: p.scenes[0].id, ask: true, compare: true });
+  assert.deepEqual([saved()[0].ask, saved()[0].compare], [true, true]);
+  await quit('SIGKILL');
+  await open();
+  await call('POST', '/api/queue', { what: 'carry-on' });
+  await allMade();
+  assert.ok((await call('GET', `/api/projects/${p.id}`)).body.compared.ways.length > 1);
+});
+
 test('what is not wanted any more, stopped or deleted never comes back', async () => {
   const [a, b] = [await make('Fourth'), await make('Fifth')];
   await call('POST', `/api/projects/${b}/stop`, {});

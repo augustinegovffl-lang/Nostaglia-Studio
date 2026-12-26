@@ -640,8 +640,8 @@ async function flushSave() {
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   // Making the pictures first gives scenes their own start.
   let moved = false;

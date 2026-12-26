@@ -7,13 +7,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { REFERENCES } from './comfy.js';
-import { plainReference, referenceSheet, sizeGuide } from './film.js';
+import { cutSquare, plainReference, referenceSheet, sizeGuide } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { shotBefore, takeHead } from './media.js';
 import { CAN, carriesCan, hasHero, heroHoldsCan, heroOnly, placeOnly, scenePieces, sitsIn, viewFor, withoutCan } from './nostalgia.js';
-import { cutOut, sizeOf } from './pixels.js';
+import { cutOut, headOf as headIn, sizeOf } from './pixels.js';
 import { mediaDir } from './shot-files.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
+import { wayOf } from './ways.js';
 
 const file = (project, name) => path.join(mediaDir(project.id), name);
 const has = (project, name) => !!name && fs.existsSync(file(project, name));
@@ -62,11 +63,11 @@ export function neededParts(project) {
   const list = heads.map((head) => ({ name: placeName(head), kind: 'place', title: 'Place and light', head }));
   // A single picture gets the same can.
   if (scenes.some((s) => hasHero(s.visual)) && redraws(project)) list.push({ name: 'hero', kind: 'hero', title: 'Character' });
-  if (project.options.kind === 'nostalgia' && project.scenes.some((s) => carriesCan(s.visual))) list.push({ name: 'hand', kind: 'hand', title: 'The can in your hand' });
+  if (project.options.kind === 'nostalgia' && project.scenes.some((s) => carriesCan(s.visual) && !(wayOf(project).whole && inTake(project, s)))) list.push({ name: 'hand', kind: 'hand', title: 'The can in your hand' });
   return list.map((p) => ({ ...p, key: partKey(project, p.name, p.head) }));
 }
 // Those that one scene is made from.
-export const partsFor = (project, scene) => neededParts(project).filter((p) => (p.kind === 'place' ? inTake(project, scene) && p.head === headOf(project, scene) : p.kind === 'hero' ? inTake(project, scene) && hasHero(scene.visual) : carriesCan(scene.visual)));
+export const partsFor = (project, scene) => neededParts(project).filter((p) => (p.kind === 'place' ? inTake(project, scene) && p.head === headOf(project, scene) : p.kind === 'hero' ? inTake(project, scene) && hasHero(scene.visual) : carriesCan(scene.visual) && !(wayOf(project).whole && inTake(project, scene))));
 export function currentPart(project, part) {
   const saved = project.parts?.[part.name];
   // A place that somebody brought themselves is never replaced by a made one.
@@ -96,25 +97,30 @@ export function takeKey(project, scene) {
   const parts = neededParts(project);
   const fileOf = (name) => { const part = parts.find((p) => p.name === name); return (part && currentPart(project, part)?.file) ?? null; };
   return fingerprint('take 3', scene.visual, scene.prompt || null, scene.refs || null, usedIn(project, scene).filter((u) => u.type !== 'style').map(look),
-    fileOf(placeName(headOf(project, scene))), hasHero(scene.visual) && [redraws(project), fileOf('hero')], carriesCan(scene.visual) && fileOf('hand'), project.round ?? 0);
+    fileOf(placeName(headOf(project, scene))), hasHero(scene.visual) && [redraws(project), fileOf('hero')], carriesCan(scene.visual) && fileOf('hand'), project.round ?? 0, ...(project.options.way && project.options.way !== 'plain' ? [project.options.way] : []));
 }
 
 // ---------- What a scene is copied from ----------
 // Every picture more makes a scene slower, so with several each of them is a little smaller. In pixels.
 const DETAIL = { best: [1.05e6, 1.05e6, 0.8e6, 0.65e6], balanced: [1.05e6, 1.05e6, 0.6e6, 0.45e6], fast: [0.6e6, 0.45e6, 0.35e6, 0.35e6] };
 const FEWER = { fast: 2 };
+// Prepared: the model takes a million pixels of each picture, and small ones are enlarged, so that it looks at a face more closely.
+const [MOST, LEAST] = [2 ** 20, 0.65e6];
 
 // The person's pictures, as the model gets them. Returns the names of the copies.
 // besides: how many others go along.
 export async function prepareRefs(project, files, besides = 0) {
-  const most = (DETAIL[project.options.detail] ?? DETAIL.balanced)[Math.min(4, Math.max(1, files.length + besides)) - 1];
+  const { prepared } = wayOf(project);
+  const most = prepared ? MOST : (DETAIL[project.options.detail] ?? DETAIL.balanced)[Math.min(4, Math.max(1, files.length + besides)) - 1];
   return Promise.all(files.map(async (name) => {
     const size = await sizeOf(file(project, name));
     if (!size) return name;
-    const scale = Math.min(1, Math.sqrt(most / (size.width * size.height)));
-    const [width, height] = [size.width, size.height].map((v) => Math.max(16, Math.round((v * scale) / 16) * 16));
-    const ready = `ref-${fingerprint(name, width, height)}.png`;
-    if (!has(project, ready)) await plainReference(file(project, name), file(project, ready), { width, height });
+    const area = size.width * size.height;
+    const larger = prepared && area < LEAST ? Math.min(3, Math.sqrt(LEAST / area)) : 1;
+    const scale = Math.min(larger, Math.sqrt(most / area));
+    const [width, height] = [size.width, size.height].map((v) => Math.max(16, Math.floor((v * scale) / 16) * 16));
+    const ready = `ref-${fingerprint(2, name, width, height)}.png`;
+    if (!has(project, ready)) await plainReference(file(project, name), file(project, ready), { width, height, sharper: scale > 1 });
     return ready;
   }));
 }
@@ -158,6 +164,21 @@ async function guideOf(project, pictures, can) {
   return null;
 }
 
+// The face of the hero from close by, out of the person's own picture. Null when the picture can't be cut out, or shows it large already.
+async function faceOf(project, picture) {
+  const name = `face-${fingerprint(1, picture)}.png`;
+  if (has(project, name)) return name;
+  const cut = file(project, `cut-${fingerprint(picture)}.png`);
+  const box = has(project, picture) && await cutOut(file(project, picture), cut);
+  const head = box && await headIn(cut, box);
+  if (!head) return null;
+  // The cut-out may be smaller than the picture it comes from.
+  const scale = (await sizeOf(file(project, picture))).width / (await sizeOf(cut)).width;
+  const [x, y, size] = [head.x, head.y, head.size].map((v) => Math.round(v * scale));
+  await cutSquare(file(project, picture), file(project, name), { x, y, size });
+  return name;
+}
+
 // Everything that a scene of a take is made from, and the exact words, before it is made:
 //   refs     what images 2 to 4 show, with who made them
 //   left     pictures that would belong in the scene, and why they aren't sent
@@ -168,7 +189,9 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
   const place = partNamed(project, placeName(head));
   const star = heroOf(project);
   const { visual } = scene;
-  const words = carriesCan(visual) ? withoutCan(visual) : visual;
+  const { prepared, whole } = wayOf(project);
+  const carried = carriesCan(visual);
+  const words = carried ? withoutCan(visual) : visual;
   const shown = hasHero(words);
   const holds = shown && heroHoldsCan(words);
   const can = canOf(project);
@@ -192,10 +215,14 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
   }
   for (const u of named.filter((x) => x.type === 'character')) add('other', u, u.person ? null : u.pictures[0]);
   for (const u of named.filter((x) => x.type === 'prop' && !(CAN.test(x.name) && (holds || carriesCan(visual))))) add('thing', u, u.pictures[0]);
-  if (shown && sitsIn(words)) for (const u of named.filter((x) => x.type === 'vehicle')) add('thing', u, u.pictures[0]);
+  if (whole && carried) add('thing', can, can?.pictures[0]);
+  // Painted anew, the vehicle needs its own picture. Otherwise it is there already, in the place.
+  if (shown && (whole || sitsIn(words))) for (const u of named.filter((x) => x.type === 'vehicle')) add('thing', u, u.pictures[0]);
+  if (prepared && shown && star && !star.person) add('face', star, await faceOf(project, star.pictures[0]), { name: `The face of ${star.name}, from your picture` });
   if (shown && star && !star.person) for (const picture of star.pictures.slice(1)) add('character', star, picture, { spare: true });
 
-  const slots = Math.min(REFERENCES - 1, FEWER[project.options.detail] ?? REFERENCES - 1);
+  // Painted all at once, the can and the vehicle share a picture when there is no room for each.
+  const slots = whole ? REFERENCES : Math.min(REFERENCES - 1, FEWER[project.options.detail] ?? REFERENCES - 1);
   let refs = wanted.slice(0, slots);
   if (scene.refs) {
     // Chosen by hand, one by one.
@@ -206,17 +233,17 @@ export async function planScene(project, scene, { limit = REFERENCES } = {}) {
     if (shown && mustRedraw(project)) refs = [wanted[0], ...refs].slice(0, slots);
   }
   // The character comes first, and several views of one stand next to each other.
-  const order = ['hero', 'character', 'guide', 'thing', 'other'];
+  const order = ['hero', 'character', 'face', 'guide', 'thing', 'other'];
   refs = placeRefs([...refs].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)), limit, 2);
   const left = wanted.filter((w) => !refs.some((r) => r.file === w.file)).map(({ name, file: f, spare }) => ({ name, file: f, why: scene.refs ? 'You chose others for this scene.' : spare ? 'Another view of the same character. There is no room for more.' : 'There is no room for more pictures in this scene.' }));
 
-  const { pieces, dropped } = scenePieces({ visual, first: head === scene, camera, refs, drawn: star?.drawn, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], noText: NO_TEXT });
+  const { pieces, dropped } = scenePieces({ visual, first: head === scene, camera, refs, drawn: star?.drawn, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], whole, oneLook: prepared, noText: NO_TEXT });
   const written = pieces.map((p) => p.text).join(' ');
   return {
     head, place, camera, refs, left, unsized: holds && !refs.some((r) => r.role === 'guide'), pieces, dropped, written, prompt: scene.prompt || written,
     // How many separate new things the picture may have: the hero, and what is named with it.
     most: scene.prompt ? Infinity : Math.max(1, (shown ? 1 : 0) + refs.filter((r) => r.role === 'other').length + refs.filter((r) => r.role === 'thing' && !holds && !sitsIn(words)).length + (/\bon the (grass|ground|track)\b/.test(words) ? 1 : 0)),
-    shown,
+    shown, whole,
   };
 }
 

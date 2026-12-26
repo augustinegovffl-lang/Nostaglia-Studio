@@ -12,6 +12,7 @@ import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPr
 import { canOf, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
 import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, uncover } from './pixels.js';
 import { NO_TEXT } from './storyboard.js';
+import { wayOf } from './ways.js';
 
 const warn = (text) => ({ level: 'warn', text });
 const note = (text) => ({ level: 'note', text });
@@ -176,16 +177,16 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   await viewOf(at(plan.place.file), at(view), { ...PICTURE, ...plan.camera });
   const refs = await filesOf(project, plan.refs, 1);
   const raw = `raw-${file}`;
-  const made = await paint(`Making picture ${i + 1} of ${project.scenes.length}`, { prompt: plan.prompt, from: [view, ...refs], seed: seedFor(project, scene, tries) }, raw);
+  const made = await paint(`Making picture ${i + 1} of ${project.scenes.length}`, { prompt: plan.prompt, from: [view, ...refs], seed: seedFor(project, scene, tries), ...wayOf(project).size, steps: wayOf(project).steps }, raw);
 
   // Nobody holds a can equally high all the time. It always comes in from the right edge and the bottom, so the arm is never cut off.
   const width = Math.round(PICTURE.width * (1 + (i % 4) * 0.05));
-  const over = carriesCan(scene.visual) && hand ? { file: hand.file, x: PICTURE.width - width, y: Math.round(PICTURE.height * (1 - width / PICTURE.width)) + (i % 3) * 16, width } : undefined;
-  const keep = { place: view, ...(Number.isFinite(plan.most) && { most: plan.most }) };
+  const over = carriesCan(scene.visual) && hand && !plan.whole ? { file: hand.file, x: PICTURE.width - width, y: Math.round(PICTURE.height * (1 - width / PICTURE.width)) + (i % 3) * 16, width } : undefined;
+  const keep = plan.whole ? null : { place: view, ...(Number.isFinite(plan.most) && { most: plan.most }) };
   const { share, extra, beside, without } = await finishPicture(project, raw, file, { keep, over });
 
   const checks = [];
-  if (plan.shown && share < 0.01) checks.push(warn('The character does not seem to be in this picture. Try again.'));
+  if (plan.shown && !plan.whole && share < 0.01) checks.push(warn('The character does not seem to be in this picture. Try again.'));
   if (share > 0.9) checks.push(note('The model painted the whole picture new, so the place can differ a little here.'));
   if (plan.unsized) checks.push(note('None of the character\'s pictures shows the whole body on a plain background, so the size of the can comes from words only. Look whether it is large enough.'));
   if (extra) checks.push(note(`The model painted ${extra === 1 ? 'something' : `${extra} things`} that nobody asked for, such as a second character or can. The app took it out.`));
@@ -195,7 +196,7 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   if (limit < REFERENCES && plan.refs.length >= limit) checks.push(note('The AI engine is still open from before the update, so several of your pictures shared one. Restart your Mac to send each of them at full size.'));
   if (tooLong(plan.prompt)) checks.push(warn('The text for the model is too long, so its end is not read. Make the description shorter.'));
   return {
-    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), keep, ...(over && { over }), sent: [{ role: 'place', name: 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
+    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), way: project.options.way ?? 'plain', ...(keep && { keep }), ...(over && { over }), sent: [{ role: 'place', name: 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
     raw, without, checks, bare: plan.place.file,
   };
 }

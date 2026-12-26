@@ -6,6 +6,7 @@ import { cleanNotes } from '../public/film/choices.js';
 import { newId } from './storage.js';
 import { nameIn } from './library.js';
 import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
+import { WAYS } from './ways.js';
 import { carriesCan, DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
@@ -201,6 +202,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   }
   if (Number(input.pitch) >= 1 && Number(input.pitch) <= 2) o.pitch = Number(input.pitch);
   if (['best', 'balanced', 'fast'].includes(input.detail)) o.detail = input.detail;
+  if (Object.hasOwn(WAYS, input.way)) o.way = input.way;
   if (input.seed !== undefined) o.seed = cleanSeed(input.seed);
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
