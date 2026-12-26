@@ -115,13 +115,19 @@ class NostalgiaEdit:
         command, job["steps"] = engine.REGISTRY.plan(job, min(2, len(images)))
         engine.REGISTRY.check_files(job, command)
         bar = shared.ProgressBar(job["steps"] + 2)
+        handle, report = tempfile.mkstemp(suffix=".json", prefix="nostalgia_")
+        os.close(handle)
+        job["report"] = report
         own = runner.WORKER
         runner.WORKER = Path(__file__).with_name("nostalgia_worker.py")
         try:
             made = runner.run(job, shared.nodes.before_node_execution, bar.update_absolute, images)
+            text = Path(report).read_text()
         finally:
             runner.WORKER = own
-        return (shared.as_image(made),)
+            os.remove(report)
+        # The app reads the note from the history of ComfyUI.
+        return {"ui": {"report": [text]}, "result": (shared.as_image(made),)}
 
 
 NODE_CLASS_MAPPINGS = {"NostalgiaTake": NostalgiaTake, "NostalgiaEdit": NostalgiaEdit}

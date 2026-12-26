@@ -124,7 +124,8 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
       ffmpeg('-f', 'lavfi', '-i', `testsrc2=s=${size}:r=24:d=${seconds}`, '-f', 'lavfi', '-i', `sine=frequency=200:duration=${seconds}`,
         '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(dir, filename));
     } else if (!state.paint?.(inputs, path.join(dir, filename), (node) => path.join(dir, `up-${job.prompt[node[0]].inputs.image}`))) ffmpeg('-f', 'lavfi', '-i', `color=${colour}:s=${size}`, '-frames:v', '1', path.join(dir, filename));
-    job.entry = { status: { status_str: 'success' }, outputs: { [video ? node : '4']: { images: [{ filename, subfolder: 'nostalgia-studio', type: 'output' }] } } };
+    const report = job.prompt[node].class_type === 'NostalgiaEdit' && { [node]: { report: [JSON.stringify({ pictures: ['image', 'image_2', 'image_3', 'image_4'].filter((k) => inputs[k]).map(() => [640, 1152]), memory: 9e9 })] } };
+    job.entry = { status: { status_str: 'success' }, outputs: { ...report, [video ? node : '4']: { images: [{ filename, subfolder: 'nostalgia-studio', type: 'output' }] } } };
   }
 
   server.listen(Number(process.env.FAKE_COMFY_PORT) || 0, '127.0.0.1');

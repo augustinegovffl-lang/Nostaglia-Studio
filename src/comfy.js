@@ -89,7 +89,8 @@ export async function uploadImage(file) {
   return (await (await call('/upload/image', { method: 'POST', body: form })).json()).name;
 }
 
-// Queue one job, wait for it, and save its file as target. checkStopped throws to stop waiting.
+// Queue one job, wait for it, and save its file as target. checkStopped throws to stop waiting. Returns what the app's own node noted
+// about a picture: { pictures: the sizes that arrived, memory: the most the model used, in bytes }, or null.
 export async function runJob({ graph, node }, target, checkStopped) {
   const { prompt_id: id } = await (await call('/prompt', json({ prompt: graph }))).json();
   let entry;
@@ -129,5 +130,10 @@ export async function runJob({ graph, node }, target, checkStopped) {
   // The app now has its own copy, so remove ComfyUI's to save space.
   if (file.subfolder === PREFIX && file.type === 'output') {
     fs.rmSync(path.join(comfyDir(), 'output', PREFIX, path.basename(file.filename)), { force: true });
+  }
+  try {
+    return JSON.parse(Object.values(entry.outputs).find((o) => o.report)?.report[0] || 'null');
+  } catch {
+    return null;
   }
 }
