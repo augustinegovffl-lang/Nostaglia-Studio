@@ -48,7 +48,7 @@ export function partKey(project, name, head) {
   const { masters = {}, options } = project;
   const prompt = own(project, name);
   if (name === 'hero') return fingerprint('hero 3', masters.hero, look(heroOf(project)), heroOf(project) ? null : options.people, prompt);
-  if (name === 'hand') return fingerprint('hand 1', options.light, look(canOf(project)), prompt);
+  if (name === 'hand') return fingerprint('hand 2', options.light, look(canOf(project)), prompt);
   const uses = placeUses(project, head).map(look);
   if (masters.place) return fingerprint('place 1', masters.place, uses.filter((u) => u), prompt);
   const words = placeOnly(head.visual, project.uses);
@@ -76,13 +76,11 @@ export const partNamed = (project, name) => { const part = neededParts(project).
 
 export const missingParts = (project) => neededParts(project).filter((p) => !currentPart(project, p));
 
-// Asked before many pictures are made from them, unless somebody turned that off. A place that is not clear is always asked about.
+// Asked before pictures are made from them, unless somebody turned that off. A part that didn't come out right is always asked about.
 export function toApprove(project) {
-  const parts = neededParts(project);
-  if (!parts.some((p) => p.kind === 'place')) return [];
-  return parts.filter((p) => {
+  return neededParts(project).filter((p) => {
     const now = currentPart(project, p);
-    return now && !now.approved && (project.options.approve !== false || (p.kind === 'place' && now.checks.some((c) => c.level === 'warn')));
+    return now && !now.approved && (project.options.approve !== false || (p.kind !== 'hero' && now.checks.some((c) => c.level === 'warn')));
   });
 }
 const OLDER = 5;

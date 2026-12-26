@@ -195,7 +195,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
         }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: name })]))),
       ] : []),
       el('div', { class: 'row' }, [
-        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? 'Yes, make my video' : plan.waiting?.ask ? 'Yes, make the test picture' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
+        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? 'Yes, make my video' : plan.waiting?.ask ? 'Yes, make the test picture' : plan.waiting?.sceneId ? 'Yes, go on with this scene' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
           await send('/parts/approve', {})();
           if (!plan?.waiting) startWork({ kind: 'pictures' });
         } })] : []),

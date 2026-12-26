@@ -119,11 +119,16 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     const size = `${inputs.width}x${inputs.height}`;
     const video = !!inputs.num_frames;
     const filename = `${n}.${video ? 'mp4' : 'png'}`;
+    const given = (node) => path.join(dir, `up-${job.prompt[node[0]].inputs.image}`);
     if (video) {
       const seconds = inputs.num_frames / inputs.frame_rate;
       ffmpeg('-f', 'lavfi', '-i', `testsrc2=s=${size}:r=24:d=${seconds}`, '-f', 'lavfi', '-i', `sine=frequency=200:duration=${seconds}`,
         '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(dir, filename));
-    } else if (!state.paint?.(inputs, path.join(dir, filename), (node) => path.join(dir, `up-${job.prompt[node[0]].inputs.image}`))) ffmpeg('-f', 'lavfi', '-i', `color=${colour}:s=${size}`, '-frames:v', '1', path.join(dir, filename));
+    } else if (!state.paint?.(inputs, path.join(dir, filename), given)) {
+      // The can in the hand comes back as it was drawn, a little brighter.
+      if (/the fist/.test(inputs.prompt) && inputs.image) ffmpeg('-i', given(inputs.image), '-vf', `eq=brightness=0.02,scale=${size.replace('x', ':')}`, '-frames:v', '1', path.join(dir, filename));
+      else ffmpeg('-f', 'lavfi', '-i', `color=${colour}:s=${size}`, '-frames:v', '1', path.join(dir, filename));
+    }
     const report = job.prompt[node].class_type === 'NostalgiaEdit' && { [node]: { report: [JSON.stringify({ pictures: ['image', 'image_2', 'image_3', 'image_4'].filter((k) => inputs[k]).map(() => [640, 1152]), memory: 9e9 })] } };
     job.entry = { status: { status_str: 'success' }, outputs: { ...report, [video ? node : '4']: { images: [{ filename, subfolder: 'nostalgia-studio', type: 'output' }] } } };
   }
