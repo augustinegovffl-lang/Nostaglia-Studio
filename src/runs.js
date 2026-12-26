@@ -207,7 +207,7 @@ async function perform(run) {
   if (run.kind === 'clip' && !run.again && inScenes(store.getProject(run.projectId).options)) return makeScene(run, run.sceneId);
   if (run.kind === 'picture') {
     if (starNeeded(store.getProject(run.projectId))) await makeStar(run);
-    if (run.ask && await waitsForYes(run)) return;
+    if (!run.again && await waitsForYes(run)) return;
     run.total = run.again ? 1 : run.tries;
     for (; run.done < run.total; run.done += 1) await makePicture(run, run.sceneId);
     return;
@@ -218,7 +218,10 @@ async function perform(run) {
       await speak(run);
       return drawShot(run, run.sceneId);
     }
-    if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) await makePicture(run, run.sceneId);
+    if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) {
+      if (await waitsForYes(run)) return;
+      await makePicture(run, run.sceneId);
+    }
     return makeClip(run, run.sceneId);
   }
   // Somebody who asks for the pictures first wants to see every scene, so every scene starts from its own picture and what they
@@ -238,14 +241,14 @@ async function perform(run) {
     const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
     const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
     // The parts that all pictures of a take are made from come first, and wait for a yes.
-    const parts = pictures.some((s) => inTake(project, s)) ? missingParts(project) : [];
+    const parts = pictures.some((s) => partsFor(project, s).length) ? missingParts(project) : [];
     estimate(run, project, pictures, clips, parts);
     if (parts.length) {
       await makeParts(run, parts[0]);
       run.done += 1;
       continue;
     }
-    if (pictures.some((s) => inTake(project, s)) && toApprove(project).length) {
+    if (pictures.some((s) => partsFor(project, s).some((x) => toApprove(project).some((a) => a.name === x.name)))) {
       change(run, (p) => { p.waiting = { kind: run.kind, tries: run.tries }; });
       return;
     }
@@ -276,7 +279,7 @@ async function waitsForYes(run) {
   const asks = toApprove(project);
   run.done = 0;
   if (!parts.some((p) => asks.some((a) => a.name === p.name))) return false;
-  change(run, (p) => { p.waiting = { kind: 'picture', sceneId: run.sceneId, ask: true }; });
+  change(run, (p) => { p.waiting = { kind: run.kind, sceneId: run.sceneId, tries: run.tries, ...(run.ask && { ask: true }) }; });
   return true;
 }
 

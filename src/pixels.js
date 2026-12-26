@@ -349,6 +349,105 @@ export async function cutOut(picture, target, { holes = false } = {}) {
   return { left: left / w, top: top / h, width: (right - left + 1) / w, height: (bottom - top + 1) / h, area: area / n };
 }
 
+// ---------- The can in the viewer's hand ----------
+// The model doesn't keep to the drawing: it lights the background, and paints the can higher or smaller. So the edge is looked for in the
+// picture itself. The background runs in from the top and the left, where nothing is held, and may change slowly, as light on a wall does.
+// Returns null when that doesn't give one clean thing that comes in from the right. Then nothing of the picture may be used.
+// want: where the can belongs, in parts of the picture. The cut-out is moved there, so that the arm still leaves at the right edge.
+export async function cutHeld(picture, target, want) {
+  const n = W * H;
+  const pixels = await read(picture, { alpha: true });
+  const smooth = [0, 1, 2].map((c) => soften(Float32Array.from({ length: n }, (_, i) => pixels[i * 4 + c]), W, H, 1, 1));
+  const [step, limit] = [0.08, 20];
+  // An edge is sudden, and light on a wall isn't. Red metal is never the wall.
+  const sudden = (i) => {
+    const [x, y] = [i % W, i / W | 0];
+    const [a, b, c, d] = [y * W + Math.max(0, x - 2), y * W + Math.min(W - 1, x + 2), Math.max(0, y - 2) * W + x, Math.min(H - 1, y + 2) * W + x];
+    return smooth[0][i] - smooth[1][i] > 80 || smooth.some((v) => Math.abs(v[a] - v[b]) > 14 || Math.abs(v[c] - v[d]) > 14);
+  };
+  const wall = Uint8Array.from({ length: n }, (_, i) => (sudden(i) ? 0 : 1));
+  const outside = new Uint8Array(n);
+  const seen = smooth.map((v) => Float32Array.from(v)); // what the background looks like on the way to every spot
+  const open = [];
+  for (let x = 0; x < W; x += 1) { outside[x] = 1; open.push(x); }
+  for (let y = 1; y < H; y += 1) { outside[y * W] = 1; open.push(y * W); }
+  const spread = (list) => {
+    for (let k = 0; k < list.length; k += 1) {
+      const j = list[k];
+      const x = j % W;
+      for (const next of [x && j - 1, x < W - 1 && j + 1, j - W, j + W]) {
+        if (next === false || next < 0 || next >= n || outside[next] || !wall[next]) continue;
+        if (seen.some((v, c) => Math.abs(smooth[c][next] - v[j]) >= limit)) continue;
+        outside[next] = 1;
+        seen.forEach((v, c) => { v[next] = v[j] * (1 - step) + smooth[c][next] * step; });
+        list.push(next);
+      }
+    }
+  };
+  spread(open);
+  // The background further on, where the can hides it: the average of what is seen around it.
+  const known = soften(outside, W, H, 40, 2);
+  const behind = smooth.map((v) => { const sum = soften(v.map((p, i) => p * outside[i]), W, H, 40, 2); return sum.map((p, i) => (known[i] > 0.002 ? p / known[i] : NaN)); });
+  const alike = (i, most = limit) => behind.every((v, c) => Math.abs(smooth[c][i] - v[i]) < most);
+  // The flood stops a little before the edge.
+  for (let t = 0; t < 12; t += 1) {
+    const more = [];
+    for (let i = 0; i < n; i += 1) if (!outside[i] && ((i % W && outside[i - 1]) || (i % W < W - 1 && outside[i + 1]) || outside[i - W] || outside[i + W]) && alike(i, 28)) more.push(i);
+    for (const i of more) outside[i] = 1;
+  }
+  // Inside the handle, and below the arm.
+  const groups = (test) => {
+    const done = new Uint8Array(n);
+    const list = [];
+    for (let i = 0; i < n; i += 1) {
+      if (done[i] || !test(i)) continue;
+      const group = [i];
+      done[i] = 1;
+      for (let k = 0; k < group.length; k += 1) {
+        const x = group[k] % W;
+        for (const next of [x && group[k] - 1, x < W - 1 && group[k] + 1, group[k] - W, group[k] + W]) if (next !== false && next >= 0 && next < n && !done[next] && test(next)) { done[next] = 1; group.push(next); }
+      }
+      list.push(group);
+    }
+    return list.sort((a, b) => b.length - a.length);
+  };
+  for (const hole of groups((i) => !outside[i] && alike(i))) if (hole.length > n * 0.0003) for (const i of hole) outside[i] = 1;
+  const [held, ...crumbs] = groups((i) => !outside[i]);
+  if (!held || crumbs.reduce((sum, g) => sum + g.length, 0) > held.length * 0.05) return null;
+  for (const i of crumbs.flat()) outside[i] = 1;
+  let [left, top, right, bottom] = [W, H, -1, -1];
+  for (const i of held) { left = Math.min(left, i % W); right = Math.max(right, i % W); top = Math.min(top, i / W | 0); bottom = Math.max(bottom, i / W | 0); }
+  const box = { left: left / W, top: top / H, width: (right - left + 1) / W, height: (bottom - top + 1) / H, area: held.length / n };
+  const size = Math.min(1.5, Math.max(1, want.height / box.height));
+  if (left < W * 0.03 || top < H * 0.03 || right < W - 3 || box.height * 1.5 < want.height * 0.9 || box.height > want.height * 1.6 || box.area < want.area * 0.35) return null;
+
+  // Fine hairs on the arm come with a rim of background, so the edge is made even, and at the edge the colours are those from a little
+  // further inside.
+  const small = soften(outside.map((v) => 1 - v), W, H, 3, 2).map((v) => (v > 0.93 ? 1 : 0));
+  const even = soften(small, W, H, 3, 2).map((v, i) => (v > 0.12 && !outside[i] ? 1 : 0));
+  const inside = soften(even, W, H, 1, 2);
+  const core = soften(even, W, H, 2, 2).map((v) => (v > 0.97 ? 1 : 0));
+  const near = soften(core, W, H, 3, 2);
+  const inner = [0, 1, 2].map((c) => soften(core.map((v, i) => v * pixels[i * 4 + c]), W, H, 3, 2));
+  const out = Buffer.from(pixels);
+  for (let i = 0; i < n; i += 1) {
+    if (!core[i] && near[i] > 0.01) for (let c = 0; c < 3; c += 1) out[i * 4 + c] = Math.min(255, Math.round(inner[c][i] / near[i]));
+    out[i * 4 + 3] = Math.round(255 * Math.min(1, Math.max(0, (inside[i] - 0.5) * 2.2)));
+  }
+  const cut = `${target}.whole.png`;
+  await write(out, cut, { alpha: true });
+  const [w, h] = [W, H].map((v) => Math.round((v * size) / 2) * 2);
+  const x = Math.max(W - w, Math.round(want.left * W - box.left * w));
+  const y = Math.round(want.top * H - box.top * h);
+  try {
+    // Room for it on every side, and then the frame out of that.
+    await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', cut, '-vf', `format=rgba,scale=${w}:${h}:flags=lanczos,pad=${w + 4 * W}:${h + 4 * H}:${2 * W}:${2 * H}:color=black@0,crop=${W}:${H}:${2 * W - x}:${2 * H - y}`, '-frames:v', '1', target]);
+  } finally {
+    fs.rmSync(cut, { force: true });
+  }
+  return box;
+}
+
 // The size of a PNG, from its first bytes.
 export async function sizeOf(file) {
   const handle = await fs.promises.open(file);

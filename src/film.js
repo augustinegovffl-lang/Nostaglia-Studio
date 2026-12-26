@@ -104,9 +104,6 @@ const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 export const layCanOver = (scene, target, light) => run(FFMPEG(), [...quiet, '-i', scene, '-i', HELD_CAN,
   '-filter_complex', `[1:v]format=rgba,split[c][a];[a]alphaextract[m];[c]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[can];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][can]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
 
-// The same can and fist after FLUX made them real, cut out along the drawing, to lay over other pictures.
-export const cutFist = (picture, target) => run(FFMPEG(), [...quiet, '-i', picture, '-i', HELD_CAN,
-  '-filter_complex', '[1:v]format=rgba,alphaextract,erosion,gblur=sigma=0.8[m];[0:v]scale=672:1248:flags=lanczos,format=rgb24[c];[c][m]alphamerge,format=rgba[out]', '-map', '[out]', '-frames:v', '1', target]);
 // A place seen from closer by, or turned a little. blur is what a camera does to the things behind somebody who stands close.
 export async function viewOf(place, target, { width, height, zoom, x, y, blur }) {
   const [w, h] = [width / zoom, height / zoom].map((v) => Math.round(v / 2) * 2);

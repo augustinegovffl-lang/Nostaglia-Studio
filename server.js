@@ -473,7 +473,7 @@ async function handle(req, res) {
         else if (e === 'again') {
           forgetPart(project, d);
           project.waiting ??= { kind: 'pictures', tries: 1 };
-          start = project.waiting.ask ? project.waiting : { kind: 'pictures' };
+          start = project.waiting.sceneId ? project.waiting : { kind: 'pictures' };
         } else throw new HttpError(404, 'unknown endpoint');
         store.saveProject(project);
         if (start) startRun(b, start);

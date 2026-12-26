@@ -11,7 +11,7 @@ const dir = sandbox();
 const tools = fakeTools(dir, '{}');
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { cutOut, hasCan, keepPlace, uncover } = await import('../src/pixels.js');
+const { cutHeld, cutOut, hasCan, keepPlace, uncover } = await import('../src/pixels.js');
 const { layCanOver } = await import('../src/film.js');
 const { ownScenes, scenePieces } = await import('../src/nostalgia.js');
 const { nameIn } = await import('../src/library.js');
@@ -216,4 +216,59 @@ test('the words never ask for two poses at once, and what is left out has a reas
   assert.doesNotMatch(words, /firmly on the ground|knees|grey|undefined/);
   assert.equal(dropped.length, 2);
   assert.ok(dropped.every((d) => d.why));
+});
+
+// What the first real picture from a Mac looked like: light on the wall, and the can smaller and higher than it was drawn.
+const WANT = { left: 0.32, top: 0.59, width: 0.68, height: 0.41, area: 0.22 };
+const held = (name, wall, { arm = 672 } = {}) => {
+  const file = path.join(dir, `${name}.png`);
+  const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `${wall}`, '-vf', `format=rgb24,drawbox=170:660:360:420:0x8c1414:fill,drawbox=230:560:${arm - 230}:110:0xa06a55:fill,gblur=sigma=1`, '-frames:v', '1', file], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return file;
+};
+const alpha = (file, x, y) => spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `format=rgba,alphaextract,crop=4:4:${x}:${y},scale=1:1`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']).stdout[0];
+
+test('the can is cut out where it was painted, and nothing of the wall comes along', async () => {
+  const wall = 'gradients=s=672x1248:c0=0xe8b080:c1=0x807878:x0=0:y0=300:x1=500:y1=700:nb_colors=2:duration=1:speed=0.00001';
+  const target = path.join(dir, 'held-cut.png');
+  const box = await cutHeld(held('wall', wall), target, WANT);
+  assert.ok(box && Math.abs(box.left - 170 / 672) < 0.02 && Math.abs(box.top - 560 / 1248) < 0.02, JSON.stringify(box));
+  // Moved to where the can belongs: its left edge at 0.32 and its top at 0.59, and the arm still leaves on the right.
+  assert.ok(alpha(target, 300, 1000) > 250);
+  assert.ok(alpha(target, 660, 790) > 250);
+  for (const [x, y] of [[20, 20], [100, 1100], [200, 800], [660, 1100], [400, 650]]) assert.ok(alpha(target, x, y) < 5, `${x},${y}`);
+});
+
+test('a can that cannot be cut out cleanly is never used', async () => {
+  const target = path.join(dir, 'held-none.png');
+  assert.equal(await cutHeld(held('short', 'color=0x999999:s=672x1248', { arm: 560 }), target, WANT), null, 'the arm ends in the air');
+  assert.equal(await cutHeld(held('busy-wall', 'testsrc2=s=672x1248'), target, WANT), null);
+  assert.equal(await cutHeld(draw('no-can', '672x1248', '0x999999'), target, WANT), null);
+  assert.ok(!fs.existsSync(target));
+});
+
+test('separate scenes: the can waits for a yes, and one that fails three times becomes the drawing', async () => {
+  const [normal, bad] = [comfy.paint, (inputs, target) => /the fist/.test(inputs.prompt) && spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=672x1248', '-frames:v', '1', target]).status === 0];
+  comfy.paint = bad;
+  story(['The viewer\'s two hands hold the Fuel Can by its handle. HERO stands beside the Old Truck.', 'HERO smiles.']);
+  const { body } = await call('POST', '/api/projects', { idea: 'Gus ran out of gas and I bring him the Fuel Can', sceneCount: 2, uses: [gus.id, truck.id, can.id], options: { kind: 'nostalgia' } });
+  await finished(body.id);
+  let p = await get(body.id);
+  const [one] = p.scenes;
+  p = (await call('PUT', `/api/projects/${p.id}`, { scenes: p.scenes.map((s, i) => ({ ...s, follows: false, ...(i ? {} : { visual: 'The viewer\'s two hands hold the Fuel Can by its handle. HERO stands beside the Old Truck.' }) })) })).body;
+  const from = jobs().length;
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'picture', sceneId: one.id });
+  await finished(p.id);
+  p = await get(p.id);
+  assert.equal(jobs(from).length, 3, 'three tries, and no scene');
+  assert.deepEqual([p.toApprove, p.shots[one.id].picture], [['hand'], null]);
+  assert.match(p.parts.hand.checks[0].text, /plain drawing by the app/);
+  const cut = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', p.parts.hand.file);
+  assert.ok(alpha(cut, 420, 1100) > 250 && alpha(cut, 60, 300) < 5, 'the drawing, cut out');
+  comfy.paint = normal;
+  await call('POST', `/api/projects/${p.id}/parts/approve`, {});
+  await finished(p.id);
+  p = await get(p.id);
+  assert.equal(jobs(from).length, 4);
+  assert.ok(p.shots[one.id].picture);
 });
