@@ -77,7 +77,7 @@ export async function saveReport({ title, name, picture, sent, made }) {
 }
 
 // The panel. scenes: [{ s, i, refs }]; at: the chosen one. use(id) chooses, start() makes the picture.
-export function testPanel({ scenes, at, picture, busy, ready, asks, thumb, forced, changed, use, start, close, compare, save, report }) {
+export function testPanel({ scenes, at, picture, busy, ready, asks, picks, thumb, forced, changed, use, start, close, compare, save, report }) {
   const { s, refs, left } = scenes.find((x) => x.s.id === at);
   return el('section', { class: 'test' }, [
     el('div', { class: 'between' }, [el('h3', { textContent: 'One test picture' }), el('button', { class: 'quiet', textContent: 'Close', onclick: close })]),
@@ -86,6 +86,7 @@ export function testPanel({ scenes, at, picture, busy, ready, asks, thumb, force
     el('label', {}, ['What the picture shows (write HERO for your character)', el('textarea', { value: s.visual, rows: 4, maxLength: 900, onchange: (e) => { s.visual = e.target.value; changed(); } })]),
     el('strong', { textContent: `Sent to the model: ${refs.length} of 4 pictures` }),
     el('div', { class: 'sents' }, refs.map(thumb)),
+    ...picks,
     ...(refs.length < 4 ? [el('p', { class: 'hint', textContent: 'To fill all four, add more pictures of your character under References below, or choose another scene.' })] : []),
     ...(left.length ? [el('p', { class: 'hint', textContent: `Not sent: ${left.map((l) => `${l.name}. ${l.why}`).join(' ')}` })] : []),
     ...(forced ? [el('p', { class: 'warn', textContent: 'The character is still redrawn first, because there is no picture of it, or because it is marked as a real person.' })] : []),
