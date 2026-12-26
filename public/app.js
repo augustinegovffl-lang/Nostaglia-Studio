@@ -12,6 +12,7 @@ import { isAboutMovement, sceneAt } from './change.js';
 import { sceneEditor } from './scene-page.js';
 import { narratorWindow } from './narrator-page.js';
 import { queueList } from './queue-page.js';
+import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 
 let project = null;
@@ -1277,7 +1278,7 @@ function recipeOf(scene, i, kind, state, busy) {
   };
   return el('details', {}, [
     el('summary', { textContent: `How this ${kind} was made` }),
-    el('p', { class: 'hint', textContent: `Seed ${made.seed}. ${made.model}, ${made.width}x${made.height}.\n${made.prompt}` }),
+    ...(kind === 'picture' && made.measured ? [reportList(made), el('p', { class: 'hint', textContent: made.prompt })] : [el('p', { class: 'hint', textContent: `Seed ${made.seed}. ${made.model}, ${made.width}x${made.height}.\n${made.prompt}` })]),
     el('div', { class: 'row' }, [
       el('button', { textContent: 'Make exactly this again', disabled: busy || !engine?.ready, onclick: () => startWork({ kind, sceneId: scene.id, again: state[`${kind}s`].find((v) => v.current)?.file }) }),
       ...(project.options.kind === 'nostalgia' ? [el('button', { textContent: 'Use this seed from now on', onclick: () => { references.seedOf(scene, made.seed); renderShots(); refresh(); } })] : []),

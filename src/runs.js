@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
 import { canCopyFour, canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, uploadImage } from './comfy.js';
+import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
@@ -19,7 +20,7 @@ import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
 import { finishPicture, makePart, seedFor, takePicture } from './take.js';
-import { currentPart, inTake, missingParts, neededParts, partNamed, prepareRefs, setPart, toApprove } from './parts.js';
+import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly } from './narration.js';
 import { soundsOf } from './sounds.js';
@@ -48,9 +49,9 @@ let left = []; // what was not finished when the app closed
 let closing = false;
 
 // What is still to be done of a run. A change that is already worked in must not be made twice.
-function stillToDo({ projectId, kind, sceneId, then, count, again, match, tries, done, instruction, rest }) {
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, tries, done, instruction, rest }) {
   if (rest !== undefined) return rest && { projectId, ...rest };
-  return { projectId, kind, sceneId, then, count, again, match, instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
+  return { projectId, kind, sceneId, then, count, again, match, ask, instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
 function keepLine() {
   if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping).map(stillToDo).filter(Boolean)]);
@@ -91,8 +92,8 @@ export function putFirst(projectId) {
 }
 
 // tries: how many versions to make of every missing picture. again: the file of a picture or clip to make once more,
-// from its saved recipe.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false }) {
+// from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
@@ -109,7 +110,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (again !== null && !recipeOf(project, kind, sceneId, again)) throw Object.assign(new Error('How that one was made was not saved.'), { status: 404 });
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = {
-    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
+    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
     instruction: String(instruction).trim().slice(0, 500), workingOn: null, stopping: false, kill: null,
   };
   left = left.filter((job) => job.projectId !== projectId);
@@ -206,6 +207,7 @@ async function perform(run) {
   if (run.kind === 'clip' && !run.again && inScenes(store.getProject(run.projectId).options)) return makeScene(run, run.sceneId);
   if (run.kind === 'picture') {
     if (starNeeded(store.getProject(run.projectId))) await makeStar(run);
+    if (run.ask && await waitsForYes(run)) return;
     run.total = run.again ? 1 : run.tries;
     for (; run.done < run.total; run.done += 1) await makePicture(run, run.sceneId);
     return;
@@ -257,6 +259,25 @@ async function perform(run) {
   if (run.kind === 'pictures') return;
   await speak(run);
   await join(run);
+}
+
+// One scene to try things out: only the parts that it needs, and those wait for a yes too. Nothing else is made.
+async function waitsForYes(run) {
+  const look = () => { const project = store.getProject(run.projectId); return [project, partsFor(project, project.scenes[position(project, run.sceneId)])]; };
+  for (;;) {
+    const [project, parts] = look();
+    const missing = parts.filter((p) => !currentPart(project, p));
+    run.total = run.done + missing.length + 1;
+    if (!missing.length) break;
+    await makeParts(run, missing[0]);
+    run.done += 1;
+  }
+  const [project, parts] = look();
+  const asks = toApprove(project);
+  run.done = 0;
+  if (!parts.some((p) => asks.some((a) => a.name === p.name))) return false;
+  change(run, (p) => { p.waiting = { kind: 'picture', sceneId: run.sceneId, ask: true }; });
+  return true;
 }
 
 // Whether a scene gets a picture of its own, and not the last frame of the clip before.
@@ -509,9 +530,14 @@ async function generate(run, build, target) {
     const { label, job } = await build();
     check(run)();
     run.step = label;
+    const stopWatching = watchMemory();
+    const started = Date.now();
     try {
-      return await runJob(job, target, check(run));
+      const report = await runJob(job, target, check(run));
+      job.measured = { seconds: (Date.now() - started) / 1000, mac: await stopWatching(), model: report?.memory ?? null, arrived: report?.pictures ?? null };
+      return;
     } catch (err) {
+      stopWatching();
       if (!err.engineLost || attempt > 0) throw err;
       await stopComfy();
     }
@@ -638,7 +664,7 @@ export async function planAlone(project, scene, limit) {
 // Everything needed to make a picture or clip again: what the model was told, its settings and the seed. It stays with the
 // version, and in a list for the whole video that is never cleaned up.
 function keepRecipe(run, sceneId, kind, file, job) {
-  const made = { ...job.recipe, from: job.from, madeAt: new Date().toISOString() };
+  const made = { ...job.recipe, from: job.from, madeAt: new Date().toISOString(), ...(job.measured && { measured: job.measured }) };
   fs.appendFileSync(path.join(store.projectDir(run.projectId), 'recipes.jsonl'), `${JSON.stringify({ file, kind, sceneId, ...made })}\n`);
   return made;
 }
@@ -707,13 +733,13 @@ async function makePicture(run, sceneId) {
   const scene = project.scenes[i];
   const carried = !run.again && !run.instruction && inTwoSteps(project, scene);
   if (inTake(project, scene) && !run.again && !(run.instruction && currentPicture(project, scene))) {
-    for (let part; (part = missingParts(store.getProject(run.projectId))[0]); ) await makeParts(run, part);
+    for (const part of partsFor(project, scene)) if (!currentPart(store.getProject(run.projectId), part)) await makeParts(run, part);
     run.workingOn = { sceneId, what: 'picture' };
     const limit = await engineLimit(run);
     const fresh = store.getProject(run.projectId);
     const now = fresh.scenes[position(fresh, sceneId)];
     const key = keyOfPicture(fresh, now);
-    const made = await takePicture({ project: fresh, scene: now, file, paint: painter(run, sceneId), limit, hand: partNamed(fresh, 'hand'), tries: triesOf(fresh, sceneId, key) });
+    const made = await takePicture({ project: fresh, scene: now, file, paint: painter(run, sceneId), limit, hand: partNamed(fresh, 'hand'), tries: run.ask ? 0 : triesOf(fresh, sceneId, key) }); // a test keeps its seed
     return savePicture(run, sceneId, target, { file, key, ...made });
   }
   // The can in the viewer's hand is the same one everywhere, laid over the finished picture.

@@ -2,6 +2,7 @@
 // scene what the picture model really gets. It shows the app's own plan (src/plan.js), so nothing is sent that isn't seen here.
 import { el, pick } from './dom.js';
 import { compare } from './compare.js';
+import { saveReport, testPanel } from './test-picture.js';
 
 const BY = { you: 'yours', app: 'by the app' };
 const DETAIL = [['best', 'Largest pictures, slowest'], ['balanced', 'Balanced'], ['fast', 'Fewest and smallest, fastest']];
@@ -18,6 +19,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
   let known = ''; // what the plan was asked for
   let shown = '';
   let choosing = null; // 'place' or 'hero', while one of the made pictures is chosen for it
+  let testing = null; // the scene that is tried out alone
   let busy = false;
   const scenes = new Map(); // id -> function that draws what a scene gets
   const src = (file) => `/files/${project().id}/media/${file}`;
@@ -34,7 +36,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     if (p.options.kind !== 'nostalgia' || !p.scenes.length) { plan = null; return; }
     const now = JSON.stringify([p.id, p.scenes.map((s) => [s.id, s.visual, s.prompt, s.refs, s.follows]), p.uses, p.options, p.masters, p.parts, p.prompts, p.waiting, p.scenes.map((s) => p.shots[s.id]?.picture)]);
     if (now === known) return;
-    if (known.slice(0, 40) !== now.slice(0, 40)) plan = null;
+    if (known.slice(0, 40) !== now.slice(0, 40)) { plan = null; testing = null; }
     known = now;
     const answer = await api(`/api/projects/${p.id}/plan`);
     if (known !== now) return;
@@ -128,11 +130,42 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     ]);
   }
 
+  // ---------- One scene to try things out ----------
+  // Copies the person's own pictures at their largest, with a seed that stays.
+  const openTest = safely(async (id) => {
+    const p = project();
+    testing = id ?? p.scenes[0].id;
+    if (!id) testing = plan.scenes.reduce((most, x) => (x.refs.length > most.refs.length ? x : most)).id;
+    Object.assign(p.options, { detail: 'best', redraw: false, approve: true });
+    p.scenes.find((s) => s.id === testing).seed ??= p.options.seed ?? Math.floor(Math.random() * 1e6);
+    changed();
+    await flush();
+    // A character taken from a finished scene is a redrawn one.
+    if (p.masters?.hero) await send('/masters/hero', undefined, 'DELETE')();
+    draw(true);
+  });
+  function test() {
+    const p = project();
+    if (!p.scenes.some((s) => s.id === testing)) return null;
+    const s = p.scenes.find((x) => x.id === testing);
+    const state = p.shots[testing] ?? {};
+    const made = state.made?.picture;
+    const sent = (made?.sent ?? []).map((r) => ({ ...r, url: src(r.file) }));
+    return testPanel({
+      scenes: p.scenes.map((x, i) => { const info = plan.scenes.find((y) => y.id === x.id); return { s: x, i, refs: info?.refs ?? [], left: info?.left ?? [] }; }),
+      at: testing, picture: state.picture, busy, ready: canMake(), asks: plan.parts.some((x) => x.asks), thumb, forced: plan.parts.some((x) => x.kind === 'hero'), report: made, changed,
+      use: (id) => openTest(id), close: () => { testing = null; draw(true); },
+      start: () => startWork({ kind: 'picture', sceneId: testing, ask: true }),
+      compare: () => compare([{ title: s.title, picture: state.picture, refs: refsOf(s), checks: state.checks }]),
+      save: safely(() => saveReport({ title: `Test picture: ${s.title}`, name: `Test picture, seed ${made.seed}`, picture: state.picture, sent, made })),
+    });
+  }
+
   function draw(force) {
     const p = project();
     box.hidden = !plan || !p?.scenes.length;
     if (box.hidden) return;
-    const now = JSON.stringify([known, plan, busy, choosing, canMake(), p.options.approve, p.options.redraw]);
+    const now = JSON.stringify([known, plan, busy, choosing, canMake(), p.options.approve, p.options.redraw, testing, testing && [p.scenes.find((s) => s.id === testing)?.seed, p.shots[testing]?.picture, p.shots[testing]?.made?.picture]]);
     if (now === shown && !force) return;
     shown = now;
     const asks = plan.parts.filter((x) => x.asks);
@@ -158,7 +191,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
         }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: name })]))),
       ] : []),
       el('div', { class: 'row' }, [
-        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? 'Yes, make my video' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
+        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? 'Yes, make my video' : plan.waiting?.ask ? 'Yes, make the test picture' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
           await send('/parts/approve', {})();
           if (!plan?.waiting) startWork({ kind: 'pictures' });
         } })] : []),
@@ -168,6 +201,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
         ] : []),
       ]),
       ...(ready.length && !asks.length ? [el('p', { class: 'hint', textContent: 'Only pictures are made. Your words stay, nothing moves until you say so, and the pictures from before stay as older versions.' })] : []),
+      ...(testing ? [test()].filter(Boolean) : [el('div', { class: 'row' }, [el('button', { textContent: 'Make one test picture', disabled: busy || !canMake(), onclick: () => openTest() })])]),
       settings(),
     );
     for (const update of scenes.values()) update();

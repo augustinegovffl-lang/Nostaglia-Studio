@@ -61,6 +61,8 @@ export function neededParts(project) {
   if (project.options.kind === 'nostalgia' && project.scenes.some((s) => carriesCan(s.visual))) list.push({ name: 'hand', kind: 'hand', title: 'The can in your hand' });
   return list.map((p) => ({ ...p, key: partKey(project, p.name, p.head) }));
 }
+// Those that one scene is made from.
+export const partsFor = (project, scene) => neededParts(project).filter((p) => (p.kind === 'place' ? inTake(project, scene) && p.head === takeHead(project, scene) : p.kind === 'hero' ? inTake(project, scene) && hasHero(scene.visual) : carriesCan(scene.visual)));
 export function currentPart(project, part) {
   const saved = project.parts?.[part.name];
   // A place that somebody brought themselves is never replaced by a made one.

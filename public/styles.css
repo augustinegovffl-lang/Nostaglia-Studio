@@ -278,3 +278,11 @@ dialog.compare { width: min(1080px, 96vw); }
 .originals img { width: 100%; max-height: 36vh; object-fit: contain; border-radius: 8px; background: #d9d9d9; }
 #library-card { margin: 0 0 1rem; }
 #masters .row .big { margin: 0.3rem 0; }
+.test { margin: 0.75rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; }
+.test h3 { margin: 0; }
+.tested { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 1rem; margin-top: 0.75rem; }
+.tested img { width: 100%; border-radius: 8px; }
+.report { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0 0 0.75rem; font-size: 0.88rem; }
+.report dt { font-weight: 600; }
+.report dd { margin: 0; }
+@media (max-width: 640px) { .tested, .report { grid-template-columns: minmax(0, 1fr); } }

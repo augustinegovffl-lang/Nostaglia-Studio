@@ -186,7 +186,7 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   if (limit < REFERENCES && plan.refs.length >= limit) checks.push(note('The AI engine is still open from before the update, so several of your pictures shared one. Restart your Mac to send each of them at full size.'));
   if (tooLong(plan.prompt)) checks.push(warn('The text for the model is too long, so its end is not read. Make the description shorter.'));
   return {
-    made: { ...made, keep, ...(over && { over }), sent: [{ role: 'place', name: 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
+    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), keep, ...(over && { over }), sent: [{ role: 'place', name: 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
     raw, without, checks, bare: plan.place.file,
   };
 }
