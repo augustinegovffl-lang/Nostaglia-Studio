@@ -212,6 +212,26 @@ async function inLightOf(picture, reference) {
 }
 export const matchLight = async (picture, reference, target) => write((await inLightOf(picture, reference)).out, target);
 
+// The same mood for a picture that shows the place from another distance, so that nothing in it is where it was. Only how dark, how
+// red and how blue it is altogether moves towards the place, and not all the way, or faces would lose their colours.
+export async function matchMood(picture, reference, target, { width, height, strength = 0.8 }) {
+  const [from, to, pixels] = await Promise.all([read(picture, SMALL), read(reference, SMALL), read(picture, { width, height })]);
+  const n = from.length / 3;
+  const tables = [0, 1, 2].map((c) => {
+    const [a, b] = [from, to].map((all) => Float32Array.from({ length: n }, (_, i) => all[i * 3 + c]).sort());
+    // What is brighter than a part of the picture becomes as bright as the same part of the place, in soft steps.
+    const marks = Array.from({ length: 21 }, (_, k) => Math.min(n - 1, Math.round((k / 20) * n)));
+    const points = [[0, 0], ...marks.slice(1, -1).map((m) => [a[m], b[m]]), [255, 255]];
+    return Float32Array.from({ length: 256 }, (_, v) => {
+      let [sum, weight] = [0, 0];
+      for (const [x, y] of points) { const near = Math.exp(-(((v - x) / 24) ** 2)) + 1e-6; sum += (y - x) * near; weight += near; }
+      return Math.min(255, Math.max(0, v + (sum / weight) * strength));
+    });
+  });
+  const out = Buffer.from(pixels.map((v, i) => Math.round(tables[i % 3][v])));
+  await write(out, target, { width, height });
+}
+
 // ---------- The same place ----------
 // Somebody was put into a place, and the model painted the place again along the way. Only the part with the hero is taken from
 // its picture. Everything else is the place itself, so it is the same in every scene.
@@ -347,20 +367,6 @@ export async function cutOut(picture, target, { holes = false } = {}) {
   for (let i = 0; i < n; i += 1) out[i * 4 + 3] = Math.round(Math.min(pixels[i * 4 + 3], 255 * Math.min(1, Math.max(0, (inside[i] - 0.5) * 2.2))));
   await write(out, target, { width: w, height: h, alpha: true });
   return { left: left / w, top: top / h, width: (right - left + 1) / w, height: (bottom - top + 1) / h, area: area / n };
-}
-
-// Where the head of somebody is who stands alone in a picture: { x, y, size } of a square, in pixels. cut: the cut-out, and box what
-// cutOut says about it. Null when it isn't seen from head to feet, because then the face is large already.
-export async function headOf(cut, box) {
-  const { width, height } = await sizeOf(cut);
-  const tall = box.height * height;
-  if (tall < box.width * width * 1.3) return null;
-  const size = Math.round(tall * 0.34);
-  const top = Math.round(box.top * height);
-  const pixels = await read(cut, { width, height, alpha: true });
-  let [sum, count] = [0, 0];
-  for (let y = top; y < top + size * 0.7; y += 1) for (let x = 0; x < width; x += 1) if (pixels[(y * width + x) * 4 + 3] > 128) { sum += x; count += 1; }
-  return count ? { x: Math.round(sum / count - size / 2), y: Math.round(top - size * 0.06), size } : null;
 }
 
 // Pictures from games often have a thick black edge around them, like a sticker. Copied by the model it becomes a black shell behind the

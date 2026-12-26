@@ -166,12 +166,12 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     const at = p.scenes.findIndex((s) => s.id === p.compared?.sceneId);
     if (at < 0 || !p.compared.ways.length) return null;
     const scene = p.scenes[at];
-    const ways = plan.ways.map((way) => ({ ...way, ...p.compared.ways.find((w) => w.id === way.id) })).filter((w) => w.file || w.error).map((w) => ({ ...w, picture: w.file && src(w.file) }));
+    const ways = p.compared.ways.filter((w) => w.title && (w.file || w.error)).map((w) => ({ ...w, picture: w.file && src(w.file) }));
     const refs = [...new Map(ways.flatMap((w) => w.made?.sent ?? []).filter((r) => r.by === 'you').map((r) => [r.file, { ...r, url: src(r.file) }])).values()];
     return comparedPanel({
-      title: `Scene ${at + 1}: ${scene.title}`, ways, busy, now: p.options.way,
+      title: `Scene ${at + 1}: ${scene.title}`, ways, busy, now: p.compared.chosen,
       look: (n) => compare(ways.filter((w) => w.file).map((w) => ({ title: w.title, picture: w.picture, refs, checks: w.checks })), n),
-      use: safely(async (id) => { p.options.way = id; await send('/way', { id })(); }),
+      use: safely(async (id) => { p.options.way = ways.find((w) => w.id === id).way; await send('/way', { id })(); }),
       save: safely(() => saveCompared({ title: `${p.title || 'My video'}, scene ${at + 1}`, ways, refs })),
     });
   }
