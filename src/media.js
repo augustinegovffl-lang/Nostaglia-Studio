@@ -3,12 +3,18 @@ import { MOMENT_SECONDS } from '../public/stage-words.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { delivery, magicWord } from './delivery.js';
-import { ENDING } from './film.js';
+import { PICTURE } from './comfy.js';
+import { cropPicture, ENDING } from './film.js';
 import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
 import { currentTake, isNarrated } from './narration.js';
 import { usedIn } from './library.js';
+import { isScenes } from './direct.js';
+import { spoken } from '../public/scene-words.js';
+import { castOf, sceneKey, showsSomebodyReal } from './scene-maker.js';
+import { inTake, takeKey } from './parts.js';
+import { hasCan } from './pixels.js';
 import { describeEpisode, episodeKey } from './town-episode.js';
 
 export { addVersion, mediaDir, mediaOf };
@@ -32,26 +38,72 @@ export function setStar(project, file, made) {
 export function shotBefore(project, scene) {
   const before = scene.follows && !isStage(project.options) && project.scenes[project.scenes.indexOf(scene) - 1];
   if (!before || before.still) return null;
+  if (isScenes(project.options)) return isStill(project, before) ? null : before;
   const { pictures, picture } = mediaOf(project, before.id);
   return pictures.find((v) => v.file === picture)?.person ? null : before;
 }
+// The first scene of the long take that a scene is part of.
+export function takeHead(project, scene) {
+  let head = scene;
+  for (let before; (before = shotBefore(project, head)); ) head = before;
+  return head;
+}
 export function keyOfPicture(project, scene) {
+  if (project.parts && inTake(project, scene)) return takeKey(project, scene);
+  return usualKey(project, scene);
+}
+function usualKey(project, scene) {
   const before = shotBefore(project, scene);
+  // In gaming nostalgia, every scene has a picture of its own: what the film looks like when it gets there.
+  if (project.options.kind === 'nostalgia') {
+    const key = pictureKey(scene, project.options, null, usedIn(project, scene), before && placeOf(project, takeHead(project, scene)));
+    return project.masters || project.round ? fingerprint(key, project.masters, project.round) : key;
+  }
   if (before) return fingerprint('last frame', currentClip(project, before)?.file);
-  if (project.options.kind === 'nostalgia') return pictureKey(scene, project.options, null, usedIn(project, scene));
+  if (isScenes(project.options)) return sceneKey(project, scene);
   const [star, added] = [currentStar(project)?.file, assetsKey(project, scene)];
   return pictureKey(scene, project.options, added ? [star, added] : star);
 }
 
+// A picture that decides for the whole video: 'place' for the place, the light and the camera, 'hero' for the character at a spot in
+// it (x and y from 0 to 1). It is copied, so it stays when the picture it came from is deleted. Returns the name of the copy.
+export async function makeMaster(project, kind, { file, x = 0.5, y = 0.5 }) {
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  if (project.options.kind !== 'nostalgia' || !['place', 'hero'].includes(kind)) throw fail(400, 'That can\'t be chosen for this video.');
+  const from = Object.values(project.media ?? {}).flatMap((m) => m.pictures).find((v) => v.file === file);
+  if (!from) throw fail(404, 'That picture no longer exists.');
+  if (from.person) throw fail(400, 'This picture may show somebody real. Choose one that the app made.');
+  const at = (f) => path.join(mediaDir(project.id), f);
+  // The place that the picture was made from, before anybody was in it, needs no clearing, if it is really clear.
+  const bare = kind === 'place' && (from.bare ?? from.place);
+  const clear = bare && fs.existsSync(at(bare)) && !(await hasCan(at(bare)));
+  const name = `master-${kind}-${clear ? 'bare-' : ''}${Date.now()}.png`;
+  const [source, target] = [clear ? bare : file, name].map(at);
+  if (kind === 'place') fs.copyFileSync(source, target);
+  else {
+    // Small enough to leave out somebody who stands beside.
+    const part = 0.45;
+    const start = (v) => Math.min(1, Math.max(0, ((Number(v) || 0) - part / 2) / (1 - part)));
+    await cropPicture(source, target, { ...PICTURE, zoom: 1 / part, x: start(x), y: start(y) });
+  }
+  return name;
+}
+
+// What the later scenes of a take depend on: the place in the first picture.
+const placeOf = (project, head) => { const first = currentPicture(project, head); return first ? first.place ?? first.file : 'none'; };
+
 export function currentPicture(project, scene) {
   const m = mediaOf(project, scene.id);
   const key = keyOfPicture(project, scene);
-  return fitting(m.pictures, m.picture, (v) => v.own || v.key === key);
+  // A take from before the parts were kept with the project stays as it is until something about it changes.
+  const old = project.parts && !scene.prompt && !scene.refs && m.pictures.some((v) => v.place) && inTake(project, scene) ? usualKey(project, scene) : key;
+  return fitting(m.pictures, m.picture, (v) => (v.own && !isScenes(project.options)) || v.key === key || (!!v.place && v.key === old));
 }
 
 // The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
 export function speechPlan(project, scene) {
   const { pitch } = project.options;
+  if (isScenes(project.options)) return [{ text: spoken(scene.narration), pitch, speed: 0.92, gain: 0, pause: 0, swing: 0, lift: 0 }];
   if (!isShort(project.options)) return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
   return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
     { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
@@ -84,7 +136,25 @@ const drawnKey = (project, scene) => stageKey(scene, project.options, project.ca
 
 // A still shot is a picture that the app zooms. 3D shots always move. A photo of a real person is
 // only ever zoomed, so nobody is shown doing something they never did.
-export const isStill = (project, scene) => !isStage(project.options) && (scene.still || currentPicture(project, scene)?.person === true);
+export const isStill = (project, scene) => !isStage(project.options) && (scene.still || (isScenes(project.options) ? showsSomebodyReal(project, scene) : currentPicture(project, scene)?.person === true));
+
+// What a clip starts on and ends on: { start, before, next }. In one long take it starts on the last frame of the clip before and
+// ends on the picture of the next scene, so there is no jump. Null while the clip before is missing.
+export function clipEnds(project, scene) {
+  const picture = currentPicture(project, scene);
+  if (!picture) return null;
+  if (project.options.kind !== 'nostalgia') return { start: picture.file };
+  const after = project.scenes[project.scenes.indexOf(scene) + 1];
+  const next = after && shotBefore(project, after) === scene ? currentPicture(project, after)?.file : undefined;
+  const before = shotBefore(project, scene);
+  if (!before) return { start: picture.file, next };
+  const clip = currentClip(project, before);
+  return clip && { start: clip.file, before: clip.file, next };
+}
+const keyOfClip = (project, scene) => {
+  const ends = clipEnds(project, scene);
+  return ends && clipKey(scene, project.options, ends.start, ends.next);
+};
 
 export function currentClip(project, scene) {
   if (isStage(project.options)) {
@@ -92,10 +162,9 @@ export function currentClip(project, scene) {
     const key = drawnKey(project, scene);
     return fitting(m.clips, m.clip, (v) => v.key === key);
   }
-  const picture = currentPicture(project, scene);
-  if (!picture) return null;
+  const key = keyOfClip(project, scene);
+  if (!key) return null;
   const m = mediaOf(project, scene.id);
-  const key = clipKey(scene, project.options, picture.file);
   return fitting(m.clips, m.clip, (v) => v.key === key);
 }
 
@@ -107,7 +176,7 @@ export function chooseVersion(project, scene, kind, file) {
   m[kind] = file;
   if (isStage(project.options)) version.key = drawnKey(project, scene);
   else if (kind === 'picture') version.key = keyOfPicture(project, scene);
-  else version.key = clipKey(scene, project.options, currentPicture(project, scene)?.file);
+  else version.key = keyOfClip(project, scene);
   return true;
 }
 
@@ -123,7 +192,7 @@ export function dropUnusedMedia(project) {
   const ids = new Set(project.scenes.map((s) => s.id));
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech, m.take].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech, m.take, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];
@@ -133,8 +202,21 @@ export function dropUnusedMedia(project) {
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : [])]),
-  project.options.voice, project.options.pitch, project.options.captions, project.options.effects, ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
+  project.options.voice, project.options.pitch, project.options.captions, project.options.effects,
+  ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
 ));
+
+// What the scene editor shows on top of that: the person's own picture, who is copied, and the voice of the line.
+function describeScene(project, scene, url) {
+  const { base } = mediaOf(project, scene.id);
+  const voice = currentSpeech(project, scene);
+  return {
+    base: base ? { url: url({ file: base.whole }), frame: base.frame, face: base.face, made: base.made === true } : null,
+    uses: castOf(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })),
+    voice: voice && { url: url(voice), seconds: voice.seconds },
+    still: isStill(project, scene),
+  };
+}
 
 // What the page needs to show for each shot.
 export function describeMedia(project) {
@@ -148,13 +230,15 @@ export function describeMedia(project) {
     const clip = currentClip(project, scene);
     return [scene.id, {
       picture: url(picture),
+      checks: picture?.checks ?? [],
       clip: still ? null : url(clip),
       ready: !!(still ? picture : clip),
       // Shown greyed out while a changed shot waits to be made again.
       oldPicture: picture || stage ? null : url(m.pictures.at(-1)),
       made: { picture: picture?.made, clip: still ? undefined : clip?.made },
       uses: project.options.kind === 'nostalgia' ? usedIn(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })) : [],
-      waits: !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
+      ...(isScenes(project.options) && describeScene(project, scene, url)),
+      waits: project.options.kind !== 'nostalgia' && !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
       clips: stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
       recording: url(m.recording),

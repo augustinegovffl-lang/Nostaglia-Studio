@@ -26,6 +26,7 @@
   <div class="layout">
     <aside class="sidebar">
       <button id="new" class="primary wide">New video</button>
+      <button id="new-scenes" class="wide">Open the scene editor</button>
       <ul id="project-list" class="project-list"></ul>
     </aside>
 
@@ -73,16 +74,16 @@
               <div class="row" id="setup-buttons"></div>
               <div id="setup-save"></div>
             </details>
-            <details class="not-nostalgia">
+            <details class="not-nostalgia not-scenes">
               <summary id="assets-summary">Your pictures, videos and characters</summary>
               <div id="new-assets"></div>
             </details>
           </div>
-          <details class="for-nostalgia">
+          <details class="for-hero">
             <summary>Saved characters and things</summary>
             <p class="hint">Naming one in your text is enough. Tick them yourself only to choose something else.</p>
             <div id="new-library"></div>
-            <div class="row"><button type="button" id="first-test">Make a test picture</button><span class="hint">One hillside scene with what you ticked, three versions to choose from. No idea needed.</span></div>
+            <div class="row for-nostalgia"><button type="button" id="first-test">Make a test picture</button><span class="hint">One hillside scene with what you ticked, three versions to choose from. No idea needed.</span></div>
           </details>
           <div class="fields not-own no-setup">
             <label class="not-film">Length
@@ -135,6 +136,7 @@
         <div class="card" id="film" hidden></div>
 
         <div id="workspace">
+          <div id="masters" class="card for-nostalgia" hidden></div>
           <div class="card actions" id="actions">
             <p id="todo"></p>
             <div class="row">
@@ -143,20 +145,30 @@
             </div>
           </div>
 
+          <details class="card for-hero" id="library-card">
+            <summary>References: characters, vehicles, environments, objects and visual styles</summary>
+            <p class="hint for-scenes">Tick what belongs in this video. Write a name in the text of a scene to have it there. The first character is in every scene.</p>
+            <p class="hint for-nostalgia">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. An environment that is the only one, and a visual style, count for every scene.</p>
+            <div id="library"></div>
+          </details>
+
           <div class="between"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
           <div id="about" class="for-film"></div>
           <div class="for-own">
             <p class="hint">Fix any word that was heard wrong. Empty a line to leave it out.</p>
             <div id="lines" class="lines"></div>
           </div>
+          <div class="for-scenes">
+            <div id="scene-people" class="card people"></div>
+            <div id="scene-strip" class="strip"></div>
+            <article id="scene" class="card shot scene"></article>
+            <details class="card" id="scene-world-card">
+              <summary>The whole video: light, place, voice and finish</summary>
+              <div id="scene-world"></div>
+            </details>
+          </div>
           <div id="shots" class="shots"></div>
-          <button id="add-shot" class="not-own">Add a shot</button>
-
-          <details class="card for-nostalgia">
-            <summary>Characters and things from your game</summary>
-            <p class="hint">Tick what belongs in this video. Write HERO for the first character, and the names of the others in the description of a picture. A place that is the only one is used in every scene.</p>
-            <div id="library"></div>
-          </details>
+          <button id="add-shot" class="not-own not-scenes">Add a shot</button>
 
           <details class="card for-3d">
             <summary>Characters</summary>
@@ -170,19 +182,19 @@
             <div id="episode-panel"></div>
           </details>
 
-          <details class="card with-setup">
+          <details class="card with-setup not-scenes">
             <summary>Settings of this video</summary>
             <p class="hint">Only for this video. The look, the camera and the voice change your shots right away. The rest counts when you write new shots from the idea.</p>
             <div id="project-setup" class="parts"></div>
           </details>
-          <details class="card with-setup not-nostalgia" id="project-assets-card">
+          <details class="card with-setup not-nostalgia not-scenes" id="project-assets-card">
             <summary>Your pictures, videos and characters</summary>
             <div id="project-assets"></div>
           </details>
 
           <details class="card">
             <summary id="voice-title">Voice, music and look</summary>
-            <label class="for-ai not-own"><span id="people-title">What stays the same in every shot</span>
+            <label class="for-ai not-own not-scenes"><span id="people-title">What stays the same in every shot</span>
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
@@ -221,7 +233,7 @@
               </label>
             </div>
             <label class="tick for-memory no-setup"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
-            <label class="tick for-ai not-own"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
+            <label class="tick for-ai not-own not-scenes"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick no-setup"><input type="checkbox" id="captions"> Show the words on screen</label>
             <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add sound effects</label>
             <div class="row" id="music"></div>

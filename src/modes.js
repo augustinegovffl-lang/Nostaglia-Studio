@@ -17,6 +17,7 @@ const IDEA = 'memory';
 const PICTURE = 'star';
 const CLIP = 'own';
 const HERO = 'nostalgia';
+const SCENES = 'scenes';
 const REAL = ['real', 'film', 'camcorder', 'super8', 'disposable'];
 const DRAWN = Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage);
 const AI = Object.keys(LOOKS).filter((id) => !LOOKS[id].stage && id !== 'blend');
@@ -94,6 +95,18 @@ export const MODES = {
       seconds: 30,
     },
   },
+  // Every scene starts from a picture and is directed, see direct.js.
+  scenes: {
+    name: 'Scene Editor',
+    line: 'Your own characters and pictures, brought to life',
+    starts: [SCENES],
+    looks: AI,
+    what: 'videos in which the viewer meets a character',
+    ask: 'What happens between you and the character?',
+    example: 'I find Moss waiting at the old bus stop. He slowly recognises me, and then he hugs me',
+    options: { look: 'real', firstPerson: true, movement: 'all', pace: 'calm', voice: '', captions: false },
+    setup: { characters: '', animation: '', places: '', camera: '', story: '', narration: '', seconds: 15 },
+  },
   custom: {
     name: 'Custom Creation',
     line: 'Every choice is yours',
@@ -108,7 +121,7 @@ export const MODES = {
 };
 
 const TEXTS = ['characters', 'animation', 'places', 'camera', 'story', 'narration'];
-export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'narrator', 'effects', 'year', 'quality', 'sameLook'];
+export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'narrator', 'effects', 'year', 'quality', 'sameLook', 'guided', 'redraw', 'approve', 'detail'];
 const LENGTH = { least: 5, most: 90 };
 const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 

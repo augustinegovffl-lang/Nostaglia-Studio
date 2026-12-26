@@ -1,0 +1,201 @@
+// Paints the pictures of one long take. Made one from the other, pictures drift: the face changes, grain adds up, and the hero is
+// painted a second time next to the first. So every scene is put together from the same few parts (src/parts.js) and from the
+// person's own pictures, and afterwards everything but the hero is the approved place itself, pixel for pixel.
+import fs from 'node:fs';
+import path from 'node:path';
+import { newSeed, PICTURE, REFERENCES } from './comfy.js';
+import { layCanOver, layOver, plainCanvas, viewOf } from './film.js';
+import { heroOf, nameIn, usedIn } from './library.js';
+import { lookAtPicture } from './look.js';
+import { mediaDir } from './shot-files.js';
+import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPrompt, placeOnly, realCanPrompt } from './nostalgia.js';
+import { canOf, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
+import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, uncover } from './pixels.js';
+import { NO_TEXT } from './storyboard.js';
+
+const warn = (text) => ({ level: 'warn', text });
+const note = (text) => ({ level: 'note', text });
+
+// The seed somebody set for a scene or for the whole video. n: which try it is, so that three tries are three pictures.
+export function seedFor(project, scene, n = 0) {
+  const set = scene?.seed ?? project.options.seed;
+  return set == null ? newSeed() : (set + n) % 2 ** 31;
+}
+
+const sheetOf = (refs, uses, project) => [...new Set(refs.map((r) => r.image))].map((n) => {
+  const shows = refs.filter((r) => r.image === n).map((r) => { const u = uses.find((x) => x.id === r.id); return { type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, size: u.size, hero: u === heroOf(project), views: 1 }; });
+  return { kind: shows[0].type === 'character' ? 'characters' : 'things', shows };
+});
+// One picture of everything in a scene that isn't part of a take, or in a place: characters first, then things, the look last.
+export function ownRefs(project, uses, limit) {
+  const order = ['character', 'vehicle', 'prop', 'place', 'style'];
+  const all = uses.filter((u) => u.pictures?.length).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)).slice(0, 4);
+  const refs = placeRefs(all.map((u) => ({ id: u.id, file: u.pictures[0] })), limit);
+  return { refs, sheets: sheetOf(refs, all, project) };
+}
+
+// How often a can is painted until one can be cut out.
+const TRIES = 3;
+
+// What making a part would send, before it is made: [{ says, prompt, refs, … }]. Shown in the page too.
+export async function planPart(project, part, limit) {
+  const { options, masters = {}, uses = [] } = project;
+  const star = heroOf(project);
+  const mine = project.prompts?.[part.kind];
+  const from = (list) => placeRefs(list.filter((r) => r.file).map((r) => ({ by: 'you', ...r })), limit);
+  if (part.kind === 'hero') {
+    const refs = from([masters.hero && { role: 'master', name: 'The picture you chose', file: masters.hero, by: 'app' }, ...(star && !(masters.hero && star.person) ? star.pictures : []).map((file) => ({ role: 'character', name: star.name, file }))].filter(Boolean).slice(0, 4));
+    return [{ says: 'Making the character', refs, prompt: mine || heroAlonePrompt({ star, refs, people: options.people, noText: NO_TEXT }) }];
+  }
+  if (part.kind === 'hand') {
+    const can = canOf(project);
+    const refs = placeRefs([{ role: 'guide', name: 'A drawing by the app, for the size and the grip', file: null, by: 'app' }, ...(can?.pictures ?? []).slice(0, 3).map((file) => ({ role: 'thing', name: can.name, file, by: 'you' }))], limit);
+    const own = refs.slice(1).map((r) => r.where);
+    return [{ says: 'Making the can in your hand', refs, prompt: mine || realCanPrompt({ light: options.light, about: can?.description, own: own.length ? own.join(' and ') : null, noText: NO_TEXT }) }];
+  }
+  const { head } = part;
+  const vehicle = placeUses(project, head).find((u) => u.type === 'vehicle');
+  const clear = (file, by, name) => {
+    const refs = from([{ role: 'place', name, file: file ?? 'later', by }, vehicle && { role: 'thing', name: vehicle.name, file: vehicle.pictures[0] }].filter(Boolean));
+    return { says: 'Clearing the place', clears: true, refs, prompt: mine || [noHeroPrompt(''), vehicle && `Image 2 shows the ${vehicle.name.toLowerCase()}. The vehicle in image 1 is exactly this one, with the same shape and colours, in the same spot, whole and empty.`, NO_TEXT].filter(Boolean).join(' ') };
+  };
+  if (masters.place) return /^master-place-bare-/.test(masters.place) ? [] : [clear(masters.place, 'app', 'The picture you chose')];
+  const words = placeOnly(head.visual, uses);
+  const { refs, sheets } = ownRefs(project, words ? placeUses(project, head) : [...usedIn(project, head)].filter((u) => !CAN.test(u.name)), limit);
+  const prompt = heroPicturePrompt({ visual: words || heroOnly(head.visual), hero: options.people, light: options.light, sheets, nameIn, noText: NO_TEXT });
+  const first = { says: 'Making the place', refs: refs.map((r) => ({ ...r, by: 'you', name: uses.find((u) => u.id === r.id).name })), prompt: words && mine ? mine : prompt };
+  return words ? [first] : [first, clear(null, 'app', 'The picture before')];
+}
+
+// Makes one part. paint(says, { prompt, from, seed }, file) makes one picture with FLUX. Returns what is saved in project.parts.
+export async function makePart({ project, part, paint, limit }) {
+  // With a seed that is set, every new try of the same part takes the next one.
+  const tries = (project.partVersions?.[part.name] ?? []).filter((v) => v.key === part.key).length;
+  const at = (f) => path.join(mediaDir(project.id), f);
+  const stamp = `${part.name}-${Date.now()}`;
+  const done = (more) => ({ key: part.key, kind: part.kind, title: part.title, approved: false, checks: [], ...more });
+  const steps = await planPart(project, part, limit);
+
+  if (part.kind === 'hero') {
+    const file = `${stamp}.png`;
+    const made = await paint(steps[0].says, { prompt: steps[0].prompt, from: await filesOf(project, steps[0].refs), seed: seedFor(project, null, tries) }, file);
+    const alone = await cutOut(at(file), at(`cut-${stamp}.png`));
+    fs.rmSync(at(`cut-${stamp}.png`), { force: true });
+    return done({ file, made, checks: alone ? [] : [warn('The background is not plain, so parts of it can end up in the scenes. Make it again if you see that.')] });
+  }
+
+  if (part.kind === 'hand') {
+    const [base, drawn, real, file] = [`canvas-${stamp}.png`, `drawn-${stamp}.png`, `real-${stamp}.png`, `${stamp}.png`];
+    await plainCanvas(at(base), PICTURE);
+    await layCanOver(at(base), at(drawn), project.options.light);
+    const [guide, ...others] = steps[0].refs;
+    const refs = [{ ...guide, file: drawn }, ...others];
+    const from = await filesOf(project, refs);
+    const checks = [];
+    // The app's own drawing, cut out: it says where the can belongs, and it is what is left when no painted one can be cut out.
+    const want = await cutOut(at(drawn), at(file), { holes: true });
+    let made;
+    let box = null;
+    for (let n = 0; n < TRIES && !box; n += 1) {
+      made = await paint(n ? 'The can did not come out clean, making it once more' : steps[0].says, { prompt: steps[0].prompt, from, seed: seedFor(project, null, tries + n) }, real);
+      box = await cutHeld(at(real), at(file), want);
+    }
+    if (!box) checks.push(warn('None of the painted cans could be cut out cleanly, so this is the plain drawing by the app. Press "Make another one" to try again.'));
+    // What is approved is what goes into the scenes, not the picture it was cut from.
+    const shown = `held-${stamp}.png`;
+    await layOver(at(base), at(shown), { file: at(file), x: 0, y: 0, width: PICTURE.width });
+    fs.rmSync(at(base), { force: true });
+    if (!canOf(project)) checks.push(note('Drawn by the app, because you have no picture of a can. Add one under Objects to use yours.'));
+    return done({ file, shown, made, checks });
+  }
+
+  const file = `${stamp}.png`;
+  const chosen = project.masters?.place;
+  if (!steps.length) {
+    fs.copyFileSync(at(chosen), at(file));
+    return done({ file, checks: await emptyChecks(at(file)) });
+  }
+  let made;
+  let source = null;
+  if (chosen) {
+    source = `uncovered-${stamp}.png`;
+    await uncover(at(chosen), at(source));
+  }
+  for (const step of steps) {
+    const last = step === steps.at(-1);
+    if (!step.clears) {
+      const name = last ? file : `start-${stamp}.png`;
+      made = await paint(step.says, { prompt: step.prompt, from: await filesOf(project, step.refs), seed: seedFor(project, null, tries) }, name);
+      source = name;
+      continue;
+    }
+    // Whether everybody is really gone is looked at, and one more try is made by itself.
+    for (let n = 0; n < 2; n += 1) {
+      const [first, ...others] = step.refs;
+      const raw = `raw-${n}-${stamp}.png`;
+      made = await paint(n ? 'Somebody is still there, clearing the place once more' : step.says, { prompt: step.prompt, from: await filesOf(project, [{ ...first, file: source }, ...others]), seed: seedFor(project, null, tries + n) }, raw);
+      await matchLight(at(raw), at(source), at(file));
+      const checks = await emptyChecks(at(file));
+      if (!chosen && await difference(at(raw), at(source)) < 1.5) checks.push(warn('Nothing was taken out of the picture, so somebody may still be there.'));
+      if (!checks.length || n) return done({ file, made, from: source, checks });
+    }
+  }
+  return done({ file, made, checks: await emptyChecks(at(file)) });
+}
+async function emptyChecks(file) {
+  return [
+    await hasCan(file) && warn('There is still a can or a hand in the place. Every scene would show it too.'),
+    (await lookAtPicture(file))?.face && warn('There still seems to be somebody in the place.'),
+  ].filter(Boolean);
+}
+
+// The last steps of every scene, without any AI: the place comes back as it was, and the can is laid into the viewer's hand.
+export async function finishPicture(project, raw, target, { keep, over }) {
+  const at = (f) => path.join(mediaDir(project.id), f);
+  let result = null;
+  let from = raw;
+  if (keep) {
+    const kept = over ? `without-${target}` : target;
+    result = await keepPlace(at(raw), at(keep.place), at(kept), { most: keep.most ?? Infinity });
+    // Painted all over, so there is nothing left to put back. The light is still the same.
+    if (result.share > 0.9) await matchLight(at(raw), at(keep.place), at(kept));
+    from = kept;
+  }
+  if (over) await layOver(at(from), at(target), { ...over, file: at(over.file) });
+  else if (from !== target) fs.copyFileSync(at(from), at(target));
+  return { ...result, without: over ? from : undefined };
+}
+
+// Makes the picture of one scene. Returns what is saved with the version.
+export async function takePicture({ project, scene, file, paint, limit, hand, tries = 0 }) {
+  const at = (f) => path.join(mediaDir(project.id), f);
+  const plan = await planScene(project, scene, { limit });
+  const i = project.scenes.indexOf(scene);
+  // The place from where the camera is now.
+  const view = `view-${file}`;
+  await viewOf(at(plan.place.file), at(view), { ...PICTURE, ...plan.camera });
+  const refs = await filesOf(project, plan.refs, 1);
+  const raw = `raw-${file}`;
+  const made = await paint(`Making picture ${i + 1} of ${project.scenes.length}`, { prompt: plan.prompt, from: [view, ...refs], seed: seedFor(project, scene, tries) }, raw);
+
+  // Nobody holds a can equally high all the time. It always comes in from the right edge and the bottom, so the arm is never cut off.
+  const width = Math.round(PICTURE.width * (1 + (i % 4) * 0.05));
+  const over = carriesCan(scene.visual) && hand ? { file: hand.file, x: PICTURE.width - width, y: Math.round(PICTURE.height * (1 - width / PICTURE.width)) + (i % 3) * 16, width } : undefined;
+  const keep = { place: view, ...(Number.isFinite(plan.most) && { most: plan.most }) };
+  const { share, extra, beside, without } = await finishPicture(project, raw, file, { keep, over });
+
+  const checks = [];
+  if (plan.shown && share < 0.01) checks.push(warn('The character does not seem to be in this picture. Try again.'));
+  if (share > 0.9) checks.push(note('The model painted the whole picture new, so the place can differ a little here.'));
+  if (plan.unsized) checks.push(note('None of the character\'s pictures shows the whole body on a plain background, so the size of the can comes from words only. Look whether it is large enough.'));
+  if (extra) checks.push(note(`The model painted ${extra === 1 ? 'something' : `${extra} things`} that nobody asked for, such as a second character or can. The app took it out.`));
+  const faces = (await lookAtPicture(at(file)))?.faces ?? 0;
+  const others = plan.refs.filter((r) => r.role === 'other').length;
+  if (plan.shown && (faces > 1 + others || (beside && !others && !scene.prompt && share <= 0.9))) checks.push(warn('There may be a second character in this picture. If so, press "Try a different picture".'));
+  if (limit < REFERENCES && plan.refs.length >= limit) checks.push(note('The AI engine is still open from before the update, so several of your pictures shared one. Restart your Mac to send each of them at full size.'));
+  if (tooLong(plan.prompt)) checks.push(warn('The text for the model is too long, so its end is not read. Make the description shorter.'));
+  return {
+    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), keep, ...(over && { over }), sent: [{ role: 'place', name: 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
+    raw, without, checks, bare: plan.place.file,
+  };
+}

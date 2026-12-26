@@ -1,11 +1,12 @@
-// The panel with characters, vehicles, props and places that can be used in any video.
+// The panel with characters, vehicles, environments, objects and visual styles that can be used in any video.
 import { el } from './dom.js';
 
 const TYPES = {
   character: ['Characters', 'Add a character', 'Everyone keeps the same face, shape, clothes and cartoon style in every scene. The first one you use is the hero.'],
   vehicle: ['Vehicles', 'Add a vehicle', ''],
-  prop: ['Props', 'Add a prop', ''],
-  place: ['Places', 'Add a place', ''],
+  place: ['Environments', 'Add an environment', ''],
+  prop: ['Objects', 'Add an object', ''],
+  style: ['Visual styles', 'Add a visual style', 'A picture with the light, colours and mood you want. Nothing else is copied from it.'],
 };
 const SIZE = 'Such as: half a metre tall, 20 litres';
 const MOST = 8;
@@ -53,7 +54,7 @@ export function libraryPanel(box, { api, used, use, safely }) {
 
   function form(type) {
     let files = [];
-    const name = el('input', { maxLength: 40, placeholder: { character: 'The driver', vehicle: 'Red jeep', prop: 'Fuel can', place: 'The green hills' }[type] });
+    const name = el('input', { maxLength: 40, placeholder: { character: 'The driver', vehicle: 'Red jeep', prop: 'Fuel can', place: 'The green hills', style: 'Red evening' }[type] });
     const description = el('input', { maxLength: 400, placeholder: 'Only what the pictures don\'t make clear' });
     const game = el('input', { maxLength: 60, placeholder: 'Everything with the same game belongs together' });
     const person = el('input', { type: 'checkbox' });

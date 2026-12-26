@@ -1,0 +1,103 @@
+// One picture to try things out, before a whole story is made from the same references, and the report about it: what was sent, with
+// which settings, how long it took and how much memory it needed.
+import { el, pick } from './dom.js';
+
+const gb = (bytes) => `${(bytes / 2 ** 30).toFixed(1)} GB`;
+const time = (s) => (s < 90 ? `${Math.round(s)} seconds` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
+const DETAIL = { best: 'Best', balanced: 'Balanced', fast: 'Fast' };
+
+// The report as lines: [[what, value], …]. made: how a picture was made, as the app saved it.
+export function reportOf(made) {
+  const { measured: m, sent = [], from = [] } = made;
+  const lines = [];
+  if (m) {
+    lines.push(['Generation time', `${time(m.seconds)}, with loading the model`]);
+    lines.push(['Most memory, picture model', m.model ? gb(m.model) : 'Not measured']);
+    if (m.mac) {
+      lines.push(['Most memory, whole Mac', `${gb(m.mac.most)} of ${gb(m.mac.total)} (${gb(m.mac.before)} before it started)`]);
+      if (m.mac.swapMost !== undefined) lines.push(['Moved to the disk meanwhile', gb(Math.max(0, m.mac.swapMost - m.mac.swapBefore))]);
+    } else lines.push(['Most memory, whole Mac', 'Not measured']);
+  } else lines.push(['Time and memory', 'Not recorded for this picture']);
+  const yours = sent.filter((r) => r.by === 'you').length;
+  lines.push(['Pictures sent', `${from.length} at once${yours ? `, ${yours} of them your originals` : ''}`]);
+  if (m?.arrived) lines.push(['Pictures the model received', `${m.arrived.length}: ${m.arrived.map(([w, h]) => `${w}×${h}`).join(', ')}`]);
+  if (made.redrawn !== undefined) lines.push(['Character redrawn first', made.redrawn ? 'Yes' : 'No']);
+  if (made.detail) lines.push(['Size of the references', DETAIL[made.detail] ?? made.detail]);
+  lines.push(['Seed', String(made.seed)], ['Model', `${made.model}, ${made.steps} steps, ${made.width}×${made.height}`]);
+  return lines;
+}
+export const reportList = (made) => el('dl', { class: 'report' }, reportOf(made).flatMap(([what, value]) => [el('dt', { textContent: what }), el('dd', { textContent: value })]));
+
+const load = (src) => new Promise((resolve) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => resolve(null); img.src = src; });
+
+// The result, everything that was sent, and the report in one picture, so that there is only one file to send to somebody.
+export async function saveReport({ title, name, picture, sent, made }) {
+  const [result, ...refs] = await Promise.all([picture, ...sent.map((r) => r.url)].map(load));
+  const canvas = el('canvas', { width: 1800, height: 1500 });
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  const fit = (img, x, y, w, h) => {
+    if (!img) return;
+    const k = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+    c.drawImage(img, x, y, img.naturalWidth * k, img.naturalHeight * k);
+  };
+  const font = (size, bold) => { c.font = `${bold ? '600 ' : ''}${size}px -apple-system, Helvetica, Arial, sans-serif`; };
+  const wrap = (text, x, y, width, line, most) => {
+    let row = '';
+    let n = 0;
+    for (const word of text.split(' ')) {
+      if (c.measureText(`${row}${word}`).width > width && row) { c.fillText(row, x, y); y += line; row = ''; n += 1; if (n >= most) return y; }
+      row += `${word} `;
+    }
+    c.fillText(row, x, y);
+    return y + line;
+  };
+  c.fillStyle = '#221f1b';
+  font(34, true); c.fillText(title, 40, 60);
+  fit(result, 40, 90, 720, 1337);
+  let y = 60;
+  font(24, true); c.fillText('What the model was given', 800, y);
+  refs.forEach((img, i) => {
+    const x = 800 + i * 240;
+    fit(img, x, y + 20, 225, 400);
+    font(17); wrap(`Image ${i + 1}: ${sent[i].name} (${sent[i].by === 'you' ? 'original' : 'by the app'})`, x, y + 448, 220, 22, 3);
+  });
+  y = 590;
+  for (const [what, value] of reportOf(made)) {
+    font(20, true); c.fillText(what, 800, y);
+    font(20); y = wrap(value, 1130, y, 630, 26, 3) + 8;
+  }
+  font(20, true); c.fillText('Exact words', 800, y + 16);
+  font(16); wrap(made.prompt, 800, y + 46, 960, 21, Math.floor((1470 - y - 46) / 21));
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  const link = el('a', { href: URL.createObjectURL(blob), download: `${name}.png` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// The panel. scenes: [{ s, i, refs }]; at: the chosen one. use(id) chooses, start() makes the picture.
+export function testPanel({ scenes, at, picture, busy, ready, asks, picks, thumb, forced, changed, use, start, close, compare, save, report }) {
+  const { s, refs, left } = scenes.find((x) => x.s.id === at);
+  return el('section', { class: 'test' }, [
+    el('div', { class: 'between' }, [el('h3', { textContent: 'One test picture' }), el('button', { class: 'quiet', textContent: 'Close', onclick: close })]),
+    el('p', { class: 'hint', textContent: 'Only this one scene is made. The first time, the app makes the empty place for it and asks you about that. Then it makes the picture and stops.' }),
+    pick('Scene', { '': scenes.map((x) => [x.s.id, `${x.i + 1}. ${x.s.title} (${x.refs.length} ${x.refs.length === 1 ? 'picture' : 'pictures'})`]) }, at, use),
+    el('label', {}, ['What the picture shows (write HERO for your character)', el('textarea', { value: s.visual, rows: 4, maxLength: 900, onchange: (e) => { s.visual = e.target.value; changed(); } })]),
+    el('strong', { textContent: `Sent to the model: ${refs.length} of 4 pictures` }),
+    el('div', { class: 'sents' }, refs.map(thumb)),
+    ...picks,
+    ...(refs.length < 4 ? [el('p', { class: 'hint', textContent: 'To fill all four, add more pictures of your character under References below, or choose another scene.' })] : []),
+    ...(left.length ? [el('p', { class: 'hint', textContent: `Not sent: ${left.map((l) => `${l.name}. ${l.why}`).join(' ')}` })] : []),
+    ...(forced ? [el('p', { class: 'warn', textContent: 'The character is still redrawn first, because there is no picture of it, or because it is marked as a real person.' })] : []),
+    el('label', {}, ['Seed, locked for this scene', el('input', { type: 'number', min: 0, max: 2147483647, value: s.seed ?? '', onchange: (e) => { if (e.target.value === '') return; s.seed = Number(e.target.value); changed(); } })]),
+    el('p', { class: 'hint', textContent: 'The same seed, words and pictures give the same picture again. Set for you: best quality, your original pictures, character redrawing off.' }),
+    ...(asks ? [el('p', { class: 'hint', textContent: 'First look at the pictures above and say yes to them.' })] : [el('div', { class: 'row' }, [el('button', { class: 'primary big', textContent: picture ? 'Make it again with this seed' : 'Make this one picture', disabled: busy || !ready, onclick: start })])]),
+    ...(picture ? [
+      el('div', { class: 'tested' }, [
+        el('img', { src: picture, alt: s.title }),
+        el('div', {}, [...(report ? [reportList(report)] : []), el('div', { class: 'row' }, [el('button', { textContent: 'Compare with yours', onclick: compare }), ...(report ? [el('button', { textContent: 'Save the report as a picture', onclick: save })] : [])])]),
+      ]),
+    ] : []),
+  ]);
+}

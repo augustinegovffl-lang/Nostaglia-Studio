@@ -1,0 +1,152 @@
+// The scene editor at work: who is in a scene, which pictures a new one is copied from, the person's own starting picture, and
+// what is evened out when the clips are joined.
+import fs from 'node:fs';
+import path from 'node:path';
+import { heroOf, nameIn } from './library.js';
+import { isScenes, matchPrompt, calledBy, poseKey, scenePicturePrompt } from './direct.js';
+import { cropPicture, meanColour, referenceSheet } from './film.js';
+import { addVersion, mediaDir, mediaOf } from './shot-files.js';
+import { fingerprint, LOOKS, NO_TEXT } from './storyboard.js';
+import { PICTURE } from './comfy.js';
+import { CAMERAS } from '../public/scene-words.js';
+
+const VIEWS = 4;
+const USES_BASE = ['mine', 'blend'];
+export const baseOf = (project, scene) => (USES_BASE.includes(scene.start) ? mediaOf(project, scene.id).base || null : null);
+
+// A photo of a real person is only ever zoomed. The face finder also finds faces of made-up characters, so somebody can say that
+// nobody in the picture is real.
+export const showsSomebodyReal = (project, scene) => { const base = baseOf(project, scene); return !!base?.face && !base.made; };
+
+// The characters and things in a scene, the main character first: the chosen one, and everything else that its text names.
+export function castOf(project, scene) {
+  const uses = (project.uses ?? []).filter((u) => !['place', 'style'].includes(u.type));
+  const { who } = scene.direct;
+  const main = who === 'nobody' ? null : uses.find((u) => u.id === who) || heroOf(project);
+  const text = `${scene.visual} ${scene.motion}`;
+  const others = uses.filter((u) => u !== main && (who !== 'nobody' || u.type !== 'character') && nameIn(u.name).test(text));
+  return [main, ...others.filter((u) => u.type === 'character'), ...others.filter((u) => u.type !== 'character')].filter(Boolean).slice(0, VIEWS);
+}
+
+export function sceneKey(project, scene) {
+  const base = baseOf(project, scene);
+  if (scene.start === 'mine') return fingerprint('mine 1', base?.crop);
+  const { options: o } = project;
+  const cast = castOf(project, scene).map((u) => [u.name, u.description, !!u.person, !!u.drawn, u.size, u.pictures]);
+  const place = (project.uses ?? []).find((u) => u.type === 'place');
+  return fingerprint('scene 1', scene.start, scene.visual, poseKey(scene), cast, base?.crop,
+    base ? null : [o.lighting, scene.direct.elsewhere ? '' : o.place, o.look, o.style, o.sameLook, place?.pictures, ...(styleOf(project) ? [styleOf(project)] : [])]);
+}
+
+// The picture that shows the look, when somebody added one.
+const styleOf = (project) => (project.uses ?? []).find((u) => u.type === 'style')?.pictures[0];
+const at = (project, file) => path.join(mediaDir(project.id), file);
+
+// Up to four small pictures side by side. One character alone is shown from every side; with others, each gets fewer.
+async function sheetOf(project, cast) {
+  if (!cast.length) return null;
+  const spare = VIEWS - cast.length;
+  const shown = cast.map((c, i) => ({ ...c, pictures: c.pictures.slice(0, i ? 1 : 1 + spare) }));
+  const pictures = shown.flatMap((c) => c.pictures);
+  let [file] = pictures;
+  if (pictures.length > 1) {
+    file = `sheet-${fingerprint(pictures)}.png`;
+    if (!fs.existsSync(at(project, file))) await referenceSheet(pictures.map((f) => at(project, f)), at(project, file));
+  }
+  return { file, cast: shown.map(({ pictures: p, ...c }) => ({ ...c, views: p.length })) };
+}
+
+// What the picture model gets for a scene: a prompt, and a few pictures (limit). The character always comes from the supplied
+// pictures and never from an earlier scene, so it can't change a little more with every scene.
+export async function scenePicture(project, scene, currentPicture, limit = 2) {
+  const { options } = project;
+  const base = baseOf(project, scene);
+  if (USES_BASE.includes(scene.start) && !base) throw new Error(`Add your own picture to "${scene.title}" first, or let the app make one from your words.`);
+  const cast = castOf(project, scene);
+  const sheet = await sheetOf(project, cast);
+  const says = calledBy(cast, nameIn);
+  const from = [];
+  const add = (file) => from.push(file); // gives its number in the prompt
+  if (base) add(base.crop);
+  if (sheet) sheet.image = add(sheet.file);
+  let place = null;
+  if (!base && !scene.direct.elsewhere && options.sameLook && from.length < 2) {
+    const saved = (project.uses ?? []).find((u) => u.type === 'place')?.pictures[0];
+    // The nearest scene before it in the same place that starts from a picture of its own.
+    let earlier = null;
+    for (let i = project.scenes.indexOf(scene) - 1; i >= 0; i -= 1) {
+      const s = project.scenes[i];
+      const picture = currentPicture(project, s);
+      if (picture && s.start !== 'follow') earlier = picture.file;
+      if (s.direct.elsewhere) break;
+    }
+    const file = earlier || saved;
+    if (file) place = { image: add(file), saved: !earlier };
+  }
+  const style = !base && from.length < limit && styleOf(project) ? { image: add(styleOf(project)) } : null;
+  return { prompt: scenePicturePrompt({ scene, options, style, look: LOOKS[options.look].prompt, base: base && 1, sheet, place, says, noText: NO_TEXT }), from };
+}
+
+// The current picture once more, with the character as it is in the supplied pictures.
+export async function matchedPicture(project, scene, current) {
+  const [main] = castOf(project, scene);
+  if (main?.type !== 'character') throw new Error('Add the character to this video first.');
+  const sheet = await sheetOf(project, [main]);
+  return { prompt: matchPrompt(sheet.cast), from: [current.file, sheet.file] };
+}
+
+// ---------- The person's own picture ----------
+const clamp = (v, least, most, usual) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.min(most, Math.max(least, Number(v))) : usual);
+export const cleanFrame = (f = {}) => ({ x: clamp(f.x, 0, 1, 0.5), y: clamp(f.y, 0, 1, 0.5), zoom: clamp(f.zoom, 1, 3, 1) });
+
+// Cuts the tall part out of somebody's picture. Gives the new file's name.
+export async function cutBase(projectId, sceneId, whole, frame) {
+  const crop = `base-${sceneId.replaceAll('-', '').slice(0, 8)}-${Date.now()}.png`;
+  const dir = mediaDir(projectId);
+  await cropPicture(path.join(dir, whole), path.join(dir, crop), { ...PICTURE, ...frame });
+  return crop;
+}
+export function setBase(project, scene, base) {
+  const m = mediaOf(project, scene.id);
+  const old = m.base;
+  if (old && old.whole !== base.whole) fs.rmSync(at(project, old.whole), { force: true });
+  m.base = base;
+  if (!USES_BASE.includes(scene.start)) scene.start = 'mine';
+  scene.follows = false;
+  useBase(project, scene);
+}
+// A scene that starts from the picture as it is needs nothing made. The version is a copy, because old versions are cleaned up.
+export function useBase(project, scene) {
+  const m = mediaOf(project, scene.id);
+  const key = sceneKey(project, scene);
+  if (scene.start !== 'mine' || !m.base || m.pictures.some((v) => v.key === key)) return;
+  const file = m.base.crop.replace(/^base-/, 'picture-own-');
+  fs.copyFileSync(at(project, m.base.crop), at(project, file));
+  addVersion(project, scene.id, 'picture', { file, own: true, key });
+}
+
+// ---------- The same colours in every scene ----------
+const MOST = 0.7; // how much of a difference is taken away
+// One gain for each colour, from the picture that a scene starts with to the one the first scene in that place starts with. Scenes
+// that carry on from each other get the same, so nothing jumps between them. Small, because different things have different colours.
+export function evenOut(colours, scenes) {
+  let first = null;
+  let now = null;
+  return scenes.map((scene, i) => {
+    if (i && scene.start === 'follow' && !scene.direct.elsewhere) return now;
+    if (!first || scene.direct.elsewhere) {
+      first = colours[i];
+      now = null;
+      return now;
+    }
+    const gains = colours[i].map((v, k) => 1 + (Math.min(1.25, Math.max(0.8, (first[k] + 8) / (v + 8))) - 1) * MOST);
+    now = gains.every((g) => Math.abs(g - 1) < 0.02) ? null : gains.map((g) => Math.round(g * 1000) / 1000);
+    return now;
+  });
+}
+export async function finishOf(project, pictures) {
+  if (!isScenes(project.options)) return [];
+  const { even, sway, finish } = project.options;
+  const tones = even ? evenOut(await Promise.all(pictures.map((p) => meanColour(at(project, p.file)))), project.scenes) : [];
+  return project.scenes.map((s, i) => ({ tone: tones[i] || null, sway, finish, kind: CAMERAS[s.direct.camera].sway }));
+}

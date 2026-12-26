@@ -43,9 +43,9 @@ const make = (ending, ...args) => {
 };
 const picture = make('png', '-f', 'lavfi', '-i', 'color=red:s=300x400', '-frames:v', '1');
 
-test('there are six modes, and every one starts with a look it knows', async () => {
+test('there are seven modes, and every one starts with a look it knows', async () => {
   const { modes, presets } = (await call('GET', '/api/modes')).body;
-  assert.deepEqual(modes.map((m) => m.name), ['In This Town', 'Cinematic Gaming Nostalgia', 'First-Person POV', 'Cartoon Shorts', 'Cinematic Shorts', 'Custom Creation']);
+  assert.deepEqual(modes.map((m) => m.name), ['In This Town', 'Cinematic Gaming Nostalgia', 'First-Person POV', 'Cartoon Shorts', 'Cinematic Shorts', 'Scene Editor', 'Custom Creation']);
   assert.deepEqual(presets, []);
   for (const m of modes.filter((x) => x.id !== 'town')) {
     assert.ok(m.looks.includes(m.settings.options.look), m.name);
@@ -98,7 +98,7 @@ test('a gaming video is made without any words', async () => {
   assert.equal(p.modeName, 'Cinematic Gaming Nostalgia');
   assert.equal(p.scenes.length, 6);
   assert.ok(p.scenes.every((s) => s.narration === '' && s.durationSec === 5 && !s.still));
-  assert.match(promptOf(comfy.log.at(-1)).prompt, /^A tall photograph taken by somebody standing upright.*Leave out the cartoon hero/);
+  assert.match(promptOf(comfy.log.at(-1)).prompt, /^(A tall photograph taken by somebody standing upright|Image 1 is one frame of a film|Image 1 is a photograph of a place with nobody in it)/);
 });
 
 test('characters and a style picture reach only the shots of their own video', async () => {
@@ -170,7 +170,7 @@ test('settings can be saved as a preset or as a mode, with their characters', as
     assert.equal((await fetch(base + p.assets[0].url)).status, 200);
   }
   const { body: left } = await call('DELETE', `/api/presets/${two.saved}`, {});
-  assert.equal(left.modes.length, 6);
+  assert.equal(left.modes.length, 7);
   const kept = await get(byMode.id);
   assert.equal(kept.setup.base, 'cartoon', 'a video outlives the mode it was made in');
   assert.equal((await call('POST', `/api/projects/${byMode.id}/runs`, { kind: 'write' })).status, 202);

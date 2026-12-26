@@ -1,10 +1,12 @@
 // Joins the finished clips into one 1080x1920 video with narration, captions, natural
 // sound and optional music. Everything runs in FFmpeg on this computer.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { pythonPath } from './local.js';
+import { sizeOf } from './pixels.js';
 import { writeTune, writeNoise } from './sounds.js';
 import { FFMPEG, ffmpegCaps, run } from './video.js';
 
@@ -68,6 +70,80 @@ export async function referenceSheet(files, target) {
   await run(FFMPEG(), [...quiet, ...files.flatMap((f) => ['-i', f]), '-filter_complex', `${parts.join(';')};${row}${files.length > 1 ? `hstack=inputs=${files.length}` : 'null'}[out]`, '-map', '[out]', '-frames:v', '1', target]);
 }
 
+// A supplied picture as the picture model gets it: whole, not larger than needed, and on plain grey where it is see-through.
+const GREY = '0xd9d9d9';
+export const plainReference = (source, target, { width, height }) => run(FFMPEG(), [...quiet, '-i', source, '-filter_complex',
+  `[0:v]format=rgba,scale=${width}:${height}:flags=lanczos,setsar=1[p];color=${GREY}:s=${width}x${height}[b];[b][p]overlay=format=rgb:shortest=1,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+export const plainCanvas = (target, { width, height }) => run(FFMPEG(), [...quiet, '-f', 'lavfi', '-i', `color=${GREY}:s=${width}x${height}`, '-frames:v', '1', target]);
+
+// Somebody with a can in front of the chest, as wide as the body: how large it is can't be said in words. hero and can are
+// { file, left, top, width, height } from cutOut in pixels.js; without a can it is the app's own drawing.
+export async function sizeGuide(hero, can, target) {
+  const [width, height] = [768, 1152];
+  const cut = ({ left, top, width: w, height: h }) => `crop=iw*${w}:ih*${h}:iw*${left}:ih*${top}`;
+  const shape = async ({ file, width: w, height: h }) => { const size = await sizeOf(file); return [size.width * w, size.height * h]; };
+  const whole = { file: CAN_ALONE, left: 0, top: 0, width: 1, height: 1 };
+  const [[w, h], [cw, ch]] = await Promise.all([hero, can ?? whole].map(shape));
+  const scale = Math.min((width - 60) / w, (height - 60) / h);
+  const [manW, manH] = [w * scale, h * scale].map(Math.round);
+  const canW = Math.round(Math.max(manH * 0.23, manW * 0.5));
+  const canH = Math.round((canW * ch) / cw);
+  await run(FFMPEG(), [...quiet, '-i', hero.file, '-i', (can ?? whole).file, '-filter_complex',
+    `[0:v]format=rgba,${cut(hero)},scale=${manW}:${manH}:flags=lanczos[h];[1:v]format=rgba,${cut(can ?? whole)},scale=${canW}:${canH}:flags=lanczos[c];color=${GREY}:s=${width}x${height}[b];`
+    + `[b][h]overlay=(W-w)/2:(H-h)/2:format=rgb:shortest=1[m];[m][c]overlay=(W-w)/2:${Math.round((height - manH) / 2 + manH * 0.36)}:format=rgb,format=rgb24[out]`,
+    '-map', '[out]', '-frames:v', '1', target]);
+}
+
+// The upper part of a scene: its sky, hills and light, and the hero's face. With the whole scene as an example, the picture model
+// repeats the pose and the camera position too.
+export const skyOf = (picture, target) => run(FFMPEG(), [...quiet, '-i', picture, '-vf', 'crop=iw:trunc(ih*0.45/2)*2:0:0', '-frames:v', '1', target]);
+
+// A full-size fuel can in a fist, laid over a scene. It is a little darker or paler with the light of the scene.
+const CAN_LIGHT = { red: 'colorbalance=rm=.06:bm=-.05', golden: 'null', dusk: 'eq=brightness=-0.12:saturation=0.75', misty: 'eq=saturation=0.75' };
+const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'held-can.png');
+export const layCanOver = (scene, target, light) => run(FFMPEG(), [...quiet, '-i', scene, '-i', HELD_CAN,
+  '-filter_complex', `[1:v]format=rgba,split[c][a];[a]alphaextract[m];[c]format=gbrp,${CAN_LIGHT[light]},format=gbrp[l];[l][m]alphamerge[can];[0:v]scale=672:1248:flags=lanczos,format=rgba[s];[s][can]overlay=format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+
+// A place seen from closer by, or turned a little. blur is what a camera does to the things behind somebody who stands close.
+export async function viewOf(place, target, { width, height, zoom, x, y, blur }) {
+  const [w, h] = [width / zoom, height / zoom].map((v) => Math.round(v / 2) * 2);
+  await run(FFMPEG(), [...quiet, '-i', place, '-vf', `scale=${width}:${height}:flags=lanczos,crop=${w}:${h}:(iw-${w})*${x}:(ih-${h})*${y},scale=${width}:${height}:flags=lanczos,setsar=1${blur ? `,gblur=sigma=${blur.toFixed(2)}` : ''}`, '-frames:v', '1', target]);
+}
+// Without a file, it is the can alone.
+const CAN_ALONE = path.join(path.dirname(HELD_CAN), 'can.png');
+export const layOver = (picture, target, { file = CAN_ALONE, x, y, width }) => run(FFMPEG(), [...quiet, '-i', picture, '-i', file,
+  '-filter_complex', `[1:v]format=rgba,scale=${width}:-1:flags=lanczos[top];[0:v]format=rgba[s];[s][top]overlay=${x}:${y}:format=rgb,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+
+// The box around somebody on a plain background, whose colour is that of the upper corners.
+export async function boxOf(file) {
+  const [w, h] = [168, 312];
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${w}:${h}:flags=area,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+  const at = (x, y) => [0, 1, 2].map((c) => stdout[(y * w + x) * 3 + c]);
+  const plain = [at(2, 2), at(w - 3, 2)];
+  const other = (x, y) => Math.min(...plain.map((p) => at(x, y).reduce((sum, v, c) => sum + Math.abs(v - p[c]), 0))) > 60;
+  // A few stray pixels are not somebody.
+  const columns = Array.from({ length: w }, (_, x) => Array.from({ length: h }, (__, y) => other(x, y)).filter(Boolean).length > h * 0.04);
+  const rows = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (__, x) => other(x, y)).filter(Boolean).length > w * 0.04);
+  if (!columns.includes(true) || !rows.includes(true)) return { left: 672 * 0.3, right: 672 * 0.7, top: 1248 * 0.08, bottom: 1248 * 0.95 };
+  const scale = 672 / w;
+  return { left: columns.indexOf(true) * scale, right: (columns.lastIndexOf(true) + 1) * scale, top: rows.indexOf(true) * scale, bottom: (rows.lastIndexOf(true) + 1) * scale };
+}
+
+// The tall part of somebody's own picture. x and y say which part, from 0 to 1, and zoom how close.
+export const cropPicture = (source, target, { width, height, x, y, zoom }) => {
+  const w = `(min(iw,ih*${width}/${height})/${zoom})`;
+  const h = `(min(ih,iw*${height}/${width})/${zoom})`;
+  return run(FFMPEG(), [...quiet, '-i', source, '-vf', `crop='${w}':'${h}':'(iw-${w})*${x}':'(ih-${h})*${y}':exact=1,scale=${width}:${height}:flags=lanczos,setsar=1`, '-frames:v', '1', target]);
+};
+// Large enough to cut a sharp part out of later.
+export const cleanWhole = (source, target) => convertPicture(source, target, "scale='min(2560,iw)':'min(2560,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
+
+// The average red, green and blue of a picture, 0 to 255.
+export async function meanColour(file) {
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'scale=32:32:flags=area,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+  return [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < stdout.length; i += 3) sum += stdout[i]; return sum / (stdout.length / 3); });
+}
+
 // The last picture of a clip, so the next one can carry on from exactly there.
 export const lastFrame = (clip, target, { width, height }) =>
   run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `scale=${width}:${height}:flags=lanczos`, '-update', '1', target]);
@@ -116,6 +192,23 @@ export function captionPieces(text, from, to) {
   });
 }
 
+// The same colours in every scene, the small movements of somebody's head, and a soft film finish.
+const SWAY = { stand: [6, 9, 0.23, 0.31], walk: [14, 20, 0.95, 1.9], run: [26, 38, 1.4, 2.8] }; // sideways and up, in pixels and times a second
+function finishing({ tone, sway = 'none', kind = 'stand', finish }) {
+  const { width, height } = FILM;
+  const done = [];
+  if (tone) done.push(`format=gbrp,lutrgb=${['r', 'g', 'b'].map((c, i) => `${c}='clip(val*${tone[i]},0,255)'`).join(':')}`);
+  if (sway !== 'none') {
+    const [x, y, fx, fy] = SWAY[kind];
+    const much = sway === 'strong' ? 2 : 1;
+    const edge = Math.ceil((Math.max(x * height / width, y) * much * 1.5) / 2) * 4; // at double size, so that it moves smoothly
+    const wave = (size, f) => `${(size * much * 2).toFixed(1)}*(0.75*sin(2*PI*${f}*t)+0.25*sin(2*PI*${(f * 0.37).toFixed(3)}*t+1))`;
+    done.push(`scale=${width * 2 + edge * 2}:-2:flags=bilinear,crop=${width * 2}:${height * 2}:x='(iw-ow)/2+${wave(x, fx)}':y='(ih-oh)/2+${wave(y, fy)}',scale=${width}:${height}:flags=area`);
+  }
+  if (finish) done.push('format=yuv420p,unsharp=5:5:0.45:5:5:0,noise=c0s=2:c0f=t');
+  return done.map((f) => `,${f}`).join('');
+}
+
 // Slowly zoom in or out of a picture, a different way each time. Working at double size keeps it smooth.
 function moveStill(i, frames) {
   const { width, height, fps } = FILM;
@@ -132,6 +225,7 @@ export async function videoCodec() {
   return ['-c:v', 'mpeg4', '-q:v', '2'];
 }
 
+// finish of a shot: { tone, sway, kind, finish }, see finishing. narrator.captions: words appear when they are said.
 // narrator: { voices: [{ file, seconds } or null for each shot], place } for one voice over all shots, see placeLines in narration.js.
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
 export async function joinFilm({ shots, narrator = null, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
@@ -155,25 +249,33 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
   const parts = [];
   let total = 0;
   let spokenAt = [];
+  const starts = []; // the second at which each shot begins
   if (narrator) {
     const lengths = [];
-    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds) * fps) / fps);
+    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds - (shot.after ? 1 / fps : 0)) * fps - 0.01) / fps);
     const { at, last } = narrator.place(narrator.voices.map((v) => v?.seconds || 0), lengths);
     spokenAt = narrator.voices.map((v, i) => v && { file: v.file, at: at[i] }).filter(Boolean);
     shots.at(-1).least = last;
+    // With words on screen, they appear when they are said.
+    let from = 0;
+    shots.forEach((shot, i) => { if (narrator.captions && at[i] !== null) shot.wordsFrom = Math.max(0, at[i] - from); from += lengths[i]; });
   }
   try {
     for (const [i, shot] of shots.entries()) {
       onStep(i);
       const clip = shot.still ? { seconds: 0, audio: false } : await probe(shot.clip);
+      // A clip that carries on from the one before starts with that one's last picture, which was just seen.
+      const skip = shot.after ? 1 / fps : 0;
+      clip.seconds = Math.max(0, clip.seconds - skip);
       const speech = shot.voice;
       const spoken = speech ? pace.lead + (await probe(speech)).seconds + pace.tail : 0;
       // Memories hold the last frame when the words are longer than the clip. Stories follow the voice,
       // so there are no pauses between the sentences.
       // The last picture stays a moment, so the ending lands.
       const length = story && speech ? Math.max(spoken, shot.least || 0, i === shots.length - 1 ? ENDING : 0) : Math.max(shot.still ? shot.seconds : clip.seconds, spoken, shot.least || 0);
-      const frames = Math.ceil(length * fps);
+      const frames = Math.ceil(length * fps - 0.01); // 5.041667 seconds are 121 frames, and one more would stand still
       const seconds = frames / fps;
+      starts.push(Math.round(total * 100) / 100);
       total += seconds;
 
       let words = [];
@@ -181,7 +283,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
         words = story
           ? (speech && shot.parts?.length ? shot.parts : [{ text: shot.narration, start: 0, end: speech ? spoken - pace.tail - pace.lead : seconds }])
             .flatMap((p) => captionPieces(p.text, p.start + (speech ? pace.lead : 0), p.end + (speech ? pace.lead : 0)))
-          : [{ text: shot.narration, start: 0, end: seconds }];
+          : [{ text: shot.narration, start: Math.min(shot.wordsFrom ?? 0, seconds - 0.5), end: seconds }];
         words.at(-1).end = seconds;
         try {
           for (const [n, w] of words.entries()) {
@@ -199,7 +301,8 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       const fades = story ? [] : [i === 0 && 'fade=t=in:d=0.4', i === shots.length - 1 && `fade=t=out:st=${(seconds - 0.6).toFixed(3)}:d=0.6`].filter(Boolean);
       let picture = shot.still
         ? `[0:v]${moveStill(i, frames)},setsar=1`
-        : `[0:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+        : `[0:v]fps=${fps}${skip ? ',trim=start_frame=1,setpts=PTS-STARTPTS' : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+      if (shot.finish) picture += finishing({ ...shot.finish, sway: shot.still ? 'none' : shot.finish.sway });
       // The magic word hits the picture too: it jumps closer and shakes until the word is over.
       const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
       if (hits.length) {
@@ -211,9 +314,16 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       });
       const filters = [`${picture},trim=duration=${seconds},${[...fades, 'format=yuv420p'].join(',')}[v]`];
       const natural = clip.audio ? '0:a' : `${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a`;
-      const fadeOut = clip.audio ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
-      filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},afade=t=in:d=0.05${fadeOut},apad,atrim=duration=${seconds}[n]`);
+      const flowsOn = !!shots[i + 1]?.after;
+      const fadeOut = clip.audio && !flowsOn ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
+      filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9}${skip ? `,atrim=start=${skip.toFixed(4)},asetpts=PTS-STARTPTS` : ''},afade=t=in:d=${shot.after ? 0.6 : 0.05}${fadeOut},apad,atrim=duration=${seconds}[n]`);
       const mix = ['[n]'];
+      // The sound of the clip before fades out under this one, played backwards from the join, so the wind has no gap either.
+      const old = shot.after && await probe(shot.after);
+      if (old?.audio) {
+        filters.push(`[${add('-sseof', '-0.7', '-i', shot.after)}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},areverse,afade=t=out:d=0.6,apad,atrim=duration=${seconds}[before]`);
+        mix.push('[before]');
+      }
       if (speech) {
         filters.push(`[${add('-i', speech)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${pace.lead * 1000}:all=1,apad,atrim=duration=${seconds}[s]`);
         mix.push('[s]');
@@ -257,7 +367,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
     await run(FFMPEG(), [...args, ...FINISH, target], { cwd: workDir, timeoutMs: 600000 });
     // The same video without the music, for adding a song in TikTok or YouTube while posting.
     if (tune && plain) await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', '-map', '0:v', '-map', '0:a', '-af', even, ...FINISH, plain], { cwd: workDir, timeoutMs: 600000 });
-    return { warnings: [...warnings], plain: !!(tune && plain), seconds: Math.round(total * 10) / 10 };
+    return { warnings: [...warnings], plain: !!(tune && plain), starts, seconds: Math.round(total * 10) / 10 };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

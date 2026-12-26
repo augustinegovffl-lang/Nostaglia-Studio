@@ -54,7 +54,8 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
   return { setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text) };
 }
 
-// delay: how long each job takes, in ms.
+// delay: how long each job takes, in ms. Set paint(inputs, target, fileOf) to decide what a picture shows; it returns false to leave it
+// to the stand-in. fileOf(name) gives the uploaded picture.
 export async function fakeComfy(dir, { delay = 30 } = {}) {
   const jobs = new Map();
   const uploads = new Map();
@@ -67,9 +68,13 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     const body = Buffer.concat(chunks);
     const json = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
     if (url.pathname === '/system_stats') return json({});
+    if (url.pathname === '/object_info/NostalgiaTake') return json(state.oldEngine ? {} : { NostalgiaTake: {} });
+    if (url.pathname === '/object_info/NostalgiaEdit') return json(state.oldEngine ? {} : { NostalgiaEdit: {} });
     if (url.pathname === '/upload/image') {
       const name = /filename="([^"]+)"/.exec(body.toString('latin1'))[1];
       uploads.set(name, body.length);
+      const start = body.indexOf('\r\n\r\n', body.indexOf('filename="')) + 4;
+      fs.writeFileSync(path.join(dir, `up-${name}`), body.subarray(start));
       return json({ name, subfolder: '', type: 'input' });
     }
     if (url.pathname === '/prompt') {
@@ -110,16 +115,22 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     }
     n += 1;
     const colour = `0x${crypto.createHash('md5').update(String(n)).digest('hex').slice(0, 6)}`;
-    const [node, { inputs }] = Object.entries(job.prompt).find(([, v]) => ['RunnerGenerate', 'RunnerEdit', 'LTX2MLXGenerate'].includes(v.class_type));
+    const [node, { inputs }] = Object.entries(job.prompt).find(([, v]) => ['RunnerGenerate', 'RunnerEdit', 'NostalgiaEdit', 'LTX2MLXGenerate', 'NostalgiaTake'].includes(v.class_type));
     const size = `${inputs.width}x${inputs.height}`;
     const video = !!inputs.num_frames;
     const filename = `${n}.${video ? 'mp4' : 'png'}`;
+    const given = (node) => path.join(dir, `up-${job.prompt[node[0]].inputs.image}`);
     if (video) {
       const seconds = inputs.num_frames / inputs.frame_rate;
       ffmpeg('-f', 'lavfi', '-i', `testsrc2=s=${size}:r=24:d=${seconds}`, '-f', 'lavfi', '-i', `sine=frequency=200:duration=${seconds}`,
         '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(dir, filename));
-    } else ffmpeg('-f', 'lavfi', '-i', `color=${colour}:s=${size}`, '-frames:v', '1', path.join(dir, filename));
-    job.entry = { status: { status_str: 'success' }, outputs: { [video ? node : '4']: { images: [{ filename, subfolder: 'nostalgia-studio', type: 'output' }] } } };
+    } else if (!state.paint?.(inputs, path.join(dir, filename), given)) {
+      // The can in the hand comes back as it was drawn, a little brighter.
+      if (/the fist/.test(inputs.prompt) && inputs.image) ffmpeg('-i', given(inputs.image), '-vf', `eq=brightness=0.02,scale=${size.replace('x', ':')}`, '-frames:v', '1', path.join(dir, filename));
+      else ffmpeg('-f', 'lavfi', '-i', `color=${colour}:s=${size}`, '-frames:v', '1', path.join(dir, filename));
+    }
+    const report = job.prompt[node].class_type === 'NostalgiaEdit' && { [node]: { report: [JSON.stringify({ pictures: ['image', 'image_2', 'image_3', 'image_4'].filter((k) => inputs[k]).map(() => [640, 1152]), memory: 9e9 })] } };
+    job.entry = { status: { status_str: 'success' }, outputs: { ...report, [video ? node : '4']: { images: [{ filename, subfolder: 'nostalgia-studio', type: 'output' }] } } };
   }
 
   server.listen(Number(process.env.FAKE_COMFY_PORT) || 0, '127.0.0.1');

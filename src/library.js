@@ -1,4 +1,4 @@
-// Profiles that can be used again in any video: characters, vehicles, props and places, each with the
+// Profiles that can be used again in any video: characters, vehicles, props, places and looks (style), each with the
 // pictures somebody supplied. A video gets its own copy of the profiles it uses, so changing or deleting
 // one later never changes a video that is finished.
 import fs from 'node:fs';
@@ -6,7 +6,7 @@ import path from 'node:path';
 import * as store from './storage.js';
 import { mediaDir } from './shot-files.js';
 
-export const TYPES = ['character', 'vehicle', 'prop', 'place'];
+export const TYPES = ['character', 'vehicle', 'prop', 'place', 'style'];
 export const MAX_PICTURES = 8;
 const root = () => path.join(store.dataDir(), 'library');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -45,7 +45,7 @@ function cleanName(value, id) {
 // drawn: the character stays a flat drawing with outlines. Otherwise it becomes a 3D figure.
 // game: what belongs together, so that naming the character or the game brings in the vehicle, props and place too.
 export function createProfile({ type, name, description, person, drawn, size, game }) {
-  if (!TYPES.includes(type)) throw fail('Choose a character, vehicle, prop or place.');
+  if (!TYPES.includes(type)) throw fail('Choose a character, vehicle, object, environment or visual style.');
   const profile = { id: store.newId(), type, name: cleanName(name), description: text(description, 400), game: text(game, 60), size: text(size, 120), pictures: [], ...(type === 'character' && person === true && { person: true }), ...(type === 'character' && drawn === true && { drawn: true }), createdAt: new Date().toISOString() };
   store.writeJson(fileOf(profile.id), profile);
   return profile;
@@ -179,11 +179,11 @@ export function stopUsing(project, id) {
 export const heroOf = (project) => (project.uses ?? []).find((u) => u.type === 'character') || null;
 
 // Which profiles belong in a scene: the hero where it says HERO, everything else where its name is written.
-// With only one place, every scene happens there.
+// With only one place, every scene happens there. A visual style counts for all of them.
 export const nameIn = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu');
 export function usedIn(project, scene) {
   const uses = project.uses ?? [];
   const hero = heroOf(project);
   const places = uses.filter((u) => u.type === 'place');
-  return uses.filter((u) => (u === hero && /\bHERO\b/.test(scene.visual)) || nameIn(u.name).test(scene.visual) || (places.length === 1 && u === places[0]));
+  return uses.filter((u) => (u === hero && /\bHERO\b/.test(scene.visual)) || nameIn(u.name).test(scene.visual) || (places.length === 1 && u === places[0]) || u.type === 'style');
 }
