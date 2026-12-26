@@ -72,8 +72,12 @@ export async function referenceSheet(files, target) {
 
 // A supplied picture as the picture model gets it: whole, not larger than needed, and on plain grey where it is see-through.
 const GREY = '0xd9d9d9';
-export const plainReference = (source, target, { width, height }) => run(FFMPEG(), [...quiet, '-i', source, '-filter_complex',
-  `[0:v]format=rgba,scale=${width}:${height}:flags=lanczos,setsar=1[p];color=${GREY}:s=${width}x${height}[b];[b][p]overlay=format=rgb:shortest=1,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
+// A square out of a picture, such as a face. x, y, size in pixels; what lies outside of the picture is empty.
+export const cutSquare = (source, target, { x, y, size }) => run(FFMPEG(), [...quiet, '-i', source, '-vf',
+  `format=rgba,pad=iw+${2 * size}:ih+${2 * size}:${size}:${size}:color=${GREY},crop=${size}:${size}:${x + size}:${y + size}`, '-frames:v', '1', target]);
+export const plainReference = (source, target, { width, height, sharper = false }) => run(FFMPEG(), [...quiet, '-i', source, '-filter_complex',
+  // Never squeezed: what is over at the sides, less than 16 pixels, is cut off. Something enlarged gets its edges back.
+  `[0:v]format=rgba,scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1${sharper ? ',unsharp=5:5:0.6:5:5:0' : ''}[p];color=${GREY}:s=${width}x${height}[b];[b][p]overlay=format=rgb:shortest=1,format=rgb24[out]`, '-map', '[out]', '-frames:v', '1', target]);
 export const plainCanvas = (target, { width, height }) => run(FFMPEG(), [...quiet, '-f', 'lavfi', '-i', `color=${GREY}:s=${width}x${height}`, '-frames:v', '1', target]);
 
 // Somebody with a can in front of the chest, as wide as the body: how large it is can't be said in words. hero and can are
@@ -168,7 +172,7 @@ export const cleanPicture = (source, target, { width, height }) =>
 
 // Keep all of a picture that is only copied from, but not larger than the models can use.
 export const cleanReference = (source, target) =>
-  convertPicture(source, target, "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=16");
+  convertPicture(source, target, "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease");
 
 // big: false for a full sentence, true for story words in the middle, 'low' to keep them off a face.
 export const drawCaption = (text, out, big) =>

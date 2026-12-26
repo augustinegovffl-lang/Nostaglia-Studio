@@ -15,6 +15,7 @@ import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
 import { changeMotion, linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
+import { WAYS } from './ways.js';
 import { FILM, joinFilm, lastFrame, layOver, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
@@ -41,7 +42,8 @@ export const activeRun = (projectId) => runs.find((r) => r.projectId === project
 
 // tries: how many versions to make of every missing picture. again: the file of a picture or clip to make once more,
 // from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false }) {
+// compare: that one scene in every way there is, see src/ways.js.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
@@ -58,7 +60,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (again !== null && !recipeOf(project, kind, sceneId, again)) throw Object.assign(new Error('How that one was made was not saved.'), { status: 404 });
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = {
-    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
+    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
     instruction: String(instruction).trim().slice(0, 500), workingOn: null, stopping: false, kill: null,
   };
   runs.push(run);
@@ -149,6 +151,7 @@ async function perform(run) {
   if (run.kind === 'clip' && !run.again && inScenes(store.getProject(run.projectId).options)) return makeScene(run, run.sceneId);
   if (run.kind === 'picture') {
     if (starNeeded(store.getProject(run.projectId))) await makeStar(run);
+    if (run.compare) return compareWays(run);
     if (!run.again && await waitsForYes(run)) return;
     run.total = run.again ? 1 : run.tries;
     for (; run.done < run.total; run.done += 1) await makePicture(run, run.sceneId);
@@ -221,7 +224,7 @@ async function waitsForYes(run) {
   const asks = toApprove(project);
   run.done = 0;
   if (!parts.some((p) => asks.some((a) => a.name === p.name))) return false;
-  change(run, (p) => { p.waiting = { kind: run.kind, sceneId: run.sceneId, tries: run.tries, ...(run.ask && { ask: true }) }; });
+  change(run, (p) => { p.waiting = { kind: run.kind, sceneId: run.sceneId, tries: run.tries, ...(run.ask && { ask: true }), ...(run.compare && { compare: true }) }; });
   return true;
 }
 
@@ -602,12 +605,12 @@ async function engineLimit(run) {
 }
 // Makes one picture with FLUX and keeps how, for src/take.js.
 const painter = (run, sceneId) => {
-  const paint = async (says, { prompt, from, seed }, name) => {
+  const paint = async (says, { prompt, from, seed, width, height, steps }, name) => {
     let job;
     const started = Date.now();
     await generate(run, async () => {
       const project = store.getProject(run.projectId);
-      job = { ...pictureGraph({ prompt, seed, images: await Promise.all(from.map((f) => uploadFrom(project, f))) }), from };
+      job = { ...pictureGraph({ prompt, seed, width, height, steps, images: await Promise.all(from.map((f) => uploadFrom(project, f))) }), from };
       return { label: says, job };
     }, path.join(mediaDir(run.projectId), name));
     remember('picture', (Date.now() - started) / 1000);
@@ -622,6 +625,56 @@ async function makeParts(run, part) {
   check(run)();
   change(run, (p) => setPart(p, part.name, made));
 }
+// The same scene, words and seed in every way there is. One that fails, for example because the memory isn't enough, doesn't stop the others.
+async function compareWays(run) {
+  const { sceneId } = run;
+  change(run, (p) => {
+    const scene = p.scenes[position(p, sceneId)];
+    Object.assign(p.options, { way: 'plain', approve: true });
+    if (!inTake(p, scene)) p.options.place = true;
+    scene.seed ??= p.options.seed ?? newSeed();
+  });
+  if (await waitsForYes(run)) return;
+  const media = (f) => path.join(mediaDir(run.projectId), f);
+  change(run, (p) => {
+    for (const { file } of p.compared?.ways ?? []) if (file) fs.rmSync(media(file), { force: true });
+    p.compared = { sceneId, ways: [] };
+  });
+  const ids = Object.keys(WAYS);
+  run.total = ids.length;
+  for (const [n, id] of ids.entries()) {
+    run.workingOn = { sceneId, what: 'picture' };
+    const limit = await engineLimit(run);
+    const saved = store.getProject(run.projectId);
+    const project = { ...saved, options: { ...saved.options, way: id } };
+    const file = `compare-${id}-${Date.now()}.png`;
+    const paint = painter(run, sceneId);
+    let result;
+    try {
+      const { made, checks, bare, without } = await takePicture({ project, scene: project.scenes[position(project, sceneId)], file, limit, hand: partNamed(project, 'hand'), paint: (_, job, name) => paint(`Version ${n + 1} of ${ids.length}: ${WAYS[id].title}`, job, name) });
+      result = { id, file, made, checks, bare, without };
+    } catch (err) {
+      check(run)();
+      if (err instanceof Stopped) throw err;
+      console.error(err);
+      result = { id, error: err.message };
+    }
+    change(run, (p) => { p.compared.ways.push(result); });
+    run.done += 1;
+  }
+}
+// The version somebody likes best becomes the picture of its scene, and the way every scene is made from now on.
+export function chooseWay(project, id) {
+  const chosen = project.compared?.ways.find((w) => w.id === id && w.file);
+  const scene = project.scenes.find((s) => s.id === project.compared?.sceneId);
+  if (!chosen || !scene) throw Object.assign(new Error('That version no longer exists.'), { status: 404 });
+  project.options.way = id;
+  const { made, checks, bare, without } = chosen;
+  const file = `picture-${shortId(scene.id)}-${Date.now()}.png`;
+  fs.copyFileSync(path.join(mediaDir(project.id), chosen.file), path.join(mediaDir(project.id), file));
+  addVersion(project, scene.id, 'picture', { file, key: keyOfPicture(project, scene), made, checks, bare, without });
+}
+
 async function makePicture(run, sceneId) {
   for (;;) {
     const project = store.getProject(run.projectId);
@@ -672,8 +725,8 @@ async function makePicture(run, sceneId) {
     const { options } = project;
     key = keyOfPicture(project, project.scenes[i]);
     const current = currentPicture(project, scene);
-    const make = async (label, { prompt, seed = seedFor(project, scene, triesOf(project, sceneId, key)), from = [] }) => {
-      job = { ...pictureGraph({ prompt, seed, images: await Promise.all(from.map((f) => uploadFrom(project, f))) }), from };
+    const make = async (label, { prompt, seed = seedFor(project, scene, triesOf(project, sceneId, key)), from = [], width, height, steps }) => {
+      job = { ...pictureGraph({ prompt, seed, width, height, steps, images: await Promise.all(from.map((f) => uploadFrom(project, f))) }), from };
       return { label, job };
     };
     const limit = (await canCopyFour()) ? REFERENCES : 2;

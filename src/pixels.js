@@ -349,6 +349,20 @@ export async function cutOut(picture, target, { holes = false } = {}) {
   return { left: left / w, top: top / h, width: (right - left + 1) / w, height: (bottom - top + 1) / h, area: area / n };
 }
 
+// Where the head of somebody is who stands alone in a picture: { x, y, size } of a square, in pixels. cut: the cut-out, and box what
+// cutOut says about it. Null when it isn't seen from head to feet, because then the face is large already.
+export async function headOf(cut, box) {
+  const { width, height } = await sizeOf(cut);
+  const tall = box.height * height;
+  if (tall < box.width * width * 1.3) return null;
+  const size = Math.round(tall * 0.34);
+  const top = Math.round(box.top * height);
+  const pixels = await read(cut, { width, height, alpha: true });
+  let [sum, count] = [0, 0];
+  for (let y = top; y < top + size * 0.7; y += 1) for (let x = 0; x < width; x += 1) if (pixels[(y * width + x) * 4 + 3] > 128) { sum += x; count += 1; }
+  return count ? { x: Math.round(sum / count - size / 2), y: Math.round(top - size * 0.06), size } : null;
+}
+
 // ---------- The can in the viewer's hand ----------
 // The model doesn't keep to the drawing: it lights the background, and paints the can higher or smaller. So the edge is looked for in the
 // picture itself. The background runs in from the top and the left, where nothing is held, and may change slowly, as light on a wall does.

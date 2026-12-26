@@ -6,6 +6,7 @@ import { currentPart, inTake, missingFor, neededParts, planScene, setPart, toApp
 import { planAlone } from './runs.js';
 import { planPart } from './take.js';
 import { withoutCan, carriesCan } from './nostalgia.js';
+import { WAYS } from './ways.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -46,7 +47,7 @@ export async function describePlan(project) {
       });
     }
   }
-  return { limit, parts, scenes, missing: await missingFor(project), waiting: project.waiting ?? null, asks: [...asks] };
+  return { limit, parts, scenes, missing: await missingFor(project), waiting: project.waiting ?? null, asks: [...asks], ways: Object.entries(WAYS).map(([id, { title, about }]) => ({ id, title, about })) };
 }
 
 // ---------- Approving, choosing and replacing the shared parts ----------

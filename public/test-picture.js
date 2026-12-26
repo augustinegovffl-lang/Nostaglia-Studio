@@ -26,9 +26,61 @@ export function reportOf(made) {
   lines.push(['Seed', String(made.seed)], ['Model', `${made.model}, ${made.steps} steps, ${made.width}×${made.height}`]);
   return lines;
 }
+const short = (made) => {
+  const { measured: m } = made;
+  return [m && time(m.seconds), m?.model && gb(m.model), `${made.width}×${made.height}`, `${made.from.length} pictures`].filter(Boolean).join(' · ');
+};
 export const reportList = (made) => el('dl', { class: 'report' }, reportOf(made).flatMap(([what, value]) => [el('dt', { textContent: what }), el('dd', { textContent: value })]));
 
 const load = (src) => new Promise((resolve) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => resolve(null); img.src = src; });
+
+const download = async (canvas, name) => {
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  const link = el('a', { href: URL.createObjectURL(blob), download: `${name}.png` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+
+// All versions of one scene next to each other, with what each of them took. ways: [{ id, title, about, picture, made, checks, error }]
+export function comparedPanel({ title, ways, busy, now, look, use, save }) {
+  const good = ways.filter((w) => w.picture);
+  return el('section', { class: 'test' }, [
+    el('h3', { textContent: `Which one is best? ${title}` }),
+    el('p', { class: 'hint', textContent: 'The same words and seed every time. Tap a picture to see it large next to yours. The one you choose is how every scene is made from then on. Nothing else is made until you say so.' }),
+    el('div', { class: 'ways' }, ways.map((w) => el('div', { class: 'way' }, [
+      el('strong', { textContent: w.title }),
+      w.picture ? el('button', { class: 'plain', 'aria-label': `See ${w.title} large`, onclick: () => look(good.indexOf(w)) }, [el('img', { src: w.picture, alt: w.title })]) : el('p', { class: 'warn', textContent: `Did not work: ${w.error}` }),
+      ...(w.made ? [el('span', { class: 'hint', textContent: short(w.made) })] : []),
+      el('span', { class: 'hint', textContent: w.about }),
+      ...(w.checks ?? []).filter((c) => c.level === 'warn').map((c) => el('p', { class: 'warn', textContent: c.text })),
+      ...(w.picture ? [el('button', { textContent: 'Use this one', disabled: busy, onclick: () => use(w.id) })] : []),
+    ]))),
+    ...(good.length ? [el('div', { class: 'row' }, [el('button', { textContent: 'Save them all as one picture', onclick: save })])] : []),
+    ...(now && now !== 'plain' ? [el('p', { class: 'hint', textContent: `Chosen: ${ways.find((w) => w.id === now)?.title ?? now}` })] : []),
+  ]);
+}
+
+// One file with everything, so that there is only one to send to somebody.
+export async function saveCompared({ title, ways, refs }) {
+  const pictures = await Promise.all([...ways.map((w) => w.picture), ...refs.map((r) => r.url)].map((url) => (url ? load(url) : null)));
+  const [wide, high, gap] = [480, 892, 30];
+  const canvas = el('canvas', { width: gap + ways.length * (wide + gap), height: high + 620 });
+  const c = canvas.getContext('2d');
+  const font = (size, bold) => { c.font = `${bold ? '600 ' : ''}${size}px -apple-system, Helvetica, Arial, sans-serif`; };
+  const fit = (img, x, y, w, h) => { if (!img) return; const k = Math.min(w / img.naturalWidth, h / img.naturalHeight); c.drawImage(img, x, y, img.naturalWidth * k, img.naturalHeight * k); };
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = '#221f1b'; font(34, true); c.fillText(title, gap, 52);
+  ways.forEach((w, i) => {
+    const x = gap + i * (wide + gap);
+    font(26, true); c.fillText(w.title, x, 105, wide);
+    fit(pictures[i], x, 125, wide, high);
+    font(21); c.fillText(w.made ? short(w.made) : 'Did not work', x, high + 160, wide);
+    if (w.made?.measured?.mac) c.fillText(`Whole Mac: ${gb(w.made.measured.mac.most)} · seed ${w.made.seed} · ${w.made.steps} steps`, x, high + 190, wide);
+  });
+  font(26, true); c.fillText('Your pictures', gap, high + 250);
+  refs.forEach((r, i) => { fit(pictures[ways.length + i], gap + i * 330, high + 275, 300, 290); font(19); c.fillText(r.name, gap + i * 330, high + 592, 300); });
+  await download(canvas, `Compared, ${title}`);
+}
 
 // The result, everything that was sent, and the report in one picture, so that there is only one file to send to somebody.
 export async function saveReport({ title, name, picture, sent, made }) {
@@ -70,10 +122,7 @@ export async function saveReport({ title, name, picture, sent, made }) {
   }
   font(20, true); c.fillText('Exact words', 800, y + 16);
   font(16); wrap(made.prompt, 800, y + 46, 960, 21, Math.floor((1470 - y - 46) / 21));
-  const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
-  const link = el('a', { href: URL.createObjectURL(blob), download: `${name}.png` });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  await download(canvas, name);
 }
 
 // The panel. scenes: [{ s, i, refs }]; at: the chosen one. use(id) chooses, start() makes the picture.

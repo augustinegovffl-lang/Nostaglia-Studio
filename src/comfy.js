@@ -17,9 +17,10 @@ export const newSeed = () => crypto.randomInt(2 ** 31);
 // The video model only makes 8k+1 frames.
 export const framesFor = (seconds) => Math.max(1, Math.round((seconds * FPS) / 8)) * 8 + 1;
 
+// width, height, steps: only when they differ from the usual ones.
 // images: what the picture is copied from, up to four. More than two need the app's own node, see scripts/nostalgia_take.py.
-export function pictureGraph({ prompt, seed, image, reference, images = [image, reference].filter(Boolean) }) {
-  const inputs = { pipeline: ['1', 0], prompt, ...PICTURE, steps: 4, seed };
+export function pictureGraph({ prompt, seed, width = PICTURE.width, height = PICTURE.height, steps = 4, image, reference, images = [image, reference].filter(Boolean) }) {
+  const inputs = { pipeline: ['1', 0], prompt, width, height, steps, seed };
   const graph = {
     1: { class_type: 'RunnerKleinQ8', inputs: { model: 'FLUX.2-klein-4B-Q8' } },
     3: { class_type: 'RunnerGenerate', inputs: { ...inputs, image_strength: 0.3 } },
@@ -34,7 +35,7 @@ export function pictureGraph({ prompt, seed, image, reference, images = [image, 
       inputs[i === 0 ? 'image' : own ? `image_${i + 1}` : 'reference'] = [node, 0];
     }
   }
-  return { graph, node: '4', recipe: { model: graph[1].inputs.model, ...PICTURE, steps: inputs.steps, seed, prompt } };
+  return { graph, node: '4', recipe: { model: graph[1].inputs.model, width, height, steps, seed, prompt } };
 }
 
 // last: the picture that the clip ends on. It needs the app's own node, see scripts/nostalgia_take.py.

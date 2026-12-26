@@ -271,6 +271,12 @@ dialog.compare { width: min(1080px, 96vw); }
 #masters .row .big { margin: 0.3rem 0; }
 .test { margin: 0.75rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; }
 .test h3 { margin: 0; }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
+.way { display: grid; gap: 0.4rem; align-content: start; justify-items: start; }
+.way .plain { padding: 0; border: 0; background: none; width: 100%; cursor: zoom-in; }
+.way img { display: block; width: 100%; aspect-ratio: 672 / 1248; object-fit: cover; border-radius: 8px; }
+.way > strong { min-height: 2.6em; }
+.way > .hint { margin: 0; }
 .tested { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 1rem; margin-top: 0.75rem; }
 .tested img { width: 100%; border-radius: 8px; }
 .report { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0 0 0.75rem; font-size: 0.88rem; }

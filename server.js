@@ -20,7 +20,7 @@ import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAsset
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
+import { activeRun, chooseWay, listRuns, startRun, stopAll, stopRun } from './src/runs.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
@@ -466,6 +466,14 @@ async function handle(req, res) {
         store.saveProject(project);
         if (start) startRun(b, start);
         return send(res, 200, view(needProject(b)));
+      }
+      // One of the compared versions, for this scene and all others.
+      if (b && c === 'way' && m === 'POST') {
+        const { id } = await readBody(req);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        const project = needProject(b);
+        chooseWay(project, id);
+        return send(res, 200, view(store.saveProject(project)));
       }
       // Every scene once more from the same place, character and can.
       if (b && c === 'new-pictures' && m === 'POST') {
