@@ -42,6 +42,7 @@
           <input type="file" id="files" accept="image/*,video/*,.mov,.mp4,.m4v,.nostalgia" multiple hidden>
         </div>
         <p id="understood" class="understood" aria-live="polite"></p>
+        <button type="button" id="my-words" class="text" hidden>Put back what I wrote</button>
         <label id="exact-row" hidden><input type="checkbox" id="exact" checked> Say my script exactly, word for word</label>
         <div id="question" class="question" hidden></div>
         <div class="row" id="go-row"><button class="primary big" name="go" value="video">Make my video</button></div>
@@ -122,6 +123,11 @@
           <div class="row not-own"><button name="go" value="pictures">Show me the pictures first</button></div>
         </details>
       </form>
+      <section id="ideas" class="ideas" aria-labelledby="ideas-title">
+        <h2 id="ideas-title">Or start from one of these</h2>
+        <p class="hint">Press one to put its idea in the box. Change the words as you like.</p>
+        <div id="idea-wall" class="idea-wall"></div>
+      </section>
 
       <section id="project" hidden>
         <input id="title" class="title-input" maxlength="80" aria-label="Video title">

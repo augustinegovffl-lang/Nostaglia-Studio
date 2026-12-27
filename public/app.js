@@ -6,6 +6,7 @@ import { assetBox, modeCards, saveBox, setupInShort, setupPanel } from './mode-p
 import { libraryPanel } from './library-page.js';
 import { WORDS } from './stage-words.js';
 import { isScript, scriptLines } from './script-lines.js';
+import { HUSS, IDEAS, ideaWall } from './ideas-page.js';
 import { nameIn, understand, wishOf } from './understand.js';
 import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-page.js';
 import { isAboutMovement, sceneAt } from './change.js';
@@ -532,8 +533,25 @@ $('#surprise').addEventListener('click', () => {
   readPrompt();
 });
 
+// The examples of the start page. Words that somebody wrote themselves can be brought back.
+let myWords = '';
+function write(text) {
+  // An example that nobody changed is still on the page, so only other words are worth keeping.
+  if (typed() && !IDEAS.some((i) => i.idea === typed())) myWords = typed();
+  if (myWords === text) myWords = '';
+  $('#idea').value = text;
+  byHand = false;
+  plan = null;
+  readPrompt();
+  showFound().catch(() => {});
+  $('#my-words').hidden = !myWords;
+  $('#idea').focus({ preventScroll: true });
+  scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+const showIdeas = ideaWall($('#idea-wall'), { modes: () => modes, use: write });
+$('#my-words').addEventListener('click', () => write(myWords));
+
 // The huss story is already written, so its shots go straight to the picture maker.
-const HUSS = 'In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky';
 $('#huss').addEventListener('click', () => { $('#idea').value = HUSS; readPrompt(); $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = usualHint; });
 
@@ -602,6 +620,8 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
   await openProject(created.id);
 }));
 function startOver() {
+  myWords = '';
+  $('#my-words').hidden = true;
   $('#idea').value = '';
   for (const { url } of picks) URL.revokeObjectURL(url);
   picks = [];
@@ -654,6 +674,7 @@ function take(saved) {
 // ---------- Project page ----------
 function render() {
   $('#new-form').hidden = !!project;
+  $('#ideas').hidden = !!project;
   $('#project').hidden = !project;
   cards = new Map();
   if (!project) {
@@ -1510,6 +1531,7 @@ function showUsual() {
     },
   });
   takeModes(await api('/api/modes'));
+  showIdeas();
   learned = await api('/api/learned');
   showWriter(await api('/api/writer'));
   await loadProfiles();

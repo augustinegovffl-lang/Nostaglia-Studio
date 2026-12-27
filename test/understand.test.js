@@ -1,10 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { nameIn, secondsIn, understand, wishOf } from '../public/understand.js';
+import { IDEAS } from '../public/ideas-page.js';
 import { MODES } from '../src/modes.js';
 
 const modes = Object.entries(MODES).map(([id, m]) => ({ id, base: id, own: false, ...m }));
 const read = (text, more = {}) => understand(text, { modes, ...more });
+
+test('every example of the start page has its clip and becomes the kind of video it says', () => {
+  for (const { file, mode, idea } of IDEAS) {
+    assert.deepEqual([read(idea).mode, read(idea).sure], [mode, true], idea);
+    for (const type of ['mp4', 'jpg']) assert.ok(fs.existsSync(new URL(`../public/ideas/${file}.${type}`, import.meta.url)), file);
+  }
+  const look = (file) => read(IDEAS.find((i) => i.file === file).idea).options.look;
+  assert.deepEqual([look('cat'), look('stove'), look('glass')], ['clay', 'film3d', 'film3d']);
+});
 
 test('one sentence decides the mode', () => {
   const wanted = {

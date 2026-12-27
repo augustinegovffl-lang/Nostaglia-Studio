@@ -2,7 +2,7 @@
 
 Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the emotional narrator from ElevenLabs.
 
-1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them.
+1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them. Under the box are moving examples of what can be made: press one, and its idea goes in the box for you to change.
 2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
 3. Under every finished picture, clip and video is a box: type what should be different, and it is made again from there. In a finished video, pause at the scene you mean. You can also change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
 4. **Save to Downloads** when you like it, and say whether you liked the video. The next ones learn from it.
@@ -205,6 +205,7 @@ scripts/town/        The same work from the Terminal, one step at a time
 town/                Episodes, the standard numbers (settings.json) and 78 sound effects
 public/              The page (HTML, CSS, plain JS, no build step)
   film/              The Film town engine: people, animals, moves, faces, rooms, streets, light, camera, captions
+  ideas-page.js      The examples of the start page. Each has a clip and a first picture in ideas/, own work only, never game artwork
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
