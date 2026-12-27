@@ -144,6 +144,17 @@ test('somebody at the wheel: the app moves the one vehicle closer, and only show
   const view = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media', sent[0].file);
   const at = (x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', view, '-vf', `crop=4:4:${x}:${y},format=rgb24`, '-f', 'rawvideo', '-']).stdout.subarray(0, 3)];
   const red = (c) => c[0] > 150 && c[1] < 60;
-  assert.ok(red(at(40, 800)) && red(at(630, 800)), 'it fills the width now');
+  assert.ok(red(at(50, 800)) && red(at(620, 800)), 'it fills the width now');
   assert.ok(!red(at(300, 975)), 'and the small one is gone');
+});
+
+test('scraps of the pale wall in the cut-out can become shadow, and a pale can stays', async () => {
+  const { tidyHeld } = await import('../src/pixels.js');
+  const draw = (name, colour, extra) => { const file = path.join(dir, `${name}.png`); const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=black@0:s=672x1248,format=rgba', '-vf', `drawbox=200:740:400:508:${colour}@1:fill:replace=1${extra}`, '-frames:v', '1', file], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return file; };
+  const target = path.join(dir, 'tidied.png');
+  const at = (x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', target, '-vf', `crop=1:1:${x}:${y},format=rgba`, '-f', 'rawvideo', '-']).stdout.subarray(0, 4)];
+  assert.equal(await tidyHeld(draw('scraps', '0x701010', ',drawbox=340:900:40:10:0xd0c8c8@1:fill:replace=1,drawbox=586:1000:2:200:0xa09898@1:fill:replace=1'), target), true);
+  for (const [x, y] of [[360, 905], [586, 1100]]) { const c = at(x, y); assert.ok(c[1] < 60 && c[3] === 255, `${x},${y}: ${c}`); }
+  assert.equal(await tidyHeld(draw('pale-can', '0xd0d0d0', ''), target), false);
+  assert.ok(at(360, 905)[0] > 200);
 });

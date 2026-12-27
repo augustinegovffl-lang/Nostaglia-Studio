@@ -10,8 +10,8 @@ import { lookAtPicture } from './look.js';
 import { mediaDir } from './shot-files.js';
 import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPrompt, placeOnly, realCanPrompt } from './nostalgia.js';
 import { canAlone, canOf, closerPlace, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
-import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, peel, uncover } from './pixels.js';
-import { NO_TEXT } from './storyboard.js';
+import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, peel, tidyHeld, uncover } from './pixels.js';
+import { fingerprint, NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
 
 const warn = (text) => ({ level: 'warn', text });
@@ -150,6 +150,14 @@ async function emptyChecks(file) {
   ].filter(Boolean);
 }
 
+// Lays the can into the viewer's hand, without scraps of the wall it was painted in front of.
+export async function layHeld(project, from, target, over) {
+  const at = (f) => path.join(mediaDir(project.id), f);
+  const tidy = `tidy-${fingerprint(1, over.file)}.png`;
+  if (!fs.existsSync(at(tidy))) await tidyHeld(at(over.file), at(tidy));
+  await layOver(at(from), at(target), { ...over, file: at(tidy) });
+}
+
 // The last steps of every scene, without any AI: the place comes back as it was, and the can is laid into the viewer's hand.
 export async function finishPicture(project, raw, target, { keep, over }) {
   const at = (f) => path.join(mediaDir(project.id), f);
@@ -166,7 +174,7 @@ export async function finishPicture(project, raw, target, { keep, over }) {
     }
     from = kept;
   }
-  if (over) await layOver(at(from), at(target), { ...over, file: at(over.file) });
+  if (over) await layHeld(project, from, target, over);
   else if (from !== target) fs.copyFileSync(at(from), at(target));
   return { ...result, without: over ? from : undefined };
 }

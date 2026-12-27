@@ -16,11 +16,11 @@ import { lessons } from './learn.js';
 import { changeMotion, linesOnly, plainShots, writeShots } from './writer.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
 import { COMPARED } from './ways.js';
-import { FILM, joinFilm, lastFrame, layOver, referenceSheet, skyOf } from './film.js';
+import { FILM, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
-import { finishPicture, makePart, seedFor, takePicture } from './take.js';
+import { finishPicture, layHeld, makePart, seedFor, takePicture } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly } from './narration.js';
@@ -751,7 +751,7 @@ async function compareWays(run) {
   }
 }
 // The version somebody likes best becomes the picture of its scene, and the way every scene is made from now on.
-export function chooseWay(project, id) {
+export async function chooseWay(project, id) {
   const chosen = project.compared?.ways.find((w) => w.id === id && w.file);
   const scene = project.scenes.find((s) => s.id === project.compared?.sceneId);
   if (!chosen || !scene) throw Object.assign(new Error('That version no longer exists.'), { status: 404 });
@@ -759,7 +759,9 @@ export function chooseWay(project, id) {
   project.compared.chosen = id;
   const { made, checks, bare, without } = chosen;
   const file = `picture-${shortId(scene.id)}-${Date.now()}.png`;
-  fs.copyFileSync(path.join(mediaDir(project.id), chosen.file), path.join(mediaDir(project.id), file));
+  // The can is laid in once more, so that a version from before the last update gets a clean one too. Nothing else changes.
+  if (made.over && without && fs.existsSync(path.join(mediaDir(project.id), without))) await layHeld(project, without, file, made.over);
+  else fs.copyFileSync(path.join(mediaDir(project.id), chosen.file), path.join(mediaDir(project.id), file));
   addVersion(project, scene.id, 'picture', { file, key: keyOfPicture(project, scene), made, checks, bare, without });
 }
 
@@ -846,7 +848,7 @@ async function makePicture(run, sceneId) {
   if (inTwo) {
     const hand = partNamed(store.getProject(run.projectId), 'hand');
     over = { file: hand.file, x: 0, y: 0, width: PICTURE.width };
-    await layOver(at(without), target, { ...over, file: at(over.file) });
+    await layHeld(project, without, file, over);
   } else if (old?.keep || old?.over) {
     // The last steps again, exactly as they were.
     ({ keep, over } = old);
