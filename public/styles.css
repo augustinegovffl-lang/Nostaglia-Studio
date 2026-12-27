@@ -313,11 +313,21 @@ dialog.compare { width: min(1080px, 96vw); }
 
 /* The start page: moving examples to begin with. */
 .ideas { margin-top: 1.75rem; }
-.ideas h2 { margin: 0; font-size: 1.3rem; }
-.idea-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 1.1rem 0.9rem; margin-top: 0.9rem; }
-.idea { display: grid; gap: 0.1rem; align-content: start; padding: 0; border: 0; background: none; text-align: left; white-space: normal; }
-.idea video { pointer-events: none; margin-bottom: 0.4rem; border-radius: 10px; outline: 2px solid transparent; outline-offset: 2px; }
-.idea:is(:hover, :focus-visible) video { outline-color: var(--accent); }
-.idea:focus-visible { outline: none; }
-.idea span { color: var(--accent); font-size: 0.8rem; }
+.ideas h2 { margin: 0 0 0.75rem; }
+.idea-wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.85rem; }
+.idea { position: relative; padding: 0; border: 0; border-radius: 12px; overflow: hidden; font-size: 0.85rem; text-align: left; white-space: normal; }
+.idea:is(:hover, :focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.idea video { border-radius: inherit; pointer-events: none; }
+/* At the top, because captions and the viewer's own hands are at the bottom. */
+.about { position: absolute; inset: 0 0 auto; padding: 0.6rem 0.65rem 2.2rem; line-height: 1.25; background: linear-gradient(rgb(0 0 0 / 0.78) calc(100% - 2.2rem), transparent); }
+.about :is(strong, small) { display: block; }
+.about small { margin-top: 0.15rem; color: var(--accent); font-size: 0.75rem; }
 #my-words { margin-top: 0.4rem; }
+@media (max-width: 640px) { .idea-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* With room for it, they stand beside the box and are as tall as the window allows, so all four show at once. */
+@media (min-width: 1100px) {
+  main:has(> .ideas:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.75rem; align-items: start; }
+  .ideas { margin: 0; }
+  .idea-wall { grid-template-columns: repeat(2, auto); }
+  .idea video { width: auto; height: clamp(230px, calc((100vh - 9.4rem) / 2), 380px); }
+}
