@@ -327,7 +327,6 @@ dialog.compare { width: min(1080px, 96vw); }
 /* With room for it, they stand beside the box and are as tall as the window allows, so all four show at once. */
 @media (min-width: 1100px) {
   main:has(> .ideas:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.75rem; align-items: start; }
-  .ideas { margin: 0; }
-  .idea-wall { grid-template-columns: repeat(2, auto); }
-  .idea video { width: auto; height: clamp(230px, calc((100vh - 9.4rem) / 2), 380px); }
+  .ideas { --tall: clamp(230px, calc((100vh - 9.4rem) / 2), 380px); margin: 0; }
+  .idea-wall { grid-template-columns: repeat(2, calc(var(--tall) * 9 / 16)); }
 }
