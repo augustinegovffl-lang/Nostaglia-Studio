@@ -20,7 +20,8 @@ import { FILM, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
-import { finishPicture, layHeld, makePart, seedFor, takePicture } from './take.js';
+import { lookAtPicture } from './look.js';
+import { finishPicture, layHeld, makePart, SECOND, seedFor, takePicture, TIDY } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
@@ -197,6 +198,7 @@ async function perform(run) {
       change(run, (p) => { p.waiting = { kind: run.kind, tries: run.tries }; });
       return;
     }
+    if (project.waiting) change(run, (p) => { delete p.waiting; });
     const next = pictures.find(canStart);
     if (next && starNeeded(project)) await makeStar(run);
     else if (next) for (let n = 0; n < (ownPicture(project, next) ? run.tries : 1); n += 1) await makePicture(run, next.id);
@@ -673,10 +675,27 @@ export async function chooseWay(project, id) {
   // The other scenes begin with the same seed, so that the character comes out as much alike as it can.
   project.options.seed ??= made.seed;
   const file = `picture-${shortId(scene.id)}-${Date.now()}.png`;
-  // The can is laid in once more, so that a version from before the last update gets a clean one too. Nothing else changes.
-  if (made.over && without && fs.existsSync(path.join(mediaDir(project.id), without))) await layHeld(project, without, file, made.over);
-  else fs.copyFileSync(path.join(mediaDir(project.id), chosen.file), path.join(mediaDir(project.id), file));
+  fs.copyFileSync(path.join(mediaDir(project.id), chosen.file), path.join(mediaDir(project.id), file));
   addVersion(project, scene.id, 'picture', { file, key: keyOfPicture(project, scene), made, checks, bare, without });
+  await freshCans(project);
+}
+// Lays the can into the finished pictures once more, so that those from before an update get a clean one too. Nothing is painted, and
+// a picture that moves already stays as it is.
+export async function freshCans(project) {
+  const at = (f) => path.join(mediaDir(project.id), f);
+  let changed = false;
+  for (const m of Object.values(project.media ?? {})) {
+    for (const v of m.pictures ?? []) {
+      if (v.file !== m.picture || !v.made?.over || !v.made.way || v.made.tidy === TIDY || !v.without || !fs.existsSync(at(v.without)) || !fs.existsSync(at(v.made.over.file)) || m.clips?.some((c) => c.picture === v.file)) continue;
+      const file = v.file.replace(/(-t\d+)?\.png$/, `-t${TIDY}.png`);
+      await layHeld(project, v.without, file, v.made.over);
+      if (v.checks?.some((c) => c.text === SECOND) && ((await lookAtPicture(at(v.without)))?.faces ?? 2) < 2) v.checks = v.checks.filter((c) => c.text !== SECOND);
+      m.picture = file;
+      Object.assign(v, { file, made: { ...v.made, tidy: TIDY } });
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 async function makePicture(run, sceneId) {

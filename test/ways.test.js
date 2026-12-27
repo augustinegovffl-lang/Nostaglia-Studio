@@ -82,13 +82,29 @@ test('one press makes a scene in every way, and the best one is used for all', a
   assert.equal(p.shots[scene.id].made.picture.way, 'two');
   // The other scenes follow, and the chosen picture stays.
   const chosen = p.shots[scene.id].picture;
+  // Scenes that don't carry on from each other share its place, as the button on the page asks for, and nothing has to be approved.
+  await call('PUT', `/api/projects/${id}`, { options: { ...p.options, place: true } });
   assert.equal(p.options.seed, 100);
   from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'pictures' });
   p = await finished(id);
   assert.equal(p.shots[scene.id].picture, chosen);
   assert.ok(p.scenes.every((s) => p.shots[s.id].picture));
+  assert.ok(!p.waiting);
   assert.deepEqual(jobs(from).map((m) => m.width), [1008]);
+  // A picture from before an update gets the better can when the video is opened, without painting.
+  const { getProject, saveProject } = await import('../src/storage.js');
+  const old = getProject(id);
+  const version = old.media[scene.id].pictures.at(-1);
+  delete version.made.tidy;
+  version.checks = [{ level: 'warn', text: 'Something else' }];
+  saveProject(old);
+  from = comfy.log.length;
+  p = await call('GET', `/api/projects/${id}`);
+  assert.equal(comfy.log.length, from);
+  assert.match(p.shots[scene.id].picture, /-t3\.png$/);
+  assert.equal((await call('GET', `/api/projects/${id}`)).shots[scene.id].picture, p.shots[scene.id].picture, 'only once');
+  assert.deepEqual(p.shots[scene.id].checks.map((c) => c.text), ['Something else']);
   // Exactly the same again keeps its size and steps.
   from = comfy.log.length;
   await call('POST', `/api/projects/${id}/way`, { id: 'two' });
