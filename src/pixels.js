@@ -317,12 +317,43 @@ export async function keepPlace(picture, place, target, { most = Infinity } = {}
   return { share, extra, beside };
 }
 
+// Between the fingers and along the can, scraps of the pale wall can stay in the cut-out. Under a sunset they shine white. They take the
+// colours around them, so that they look like shadow, and no hole can appear in the can. A can that is pale itself stays as it is.
+export async function tidyHeld(file, target) {
+  const n = W * H;
+  const pixels = await read(file, { alpha: true });
+  const solid = Float32Array.from({ length: n }, (_, i) => (pixels[i * 4 + 3] > 0 ? 1 : 0));
+  const pale = Float32Array.from({ length: n }, (_, i) => {
+    const [r, g, b] = pixels.subarray(i * 4, i * 4 + 3);
+    return solid[i] && Math.min(r, g, b) > 118 && Math.max(r, g, b) - Math.min(r, g, b) < 42 ? 1 : 0;
+  });
+  const count = (all) => all.reduce((a, b) => a + b, 0);
+  const found = count(pale);
+  if (!found || found > count(solid) * 0.03) { fs.copyFileSync(file, target); return false; }
+  // The wall also shines through as a thin line where the can has a second edge, close to its outline.
+  const light = Float32Array.from({ length: n }, (_, i) => (solid[i] ? (pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]) / 3 : 0));
+  const [mean, inside, edge] = [soften(light, W, H, 4, 1), soften(solid, W, H, 4, 1), soften(solid, W, H, 9, 2)];
+  for (let i = 0; i < n; i += 1) {
+    const [r, g, b] = pixels.subarray(i * 4, i * 4 + 3);
+    if (solid[i] && edge[i] < 0.999 && Math.min(r, g, b) > 28 && Math.max(r, g, b) - Math.min(r, g, b) < 55 && light[i] - mean[i] / inside[i] > 20) pale[i] = 1;
+  }
+  const wide = soften(pale, W, H, 1, 2).map((v) => (v > 0.02 ? 1 : 0));
+  const good = solid.map((v, i) => (v && !wide[i] && pixels[i * 4 + 3] > 250 ? 1 : 0));
+  const known = soften(good, W, H, 7, 2);
+  const around = [0, 1, 2].map((c) => soften(good.map((v, i) => v * pixels[i * 4 + c]), W, H, 7, 2));
+  const part = soften(wide, W, H, 1, 1);
+  const out = Buffer.from(pixels);
+  for (let i = 0; i < n; i += 1) if (part[i] && solid[i] && known[i] > 0.001) for (let c = 0; c < 3; c += 1) out[i * 4 + c] = Math.round(pixels[i * 4 + c] * (1 - part[i]) + (around[c][i] / known[i]) * part[i]);
+  await write(out, target, { alpha: true });
+  return true;
+}
+
 // ---------- The vehicle from closer by ----------
 // Asked for a larger vehicle, the model paints a second one next to the first. So the one in the place is moved closer here: it is what
 // differs between the place and the same place without it, and it is laid back larger. The hills and the sky stay where they are.
-// width: how wide it becomes, a little more than the picture so that whoever sits in it is seen well, and bottom: where its wheels stand, both in parts of the picture. Returns { zoom, box }, or null when no
+// width: how wide it becomes, and bottom: where its wheels stand, both in parts of the picture. Returns { zoom, box }, or null when no
 // single thing differs.
-export async function bringCloser(place, empty, target, { width = 1.08, bottom = 0.75, most = 1.8 } = {}) {
+export async function bringCloser(place, empty, target, { width = 0.94, bottom = 0.75, most = 1.8 } = {}) {
   const n = W * H;
   const [a, b] = await Promise.all([read(place), read(empty)]);
   const off = soften(Float32Array.from({ length: n }, (_, i) => Math.abs(a[i * 3] - b[i * 3]) + Math.abs(a[i * 3 + 1] - b[i * 3 + 1]) + Math.abs(a[i * 3 + 2] - b[i * 3 + 2])), W, H, 3, 2);

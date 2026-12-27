@@ -472,7 +472,7 @@ async function handle(req, res) {
         const { id } = await readBody(req);
         if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
         const project = needProject(b);
-        chooseWay(project, id);
+        await chooseWay(project, id);
         return send(res, 200, view(store.saveProject(project)));
       }
       // Every scene once more from the same place, character and can.

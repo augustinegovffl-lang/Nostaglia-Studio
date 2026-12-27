@@ -140,7 +140,7 @@ export const emptyPrompt = (vehicle, noText) => `Remove the ${vehicle} from imag
 
 // "Image 2", or "the second picture from the left in image 2" when several had to share one.
 const listed = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
-const KEEP = 'the same face, headwear, hair, body proportions, clothes and colours, with nothing added and nothing left out';
+const KEEP = 'the same face, headwear worn the same way round, hair, body proportions, clothes and colours, with nothing added and nothing left out';
 
 // The hero alone, for videos that copy a redrawn hero. refs: [{ role: 'master' | 'character', where }].
 export const heroAlonePrompt = ({ star, refs = [], people, noText }) => {
@@ -217,7 +217,7 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
     sits && app(`The hero sits low inside the ${vehicle.toLowerCase()}, down in its driver's seat, between the windshield and the seat back, with both hands on its own steering wheel. The ${vehicle.toLowerCase()} is a full-size, real one, much larger than the hero: the head is only about as wide as half the windshield, and the door hides everything below the chest. The only steering wheel is the one that belongs to the ${vehicle.toLowerCase()}.`, 'Somebody who sits at the wheel is smaller than the vehicle, and can\'t stand on the ground as well.'),
     shown && vehicle && !sits && !new RegExp(`\\b(in|inside|into|on|onto|under|behind) (the |his |her )?([\\p{L}-]+ ){0,2}${vehicle}\\b`, 'iu').test(kept) && app(`The hero is outside, on the ground beside the ${vehicle.toLowerCase()}, and its seats are empty.`, 'Otherwise the model likes to put somebody behind the wheel.'),
     shown && !whole && app('The feeling is subtle and believable, and shows mostly in the eyes and the brows.', 'Quiet feelings, as you asked.'),
-    shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. Only the pose and the expression are new. ` : ''}${drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`}`, 'Keeps your character the same, in the look you chose (3D or drawn).'),
+    shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. ${/\bcap\b/i.test(about ?? '') ? 'The cap has one single brim. ' : ''}Only the pose and the expression are new. ` : ''}${drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`}`, 'Keeps your character the same, in the look you chose (3D or drawn).'),
     ...(whole ? [things.length > 0 && app(`${capital(listed(things.map((r) => `${r.where} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}`)))}. Keep ${things.length > 1 ? 'their' : 'its'} exact shape, parts and colours, made of real metal, glass and paint.`, 'Uses your own pictures of the things.')] : things.map((r) => app(`${capital(r.where)} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}${r.description ? ` (${r.description})` : ''}. Keep its exact shape, parts and colours, as a real, solid object.`, `Uses your picture of ${r.name}.`))),
     ...refs.filter((r) => r.role === 'other').map((r) => app(`${capital(r.where)} shows the other cartoon character${r.description ? ` (${r.description})` : ''}. Keep the same face, clothes and colours.`, `Uses your picture of ${r.name}.`)),
     vehicle && app(`There is exactly one ${vehicle.toLowerCase()}, the one from image 1${whole ? '' : ', and it stays where it is'}.`, 'Prevents a second one.'),
