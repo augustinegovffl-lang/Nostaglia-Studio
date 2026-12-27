@@ -332,10 +332,10 @@ export async function tidyHeld(file, target) {
   if (!found || found > count(solid) * 0.03) { fs.copyFileSync(file, target); return false; }
   // The wall also shines through as a thin line where the can has a second edge, close to its outline.
   const light = Float32Array.from({ length: n }, (_, i) => (solid[i] ? (pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]) / 3 : 0));
-  const [mean, inside, edge] = [soften(light, W, H, 4, 1), soften(solid, W, H, 4, 1), soften(solid, W, H, 9, 2)];
+  const [mean, inside, edge] = [soften(light, W, H, 6, 1), soften(solid, W, H, 6, 1), soften(solid, W, H, 14, 2)];
   for (let i = 0; i < n; i += 1) {
     const [r, g, b] = pixels.subarray(i * 4, i * 4 + 3);
-    if (solid[i] && edge[i] < 0.999 && Math.min(r, g, b) > 28 && Math.max(r, g, b) - Math.min(r, g, b) < 55 && light[i] - mean[i] / inside[i] > 20) pale[i] = 1;
+    if (solid[i] && edge[i] < 0.999 && Math.min(r, g, b) > 28 && Math.max(r, g, b) - Math.min(r, g, b) < 55 && light[i] - mean[i] / inside[i] > 14) pale[i] = 1;
   }
   const wide = soften(pale, W, H, 1, 2).map((v) => (v > 0.02 ? 1 : 0));
   const good = solid.map((v, i) => (v && !wide[i] && pixels[i * 4 + 3] > 250 ? 1 : 0));

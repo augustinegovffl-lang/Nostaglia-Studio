@@ -758,6 +758,8 @@ export async function chooseWay(project, id) {
   project.options.way = chosen.way ?? id;
   project.compared.chosen = id;
   const { made, checks, bare, without } = chosen;
+  // The other scenes begin with the same seed, so that the character comes out as much alike as it can.
+  project.options.seed ??= made.seed;
   const file = `picture-${shortId(scene.id)}-${Date.now()}.png`;
   // The can is laid in once more, so that a version from before the last update gets a clean one too. Nothing else changes.
   if (made.over && without && fs.existsSync(path.join(mediaDir(project.id), without))) await layHeld(project, without, file, made.over);

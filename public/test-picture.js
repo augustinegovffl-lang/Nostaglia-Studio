@@ -42,7 +42,7 @@ const download = async (canvas, name) => {
 };
 
 // All versions of one scene next to each other, with what each of them took. ways: [{ id, title, about, picture, made, checks, error }]
-export function comparedPanel({ title, ways, busy, now, look, use, save }) {
+export function comparedPanel({ title, ways, busy, now, look, use, save, others, go }) {
   const good = ways.filter((w) => w.picture);
   return el('section', { class: 'test' }, [
     el('h3', { textContent: `Which one is best? ${title}` }),
@@ -53,9 +53,13 @@ export function comparedPanel({ title, ways, busy, now, look, use, save }) {
       ...(w.made ? [el('span', { class: 'hint', textContent: short(w.made) })] : []),
       el('span', { class: 'hint', textContent: w.about }),
       ...(w.checks ?? []).filter((c) => c.level === 'warn').map((c) => el('p', { class: 'warn', textContent: c.text })),
-      ...(w.picture ? [el('button', { textContent: 'Use this one', disabled: busy, onclick: () => use(w.id) })] : []),
+      ...(w.picture ? [...(w.id === now ? [el('strong', { textContent: '✓ Your choice' })] : []), el('button', { textContent: 'Use this one', disabled: busy, onclick: () => use(w.id) })] : []),
     ]))),
-    ...(good.length ? [el('div', { class: 'row' }, [el('button', { textContent: 'Save them all as one picture', onclick: save })])] : []),
+    ...(good.length ? [el('div', { class: 'row' }, [
+      ...(others ? [el('button', { class: 'primary big', textContent: others > 1 ? `Make the other ${others} scenes like this` : 'Make the other scene like this', disabled: busy, onclick: go })] : []),
+      el('button', { textContent: 'Save them all as one picture', onclick: save }),
+    ])] : []),
+    ...(others ? [el('p', { class: 'hint', textContent: 'Only pictures are made, and the one you chose stays. Nothing moves until you say so.' })] : []),
     ...(now ? [el('p', { class: 'hint', textContent: `Chosen: ${ways.find((w) => w.id === now)?.title ?? now}` })] : []),
   ]);
 }

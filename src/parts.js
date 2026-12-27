@@ -227,6 +227,11 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
   const named = (project.uses ?? []).filter((u) => u !== star && nameIn(u.name).test(words));
   const wanted = [];
   const add = (role, u, picture, more = {}) => picture && wanted.push({ role, name: u?.name ?? 'Your hero', description: u?.description, file: picture, by: 'you', ...more });
+  // Without its thick black edge, which the model would paint as a shell. The page says so.
+  const addCan = async () => {
+    const alone = whole ? await canAlone(project) : null;
+    add('thing', can, alone?.edge ? alone.file : can?.pictures[0], alone?.edge ? { name: `${can.name}, without its black edge` } : {});
+  };
   if (shown) {
     if (redraws(project)) {
       const made = partNamed(project, 'hero');
@@ -239,17 +244,15 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
     }
     if (holds) {
       const from = [...(redraws(project) ? [partNamed(project, 'hero')?.file] : []), ...(star && !star.person ? star.pictures : [])].filter((f) => has(project, f));
-      const guide = await guideOf(project, from, can?.pictures[0] ?? null);
+      // Painted all together, a third picture of the hero would bring a second one.
+      const guide = laid ? null : await guideOf(project, from, can?.pictures[0] ?? null);
       if (guide) wanted.push({ role: 'guide', name: 'How large the can is', file: guide, by: 'app' });
-      add('thing', can, can?.pictures[0]);
+      await addCan();
     }
   }
   for (const u of named.filter((x) => x.type === 'character')) add('other', u, u.person ? null : u.pictures[0]);
   for (const u of named.filter((x) => x.type === 'prop' && !(CAN.test(x.name) && (holds || carriesCan(visual))))) add('thing', u, u.pictures[0]);
-  if (paintsCan(project) && carried) {
-    const alone = await canAlone(project);
-    add('thing', can, alone?.edge ? alone.file : can?.pictures[0], alone?.edge ? { name: `${can.name}, without its black edge` } : {});
-  }
+  if (paintsCan(project) && carried) await addCan();
   // Painted anew, the vehicle needs its own picture. Otherwise it is there already, in the place.
   const moved = !!(closer && laid && shown && sitsIn(words) && named.some((x) => x.type === 'vehicle'));
   if (shown && !moved && (whole || sitsIn(words))) for (const u of named.filter((x) => x.type === 'vehicle')) add('thing', u, u.pictures[0]);
@@ -276,7 +279,7 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
   const { pieces, dropped } = scenePieces({ visual, first: head === scene, camera, refs, drawn: star?.drawn, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], whole, laid, closer: moved, oneLook: prepared, noText: NO_TEXT });
   const written = pieces.map((p) => p.text).join(' ');
   return {
-    head, place, camera, refs, left, unsized: holds && !refs.some((r) => r.role === 'guide'), pieces, dropped, written, prompt: scene.prompt || written,
+    head, place, camera, refs, left, unsized: holds && !laid && !refs.some((r) => r.role === 'guide'), pieces, dropped, written, prompt: scene.prompt || written,
     // How many separate new things the picture may have: the hero, and what is named with it.
     most: scene.prompt ? Infinity : Math.max(1, (shown ? 1 : 0) + refs.filter((r) => r.role === 'other').length + refs.filter((r) => r.role === 'thing' && !holds && !sitsIn(words)).length + (/\bon the (grass|ground|track)\b/.test(words) ? 1 : 0)),
     shown, whole, laid, closer: moved,

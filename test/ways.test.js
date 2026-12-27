@@ -80,6 +80,15 @@ test('one press makes a scene in every way, and the best one is used for all', a
   assert.equal(p.compared.chosen, 'two-2');
   assert.ok(p.shots[scene.id].picture, 'it is the picture of its scene now');
   assert.equal(p.shots[scene.id].made.picture.way, 'two');
+  // The other scenes follow, and the chosen picture stays.
+  const chosen = p.shots[scene.id].picture;
+  assert.equal(p.options.seed, 100);
+  from = comfy.log.length;
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'pictures' });
+  p = await finished(id);
+  assert.equal(p.shots[scene.id].picture, chosen);
+  assert.ok(p.scenes.every((s) => p.shots[s.id].picture));
+  assert.deepEqual(jobs(from).map((m) => m.width), [1008]);
   // Exactly the same again keeps its size and steps.
   from = comfy.log.length;
   await call('POST', `/api/projects/${id}/way`, { id: 'two' });
@@ -157,4 +166,19 @@ test('scraps of the pale wall in the cut-out can become shadow, and a pale can s
   for (const [x, y] of [[360, 905], [586, 1100]]) { const c = at(x, y); assert.ok(c[1] < 60 && c[3] === 255, `${x},${y}: ${c}`); }
   assert.equal(await tidyHeld(draw('pale-can', '0xd0d0d0', ''), target), false);
   assert.ok(at(360, 905)[0] > 200);
+});
+
+test('a hero who holds the can: one picture of the can, and none of the two together', async () => {
+  const lib = (await call('GET', '/api/library')).assets ?? await call('GET', '/api/library');
+  const [gus, can] = ['Gus', 'Fuel Can'].map((name) => lib.find((a) => a.name === name));
+  const { id } = await call('POST', '/api/projects', { idea: 'Gus gets the Fuel Can', sceneCount: 2, uses: [gus.id, can.id], options: { kind: 'nostalgia' } });
+  let p = await finished(id);
+  p = await call('PUT', `/api/projects/${id}`, { scenes: p.scenes.map((s, i) => ({ ...s, follows: false, ...(i ? {} : { visual: 'HERO holds the Fuel Can against the chest with both arms.' }) })), options: { ...p.options, way: 'two', place: true } });
+  const { planScene } = await import('../src/parts.js');
+  const { getProject } = await import('../src/storage.js');
+  const project = getProject(id);
+  const plan = await planScene(project, project.scenes[0]);
+  assert.deepEqual(plan.refs.map((r) => r.role), ['character', 'character', 'thing']);
+  assert.match(plan.prompt, /as wide as the whole chest/);
+  assert.equal(plan.unsized, false);
 });

@@ -211,6 +211,7 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
     shown && !made && oneLook && own.length > 1 && app(`The clothes and the headwear are exactly those in ${own[0]}.`, 'Your pictures may show different clothes, and mixed they look like nobody.'),
     guide && app(`${capital(guide.where)} shows how large the can is next to the hero: as wide as the whole chest, with a handle on top.`, 'Words alone make the can too small.'),
     { text: capital(theirs || ''), by: 'you' },
+    laid && holds && app('The can that the hero holds is as wide as the whole chest, with a handle on top.', 'Otherwise the can comes out too small.'),
     hands && app(hands, carried ? 'The can in your hand, painted with everything else.' : 'How your own hands are seen.'),
     laid && shown && camera && camera.zoom <= 1.3 && !sits && app('The hero is close to the camera and large, a little left of the middle, with the whole face clearly seen. Open grass fills the lower right.', 'Leaves room for the can in your hand, which is laid in afterwards.'),
     shown && camera && !(laid && camera.zoom <= 1.3) && app(camera.words, 'How close the camera is, from the distance in your description.'),

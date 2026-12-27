@@ -166,10 +166,18 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     const at = p.scenes.findIndex((s) => s.id === p.compared?.sceneId);
     if (at < 0 || !p.compared.ways.length) return null;
     const scene = p.scenes[at];
-    const ways = p.compared.ways.filter((w) => w.title && (w.file || w.error)).map((w) => ({ ...w, picture: w.file && src(w.file) }));
+    const ways = p.compared.ways.filter((w) => w.title && (w.file || w.error)).map((w) => {
+      // The chosen one is the picture of its scene now, with the can laid in anew, so that one is shown and not the first version of it.
+      const now = p.shots[scene.id];
+      const same = w.id === p.compared.chosen && now?.picture && now.made?.picture?.seed === w.made?.seed && now.made.picture.prompt === w.made.prompt;
+      return { ...w, picture: same ? now.picture : w.file && src(w.file) };
+    });
     const refs = [...new Map(ways.flatMap((w) => w.made?.sent ?? []).filter((r) => r.by === 'you').map((r) => [r.file, { ...r, url: src(r.file) }])).values()];
     return comparedPanel({
       title: `Scene ${at + 1}: ${scene.title}`, ways, busy, now: p.compared.chosen,
+      // The scenes that don't have a picture made this way yet.
+      others: p.compared.chosen && p.shots[scene.id]?.picture ? p.scenes.filter((s) => !p.shots[s.id]?.picture).length : 0,
+      go: () => startWork({ kind: 'pictures' }),
       look: (n) => compare(ways.filter((w) => w.file).map((w) => ({ title: w.title, picture: w.picture, refs, checks: w.checks })), n),
       use: safely(async (id) => { p.options.way = ways.find((w) => w.id === id).way; await send('/way', { id })(); }),
       save: safely(() => saveCompared({ title: `${p.title || 'My video'}, scene ${at + 1}`, ways, refs })),
