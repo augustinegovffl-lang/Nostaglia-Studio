@@ -327,6 +327,17 @@ export async function tidyHeld(file, target) {
     const [r, g, b] = pixels.subarray(i * 4, i * 4 + 3);
     return solid[i] && Math.min(r, g, b) > 118 && Math.max(r, g, b) - Math.min(r, g, b) < 42 ? 1 : 0;
   });
+  // The same wall in the shade, and what of it is mirrored on the can, right next to it.
+  const next = [];
+  for (let i = 0; i < n; i += 1) if (pale[i]) next.push(i);
+  for (let k = 0; k < next.length; k += 1) {
+    const x = next[k] % W;
+    for (const j of [x && next[k] - 1, x < W - 1 && next[k] + 1, next[k] - W, next[k] + W]) {
+      if (j === false || j < 0 || j >= n || pale[j] || !solid[j]) continue;
+      const [r, g, b] = pixels.subarray(j * 4, j * 4 + 3);
+      if (Math.min(r, g, b) > 62 && Math.max(r, g, b) - Math.min(r, g, b) < 50) { pale[j] = 1; next.push(j); }
+    }
+  }
   const count = (all) => all.reduce((a, b) => a + b, 0);
   const found = count(pale);
   if (!found || found > count(solid) * 0.03) { fs.copyFileSync(file, target); return false; }
@@ -339,11 +350,15 @@ export async function tidyHeld(file, target) {
   }
   const wide = soften(pale, W, H, 1, 2).map((v) => (v > 0.02 ? 1 : 0));
   const good = solid.map((v, i) => (v && !wide[i] && pixels[i * 4 + 3] > 250 ? 1 : 0));
-  const known = soften(good, W, H, 7, 2);
-  const around = [0, 1, 2].map((c) => soften(good.map((v, i) => v * pixels[i * 4 + c]), W, H, 7, 2));
+  // The colours close by, and in the middle of a larger scrap those from further away.
+  const colours = [7, 25].map((r) => [good, ...[0, 1, 2].map((c) => good.map((v, i) => v * pixels[i * 4 + c]))].map((v) => soften(v, W, H, r, 2)));
   const part = soften(wide, W, H, 1, 1);
   const out = Buffer.from(pixels);
-  for (let i = 0; i < n; i += 1) if (part[i] && solid[i] && known[i] > 0.001) for (let c = 0; c < 3; c += 1) out[i * 4 + c] = Math.round(pixels[i * 4 + c] * (1 - part[i]) + (around[c][i] / known[i]) * part[i]);
+  for (let i = 0; i < n; i += 1) {
+    if (!part[i] || !solid[i]) continue;
+    const near = colours.find(([known]) => known[i] > 0.01);
+    if (near) for (let c = 0; c < 3; c += 1) out[i * 4 + c] = Math.round(pixels[i * 4 + c] * (1 - part[i]) + (near[c + 1][i] / near[0][i]) * part[i]);
+  }
   await write(out, target, { alpha: true });
   return true;
 }

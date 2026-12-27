@@ -14,7 +14,7 @@ const CHOOSE = {
 //   project()          the open video
 //   api, base, safely, take, flush, changed, pickFile, startWork   as in app.js
 //   canMake()          whether the AI tools are ready
-export function referencePage(box, { project, api, base, safely, take, flush, changed, pickFile, startWork, canMake }) {
+export function referencePage(box, { project, api, base, safely, take, flush, changed, pickFile, startWork, canMake, run = () => null }) {
   let plan = null;
   let known = ''; // what the plan was asked for
   let shown = '';
@@ -170,14 +170,24 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
       // The chosen one is the picture of its scene now, with the can laid in anew, so that one is shown and not the first version of it.
       const now = p.shots[scene.id];
       const same = w.id === p.compared.chosen && now?.picture && now.made?.picture?.seed === w.made?.seed && now.made.picture.prompt === w.made.prompt;
-      return { ...w, picture: same ? now.picture : w.file && src(w.file) };
+      return { ...w, picture: same ? now.picture : w.file && src(w.file), checks: same ? now.checks : w.checks };
     });
     const refs = [...new Map(ways.flatMap((w) => w.made?.sent ?? []).filter((r) => r.by === 'you').map((r) => [r.file, { ...r, url: src(r.file) }])).values()];
     return comparedPanel({
       title: `Scene ${at + 1}: ${scene.title}`, ways, busy, now: p.compared.chosen,
       // The scenes that don't have a picture made this way yet.
       others: p.compared.chosen && p.shots[scene.id]?.picture ? p.scenes.filter((s) => !p.shots[s.id]?.picture).length : 0,
-      go: () => startWork({ kind: 'pictures' }),
+      go: async () => {
+        // Like this one, so in its place too. Scenes that don't carry on from each other would each get a place of their own.
+        if (at === 0) { p.options.place = true; changed(); }
+        await startWork({ kind: 'pictures' });
+        box.querySelector('.now')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      },
+      // Why nothing is happening, or what is, right where the button is.
+      asks: plan.parts.some((x) => x.asks && !(at === 0 && x.kind === 'place' && x.name !== `place-${scene.id.replaceAll('-', '').slice(0, 8)}`)),
+      show: () => box.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+      step: busy ? run()?.step : '',
+      trouble: !busy && run()?.status === 'failed' ? run().error : '',
       look: (n) => compare(ways.filter((w) => w.file).map((w) => ({ title: w.title, picture: w.picture, refs, checks: w.checks })), n),
       use: safely(async (id) => { p.options.way = ways.find((w) => w.id === id).way; await send('/way', { id })(); }),
       save: safely(() => saveCompared({ title: `${p.title || 'My video'}, scene ${at + 1}`, ways, refs })),
@@ -206,7 +216,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     const p = project();
     box.hidden = !plan || !p?.scenes.length;
     if (box.hidden) return;
-    const now = JSON.stringify([known, plan, busy, choosing, canMake(), p.options.way, p.options.approve, p.options.redraw, testing, testing && [p.scenes.find((s) => s.id === testing)?.seed, p.shots[testing]?.picture, p.shots[testing]?.made?.picture]]);
+    const now = JSON.stringify([known, plan, busy, p.compared && [run()?.status, run()?.step, run()?.error], choosing, canMake(), p.options.way, p.options.approve, p.options.redraw, testing, testing && [p.scenes.find((s) => s.id === testing)?.seed, p.shots[testing]?.picture, p.shots[testing]?.made?.picture]]);
     if (now === shown && !force) return;
     shown = now;
     const asks = plan.parts.filter((x) => x.asks);

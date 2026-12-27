@@ -918,7 +918,7 @@ const startWork = safely(async (body) => {
 
 // ---------- The scene editor ----------
 const references = referencePage($('#masters'), {
-  project: () => project, api, base, safely, take, flush: () => flushSave(), changed, pickFile, startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
+  project: () => project, api, base, safely, take, flush: () => flushSave(), changed, pickFile, startWork: (body) => startWork(body), run: () => myRun(), canMake: () => !!engine?.ready,
 });
 const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'), box: $('#scene'), world: $('#scene-world') }, {
   project: () => project, busy: () => isActive(myRun()), working: () => (isActive(myRun()) ? myRun().workingOn : null), ready: () => !!engine?.ready,

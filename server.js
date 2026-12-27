@@ -20,7 +20,7 @@ import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAsset
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, carryOn, chooseWay, closeLine, forgetLeft, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun } from './src/runs.js';
+import { activeRun, carryOn, chooseWay, closeLine, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun } from './src/runs.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
@@ -157,6 +157,26 @@ async function takeUpload(req, id, { type, name, convert, limit = MAX_UPLOAD, di
     fs.rmSync(raw, { force: true });
   }
   return name;
+}
+
+// Opening a video after an update lays better cans into the pictures that are there. One at a time for each video.
+const cleaning = new Map();
+async function cleanCans(id) {
+  if (cleaning.has(id)) return cleaning.get(id);
+  if (!store.isValidId(id) || activeRun(id)) return undefined;
+  const work = (async () => {
+    try {
+      const project = store.getProject(id);
+      if (!project || !await freshCans(project) || activeRun(id)) return;
+      store.saveProject({ ...store.getProject(id), media: project.media });
+    } catch (err) {
+      console.error(err); // the picture from before is still there
+    }
+  })();
+  cleaning.set(id, work);
+  await work;
+  cleaning.delete(id);
+  return undefined;
 }
 
 // Somebody's own starting picture: kept whole, so another part of it can be chosen later, and cut to the tall shape.
@@ -365,7 +385,10 @@ async function handle(req, res) {
         return send(res, 201, view(project));
       }
       if (b && !c) {
-        if (m === 'GET') return send(res, 200, view(needProject(b)));
+        if (m === 'GET') {
+          await cleanCans(b);
+          return send(res, 200, view(needProject(b)));
+        }
         if (m === 'PUT') {
           const body = await readBody(req); // before loading, so nothing can change in between
           const project = needProject(b);

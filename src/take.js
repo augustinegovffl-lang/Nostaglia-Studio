@@ -14,6 +14,7 @@ import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, 
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
 
+export const SECOND = 'There may be a second character in this picture. If so, press "Try a different picture".';
 const warn = (text) => ({ level: 'warn', text });
 const note = (text) => ({ level: 'note', text });
 
@@ -150,10 +151,12 @@ async function emptyChecks(file) {
   ].filter(Boolean);
 }
 
+// Goes up when tidyHeld gets better, so that the cans of finished pictures are laid in again, see freshCans in runs.js.
+export const TIDY = 3;
 // Lays the can into the viewer's hand, without scraps of the wall it was painted in front of.
 export async function layHeld(project, from, target, over) {
   const at = (f) => path.join(mediaDir(project.id), f);
-  const tidy = `tidy-${fingerprint(2, over.file)}.png`;
+  const tidy = `tidy-${fingerprint(TIDY, over.file)}.png`;
   if (!fs.existsSync(at(tidy))) await tidyHeld(at(over.file), at(tidy));
   await layOver(at(from), at(target), { ...over, file: at(tidy) });
 }
@@ -213,13 +216,14 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   if (share > 0.9) checks.push(note('The model painted the whole picture new, so the place can differ a little here.'));
   if (plan.unsized) checks.push(note('None of the character\'s pictures shows the whole body on a plain background, so the size of the can comes from words only. Look whether it is large enough.'));
   if (extra) checks.push(note(`The model painted ${extra === 1 ? 'something' : `${extra} things`} that nobody asked for, such as a second character or can. The app took it out.`));
-  const faces = (await lookAtPicture(at(file)))?.faces ?? 0;
+  // Without the can, because the face finder takes a fist for a face.
+  const faces = (await lookAtPicture(at(without ?? file)))?.faces ?? 0;
   const others = plan.refs.filter((r) => r.role === 'other').length;
-  if (plan.shown && (faces > 1 + others || (beside && !others && !scene.prompt && share <= 0.9))) checks.push(warn('There may be a second character in this picture. If so, press "Try a different picture".'));
+  if (plan.shown && (faces > 1 + others || (beside && !others && !scene.prompt && share <= 0.9))) checks.push(warn(SECOND));
   if (limit < REFERENCES && plan.refs.length >= limit) checks.push(note('The AI engine is still open from before the update, so several of your pictures shared one. Restart your Mac to send each of them at full size.'));
   if (tooLong(plan.prompt)) checks.push(warn('The text for the model is too long, so its end is not read. Make the description shorter.'));
   return {
-    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), way: project.options.way ?? 'plain', ...(keep && { keep }), ...(over && { over }), sent: [{ role: 'place', name: plan.closer ? 'The approved place, with its vehicle closer' : 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
+    made: { ...made, detail: project.options.detail ?? 'balanced', redrawn: plan.refs.some((r) => r.role === 'hero'), way: project.options.way ?? 'plain', ...(keep && { keep }), ...(over && { over, tidy: TIDY }), sent: [{ role: 'place', name: plan.closer ? 'The approved place, with its vehicle closer' : 'The approved place', by: 'app', file: view }, ...plan.refs.map(({ role, name, by, file: f, where }) => ({ role, name, by, file: f, where }))] },
     raw, without, checks, bare: plan.place.file,
   };
 }
