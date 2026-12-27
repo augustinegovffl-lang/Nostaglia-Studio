@@ -153,7 +153,7 @@ async function emptyChecks(file) {
 // Lays the can into the viewer's hand, without scraps of the wall it was painted in front of.
 export async function layHeld(project, from, target, over) {
   const at = (f) => path.join(mediaDir(project.id), f);
-  const tidy = `tidy-${fingerprint(1, over.file)}.png`;
+  const tidy = `tidy-${fingerprint(2, over.file)}.png`;
   if (!fs.existsSync(at(tidy))) await tidyHeld(at(over.file), at(tidy));
   await layOver(at(from), at(target), { ...over, file: at(tidy) });
 }
