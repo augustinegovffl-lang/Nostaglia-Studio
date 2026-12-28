@@ -236,6 +236,23 @@ test('a storyboard with a broken bracket keeps its other scenes', () => {
   assert.equal(readBoard({ scenes: [] }, story), null);
 });
 
+test('whoever the words of a picture show is in it, and nobody else', () => {
+  const story = readScript(exampleFor({}).answer, 8);
+  const starts = [["Otto's painted face can be seen through the glass.", ['Otto']], ['Otto waits behind the glass.', ['Otto']], ["Otto's empty chair stands by the window.", []], ['The broom man sleeps.', ['the broom man']], ['A bottle rolls away.', []]];
+  const board = readBoard({ scenes: story.lines.map((_, i) => ({ line: i + 1, who: [], start: starts[i % 5][0], action: 'It moves.' })) }, story);
+  assert.deepEqual(board.plans.slice(0, 5).map((p) => p.who), starts.map(([, who]) => who));
+  // What the model says about a scene counts more.
+  assert.deepEqual(readBoard({ scenes: story.lines.map((_, i) => ({ line: i + 1, who: ['the broom man'], start: 'The broom man looks for Otto.' })) }, story).plans[0].who, ['the broom man']);
+});
+
+test('the first and the last scene show somebody from the story', () => {
+  const empty = plan({ who: [], things: [{ what: 'a door', where: 'in the wall' }], start: 'A door stands closed in the wall.' });
+  const check = (plans, people = ['Otto']) => told(planner.check({ lines: [], people }, plans));
+  assert.match(check([empty, plan(), empty]), /Nobody is in the first scene\. Show Otto at once[^]*Nobody is in the last scene\. Show Otto there/);
+  assert.equal(check([plan(), empty, plan({ start: 'Otto lies on the floor.' })]), '');
+  assert.doesNotMatch(check([empty, plan(), empty], []), /Nobody is in the/, 'what somebody sees with their own eyes needs nobody');
+});
+
 test('every scene needs a start, an action, an end, and a place for every object', () => {
   const found = told(planner.check({ lines: [] }, [plan({ end: '' }), plan({ things: [{ what: 'a cup' }] }), plan({ place: '' }), plan({ start: 'Otto sits calmly on the red counter.', end: 'Otto sits calmly on the red counter.' })]));
   assert.match(found, /Scene 1 has no "end"/);

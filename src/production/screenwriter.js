@@ -155,3 +155,23 @@ export function checkListener(heard, lines, story) {
     ...(heard.bored.length > lines.length / 3 ? [fault(`Somebody who heard only the lines wanted to scroll on at ${numbers(heard.bored.map((n) => n - 1))}. Let something new happen there.`, { at: heard.bored[0] - 1 })] : []),
   ];
 }
+
+// ---------- Which of several stories ----------
+// Somebody who has not seen the plans reads the lines of all of them. order: the numbers of the stories, in the order they are read.
+const LETTERS = 'ABCDEFGH';
+export const choicePrompt = (stories, order) => ({
+  max_tokens: 60,
+  system: `You scroll through short videos on your phone. Somebody tells you ${stories.length} stories for a video, and only one of them is made.
+
+Which one would you watch to the end and send to a friend? Its first line makes you curious, every line happens because of the one before it, and its end surprises you and still makes sense.
+
+Answer in exactly this form:
+Order: the letters of the stories from the best to the worst
+Why: one short sentence about the best one`,
+  user: order.map((i, n) => `Story ${LETTERS[n]}\n${stories[i].lines.map((l, k) => `${k + 1}. ${l.text}`).join('\n')}`).join('\n\n'),
+});
+// The numbers of the stories from the best to the worst, or null when that can't be read.
+export function readChoice(answer, order) {
+  const letters = [...new Set((answer.match(/Order\W*:(.+)/i)?.[1] ?? '').match(/\b[A-H]\b/g) ?? [])].filter((l) => LETTERS.indexOf(l) < order.length);
+  return letters.length ? letters.map((l) => order[LETTERS.indexOf(l)]) : null;
+}

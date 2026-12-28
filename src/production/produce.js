@@ -10,7 +10,7 @@ import { direct } from './camera.js';
 import { carryOn } from './continuity.js';
 import { againPrompt, boardPrompt, pictureOf, readAgain, readBoard } from './planner.js';
 import { JOBS } from './direction.js';
-import { checkListener, listenerPrompt, readListener, readScript, storyPrompt } from './screenwriter.js';
+import { checkListener, choicePrompt, listenerPrompt, readChoice, readListener, readScript, storyPrompt } from './screenwriter.js';
 import { fault, list, sentence } from './words.js';
 
 const same = (a, b) => a.toLowerCase().includes(b.toLowerCase());
@@ -19,6 +19,7 @@ const everybody = (story) => [story.who, ...story.others].filter(Boolean);
 // ask(prompt, read, check, tries): asks the writer until the check finds nothing, and gives the best { story, found }.
 // spare: the same, with the free writer, for when the one who wrote the story can't do the storyboard as well. Can be left out.
 // listen(prompt): asks somebody else once and gives the answer as text, or null. Can be left out.
+// drafts: how many stories are written before one is chosen. One when left out.
 // stopped(): whether somebody pressed Stop.
 async function writeStory({ idea, count, options, brief, people, learned, shape }, { ask, listen }) {
   const { firstPerson } = options;
@@ -38,6 +39,31 @@ async function writeStory({ idea, count, options, brief, people, learned, shape 
   });
 }
 
+// A small model writes a good story and a dull one from the same question. So it writes a few, and somebody who has not seen the plans says
+// which one to make. Whoever is read first is easily liked best, so they are read once more in the other order.
+async function bestStory(job, tools) {
+  const { drafts = 1, listen, stopped = () => false } = tools;
+  const all = [];
+  while (all.length < drafts) {
+    try {
+      all.push(await writeStory(job, tools));
+    } catch (err) {
+      if (!all.length || stopped()) throw err;
+      break; // What is there is enough.
+    }
+  }
+  const least = Math.min(...all.map((d) => d.found.length));
+  const good = all.filter((d) => d.found.length === least);
+  if (good.length < 2 || !listen) return good[0];
+  const places = good.map(() => 0);
+  for (const order of [good.map((_, i) => i), good.map((_, i) => i).reverse()]) {
+    const answer = await listen(choicePrompt(good.map((d) => d.story), order));
+    const said = answer && readChoice(answer, order);
+    if (said) places.forEach((_, i) => { places[i] += said.includes(i) ? said.indexOf(i) : good.length; });
+  }
+  return good[places.indexOf(Math.min(...places))];
+}
+
 // The storyboard as the model wrote it. One slip in a long answer doesn't cost the other scenes.
 const boardIn = (answer) => jsonIn(answer) ?? {
   year: answer.match(/"year"\s*:\s*(\d{4})/)?.[1], places: objectsOf(answer, 'places', 'others'), others: objectsOf(answer, 'others', 'scenes'), scenes: objectsOf(answer, 'scenes'),
@@ -55,7 +81,7 @@ async function planScenes({ options, brief, story, careful }, { ask, spare, stop
   const check = ({ plans, places, others }) => {
     const all = [...[...everybody(story), ...others].map((p) => ({ kind: 'character', own: mine.includes(p.name.toLowerCase()), ...p })), ...places.map((p) => ({ kind: 'place', ...p }))];
     return [
-      ...planner.check({ lines, places }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
+      ...planner.check({ lines, places, people: firstPerson ? [] : everybody(story).map((p) => p.name) }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
       ...animation.check({ seconds: plans.map(() => brief.seconds) }, plans), ...continuity.check({ lines }, plans),
     ];
   };
@@ -77,7 +103,7 @@ async function planScenes({ options, brief, story, careful }, { ask, spare, stop
 // its scenes, and what the checks still found: found in the story, notes in the storyboard.
 export async function planVideo(job, tools) {
   const { idea, options: { firstPerson, captions }, brief } = job;
-  const { story, found } = await writeStory({ people: [], learned: [], shape: 'plan', ...job }, tools);
+  const { story, found } = await bestStory({ people: [], learned: [], shape: 'plan', ...job }, tools);
   // Somebody's own words about their character count more than what the writer made of them.
   for (const p of everybody(story)) p.looks = (brief.cast ?? []).find((c) => same(p.name, c.name))?.looks || p.looks;
   const { story: { plans, places, others, year }, found: notes } = await planScenes({ ...job, story }, tools);

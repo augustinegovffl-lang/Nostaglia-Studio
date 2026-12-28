@@ -48,8 +48,8 @@ ${sceneRules({ seconds, firstPerson, moves: direction?.moves })}
 ${direction?.film.length ? `\nHow this kind of video is filmed:\n${direction.film.map((f) => `- ${f}`).join('\n')}\n` : ''}
 What makes it one film:
 - A scene starts where the scene before it ended. Whoever fell still lies there, what broke stays broken, and what somebody carries stays with them until they put it down.
-- The first scene already shows the strangest thing of the story, large and in plain view.
-- Show what the line says, never people who only stand and talk.
+- The first scene already shows the strangest thing of the story, large and in plain view${firstPerson ? '' : ', with somebody from the list of characters in it'}.
+${firstPerson ? '' : '- The last scene shows somebody from that list too, and what is different for them now.\n'}- Show what the line says, never people who only stand and talk.
 ${careful.map((c) => `- ${c}\n`).join('')}${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
 - No readable words, no logos, no famous people, and nobody from existing films, shows or games.
 
@@ -100,6 +100,7 @@ function called(name, names) {
   return names.find((n) => plain(n) === wanted) ?? names.find((n) => { const own = plain(n).replace(/^(the|my|a|an) /, ''); return ` ${wanted} `.includes(` ${own} `) || ` ${own} `.includes(` ${wanted.replace(/^(the|my|a|an) /, '')} `); }) ?? null;
 }
 
+const BODY = 'faces?|heads?|eyes?|hands?|paws?|arms?|legs?|feet|foot|back|ears?|noses?|mouths?|tails?|wings?|beaks?|shoulders?';
 // data: what the writer answered, already read as JSON. Gives { year, places, others, plans }, or null when it can't be used.
 export function readBoard(data, story, { firstPerson = false } = {}) {
   const raw = (Array.isArray(data?.scenes) ? data.scenes : []).filter((s) => s && typeof s === 'object');
@@ -114,12 +115,15 @@ export function readBoard(data, story, { firstPerson = false } = {}) {
   const names = [...known, ...others].map((p) => p.name);
   // Whoever a line names, or else the one whom the story is about.
   const meant = (line) => { const named = names.filter((n) => shared(n, line).length).slice(0, 2); return named.length || !/\b(he|she|him|her|his|hers)\b/i.test(line) ? named : names.slice(0, story.who ? 1 : 0); };
+  // Whoever the words of a picture name is in it, also when the list of the scene is empty. "Otto's empty chair" is only a chair.
+  const seenIn = (start) => names.filter((n) => new RegExp(`\\b${bare(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b(?!['’])|['’]s? (?:[\\w-]+ ){0,2}(?:${BODY}))\\b`, 'i').test(start)).slice(0, 2);
   let place = places[0]?.name ?? '';
   const plans = rows.map((row, i) => {
     const plan = cleanPlan({ ...row, job: lines[i].job, tells: lines[i].text, say: lines[i].say });
     // A scene that got lost shows what the line says, in the same place as the one before.
     if (!row) plan.start = lines[i].text;
     if (!Array.isArray(row?.who)) plan.who = meant(lines[i].text);
+    else if (!plan.who.length) plan.who = seenIn(plan.start);
     place = called(plan.place, places.map((p) => p.name)) ?? place;
     return { ...plan, place, who: [...new Set(plan.who.map((w) => called(w, names)).filter(Boolean))].slice(0, MOST.who) };
   });
@@ -153,8 +157,13 @@ export default {
   gives: 'for every scene a start, one action, an end, who is there, and where every object is',
   input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim() || s.plan?.tells || '') }),
   output: (project) => (project.scenes.length && project.scenes.every((s) => s.plan) ? project.scenes.map((s) => s.plan) : null),
-  check({ lines, places = [] }, plans) {
+  check({ lines, places = [], people = [] }, plans) {
     const found = [];
+    // People stay for somebody and not for a room, and an ending is what has become of somebody.
+    if (people.length && plans.length > 2) {
+      if (!plans[0].who.length) found.push(fault(`Nobody is in the first scene. Show ${people[0]} at once, in the strangest moment of the story.`, { at: 0 }));
+      if (!plans.at(-1).who.length) found.push(fault(`Nobody is in the last scene. Show ${people[0]} there, and what is different now.`, { at: plans.length - 1 }));
+    }
     const copied = places.find((p) => alike(p.looks, EXAMPLE.looks) > 0.7 && !shared(p.name, lines.join(' ')).length);
     if (copied) found.push(fault(`The place "${copied.name}" is from the example and not from this story. Say where these lines happen, and how it looks there.`, { at: Math.max(0, plans.findIndex((p) => p.place === copied.name)) }));
     plans.forEach((p, i) => {
