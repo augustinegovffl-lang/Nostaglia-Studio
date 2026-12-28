@@ -66,7 +66,8 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
       ];
     }
     const look = tests.find((t) => t.after && !t.verdict);
-    if (!ids.length) return [el('p', { textContent: look ? `Everything is made. Look at test ${look.n} below and say what you think.` : 'Everything is made, and you have looked at it.' })];
+    const later = tests.find((t) => t.waits);
+    if (!ids.length) return [el('p', { textContent: look ? `${later ? '' : 'Everything is made. '}Look at test ${look.n} below and say what you think.${later && look.name === later.waits ? ` Then test ${later.n} can be made.` : ''}` : 'Everything is made, and you have looked at it.' })];
     const long = Math.max(5, Math.round(ids.reduce((n, id) => n + (USUAL[id] ?? 15), 0) / 5) * 5);
     const speaks = ids.some((id) => id !== 'gaming' && id !== 'sizes');
     return [
