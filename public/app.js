@@ -964,7 +964,7 @@ const references = referencePage($('#masters'), {
 });
 const oneTake = takePanel($('#take'), {
   project: () => project, run: () => myRun(), versions: (busy) => versionPicker(project.scenes[0], 'picture', project.shots[project.scenes[0].id]?.pictures || [], busy),
-  api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
+  fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
 });
 const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'), box: $('#scene'), world: $('#scene-world') }, {
   project: () => project, busy: () => isActive(myRun()), working: () => (isActive(myRun()) ? myRun().workingOn : null), ready: () => !!engine?.ready,
