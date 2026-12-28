@@ -3,6 +3,7 @@
 // person's own pictures, and afterwards everything but the hero is the approved place itself, pixel for pixel.
 import fs from 'node:fs';
 import path from 'node:path';
+import { countPeople } from './clip-check.js';
 import { newSeed, PICTURE, REFERENCES } from './comfy.js';
 import { holdCan, layCanOver, layOver, plainCanvas, viewOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
@@ -220,8 +221,7 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   if (share > 0.9) checks.push(note('The model painted the whole picture new, so the place can differ a little here.'));
   if (plan.unsized) checks.push(note('None of the character\'s pictures shows the whole body on a plain background, so the size of the can comes from words only. Look whether it is large enough.'));
   if (extra) checks.push(note(`The model painted ${extra === 1 ? 'something' : `${extra} things`} that nobody asked for, such as a second character or can. The app took it out.`));
-  // Without the can, because the face finder takes a fist for a face.
-  const faces = (await lookAtPicture(at(without ?? file)))?.faces ?? 0;
+  const faces = await countPeople(at(without ?? file)) ?? 0;
   const others = plan.refs.filter((r) => r.role === 'other').length;
   if (plan.shown && (faces > 1 + others || (beside && !others && !scene.prompt && share <= 0.9))) checks.push(warn(SECOND));
   if (limit < REFERENCES && plan.refs.length >= limit) checks.push(note('The AI engine is still open from before the update, so several of your pictures shared one. Restart your Mac to send each of them at full size.'));

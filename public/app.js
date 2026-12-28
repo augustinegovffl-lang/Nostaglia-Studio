@@ -1462,14 +1462,30 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ---------- Status ----------
+let version = null; // of the app that this page came from
 async function refreshStatus() {
-  ({ engine, runs } = await api('/api/status'));
+  const status = await api('/api/status');
+  ({ engine, runs } = status);
+  version ??= status.version;
+  if (status.version !== version) loadNew();
   if (runs.some(isActive)) drawWhile(stillBusy, api);
   $('#engine').textContent = !engine.ready ? 'AI tools missing' : runs.some(isActive) ? 'Working' : 'Ready';
   $('#engine').classList.toggle('bad', !engine.ready);
   $('#missing').hidden = engine.ready;
   $('#missing').textContent = engine.ready ? '' : engine.ready3d ? `Town and 3D videos work. For the other looks this computer still misses ${engine.missing.join(', ')}.` : `Videos can't be made yet. Missing on this computer: ${engine.missing.join(', ')}.`;
 }
+
+// The app was updated while this page was open. It loads itself again, but never while somebody is writing.
+let loading = false;
+function loadNew(now = false) {
+  if (loading) return;
+  const writing = document.activeElement?.matches('textarea, input:not([type=checkbox])') || $('#idea').value.trim() || $('#picked').children.length || $('#take textarea');
+  $('#updated').hidden = false;
+  if (writing && !now) return;
+  loading = true;
+  flushSave().catch(() => {}).then(() => location.reload());
+}
+$('#load-new').addEventListener('click', () => loadNew(true));
 
 const stillBusy = async () => { await refreshStatus(); return runs.some(isActive); };
 

@@ -1,6 +1,7 @@
 // Nostalgia Studio: local-first server. The only paid services are Claude as the script writer (src/claude.js) and an ElevenLabs voice
 // as the emotional narrator (src/elevenlabs.js), and each only with the user's own key.
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
@@ -52,6 +53,9 @@ const MIME = {
   '.wav': 'audio/wav',
   '.woff2': 'font/woff2',
 };
+// What the page is made of. A page that was open while the app was updated sees that it is an older one, and loads itself again.
+const VERSION = createHash('sha1').update(fs.readdirSync(PUBLIC, { recursive: true }).filter((f) => /\.(js|css|html)$/.test(f) && !f.startsWith('vendor')).sort()
+  .map((f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8')).join('\n')).digest('hex').slice(0, 12);
 const MAX_UPLOAD = 200 * 1024 * 1024;
 const MAX_CLIP = 800 * 1024 * 1024; // a few minutes from a phone
 
@@ -194,7 +198,7 @@ function serveFile(req, res, file, root) {
   if (!resolved.startsWith(path.resolve(root) + path.sep)) throw new HttpError(404, 'not found');
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) throw new HttpError(404, 'not found');
   const { size } = fs.statSync(resolved);
-  const headers = { 'content-type': MIME[path.extname(resolved)] || 'application/octet-stream', 'accept-ranges': 'bytes' };
+  const headers = { 'content-type': MIME[path.extname(resolved)] || 'application/octet-stream', 'accept-ranges': 'bytes', ...(root === PUBLIC && { 'cache-control': 'no-cache' }) };
   // Safari only plays video from servers that can send part of a file.
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   let start = 0;
@@ -233,7 +237,7 @@ async function handle(req, res) {
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
 
-    if (a === 'status' && m === 'GET') return send(res, 200, { engine: await engineStatus(), runs: listRuns() });
+    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns() });
     if (a === 'choices' && m === 'GET') {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
       return send(res, 200, { looks, lights: Object.entries(LIGHTS).map(([id, { label }]) => ({ id, label })), rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
