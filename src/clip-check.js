@@ -18,10 +18,11 @@ export const canWatch = () => fs.existsSync(narratorPython());
 // What is in the pictures of a clip, see scripts/look_at_clip.py, or null when nothing can look at them here.
 //   hero   a picture that shows the hero as it should look
 //   last   how the clip should end, when something new comes into it
-//   covered    the hero holds something in front of the clothes, so only the face and what is on the head are compared
+//   covered    the clothes are new, or something is held in front of them, so only the face and what is on the head have to be the same
 //   dressed    a picture of the same place with the hero in the right clothes
+//   chest      whether the clothes on the chest can be compared with it, or only those on the legs
 //   pictures   a few pictures instead of a clip
-export async function watchClip({ clip, pictures = null, hero, last = null, covered = false, dressed = null }) {
+export async function watchClip({ clip, pictures = null, hero, last = null, covered = false, dressed = null, chest = !covered }) {
   if (!canWatch()) return null;
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-look-'));
   const fit = `scale=${SIZE.width}:${SIZE.height}:force_original_aspect_ratio=increase:flags=area,crop=${SIZE.width}:${SIZE.height}`;
@@ -30,7 +31,7 @@ export async function watchClip({ clip, pictures = null, hero, last = null, cove
     if (pictures) for (const [i, file] of pictures.entries()) await still(file, `at-${i}.png`);
     else await run(FFMPEG(), [...quiet, '-i', clip, '-vf', `fps=${RATE},${fit}`, '-q:v', '2', path.join(workDir, 'at-%03d.jpg')]);
     const frames = fs.readdirSync(workDir).filter((f) => f.startsWith('at-')).sort().map((f) => path.join(workDir, f));
-    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, ...(last && { last: await still(last, 'last.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
+    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, chest, ...(last && { last: await still(last, 'last.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
     return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify(job))).trim().split('\n').pop());
   } catch (err) {
     console.error(err);
@@ -40,6 +41,9 @@ export async function watchClip({ clip, pictures = null, hero, last = null, cove
   }
 }
 
+// How far a face with everything around it may be from the hero's. In real clips the same hero was at 0.6 to 1.1, because the light and the
+// side that is seen change, and somebody else at 1.2 to 1.5.
+export const SAME = 1.15;
 const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 const at = (i) => Math.round((i / RATE) * 10) / 10;
 // Somebody's face, and not a fist or the front of a car: it has the skin of the hero, or at least something close to it. Without a face in
@@ -63,6 +67,7 @@ export async function countPeople(picture) {
 //   busy     the hero bends down, so the face may be hidden for a while
 //   brings   something new should be there at the end
 //   sits     the hero sits in a vehicle at first, so the clothes are only seen in the second half
+// Wrong clothes only count while they can be seen well, so for somebody who bends down that is at the end.
 export function judgeClip(seen, { comes = false, busy = false, brings = false, sits = false } = {}) {
   const found = [];
   const say = (what, weight, i = null) => found.push({ what, weight, ...(i !== null && { at: at(i) }) });
@@ -76,18 +81,21 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
   // Something may look like a face for a moment, so a stranger has to be there for half a second.
   const crowd = frames.map((f, i) => (f.people.length > 1 ? i : -1)).filter((i) => i >= 0);
   if (crowd.length >= RATE / 2) say('stranger', 100, crowd[0]);
+  // The wind alone changes a few levels. When there is hardly ever more, it is a still picture.
+  const moves = frames.map((f) => f.moves).filter((m) => m !== undefined).sort((a, b) => a - b);
+  if (n > RATE && moves[Math.floor(moves.length * 0.8)] < 6) say('still', 45);
 
   // Without a face in the picture of the hero, such as an animal's, nothing can be said about the hero.
   if (!seen.hero) return { problems: found.sort((a, b) => b.weight - a.weight), face: null, meets: null };
 
   const heroes = frames.map((f) => f.people[0] ?? null);
   const faces = heroes.map((h, i) => h && { ...h, i }).filter(Boolean);
-  for (let k = 0; k + 4 <= faces.length; k += 1) {
-    const part = faces.slice(k, k + 4);
-    if (middle(part.map((f) => f.other ?? 0)) > 1) { say('changed', 80, part[0].i); break; }
-  }
+  // Who became somebody else stays that way, so it takes a second, or the last pictures, because the film goes on from those.
+  const other = faces.findIndex((_, k) => (k + RATE <= faces.length || k === faces.length - 3) && middle(faces.slice(k, k + RATE).map((f) => f.other ?? 0)) > SAME);
+  if (other >= 0) say('changed', 80, faces[other].i);
 
-  const worn = faces.filter((f) => f.wears !== undefined && (!sits || f.i >= n * 0.45));
+  const seenFrom = busy ? 0.7 : sits ? 0.45 : 0;
+  const worn = faces.filter((f) => f.wears !== undefined && f.i >= n * seenFrom);
   for (let k = 0; k + 4 <= worn.length; k += 1) {
     if (middle(worn.slice(k, k + 4).map((f) => f.wears)) > 1) { say('clothes', 35, worn[k].i); break; }
   }
@@ -115,6 +123,7 @@ const WORDS = {
   stranger: (p) => `somebody else comes into the picture${seconds(p.at)}`,
   changed: (p, name) => `${name} looks different${seconds(p.at)}`,
   jump: (p) => `the place changes${seconds(p.at)}`,
+  still: () => 'hardly anything moves',
   gone: (p, name) => `${name} is not in the picture at the end`,
   aside: (p, name) => `${name} walks out at the side`,
   near: (p, name) => `${name} comes too close to the camera`,

@@ -5,14 +5,17 @@ Reads JSON on stdin:
     hero    a picture of the same size that shows the character as it should look
     model   the face finder
     last    if given, a picture of how the clip should end
-    covered true when the character holds something in front of its clothes, so that they can't be compared
+    covered true when only the face and the headwear can be compared, because the clothes are new or something is held in front of them
     dressed if given, a picture of the same place that shows the character with the right clothes
+    chest   false when something is held in front of the chest, so that of the clothes only those on the legs can be compared
 and prints JSON:
     hero    the face in the picture of the character, or null
     frames  for every picture: {"faces": [...], "place": how much the place is still that of the first picture, 0 to 1,
-            "step": the same for the picture just before, "there": with last, how much the new thing in it is there already, 0 to 1}
+            "step": the same for the picture just before, "moves": how much changes since that one where the most changes, in levels,
+            "there": with last, how much the new thing in it is there already, 0 to 1. Without anything new in the arms of the
+            character there is no "there"}
 A face is {"x", "y", "w", "h"} as shares of the picture, "sure" (0 to 1), and how far it is from the character: "skin" for the face
-alone, "other" for face, headwear and clothes together. The same character stays below 0.9 in the same light, somebody else is above 1.
+alone, "other" for face, headwear and clothes together. The same character stays below 1.1, somebody else is above 1.2.
 With dressed, "wears" is how far the clothes are from the right ones: below 1 for the same, and above for others.
 """
 import json
@@ -52,9 +55,12 @@ def looks(image, face):
 
 
 # What is worn on the chest and on the legs, each only when at least half of it is in the picture.
+CHEST, LEGS = (0.1, 1.25, 0.9, 2.1), (0, 2.4, 1, 3.4)
+
+
 def clothes(image, face):
-    parts = ((0.1, 1.25, 0.9, 2.1), (0, 2.4, 1, 3.4))
-    return [colours(image, face, *part) if face[1] + (part[1] + part[3]) / 2 * face[3] < height else None for part in parts]
+    parts = (CHEST if job.get("chest", True) else None, LEGS)
+    return [colours(image, face, *part) if part and face[1] + (part[1] + part[3]) / 2 * face[3] < height else None for part in parts]
 
 
 def find(image):
@@ -98,6 +104,11 @@ def about(image, face):
 # camera sways, and those that the character covers are outvoted by the others.
 ROWS, COLUMNS, UPPER = 10, 6, 6
 small = [cv2.cvtColor(cv2.resize(f, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32) for f in frames]
+MOST = small[0].size // 100
+
+
+def moves(before, image):
+    return round(float(np.partition(np.abs(image - before).ravel(), -MOST)[-MOST:].mean()), 1)
 
 
 def same_place(before, image):
@@ -114,13 +125,24 @@ def same_place(before, image):
     return round(float(np.median(values)), 3) if values else None
 
 
+# How much of what the character holds in front of itself is new. Without a face nobody knows where that is.
+def in_arms(new, faces):
+    if not faces:
+        return 1
+    x, y, w, h = max(faces, key=lambda f: f[2] * f[3] * f[14])[:4]
+    high, wide = new.shape
+    part = new[int((y + 1.1 * h) / height * high):int((y + 2.9 * h) / height * high), max(0, int((x - 0.6 * w) / width * wide)):int((x + 1.6 * w) / width * wide)]
+    return part.mean() if part.size else 1
+
+
 # Where the last picture differs from the first, and for every moment which of the two it is closer to.
 there = None
 if job.get("last"):
     soft = lambda image: cv2.GaussianBlur(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), (0, 0), 2).astype(np.int16)  # noqa: E731
-    begin, end = soft(frames[0]), soft(read(job["last"], (width, height)))
+    ending = read(job["last"], (width, height))
+    begin, end = soft(frames[0]), soft(ending)
     new = np.abs(end - begin).sum(axis=2) > 60
-    if new.mean() > 0.004:
+    if new.mean() > 0.004 and in_arms(new, find(ending)) > 0.1:
         def there(image):  # noqa: F811
             now = soft(image)
             to_begin, to_end = (float(np.abs(now - other).sum(axis=2)[new].mean()) for other in (begin, end))
@@ -128,7 +150,7 @@ if job.get("last"):
 
 out = []
 for image, tiny, before in zip(frames, small, [small[0], *small]):
-    seen = {"faces": [about(image, f) for f in find(image)], "place": same_place(small[0], tiny), "step": same_place(before, tiny)}
+    seen = {"faces": [about(image, f) for f in find(image)], "place": same_place(small[0], tiny), "step": same_place(before, tiny), "moves": moves(before, tiny)}
     if there:
         seen["there"] = there(image)
     out.append(seen)

@@ -350,12 +350,12 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       const natural = clip.audio ? '0:a' : `${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a`;
       const flowsOn = !!shots[i + 1]?.after;
       const fadeOut = clip.audio && !flowsOn ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
-      filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9}${skip ? `,atrim=start=${skip.toFixed(4)},asetpts=PTS-STARTPTS` : ''},afade=t=in:d=${shot.after ? 0.6 : 0.05}${fadeOut},apad,atrim=duration=${seconds}[n]`);
+      filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9}${skip ? `,atrim=start=${skip.toFixed(4)},asetpts=PTS-STARTPTS` : ''},afade=t=in:d=${shot.after ? '0.6:curve=qsin' : 0.05}${fadeOut},apad,atrim=duration=${seconds}[n]`);
       const mix = ['[n]'];
       // The sound of the clip before fades out under this one, played backwards from the join, so the wind has no gap either.
       const old = shot.after && await probe(shot.after);
       if (old?.audio) {
-        filters.push(`[${add('-sseof', '-0.7', '-i', shot.after)}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},areverse,afade=t=out:d=0.6,apad,atrim=duration=${seconds}[before]`);
+        filters.push(`[${add('-sseof', '-0.7', '-i', shot.after)}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},areverse,afade=t=out:d=0.6:curve=qsin,apad,atrim=duration=${seconds}[before]`);
         mix.push('[before]');
       }
       if (speech) {
