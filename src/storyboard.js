@@ -208,7 +208,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (['calm', 'quick'].includes(input.pace)) o.pace = input.pace; // only in videos made in a mode; otherwise the kind decides
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
   if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
-  if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
+  if (['draft', 'full', 'crisp', 'sharp', 'fine', 'finest'].includes(input.quality)) o.quality = input.quality; // CLIP_SIZES in comfy.js
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person', 'narrator', 'guided', 'redraw', 'approve', 'place']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }

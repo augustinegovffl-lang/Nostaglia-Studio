@@ -191,6 +191,19 @@ async function upperOf(project, picture) {
   return name;
 }
 
+// The picture that shows the hero best from head to feet, ready for the model, or null when there is none. Of several it is the one
+// with the arms closest to the body, because the model copies the pose along.
+export async function wholeOf(project) {
+  const star = heroOf(project);
+  const made = redraws(project) ? partNamed(project, 'hero')?.file : null;
+  const slim = await Promise.all((made ? [made] : star && !star.person ? star.pictures : []).filter((f) => has(project, f)).map(async (picture) => {
+    const [box, size] = [await cutOut(file(project, picture), file(project, `cut-${fingerprint(picture)}.png`)), await sizeOf(file(project, picture))];
+    return { picture, tall: box ? (box.height * size.height) / (box.width * size.width) : 0 };
+  }));
+  const [best] = slim.sort((a, b) => b.tall - a.tall);
+  return best?.tall >= 1.3 ? (await prepareRefs(project, [best.picture], 1))[0] : null;
+}
+
 // The place with its vehicle closer to the camera. The model takes the vehicle out once, and the app lays it back larger. Returns the
 // name of the picture, or null when that didn't work out.
 export async function closerPlace(project, place, vehicle, paint) {

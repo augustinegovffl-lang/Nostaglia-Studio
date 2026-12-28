@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { copyAssets } from './assets.js';
+import { sizeForNew } from './sizes.js';
 import { LOOKS } from './storyboard.js';
 import { dataDir, newId, readJson, writeJson } from './storage.js';
 import { NARRATOR } from './voice.js';
@@ -233,6 +234,8 @@ export function startIn({ mode: id, preset: presetId, setup, options = {} }) {
   const from = preset || startOf(mode);
   const kind = mode.starts.includes(options.kind) ? options.kind : mode.starts[0];
   const chosen = { ...from.options, ...options, kind };
+  // The clip size that somebody chose after measuring this Mac, see src/sizes.js.
+  if (sizeForNew() && chosen.quality !== 'draft') chosen.quality = sizeForNew();
   const looks = looksFor(mode, kind);
   if (mode.base !== 'town' && !looks.includes(chosen.look)) chosen.look = looks[0];
   return {
@@ -242,6 +245,11 @@ export function startIn({ mode: id, preset: presetId, setup, options = {} }) {
     ...(from.episode && { episode: from.episode }),
     copy: [preset, mode.own && mode].filter((p) => p?.assets?.length).map((p) => ({ assets: p.assets, dir: presetDir(p.id) })),
   };
+}
+// The style and the camera of a mode also count for the picture and clip models, so they travel with the options.
+export function withSetup(options, setup) {
+  if (setup) Object.assign(options, { style: setup.animation, camera: setup.camera });
+  return options;
 }
 // The older 3D worlds can show the star of a picture, but not a free idea.
 export const looksFor = (mode, kind) => (kind === PICTURE ? [...mode.looks, ...Object.keys(LOOKS).filter((id) => LOOKS[id].stage && !LOOKS[id].film)] : mode.looks);

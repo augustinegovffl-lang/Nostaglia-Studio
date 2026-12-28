@@ -11,6 +11,7 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
   let writing = null; // { id, text } while somebody writes what should happen in a part
   let screen = null; // the player, which goes on playing while the rest is drawn again
   let open = null; // the video that the page showed last
+  const smoothed = new Set(); // clips from before an update that were sent to be made smooth
   const status = el('p', { class: 'now', role: 'status' });
 
   const film = (id) => { writing = null; return startWork({ kind: 'take', sceneId: id }); };
@@ -24,6 +25,7 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
     const now = run();
     if (busy) return [now.step, now.secondsLeft && now.kind === 'take' && `${minutes(now.secondsLeft / 60)} left`].filter(Boolean).join(', ').concat('.').replace(/\.+$/, '.');
     if (now?.kind !== 'take') return '';
+    if (now.sceneId === 'smooth' && now.status === 'done') return 'The movement is smooth now. Look at it once more.';
     return { failed: `It stopped: ${now.error} Everything filmed before is safe. Press the button to try again.`, stopped: 'You stopped it. Everything filmed before is safe.' }[now.status] ?? '';
   }
 
@@ -42,7 +44,7 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
     const button = (textContent, id, props = {}) => el('button', { type: 'button', textContent, disabled: !able, onclick: () => film(id), ...props });
     const main = { class: 'primary big' };
     const [last, coming] = [done.at(-1), t.parts.find((p) => p.id === t.next)];
-    const time = `${t.minutes ? capital(minutes(t.minutes)) : 'A few minutes'}. The app watches every clip, and films it again when a stranger walks in or the place jumps. That can take up to three times as long.`;
+    const time = `${t.minutes ? capital(minutes(t.minutes)) : 'A few minutes'}. The app watches every clip, and films it again when a stranger walks in, the place jumps or the clothes are wrong. That can take up to three times as long.`;
     if (!last) return [
       el('h2', { textContent: 'Film it in one take' }),
       el('p', { textContent: `The whole film grows out of this one picture, five seconds at a time. So there is one place, one ${t.name ?? 'hero'} and no cut.${t.hand ? ' Your hand is laid on top at the end, so the AI can\'t change it.' : ''}` }),
@@ -56,7 +58,9 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
       ]),
     ];
     const again = (props) => button(done.length > 1 ? 'Film the newest part again' : 'Film it again', last.id, props);
-    const note = last.note && el('p', { class: 'warn', textContent: `The app isn't happy with the newest part. ${last.note}` });
+    const name = t.name ?? 'your hero';
+    const note = last.note ? el('p', { class: 'warn', textContent: `The app isn't happy with the newest part. ${last.note}` })
+      : last.undressed ? el('p', { textContent: `Is it good? One thing is new: at the start nobody can see all of ${name}'s clothes, so the AI had to guess them. Film it again, and ${name} wears the ones from your pictures.` }) : null;
     if (t.finished) return [
       el('h2', { textContent: coming ? 'Want it longer?' : 'Every part is filmed' }),
       el('p', { textContent: coming ? `Next: ${coming.text}` : 'You can still film a part again.' }),
@@ -151,6 +155,9 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
       open = p.id;
       box.hidden = !t;
       if (!t) { shown = ''; return; }
+      // Clips from before the app could do that get their smooth movement when the video is opened. A finished film stays as it is.
+      const rough = t.rough && !t.finished && !busy && canMake() && JSON.stringify([p.id, t.parts.map((x) => x.file)]);
+      if (rough && !smoothed.has(rough)) { smoothed.add(rough); startWork({ kind: 'take', sceneId: 'smooth' }); }
       status.textContent = news(busy);
       status.hidden = !status.textContent;
       const now = JSON.stringify([p.id, t, busy, busy && [run().kind, run().sceneId], canMake()]);

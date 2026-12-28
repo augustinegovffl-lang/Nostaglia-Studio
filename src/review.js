@@ -250,6 +250,8 @@ function measured(project, scene, i) {
   const before = project.scenes[i - 1];
   const other = before && !drawn && clipOf(project, before)?.seen;
   if (other?.ends && scene.plan && before.plan?.place === scene.plan.place && farApart(other, seen)) found.push({ what: 'colourJump', scene: i + 1 });
+  // The video model shows many pictures twice. The ones that are missing are drawn right after filming, see src/smooth.js, if that works here.
+  if (clip.smooth?.repeated > 3 && !clip.smooth.drawn) checks.push('The movement stutters, because it could not be made smooth on this computer.');
   return [...checks, ...found.map(inWords)];
 }
 // What only somebody's eyes can judge, as short things to compare with the clip. It comes from the plan of the scene.

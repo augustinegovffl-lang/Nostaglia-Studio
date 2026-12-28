@@ -12,6 +12,8 @@ import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
 import { isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
+import { smoothInPlace } from './smooth.js';
+import { keepSizes, measureSizes } from './sizes.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
@@ -24,12 +26,12 @@ import { clipProblems, filmProblems, measure } from './checks.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
 import { COMPARED, wayOf } from './ways.js';
-import { FILM, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
+import { FILM, fitPicture, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight as tidyScenes, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
 import { countPeople } from './clip-check.js';
-import { addTake, changeTake, checkTake, filmPart, finishedShots, inOneTake, joinSoFar, nextPart, partsOf as partsOfTake, setFilm, takeKey } from './one-take.js';
+import { addTake, changeTake, checkTake, filmPart, finishedShots, inOneTake, joinSoFar, nextPart, partsOf as partsOfTake, setFilm, smoothOlder, takeKey, toDress } from './one-take.js';
 import { finishPicture, layHeld, makePart, SECOND, seedFor, takePicture, TIDY } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
@@ -49,7 +51,7 @@ class Stopped extends Error {}
 // preview: a small, quick version of the whole video, for the film look only. take: one part of a film in one take, see src/one-take.js,
 // whose id comes as sceneId. fix: everything that somebody noted in the review, and then the video once more. sheet: the clean picture of
 // a character or a place, whose id comes as sceneId.
-const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet'];
+const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -241,6 +243,7 @@ async function work(run) {
   if (run.kind === 'fix') await fix(run);
   if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
   if (run.kind === 'take') return filmTake(run);
+  if (run.kind === 'sizes') return trySizes(run);
   if (run.kind === 'sheet') return redrawCharacter(run, needAsset(store.getProject(run.projectId), run.sceneId));
   if (run.kind === 'star') return makeStar(run);
   if (run.kind === 'voice') {
@@ -429,7 +432,7 @@ function fixSeconds(project) {
     if (isFilm(project.options)) return n + (parts[scene.id]?.frames ?? 0) * usual('film');
     if (isStage(project.options)) return n;
     const steps = todoOf(project, scene);
-    return n + steps.filter((x) => ['sheet', 'picture'].includes(x)).length * usual('picture') + (steps.includes('clip') && !isStill(project, scene) && currentClip(project, scene) ? scene.durationSec * usual(`clip-${project.options.quality}`) : 0);
+    return n + steps.filter((x) => ['sheet', 'picture'].includes(x)).length * usual('picture') + (steps.includes('clip') && !isStill(project, scene) && currentClip(project, scene) ? scene.durationSec * usualClip(project.options.quality) : 0);
   }, 0);
 }
 export function fixMinutes(project) {
@@ -925,6 +928,15 @@ const uploadFrom = (project, file) => {
   return uploadImage(full);
 };
 
+// The pictures have the shape of the usual clips. For any other size they are cut to its shape first, so that nothing gets squeezed.
+async function fitted(project, file, quality) {
+  if (['full', 'draft'].includes(quality) || !Object.hasOwn(CLIP_SIZES, quality)) return file;
+  const name = `fit-${quality}-${path.parse(file).name}.png`;
+  const [from, target] = [file, name].map((f) => path.join(mediaDir(project.id), f));
+  if (fs.existsSync(from) && !fs.existsSync(target)) await fitPicture(from, target, CLIP_SIZES[quality]);
+  return name;
+}
+
 const inTwoSteps = (project, scene) => project.options.kind === 'nostalgia' && carriesCan(scene.visual);
 
 // How many pictures the engine copies from at once. One that was open before the update still takes two.
@@ -1201,12 +1213,14 @@ async function filmClip(run, sceneId, fault, n) {
     if (from[1] && !(await canEndOnPicture())) {
       throw new Error('The AI engine is still open from before the last update, and that one cannot film in one take. Restart your Mac, open the app again and press the button once more. Your pictures stay as they are.');
     }
-    const [image, last] = await Promise.all(from.map((f) => uploadFrom(project, f)));
+    const [image, last] = await Promise.all(from.map(async (f) => uploadFrom(project, await fitted(project, f, size.quality))));
     const next = from[1] && project.scenes[i + 1];
     job = { ...clipGraph({ prompt: old ? old.prompt : clipPrompt(scene, options, next), seed: old ? old.seed : seedFor(project, scene, mediaOf(project, sceneId).clips.filter((v) => v.key === key).length), image, last, ...size }), from };
     return { label: `Making clip ${i + 1} of ${project.scenes.length}${old ? ' exactly again' : fault ? ` again, try ${n} of ${TRIES}. ${inWords(fault).replace(/\.$/, '')}` : ''}`, job };
   }, target);
   run.kill = null;
+  run.step = 'Making the movement smooth';
+  const smooth = await smoothInPlace(target);
   remember(`clip-${size.quality}`, (Date.now() - started) / 1000 / size.seconds);
   const made = keepRecipe(run, sceneId, 'clip', file, job);
   const seen = await watched(target);
@@ -1216,14 +1230,49 @@ async function filmClip(run, sceneId, fault, n) {
     const scene = p.scenes.find((s) => s.id === sceneId);
     if (scene?.direct && scene.direct.at === null) scene.direct.at = reacts;
     there = !!scene;
-    if (scene) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file, made, seen }, neededFiles(p));
+    if (scene) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file, made, seen, smooth }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
   return there ? { file, faults: seen ? hardFaults(clipProblems(seen, { seconds: size.seconds }), size.seconds) : [] } : null;
 }
 
+// ---------- How large this Mac can film ----------
+// The same picture, words and seed in every size, see src/sizes.js. Nothing of the video changes.
+const STILL_WORDS = 'The character breathes, blinks and slowly turns the head a little, and the clothes and the grass move in a light wind. Everything else stays exactly the same from the first moment to the last. The camera stands completely still. Quiet wind.';
+async function trySizes(run) {
+  const project = store.getProject(run.projectId);
+  const picture = inOneTake(project) ? partsOfTake(project)[0].after : project.scenes.map((s) => currentPicture(project, s)?.file).find(Boolean);
+  if (!picture) throw new Error('This video has no picture yet that could be filmed.');
+  const dir = path.join(store.dataDir(), 'tests');
+  run.total = 7;
+  run.kill = () => { if (ownsComfy()) stopComfy(); };
+  await measureSizes({
+    dir,
+    film: async (quality, seconds, target) => {
+      const started = Date.now();
+      let job;
+      await generate(run, async () => {
+        const fit = path.join(dir, `from-${quality}.png`);
+        await fitPicture(path.join(mediaDir(project.id), picture), fit, CLIP_SIZES[quality]);
+        const image = await uploadImage(fit);
+        fs.rmSync(fit, { force: true });
+        job = clipGraph({ prompt: STILL_WORDS, seed: 7, image, seconds, quality });
+        return { label: run.step, job };
+      }, target);
+      if (seconds >= 2) remember(`clip-${quality}`, (Date.now() - started) / 1000 / seconds);
+      run.done += 1;
+      return { ...job.recipe, measured: job.measured };
+    },
+    tell: (words) => { check(run)(); run.step = words; },
+    keep: keepSizes,
+    stopped: () => run.stopping,
+  });
+  run.kill = null;
+}
+
 // ---------- A film in one take, five seconds at a time ----------
-// run.sceneId is the part to film. 'join' only puts what is there together again, and 'finish' makes the finished video of it.
+// run.sceneId is the part to film. 'join' only puts what is there together again, 'finish' makes the finished video of it, and 'smooth'
+// makes the movement smooth in clips from before an update.
 async function filmTake(run) {
   const look = () => store.getProject(run.projectId);
   const soFar = async () => {
@@ -1231,14 +1280,22 @@ async function filmTake(run) {
     const film = await joinSoFar(look());
     change(run, (p) => setFilm(p, film));
   };
+  const tell = (words) => { check(run)(); run.step = words; };
+  if (run.sceneId === 'smooth') {
+    await smoothOlder({ project: look(), tell, instead: (id, file, version) => change(run, (p) => addTake(p, id, version, file)) });
+    return soFar();
+  }
   while (!['join', 'finish'].includes(run.sceneId)) {
     const id = run.sceneId;
     run.workingOn = { sceneId: id, what: 'clip' };
+    tell('Getting the pictures ready');
+    estimateTake(run, id);
     const clean = await filmPart({
       project: look(), id, film: filmer(run, id), paint: painter(run, id),
-      tell: (words) => { check(run)(); run.step = words; },
+      tell,
       keep: (version) => change(run, (p) => addTake(p, id, version)),
       choose: (file) => change(run, (p) => changeTake(p, { id, file })),
+      dressed: (found) => change(run, (p) => { p.oneTake.look = found; }),
     });
     run.done += 1;
     const next = nextPart(look());
@@ -1314,23 +1371,27 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
     }
   }
 };
-// For one second of a clip. The first sharp one is guessed from the usual size.
-const usualClip = (quality) => { const known = usual(`clip-${quality}`); return quality === 'sharp' && !Number.isFinite(known) ? usual('clip-full') * SHARP_TIME : known; };
-// Watching it, laying in the hand and joining, in seconds.
-const AFTER_CLIP = 25;
+// For one second of a clip. The first one in a new size is guessed from the usual size.
+const LONGER = { crisp: 1.3, sharp: SHARP_TIME, fine: 2.3, finest: 3 };
+const usualClip = (quality) => { const known = usual(`clip-${quality}`); return LONGER[quality] && !Number.isFinite(known) ? usual('clip-full') * LONGER[quality] : known; };
+// Watching it, making it smooth, laying in the hand and joining, in seconds.
+const AFTER_CLIP = 45;
 function estimateTake(run, id) {
   const project = store.getProject(run.projectId);
   const parts = partsOfTake(project);
   const at = parts.findIndex((p) => p.id === id);
   const todo = project.oneTake?.goOn ? parts.filter((p, i) => i === at || (i > at && !p.version)) : [parts[at]];
   run.total = run.done + todo.length;
-  const left = todo.length * (5 * usualClip(bestSize(run)) + AFTER_CLIP) + (todo.slice(1).some((p) => p.brings) ? usual('picture') : 0);
+  const clip = 5 * usualClip(bestSize(run)) + AFTER_CLIP;
+  const left = todo.length * clip + (todo.slice(1).some((p) => p.brings) ? usual('picture') : 0) + (toDress(project, id) ? usual('picture') + (parts[at].version ? 0 : clip) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
 }
-// How long one part takes when nothing goes wrong, in minutes, for the page. Null before the first clip on this Mac.
-export function takeMinutes() {
-  const seconds = 5 * usualClip(bestSize()) + AFTER_CLIP;
+// How long the next part takes when nothing goes wrong, in minutes, for the page. Null before the first clip on this Mac.
+export function takeMinutes(project) {
+  const clip = 5 * usualClip(bestSize()) + AFTER_CLIP;
+  const first = partsOfTake(project).find((p) => !p.version);
+  const seconds = clip + (first && toDress(project, first.id) ? usual('picture') + clip : 0);
   return Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null;
 }
 
@@ -1580,7 +1641,7 @@ function estimateFilm(run, project, todo, small) {
 function estimate(run, project, pictures, clips, parts = []) {
   run.total = run.done + parts.length + pictures.length + clips.length;
   const left = (pictures.length ? (parts.length + pictures.filter((s) => ownPicture(project, s)).length * run.tries) * usual('picture') : 0)
-    + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * usual(isStage(project.options) ? 'drawing' : `clip-${project.options.quality}`) : 0);
+    + (clips.length ? clips.reduce((n, s) => n + s.durationSec, 0) * (isStage(project.options) ? usual('drawing') : usualClip(project.options.quality)) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
 }

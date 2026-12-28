@@ -6,12 +6,14 @@ Reads JSON on stdin:
     model   the face finder
     last    if given, a picture of how the clip should end
     covered true when the character holds something in front of its clothes, so that they can't be compared
+    dressed if given, a picture of the same place that shows the character with the right clothes
 and prints JSON:
     hero    the face in the picture of the character, or null
     frames  for every picture: {"faces": [...], "place": how much the place is still that of the first picture, 0 to 1,
             "step": the same for the picture just before, "there": with last, how much the new thing in it is there already, 0 to 1}
 A face is {"x", "y", "w", "h"} as shares of the picture, "sure" (0 to 1), and how far it is from the character: "skin" for the face
 alone, "other" for face, headwear and clothes together. The same character stays below 0.9 in the same light, somebody else is above 1.
+With dressed, "wears" is how far the clothes are from the right ones: below 1 for the same, and above for others.
 """
 import json
 import sys
@@ -49,6 +51,12 @@ def looks(image, face):
     return [colours(image, face, 0.05, 0.25, 0.95, 1.0), colours(image, face, -0.1, -0.45, 1.1, 0.05), colours(image, face, -0.35, 1.15, 1.35, 2.1)]
 
 
+# What is worn on the chest and on the legs, each only when at least half of it is in the picture.
+def clothes(image, face):
+    parts = ((0.1, 1.25, 0.9, 2.1), (0, 2.4, 1, 3.4))
+    return [colours(image, face, *part) if face[1] + (part[1] + part[3]) / 2 * face[3] < height else None for part in parts]
+
+
 def find(image):
     faces = finder.detect(image)[1]
     return [] if faces is None else [[float(v) for v in f] for f in faces]
@@ -63,6 +71,10 @@ hero = read(job["hero"], (width, height))
 found = find(hero)
 star = max(found, key=lambda f: f[2] * f[3] * f[14]) if found else None
 own = looks(hero, star) if star else None
+right = None
+if job.get("dressed"):
+    dressed = read(job["dressed"], (width, height))
+    right = [clothes(dressed, f) for f in sorted(find(dressed), key=lambda f: f[2] * f[3] * f[14])[-1:]]
 
 
 def about(image, face):
@@ -74,6 +86,11 @@ def about(image, face):
         if far[0] is not None:
             out["skin"] = round(far[0], 3)
             out["other"] = round(sum(d * s for d, s in known) / sum(s for _, s in known) * 2.5, 3)
+    if right:
+        # Legs are seen from all sides when somebody walks, so they differ more than a chest does.
+        far = [cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA) / most for a, b, most in zip(right[0], clothes(image, face), (0.36, 0.58)) if a is not None and b is not None]
+        if far:
+            out["wears"] = round(max(far), 3)
     return out
 
 

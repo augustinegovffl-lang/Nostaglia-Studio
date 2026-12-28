@@ -5,6 +5,7 @@
 //
 // project.oneTake = {
 //   parts: { [id]: { say, now, versions: [{ file, raw, after, … }] } }   say: somebody's own words for it. now: the version in use
+//   look: { file, needed, of, start }                                    the hero in the right clothes, see dress
 //   film: { file, of, seconds, starts }                                  the parts so far, joined
 //   goOn                                                                 film the parts after it by itself
 // }
@@ -12,14 +13,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLIP_SIZES } from './comfy.js';
-import { inWords, judgeClip, peopleIn, watchClip } from './clip-check.js';
+import { canWatch, inWords, judgeClip, peopleIn, watchClip } from './clip-check.js';
 import { FILM, joinFilm, lastFrame, quiet } from './film.js';
 import { finishClip, lightOff } from './hand.js';
+import { heroOf } from './library.js';
 import { currentPicture, mediaDir } from './media.js';
 import { ownScenes } from './nostalgia.js';
-import { castOf, handoverPrompt, storyOf, wordsFor } from './one-take-story.js';
-import { canAlone, prepareRefs } from './parts.js';
-import { matchLight, pastEdge, sizeOf } from './pixels.js';
+import { castOf, dressPrompt, handoverPrompt, storyOf, wordsFor } from './one-take-story.js';
+import { canAlone, prepareRefs, wholeOf } from './parts.js';
+import { keepPlace, matchLight, pastEdge, sizeOf } from './pixels.js';
+import { smoothClip } from './smooth.js';
 import { projectDir } from './storage.js';
 import { fingerprint } from './storyboard.js';
 import { seedFor, tidyHand } from './take.js';
@@ -66,12 +69,19 @@ export function partsOf(project) {
   });
 }
 export const nextPart = (project) => partsOf(project).find((p) => !p.version) ?? null;
+// The picture of the hero in the right clothes, as long as the film begins with the same picture.
+const lookOf = (project) => { const look = project.oneTake?.look; return look && look.start === startOf(project)?.file && (!look.file || has(project, look.file)) ? look : null; };
+// Whether the clothes are only seen once this part is filmed.
+const hides = (part) => part.i === 0 && part.sits;
+// Whether the clothes are still to be compared, which can mean that the part is filmed twice.
+export const toDress = (project, id) => canWatch() && !lookOf(project) && partsOf(project).some((p) => p.id === id && hides(p));
 
-// Whether it can be filmed at all, and what is meant by the id: a part, or 'join' for only putting the finished ones together.
+// Whether it can be filmed at all, and what is meant by the id: a part, 'join' for only putting the finished ones together, or 'smooth'
+// for clips from before the app could make their movement smooth.
 export function checkTake(project, id) {
   const parts = partsOf(project);
   if (!parts.length) throw fail(400, 'Make the first picture of this video first.');
-  if (['join', 'finish'].includes(id)) {
+  if (['join', 'finish', 'smooth'].includes(id)) {
     if (!parts[0].version) throw fail(400, 'Film the first 5 seconds first.');
     return;
   }
@@ -99,6 +109,7 @@ export function describeTake(project) {
     name,
     goOn,
     next: parts.find((p) => !p.version)?.id ?? null,
+    rough: parts.some((p) => p.version && p.version.smooth === undefined),
     film: film && fingerprint(film.of) === fingerprint(now) && has(project, film.file) ? { url: url(project, film.file), seconds: film.seconds, starts: film.starts } : null,
     // The finished video of exactly these versions, if there is one.
     finished: (now.length > 0 && (project.exports ?? []).find((x) => x.take && x.key === takeKey(project, parts))?.file) || null,
@@ -107,11 +118,16 @@ export function describeTake(project) {
       // Whether the words were changed after it was filmed.
       old: !!p.version && (p.version.made?.words ?? null) !== p.say,
       note: p.version ? noteOn(p.version, name ?? 'Your hero') : null,
+      // Filmed before the app looked after the clothes.
+      undressed: !!p.version && hides(p) && !lookOf(project) && !!heroOf(project)?.pictures.length,
       versions: p.fits.map((v) => v.file),
     })),
   };
 }
-const noteOn = ({ problems }, name) => (problems.length ? `${capital([...new Set(problems.slice(0, 2).map((p) => inWords(p, name)))].join(', and '))}.` : null);
+const noteOn = ({ problems, smooth }, name) => {
+  const wrong = [...problems.slice(0, 2).map((p) => inWords(p, name)), ...(smooth?.repeated > 3 && !smooth.drawn ? ['the movement stutters, because it could not be made smooth on this computer'] : [])];
+  return wrong.length ? `${capital([...new Set(wrong)].join(', and '))}.` : null;
+};
 
 // Somebody's own words for a part, another version of it, or whether it goes on by itself.
 export function changeTake(project, { id, say, file, goOn }) {
@@ -131,11 +147,14 @@ export function changeTake(project, { id, say, file, goOn }) {
     saved.now = file;
   }
 }
-export function addTake(project, id, version) {
+// instead: the file of the version whose place it takes.
+export function addTake(project, id, version, instead = version.file) {
   project.oneTake ??= { parts: {} };
   const saved = (project.oneTake.parts[id] ??= { versions: [] });
-  saved.versions.push(version);
-  saved.now = version.file;
+  const at = saved.versions.findIndex((v) => v.file === instead);
+  if (at >= 0) saved.versions[at] = version;
+  else saved.versions.push(version);
+  if (at < 0 || saved.now === instead) saved.now = version.file;
   while (saved.versions.length > KEEP) {
     const [old] = saved.versions.splice(0, 1);
     for (const f of [old.file, old.raw]) fs.rmSync(at(project, f), { force: true });
@@ -154,14 +173,19 @@ async function forModel(project, file, quality, tone = null) {
   return name;
 }
 
+const GIVE = { width: 1008, height: 1792 };
+// The last picture of a finished part, to paint on.
+async function endOf(project, { raw, tone }) {
+  const frame = `frame-${fingerprint(raw)}.png`;
+  if (!has(project, frame)) await lastFrame(at(project, raw), at(project, frame), { ...GIVE, tone });
+  return frame;
+}
+
 // The hero with the can in both arms, painted into the last picture of the part before. The clip of the handover ends on it. When none
 // comes out right, the words alone have to do, so that is no reason to stop.
-const GIVE = { width: 1008, height: 1792 };
 const CAN_ALONE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'can.png');
 async function handover({ project, before, hero, paint, tell, tries }) {
-  const after = before.raw;
-  const frame = `frame-${fingerprint(after)}.png`;
-  if (!has(project, frame)) await lastFrame(at(project, after), at(project, frame), { ...GIVE, tone: before.tone });
+  const frame = await endOf(project, before);
   const drawn = 'can-drawing.png';
   const own = await canAlone(project);
   if (!own && !has(project, drawn)) fs.copyFileSync(CAN_ALONE, at(project, drawn));
@@ -172,15 +196,44 @@ async function handover({ project, before, hero, paint, tell, tries }) {
     await paint(n ? `Painting ${who} with the can once more, because the last picture was not right` : `Painting how ${who} holds the can`, { prompt: handoverPrompt(project), from: [frame, can], seed: seedFor(project, project.scenes[0], tries + n), ...GIVE }, raw);
     tell('Looking at the picture');
     const file = raw.replace('-raw', '');
-    await matchLight(at(project, raw), at(project, frame), at(project, file));
-    if (await looksRight(project, frame, file, hero)) return file;
+    await matchLight(at(project, raw), at(project, frame), at(project, file), GIVE);
+    if (looksRight(await compare(project, frame, file, hero))) return file;
   }
   return null;
 }
+
+// Somebody who sits in a car hardly shows any clothes, so the video model makes them up as soon as the hero gets out. That is why the last
+// picture of the first clip is painted once more, with the hero dressed as in the person's own picture. Where that changes the clothes, the
+// part is filmed again and ends on this picture, and the rest of the film grows out of it.
+// Returns { file, needed, of, start }: a picture with the right clothes, or null when there is none, whether those of the clip were others,
+// the clip it was painted on, and the first picture of the film.
+async function dress({ project, version, hero, paint, tell, seed }) {
+  const about = { of: version.raw, start: startOf(project).file };
+  const whole = canWatch() && has(project, version.raw) ? await wholeOf(project) : null;
+  if (!whole) return { file: null, needed: false, ...about };
+  const frame = await endOf(project, version);
+  const who = castOf(project).name ?? 'your hero';
+  for (let n = 0; n < 2; n += 1) {
+    const raw = `dressed-raw-${Date.now()}.png`;
+    await paint(n ? `Painting ${who} once more, because the last picture was not right` : `Painting ${who} in the right clothes`, { prompt: dressPrompt(project), from: [frame, whole], seed: seed + n, ...GIVE }, raw);
+    tell('Looking at the clothes');
+    const file = raw.replace('-raw', '');
+    // Only the hero is new. In the first picture of the film nobody stands there, so it shows where the hero is.
+    await keepPlace(at(project, raw), at(project, frame), at(project, file), { also: hero, size: GIVE });
+    const seen = await compare(project, frame, file, hero, file);
+    if (!looksRight(seen)) continue;
+    // Both show the same moment, so even a small difference counts.
+    const needed = peopleIn(seen.frames[0])[0]?.wears > 0.7;
+    return { file: needed ? file : frame, needed, ...about };
+  }
+  return { file: null, needed: false, ...about };
+}
+
+// A painted picture next to the one that it was painted on, or null when nothing can look at them here.
+const compare = (project, frame, file, hero, dressed = null) => watchClip({ pictures: [frame, file].map((f) => at(project, f)), hero, covered: true, dressed: dressed && at(project, dressed) });
 // The same character in the same spot and the same place, and nobody else.
-async function looksRight(project, frame, file, hero) {
-  const seen = await watchClip({ pictures: [frame, file].map((f) => at(project, f)), hero, covered: true });
-  if (!seen) return true; // nothing can look at it here
+function looksRight(seen) {
+  if (!seen) return true;
   const [before, now] = seen.frames.map((f) => peopleIn(f));
   if (now.length > Math.max(1, before.length) || (seen.frames[1].place ?? 1) < 0.8) return false;
   if (!before.length || !now.length) return !seen.hero;
@@ -196,45 +249,101 @@ async function looksRight(project, frame, file, hero) {
 //   tell(words)                                                says in the page what is going on
 //   keep(version)                                              saves a finished version right away, so that stopping never loses one
 //   choose(file)                                               which of them is used
-export async function filmPart({ project, id, film, paint, tell, keep, choose }) {
+//   dressed(look)                                              saves the picture of the hero in the right clothes
+export async function filmPart({ project, id, film, paint, tell, keep, choose, dressed }) {
   const start = startOf(project);
   const parts = partsOf(project);
   const part = parts.find((p) => p.id === id);
   const before = parts[part.i - 1]?.version ?? null;
   const { after } = part;
-  const { name } = castOf(project);
+  const name = castOf(project).name ?? 'your hero';
   const hero = at(project, await forModel(project, start.file, 'sharp'));
   const tries = part.fits.length;
-  const last = part.brings ? await handover({ project, before, hero, paint, tell, tries }) : null;
+  const give = part.brings ? await handover({ project, before, hero, paint, tell, tries }) : null;
+  let look = lookOf(project);
+  let looked = false;
+  const wear = async (version) => {
+    looked = true;
+    const found = await dress({ project, version, hero, paint, tell, seed: seedFor(project, project.scenes[0], tries) });
+    if (found.file || !look?.file) dressed(look = found);
+  };
+  // A clip that is there already shows what the clothes need. One that ended on the painted picture before gets a new picture.
+  const now = part.version;
+  if (hides(part) && now && !now.problems.length && !look?.file) await wear(now);
+  else if (hides(part) && look?.needed && now?.last === look.file) await wear({ raw: look.of, tone: part.fits.find((v) => v.raw === look.of)?.tone });
   const prompt = wordsFor(project, id, { brings: !!start.hand, say: part.say, face: before?.face?.h ?? null });
-  // Where the sway of the hand goes on.
-  const from = parts.slice(0, part.i).reduce((sum, p) => sum + p.version.seconds - 1 / FILM.fps, 0);
-  const hand = start.hand && !parts.slice(0, part.i).some((p) => p.brings) ? { ...start.hand, file: at(project, await edgeOf(project, start.hand.file)) } : null;
-  const on = hand && await sizeOf(at(project, start.picture));
 
   const made = [];
-  for (let n = 0; n < TRIES; n += 1) {
+  for (let left = TRIES; left > 0;) {
+    left -= 1;
+    const n = made.length;
     const title = part.i ? `part ${part.i + 1} of ${parts.length}, "${part.title}"` : 'the first 5 seconds';
     const wrong = made.at(-1)?.problems[0];
+    // Without wrong clothes so far, the clip may end as it likes.
+    const last = give ?? (hides(part) && (look?.needed || made.at(-1)?.problems.some((p) => p.what === 'clothes')) ? look.file : null);
     const file = `take-${id}-${Date.now()}.mp4`;
     const raw = `raw-${file}`;
-    const recipe = await film(wrong ? `Filming ${title} again, because ${inWords(wrong, name ?? 'your hero')}. Try ${n + 1} of ${TRIES}` : `Filming ${title}`,
+    const recipe = await film(wrong ? `Filming ${title} again, because ${inWords(wrong, name)}. Try ${n + 1} of ${n + 1 + left}` : `Filming ${title}`,
       { prompt, seed: seedFor(project, project.scenes[0], tries + n), seconds: SECONDS, image: (quality) => forModel(project, after, quality, before?.tone), last: last && ((quality) => forModel(project, last, quality)) }, raw);
-    tell('Watching the clip for strangers and jumps');
-    const seen = await watchClip({ clip: at(project, raw), hero, last: last && at(project, last), covered: part.holds });
-    const { problems, face, meets } = seen ? judgeClip(seen, part) : { problems: [], face: null, meets: null };
-    tell(hand ? 'Laying in your hand with the can' : 'Finishing the clip');
-    const quality = Object.keys(CLIP_SIZES).find((q) => CLIP_SIZES[q].width === recipe.width);
-    const tone = await lightOff(at(project, await forModel(project, after, quality, before?.tone)), at(project, raw));
-    await finishClip(at(project, raw), at(project, file), { hand, on, from, gives: part.brings ? meets ?? 1.6 : null, tone });
-    const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, problems, face, ...(last && { last }), made: { ...recipe, words: part.say } };
+    tell('Watching the clip for strangers, jumps and wrong clothes');
+    const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), covered: part.holds, dressed: !part.busy && !part.holds && look?.file ? at(project, look.file) : null });
+    const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part) }) : { problems: [], face: null, meets: null };
+    const tone = await lightOff(at(project, await forModel(project, after, qualityOf(recipe), before?.tone)), at(project, raw));
+    const gives = part.brings ? meets ?? 1.6 : null;
+    const smooth = await finish({ project, parts, part, raw, file, gives, tone, tell });
+    const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, gives, smooth, problems, face, ...(last && { last }), made: { ...recipe, words: part.say } };
     keep(version);
     made.push(version);
-    if (!problems.length) return true;
+    if (problems.length) continue;
+    // Now that the hero stands there, the clothes can be compared for the first time.
+    if (!hides(part) || look?.file || looked) return true;
+    await wear(version);
+    if (!look?.needed) return true;
+    version.problems = [{ what: 'clothes', weight: 35 }];
+    keep(version);
+    left = Math.max(left, 2);
   }
   const weight = (v) => v.problems.reduce((sum, p) => sum + p.weight, 0);
   choose(made.reduce((best, v) => (weight(v) < weight(best) ? v : best)).file);
   return false;
+}
+const qualityOf = (recipe) => Object.keys(CLIP_SIZES).find((q) => CLIP_SIZES[q].width === recipe.width);
+
+// The clip as it is shown: with smooth movement, in the light of the picture that it starts on, and with the viewer's hand on top.
+async function finish({ project, parts, part, raw, file, gives, tone, tell }) {
+  const start = startOf(project);
+  const earlier = parts.slice(0, part.i);
+  const hand = start.hand && !earlier.some((p) => p.brings) ? { ...start.hand, file: at(project, await edgeOf(project, start.hand.file)) } : null;
+  // Where the sway of the hand goes on.
+  const from = earlier.reduce((sum, p) => sum + p.version.seconds - 1 / FILM.fps, 0);
+  const even = at(project, `even-${raw}.mkv`);
+  try {
+    tell('Making the movement smooth');
+    const smooth = await smoothClip(at(project, raw), even);
+    tell(hand ? 'Laying in your hand with the can' : 'Finishing the clip');
+    const drawn = smooth?.drawn > 0;
+    await finishClip(drawn ? even : at(project, raw), at(project, file), { hand, on: hand && await sizeOf(at(project, start.picture)), from, gives, tone, sound: drawn ? at(project, raw) : null });
+    return smooth;
+  } finally {
+    fs.rmSync(even, { force: true });
+  }
+}
+// Clips from before the app could do that get their smooth movement too. Nothing is filmed for it.
+//   instead(id, file, version)   puts a version in the place of the one with that file
+export async function smoothOlder({ project, tell, instead }) {
+  const parts = partsOf(project);
+  for (const part of parts.filter((p) => p.version && p.version.smooth === undefined)) {
+    const { version } = part;
+    const file = `take-${part.id}-${Date.now()}.mp4`;
+    let smooth = null;
+    if (has(project, version.raw)) {
+      const hero = at(project, await forModel(project, startOf(project).file, 'sharp'));
+      const seen = part.brings && await watchClip({ clip: at(project, version.raw), hero, last: version.last && at(project, version.last), covered: true });
+      smooth = await finish({ project, parts, part, raw: version.raw, file, gives: part.brings ? (seen && judgeClip(seen, part).meets) || 1.6 : null, tone: version.tone, tell });
+    }
+    if (!smooth?.drawn) fs.rmSync(at(project, file), { force: true });
+    instead(part.id, version.file, { ...version, smooth, ...(smooth?.drawn && { file }) });
+  }
 }
 async function edgeOf(project, file) {
   const edge = `edge-${fingerprint(file)}.png`;

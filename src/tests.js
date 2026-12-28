@@ -1,0 +1,207 @@
+// Three tests of 8 seconds, one for each of three kinds of video. Each is made in the new way and shown next to the same seconds of the
+// video that somebody made before. One button makes what may be made now, one after the other, and measures the time, the memory and the
+// credits on the way. The next test waits until somebody has looked at the one before, and nothing here ever says by itself that a
+// result is good.
+import fs from 'node:fs';
+import path from 'node:path';
+import { inWords } from '../public/review-words.js';
+import { filmProblems, measure } from './checks.js';
+import { quiet, videoCodec } from './film.js';
+import { watchMemory } from './memory.js';
+import { startIn, withSetup } from './modes.js';
+import { describeTake, inOneTake } from './one-take.js';
+import { readyScenes } from './ready-stories.js';
+import { activeRun, listRuns, startRun, stopRun } from './runs.js';
+import { chooseSize, provedSizes, sizesHere } from './sizes.js';
+import * as store from './storage.js';
+import { sanitizeOptions, sanitizeScenes } from './storyboard.js';
+import { episodeSettings } from './town-episode.js';
+import { FFMPEG, run } from './video.js';
+import { kindOf, voiceFor } from './voices.js';
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const FILE = () => path.join(store.dataDir(), 'tests.json');
+export const testsDir = () => path.join(store.dataDir(), 'tests');
+const LONG = 8; // seconds
+const saved = () => store.readJson(FILE(), {});
+const save = (id, change) => { const all = saved(); store.writeJson(FILE(), { ...all, [id]: { ...all[id], ...change } }); };
+const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+// ---------- What is tested ----------
+const MOON = 'the moon has to be switched on by hand, and today it is your turn';
+export const TESTS = {
+  town: { name: 'In This Town', about: 'The first seconds of the new moon story, with the new voice.', weak: ['Whether the voice sounds like a person is only for your ears.'] },
+  gaming: {
+    name: 'Cinematic Gaming Nostalgia', about: 'The first seconds of your film, filmed part by part from your picture.',
+    weak: ['How he moves is up to the video model. If something looks wrong, film that part again under your video.'],
+  },
+};
+// What else the button does on the way.
+const EXTRA = { sizes: { name: 'How sharp this Mac can film' } };
+const ORDER = ['town', 'gaming', 'sizes'];
+
+// The oldest finished video of a project is from before.
+const oldest = (project, is) => (project?.exports ?? []).filter((x) => is(x) && fs.existsSync(path.join(store.projectDir(project.id), 'exports', x.file))).at(-1);
+const projects = () => store.listProjects().map((p) => store.getProject(p.id)).filter(Boolean);
+
+// ---------- Making one ----------
+let now = null; // { ids, id, step, secondsLeft, stopping, error }
+
+// Has a video worked on, and waits until that is over.
+async function work(projectId, job) {
+  startRun(projectId, job);
+  for (;;) {
+    const mine = listRuns().find((r) => r.projectId === projectId);
+    if (now.stopping || mine?.status === 'stopped') throw Object.assign(new Error('It was stopped.'), { stopped: true });
+    if (mine?.status === 'failed') throw new Error(mine.error);
+    if (!mine || mine.status === 'done') return;
+    Object.assign(now, { step: mine.step, secondsLeft: mine.secondsLeft });
+    await pause(400);
+  }
+}
+async function cut(file, name) {
+  fs.mkdirSync(testsDir(), { recursive: true });
+  const target = path.join(testsDir(), name);
+  await run(FFMPEG(), [...quiet, '-i', file, '-t', String(LONG), '-map', '0:v:0', '-map', '0:a:0?', ...await videoCodec(), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 300000 });
+  return name;
+}
+const exportOf = (project, x) => path.join(store.projectDir(project.id), 'exports', x.file);
+// The finished test: the file, and what can be measured in it.
+async function result(file, name, { speaks }) {
+  const after = await cut(file, name);
+  const seen = await measure(path.join(testsDir(), after));
+  // It is cut in the middle of the film, so only what is wrong inside of these seconds counts.
+  const problems = filmProblems(seen, { speaks }).filter((p) => !['short', 'small'].includes(p.what)).map(inWords);
+  return { after, length: seen.seconds, width: seen.width, height: seen.height, problems };
+}
+
+function townProject() {
+  const id = saved().town?.project;
+  const scenes = sanitizeScenes(readyScenes(MOON).slice(0, 3));
+  const old = id && store.getProject(id);
+  if (old && old.scenes.map((s) => s.narration).join() === scenes.map((s) => s.narration).join()) return old;
+  const start = startIn({ mode: 'town', options: { look: 'town' } }); // drawn by the film engine, like every story in this town
+  const options = withSetup(sanitizeOptions(start.options), start.setup);
+  if (options.voice === 'first') options.voice = voiceFor(kindOf({ options, setup: start.setup }));
+  const project = store.saveProject({
+    id: store.newId(), title: 'Test 1: In This Town, 8 seconds', idea: `In this town, ${MOON}`, options, scenes, cast: {}, mode: start.mode, episode: start.episode ?? episodeSettings().mine, exports: [], createdAt: new Date().toISOString(),
+  });
+  save('town', { project: project.id });
+  return project;
+}
+async function makeTown() {
+  const { id, voiceCredits: before = 0 } = townProject();
+  const was = projects().find((p) => p.id !== id && /^in this town, the moon has to be switched on by hand/i.test(p.scenes[0]?.narration ?? '') && oldest(p, (x) => x.film));
+  if (was) save('town', { before: await cut(exportOf(was, oldest(was, (x) => x.film)), 'town-before.mp4') });
+  await work(id, { kind: 'video' });
+  const project = store.getProject(id);
+  const film = project.exports.find((x) => x.film && !x.preview);
+  return { ...await result(exportOf(project, film), 'town-after.mp4', { speaks: true }), credits: (project.voiceCredits ?? 0) - before, voice: film.voice ?? null, notes: film.warnings ?? [] };
+}
+
+const gamingProject = () => projects().find((p) => p.options?.kind === 'nostalgia' && inOneTake(p) && describeTake(p));
+async function makeGaming() {
+  const { id } = gamingProject() ?? {};
+  if (!id) throw new Error('There is no gaming video with a first picture on this Mac yet. Make one under "New video" first.');
+  const look = () => store.getProject(id);
+  save('gaming', { project: id });
+  const was = oldest(look(), (x) => x.film && !x.take);
+  if (was) save('gaming', { before: await cut(exportOf(look(), was), 'gaming-before.mp4') });
+  // The first two parts are 10 seconds. What was filmed already is not filmed again, unless the hero wears the wrong clothes in it.
+  const missing = () => describeTake(look()).parts.slice(0, 2).find((p) => !p.clip || p.undressed);
+  const filmed = [];
+  for (let part; (part = missing());) {
+    if (filmed.includes(part.id)) throw new Error('One part could not be filmed.');
+    filmed.push(part.id);
+    await work(id, { kind: 'take', sceneId: part.id });
+    // The next part would only go on with what is wrong, so a person decides first.
+    const { note } = describeTake(look()).parts.find((p) => p.id === part.id);
+    if (note) throw Object.assign(new Error(`The part "${part.title}" is not right after ${store.getProject(id).oneTake.parts[part.id].versions.length} tries. ${note} Look at it under your video. You can film it again there, or go on with it as it is.`), { doubt: true });
+  }
+  if (!describeTake(look()).film) await work(id, { kind: 'take', sceneId: 'join' });
+  const project = look();
+  const { film, parts } = describeTake(project);
+  const made = await result(path.join(store.projectDir(id), 'media', film.url.split('/').pop()), 'gaming-after.mp4', { speaks: false });
+  const versions = parts.slice(0, 2).map((p) => project.oneTake.parts[p.id].versions);
+  const measured = versions.flat().map((v) => v.made?.measured).filter(Boolean);
+  return {
+    ...made, notes: parts.slice(0, 2).map((p) => p.note).filter(Boolean), tries: versions.map((v) => v.length),
+    filming: Math.round(measured.reduce((n, m) => n + m.seconds, 0)), ...(measured.some((m) => m.mac) && { filmingMac: measured.map((m) => m.mac).filter(Boolean).sort((a, b) => b.most - a.most)[0] }),
+    clip: `${versions.at(-1).at(-1).made?.width}x${versions.at(-1).at(-1).made?.height}`, earlier: !filmed.length,
+  };
+}
+
+async function measureHere() {
+  const project = gamingProject() ?? projects().find((p) => Object.values(p.media ?? {}).some((m) => m.pictures?.length));
+  if (!project) throw new Error('There is no picture on this Mac yet that could be filmed.');
+  await work(project.id, { kind: 'sizes' });
+  return {};
+}
+
+const MAKE = { town: makeTown, gaming: makeGaming, sizes: measureHere };
+
+// ---------- The button ----------
+const isMade = (id) => (id === 'sizes' ? !!sizesHere().at : !!saved()[id]?.at);
+// What the button would make now: everything that is missing and may be made.
+export const toMake = () => ORDER.filter((id) => !isMade(id) && (!TESTS[id]?.waits || saved()[TESTS[id].waits]?.verdict === 'better'));
+
+export function startTests(only = null) {
+  if (now?.id) throw fail(409, 'The tests are being made already.');
+  const ids = only ? [only].filter((id) => Object.hasOwn(MAKE, id)) : toMake();
+  if (!ids.length) throw fail(409, 'Every test is made.');
+  now = { ids, id: ids[0], step: 'Getting ready', secondsLeft: null, stopping: false };
+  makeAll(ids).catch(console.error);
+  return describeTests();
+}
+export function stopTests() {
+  if (!now?.id) return;
+  now.stopping = true;
+  now.step = 'Stopping';
+  for (const p of store.listProjects()) if (activeRun(p.id) && [saved().town?.project, saved().gaming?.project, now.project].includes(p.id)) stopRun(p.id);
+}
+async function makeAll(ids) {
+  try {
+    for (const id of ids) {
+      if (now.stopping) return;
+      Object.assign(now, { id, step: 'Getting ready', secondsLeft: null });
+      const watch = watchMemory();
+      const began = Date.now();
+      try {
+        const made = await MAKE[id]();
+        save(id, { ...made, error: null, doubt: false, took: Math.round((Date.now() - began) / 1000), mac: await watch(), at: new Date().toISOString(), verdict: null });
+      } catch (err) {
+        await watch();
+        if (err.stopped) return;
+        if (!err.doubt) console.error(err);
+        save(id, { error: err.message, doubt: !!err.doubt });
+      }
+    }
+  } finally {
+    now = null;
+  }
+}
+
+// ---------- What somebody thinks of it ----------
+export function judgeTest(id, { verdict, note = '' }) {
+  if (!Object.hasOwn(TESTS, id) || !saved()[id]?.after) throw fail(404, 'This test is not made yet.');
+  if (!['better', 'worse', null].includes(verdict)) throw fail(400, 'Say whether it is better.');
+  save(id, { verdict, note: String(note).replace(/\s+/g, ' ').trim().slice(0, 500) });
+  return describeTests();
+}
+export const useSize = (quality) => { chooseSize(quality); return describeTests(); };
+
+// Everything the window shows.
+export function describeTests() {
+  const all = saved();
+  const url = (file) => (file && fs.existsSync(path.join(testsDir(), file)) ? `/files/tests/${file}` : null);
+  const next = toMake();
+  return {
+    running: now?.id ? { id: now.id, name: (TESTS[now.id] ?? EXTRA[now.id]).name, step: now.step, secondsLeft: now.secondsLeft, n: now.ids.indexOf(now.id) + 1, of: now.ids.length } : null,
+    next, // what the button makes
+    tests: Object.entries(TESTS).map(([id, { name, about, weak, waits }], i) => {
+      const { project, before, after, ...t } = all[id] ?? {};
+      return { id, n: i + 1, name, about, weak, before: url(before), after: url(after), project: project && store.getProject(project) ? project : null, waits: waits && all[waits]?.verdict !== 'better' ? TESTS[waits].name : null, ...t };
+    }),
+    sizes: { ...sizesHere(), sizes: sizesHere().sizes?.map((s) => ({ ...s, url: url(s.file) })), can: provedSizes(), error: all.sizes?.error ?? null },
+  };
+}

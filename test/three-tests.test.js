@@ -1,0 +1,179 @@
+// The three short tests, made with one button: the old seconds next to the new ones, with what was measured, and how sharp this
+// computer can film. Stand-ins make the pictures and clips, and a stand-in for the page draws the town.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+import { fakeComfy, fakeTools } from './fake-ai.js';
+
+const dir = sandbox();
+const tools = fakeTools(dir, '{}');
+const comfy = await fakeComfy(dir);
+const { createServer } = await import('../server.js');
+const store = await import('../src/storage.js');
+const { bestOf, strained, provedSizes, keepSizes } = await import('../src/sizes.js');
+const { startIn } = await import('../src/modes.js');
+const { DIRECTED } = await import('../src/ready-stories.js');
+const { asText, numbersOf, sizeLine } = await import('../public/tests-page.js');
+const server = createServer().listen(0, '127.0.0.1');
+await new Promise((r) => server.once('listening', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+test.after(() => { server.close(); comfy.close(); });
+
+async function call(method, url, body, type = 'application/json') {
+  const res = await fetch(base + url, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : body && JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+}
+const ff = (...args) => { const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...args], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+const secondsOf = async (url) => {
+  const file = path.join(dir, 'got.mp4');
+  fs.writeFileSync(file, Buffer.from(await (await fetch(base + url)).arrayBuffer()));
+  return Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout);
+};
+async function until(done, what) {
+  for (const end = Date.now() + 300000; Date.now() < end;) {
+    const { body } = await call('GET', '/api/tests');
+    if (done(body)) return body;
+    await new Promise((r) => { setTimeout(r, 60); });
+  }
+  throw new Error(`${what} never happened`);
+}
+// A page that is open all the time and draws plain pictures.
+function openPage() {
+  const closed = new AbortController();
+  const jpg = path.join(dir, 'plain.jpg');
+  ff('-f', 'lavfi', '-i', 'color=0x2a9d8f:s=1080x1920', '-frames:v', '1', jpg);
+  const plain = fs.readFileSync(jpg);
+  const work = (async () => {
+    while (!closed.signal.aborted) {
+      const { drawing } = await (await fetch(`${base}/api/draw?page=p`, { signal: closed.signal })).json();
+      if (!drawing) continue;
+      for (let from = 0; from < drawing.frames; from += 24) {
+        const count = Math.min(24, drawing.frames - from);
+        await call('POST', `/api/draw/${drawing.id}/frames?page=p&from=${from}&count=${count}`, Buffer.concat(Array(count).fill(plain)), 'image/jpeg');
+      }
+    }
+  })().catch((err) => { if (err.name !== 'AbortError') throw err; });
+  return () => { closed.abort(); return work; };
+}
+
+test('the largest size is only suggested when it is worth it and the Mac stays well', () => {
+  const GB = 2 ** 30;
+  const size = (quality, seconds, detail, more) => ({ quality, seconds, detail, strained: false, unsteady: false, ...more });
+  const all = [size('full', 60, 1), size('crisp', 75, 1.2), size('sharp', 100, 1.5), size('fine', 150, 1.8), size('finest', 210, 2)];
+  assert.equal(bestOf(all), 'fine', 'the largest one takes too long');
+  assert.equal(bestOf(all.map((s) => (s.quality === 'fine' ? { ...s, strained: true } : s))), 'sharp');
+  assert.equal(bestOf(all.map((s) => (s.quality === 'full' ? s : { ...s, detail: 0.7 }))), 'full', 'larger, but there is nothing more to see');
+  assert.equal(bestOf([size('full', 60, 1), { quality: 'crisp', error: 'no memory' }]), 'full');
+  assert.equal(bestOf([]), null);
+  assert.ok(strained({ before: 8 * GB, most: 20 * GB, total: 24 * GB, swapBefore: 0, swapMost: 3 * GB }), 'it went on on the disk');
+  assert.ok(!strained({ before: 8 * GB, most: 20 * GB, total: 24 * GB, swapBefore: 2 * GB, swapMost: 2.4 * GB }));
+  assert.ok(!strained(null), 'on other computers nothing is known');
+});
+
+test('one button makes the tests, next to the same seconds from before, and measures five clip sizes', async () => {
+  const start = await call('GET', '/api/tests');
+  assert.deepEqual(start.body.next, ['town', 'gaming', 'sizes']);
+  assert.ok(start.body.tests.every((t) => !t.after && !t.verdict));
+  // What was made before the update: a town video, and a gaming video that still has its first picture.
+  tools.setAnswer(JSON.stringify({ title: 'Out of gas', same: '', shots: Array.from({ length: 4 }, () => ({ title: 'x', picture: 'HERO waits by the old truck.', motion: 'HERO waves.' })) }));
+  const { body: gaming } = await call('POST', '/api/projects', { idea: 'A cartoon man ran out of gas on a hill', sceneCount: 4, then: 'video', options: { kind: 'nostalgia' } });
+  for (const end = Date.now() + 120000; ;) {
+    assert.ok(Date.now() < end, 'the first picture was never made');
+    const now = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === gaming.id);
+    if (now && !['queued', 'running'].includes(now.status)) {
+      assert.equal(now.status, 'done', now.error);
+      const p = (await call('GET', `/api/projects/${gaming.id}`)).body;
+      if (!p.toApprove.length) { assert.equal(p.oneTake?.next, 'over'); break; }
+      await call('POST', `/api/projects/${gaming.id}/parts/approve`, {});
+    }
+    await new Promise((r) => { setTimeout(r, 60); });
+  }
+  const { body: town } = await call('POST', '/api/projects', { idea: 'In this town, the moon has to be switched on by hand, and today it is your turn.\nMy dad forgot it.', exact: true, wait: true, mode: 'town' });
+  const old = store.getProject(town.id);
+  old.scenes = [{ ...(old.scenes[0] ?? { id: store.newId() }), narration: 'In this town, the moon has to be switched on by hand, and today it is your turn.' }];
+  store.saveProject(old);
+  for (const [id, colour] of [[gaming.id, 'red'], [town.id, 'blue']]) {
+    const to = path.join(store.projectDir(id), 'exports', 'old.mp4');
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    ff('-f', 'lavfi', '-i', `testsrc2=s=108x192:r=30:d=12`, '-f', 'lavfi', '-i', 'sine=frequency=300:duration=12', '-vf', `drawbox=c=${colour}:t=fill:w=40:h=40`, '-pix_fmt', 'yuv420p', to);
+    const p = store.getProject(id);
+    p.exports = [{ file: 'old.mp4', url: `/files/${id}/exports/old.mp4`, film: true, durationSec: 12, createdAt: '2026-12-27T00:00:00.000Z' }];
+    store.saveProject(p);
+  }
+
+  const close = openPage();
+  try {
+    const from = comfy.log.length;
+    assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 200);
+    assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 409, 'one at a time');
+    const seen = new Set();
+    const made = await until((now) => { if (now.running) seen.add(now.running.id); return !now.running; }, 'the end of the tests');
+    assert.deepEqual([...seen], ['town', 'gaming', 'sizes']);
+    const [first, second] = made.tests;
+    for (const t of [first, second]) {
+      assert.equal(t.error, null, t.id);
+      assert.ok(Math.abs(await secondsOf(t.before) - 8) < 0.2, `${t.id}: 8 seconds of the old one`);
+      const long = await secondsOf(t.after);
+      assert.ok(long > 5.5 && long < 8.2, `${t.id}: ${long} seconds of the new one`);
+      assert.ok(t.took >= 0 && t.at && t.verdict === null, 'nobody has said yet whether it is good');
+      assert.ok(Array.isArray(t.problems));
+    }
+    assert.deepEqual([first.width, first.height], [1080, 1920]);
+    const story = store.getProject(first.project);
+    assert.deepEqual(story.scenes.map((s) => s.narration), Object.values(DIRECTED)[0].slice(0, 3).map(([line]) => line));
+    assert.deepEqual(second.tries, [1, 1]);
+    // The town is drawn and needs no model. Then two parts, one clip to warm up, five sizes with the same words and seed, and the best one
+    // once more.
+    const clips = comfy.log.slice(from).map((g) => Object.values(g).find((n) => n.inputs.num_frames)?.inputs).filter(Boolean);
+    assert.equal(clips.length, 9);
+    const sizes = clips.slice(3, 8);
+    assert.deepEqual(sizes.map((c) => `${c.width}x${c.height}`), ['448x832', '512x896', '576x1024', '640x1152', '704x1280']);
+    assert.equal(new Set(sizes.map((c) => `${c.seed} ${c.prompt} ${c.num_frames}`)).size, 1);
+    assert.equal(made.sizes.sizes.length, 5);
+    assert.ok(made.sizes.sizes.every((s) => s.url && s.detail > 0 && s.width && !s.strained));
+    // The video itself did not change.
+    assert.equal(store.getProject(gaming.id).exports.length, 1);
+    assert.deepEqual(made.next, []);
+    assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 409, 'everything is made');
+  } finally {
+    await close();
+  }
+});
+
+test('what was measured is said in plain words, also when something failed', () => {
+  const GB = 2 ** 30;
+  const mac = { before: 9 * GB, most: 19.6 * GB, total: 24 * GB, swapBefore: GB, swapMost: GB };
+  const town = { id: 'town', n: 1, name: 'In This Town', after: 'x', took: 154, mac, credits: 131, voice: { name: 'Warren' }, length: 8, width: 1080, height: 1920, verdict: 'better', note: '' };
+  assert.equal(numbersOf(town).join(' '), 'Making it took 3 minutes. The Mac used up to 19.6 of 24 GB. The voice took 131 credits of your ElevenLabs plan. It cost $0 on top. Warren speaks.');
+  const gaming = { id: 'gaming', n: 2, name: 'Gaming', after: 'x', took: 723, filming: 611, clip: '576x1024', tries: [1, 2], mac, problems: ['Nothing moves from 3 to 4 seconds.'], length: 8, width: 1080, height: 1920 };
+  assert.match(numbersOf(gaming).join(' '), /The filming alone took 10 minutes, in 576x1024, with 3 tries for two clips\./);
+  const [usual, sharp] = [{ quality: 'full', width: 448, height: 832, seconds: 60, detail: 4 }, { quality: 'sharp', width: 576, height: 1024, seconds: 102, detail: 5, strained: true, mac }];
+  assert.equal(sizeLine(sharp, usual), '576x1024: 25% more fine detail, takes 1.7 times as long. It was too much for the memory.');
+  const text = asText({ tests: [town, gaming, { n: 3, name: 'Later', error: 'No picture.' }], sizes: { sizes: [usual, sharp, { quality: 'fine', width: 640, height: 1152, error: 'Out of memory.' }], best: 'full', proof: null } });
+  assert.match(text, /I said: better\./);
+  assert.match(text, /Test 3, Later: failed\. No picture\./);
+  assert.match(text, /640x1152: this Mac could not film it\. Out of memory\./);
+  assert.match(text, /Suggested: full\./);
+});
+
+test('only a person says that a test is better, and a new size is only used after somebody chose it', async () => {
+  assert.equal((await call('PUT', '/api/tests/gaming', { verdict: 'great' })).status, 400);
+  assert.equal((await call('PUT', '/api/tests/nothing', { verdict: 'better' })).status, 404);
+  const { body } = await call('PUT', '/api/tests/gaming', { verdict: 'worse', note: '  the arm  looks odd ' });
+  assert.deepEqual([body.tests[1].verdict, body.tests[1].note], ['worse', 'the arm looks odd']);
+  const size = (quality, seconds) => ({ quality, seconds, detail: 1, strained: false, unsteady: false });
+  const sizes = [size('full', 60), size('crisp', 70), size('sharp', 100), size('fine', 200)];
+  keepSizes({ sizes, best: 'sharp', proof: null });
+  assert.deepEqual(provedSizes().map((s) => s.id), ['full'], 'not without the longer clip');
+  assert.equal((await call('PUT', '/api/tests/size', { quality: 'sharp' })).status, 400);
+  keepSizes({ sizes, best: 'sharp', proof: { quality: 'sharp', seconds: 250 } });
+  assert.deepEqual(provedSizes().map((s) => [s.id, s.times]), [['full', 1], ['crisp', 1.2], ['sharp', 1.7]]);
+  assert.equal(startIn({ mode: 'cartoon' }).options.quality ?? 'full', 'full');
+  assert.equal((await call('PUT', '/api/tests/size', { quality: 'sharp' })).status, 200);
+  assert.equal(startIn({ mode: 'cartoon' }).options.quality, 'sharp');
+  assert.equal((await call('PUT', '/api/tests/size', { quality: 'full' })).status, 200);
+  assert.equal(startIn({ mode: 'cartoon' }).options.quality ?? 'full', 'full');
+});

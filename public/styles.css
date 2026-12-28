@@ -247,6 +247,30 @@ dialog#record { width: min(920px, 94vw); }
 .made .badge.wrong { background: var(--bad-back); color: var(--bad); }
 .made .words { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .finding { grid-template-columns: minmax(0, 1fr); } }
+dialog#tests { width: min(1040px, 94vw); }
+#tests h3 { margin: 0; }
+#tests h4 { margin: 0.8rem 0 0; font-size: 0.9rem; }
+#tests .go { margin: 0.8rem 0 0; padding: 0.7rem 0.9rem; border-radius: 8px; background: var(--field); }
+#tests .go p { margin: 0; }
+#tests .go .row { margin: 0; }
+#tests .go > * + * { margin-top: 0.5rem; }
+#tests .badge.open { background: var(--blank); color: var(--muted); }
+.test { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.test .both { display: grid; grid-template-columns: min(500px, 72vh, 52%) minmax(0, 1fr); gap: 1.25rem; align-items: start; margin-top: 0.7rem; }
+.test .both.one { grid-template-columns: min(240px, 36vh, 30%) minmax(0, 1fr); }
+.test .both.one .versions-beside { grid-template-columns: 1fr; }
+.test .both p { margin: 0.6rem 0 0; }
+.test .both > div > .row:first-child { margin-top: 0; }
+.test .row input { flex: 1; }
+.test > :last-child { margin-bottom: 0; }
+.test li.wrong::marker { color: var(--bad); }
+.test figure { margin: 0; }
+.test figcaption { margin-top: 0.25rem; color: var(--muted); font-size: 0.82rem; }
+.test video { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #000; }
+.sizes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem; margin-top: 0.7rem; }
+.sizes .best video { box-shadow: 0 0 0 2px var(--accent); }
+.sizes .blank { aspect-ratio: 9 / 16; border-radius: 8px; background: var(--blank); }
+@media (max-width: 760px) { .test .both, .test .both.one { grid-template-columns: minmax(0, 1fr); } .sizes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cropping { position: relative; width: fit-content; margin: 0 auto; cursor: crosshair; touch-action: none; user-select: none; }
 .cropping img { display: block; max-width: 100%; max-height: 62vh; }
 .frame { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 2px #fff; pointer-events: none; }

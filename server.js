@@ -18,10 +18,11 @@ import { changeClaude, claudeStatus } from './src/claude.js';
 import { judge, usualChoices } from './src/learn.js';
 import * as budget from './src/budget.js';
 import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, needAsset, removeAsset, setOwnPicture } from './src/assets.js';
-import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
+import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
+import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } from './src/tests.js';
 import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
 import { byHand } from './src/repair.js';
 import * as record from './src/record.js';
@@ -133,12 +134,6 @@ function useUsualMusic(project) {
   store.saveProject(project);
 }
 
-// The style and the camera of a mode also count for the picture and clip models, so they travel with the options.
-function withSetup(options, setup) {
-  if (setup) Object.assign(options, { style: setup.animation, camera: setup.camera });
-  return options;
-}
-
 // What can be seen of a scene, as opposed to its words.
 const SEEN = ['visual', 'motion', 'still', 'follows', 'prompt', 'refs', 'seed', 'stage', 'notes', 'start', 'direct', 'durationSec'];
 function needScene(project, sceneId) {
@@ -150,7 +145,7 @@ function needScene(project, sceneId) {
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
-  return { ...project, inOneTake: inOneTake(project), oneTake: oneTake && { ...oneTake, minutes: takeMinutes() }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : { ...describeReview(project), minutes: fixMinutes(project) }, assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, inOneTake: inOneTake(project), oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : { ...describeReview(project), minutes: fixMinutes(project) }, assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -281,6 +276,16 @@ async function handle(req, res) {
       record.switchNoticed(String(mode), String(id), on === true);
       return send(res, 200, { ok: true });
     }
+    // Three short tests next to what was made before, and how sharp this Mac can film.
+    if (a === 'tests' && !b && m === 'GET') return send(res, 200, describeTests());
+    if (a === 'tests' && !b && m === 'POST') {
+      const { what, only } = await readBody(req);
+      if (what === 'stop') stopTests();
+      else if (what !== 'start') throw new HttpError(400, 'unknown change');
+      return send(res, 200, what === 'stop' ? describeTests() : startTests(only ?? null));
+    }
+    if (a === 'tests' && b === 'size' && m === 'PUT') return send(res, 200, useSize((await readBody(req)).quality));
+    if (a === 'tests' && b && m === 'PUT') return send(res, 200, judgeTest(b, await readBody(req)));
     // The production modes, what each of them starts with, and what somebody saved.
     if (a === 'modes' && !b && m === 'GET') return send(res, 200, listModes());
     if (a === 'modes' && b && m === 'PUT') return send(res, 200, saveUsual(b, await readBody(req)));
@@ -756,6 +761,7 @@ async function handle(req, res) {
   if (parts[0] === 'files' && m === 'GET') {
     const [, id, folder, file] = parts;
     if (id === 'voices' && !file && /^\w+\.mp3$/.test(folder || '')) return serveFile(req, res, heard(folder), store.dataDir());
+    if (id === 'tests' && !file && /^[\w.-]+\.mp4$/.test(folder || '')) return serveFile(req, res, path.join(testsDir(), folder), store.dataDir());
     if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
     if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
       throw new HttpError(404, 'not found');

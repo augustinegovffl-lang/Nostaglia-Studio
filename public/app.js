@@ -14,6 +14,7 @@ import { sceneEditor } from './scene-page.js';
 import { creditsLeft, voicesWindow } from './voices-page.js';
 import { queueList } from './queue-page.js';
 import { recordWindow } from './record-page.js';
+import { testsWindow } from './tests-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
@@ -296,6 +297,28 @@ $('#record-open').addEventListener('click', () => recordWindow($('#record'), {
   open: safely(openProject),
   modes: Object.fromEntries(modes.filter((m) => !m.own).map((m) => [m.id, m.name])),
 }));
+const openTests = () => testsWindow($('#tests'), {
+  load: () => api('/api/tests'),
+  start: (only) => api('/api/tests', { method: 'POST', body: { what: 'start', only } }),
+  stop: () => api('/api/tests', { method: 'POST', body: { what: 'stop' } }),
+  judge: (id, said) => api(`/api/tests/${id}`, { method: 'PUT', body: said }),
+  use: (quality) => api('/api/tests/size', { method: 'PUT', body: { quality } }),
+  voice: () => !!spoken?.ready,
+  connect: openVoices,
+  open: safely(openProject),
+});
+for (const id of ['#tests-open', '#tests-go']) $(id).addEventListener('click', openTests);
+// As long as somebody who has made videos before has not seen the tests, the page says that they are ready. The sizes that this Mac has
+// proved it can film can be chosen for every video.
+async function offerTests() {
+  const { next, running, sizes: { can } } = await api('/api/tests');
+  const size = (s) => (can.length < 2 ? 'Best' : s.id === 'full' ? `Usual (${s.width}x${s.height})` : `Sharper (${s.width}x${s.height}), takes ${s.times} times as long`);
+  $('#quality').replaceChildren(...can.map((s) => el('option', { value: s.id, textContent: size(s) })), el('option', { value: 'draft', textContent: 'Quick draft' }));
+  $('#quality').value = project?.options.quality ?? 'full';
+  $('#tests-ready').hidden = !!running || !next.includes('gaming') || !document.querySelector('#project-list li');
+}
+$('#tests').addEventListener('close', () => offerTests().catch((err) => console.error(err)));
+
 // The voices that can be chosen, and the one for each kind of video.
 async function takeVoices(choices) {
   const from = choices ?? await api('/api/choices');
@@ -1663,7 +1686,7 @@ $('#only-here').addEventListener('change', safely(async (e) => {
 let loading = false;
 function loadNew(now = false) {
   if (loading) return;
-  const writing = document.activeElement?.matches('textarea, input:not([type=checkbox])') || $('#idea').value.trim() || $('#picked').children.length || $('#take textarea');
+  const writing = document.activeElement?.matches('textarea, input:not([type=checkbox])') || $('#idea').value.trim() || $('#picked').children.length || $('#take textarea') || recorder;
   $('#updated').hidden = false;
   if (writing && !now) return;
   loading = true;
@@ -1738,4 +1761,5 @@ function showUsual() {
   const id = location.hash.slice(1);
   if (id) await openProject(id).catch(() => { project = null; render(); });
   await loadProjects();
+  await offerTests().catch((err) => console.error(err));
 })().catch((err) => alert(err.message));

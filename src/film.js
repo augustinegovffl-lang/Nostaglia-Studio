@@ -47,9 +47,10 @@ export function output(cmd, args, input, onChild = () => {}) {
 }
 
 export async function probe(file) {
-  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', file]));
-  const picture = (info.streams || []).find((s) => s.codec_type === 'video');
-  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: !!picture, width: picture?.width, height: picture?.height };
+  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json', file]));
+  const film = (info.streams || []).find((s) => s.codec_type === 'video');
+  const [pictures, seconds] = (film?.avg_frame_rate ?? '0/0').split('/').map(Number);
+  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: !!film, width: film?.width, height: film?.height, fps: pictures / seconds || null };
 }
 
 // Turn any recording the browser or phone makes into a clean, even voice track.
@@ -170,6 +171,8 @@ export async function lastFrame(clip, target, { width, height, tone = null }) {
     : `scale=${width}:${high}:${EXACT},format=gbrp,${edge < 0 ? `crop=${width}:${height}` : `pad=${width}:${height}:0:${edge},fillborders=top=${edge}:bottom=${edge}:mode=mirror`}`;
   await run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `${fit}${toned(tone)}`, '-update', '1', target]);
 }
+// A picture in the shape of a clip, twice as large, because the video model presses it together first.
+export const fitPicture = (file, target, { width, height }) => run(FFMPEG(), [...quiet, '-i', file, '-vf', `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width * 2}:${height * 2},setsar=1`, '-frames:v', '1', target]);
 // Exact colours, for pictures that go through many steps.
 export const EXACT = 'flags=lanczos+accurate_rnd+full_chroma_int';
 // A little more or less red, green and blue, in levels, as part of a filter for RGB pictures. Black stays black.
@@ -249,7 +252,8 @@ function moveStill(i, frames) {
 // quick: only to look at while the work goes on. master: goes into another video later, so nothing may get lost.
 const CODECS = { final: ['medium', '18', '14M'], quick: ['veryfast', '20', '12M'], master: ['veryfast', '14', '30M'] };
 export async function videoCodec(use = 'final') {
-  const [preset, crf, rate] = CODECS[use];
+  const [slow, crf, rate] = CODECS[use];
+  const preset = process.env.NOSTALGIA_PRESET || slow; // the tests don't need small files
   if ((await ffmpegCaps()).libx264) return ['-c:v', 'libx264', '-preset', preset, '-crf', crf];
   if (process.platform === 'darwin') return ['-c:v', 'h264_videotoolbox', '-b:v', rate];
   return ['-c:v', 'mpeg4', '-q:v', '2'];

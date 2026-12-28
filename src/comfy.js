@@ -5,9 +5,13 @@ import crypto from 'node:crypto';
 import { comfyDir, comfyUrl, ltxDir } from './local.js';
 
 export const PICTURE = { width: 672, height: 1248 };
-// Sides must divide by 64, because the video model works at half size first. sharp has exactly the shape of the finished video. It takes
-// about 1.7 times as long as full, and no more memory: at the end, both are worked out in pieces that fit into half of the Mac's.
-export const CLIP_SIZES = { sharp: { width: 576, height: 1024 }, full: { width: 448, height: 832 }, draft: { width: 320, height: 576 } };
+// Sides must divide by 64, because the video model works at half size first. full is what every video used so far, sharp has exactly the
+// shape of the finished video. It takes about 1.7 times as long, and no more memory: at the end, both are worked out in pieces that fit
+// into half of the Mac's. crisp, fine and finest are only offered once this Mac has proved that it can film them, see src/sizes.js.
+export const CLIP_SIZES = {
+  draft: { width: 320, height: 576 }, full: { width: 448, height: 832 }, crisp: { width: 512, height: 896 }, sharp: { width: 576, height: 1024 },
+  fine: { width: 640, height: 1152 }, finest: { width: 704, height: 1280 },
+};
 export const SHARP_TIME = 1.7;
 const FPS = 24;
 const PREFIX = 'nostalgia-studio';
