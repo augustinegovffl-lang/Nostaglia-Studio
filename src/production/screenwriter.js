@@ -51,6 +51,19 @@ export function readScript(answer, count, shape = 'plan') {
   return { ...readStory(answer.slice(0, answer.search(/^[ \t>*#-]*1[.):]/m)), shape), lines: lines.map((l, i) => ({ job: jobs[i], ...l })) };
 }
 
+// What a small model carried over from the example in its prompt: { names, lines }. The idea may be about the same thing as the example.
+function carriedOver({ idea = '', story, remembers, firstPerson }, texts) {
+  const example = exampleFor({ shape: story.shape, remembers, firstPerson });
+  if (shared(example.idea, idea).length > 1) return { names: [], lines: [] };
+  const from = (line) => [...example.answer.matchAll(line)].map(([, words]) => words);
+  const theirs = from(/^(?:Who|Also): ([^=]+?) =/gm).map(plain).filter((n) => !n.startsWith('my '));
+  const told = from(/^\d+\. (?:\[[^\]]*\] )?(.+)$/gm);
+  return {
+    names: [story.who, ...story.others].filter((p) => p && theirs.includes(plain(p.name)) && !shared(p.name, idea).length).map((p) => p.name),
+    lines: where(texts, (t) => howMany(t) > 5 && told.some((l) => alike(l, t) > 0.8)),
+  };
+}
+
 const WEAK = /^(once upon|meet |this is |today\b|hey\b|hi\b|hello\b|welcome|imagine\b|have you ever|did you know|in a (world|land)|there (was|once|lived)|one (day|morning|evening|night)\b|let me |here is |here's )/i;
 const GRAND = /\b(chaos|magical|unforgettable|incredible|adventure|journey|little did|everything changed|would ever be the same|from that day|happily ever|destiny|whirlwind|enchant\w*|epic)\b/i;
 const FEELS = /\b(felt|feels|(was|were|is|are|became|got) (so |very |really |too )?(happy|sad|excited|scared|nervous|confused|surprised|proud|angry|worried|shocked|amazed|delighted|frustrated))\b/i;
@@ -68,9 +81,9 @@ export default {
   name: 'Screenwriter',
   gets: 'the plan of the creative director, and how many scenes fit',
   gives: 'one whole sentence for every scene, and how it is said',
-  input: (project, brief) => ({ story: project.story, count: project.scenes.length, firstPerson: project.options.firstPerson, ...(brief ?? { least: 5, most: 14, silent: project.scenes.every((s) => !s.narration.trim()) }) }),
+  input: (project, brief) => ({ idea: project.idea, story: project.story, count: project.scenes.length, firstPerson: project.options.firstPerson, ...(brief ?? { least: 5, most: 14, silent: project.scenes.every((s) => !s.narration.trim()) }) }),
   output: (project) => (project.story ? project.scenes.map((s) => ({ job: s.plan?.job, text: s.narration.trim() || s.plan?.tells || '', say: s.plan?.say ?? '' })) : null),
-  check({ story, count, least, most, silent, firstPerson }, lines) {
+  check({ idea, story, count, least, most, silent, firstPerson, remembers }, lines) {
     const found = [];
     // what: ends so that "line 3" or "lines 3 and 4" can follow it.
     const say = (at, what, fix) => at.length && found.push(fault(`${what} ${numbers(at)}. ${fix}`, { at: at[0] }));
@@ -90,6 +103,11 @@ export default {
     if (usual) found.push(fault(`More than half of the lines begin with "${usual}". Begin them differently.`));
     if (texts.length > 4 && texts.slice(1).filter((t) => BECAUSE.test(t)).length < (texts.length - 1) / 4) found.push(fault('The lines stand next to each other like a list. Every line has to happen because of the line before it, so use words such as "so", "but", "because" and "until".'));
     say(where(texts, (t, i) => texts.slice(0, i).some((b) => plain(b) === plain(t) || (howMany(t) > 5 && alike(b, t) > 0.8))), 'Something that was said before comes again in', 'Every line has to say something new.');
+    if (story) {
+      const copied = carriedOver({ idea, story, remembers, firstPerson }, texts);
+      if (copied.names.length) found.push(fault(`${list(copied.names)} ${copied.names.length > 1 ? 'are' : 'is'} from the example. This is another story, with somebody else in it.`));
+      say(copied.lines, 'Something from the example is in', 'Tell what happens in this story.');
+    }
     // What nobody and nothing in the story leads to is luck, and luck is no story.
     const names = story ? [story.who, ...story.others].filter(Boolean).map((p) => p.name).join(' ') : '';
     say(where(texts, (t, i) => LED_TO.has(lines[i].job) && !SOMEBODY.test(t) && !shared(t, [names, ...texts.slice(0, i)].join(' ')).length), 'Something falls from the sky, because nobody and nothing in it was there before, in', 'Let it come from somebody or something that the lines before have named.');

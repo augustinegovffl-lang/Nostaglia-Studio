@@ -31,6 +31,8 @@ const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- 
 - "feeling": what the face shows, in one or two words.
 - "sound": what we hear from the action, in a few words. No speech and no music.`;
 
+// What the example in the prompt shows. A small model likes to carry it over into its own storyboard.
+const EXAMPLE = { place: 'the finish line', looks: 'a grassy hill with a white line across the path, two wooden posts and low orange evening light from the left', thing: 'a folded white ribbon' };
 // brief: see writerBrief in modes.js. story: from the screenwriter, with its lines. careful: what went wrong in earlier videos, see record.js.
 export function boardPrompt({ story, brief, firstPerson, style, careful = [] }) {
   const { what, seconds, remembers, wishes, direction } = brief;
@@ -51,10 +53,10 @@ What makes it one film:
 ${careful.map((c) => `- ${c}\n`).join('')}${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
 - No readable words, no logos, no famous people, and nobody from existing films, shows or games.
 
-Answer with JSON only, in exactly this form, with every scene on one line:
-{"year": ${remembers ? 1996 : null}, "places": [{"name": "the finish line", "looks": "a grassy hill with a white line across the path, two wooden posts and low orange evening light from the left"}], "others": [], "scenes": [
-{"line": 1, "place": "the finish line", "who": ["Otto"], "things": [{"what": "a folded white ribbon", "where": "on the grass behind Otto"}], "start": "Otto sits alone at the bottom of the empty hill and looks up with wide hopeful eyes.", "action": "Otto stretches his neck towards the top of the hill.", "end": "Otto leans forward, ready to go.", "size": "close", "camera": ${backs ? '"pull back", "why": "to show that nobody else is left"' : '"push in", "why": "to see how much he hopes"'}, "feeling": "hopeful", "sound": "soft wind"}]}`;
-  const user = `The characters:\n${known.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || '- nobody yet'}\n\nThe ${story.lines.length} lines:\n${story.lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}\n\nWrite the storyboard with exactly ${story.lines.length} scenes.`;
+Answer with JSON only, with every scene on one line. This is the start of a storyboard for another story, about a snail who comes too late to a race. Take its form, and nothing that is in it:
+{"year": ${remembers ? 1996 : null}, "places": [{"name": "${EXAMPLE.place}", "looks": "${EXAMPLE.looks}"}], "others": [], "scenes": [
+{"line": 1, "place": "${EXAMPLE.place}", "who": ["Otto"], "things": [{"what": "${EXAMPLE.thing}", "where": "on the grass behind Otto"}], "start": "Otto sits alone at the bottom of the empty hill and looks up with wide hopeful eyes.", "action": "Otto stretches his neck towards the top of the hill.", "end": "Otto leans forward, ready to go.", "size": "close", "camera": ${backs ? '"pull back", "why": "to show that nobody else is left"' : '"push in", "why": "to see how much he hopes"'}, "feeling": "hopeful", "sound": "soft wind"}]}`;
+  const user = `The characters:\n${known.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || '- nobody yet'}\n\nThe ${story.lines.length} lines:\n${story.lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}\n\nWrite the storyboard with exactly ${story.lines.length} scenes, in the places where these lines happen.`;
   return { system, user };
 }
 
@@ -151,8 +153,10 @@ export default {
   gives: 'for every scene a start, one action, an end, who is there, and where every object is',
   input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim() || s.plan?.tells || '') }),
   output: (project) => (project.scenes.length && project.scenes.every((s) => s.plan) ? project.scenes.map((s) => s.plan) : null),
-  check({ lines }, plans) {
+  check({ lines, places = [] }, plans) {
     const found = [];
+    const copied = places.find((p) => alike(p.looks, EXAMPLE.looks) > 0.7 && !shared(p.name, lines.join(' ')).length);
+    if (copied) found.push(fault(`The place "${copied.name}" is from the example and not from this story. Say where these lines happen, and how it looks there.`, { at: Math.max(0, plans.findIndex((p) => p.place === copied.name)) }));
     plans.forEach((p, i) => {
       const missing = [['start', p.start], ['action', p.action], ['end', p.end]].filter(([, t]) => howMany(t) < 3).map(([name]) => `"${name}"`);
       if (missing.length) found.push(fault(`Scene ${i + 1} has no ${list(missing)}. Every scene needs a start, one action and an end.`, { at: i }));

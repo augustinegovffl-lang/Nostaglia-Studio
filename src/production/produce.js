@@ -27,7 +27,7 @@ async function writeStory({ idea, count, options, brief, people, learned, shape 
   return ask({ ...prompt, max_tokens: 500 + count * 60 }, (answer) => readScript(answer, count, shape), async (story) => {
     const lost = people.filter((name) => ![...everybody(story).map((p) => p.name), ...story.lines.map((l) => l.text)].some((text) => same(text, name)));
     const found = [
-      ...director.check({ idea, firstPerson }, story), ...screenwriter.check({ story, count, firstPerson, ...brief }, story.lines),
+      ...director.check({ idea, firstPerson }, story), ...screenwriter.check({ idea, story, count, firstPerson, ...brief }, story.lines),
       ...(lost.length ? [fault(`${list(lost)} ${lost.length > 1 ? 'are' : 'is'} not in the story. Use ${lost.length > 1 ? 'these names' : 'this name'} exactly as written.`)] : []),
     ];
     // Only a story that the app has nothing against is told to somebody.
@@ -55,7 +55,7 @@ async function planScenes({ options, brief, story, careful }, { ask, spare, stop
   const check = ({ plans, places, others }) => {
     const all = [...[...everybody(story), ...others].map((p) => ({ kind: 'character', own: mine.includes(p.name.toLowerCase()), ...p })), ...places.map((p) => ({ kind: 'place', ...p }))];
     return [
-      ...planner.check({ lines }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
+      ...planner.check({ lines, places }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
       ...animation.check({ seconds: plans.map(() => brief.seconds) }, plans), ...continuity.check({ lines }, plans),
     ];
   };

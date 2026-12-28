@@ -52,7 +52,7 @@ test('the finished examples pass the checks that new stories have to pass', () =
     const { idea, answer } = exampleFor(how);
     const story = readScript(answer, 8, how.shape);
     assert.equal(told(director.check({ idea, firstPerson }, story)), '', idea);
-    assert.equal(told(screenwriter.check({ story, count: 8, ...limits, firstPerson }, story.lines)), '', idea);
+    assert.equal(told(screenwriter.check({ idea, story, count: 8, ...limits, firstPerson, remembers: how.remembers }, story.lines)), '', idea);
     assert.ok(Object.keys(SHAPES[how.shape].parts).every((part) => story[part]), how.shape);
   }
 });
@@ -161,6 +161,23 @@ test('a hook that greets, a list without cause and a hidden plan are caught too'
 });
 
 // The first story that the real Gemma wrote with these rules.
+test('what a small model carries over from the examples in its prompts is caught', () => {
+  const { answer } = exampleFor({});
+  const story = readScript(answer, 8);
+  const check = (idea) => told(screenwriter.check({ idea, story, count: 8, ...limits }, story.lines));
+  assert.match(check('A lighthouse keeper adopts a seagull'), /Otto and the broom man are from the example\./);
+  assert.match(check('A lighthouse keeper adopts a seagull'), /Something from the example is in lines 1, 2, /);
+  assert.doesNotMatch(check('A snail in a race'), /from the example/, 'an idea may be about the same thing');
+  // The storyboard for a lighthouse once came back with the hill of the snail.
+  const { setup, options } = startIn({ mode: 'cartoon', options: {} });
+  const { system } = boardPrompt({ story, brief: writerBrief(setup, options), style: 'x' });
+  const [, name, looks] = system.match(/"places": \[\{"name": "([^"]+)", "looks": "([^"]+)"/);
+  const placed = (lines, places) => told(planner.check({ lines, places }, [plan({ place: places[0].name })]));
+  assert.match(placed(['Pip yells at the waves until they stop.'], [{ name, looks }]), /The place "the finish line" is from the example/);
+  assert.equal(placed(['Otto pushes the cup over the finish line.'], [{ name, looks }]), '');
+  assert.equal(placed(['Pip yells at the cup until it stops.'], [{ name: 'the pier', looks: 'a long wooden pier with two ropes, a red buoy and grey morning light' }]), '');
+});
+
 test('luck that solves everything and words that nobody says out loud are caught', () => {
   const story = readScript(`Title: The Feathered Friend
 Who: Silas = a short, round man with a grey beard and a blue knitted hat
