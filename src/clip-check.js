@@ -124,6 +124,10 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
   const from = heroes.slice(0, 4).find(Boolean);
   const down = heroes.slice(0, Math.max(0, arrived)).map((h) => (h && from ? (h.y - from.y) / from.h : 0));
   const lowest = down.findIndex((d) => d > 0.4 && d === Math.max(...down));
+  // Whoever takes something bends down for it or reaches for it, and it comes from somewhere. When it is there from one moment to the next
+  // while the hero just stands there, the model has only blended it in.
+  const stood = down.length > 0 && Math.max(...down) < 0.25 && heroes.slice(0, arrived).filter((h) => !h).length < 2;
+  if (stood && shown >= 0 && arrived - shown < 2) say('pops', 20, arrived);
   const meets = arrived < 0 ? null : at(Math.min(arrived, ...(shown >= 0 ? [Math.max(0, shown - 1)] : []), ...(lowest >= 0 ? [lowest] : [])));
   // Held, lowered or turned, more than 0.6 of it is seen, and next to nothing when it has gone. For a moment an arm may hide it.
   const lost = frames.findIndex((_, i) => i + RATE / 2 <= n && frames.slice(i, i + RATE / 2).every((f) => f.kept < 0.4));
@@ -145,6 +149,7 @@ const WORDS = {
   hidden: (p, name) => `${name}'s face can hardly be seen`,
   clothes: (p, name) => `${name} wears the wrong clothes`,
   empty: (p, name) => `the can never gets into ${name}'s arms`,
+  pops: (p, name) => `the can suddenly appears in ${name}'s arms${seconds(p.at)}`,
   lost: (p, name) => `the can disappears from ${name}'s arms${seconds(p.at)}`,
   unsure: (p, name) => `the app could not check whether ${name} really gets the can`,
 };

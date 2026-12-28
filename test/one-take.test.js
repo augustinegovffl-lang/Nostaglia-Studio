@@ -122,6 +122,14 @@ test('a clip is only good when nobody else is in it, the place stays, and the he
   assert.equal(meets((i) => ({ ...comes(i), faces: [face({ y: 0.4 + 0.1 * Math.sin((Math.PI * Math.min(i, 12)) / 12) })] })), 1);
   assert.equal(meets((i) => ({ there: i > 11 ? 0.9 : i === 5 || i === 6 ? 0.6 : 0.1 })), 2);
   assert.deepEqual(wrong(seen((i) => ({ there: i > 5 && i < 15 ? 0.6 : 0.1 })), { brings: true, busy: true }), ['empty']);
+  // It has to come from somewhere: there from one moment to the next, while the hero just stands there, it was only blended in.
+  const blended = (from) => (i) => ({ ...comes(i), shows: i >= from ? 1 : 0 });
+  const [pop] = judgeClip(seen(blended(12)), { brings: true, busy: true }).problems;
+  assert.deepEqual(pop, { what: 'pops', weight: 20, at: 2 });
+  assert.equal(inWords(pop, 'Gus'), 'the can suddenly appears in Gus\'s arms at 2 seconds');
+  assert.deepEqual(wrong(seen(blended(9)), { brings: true, busy: true }), [], 'lifted up into the arms');
+  assert.deepEqual(wrong(seen((i) => ({ ...blended(12)(i), faces: [face({ y: 0.4 + 0.05 * Math.sin((Math.PI * Math.min(i, 12)) / 12) })] })), { brings: true, busy: true }), [], 'or picked up');
+  assert.deepEqual(wrong(seen((i) => ({ ...blended(12)(i), ...(i > 6 && i < 11 && { faces: [] }) })), { brings: true, busy: true }), [], 'also when the face is hidden');
   // Without a face in the picture of the hero, only the place and very clear faces count.
   assert.deepEqual(wrong({ hero: null, frames: seen(() => ({ faces: [{ x: 0.1, y: 0.1, w: 0.1, h: 0.1, sure: 0.75 }] })).frames }), []);
 });
