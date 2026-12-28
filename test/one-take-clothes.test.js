@@ -391,6 +391,19 @@ test('when nothing can look at the painted picture, the film goes on in its own 
   assert.deepEqual([look.file, look.failed, part.note, part.unchecked], [null, true, null, true]);
 });
 
+test('when the clothes cannot be painted, the film goes on without that picture and says so', async () => {
+  fresh();
+  const plain = comfy.film;
+  comfy.film = (...args) => { comfy.failNext = 'MPS backend out of memory'; return plain(...args); };
+  const { made, look, part } = await film(0);
+  comfy.film = plain;
+  assert.deepEqual(made, ['film', 'paint']);
+  assert.deepEqual([look.file, look.failed, part.note, part.unchecked], [null, true, null, true]);
+  // The next time it is tried again.
+  const again = await film(0, 0.3);
+  assert.deepEqual([again.made, again.part.unchecked], [['paint', 'film'], false]);
+});
+
 test('the clothes stay the same in every part, also behind the can, and the can stays with the hero', async () => {
   const first = await get(id);
   const { body: can } = await call('POST', '/api/library', { type: 'prop', name: 'Fuel Can', description: '' });

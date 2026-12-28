@@ -5,7 +5,7 @@ instead, with RIFE, a small model for exactly that. All other pictures stay as t
 Reads JSON on stdin:
     clip, width, height, fps   the clip
     target  where the smooth one goes, without any loss and without sound. It is only written when something had to be drawn
-    model   RIFE
+    model   RIFE, or null to only count
     ffmpeg  what reads and writes the clips
 and prints JSON:
     moving    how many of the pictures should show something new, because something moves around that time
@@ -59,7 +59,7 @@ while i < len(repeats):
             between[k + 1] = (first, i + 1, (k + 1 - first) / (i + 1 - first))
 
 made = {}
-if between:
+if between and job["model"]:
     # RIFE works in steps of 64 pixels, so the edges are continued for as long as it takes.
     high, wide = -HEIGHT % 64, -WIDTH % 64
     shape = (HEIGHT + high, WIDTH + wide)

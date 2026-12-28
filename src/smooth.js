@@ -16,13 +16,17 @@ const MODEL = path.join(here, 'models', 'rife-4.25.onnx');
 // many were drawn. target, a clip without sound, is only written when some were. Null when nothing here can do it.
 export async function smoothClip(clip, target) {
   if (!fs.existsSync(narratorPython())) return null;
-  try {
+  const look = async (model) => {
     const { width, height, fps } = await probe(clip);
-    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify({ clip, target, width, height, fps, model: MODEL, ffmpeg: FFMPEG() }))).trim().split('\n').pop());
+    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify({ clip, target, width, height, fps, model, ffmpeg: FFMPEG() }))).trim().split('\n').pop());
+  };
+  try {
+    return await look(MODEL);
   } catch (err) {
     console.error(err);
     fs.rmSync(target, { force: true });
-    return null;
+    // Without the drawing it can still be told that the movement stutters, so that somebody can read it next to the clip.
+    return look(null).catch(() => null);
   }
 }
 
