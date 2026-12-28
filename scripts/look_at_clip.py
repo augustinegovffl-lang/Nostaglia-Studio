@@ -195,7 +195,7 @@ def where(image, colour, other):
     lab = cv2.cvtColor(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).astype(int)
     light, *tones = lab[..., 0] * 12 // 256, *((lab[..., i] - 90) * 24 // 100 for i in (1, 2))
     inside = np.all([(t >= 0) & (t < 24) for t in tones], axis=0)
-    known = colour[light, *(np.clip(t, 0, 23) for t in tones)] * inside
+    known = colour[(light, *(np.clip(t, 0, 23) for t in tones))] * inside
     return known * (np.abs(soft(image, 1) - other).sum(axis=2) > 45)
 
 
