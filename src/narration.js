@@ -167,7 +167,7 @@ export async function recordTake(project, { workDir, onStop = () => {} }) {
   const key = takeKey(project, 'sean');
   const file = path.join(dir, `take-${key}.mp3`);
   const notes = path.join(dir, `take-${key}.json`);
-  if (!fs.existsSync(file) || !fs.existsSync(notes)) fs.writeFileSync(notes, JSON.stringify((await perform(script(project), file, onStop, narratorVoice())) || {}));
+  if (!fs.existsSync(file) || !fs.existsSync(notes)) await perform(script(project), file, onStop, narratorVoice(), { notes });
   let times = findLines(lines, wordsFromLetters(JSON.parse(fs.readFileSync(notes, 'utf8'))));
   if (times.some((t) => !t) && canListen()) times = findLines(lines, await hear(file, workDir, (child) => onStop(() => child.kill('SIGKILL'))));
   const missing = times.findIndex((t) => !t);

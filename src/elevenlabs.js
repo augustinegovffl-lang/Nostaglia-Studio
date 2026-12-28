@@ -25,6 +25,7 @@ const month = (date) => `${date.getFullYear()}-${date.getMonth()}`;
 const used = () => readJson(usedFile(), []);
 const usedThisMonth = () => used().filter((u) => month(new Date(u.at)) === month(new Date())).reduce((n, u) => n + u.letters, 0);
 const problem = (message, status = 400) => Object.assign(new Error(message), { status });
+const STOPPED = 'it was stopped';
 
 // What the page may know. Never the key itself. credits: { left, all, resets } as they were after the last take, or null.
 export const elevenStatus = () => ({ ready: !!saved().key, letters: usedThisMonth(), limit: LIMIT, credits: readJson(creditsFile(), null), onlyHere: onlyHere() });
@@ -37,14 +38,16 @@ const WRONG = [
   [/missing_permissions/i, 'this key may not do everything the voices need. Give it access to Text to Speech, and to read Voices and User'],
   [/voice_limit|voice_add_edit/i, 'there is no room for another voice in your ElevenLabs account. Remove one under My Voices there'],
 ];
-// In plain words, and without anything from the request.
-async function ask(key, method, url, body, signal) {
+// In plain words, and without anything from the request. signal: somebody pressed Stop. paid: what was asked for has to be paid as soon as
+// it has begun, so nobody hangs up after that.
+async function ask(key, method, url, body, signal, { paid = false } = {}) {
   mayGoOnline();
   for (let turn = 0; ; turn += 1) {
+    if (signal?.aborted) throw problem(STOPPED);
     let res;
     try {
       res = await fetch(`${home()}${url}`, {
-        method, headers: { 'xi-api-key': key, 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(180000), ...(signal ? [signal] : [])]),
+        method, headers: { 'xi-api-key': key, 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(180000), ...(signal && !paid ? [signal] : [])]),
       });
     } catch {
       throw problem('ElevenLabs could not be reached. Check the internet connection');
@@ -107,28 +110,43 @@ async function adopt(key, { id, name }, signal) {
   return (await call(key, 'POST', `/v1/voices/add/${encodeURIComponent(found.public_owner_id)}/${encodeURIComponent(id)}`, { new_name: found.name }, signal)).voice_id || id;
 }
 
+// The takes that are on their way, by the file that they go to.
+const onTheWay = new Map();
 // Says the whole text in one go, so the feeling builds from line to line. Saves the sound, and gives when each letter is heard, if
-// ElevenLabs says so, and how many credits it took. voice: { id, name }. lively: how freely it acts, from 0 to 1.
-export async function perform(text, target, onStop = () => {}, voice = seanHere(), { lively = 0.5 } = {}) {
+// ElevenLabs says so, and how many credits it took. The same goes into the file notes, when there is one. voice: { id, name }.
+// lively: how freely it acts, from 0 to 1.
+// A take is paid for from the moment it begins. So Stop only ends the waiting: the take still arrives, and the next try finds it.
+export async function perform(text, target, onStop = () => {}, voice = seanHere(), { lively = 0.5, notes = null } = {}) {
   mayGoOnline();
   const { key } = saved();
   if (!key || !voice) throw problem('ElevenLabs is not connected yet');
-  if (usedThisMonth() + text.length > LIMIT) throw problem(`the voices have reached the app's own limit of ${LIMIT.toLocaleString('en-US')} letters this month`);
   const stop = new AbortController();
   onStop(() => stop.abort());
-  const left = await creditsLeft(key, stop.signal);
+  let take = onTheWay.get(target);
+  if (!take) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    take = order({ key, text, target, notes, voice, lively }, stop.signal).finally(() => onTheWay.delete(target));
+    onTheWay.set(target, take);
+  }
+  return Promise.race([take, new Promise((_, reject) => { stop.signal.addEventListener('abort', () => reject(problem(STOPPED)), { once: true }); })]);
+}
+async function order({ key, text, target, notes, voice, lively }, signal) {
+  if (usedThisMonth() + text.length > LIMIT) throw problem(`the voices have reached the app's own limit of ${LIMIT.toLocaleString('en-US')} letters this month`);
+  const left = await creditsLeft(key, signal);
   if (left < text.length * SPARE) throw problem('your ElevenLabs plan has too few credits left this month');
   // Counted before asking, because a take that gets lost on the way is used up too.
   writeJson(usedFile(), [...used(), { letters: text.length, at: new Date().toISOString() }].slice(-2000));
-  const say = (id) => ask(key, 'POST', `/v1/text-to-speech/${encodeURIComponent(id)}/with-timestamps?output_format=mp3_44100_128`, { text, model_id: MODEL, voice_settings: { ...SETTINGS, stability: 1 - lively } }, stop.signal);
-  const res = await say(voice.id).catch(async (err) => { if (!err.gone) throw err; return say(await adopt(key, voice, stop.signal)); });
+  const say = (id) => ask(key, 'POST', `/v1/text-to-speech/${encodeURIComponent(id)}/with-timestamps?output_format=mp3_44100_128`, { text, model_id: MODEL, voice_settings: { ...SETTINGS, stability: 1 - lively } }, signal, { paid: true });
+  const res = await say(voice.id).catch(async (err) => { if (!err.gone) throw err; return say(await adopt(key, voice, signal)); });
   const { audio_base64: sound, alignment } = await res.json();
   if (!sound) throw problem('ElevenLabs sent no sound');
   const credits = Number(res.headers.get('character-cost')) || text.length;
   writeJson(creditsFile(), { ...readJson(creditsFile(), {}), left: left - credits });
-  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const made = { ...alignment, credits };
+  if (!fs.existsSync(path.dirname(target))) return made; // the video was deleted meanwhile
   fs.writeFileSync(target, Buffer.from(sound, 'base64'));
-  return { ...alignment, credits };
+  if (notes) fs.writeFileSync(notes, JSON.stringify(made));
+  return made;
 }
 
 // The sample that ElevenLabs offers for a voice. Listening to it costs nothing. The page gets it from here, so it never asks anybody else.

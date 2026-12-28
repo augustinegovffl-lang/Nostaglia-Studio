@@ -10,9 +10,10 @@ export const KEY = `sk_${'b'.repeat(40)}`;
 export const SEAN = { voice_id: 'v1', name: 'Sean - Expressive and Conversational' };
 const ALL = 121000;
 
-// plan: what the account looks like, to be changed by a test. asked: every take that was asked for.
+// plan: what the account looks like, to be changed by a test. slow: how many milliseconds it takes to answer. asked: every take that was
+// asked for.
 export async function fakeEleven(dir) {
-  const plan = { left: 100000, voices: [{ voice_id: 'v2', name: 'Seana' }, SEAN], library: [], letters: true, busy: 0, strict: false, added: [] };
+  const plan = { left: 100000, voices: [{ voice_id: 'v2', name: 'Seana' }, SEAN], library: [], letters: true, busy: 0, slow: 0, strict: false, added: [] };
   const asked = [];
   function takeOf(text) {
     const [characters, starts, ends, sounds] = [[], [], [], []];
@@ -51,6 +52,7 @@ export async function fakeEleven(dir) {
     asked.push({ url: req.url, voice: id, ...JSON.parse(Buffer.concat(chunks)) });
     const cost = asked.at(-1).text.length;
     plan.left -= cost;
+    if (plan.slow) await new Promise((r) => { setTimeout(r, plan.slow); });
     return json(200, takeOf(asked.at(-1).text), { 'character-cost': String(cost) });
   }).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));

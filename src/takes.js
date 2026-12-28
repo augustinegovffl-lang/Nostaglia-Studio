@@ -51,13 +51,11 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
   const letters = take.replace(/mp3$/, 'json');
   if (units.length) {
     // The take is kept until it is cut, so when only the cutting goes wrong it isn't paid for twice.
-    if (!isKept({ file: take, notes: letters })) {
-      const made = await perform(units.map((u) => direction(u.say) + u.text).join(calm ? '\n\n' : '\n'), take, onStop, voice, { lively });
-      ({ credits } = made);
-      fs.writeFileSync(letters, JSON.stringify(made));
-    }
+    if (!isKept({ file: take, notes: letters })) await perform(units.map((u) => direction(u.say) + u.text).join(calm ? '\n\n' : '\n'), take, onStop, voice, { lively, notes: letters });
+    const made = JSON.parse(fs.readFileSync(letters, 'utf8'));
+    credits = made.credits ?? 0; // also for one that was asked for before, and is only cut now
     const texts = units.map((u) => u.text);
-    heard = wordsFromLetters(JSON.parse(fs.readFileSync(letters, 'utf8')));
+    heard = wordsFromLetters(made);
     times = findLines(texts, heard);
     if (times.some((t) => !t) && canListen()) {
       heard = await hear(take, path.join(workDir, 'hear'), (child) => onStop(() => child.kill('SIGKILL')));

@@ -153,14 +153,54 @@ test('stopping costs nothing: a video that is stopped before its voice asks for 
   assert.equal((await finished(other)).run.status, 'stopped');
   await finished(id);
   assert.equal(asked.length, before + 1, 'only the video that was not stopped');
-  // Stopped after its voice was said and before its pictures are done.
+  // Stopped while its voice is on the way. It is paid for by then, so it still arrives, and going on uses it.
+  plan.slow = 2000;
   await call('POST', `/api/projects/${other}/runs`, { kind: 'video' });
   while (asked.length < before + 2) await new Promise((r) => { setTimeout(r, 5); });
   await call('POST', `/api/projects/${other}/stop`);
   assert.equal((await finished(other)).run.status, 'stopped');
-  const { run } = await again(other);
+  plan.slow = 0;
+  const { p, run } = await again(other);
   assert.equal(run.status, 'done', run.error);
   assert.equal(asked.length, before + 2, 'what was paid for is used');
+  assert.ok(p.scenes.every((s) => p.media[s.id].speech.by === 'eleven'));
+});
+
+test('a take that nobody waits for any more is still kept', async () => {
+  const voice = { id: 'v1', name: 'Sean' };
+  const target = path.join(dir, 'work', 'late.mp3');
+  const notes = path.join(dir, 'work', 'late.json');
+  const before = asked.length;
+  const start = async (file, options) => {
+    let stop;
+    const waiting = perform('Some words.', file, (how) => { stop = how; }, voice, options);
+    const asks = asked.length + 1;
+    while (asked.length < asks) await new Promise((r) => { setTimeout(r, 5); });
+    return { waiting, stop };
+  };
+  plan.slow = 500;
+  const first = await start(target, { notes });
+  first.stop();
+  await assert.rejects(first.waiting, { message: 'it was stopped' });
+  assert.ok(!fs.existsSync(target), 'nobody waited for it');
+  const credits = 'Some words.'.length;
+  assert.equal((await perform('Some words.', target, undefined, voice, { notes })).credits, credits, 'whoever asks again waits for the same take');
+  assert.ok(fs.existsSync(target));
+  assert.equal(JSON.parse(fs.readFileSync(notes, 'utf8')).credits, credits);
+  assert.equal(asked.length, before + 1);
+  // The video was deleted before it arrived.
+  const second = await start(path.join(dir, 'gone', 'late.mp3'));
+  second.stop();
+  await assert.rejects(second.waiting, { message: 'it was stopped' });
+  fs.rmSync(path.join(dir, 'gone'), { recursive: true });
+  await new Promise((r) => { setTimeout(r, 1000); });
+  assert.ok(!fs.existsSync(path.join(dir, 'gone')));
+  // Stopped before anything was asked for.
+  plan.slow = 0;
+  const none = asked.length;
+  await assert.rejects(perform('Some words.', path.join(dir, 'never.mp3'), (how) => how(), voice));
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.equal(asked.length, none, 'nothing is asked for, and nothing is paid');
 });
 
 test('a scene without a clip gets the length of its line', async () => {
