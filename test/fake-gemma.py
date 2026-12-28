@@ -33,6 +33,8 @@ def answer(prompt, text):
     if "Write a plan" in prompt:  # a town story: first only its lines
         lines = re.findall(r'"line":"([^"]*)"', text)
         return "\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
+    if "only one of them is made" in prompt:  # which of several stories is the best: the one that is read first
+        return "Order: " + ", ".join(re.findall(r"^Story ([A-H])$", prompt, re.M)) + "\nWhy: its end is a surprise"
     if "You scroll through short videos" in prompt:  # somebody who only hears the lines
         asked = re.findall(r"^([A-Z][a-z]+): ", prompt.split("with a few words each:")[1], re.M)
         said = {"Who": "two sisters", "Want": "to build a fort", "Problem": "the rain", "Change": "the fort stands", "Bored": "none"}

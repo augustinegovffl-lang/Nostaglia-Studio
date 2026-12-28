@@ -174,13 +174,14 @@ export function parseShots(answer, count) {
 }
 
 // Who can write: Claude when it is switched on, and always the free one after it. ask(prompt) gives the answer as text.
-// tries: how often a story that falls short is written again.
+// tries: how often a story that falls short is written again. drafts: from how many stories the best one is chosen. The free writer has
+// good and bad moments and costs nothing but a minute, see bestStory in production/produce.js.
 function writers(id, onStop) {
   const model = writerModelDir();
   const claude = claudeWrites() ? claudeFor(id, onStop) : null;
   return [
     claude && { name: 'claude', ask: claude.ask, more: claude.more, spent: claude.spent, tries: 2 },
-    { name: 'gemma', tries: 3, more: () => true, spent: () => 0, ask: (prompt) => {
+    { name: 'gemma', tries: 3, drafts: 3, more: () => true, spent: () => 0, ask: (prompt) => {
       if (!model) throw new Error('the AI writer (Gemma 3) was not found');
       return ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL')));
     } },

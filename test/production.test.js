@@ -423,8 +423,10 @@ test('a planned video keeps its story, and every scene knows how it starts and e
   assert.equal(p.notice, null);
   assert.deepEqual([p.title, p.story.who.name, p.story.want, p.story.found], ['The Last Runner', 'Otto', 'to cross one finish line, just once', []]);
   const asked = tools.asked();
-  assert.equal(asked.length, 3, 'the story, somebody who listens, and the storyboard');
+  assert.equal(asked.length, 9, 'three stories, each told to somebody who listens, the choice in both orders, and the storyboard');
   assert.doesNotMatch(asked[1], /finish line, just once/, 'whoever listens never sees the plan');
+  assert.match(asked[6], /only one of them is made[^]*Story A\n1\. Nobody had told Otto[^]*Story C\n1\. Nobody/);
+  assert.doesNotMatch(asked[6], /finish line, just once/, 'and whoever chooses does not either');
   assert.deepEqual(p.scenes.map((s) => s.title), ['The hook', 'What stops them', 'The turn', 'The ending']);
   assert.equal(p.story.shape, 'plan');
   const [first, , , last] = p.scenes;
@@ -486,7 +488,7 @@ test('a writer that stops after the plan gets it back and writes the lines for i
   tools.asked();
   const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
   const asked = tools.asked();
-  assert.equal(asked.length, 4, 'the plan, its lines, somebody who listens, and the storyboard');
+  assert.equal(asked.length, 12, 'three times the plan, its lines and somebody who listens, then the choice and the storyboard');
   assert.match(asked[1], /The plan is finished and stays as it is:\nTitle: The Last Runner\nWho: Otto = [^]*\n\nNow write exactly 4 lines for it/);
   assert.doesNotMatch(asked[1], /Write the plan/, 'or it writes the plan once more');
   assert.deepEqual([p.story.who.name, p.story.found, p.scenes.map((s) => s.narration)], ['Otto', [], SNAIL.shots.map((s) => s.line)]);

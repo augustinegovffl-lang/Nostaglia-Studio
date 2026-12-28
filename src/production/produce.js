@@ -21,7 +21,7 @@ const everybody = (story) => [story.who, ...story.others].filter(Boolean);
 // listen(prompt): asks somebody else once and gives the answer as text, or null. Can be left out.
 // drafts: how many stories are written before one is chosen. One when left out.
 // stopped(): whether somebody pressed Stop. onStep(text): what is done now. Both can be left out.
-async function writeStory({ idea, count, options, brief, people, learned, shape }, { ask, listen }) {
+async function writeStory({ idea, count, options, brief, people, learned, shape }, { ask, listen, drafts = 1 }) {
   const { firstPerson } = options;
   const prompt = storyPrompt({ idea, count, firstPerson, brief, shape });
   if (learned.length) prompt.user = `${learned.join('\n')}\n\n${prompt.user}`;
@@ -36,7 +36,7 @@ async function writeStory({ idea, count, options, brief, people, learned, shape 
     const answer = await listen(listenerPrompt(story.lines, story));
     story.heard = answer ? readListener(answer, story.lines, story) : null;
     return story.heard ? checkListener(story.heard, story.lines, story) : found;
-  });
+  }, drafts > 1 ? 2 : undefined); // With more stories to come, one that falls short is written again only once.
 }
 
 // A small model writes a good story and a dull one from the same question. So it writes a few, and somebody who has not seen the plans says
