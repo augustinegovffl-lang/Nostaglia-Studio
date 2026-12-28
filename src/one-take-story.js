@@ -73,6 +73,7 @@ const jerrycan = (project) => `big ${COLOURS.exec((project.uses ?? []).find((u) 
 // comes, busy, brings: what the finished clip is checked for, see judgeClip in clip-check.js. holds: the hero has the can.
 // sits: the film begins with the hero in a vehicle.
 // face: where the hero's face is in the picture that the part starts on, { y, h } as parts of the picture, or null.
+// back: the same movement from its end to its beginning, for a clip that is turned around afterwards. Then the only sound may be the wind.
 // Below the forehead, a cartoon hero is about four faces tall, a child less and a man more, so this tells whether the feet can be seen.
 const seesFeet = (face) => !!face && face.y + 4 * face.h < 0.95;
 const PARTS = {
@@ -97,6 +98,7 @@ const PARTS = {
     motion: ({ He, his, him, face, can }) => `${seesFeet(face)
       ? `${He} bends down and picks up a ${can} from the ground right in front of ${him} with both hands. ${He} straightens up again and pulls it against ${his} chest with both arms.`
       : `${He} leans forward and reaches down with both arms, below the bottom edge of the picture. ${He} straightens up again with a ${can} in both arms and pulls it against ${his} chest.`} ${capital(his)} shoulders drop, ${his} eyes close for a moment and a small smile begins.`,
+    back: ({ He, his, him, face, can }) => `${He} hugs the ${can}, closes ${his} eyes for a moment and smiles a little. Then the smile fades. ${He} ${seesFeet(face) ? 'bends down' : 'leans forward'} and lowers the jerrycan in front of ${him} with both arms, until it is below the bottom edge of the picture. ${He} lets go of it, straightens up again with empty hands, lets ${his} arms hang at ${his} sides and looks straight into the lens with wide eyes.`,
     sounds: () => 'soft wind, the clink of a metal handle, liquid sloshing softly and a long breath',
   },
   thanks: {
@@ -115,6 +117,9 @@ const PARTS = {
   },
 };
 
+// What only ever goes one way, so that anybody would see that a clip was turned around.
+const ONE_WAY = /\b(smok\w+|steam\w*|fires?|campfire|flames?|sparks?|rain\w*|snow\w*|waterfall|fountain|river|stream)\b/i;
+
 // brings: whether the viewer holds something that the hero gets.
 function about(project, brings) {
   const first = project.scenes[0]?.visual ?? '';
@@ -126,7 +131,7 @@ export function storyOf(project, { brings = false } = {}) {
   const me = about(project, brings);
   return ['over', 'see', ...(brings ? ['take'] : []), 'thanks', 'bye'].map((id) => {
     const { title, text, comes = false, busy = false, brings: gets = false, holds = false } = PARTS[id];
-    return { id, title: title(me), text: text(me), comes, busy, brings: gets, holds: holds && brings, sits: me.sits };
+    return { id, title: title(me), text: text(me), comes, busy, brings: gets, holds: holds && brings, sits: me.sits, turns: 'back' in PARTS[id] && !ONE_WAY.test(me.first) };
   });
 }
 
@@ -146,13 +151,13 @@ export function inItsWords(text, project, { holds }) {
 }
 
 // What the video model is told for one part. say: somebody's own words, instead of what happens usually. named: whether the words tell
-// what the hero wears.
-export function wordsFor(project, id, { brings = false, say = null, face = null, named = true } = {}) {
+// what the hero wears. back: for a clip that is turned around, so it tells everything from the end.
+export function wordsFor(project, id, { brings = false, say = null, face = null, named = true, back = false } = {}) {
   const me = { ...about(project, brings), face };
   const part = PARTS[id];
   const { He, he, his, who, vehicle, first } = me;
   const looks = named ? looksOf(project) : null;
-  const motion = say ? inItsWords(say, project, { holds: brings && !!part.holds }) : part.motion(me);
+  const motion = say ? inItsWords(say, project, { holds: brings && !!part.holds }) : (back ? part.back : part.motion)(me);
   return [
     `One continuous shot ${placeIn(first)} ${LIGHT[project.options.light] ?? 'in natural light'}, with the camera standing completely still at eye level.`,
     `${capital(who)} is all alone here.${looks ? ` From beginning to end ${he} looks like this: ${looks}.` : ''}`,
@@ -161,7 +166,7 @@ export function wordsFor(project, id, { brings = false, say = null, face = null,
     `${He} stays ${looks ? 'this' : 'the'} same ${heroOf(project)?.drawn ? 'hand-drawn' : 'three-dimensional'} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
     // Without this, it often moves a cartoon character as in stop motion.
     'Every movement is smooth, fluid and continuous, with natural motion blur, as filmed by a real camera.',
-    `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : part.sounds(me)}.`,
+    `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : back ? 'soft wind' : part.sounds(me)}.`,
   ].join(' ');
 }
 

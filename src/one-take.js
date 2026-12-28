@@ -12,10 +12,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLIP_SIZES } from './comfy.js';
+import { canEndOnPicture, CLIP_SIZES } from './comfy.js';
 import { asBefore, canWatch, inWords, judgeClip, peopleIn, watchClip } from './clip-check.js';
 import { FILM, joinFilm, lastFrame, quiet } from './film.js';
-import { finishClip, lightOff, soundOff } from './hand.js';
+import { finishClip, lightOff, soundOff, turnAround } from './hand.js';
 import { heroOf } from './library.js';
 import { currentPicture, mediaDir } from './media.js';
 import { ownScenes } from './nostalgia.js';
@@ -201,7 +201,9 @@ async function handover({ project, before, hero, paint, tell, tries }) {
     await keepPlace(at(project, raw), at(project, frame), at(project, file), { also: hero, size: GIVE });
     // The can hides the chest, so of the clothes only the legs are compared. Without anything new in his arms there is no can.
     const seen = await compare(project, frame, file, hero, { dressed: at(project, frame), chest: false, last: at(project, file) });
-    if (looksRight(seen) && (!seen || seen.frames[1].there !== undefined)) return file;
+    if (!seen) return file;
+    if (!looksRight(seen) || seen.frames[1].there === undefined) continue;
+    if (sameFace(seen) || await putBack(project, file, frame, seen)) return file;
   }
   return null;
 }
@@ -231,11 +233,10 @@ async function dress({ project, version, hero, paint, tell, seed }) {
     const seen = await compare(project, frame, file, hero, { dressed: at(project, file), chest: true });
     if (!seen) break;
     if (!looksRight(seen)) continue;
-    const [was, now] = seen.frames.map((f) => peopleIn(f)[0]);
     // Both show the same moment, so even a small difference counts.
-    const needed = was?.wears > 0.7;
-    // Only the clothes were wrong, so the film's own face stays, unless the new body belongs somewhere else.
-    if (needed && inPlace(was, now)) await keepHead(at(project, file), at(project, frame), at(project, file), was, GIVE);
+    const needed = peopleIn(seen.frames[0])[0]?.wears > 0.7;
+    // Only the clothes were wrong, but the model paints the face again as well, so the film's own one comes back.
+    if (needed && !await putBack(project, file, frame, seen) && !sameFace(seen)) continue;
     return { file: needed ? file : frame, needed, ...about };
   }
   return { file: null, needed: false, failed: true, ...about };
@@ -243,17 +244,17 @@ async function dress({ project, version, hero, paint, tell, seed }) {
 
 // A painted picture next to the one that it was painted on, or null when nothing can look at them here.
 const compare = (project, frame, file, hero, more) => watchClip({ pictures: [frame, file].map((f) => at(project, f)), hero, covered: true, ...more });
-// Whether a face is where the other one is and as large, so that it can take its place.
-const inPlace = (a, b) => Math.hypot((a.x + a.w / 2 - b.x - b.w / 2) * GIVE.width, (a.y + a.h / 2 - b.y - b.h / 2) * GIVE.height) < 0.12 * a.w * GIVE.width && b.h / a.h > 0.85 && b.h / a.h < 1.18;
-// The same character in the same spot and the same place, in the clothes that it should wear, and nobody else.
+// Whether the painted hero has the film's face, and the head from the film on the painted body, if it fits.
+const sameFace = ({ frames }) => { const [a, b] = frames.map((f) => peopleIn(f)[0]?.other ?? 0); return b < asBefore(a); };
+const putBack = (project, file, frame, { frames }) => keepHead(at(project, file), at(project, frame), at(project, file), peopleIn(frames[0])[0], GIVE);
+// Somebody in the same spot and the same place, in the clothes that the hero should wear, and nobody else.
 function looksRight(seen) {
-  if (!seen) return true;
   const [before, now] = seen.frames.map((f) => peopleIn(f));
   if (now.length > Math.max(1, before.length) || (seen.frames[1].place ?? 1) < 0.8) return false;
   if (!before.length || !now.length) return !seen.hero;
   const [a, b] = [before[0], now[0]];
   const moved = Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
-  return moved < 0.12 && b.h / a.h > 0.7 && b.h / a.h < 1.4 && (b.other ?? 0) < asBefore(a.other) && (b.wears ?? 0) < 1;
+  return moved < 0.12 && b.h / a.h > 0.7 && b.h / a.h < 1.4 && (b.wears ?? 0) < 1;
 }
 
 // ---------- Filming a part ----------
@@ -291,7 +292,10 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
   // Somebody may have let other clothes pass than those of the character. Named now, they would change in the middle of the film.
   const looks = looksOf(project);
   const named = parts.slice(0, part.i).every(({ version: v }) => !v.problems.some((p) => p.what === 'clothes') && (!looks || v.made?.prompt?.includes(looks)));
-  const prompt = wordsFor(project, id, { brings: !!start.hand, say: part.say, face: before?.face, named });
+  const words = (back) => wordsFor(project, id, { brings: !!start.hand, say: part.say, face: before?.face, named, back });
+  // It is hard for the video model to let something come out of nowhere, but it can take away what it sees from the start. So every other
+  // try films the handover backwards: the hero puts the can away, and then the clip is turned around.
+  const turns = !!give && part.turns && !part.say && await canEndOnPicture();
 
   const made = [];
   for (let n = 0; n < TRIES; n += 1) {
@@ -299,18 +303,23 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
     const wrong = made.at(-1)?.problems[0];
     // Without wrong clothes so far, the clip may end as it likes.
     const last = give ?? (hides(part) && (look?.needed || (doubted && made.at(-1).problems.some((p) => p.what === 'clothes'))) ? look.file : null);
+    const back = turns && (tries + n) % 2 === 1;
     const file = `take-${id}-${Date.now()}.mp4`;
     const raw = `raw-${file}`;
-    const recipe = await film(wrong ? `Filming ${title} again, because ${inWords(wrong, name)}. Try ${n + 1} of ${TRIES}` : `Filming ${title}`,
-      { prompt, seed: seedFor(project, project.scenes[0], tries + n), seconds: SECONDS, image: (quality) => forModel(project, after, quality, before?.tone), last: last && ((quality) => forModel(project, last, quality)) }, raw);
+    const [begins, ends] = [(quality) => forModel(project, after, quality, before?.tone), last && ((quality) => forModel(project, last, quality))];
+    const how = back ? ', this time backwards' : '';
+    const recipe = await film(wrong ? `Filming ${title} again${how}, because ${inWords(wrong, name)}. Try ${n + 1} of ${TRIES}` : `Filming ${title}${how}`,
+      { prompt: words(back), seed: seedFor(project, project.scenes[0], tries + n), seconds: SECONDS, ...(back ? { image: ends, last: begins } : { image: begins, last: ends }) }, raw);
+    if (back) await turnAround(at(project, raw));
     tell('Watching the clip for strangers, jumps and wrong clothes');
     const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), without: without && at(project, without), covered: part.holds, dressed: look?.file ? at(project, look.file) : null });
     const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part), goesOn: part.i > 0 }) : { problems: [], face: null, meets: null };
     // Without a picture that it ends on, nothing here can tell whether the hero really gets the can, so somebody has to look at it.
     const unsure = part.brings && !give ? [{ what: 'unsure', weight: 10 }] : [];
-    const tone = await lightOff(at(project, await forModel(project, after, qualityOf(recipe), before?.tone)), at(project, raw));
+    const begin = at(project, await begins(qualityOf(recipe)));
+    const tone = await lightOff(begin, at(project, raw));
     const gives = part.brings ? meets ?? 1.6 : null;
-    const smooth = await finish({ project, parts, part, raw, file, gives, tone, tell });
+    const smooth = await finish({ project, parts, part, raw, file, gives, tone, begin: back ? begin : null, tell });
     const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, gives, smooth, problems: [...problems, ...unsure], face, ...(last && { last }), made: { ...recipe, words: part.say } };
     keep(version);
     made.push(version);
@@ -345,7 +354,7 @@ const qualityOf = (recipe) => Object.keys(CLIP_SIZES).find((q) => CLIP_SIZES[q].
 
 // The clip as it is shown: with smooth movement, in the light of the picture that it starts on, as loud as the others, and with the
 // viewer's hand on top.
-async function finish({ project, parts, part, raw, file, gives, tone, tell }) {
+async function finish({ project, parts, part, raw, file, gives, tone, begin = null, tell }) {
   const start = startOf(project);
   const earlier = parts.slice(0, part.i);
   const hand = start.hand && !earlier.some((p) => p.brings) ? { ...start.hand, file: at(project, await edgeOf(project, start.hand.file)) } : null;
@@ -357,7 +366,7 @@ async function finish({ project, parts, part, raw, file, gives, tone, tell }) {
     const smooth = await smoothClip(at(project, raw), even);
     tell(hand ? 'Laying in your hand with the can' : 'Finishing the clip');
     const drawn = smooth?.drawn > 0;
-    await finishClip(drawn ? even : at(project, raw), at(project, file), { hand, on: hand && await sizeOf(at(project, start.picture)), from, gives, tone, sound: drawn ? at(project, raw) : null, louder: await soundOff(at(project, raw)) });
+    await finishClip(drawn ? even : at(project, raw), at(project, file), { hand, on: hand && await sizeOf(at(project, start.picture)), from, gives, tone, begin, sound: drawn ? at(project, raw) : null, louder: await soundOff(at(project, raw)) });
     return smooth;
   } finally {
     fs.rmSync(even, { force: true });

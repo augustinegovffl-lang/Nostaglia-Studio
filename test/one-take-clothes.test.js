@@ -160,7 +160,8 @@ test('in new clothes the hero keeps the face from the film, and nothing of the o
   const frame = draw('film-head', s, '0x406020', ['0xe0b090', 200, 200, 100, 100], eye(225, 235), eye(265, 235), ['0xc02020', 195, 170, 110, 40], ['0xf0f0f0', 180, 300, 140, 200]);
   const painted = draw('new-head', s, '0x406020', ['0xd8a888', 196, 192, 106, 106], eye(222, 224), eye(268, 224), ['0x2040c0', 190, 160, 118, 40], ['0x208040', 180, 298, 140, 202]);
   const target = path.join(dir, 'head.png');
-  await keepHead(painted, frame, target, { x: 200 / 504, y: 200 / 896, w: 100 / 504, h: 100 / 896 }, { width: 504, height: 896 });
+  const [face, size] = [{ x: 200 / 504, y: 200 / 896, w: 100 / 504, h: 100 / 896 }, { width: 504, height: 896 }];
+  assert.equal(await keepHead(painted, frame, target, face, size), true);
   const near = (x, y, want, why) => { const now = colourAt(target, x, y); assert.ok(now.every((v, i) => Math.abs(v - want[i]) < 16), `${why}: ${now} is not ${want}`); };
   near(240, 175, [0xc0, 0x20, 0x20], 'the cap');
   near(240, 262, [0xe0, 0xb0, 0x90], 'the face');
@@ -169,12 +170,17 @@ test('in new clothes the hero keeps the face from the film, and nothing of the o
   near(240, 400, [0x20, 0x80, 0x40], 'the new jumper');
   near(240, 140, [0x40, 0x60, 0x20], 'nothing is left of the higher cap');
   near(20, 20, [0x40, 0x60, 0x20], 'the place');
+  // Nothing fits when everything around the head is different too.
+  const elsewhere = draw('elsewhere', s, '0xe0e0ff', ['0xd8a888', 196, 192, 106, 106]);
+  assert.equal(await keepHead(elsewhere, frame, path.join(dir, 'none.png'), face, size), false);
+  assert.equal(fs.existsSync(path.join(dir, 'none.png')), false);
 });
 
 // ---------- Filming ----------
 // A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
 // 'two' for a second person, 'no can' for a painted picture without anything new in it, 'other' when the clothes become others in a clip,
-// or 'lost' when the can vanishes in it.
+// 'lost' when the can vanishes in it, 'new face' when somebody has another face in the painted picture and the clothes were wrong before, or
+// 'broken' when nothing can be said about it.
 const says = path.join(dir, 'says.json');
 const log = path.join(dir, 'looked.json');
 fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
@@ -189,18 +195,22 @@ if (process.argv[2].endsWith('smooth_clip.py')) {
 const [now, ...rest] = JSON.parse(fs.readFileSync(${JSON.stringify(says)}, 'utf8'));
 fs.writeFileSync(${JSON.stringify(says)}, JSON.stringify(rest));
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pictures: job.frames.length, dressed: !!job.dressed, chest: job.chest }) + '\\n');
+if (now === 'broken') process.exit(1);
 const face = (x, wears) => ({ x, y: 0.3, w: 0.12, h: 0.1, sure: 0.9, skin: 0.2, other: 0.6, ...(job.dressed && { wears }) });
 const pair = job.frames.length === 2;
 // In a pair one of the two is what the other is compared with: the new one shows the right clothes, or the one with the can has kept them.
 const right = (i) => pair && (job.last ? !i : i);
 const there = (i) => (job.last && now !== 'no can' ? { there: pair ? i : i > 12 ? 0.9 : 0.1 } : job.without ? { kept: i > 12 && now === 'lost' ? 0.2 : 0.95 } : {});
 console.log(JSON.stringify({ hero: face(0.4), frames: job.frames.map((_, i) => ({
-  faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? (now === 'other' && i > 8 ? 1.5 : 0.1) : now), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
+  faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? ((now === 'other' && i > 8) || (now === 'new face' && !job.last) ? 1.5 : 0.1) : now), ...(now === 'new face' && i && { other: 1.4 }), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
 `, { mode: 0o755 });
 const looked = () => { const list = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []; fs.rmSync(log, { force: true }); return list.map((l) => `${l.pictures === 2 ? 'the picture' : 'the clip'}${l.dressed ? ` and the ${l.chest ? 'clothes' : 'legs'}` : ''}`); };
 
 let id;
-const saved = () => JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json'), 'utf8'));
+const written = () => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
+const saved = () => JSON.parse(fs.readFileSync(written(), 'utf8'));
+const begin = (oneTake) => fs.writeFileSync(written(), JSON.stringify({ ...saved(), oneTake }));
+const fresh = () => begin(undefined);
 const film = (...answers) => filmPart('over', ...answers);
 async function filmPart(part, ...answers) {
   fs.writeFileSync(says, JSON.stringify(answers));
@@ -277,13 +287,10 @@ test('filmed once more, a clip that ended on the painted picture gets a new one,
 });
 
 test('a clip from before the update becomes smooth when the video is opened, and gets the right clothes when it is filmed again', async () => {
-  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
-  const project = saved();
-  const { over } = project.oneTake.parts;
+  const { over } = saved().oneTake.parts;
   over.versions = over.versions.slice(0, 1).map(({ smooth, gives, ...v }) => ({ ...v, problems: [] }));
   over.now = over.versions[0].file;
-  delete project.oneTake.look;
-  fs.writeFileSync(file, JSON.stringify(project));
+  begin({ parts: { over } });
   let p = await get(id);
   assert.deepEqual([p.oneTake.rough, p.oneTake.parts[0].undressed, p.oneTake.parts[0].note], [true, true, null]);
   const count = comfy.log.length;
@@ -303,9 +310,6 @@ test('a clip from before the update becomes smooth when the video is opened, and
 });
 
 test('clothes that were right already need no second clip, and those that stay wrong are told', async () => {
-  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
-  const begin = (oneTake) => { const project = saved(); project.oneTake = oneTake; fs.writeFileSync(file, JSON.stringify(project)); };
-  const fresh = () => begin(undefined);
   fresh();
   const fine = await film(0, 0.3);
   const filmed = saved().oneTake;
@@ -373,6 +377,20 @@ test('clothes that were right already need no second clip, and those that stay w
   assert.deepEqual([better.part.note, better.part.unchecked], [null, false]);
 });
 
+test('a new face in the painted picture is no reason to paint again, because the head of the film comes back', async () => {
+  fresh();
+  const { made, look } = await film(0, 'new face', 0.3);
+  assert.deepEqual(made, ['film', 'paint', 'film to the end']);
+  assert.deepEqual([look.needed, /^dressed-/.test(look.file)], [true, true]);
+});
+
+test('when nothing can look at the painted picture, the film goes on in its own clothes and says so', async () => {
+  fresh();
+  const { made, look, part } = await film(0, 'broken');
+  assert.deepEqual(made, ['film', 'paint']);
+  assert.deepEqual([look.file, look.failed, part.note, part.unchecked], [null, true, null, true]);
+});
+
 test('the clothes stay the same in every part, also behind the can, and the can stays with the hero', async () => {
   const first = await get(id);
   const { body: can } = await call('POST', '/api/library', { type: 'prop', name: 'Fuel Can', description: '' });
@@ -412,4 +430,36 @@ test('the clothes stay the same in every part, also behind the can, and the can 
   assert.deepEqual(saved().oneTake.parts.thanks.versions.map((v) => v.problems.map((p) => p.what)), [['clothes'], ['lost'], []]);
   const lost = await filmPart('bye', 'lost', 'lost', 'lost');
   assert.equal(lost.part.note, 'The can disappears from Gus\'s arms at 2.2 seconds.');
+});
+
+test('every other try films the handover backwards, and what is shown still goes on from the clip before', async () => {
+  begin({ parts: { over: saved().oneTake.parts.over } });
+  const usual = { ...comfy };
+  const place = ({ width: w, height: h }, colour, much = '') => ['-f', 'lavfi', '-i', `color=0x3a5a1c:s=${w}x${h}${much}`, '-vf', `drawbox=${w * 0.35}:${h * 0.3}:${w * 0.3}:${h * 0.4}:${colour}:fill`];
+  // The hero is a blue box, and with the can a red one.
+  comfy.paint = (inputs, target) => { ff(...place(inputs, '0xb01010'), '-frames:v', '1', target); return true; };
+  comfy.film = (inputs, target) => { ff(...place(inputs, '0x2040c0', `:r=24:d=${inputs.num_frames / 24}`), '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', target); return true; };
+  await filmPart('see', 0.3);
+  // These clips begin all in blue and end all in red.
+  comfy.film = ({ width, height, num_frames: n }, target) => {
+    const half = (colour) => ['-f', 'lavfi', '-i', `color=${colour}:s=${width}x${height}:r=24:d=${n / 48}`];
+    ff(...half('0x2030a0'), ...half('0xa03020'), '-f', 'lavfi', '-i', `anoisesrc=a=0.1:d=${n / 24}`, '-filter_complex', '[0][1]concat=n=2[v]', '-map', '[v]', '-map', '2:a', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', target);
+    return true;
+  };
+  const { made, from, part } = await filmPart('take', 0.3, 'two', 0.3);
+  Object.assign(comfy, { paint: usual.paint, film: usual.film });
+  assert.deepEqual([made, part.note], [['paint', 'film to the end', 'film to the end'], null]);
+  const [first, second] = comfy.log.slice(from + 1).map((graph) => [graph[1], graph[4]].map((n) => colourAt(path.join(dir, `up-${n.inputs.image}`), 560, 1000)));
+  const blue = ([r, , b]) => b > r + 60;
+  assert.deepEqual([first.map(blue), second.map(blue)], [[true, false], [false, true]], 'the second one starts on the painted picture and ends on the last one of the clip before');
+  const [there, back] = jobs(from).slice(1).map((j) => j.inputs.prompt);
+  assert.match(there, /picks up|reaches down/);
+  assert.match(back, /empty hands/);
+  const [a, b] = saved().oneTake.parts.take.versions;
+  const at = (name, second) => { const still = path.join(dir, 'moment.png'); ff('-ss', String(second), '-i', path.join(path.dirname(written()), 'media', name), '-frames:v', '1', still); return colourAt(still, 40, 40); };
+  assert.deepEqual([a, b].map(({ raw }) => [1, 4].map((second) => blue(at(raw, second)))), [[true, false], [false, true]], 'the second one is turned around');
+  // The green of the clip before melts into the red.
+  const [start, soon] = [at(b.file, 0), at(b.file, 1)];
+  assert.ok(start[1] > start[0], `green at first, not ${start}`);
+  assert.ok(soon[0] > soon[1] + 60, `and then red, not ${soon}`);
 });
