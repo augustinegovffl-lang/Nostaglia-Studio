@@ -2,6 +2,8 @@
 // never more. Nothing is kept, rejected or made again because of it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 
@@ -10,6 +12,7 @@ const tools = fakeTools(dir, 'no');
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { dressedWrong, hintsFrom, kindOf, readLiving, whoIsWrong } = await import('../src/eyes.js');
+const { narratorPython } = await import('../src/local.js');
 const { eyesSoFar } = await import('../src/record.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -67,6 +70,8 @@ test('one odd moment is not enough for a hint, most of them are', () => {
   assert.deepEqual(hints(beside('dog', 'left'), beside('man', 'left'), one), []);
   assert.deepEqual(hints(beside('dog', 'left'), one, beside('puppy', 'right')), ['stranger']);
   assert.deepEqual(hints(beside('dog', 'left'), one, beside('beaver', 'left')), ['stranger'], 'an animal is easily taken for another one');
+  const face = (answer, ...living) => hintsFrom({ people: CAT, things: [] }, living.map((l) => ({ living: l, things: [] })), answer).map((h) => h.what);
+  assert.deepEqual([face('No.', one, one, one), face('Yes.', one, one, one), face('I can not tell.', one, one, one), face('No.', two, two, one)], [['face'], [], [], ['twice']], 'with two of them, nobody knows whose face it was');
   assert.deepEqual(hintsFrom({ people: null, things: ['a red can'] }, [['no'], ['No.'], ['yes']].map((things) => ({ things }))).map((h) => h.text), ['It can\'t find a red can.']);
 });
 
@@ -107,7 +112,7 @@ test('it looks at every scene once, and only says what seems odd to it', async (
   assert.equal(p.review.counts.wrong, 0);
   const [job] = tools.looked();
   assert.equal(job.looks.length, 12, 'three moments of every clip');
-  assert.ok(job.there.every((size) => size > 100));
+  assert.ok(job.there.every(([width, height]) => width > 100 && height > 100));
   assert.ok(!JSON.stringify(job.looks.map((l) => l.asks[0])).includes('snail'), 'it is not told who should be there, because it likes to agree');
   assert.ok(job.looks[0].asks[0].each.includes('{who}'), 'it is asked for everybody in its list again');
   assert.equal(p.review.eyes.left, 0);
@@ -125,6 +130,37 @@ test('how often it was right is counted from what a person says', async () => {
   // Whoever changes their mind counts once.
   await say(3, { state: 'wrong', mistakes: ['twice'] });
   assert.deepEqual(eyesSoFar().twice, { right: 2, false: 1, missed: 0, clean: 1 });
+});
+
+test('the face of a person who is there alone is compared with the one in the clean picture', async () => {
+  tools.setAnswer(JSON.stringify({ ...SNAIL, title: 'A Boy Runs' }).replace(/a tiny green snail[^"]*/, 'a small boy with red curls, a yellow raincoat and a blue headband'));
+  const boys = (await call('POST', '/api/projects', { idea: 'A boy wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'video' })).body.id;
+  await finished(boys);
+  // The face finder sees a wheel in every picture. It sees no face in the second scene, and none in the last moment of the others.
+  fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
+  fs.writeFileSync(narratorPython(), `#!/usr/bin/env node
+const face = { x: 0.4, y: 0.2, w: 0.2, h: 0.1, sure: 0.9 };
+const wheel = { x: 0.5, y: 0.5, w: 0.4, h: 0.3, sure: 0.8 };
+let job = '';
+process.stdin.on('data', (d) => { job += d; }).on('end', () => console.log(JSON.stringify(JSON.parse(job).pictures.map((p) => (/(1-.|-2).png$/.test(p) ? [wheel] : [wheel, face])))));
+`, { mode: 0o755 });
+  try {
+    const boy = being('boy', 'red hair, yellow raincoat');
+    tools.setEyes([{ living: [boy], things: ['yes'], face: 'No.' }, { living: [boy], things: [], face: 'No.' }, { living: [boy], things: [] }, { living: [boy, boy], things: [], face: 'No.' }]);
+    await call('POST', `/api/projects/${boys}/runs`, { kind: 'look' });
+    const { run, p } = await finished(boys);
+    assert.equal(run.status, 'done', run.error);
+    assert.deepEqual(p.review.scenes.map((s) => s.hints.map((h) => h.text)), [['It thinks that Otto has another face here.'], [], [], ['It sees two people, and there should be one person.']]);
+    assert.equal(p.review.scenes[0].hints[0].id, 'look');
+    const job = tools.looked().at(-1);
+    const sizes = Object.fromEntries(job.looks.flatMap((l) => l.pictures).map((file, n) => [file, job.there[n]]));
+    const faces = job.looks.filter((l) => l.asks[0].id === 'face');
+    assert.deepEqual(faces.map((l) => l.id), ['0 face', '2 face', '3 face']);
+    assert.equal(new Set(faces.map((l) => l.pictures[0])).size, 1, 'always next to the same clean picture');
+    assert.ok(faces.every((l) => l.pictures.length === 2 && l.pictures.every((file) => sizes[file][0] === 640 && Math.abs(sizes[file][1] - 640) < 12)), 'only the head, as large as it gets');
+  } finally {
+    fs.rmSync(narratorPython());
+  }
 });
 
 test('stopped in the middle, it knows what it saw and goes on from there', async () => {

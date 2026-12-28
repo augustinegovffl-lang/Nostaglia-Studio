@@ -132,6 +132,12 @@ const inShot = (project, scene, kind = 'character') => (project.assets || []).fi
 const madeLook = (options) => (isDrawn(options) ? options.look : PERSON_LOOK);
 const madeKey = (asset, options) => (asset.file ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('sheet 1', asset.kind, asset.description, options.look, options.style ?? ''));
 const pictureOf = (asset, options) => (asset.file && !asset.person ? asset.file : asset.made?.key === madeKey(asset, options) ? asset.made.file : null);
+// The picture that the scenes copy somebody from. Undefined while there is none.
+export function modelOf(project, name) {
+  const asset = project.assets?.find((a) => a.kind === 'character' && a.name.toLowerCase() === name.toLowerCase());
+  const file = asset && pictureOf(asset, project.options);
+  return file ? path.join(mediaDir(project.id), file) : undefined;
+}
 // Who only has a description gets a clean picture first, in videos that were planned (src/production). Without "the same look in every
 // scene" nothing is drawn first.
 const onlyTold = (project, scene) => (!project.story || project.options.sameLook === false ? [] : [...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => !a.file && a.description));

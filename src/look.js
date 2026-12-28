@@ -1,4 +1,4 @@
-// Finds out whether a picture shows a person, with a small face finder that runs on this computer.
+// Finds out whether a picture shows a person, and where the faces are, with a small face finder that runs on this computer.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,3 +18,5 @@ export async function lookAtPicture(picture) {
     return null;
   }
 }
+// The faces in each of many pictures, as shares of the picture: [[{ x, y, w, h, sure }]].
+export const findFaces = async (pictures) => JSON.parse(await output(narratorPython(), [path.join(here, 'scripts', 'find_faces.py')], JSON.stringify({ model: MODEL, pictures, width: 448 })));

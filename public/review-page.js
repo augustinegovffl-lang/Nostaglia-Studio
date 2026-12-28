@@ -152,7 +152,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   const redraw = (l) => { if (confirm(`Draw another picture of ${l.name}? Every scene with ${l.kind === 'place' ? 'this place' : l.name} that you did not keep is made again the next time you update the video.`)) startWork({ kind: 'sheet', sceneId: l.id }); };
   const listed = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', { class: 'plain-list' }, all.map((textContent) => el('li', { textContent })))] : []);
   // Gemma, the free model that writes the stories, can also see a little. What it says is a hint and never more: it is wrong now and then,
-  // and it can't judge hands, legs and faces. How often it was right is counted by itself, from what somebody says about the same scenes.
+  // and it can't judge hands and legs. How often it was right is counted by itself, from what somebody says about the same scenes.
   function hinted(s) {
     const { eyes } = data();
     if (!s.hints) {
@@ -161,7 +161,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
         type: 'button', class: 'text', textContent: `Let it look at ${eyes.left === 1 ? 'this one' : `these ${eyes.left} scenes`}, ${minutes(eyes.minutes)}`, onclick: () => startWork({ kind: 'look' }),
       })])] : [];
     }
-    if (!s.hints.length) return [el('p', { class: 'hint', textContent: 'Gemma looked too and found nothing odd. It can\'t judge hands, legs and faces, so look for yourself.' })];
+    if (!s.hints.length) return [el('p', { class: 'hint', textContent: 'Gemma looked too and found nothing odd. It can\'t judge hands and legs, so look for yourself.' })];
     const so = Object.values(eyes?.soFar ?? {}).reduce((n, c) => ({ right: n.right + c.right, wrong: n.wrong + c.false, missed: n.missed + c.missed }), { right: 0, wrong: 0, missed: 0 });
     return [
       el('h3', { textContent: 'Gemma thinks that something is odd' }),

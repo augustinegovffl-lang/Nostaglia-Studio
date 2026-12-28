@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, NEWER, ONLY_WORLD, output, probe, quiet, underVoice, videoCodec } from './film.js';
 import { narratorPython, pythonPath } from './local.js';
+import { findFaces } from './look.js';
 import { cutOf, spreadWords, wordsOnScreen } from './production/editor.js';
 import { writeTune } from './sounds.js';
 import { FFMPEG, run } from './video.js';
@@ -86,7 +87,6 @@ export function heightFor(faces, how, { higher = false } = {}) {
 }
 // Every face that is seen in each of the scenes, looked for in three moments of it.
 async function facesIn(shots, workDir) {
-  const model = path.join(here, 'models', 'face_detection_yunet_2023mar.onnx');
   if (!fs.existsSync(narratorPython()) || !shots.some(Boolean)) return shots.map(() => []);
   try {
     const pictures = [];
@@ -97,7 +97,7 @@ async function facesIn(shots, workDir) {
       await run(FFMPEG(), [...quiet, ...(shot.still ? ['-i', shot.file, '-vf', fit, '-frames:v', '1'] : ['-ss', fixed(shot.from), '-t', fixed(shot.seconds), '-i', shot.file, '-vf', `fps=${(3 / shot.seconds).toFixed(3)},${fit}`, '-frames:v', '3']), '-q:v', '3', name]);
       for (let n = 1; n <= 3; n += 1) if (fs.existsSync(name.replace('%d', n))) pictures.push({ i, file: name.replace('%d', n) });
     }
-    const found = JSON.parse(await output(narratorPython(), [path.join(here, 'scripts', 'find_faces.py')], JSON.stringify({ model, pictures: pictures.map((p) => p.file) })));
+    const found = await findFaces(pictures.map((p) => p.file));
     return shots.map((_, i) => pictures.flatMap((p, n) => (p.i === i ? found[n] : [])));
   } catch (err) {
     console.error(err); // then the words stand at the usual height
