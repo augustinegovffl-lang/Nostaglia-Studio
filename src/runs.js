@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as store from './storage.js';
 import { canCopyFour, canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
 import { watchMemory } from './memory.js';
-import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
+import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy, workClock } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { redrawOptions, referencesFor as addedTo, setRedrawn, toRedraw } from './assets.js';
@@ -460,14 +460,14 @@ async function generate(run, build, target, { risky = null } = {}) {
     check(run)();
     run.step = label;
     const stopWatching = watchMemory();
-    const started = Date.now();
+    const started = workClock();
     const waiting = () => {
       check(run)();
-      if (risky && Date.now() - started > risky * 1000) throw new Error('It took far too long.');
+      if (risky && workClock() - started > risky * 1000) throw new Error('It took far too long.');
     };
     try {
       const report = await runJob(job, target, waiting);
-      job.measured = { seconds: (Date.now() - started) / 1000, mac: await stopWatching(), model: report?.memory ?? null, arrived: report?.pictures ?? null };
+      job.measured = { seconds: (workClock() - started) / 1000, mac: await stopWatching(), model: report?.memory ?? null, arrived: report?.pictures ?? null };
       return;
     } catch (err) {
       stopWatching();
@@ -952,7 +952,7 @@ async function filmTake(run) {
   addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken ? null : takeKey(project), now, take: shots.length });
 }
 
-// The sharp size may be too much for a Mac that has a lot open. Then the clip is made in the usual size, and after two such times
+// The sharp size may be too much for a Mac that has a lot open. Then the clip is made in the usual size, and after two such times in a row
 // always. No Mac that is large enough needs longer than this for one sharp clip, in seconds.
 const patience = (seconds) => {
   const usually = seconds * usualClip('sharp');
@@ -966,7 +966,7 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
   for (;;) {
     const quality = bestSize(run);
     estimateTake(run, partId);
-    const started = Date.now();
+    const started = workClock();
     let job;
     // The video model can't be interrupted, so stopping means stopping the engine that runs it.
     run.kill = () => { if (ownsComfy()) stopComfy(); };
@@ -978,7 +978,8 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
         job = { ...clipGraph({ prompt, seed, image: first, last: end, seconds, quality }), from };
         return { label: run.small ? `${says}, a bit smaller because the sharp size was too much for this Mac` : says, job };
       }, path.join(mediaDir(run.projectId), name), { risky: quality === 'sharp' ? patience(seconds) : null });
-      remember(`clip-${quality}`, (Date.now() - started) / 1000 / seconds);
+      remember(`clip-${quality}`, (workClock() - started) / 1000 / seconds);
+      if (quality === 'sharp' && failures()) store.writeJson(TOO_MUCH(), { times: 0 });
       return keepRecipe(run, partId, 'clip', name, job);
     } catch (err) {
       check(run)();

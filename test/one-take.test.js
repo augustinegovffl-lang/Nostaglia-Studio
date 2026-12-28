@@ -307,6 +307,9 @@ test('the handover ends on a painted picture, then the rest is filmed and finish
   assert.ok(colourAt(clip('take'), 0.2, 540, 1500)[0] > 120);
   assert.ok(colourAt(clip('take'), 4, 540, 1500)[0] < 100);
   assert.ok(colourAt(clip('bye'), 1, 540, 1500)[0] < 100);
+  // One clip was too much for this Mac before. The sharp ones that came out since then say that it can do them.
+  assert.deepEqual(filmed.map((j) => j.inputs.width), [576, 576, 576]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'sharp-failed.json'), 'utf8')), { times: 0 });
 });
 
 test('stories that somebody tells scene by scene are made the way they were', async () => {

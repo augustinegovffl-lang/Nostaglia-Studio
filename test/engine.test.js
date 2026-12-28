@@ -1,5 +1,5 @@
 // The app starts ComfyUI by itself, survives a crash of it, and can stop it in the middle of a clip.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -52,6 +52,23 @@ const until = async (check) => {
   }
   throw new Error(`timed out: ${JSON.stringify(listRuns())}`);
 };
+
+test('a clip is not slow because the Mac slept in the middle of it', async () => {
+  const { workClock } = await import('../src/local.js');
+  const now = Date.now();
+  mock.timers.enable({ apis: ['Date'], now });
+  try {
+    const started = workClock();
+    mock.timers.setTime(now + 9000);
+    assert.equal(workClock() - started, 9000);
+    mock.timers.setTime(now + 9000 + 8 * 60 * 60 * 1000);
+    assert.equal(workClock() - started, 9000);
+    mock.timers.setTime(now + 12000 + 8 * 60 * 60 * 1000);
+    assert.equal(workClock() - started, 12000);
+  } finally {
+    mock.timers.reset();
+  }
+});
 
 test('starts the engine, retries after a crash, and stops during a clip', async () => {
   const project = store.saveProject({ id: store.newId(), title: 't', idea: 'fort', options: sanitizeOptions(), scenes: generateStoryboard('fort', 1) });
