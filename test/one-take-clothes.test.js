@@ -89,7 +89,7 @@ test('both models are told what the hero wears, in the person\'s own words', () 
   assert.doesNotMatch(words, /Gus|HERO|undefined|null/);
   // Without the picture of the hero, the words have to name the clothes.
   const alone = dressPrompt(hill, { alone: true });
-  assert.ok(alone.includes(`the cartoon man is now dressed exactly like this: ${LOOKS}. Nothing is left of the clothes that he wears in image 1.`));
+  assert.ok(alone.includes(`Change only one thing in it: from head to feet, the cartoon man now looks exactly like this: ${LOOKS}. That is everything he wears.`));
   assert.doesNotMatch(alone, /image 2|Gus|HERO|undefined|null/);
   for (const without of ['', 'a big red nose and a beard']) assert.equal(dressPrompt(gus(without), { alone: true }), null);
 });

@@ -173,7 +173,7 @@ export function dressPrompt(project, { alone = false } = {}) {
   if (alone && !WORN.test(looks ?? '')) return null;
   return [
     `Image 1 is a frame of a film. Change only one thing in it: ${alone
-      ? `${who} is now dressed exactly like this: ${looks}. Nothing is left of the clothes that ${he} wears in image 1.`
+      ? `from head to feet, ${who} now looks exactly like this: ${looks}. That is everything ${he} wears.`
       : `${who} is now exactly the character from image 2, with the same clothes, shoes, headwear, hair, face and body shape${looks ? `: ${looks}` : ''}.`}`,
     `${He} stays ${heroOf(project)?.drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}. ${capital(his)} ${alone ? `face, ${his} ` : ''}pose, ${his} size, the spot where ${he} stands and the direction ${he} looks in are exactly those of image 1${alone ? '' : ', not those of image 2'}. ${capital(his)} hands are empty.`,
     'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character in the picture.',
