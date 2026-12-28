@@ -1,6 +1,7 @@
 // Watches a finished clip the way somebody would who knows how it should be: is a stranger in it, does the place jump, and is the
 // hero still the same and still there at the end? Only then is it shown as good. It runs on this computer and takes a second or two.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { output, quiet } from './film.js';
@@ -18,10 +19,9 @@ const SIZE = { width: 576, height: 1024 };
 //   last   how the clip should end, when something new comes into it
 //   covered    the hero holds something in front of the clothes, so only the face and what is on the head are compared
 //   pictures   a few pictures instead of a clip
-export async function watchClip({ clip, pictures = null, hero, last = null, covered = false, workDir }) {
+export async function watchClip({ clip, pictures = null, hero, last = null, covered = false }) {
   if (!fs.existsSync(narratorPython())) return null;
-  fs.rmSync(workDir, { recursive: true, force: true });
-  fs.mkdirSync(workDir, { recursive: true });
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-look-'));
   const fit = `scale=${SIZE.width}:${SIZE.height}:force_original_aspect_ratio=increase:flags=area,crop=${SIZE.width}:${SIZE.height}`;
   try {
     const still = async (file, name) => { await run(FFMPEG(), [...quiet, '-i', file, '-vf', fit, '-frames:v', '1', path.join(workDir, name)]); return path.join(workDir, name); };
@@ -48,6 +48,13 @@ const isSomebody = (f) => (f.skin === undefined ? f.sure >= 0.85 : f.skin <= 0.7
 const apart = (a, b) => Math.hypot((a.x + a.w / 2 - b.x - b.w / 2) * SIZE.width, (a.y + a.h / 2 - b.y - b.h / 2) * SIZE.height) > 1.2 * SIZE.width * Math.max(a.w, b.w);
 export const peopleIn = (frame) => frame.faces.filter(isSomebody).sort((a, b) => (a.other ?? 0) - (b.other ?? 0))
   .reduce((all, f) => (all.every((other) => apart(f, other)) ? [...all, f] : all), []);
+
+// How many people are in a picture, or null when nothing can look at it here. The surest face counts, and whoever else has skin like it.
+// A fist, a wheel or the front of a car often looks like a face to the finder, but never like that one.
+export async function countPeople(picture) {
+  const seen = await watchClip({ pictures: [picture], hero: picture });
+  return seen && peopleIn(seen.frames[0]).length;
+}
 
 // What is wrong with a clip, the worst first: [{ what, at (second), weight }].
 //   comes    the hero should end up closer to the camera than at the beginning

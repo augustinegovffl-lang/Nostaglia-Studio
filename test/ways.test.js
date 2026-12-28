@@ -92,6 +92,13 @@ test('one press makes a scene in every way, and the best one is used for all', a
   assert.ok(p.scenes.every((s) => p.shots[s.id].picture));
   assert.ok(!p.waiting);
   assert.deepEqual(jobs(from).map((m) => m.width), [1008]);
+  // Comparing once more changes nothing until somebody chooses.
+  const before = p.scenes.map((s) => p.shots[s.id].picture);
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'picture', sceneId: scene.id, ask: true, compare: true });
+  p = await finished(id);
+  assert.deepEqual([p.options.way, p.compared.ways.length, p.compared.chosen], ['two', 4, undefined]);
+  assert.deepEqual(p.scenes.map((s) => p.shots[s.id].picture), before);
+  await call('POST', `/api/projects/${id}/way`, { id: 'two-2' });
   // A picture from before an update gets the better can when the video is opened, without painting.
   const { getProject, saveProject } = await import('../src/storage.js');
   const old = getProject(id);

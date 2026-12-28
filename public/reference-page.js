@@ -157,7 +157,6 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
   // The same scene in every way the app knows, with one press.
   const compareWays = safely(async (id = fullest()) => {
     testing = null;
-    project().options.way = 'plain';
     await setUp(id);
     await startWork({ kind: 'picture', sceneId: id, ask: true, compare: true });
   });
@@ -175,6 +174,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
     const refs = [...new Map(ways.flatMap((w) => w.made?.sent ?? []).filter((r) => r.by === 'you').map((r) => [r.file, { ...r, url: src(r.file) }])).values()];
     return comparedPanel({
       title: `Scene ${at + 1}: ${scene.title}`, ways, busy, now: p.compared.chosen,
+      keeps: !p.compared.chosen && !!p.shots[scene.id]?.picture,
       // The scenes that don't have a picture made this way yet.
       others: p.compared.chosen && p.shots[scene.id]?.picture ? p.scenes.filter((s) => !p.shots[s.id]?.picture).length : 0,
       go: async () => {

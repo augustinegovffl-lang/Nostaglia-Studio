@@ -988,7 +988,7 @@ const references = referencePage($('#masters'), {
 });
 const oneTake = takePanel($('#take'), {
   project: () => project, run: () => myRun(), versions: (busy) => versionPicker(project.scenes[0], 'picture', project.shots[project.scenes[0].id]?.pictures || [], busy),
-  api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
+  fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
 });
 const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'), box: $('#scene'), world: $('#scene-world') }, {
   project: () => project, busy: () => isActive(myRun()), working: () => (isActive(myRun()) ? myRun().workingOn : null), ready: () => !!engine?.ready,
@@ -1486,11 +1486,14 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ---------- Status ----------
+let version = null; // of the app that this page came from
 async function refreshStatus() {
   const status = await api('/api/status');
   ({ engine, runs, left } = status);
   $('#only-here').checked = status.onlyHere;
   showQueue();
+  version ??= status.version;
+  if (status.version !== version) loadNew();
   if (runs.some(isActive)) drawWhile(stillBusy, api);
   $('#engine').textContent = !engine.ready ? 'AI tools missing' : runs.some(isActive) ? 'Working' : 'Ready';
   $('#engine').classList.toggle('bad', !engine.ready);
@@ -1522,6 +1525,18 @@ $('#only-here').addEventListener('change', safely(async (e) => {
   await api('/api/only-here', { method: 'PUT', body: { on: e.target.checked } });
   showWriter(await api('/api/writer'));
 }));
+
+// The app was updated while this page was open. It loads itself again, but never while somebody is writing.
+let loading = false;
+function loadNew(now = false) {
+  if (loading) return;
+  const writing = document.activeElement?.matches('textarea, input:not([type=checkbox])') || $('#idea').value.trim() || $('#picked').children.length || $('#take textarea');
+  $('#updated').hidden = false;
+  if (writing && !now) return;
+  loading = true;
+  flushSave().catch(() => {}).then(() => location.reload());
+}
+$('#load-new').addEventListener('click', () => loadNew(true));
 
 const stillBusy = async () => { await refreshStatus(); return runs.some(isActive); };
 
