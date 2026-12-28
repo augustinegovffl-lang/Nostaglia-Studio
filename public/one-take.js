@@ -5,8 +5,8 @@ import { el } from './dom.js';
 //   project()                    the open video. Its oneTake is made by describeTake in src/one-take.js.
 //   run()                        the work on it, if there is any
 //   versions(busy)               the buttons to go through the first pictures, or null when there is only one
-//   api, base, safely, take, flush, startWork, canMake   as in app.js
-export function takePanel(box, { project, run, versions, api, base, safely, take, flush, startWork, canMake }) {
+//   fileName, api, base, safely, take, flush, startWork, canMake   as in app.js
+export function takePanel(box, { project, run, versions, fileName, api, base, safely, take, flush, startWork, canMake }) {
   let shown = ''; // what the panel was drawn from
   let writing = null; // { id, text } while somebody writes what should happen in a part
   let screen = null; // the player, which goes on playing while the rest is drawn again
@@ -28,8 +28,9 @@ export function takePanel(box, { project, run, versions, api, base, safely, take
   }
 
   // What is there so far, or the picture that everything starts from.
+  const newest = (t, done) => (done.length ? t.film?.url ?? done.at(-1).clip : null);
   function player(t, done) {
-    const src = done.length ? t.film?.url ?? done.at(-1).clip : t.picture;
+    const src = newest(t, done) ?? t.picture;
     if (screen?.dataset.src === src) return screen;
     screen = done.length ? el('video', { src, poster: t.picture, controls: true, playsInline: true, preload: 'metadata' }) : el('img', { src, alt: 'The first picture of the film' });
     screen.dataset.src = src;
@@ -127,7 +128,11 @@ export function takePanel(box, { project, run, versions, api, base, safely, take
     const done = t.parts.filter((p) => p.clip);
     box.replaceChildren(
       el('div', { class: t.finished ? '' : 'takes' }, [
-        t.finished ? null : el('div', { class: 'screen' }, [player(t, done)]), // the finished film is right above
+        // The finished film is right above, with its own button to save it.
+        t.finished ? null : el('div', { class: 'screen' }, [
+          player(t, done),
+          done.length ? el('p', { class: 'hint' }, [el('a', { class: 'text', href: newest(t, done), download: fileName(`, ${done.length * 5} seconds`), textContent: `Save ${done.length > 1 ? 'these' : 'the first'} ${done.length * 5} seconds` })]) : null,
+        ]),
         el('div', {}, [
           ...next(t, done, able).filter(Boolean),
           el('h3', { textContent: 'What happens' }),

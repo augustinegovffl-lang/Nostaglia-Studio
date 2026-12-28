@@ -180,7 +180,7 @@ async function handover({ project, before, hero, paint, tell, tries }) {
 }
 // The same character in the same spot and the same place, and nobody else.
 async function looksRight(project, frame, file, hero) {
-  const seen = await watchClip({ pictures: [frame, file].map((f) => at(project, f)), hero, covered: true, workDir: path.join(projectDir(project.id), 'watch') });
+  const seen = await watchClip({ pictures: [frame, file].map((f) => at(project, f)), hero, covered: true });
   if (!seen) return true; // nothing can look at it here
   const [before, now] = seen.frames.map((f) => peopleIn(f));
   if (now.length > Math.max(1, before.length) || (seen.frames[1].place ?? 1) < 0.8) return false;
@@ -222,7 +222,7 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose })
     const recipe = await film(wrong ? `Filming ${title} again, because ${inWords(wrong, name ?? 'your hero')}. Try ${n + 1} of ${TRIES}` : `Filming ${title}`,
       { prompt, seed: seedFor(project, project.scenes[0], tries + n), seconds: SECONDS, image: (quality) => forModel(project, after, quality, before?.tone), last: last && ((quality) => forModel(project, last, quality)) }, raw);
     tell('Watching the clip for strangers and jumps');
-    const seen = await watchClip({ clip: at(project, raw), hero, last: last && at(project, last), covered: part.holds, workDir: path.join(projectDir(project.id), 'watch') });
+    const seen = await watchClip({ clip: at(project, raw), hero, last: last && at(project, last), covered: part.holds });
     const { problems, face, meets } = seen ? judgeClip(seen, part) : { problems: [], face: null, meets: null };
     tell(hand ? 'Laying in your hand with the can' : 'Finishing the clip');
     const quality = Object.keys(CLIP_SIZES).find((q) => CLIP_SIZES[q].width === recipe.width);

@@ -42,7 +42,7 @@ const download = async (canvas, name) => {
 };
 
 // All versions of one scene next to each other, with what each of them took. ways: [{ id, title, about, picture, made, checks, error }]
-export function comparedPanel({ title, ways, busy, now, look, use, save, others, go, asks, show, step, trouble }) {
+export function comparedPanel({ title, ways, busy, now, keeps, look, use, save, others, go, asks, show, step, trouble }) {
   const good = ways.filter((w) => w.picture);
   return el('section', { class: 'test' }, [
     el('h3', { textContent: `Which one is best? ${title}` }),
@@ -63,6 +63,7 @@ export function comparedPanel({ title, ways, busy, now, look, use, save, others,
     ...(trouble ? [el('p', { class: 'warn now', textContent: `It stopped: ${trouble}` })] : []),
     ...(others ? [el('p', { class: 'hint', textContent: 'Only pictures are made, and the one you chose stays. Nothing moves until you say so.' })] : []),
     ...(now ? [el('p', { class: 'hint', textContent: `Chosen: ${ways.find((w) => w.id === now)?.title ?? now}` })] : []),
+    ...(keeps ? [el('p', { class: 'hint', textContent: 'Your picture from before stays in the video unless you choose one of these.' })] : []),
   ]);
 }
 

@@ -40,6 +40,9 @@ test('serves the app page', async () => {
   assert.equal(res.status, 200);
   assert.match(await res.text(), /Nostalgia Studio/);
   assert.equal((await fetch(base + '/../package.json')).status, 404);
+  // An open page notices an update, and never gets half of the old one.
+  assert.equal(res.headers.get('cache-control'), 'no-cache');
+  assert.match((await call('GET', '/api/status')).body.version, /^[0-9a-f]{12}$/);
 });
 
 test('create, edit and estimate a project', async () => {

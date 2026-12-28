@@ -21,12 +21,12 @@ import { beforeOf, lookAt, putRight, stepsFor, toFix } from './review.js';
 import { filmProblems, measure } from './checks.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
-import { COMPARED } from './ways.js';
+import { COMPARED, wayOf } from './ways.js';
 import { FILM, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight as tidyScenes, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
-import { lookAtPicture } from './look.js';
+import { countPeople } from './clip-check.js';
 import { addTake, changeTake, checkTake, filmPart, finishedShots, inOneTake, joinSoFar, nextPart, partsOf as partsOfTake, setFilm, takeKey } from './one-take.js';
 import { finishPicture, layHeld, makePart, SECOND, seedFor, takePicture, TIDY } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
@@ -923,7 +923,9 @@ async function compareWays(run) {
   const { sceneId } = run;
   change(run, (p) => {
     const scene = p.scenes[position(p, sceneId)];
-    Object.assign(p.options, { way: 'plain', approve: true });
+    p.options.approve = true;
+    // The way stays, and with it every finished picture, until somebody chooses another one. Only a way without a can to approve can't.
+    if (wayOf(p).whole && !wayOf(p).laid) p.options.way = 'plain';
     if (!inTake(p, scene)) p.options.place = true;
     scene.seed ??= p.options.seed ?? newSeed();
   });
@@ -980,11 +982,17 @@ export async function freshCans(project) {
       if (v.file !== m.picture || !v.made?.over || !v.made.way || v.made.tidy === TIDY || !v.without || !fs.existsSync(at(v.without)) || !fs.existsSync(at(v.made.over.file)) || m.clips?.some((c) => c.picture === v.file)) continue;
       const file = v.file.replace(/(-t\d+)?\.png$/, `-t${TIDY}.png`);
       await layHeld(project, v.without, file, v.made.over);
-      if (v.checks?.some((c) => c.text === SECOND) && ((await lookAtPicture(at(v.without)))?.faces ?? 2) < 2) v.checks = v.checks.filter((c) => c.text !== SECOND);
       m.picture = file;
       Object.assign(v, { file, made: { ...v.made, tidy: TIDY } });
       changed = true;
     }
+    // Fists and headlights were once taken for faces, so what was said to show a second character is looked at once more.
+    const now = m.pictures?.find((v) => v.file === m.picture && !v.counted && v.checks?.some((c) => c.text === SECOND));
+    const people = now && await countPeople(at(now.without && fs.existsSync(at(now.without)) ? now.without : now.file));
+    if (!Number.isFinite(people)) continue;
+    if (people < 2) now.checks = now.checks.filter((c) => c.text !== SECOND);
+    now.counted = true;
+    changed = true;
   }
   return changed;
 }
