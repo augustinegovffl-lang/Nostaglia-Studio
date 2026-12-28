@@ -68,7 +68,13 @@ test('both models are told what the hero wears, in the person\'s own words', () 
   assert.ok(long.split(' ').length <= 32);
   // A feeling changes in the film, and a big nose stays.
   assert.equal(looksOf(gus('red cap worn backwards, big round nose, sleepy half-closed eyes, blue eyes, a sad smile, a happy yellow scarf, blue jeans')), 'red cap worn backwards, big round nose, blue eyes, a happy yellow scarf, blue jeans');
+  // One person never sounds like two.
+  for (const said of ['a cartoon man, Gus, with a blue coat', 'Gus, a cartoon man, with a blue coat', 'a cartoon man named Gus, with a blue coat', 'Gus: a cartoon man, with a blue coat', 'a cartoon man, with a blue coat, his name is Gus']) {
+    assert.equal(looksOf(gus(said)), 'a cartoon man, with a blue coat', said);
+  }
+  assert.equal(looksOf(gus('On his head, Gus wears a cap.')), 'On his head, the cartoon man wears a cap');
   assert.equal(looksOf(gus('')), null);
+  assert.equal(looksOf(gus('Gus')), null);
   for (const { id, sits } of storyOf(hill, { brings: true })) {
     const words = wordsFor(hill, id, { brings: true });
     assert.ok(words.includes(`From beginning to end he looks like this: ${LOOKS}.`), id);
