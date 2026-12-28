@@ -38,11 +38,11 @@ def answer(prompt, text):
         said = {"Who": "two sisters", "Want": "to build a fort", "Problem": "the rain", "Change": "the fort stands", "Bored": "none"}
         return "\n".join(f"{name}: {said.get(name, 'they build a fort')}" for name in asked)
     # The two questions of a planned video, see src/production.
-    question = re.search(r"Write the (plan, and then|storyboard with) exactly (\d+)", prompt)
+    question = re.search(r"(plan, and then|storyboard with|Now write) exactly (\d+)", prompt)
     made = question and read(text)
     if not made:
         return text
-    return (plan if question[1].startswith("plan") else board)(made, prompt)
+    return (board if question[1].startswith("storyboard") else plan)(made, prompt)
 
 
 def read(text):
@@ -72,7 +72,7 @@ def plan(made, prompt):
     first = [f"Title: {parts.pop('Title')}", *people, *[f"{k}: {v}" for k, v in parts.items()]]
     # "halfway" in the answer: it stops after the plan, as the real one often does, and writes the lines when it is asked for them.
     if made.get("halfway"):
-        return "\n".join(lines if "This is your plan" in prompt else first)
+        return "\n".join(lines if "Now write exactly" in prompt else first)
     return "\n".join([*first, "", *lines])
 
 

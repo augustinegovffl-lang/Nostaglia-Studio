@@ -528,7 +528,7 @@ async function write(run) {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
       id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
-    }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping });
+    }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
     notice = [

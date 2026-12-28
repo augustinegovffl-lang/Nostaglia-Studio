@@ -16,7 +16,7 @@ ${wishes.length ? `What this video needs. This counts more than your own ideas, 
 
 Idea: ${example.idea}
 
-${example.answer}
+${example.answer.replace(/\n\n(?=1\. )/, '\n\nLines:\n')}
 
 Why it works: ${shape.works} Every line happens because of the line before it, so you could put "so" or "but" between them, and never "and then". The last line could not have been guessed.
 
@@ -33,11 +33,11 @@ ${(direction?.lines ?? []).map((l) => `- ${l}\n`).join('')}- Every line is one w
 - No famous people, and no characters, brands or places from existing films, shows or games.
 
 Write a new story for the user's idea, built the same way, but with none of the people, things or events of the example. Answer in exactly the form of the example, and with nothing else.`;
-  const user = `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines.`;
-  // Small models often stop after the plan. Then they get it back and write the lines for it.
-  const rest = (answer) => (/^[ \t>*#-]*Who[ \t*]*:/im.test(answer) && !/^[ \t>*#-]*1[.):]/m.test(answer)
-    ? { user: `${user}\n\nThis is your plan, and it stays as it is:\n${answer.trim()}\n\nNow write the ${count} lines for it, numbered, in exactly the form of the example, and nothing else.` } : null);
-  return { system, user, rest };
+  // Small models often stop after the plan. Then they get it back, without the words that ask for one, and write the lines for it.
+  const rest = (answer) => (/^[ \t>*#-]*Who[ \t*]*:/im.test(answer) && !/^[ \t>*#-]*1[.):]/m.test(answer) ? {
+    user: `Idea: ${idea}\n\nThe plan is finished and stays as it is:\n${answer.trim().replace(/\n+Lines:\s*$/i, '')}\n\nNow write exactly ${count} lines for it, numbered from 1 to ${count}, in the form of the lines in the example. Write nothing else. Your answer begins with "1. ${silent ? '' : '['}".`,
+  } : null);
+  return { system, user: `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines. You are only finished after line ${count}.`, rest };
 }
 
 const tidy = (line) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
@@ -81,7 +81,8 @@ export default {
   name: 'Screenwriter',
   gets: 'the plan of the creative director, and how many scenes fit',
   gives: 'one whole sentence for every scene, and how it is said',
-  input: (project, brief) => ({ idea: project.idea, story: project.story, count: project.scenes.length, firstPerson: project.options.firstPerson, ...(brief ?? { least: 5, most: 14, silent: project.scenes.every((s) => !s.narration.trim()) }) }),
+  // What somebody understood counts only for the lines that they heard.
+  input: (project, brief) => ({ idea: project.idea, story: project.story && { ...project.story, heard: project.scenes.every((s) => !s.narration.trim() || s.narration.trim() === s.plan?.tells) ? project.story.heard : null }, count: project.scenes.length, firstPerson: project.options.firstPerson, ...(brief ?? { least: 5, most: 14, silent: project.scenes.every((s) => !s.narration.trim()) }) }),
   output: (project) => (project.story ? project.scenes.map((s) => ({ job: s.plan?.job, text: s.narration.trim() || s.plan?.tells || '', say: s.plan?.say ?? '' })) : null),
   check({ idea, story, count, least, most, silent, firstPerson, remembers }, lines) {
     const found = [];
@@ -115,7 +116,8 @@ export default {
     if (story && texts.length > 3) {
       const enough = (part) => Math.min(2, Math.floor(content(part).size / 3)) || 1; // one word in common can be chance
       const hidden = Object.entries(shapeOf(story).heard).filter(([part]) => story[part] && shared(story[part], all).length < enough(story[part]));
-      for (const [part, what] of hidden) found.push(fault(`Nobody who hears the lines learns ${what}: "${story[part]}" Say it in line ${lines.findIndex((l) => l.job === (FIRST[part] ?? part)) + 1 || 1}.`));
+      // A friend can also be called a companion, so somebody who heard the lines knows better.
+      if (!story.heard) for (const [part, what] of hidden) found.push(fault(`Nobody who hears the lines learns ${what}: "${story[part]}" Say it in line ${lines.findIndex((l) => l.job === (FIRST[part] ?? part)) + 1 || 1}.`, { soft: true }));
       const name = story.who?.name;
       if (firstPerson ? !/\b(i|we|my|me|us|our)\b/i.test(all) : name && !shared(name, texts.slice(0, 3).join(' ')).length) found.push(fault(firstPerson ? 'The lines do not sound like somebody who was there. Tell it as "I" or "we".' : `The first three lines do not say who it is about. Use the name ${name}.`));
     }
@@ -131,7 +133,7 @@ export default {
 // ---------- Fresh eyes: somebody who has not seen the plan hears only the lines ----------
 // story: how it is built decides what somebody has to get, see direction.js.
 export const listenerPrompt = (lines, story) => ({
-  max_tokens: 220,
+  max_tokens: 220, temp: 0,
   system: `You scroll through short videos on your phone. You have never heard of this one, and you only hear what the narrator says. Answer from these lines alone. When the lines do not say it, write "not said".
 
 Answer in exactly this form, with a few words each:
@@ -160,7 +162,7 @@ export function checkListener(heard, lines, story) {
 // Somebody who has not seen the plans reads the lines of all of them. order: the numbers of the stories, in the order they are read.
 const LETTERS = 'ABCDEFGH';
 export const choicePrompt = (stories, order) => ({
-  max_tokens: 60,
+  max_tokens: 60, temp: 0,
   system: `You scroll through short videos on your phone. Somebody tells you ${stories.length} stories for a video, and only one of them is made.
 
 Which one would you watch to the end and send to a friend? Its first line makes you curious, every line happens because of the one before it, and its end surprises you and still makes sense.

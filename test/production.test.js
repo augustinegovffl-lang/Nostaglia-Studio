@@ -15,6 +15,7 @@ const { default: screenwriter, checkListener, listenerPrompt, readListener, read
 const { default: planner, boardPrompt, cleanPlan, pictureOf, readBoard } = await import('../src/production/planner.js');
 const { directionFor, DIRECTIONS, JOBS, jobsFor, shapeFor, SHAPES } = await import('../src/production/direction.js');
 const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
+const { planVideo } = await import('../src/production/produce.js');
 const { default: consistency } = await import('../src/production/consistency.js');
 const { default: camera, cleanMove, cleanSize, direct } = await import('../src/production/camera.js');
 const { default: animation, motionOf } = await import('../src/production/animation.js');
@@ -161,6 +162,66 @@ test('a hook that greets, a list without cause and a hidden plan are caught too'
 });
 
 // The first story that the real Gemma wrote with these rules.
+test('other words for the same thing are fine when somebody who hears the lines understands them', async () => {
+  const answer = `Title: The Keeper and the Gull
+Who: Barnaby = a short stout man with a grey beard and a yellow oilskin coat
+Also: Pip = a small grey seagull with one white wing and a red hat
+Want: to have a friend to share his evenings with
+Obstacle: Pip hides from the sea behind the lamp
+Worse: Barnaby builds a ramp to the beach, and Pip refuses to step on it
+Turn: the beam of the lighthouse shines on the white wing of Pip
+Ending: Pip circles the lighthouse and collects moths
+Feeling: quietly settled
+
+1. [startled] Pip squawked when the light hit him, and then he flew toward it.
+2. [lonely] Barnaby had hoped for a companion, someone to talk to each night.
+3. [dry] But Pip only sat behind the lamp and hid from the sea.
+4. [determined] So Barnaby built a ramp down to the beach for him.
+5. [nervous] Pip looked at it and refused to take one single step.
+6. [patient] So Barnaby lowered a rope, because birds may like ropes.
+7. [quick] Then the beam of the lighthouse shone right on Pip's white wing.
+8. [quiet] Now Pip circles the lighthouse all night and collects moths.`;
+  const boards = { scenes: answer.match(/^\d+\. .+$/gm).map((_, i) => ({ line: i + 1, place: 'the lamp room', who: ['Pip'], start: `Pip sits on step ${i} of the stairs.`, action: 'Pip hops.', end: `Pip sits ${i} steps higher.` })) };
+  const ask = async (prompt, read, check) => { const story = read(/storyboard/.test(prompt.user) ? JSON.stringify(boards) : answer); return { story, found: await check(story) }; };
+  const { setup, options } = startIn({ mode: 'cartoon', options: {} });
+  const found = async (says) => told((await planVideo({ idea: 'A lighthouse keeper adopts a seagull', count: 8, options, brief: writerBrief(setup, options) }, { ask, listen: async () => says })).found);
+  const understood = 'Who: Barnaby and Pip\nWant: a companion for the nights\nProblem: Pip hides from the sea\nChange: Pip flies around the lighthouse\nBored: none';
+  assert.equal(await found(understood), '');
+  assert.match(await found(understood.replace('a companion for the nights', 'not said')), /could not say what/);
+  assert.match(await found(null), /Nobody who hears the lines learns what they want/, 'without anybody to ask, the words have to do');
+});
+
+test('of several stories the one is made that somebody who hears only their lines likes best', async () => {
+  const { idea, answer } = exampleFor({});
+  const drafts = [answer, answer.replace('calls it a tie.', 'gives him the cup.'), answer.replace('calls it a tie.', 'carries him home.')];
+  const boards = JSON.stringify({ scenes: Array.from({ length: 8 }, (_, i) => ({ line: i + 1, place: 'the hill', who: ['Otto'], start: `Otto sits on step ${i}.`, action: 'Otto slides down.', end: `Otto sits ${i} steps lower.` })) });
+  const { setup, options } = startIn({ mode: 'cartoon', options: {} });
+  const ending = async (likes, { fails = [], bad = [] } = {}) => {
+    let n = -1;
+    const [steps, read] = [[], []];
+    const ask = async (prompt, take) => {
+      if (/storyboard/.test(prompt.user)) return { story: take(boards), found: [] };
+      n += 1;
+      if (fails.includes(n)) throw new Error('out of memory');
+      return { story: take(drafts[n]), found: bad.includes(n) ? [{ text: 'wrong' }] : [] };
+    };
+    const listen = async ({ user }) => { read.push(user); const order = user.split('\n\n').map((t) => t.match(/calls it a tie|gives him the cup|carries him home/)[0]); return `Order: ${[likes, ...order.filter((o) => o !== likes)].map((o) => 'ABC'[order.indexOf(o)]).join(', ')}\nWhy: x`; };
+    const made = await planVideo({ idea, count: 8, options, brief: writerBrief(setup, options) }, { ask, listen, drafts: 3, onStep: (step) => steps.push(step) });
+    return { last: made.scenes.at(-1).narration, steps, read };
+  };
+  for (const likes of ['calls it a tie', 'gives him the cup', 'carries him home']) assert.match((await ending(likes)).last, new RegExp(likes));
+  const { steps, read } = await ending('gives him the cup');
+  assert.deepEqual(steps, ['Writing story 1 of 3', 'Writing story 2 of 3', 'Writing story 3 of 3', 'Choosing the best story', 'Planning the scenes']);
+  assert.equal(read.length, 2, 'once in each order');
+  assert.ok(read[0].indexOf('calls it a tie') < read[0].indexOf('carries him home') && read[1].indexOf('calls it a tie') > read[1].indexOf('carries him home'));
+  assert.doesNotMatch(read[0], /Want:|surprised, happy/, 'without the plans');
+  // One that the app has something against only counts when there is no other.
+  assert.match((await ending('gives him the cup', { bad: [1] })).last, /tie|home/);
+  assert.match((await ending('gives him the cup', { bad: [0, 1, 2] })).last, /gives him the cup/);
+  assert.match((await ending('carries him home', { fails: [1] })).last, /calls it a tie/, 'what is there is enough');
+  await assert.rejects(ending('calls it a tie', { fails: [0] }), /out of memory/);
+});
+
 test('what a small model carries over from the examples in its prompts is caught', () => {
   const { answer } = exampleFor({});
   const story = readScript(answer, 8);
@@ -426,7 +487,8 @@ test('a writer that stops after the plan gets it back and writes the lines for i
   const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
   const asked = tools.asked();
   assert.equal(asked.length, 4, 'the plan, its lines, somebody who listens, and the storyboard');
-  assert.match(asked[1], /This is your plan, and it stays as it is:\nTitle: The Last Runner\nWho: Otto = [^]*\n\nNow write the 4 lines for it/);
+  assert.match(asked[1], /The plan is finished and stays as it is:\nTitle: The Last Runner\nWho: Otto = [^]*\n\nNow write exactly 4 lines for it/);
+  assert.doesNotMatch(asked[1], /Write the plan/, 'or it writes the plan once more');
   assert.deepEqual([p.story.who.name, p.story.found, p.scenes.map((s) => s.narration)], ['Otto', [], SNAIL.shots.map((s) => s.line)]);
 });
 

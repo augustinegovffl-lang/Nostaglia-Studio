@@ -191,7 +191,7 @@ function writers(id, onStop) {
 // production/direction.js. learned and careful: what earlier videos taught about stories and about scenes, see learn.js and record.js.
 // first: this video never had a story, so one that comes with the app may be used, see production/ready.js.
 // Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, shape, first = false, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false } = {}) {
+export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, shape, first = false, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false, onStep } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))) };
@@ -205,7 +205,7 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   for (const [n, writer] of all.entries()) {
     try {
       const story = brief?.direction
-        ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped })
+        ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped, onStep, drafts: writer.drafts })
         : !isShort(options)
         ? await writePictures({ idea, count, options, brief, people, uses, opening, learned: [...learned, ...careful] }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);

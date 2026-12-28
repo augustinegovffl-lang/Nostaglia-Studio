@@ -20,7 +20,7 @@ const everybody = (story) => [story.who, ...story.others].filter(Boolean);
 // spare: the same, with the free writer, for when the one who wrote the story can't do the storyboard as well. Can be left out.
 // listen(prompt): asks somebody else once and gives the answer as text, or null. Can be left out.
 // drafts: how many stories are written before one is chosen. One when left out.
-// stopped(): whether somebody pressed Stop.
+// stopped(): whether somebody pressed Stop. onStep(text): what is done now. Both can be left out.
 async function writeStory({ idea, count, options, brief, people, learned, shape }, { ask, listen }) {
   const { firstPerson } = options;
   const prompt = storyPrompt({ idea, count, firstPerson, brief, shape });
@@ -31,20 +31,21 @@ async function writeStory({ idea, count, options, brief, people, learned, shape 
       ...director.check({ idea, firstPerson }, story), ...screenwriter.check({ idea, story, count, firstPerson, ...brief }, story.lines),
       ...(lost.length ? [fault(`${list(lost)} ${lost.length > 1 ? 'are' : 'is'} not in the story. Use ${lost.length > 1 ? 'these names' : 'this name'} exactly as written.`)] : []),
     ];
-    // Only a story that the app has nothing against is told to somebody.
-    if (found.length || !listen) return found;
+    // Only a story that the app has nothing else against is told to somebody.
+    if (found.some((f) => !f.soft) || !listen) return found;
     const answer = await listen(listenerPrompt(story.lines, story));
     story.heard = answer ? readListener(answer, story.lines, story) : null;
-    return checkListener(story.heard, story.lines, story);
+    return story.heard ? checkListener(story.heard, story.lines, story) : found;
   });
 }
 
 // A small model writes a good story and a dull one from the same question. So it writes a few, and somebody who has not seen the plans says
 // which one to make. Whoever is read first is easily liked best, so they are read once more in the other order.
 async function bestStory(job, tools) {
-  const { drafts = 1, listen, stopped = () => false } = tools;
+  const { drafts = 1, listen, stopped = () => false, onStep = () => {} } = tools;
   const all = [];
   while (all.length < drafts) {
+    onStep(drafts > 1 ? `Writing story ${all.length + 1} of ${drafts}` : 'Writing the story');
     try {
       all.push(await writeStory(job, tools));
     } catch (err) {
@@ -55,6 +56,7 @@ async function bestStory(job, tools) {
   const least = Math.min(...all.map((d) => d.found.length));
   const good = all.filter((d) => d.found.length === least);
   if (good.length < 2 || !listen) return good[0];
+  onStep('Choosing the best story');
   const places = good.map(() => 0);
   for (const order of [good.map((_, i) => i), good.map((_, i) => i).reverse()]) {
     const answer = await listen(choicePrompt(good.map((d) => d.story), order));
@@ -104,6 +106,7 @@ async function planScenes({ options, brief, story, careful }, { ask, spare, stop
 export async function planVideo(job, tools) {
   const { idea, options: { firstPerson, captions }, brief } = job;
   const { story, found } = await bestStory({ people: [], learned: [], shape: 'plan', ...job }, tools);
+  tools.onStep?.('Planning the scenes');
   // Somebody's own words about their character count more than what the writer made of them.
   for (const p of everybody(story)) p.looks = (brief.cast ?? []).find((c) => same(p.name, c.name))?.looks || p.looks;
   const { story: { plans, places, others, year }, found: notes } = await planScenes({ ...job, story }, tools);
