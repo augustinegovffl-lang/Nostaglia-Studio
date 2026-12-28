@@ -153,12 +153,16 @@ async function emptyChecks(file) {
 
 // Goes up when tidyHeld gets better, so that the cans of finished pictures are laid in again, see freshCans in runs.js.
 export const TIDY = 3;
-// Lays the can into the viewer's hand, without scraps of the wall it was painted in front of.
+// The hand with the can, without scraps of the wall it was painted in front of. Returns the name of the clean copy.
+export async function tidyHand(project, file) {
+  const at = (f) => path.join(mediaDir(project.id), f);
+  const tidy = `tidy-${fingerprint(TIDY, file)}.png`;
+  if (!fs.existsSync(at(tidy))) await tidyHeld(at(file), at(tidy));
+  return tidy;
+}
 export async function layHeld(project, from, target, over) {
   const at = (f) => path.join(mediaDir(project.id), f);
-  const tidy = `tidy-${fingerprint(TIDY, over.file)}.png`;
-  if (!fs.existsSync(at(tidy))) await tidyHeld(at(over.file), at(tidy));
-  await layOver(at(from), at(target), { ...over, file: at(tidy) });
+  await layOver(at(from), at(target), { ...over, file: at(await tidyHand(project, over.file)) });
 }
 
 // The last steps of every scene, without any AI: the place comes back as it was, and the can is laid into the viewer's hand.

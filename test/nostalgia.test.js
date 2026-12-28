@@ -100,9 +100,12 @@ test('asking for the pictures first shows a picture of every scene, and those ar
   assert.equal(made(from).length, 2 + 4 + 4, 'the place and the hero are made once');
 });
 
-test('an idea becomes one long take, led from picture to picture', async () => {
+test('an idea becomes one picture first, and the older way leads one take from picture to picture', async () => {
   const from = comfy.log.length;
   const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 4, then: 'video', options: { kind: 'nostalgia', light: 'dusk' } });
+  assert.equal((await finished(body.id)).status, 'done');
+  assert.equal(made(from).length, 2 + 1, 'the place, the hero, and the picture that the film grows out of');
+  await call('POST', `/api/projects/${body.id}/runs`, { kind: 'video' });
   const run = await finished(body.id);
   assert.equal(run.status, 'done', run.error);
   let p = await get(body.id);
@@ -132,7 +135,7 @@ test('an idea becomes one long take, led from picture to picture', async () => {
   const [a, b] = p.scenes.map((s) => p.shots[s.id]);
   const clip = mediaFile(p, a.clips.at(-1).file);
   const last = path.join(dir, 'last.png');
-  spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', clip, '-vf', "select='eq(n,120)',scale=448:832:flags=lanczos", '-frames:v', '1', last]);
+  spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', clip, '-vf', "select='eq(n,120)',scale=448:832:flags=lanczos+accurate_rnd+full_chroma_int,format=gbrp", '-frames:v', '1', last]);
   const same = spawnSync('ffmpeg', ['-i', last, '-i', mediaFile(p, b.made.clip.from[0]), '-lavfi', 'psnr', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
   assert.match(same, /average:(inf|[4-9]\d)/);
 
@@ -283,6 +286,8 @@ test('an engine from before the update is not used for a take, and says what to 
   comfy.oldEngine = true;
   tools.setAnswer(answer(2));
   const { body } = await call('POST', '/api/projects', { idea: 'A van is stuck', sceneCount: 2, then: 'video', options: { kind: 'nostalgia' } });
+  await finished(body.id);
+  await call('POST', `/api/projects/${body.id}/runs`, { kind: 'video' });
   const run = await finished(body.id);
   comfy.oldEngine = false;
   assert.equal(run.status, 'failed');

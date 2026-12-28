@@ -67,7 +67,10 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **One picture first.** **Make one test picture** makes a single scene with your original pictures at their largest and a locked seed, and stops. It shows the time, the most memory used, the pictures the model received and all settings, next to your own pictures. **Save the report as a picture** puts all of that into one file.
 - **More control** has the ready-made story, which you can turn off, the seed, the size of the references, and redrawing the character first, which is off.
 - **Near and far.** How far away the hero is said to be decides how close the camera comes, up to an intimate close-up. It stays one place, so the takes still flow.
-- **No cuts.** Every clip starts on the last frame of the one before and ends on the picture of the next scene. **Pictures first** shows those pictures before anything moves.
+- **One take, five seconds at a time.** The whole film grows out of the first picture. The first clip starts on it, and every other clip on the last moment of the one before, so there is one place, one hero and no cut. After every five seconds you decide: film the next ones, film them again, say what should happen, go back to an earlier version, or finish the film there.
+- **The app looks first.** It watches every clip on your Mac and films it again, up to three times, when a stranger walks in, the place jumps or the hero changes. If none is right, it keeps the best one and tells you what is wrong with it.
+- **Your hand is never filmed.** The hand with the can is laid over the finished clip until the hero takes the can, so it can't change, vanish or turn into something else.
+- **The older way** makes one clip from picture to picture, for all scenes. It is still there under **Your pictures, shots and settings**, and videos with your own written scenes ("Scene 1: …") use it.
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
 
 The picture model takes up to four pictures. The add-on that runs it takes two, so the app brings its own small part for four; it loads when the AI engine next starts. Until then, several of your pictures share one. Characters become 3D figures, unless you tick that they stay drawn. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
@@ -179,6 +182,10 @@ src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
 src/alone.js         The "Only on this Mac" switch
+src/one-take.js      Gaming nostalgia in one take: films it part by part out of one picture, and joins what is there
+src/one-take-story.js What happens in each part, and how the video model is told
+src/clip-check.js    Watches a finished clip for strangers, jumps and a changed hero (scripts/look_at_clip.py finds the faces)
+src/hand.js          Lays the viewer's hand over a finished clip, and keeps its light the same as in the picture
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
 src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
 src/elevenlabs.js    Records him with somebody's own ElevenLabs key, within its limits
@@ -230,7 +237,8 @@ test/                node:test tests
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |
 | GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options, episode }`, delete |
 | GET | `/api/projects/:id/film` | The timed plan of a Film town video, for the page to draw |
-| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice` or `join`. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
+| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join` or `take`. A `take` films one part of a film in one take, and `sceneId` is that part, `join` or `finish`. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
+| PUT | `/api/projects/:id/take` | A film in one take: `{ id, say }` for your own words, `{ id, file }` for another version, `{ goOn }` to film the rest by itself |
 | GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames`, and says goodbye with `/api/draw/left` |
 | POST | `/api/projects/:id/stop` | Stop the current work |
 | POST | `/api/projects/:id/shots/:shot/picture` | Use an uploaded picture |
