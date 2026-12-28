@@ -176,15 +176,11 @@ export function parseShots(answer, count) {
 // Who can write: Claude when it is switched on, and always the free one after it. ask(prompt) gives the answer as text.
 // tries: how often a story that falls short is written again. drafts: from how many stories the best one is chosen. The free writer has
 // good and bad moments and costs nothing but a minute, see bestStory in production/produce.js.
-function writers(id, onStop) {
-  const model = writerModelDir();
+function writers(id, free, onStop) {
   const claude = claudeWrites() ? claudeFor(id, onStop) : null;
   return [
     claude && { name: 'claude', ask: claude.ask, more: claude.more, spent: claude.spent, tries: 2 },
-    { name: 'gemma', tries: 3, drafts: 3, more: () => true, spent: () => 0, ask: (prompt) => {
-      if (!model) throw new Error('the AI writer (Gemma 3) was not found');
-      return ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL')));
-    } },
+    { name: 'gemma', tries: 3, drafts: 3, more: () => true, spent: () => 0, ask: free.ask },
   ].filter(Boolean);
 }
 
@@ -192,7 +188,8 @@ function writers(id, onStop) {
 // production/direction.js. learned and careful: what earlier videos taught about stories and about scenes, see learn.js and record.js.
 // first: this video never had a story, so one that comes with the app may be used, see production/ready.js.
 // Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, shape, first = false, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false, onStep } = {}) {
+export const writeShots = (job, { onStop = () => {}, ...how } = {}) => withWriter(onStop, (free) => writeWith(free, job, { onStop, ...how }));
+async function writeWith(free, { id, idea, count, options, episode, brief, people, uses, opening, script, shape, first = false, learned = [], careful = [] }, { onStop, stopped = () => false, onStep }) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))) };
@@ -203,12 +200,12 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   // A story takes many questions, and none is asked after somebody pressed Stop.
   const going = (tell) => async (prompt) => { if (stopped()) throw new Error('it was stopped'); return tell(prompt); };
   // Somebody's own script only needs pictures, which the free writer thinks up.
-  const all = writers(id, onStop).filter((w) => !script || w.name === 'gemma').map((w) => ({ ...w, ask: going(w.ask) }));
+  const all = writers(id, free, onStop).filter((w) => !script || w.name === 'gemma').map((w) => ({ ...w, ask: going(w.ask) }));
   const by = (writer) => (prompt, read, look, tries = writer.tries) => write(prompt, read, look, { ...writer, tries });
   for (const [n, writer] of all.entries()) {
     try {
       const story = brief?.direction
-        ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop, stopped), stopped, onStep, drafts: writer.drafts })
+        ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(free, stopped), stopped, onStep, drafts: writer.drafts })
         : !isShort(options)
         ? await writePictures({ idea, count, options, brief, people, uses, opening, learned: [...learned, ...careful] }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
@@ -258,17 +255,13 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
 }
 
 // Hears the lines of a story without knowing the plan. Always the free writer, whoever wrote them, so it costs nothing.
-const listener = (onStop, stopped) => {
-  const model = writerModelDir();
-  if (!model) return null;
-  return async (prompt) => {
-    if (stopped()) return null;
-    return ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL'))).catch((err) => {
-      console.error(err.message);
-      return null;
-    });
-  };
-};
+const listener = (free, stopped) => (free.there ? async (prompt) => {
+  if (stopped()) return null;
+  return free.ask(prompt).catch((err) => {
+    console.error(err.message);
+    return null;
+  });
+} : null);
 
 async function writePictures({ idea, count, options, brief, people, uses = [], opening, learned }, writer) {
   const hero = options.kind === 'nostalgia'; // see nostalgia.js. Its scenes say HERO where the hero is.
@@ -298,13 +291,10 @@ export const changePicture = (visual, remark, onStop) => workIn(visual, remark, 
 });
 async function workIn(text, wish, { key, system, most, onStop = () => {} }) {
   const plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${text}`.trim();
-  const model = writerModelDir();
-  if (!model || !text.trim()) return plain;
+  if (!text.trim()) return plain;
   try {
-    const answer = await ask({
-      model, max_tokens: most, seed: newSeed(), system,
-      user: `The description:\n${text}\n\nThe ${key === 'motion' ? 'wish' : 'remark'}:\n${wish}`,
-    }, (child) => onStop(() => child.kill('SIGKILL')));
+    const user = `The description:\n${text}\n\nThe ${key === 'motion' ? 'wish' : 'remark'}:\n${wish}`;
+    const answer = await withWriter(onStop, (free) => free.ask({ system, user, max_tokens: most }));
     const made = readJson(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1))?.[key];
     return typeof made === 'string' && made.trim() ? made.trim() : plain;
   } catch {
@@ -315,11 +305,8 @@ async function workIn(text, wish, { key, system, most, onStop = () => {} }) {
 // One scene of a planned video, planned again because of what is wrong with it. Always by the free writer, so it costs nothing. Null
 // when it isn't there or didn't manage it.
 export async function changePlan(job, onStop = () => {}) {
-  const model = writerModelDir();
-  if (!model) return null;
-  const tell = (prompt) => ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL')));
   try {
-    return await planAgain(job, (prompt, read, look, tries) => write(prompt, read, look, { ask: tell, tries }));
+    return await withWriter(onStop, (free) => planAgain(job, (prompt, read, look, tries) => write(prompt, read, look, { ask: free.ask, tries })));
   } catch (err) {
     console.error(`The scene was not planned again: ${err.message}`);
     return null;
@@ -383,22 +370,61 @@ export async function writeStory({ idea, count, look, kind, words, script, wishe
   return { ...story, found };
 }
 
-function ask(job, onChild) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(pythonPath(), [SCRIPT], { env: localEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
-    onChild(child);
-    const timer = setTimeout(() => child.kill('SIGKILL'), 15 * 60 * 1000);
-    let out = '';
-    let err = '';
-    child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
-    child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-2000)));
-    child.stdin.on('error', () => {}); // the close handler reports what went wrong
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) return resolve(out.split('<<<ANSWER>>>').pop());
-      return reject(new Error(`the AI writer stopped: ${err.trim().split('\n').pop() || `code ${code}`}`));
+// The free writer, for as long as one story takes. The model is loaded with the first question and stays until close(), because loading it
+// takes longer than many of its answers. ask(prompt) gives the answer as text, and one question comes after the other.
+function openWriter(onStop) {
+  const model = writerModelDir();
+  let child = null;
+  let answered = null; // what happens with the answer to the question that is asked right now
+  const start = () => {
+    const mine = spawn(pythonPath(), [SCRIPT], { env: localEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    let [out, err] = ['', ''];
+    const over = (problem) => {
+      if (child !== mine) return;
+      child = null;
+      answered?.(problem);
+    };
+    mine.stdout.setEncoding('utf8').on('data', (d) => {
+      const lines = (out + d).split('\n');
+      out = lines.pop();
+      for (const line of lines) if (line.startsWith(ANSWER)) answered?.(null, JSON.parse(line.slice(ANSWER.length)));
     });
-    child.stdin.end(JSON.stringify(job));
-  });
+    mine.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-2000)));
+    mine.stdin.on('error', () => {}); // the close handler reports what went wrong
+    mine.on('error', over);
+    mine.on('close', (code) => over(new Error(`the AI writer stopped: ${err.trim().split('\n').pop() || `code ${code}`}`)));
+    return mine;
+  };
+  const kill = () => child?.kill('SIGKILL');
+  return {
+    there: !!model,
+    ask: (prompt) => new Promise((resolve, reject) => {
+      if (!model) throw new Error('the AI writer (Gemma 3) was not found');
+      child ??= start();
+      onStop(kill);
+      const timer = setTimeout(kill, 15 * 60 * 1000);
+      answered = (problem, text) => {
+        clearTimeout(timer);
+        answered = null;
+        if (problem) reject(problem); else resolve(text);
+      };
+      child.stdin.write(`${JSON.stringify({ model, ...prompt, seed: newSeed() })}\n`);
+    }),
+    // Its memory is free again when this is over, because the picture model needs it next.
+    close: () => new Promise((resolve) => {
+      if (!child) return resolve();
+      child.on('close', resolve);
+      return kill();
+    }),
+  };
+}
+const ANSWER = '<<<ANSWER>>>'; // see scripts/write_shots.py
+// Has something done with the free writer and puts it away again afterwards.
+async function withWriter(onStop, work) {
+  const free = openWriter(onStop);
+  try {
+    return await work(free);
+  } finally {
+    await free.close();
+  }
 }

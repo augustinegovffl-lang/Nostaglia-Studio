@@ -44,14 +44,15 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
 `, 0o755);
   process.env.NOSTALGIA_LOCAL_DIR = local;
   process.env.SAY_PATH = say;
-  const asked = path.join(modules, 'asked.txt');
+  const [asked, loaded] = ['asked.txt', 'loaded.txt'].map((f) => path.join(modules, f));
   return {
     setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text),
     // scenes: for every scene that is looked at, in their order: { living: [{ who, looks, size }], things: ['yes', …] }.
     setEyes: (scenes, more = {}) => fs.writeFileSync(eyes, JSON.stringify({ scenes, ...more })),
     looked: () => fs.readFileSync(`${eyes}.job`, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
-    // Everything that the free writer was asked since the last time.
+    // Everything that the free writer was asked since the last time, and how often its model was loaded for that.
     asked: () => { const all = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n<<<END>>>\n').filter(Boolean) : []; fs.rmSync(asked, { force: true }); return all; },
+    loaded: () => { const times = fs.existsSync(loaded) ? fs.readFileSync(loaded, 'utf8').split(' ').length - 1 : 0; fs.rmSync(loaded, { force: true }); return times; },
   };
 }
 

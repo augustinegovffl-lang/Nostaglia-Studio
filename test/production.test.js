@@ -418,12 +418,14 @@ const SNAIL = {
 test('a planned video keeps its story, and every scene knows how it starts and ends', async () => {
   tools.setAnswer(JSON.stringify(SNAIL));
   tools.asked();
+  tools.loaded();
   const { run, p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'pictures' });
   assert.equal(run.status, 'done', run.error);
   assert.equal(p.notice, null);
   assert.deepEqual([p.title, p.story.who.name, p.story.want, p.story.found], ['The Last Runner', 'Otto', 'to cross one finish line, just once', []]);
   const asked = tools.asked();
   assert.equal(asked.length, 9, 'three stories, each told to somebody who listens, the choice in both orders, and the storyboard');
+  assert.equal(tools.loaded(), 1, 'the model stays loaded for all of them');
   assert.doesNotMatch(asked[1], /finish line, just once/, 'whoever listens never sees the plan');
   assert.match(asked[6], /only one of them is made[^]*Story A\n1\. Nobody had told Otto[^]*Story C\n1\. Nobody/);
   assert.doesNotMatch(asked[6], /finish line, just once/, 'and whoever chooses does not either');

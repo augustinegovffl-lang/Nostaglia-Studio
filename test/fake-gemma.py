@@ -18,6 +18,8 @@ class Part:
 
 
 def load(model):
+    with open(os.path.join(HERE, "loaded.txt"), "a") as f:
+        f.write("once ")
     return None, Tokenizer()
 
 
