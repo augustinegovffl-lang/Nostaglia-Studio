@@ -41,6 +41,8 @@ def answer(prompt, text):
         asked = re.findall(r"^([A-Z][a-z]+): ", prompt.split("with a few words each:")[1], re.M)
         said = {"Who": "two sisters", "Want": "to build a fort", "Problem": "the rain", "Change": "the fort stands", "Bored": "none"}
         return "\n".join(f"{name}: {said.get(name, 'they build a fort')}" for name in asked)
+    if "Is it a story about what was asked for" in prompt:  # "about" in the answer: "yes" or "no"
+        return (read(text) or {}).get("about", "no")
     if "You correct single lines" in prompt:  # "mend" in the answer: what it writes instead of the faulty ones
         return "\n".join(f"{n}. {line}" for n, line in json.loads(text).get("mend", {}).items())
     # The two questions of a planned video, see src/production.

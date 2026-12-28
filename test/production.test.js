@@ -259,7 +259,10 @@ Ending: Pip builds a nest inside the lighthouse, using the blankets and Silas's 
 8. [content] Pip now sleeps soundly, nestled in blankets and Silas's hat.`, 8);
   const check = () => told(screenwriter.check({ story, count: 8, ...limits }, story.lines));
   assert.match(check(), /nobody and nothing in it was there before, in line 7\./);
-  assert.match(check(), /nobody says out loud are in lines 1 and 6\./);
+  assert.match(check(), /nobody says out loud are in lines 1 and 6\. A friend would say "take apart" for "dismantling" and "try" for "attempted"\./);
+  story.lines[0].text = 'Silas has to move into assisted living, and the seagull has his sailboat.';
+  story.lines[5].text = 'He tried to build Pip a sandy beach inside the tower.';
+  assert.doesNotMatch(check(), /out loud/);
   story.lines[6].text = 'Then the storm took his roof, and Pip sat down on his tea.';
   assert.doesNotMatch(check(), /was there before/);
 });
@@ -279,6 +282,7 @@ test('a character is read from every way that a small model writes one', () => {
   for (const line of ['Otto = a green snail with a hat', 'Otto - a green snail with a hat.', 'Otto, a green snail with a hat', '"Otto": a green snail with a hat', 'Otto (a green snail with a hat)']) {
     assert.deepEqual(readPerson(line), { name: 'Otto', looks: 'a green snail with a hat' }, line);
   }
+  assert.deepEqual(readPerson('My sister = Sarah, = twelve, with a pink swimsuit.'), { name: 'Sarah', looks: 'my sister, twelve, with a pink swimsuit' });
   assert.equal(readPerson('nobody'), null);
 });
 
@@ -504,9 +508,22 @@ test('a line that is too long or stiff is written again alone, and the rest of t
   const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
   const asked = tools.asked();
   const small = asked.find((q) => q.includes('You correct single lines'));
-  assert.match(small, /3\. \[\w+\] So Otto attempted to let go[^]*- Words that nobody says out loud are in line 3\.[^]*Write only line 3 again/);
+  assert.match(small, /3\. \[\w+\] So Otto attempted to let go[^]*- Words that nobody says out loud are in line 3\. A friend would say "try" for "attempted"\.\n[^]*Write only line 3 again/);
   assert.deepEqual([p.scenes.map((s) => s.narration), p.story.found], [SNAIL.shots.map((s) => s.line), []], 'only the faulty line is another one');
   assert.equal(asked.filter((q) => /Write the plan, and then/.test(q)).length, 3, 'no story was written as a whole again');
+});
+
+test('a story can be about the idea in other words, and one about something else is written again', async () => {
+  const write = async (about) => {
+    tools.setAnswer(JSON.stringify({ ...SNAIL, about }));
+    tools.asked();
+    const { p } = await made({ idea: 'An old cinema closes its doors', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+    const asked = tools.asked();
+    return [p.story.found, p.story.about, asked.filter((q) => /Asked for: An old cinema closes its doors\n\nThe story: The Last Runner\n1\. /.test(q)).length, asked.filter((q) => /Write the plan, and then/.test(q)).length];
+  };
+  assert.deepEqual(await write('Yes.'), [[], 'An old cinema closes its doors', 3, 3]);
+  const [found, about, , plans] = await write('No.');
+  assert.deepEqual([found.map((f) => /not about the idea any more/.test(f.text ?? f)), about, plans], [[true], undefined, 6]);
 });
 
 test('after Stop the writer is asked nothing more', async () => {

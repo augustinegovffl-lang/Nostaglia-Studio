@@ -88,7 +88,15 @@ const WEAK = /^(once upon|meet |this is |today\b|hey\b|hi\b|hello\b|welcome|imag
 const GRAND = /\b(chaos|magical|unforgettable|incredible|adventure|journey|little did|everything changed|would ever be the same|from that day|happily ever|destiny|whirlwind|enchant\w*|epic)\b/i;
 const FEELS = /\b(felt|feels|(was|were|is|are|became|got) (so |very |really |too )?(happy|sad|excited|scared|nervous|confused|surprised|proud|angry|worried|shocked|amazed|delighted|frustrated))\b/i;
 const LESSON = /\b(the end|lesson|moral of|learned that|reali[sz]ed that|never give up|believe in|follow for|subscribe|what would you)\b|\?["']?$/i;
-const STIFF = /\b(attempt(s|ed|ing)?|purchas(e|es|ed|ing)|commenc\w+|utili[sz]\w+|subsequent\w*|endeavou?r\w*|promptly|numerous|assist(s|ed|ing|ance)?|dismantl\w+|proceed(s|ed|ing)?|upon|retriev\w+|observ(e|es|ed|ing)|possess\w*|acquir\w+|resid(e|es|ed|ing)|beverage\w*)\b/i;
+// Words that stand in reports, each with what a friend says. The writer hears only of the ones that are in its line, because it copies
+// whatever an example says: from "took apart" it once made "He tried to build a statue, but it took apart quickly."
+const STIFF = Object.entries({
+  'attempt(s|ed|ing)?': 'try', 'endeavou?r\\w*': 'try', 'purchas(e|es|ed|ing)': 'buy', 'commenc\\w+': 'start', 'utili[sz]\\w+': 'use', 'assist(s|ed|ing|ance)?(?! living)': 'help',
+  'dismantl\\w+': 'take apart', 'proceed(s|ed|ing)?': 'go on', 'retriev\\w+': 'get', 'acquir\\w+': 'get', 'obtain\\w*': 'get', 'observ(e|es|ed|ing)': 'watch', 'possess(es|ed|ing)?': 'have',
+  'inquir\\w+': 'ask', 'resid(e|es|ed|ing)': 'live', 'residence': 'home', 'beverages?': 'drink', 'numerous': 'many', 'upon': 'on', 'promptly': '',
+  'precisely': 'exactly', 'merely': 'just', 'subsequent\\w*': 'then', 'therefore': 'so', 'however': 'but',
+}).map(([word, plainly]) => [new RegExp(`\\b(${word})\\b`, 'gi'), plainly]);
+const stiffIn = (text) => STIFF.flatMap(([word, plainly]) => (text.match(word) ?? []).map((w) => `${plainly ? `"${plainly}"` : 'nothing'} for "${w.toLowerCase()}"`));
 // The lines that something before has to lead to, and whoever was there before and may do something new.
 const LED_TO = new Set(['try', 'worse', 'bigger', 'turn', 'answer', 'after']);
 const SOMEBODY = /\b(he|she|they|we|i|him|her|his|them|their|my|our|us|me)\b/i;
@@ -115,7 +123,7 @@ export default {
     say(where(texts, (t) => howMany(t) > most + 2), 'Too long to be said in the time of one scene:', `Use at most ${most} words.`);
     if (texts[0] && WEAK.test(texts[0])) found.push(fault(`Line 1 makes nobody curious: "${texts[0]}" Start in the middle of the strangest moment of the story.`, { at: 0, lines: [0] }));
     say(where(texts, (t) => GRAND.test(t)), 'There are big empty words in', 'Say exactly what happens instead.');
-    say(where(texts, (t) => STIFF.test(t)), 'Words that nobody says out loud are in', 'Say it the way a friend would: "tried" and not "attempted", "took apart" and not "dismantled".');
+    say(where(texts, (t) => stiffIn(t).length), 'Words that nobody says out loud are in', `A friend would say ${list([...new Set(texts.flatMap(stiffIn))])}.`);
     const told = where(texts, (t) => FEELS.test(t));
     if (told.length > 1) say(told, 'Feelings are only named in', 'Show them with something that somebody does.');
     if (texts.length > 1 && LESSON.test(texts.at(-1))) found.push(fault(`The last line is a lesson or a question: "${texts.at(-1)}" Say what is different now.`, { at: texts.length - 1, lines: [texts.length - 1] }));

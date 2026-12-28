@@ -5,6 +5,7 @@
 import { jsonIn, objectsOf } from '../answers.js';
 import { cleanYear, LOOKS, sanitizeScenes, yearIn } from '../storyboard.js';
 import { animation, camera, consistency, continuity, director, planner, screenwriter } from './index.js';
+import { aboutPrompt, OFF } from './director.js';
 import { motionOf } from './animation.js';
 import { direct } from './camera.js';
 import { carryOn } from './continuity.js';
@@ -33,9 +34,13 @@ async function writeStory({ idea, count, options, brief, people, learned, shape 
     ];
     // Only a story that the app has nothing else against is told to somebody.
     if (found.some((f) => !f.soft) || !listen) return found;
+    if (found.some((f) => f.text === OFF)) {
+      if (!/^\W*yes\b/i.test(await listen(aboutPrompt(idea, story)) ?? '')) return [fault(OFF)];
+      story.about = idea;
+    }
     const answer = await listen(listenerPrompt(story.lines, story));
     story.heard = answer ? readListener(answer, story.lines, story) : null;
-    return story.heard ? checkListener(story.heard, story.lines, story) : found;
+    return story.heard ? checkListener(story.heard, story.lines, story) : found.filter((f) => f.text !== OFF);
   }, drafts > 1 ? 2 : undefined); // With more stories to come, one that falls short is written again only once.
 }
 

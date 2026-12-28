@@ -16,9 +16,12 @@ ${Object.values(shape.parts).map(([name, what]) => `- ${name}: ${what}.`).join('
 const field = (answer, name) => answer.match(new RegExp(`^[ \\t>*#-]*${name}[ \\t*]*:[ \\t*]*(.+)$`, 'im'))?.[1].replace(/\*+/g, '').trim() ?? '';
 const fields = (answer, name) => [...answer.matchAll(new RegExp(`^[ \\t>*#-]*${name}[ \\t*]*:[ \\t*]*(.+)$`, 'gim'))].map((m) => m[1].replace(/\*+/g, '').trim());
 
-// "Otto = a tiny green snail with a blue scarf". Small models also write a dash, a comma or brackets there.
+// "Otto = a tiny green snail with a blue scarf". Small models also write a dash, a comma or brackets there, or two names at once: "My
+// sister = Sarah, = twelve, with a pink swimsuit". Then the lines say Sarah.
 export function readPerson(line) {
-  const [, name = '', looks = ''] = line.match(/^([^=(,–—:]{1,60}?)\s*(?:=|\(|,|–|—|:|\s-\s)\s*(.+?)\)?$/) ?? [];
+  const [, kin, called, rest] = line.match(/^([^=]{1,40}?)\s*=\s*(\p{Lu}[\p{L}'’-]+),?\s*=\s*(.+)$/u) ?? [];
+  const [, name = '', looks = ''] = called ? [line, called, `${kin[0].toLowerCase()}${kin.slice(1)}, ${rest}`]
+    : line.match(/^([^=(,–—:]{1,60}?)\s*(?:=|\(|,|–|—|:|\s-\s)\s*(.+?)\)?$/) ?? [];
   const tidy = { name: name.replace(/^["'“]|["'”]$/g, '').trim(), looks: looks.replace(/[.\s]+$/, '').trim() };
   return tidy.name && tidy.looks && !/^(none|nobody|no one|-)$/i.test(tidy.name) ? tidy : null;
 }
@@ -30,6 +33,15 @@ export function readStory(answer, shape = 'plan') {
 }
 
 const VAGUE = /\b(something|somehow|an? (adventure|journey|challenge|lesson|obstacle|problem|struggle)|various|obstacles|challenges|their (goal|dream|fears?)|learns? (that|to|the)|the (power|importance|meaning|value) of|friendship|true self)\b/i;
+
+// A story about a cinema can also say films, screen and projector. So where the plan shares no word with the idea, somebody who understands
+// both is asked. story.about: the idea that it was found to be about.
+export const OFF = 'The plan is not about the idea any more. The story has to be about what the user asked for.';
+export const aboutPrompt = (idea, { title, lines }) => ({
+  max_tokens: 5, temp: 0,
+  system: 'Somebody asked for a short video, and somebody else wrote a story for it. Is it a story about what was asked for, maybe in other words? Answer with one word, yes or no.',
+  user: `Asked for: ${idea}\n\nThe story: ${title}\n${lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}`,
+});
 
 export default {
   id: 'director',
@@ -47,7 +59,7 @@ export default {
       else if (VAGUE.test(story[key])) found.push(fault(`"${name}" is too vague: "${story[key]}" Say exactly who does what, with a thing that can be filmed.`));
     }
     const all = [story.title, story.who?.name, story.who?.looks, ...story.others.flatMap((o) => [o.name, o.looks]), ...Object.keys(parts).map((k) => story[k])].join(' ');
-    if (content(idea).size && !shared(idea, all).length) found.push(fault('The plan is not about the idea any more. The story has to be about what the user asked for.'));
+    if (content(idea).size && story.about !== idea && !shared(idea, all).length) found.push(fault(OFF, { soft: true }));
     if (story.want && alike(story.want, story.ending) > 0.85 && howMany(story.want) > 4) found.push(fault('The ending only says that they got what they wanted. Let something else have changed as well.'));
     const [first] = Object.keys(parts);
     if (first !== 'want' && alike(story[first], story.ending) > 0.9 && howMany(story.ending) > 4) found.push(fault('It ends exactly as it begins. Say what is different at the end.'));
