@@ -68,7 +68,9 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **More control** has the ready-made story, which you can turn off, the seed, the size of the references, and redrawing the character first, which is off.
 - **Near and far.** How far away the hero is said to be decides how close the camera comes, up to an intimate close-up. It stays one place, so the takes still flow.
 - **One take, five seconds at a time.** The whole film grows out of the first picture. The first clip starts on it, and every other clip on the last moment of the one before, so there is one place, one hero and no cut. After every five seconds you decide: film the next ones, film them again, say what should happen, go back to an earlier version, or finish the film there.
-- **The app looks first.** It watches every clip on your Mac and films it again, up to three times, when a stranger walks in, the place jumps or the hero changes. If none is right, it keeps the best one and tells you what is wrong with it.
+- **The app looks first.** It watches every clip on your Mac and films it again, up to three times, when a stranger walks in, the place jumps, or the hero changes or wears the wrong clothes. If none is right, it keeps the best one and tells you what is wrong with it.
+- **The right clothes.** Somebody who sits in a car hardly shows any clothes, so the video model makes them up. The app compares them with your picture of the whole character. When they are others, it paints the last moment of the clip once more with the right ones, and films the clip again towards that picture.
+- **Smooth movement.** The video model often draws a cartoon character as in stop motion, with every picture shown twice. The app draws the missing ones in between, in every mode. A film in one take from before it could do that becomes smooth when you open it.
 - **Your hand is never filmed.** The hand with the can is laid over the finished clip until the hero takes the can, so it can't change, vanish or turn into something else.
 - **The older way** makes one clip from picture to picture, for all scenes. It is still there under **Your pictures, shots and settings**, and videos with your own written scenes ("Scene 1: …") use it.
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
@@ -106,7 +108,8 @@ The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missi
 | Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The town narrator. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
 | Maya1 (Apache 2.0) with the SNAC decoder (MIT) | The emotional narrator without ElevenLabs. The installer asks first, because it is about 3.6 GB. It runs on the same tool as the free writer |
 | NVIDIA Parakeet 110M (CC BY 4.0) through sherpa-onnx | Hears when each word is said, for Film town and for the captions on your own clips. The installer adds it, about 100 MB. Without it, Film town guesses the times |
-| YuNet face finder (MIT) through OpenCV | Checks your pictures for people. Comes with the app |
+| YuNet face finder (MIT) through OpenCV | Checks your pictures for people, and the clips for strangers. Comes with the app |
+| RIFE 4.25 (MIT) through OpenCV | Makes the movement in clips smooth. LTX-2.3 often draws a cartoon character as in stop motion, with only 12 different pictures a second. RIFE draws the missing ones in between. Comes with the app, 11 MB |
 | Gemma 3 12B (4-bit) | Writes the shots. Without it, the app uses a simple template and says so |
 
 The app itself never downloads models; only the installer adds the narrators' voices and the caption listener. Check the LTX-2.3 licence before using it in a product for customers.
@@ -184,7 +187,8 @@ src/scene-maker.js   The scene editor: which pictures a scene is copied from, ow
 src/alone.js         The "Only on this Mac" switch
 src/one-take.js      Gaming nostalgia in one take: films it part by part out of one picture, and joins what is there
 src/one-take-story.js What happens in each part, and how the video model is told
-src/clip-check.js    Watches a finished clip for strangers, jumps and a changed hero (scripts/look_at_clip.py finds the faces)
+src/clip-check.js    Watches a finished clip for strangers, jumps, wrong clothes and a changed hero (scripts/look_at_clip.py finds the faces)
+src/smooth.js        Finds pictures in a clip that only repeat the one before, and has them drawn anew (scripts/smooth_clip.py)
 src/hand.js          Lays the viewer's hand over a finished clip, and keeps its light the same as in the picture
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
 src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
@@ -237,7 +241,7 @@ test/                node:test tests
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |
 | GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options, episode }`, delete |
 | GET | `/api/projects/:id/film` | The timed plan of a Film town video, for the page to draw |
-| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join` or `take`. A `take` films one part of a film in one take, and `sceneId` is that part, `join` or `finish`. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
+| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join` or `take`. A `take` films one part of a film in one take, and `sceneId` is that part, `join`, `finish`, or `smooth` for clips from before the app made their movement smooth. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
 | PUT | `/api/projects/:id/take` | A film in one take: `{ id, say }` for your own words, `{ id, file }` for another version, `{ goOn }` to film the rest by itself |
 | GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames`, and says goodbye with `/api/draw/left` |
 | POST | `/api/projects/:id/stop` | Stop the current work |

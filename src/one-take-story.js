@@ -29,6 +29,28 @@ export function castOf(project) {
   return { name: hero?.name ?? null, who: 'the cartoon character', ...FORMS.it };
 }
 
+// What the hero looks like, in the person's own words. The models need them for whatever the first picture doesn't show, such as the
+// clothes of somebody who sits in a car. The name, the can and the viewer mean nothing here, and too many words crowd out the movement.
+// So when it is long, the clothes come first.
+const ENOUGH = 32;
+const WORN = /\b(shirt|t-shirt|jumper|sweater|pullover|hoodie|jacket|coat|vest|waistcoat|suit|uniform|dress|skirt|blouse|top|overalls|dungarees|apron|jeans|trousers|pants|shorts|leggings|tights|socks|shoes|sneakers|trainers|boots|sandals|slippers|cap|hat|helmet|beanie|hood|scarf|gloves|tie|belt|glasses|goggles|backpack|cape|cloak|armou?r|robe|wears?|wearing|clothes|outfit)\b/i;
+export function looksOf(project) {
+  const hero = heroOf(project);
+  const pieces = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim().split(/(?<=[.;,])\s/)
+    .filter((p) => p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p));
+  let room = ENOUGH;
+  const kept = new Set();
+  for (const piece of [...pieces.filter((p) => WORN.test(p)), ...pieces.filter((p) => !WORN.test(p))]) {
+    const long = piece.split(' ').length;
+    if (kept.size && long > room) continue;
+    kept.add(piece);
+    room -= long;
+  }
+  let words = pieces.filter((p) => kept.has(p)).join(' ');
+  if (hero) words = words.replace(nameIn(hero.name), castOf(project).who).replace(/([.!?] )(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
+  return words.split(' ').slice(0, ENOUGH).join(' ').replace(/[\s.;,]+$/, '') || null;
+}
+
 // ---------- Where ----------
 const LIGHT = { red: 'under a deep red sunset sky', golden: 'in warm, golden evening light', dusk: 'in blue dusk light', misty: 'on a misty morning' };
 const placeIn = (text) => (/\b(hill|hills|hillside|slope|mountain)\b/i.test(text) ? 'on a quiet hillside' : 'in a quiet place outdoors');
@@ -46,13 +68,14 @@ const jerrycan = (project) => `big ${COLOURS.exec((project.uses ?? []).find((u) 
 
 // ---------- What happens ----------
 // comes, busy, brings: what the finished clip is checked for, see judgeClip in clip-check.js. holds: the hero has the can.
+// sits: the film begins with the hero in a vehicle.
 // face: how high the hero's face is in the picture that the part starts on, as a part of the picture.
 const PARTS = {
   over: {
     comes: true,
     title: ({ vehicle, sits }) => (sits ? `Out of the ${vehicle}` : 'Comes over'),
     text: ({ name, vehicle, sits }) => (sits ? `${name} climbs out of the ${vehicle}, walks over and stops in front of you.` : `${name} sees you, walks over and stops in front of you.`),
-    motion: ({ He, his, vehicle, sits }) => `${sits ? `${He} ${leaves(vehicle.toLowerCase())}.` : `${He} lifts ${his} head and looks over.`} ${He} walks slowly toward the camera with heavy, tired steps, ${his} arms hanging at ${his} sides. ${He} stops a little to the left of the middle of the picture, two steps away from the camera, and stands still. ${He} looks straight into the lens with tired, surprised eyes.`,
+    motion: ({ He, his, vehicle, sits }) => `${sits ? `${He} ${leaves(vehicle.toLowerCase())}.` : `${He} lifts ${his} head and looks over.`} ${He} walks slowly toward the camera with heavy, tired steps, ${his} arms hanging at ${his} sides. ${He} stops a little to the left of the middle of the picture, two steps away from the camera, and stands still. ${He} looks straight into the lens with tired eyes.`,
     sounds: ({ vehicle, sits }) => `soft wind, ${sits && /door/.test(leaves(vehicle)) ? 'the creak of a car door ' : ''}and slow footsteps on dirt`.replace(', and', ' and'),
   },
   see: {
@@ -95,7 +118,7 @@ export function storyOf(project, { brings = false } = {}) {
   const me = about(project, brings);
   return ['over', 'see', ...(brings ? ['take'] : []), 'thanks', 'bye'].map((id) => {
     const { title, text, comes = false, busy = false, brings: gets = false, holds = false } = PARTS[id];
-    return { id, title: title(me), text: text(me), comes, busy, brings: gets, holds: holds && brings };
+    return { id, title: title(me), text: text(me), comes, busy, brings: gets, holds: holds && brings, sits: me.sits };
   });
 }
 
@@ -118,15 +141,30 @@ export function inItsWords(text, project, { holds }) {
 export function wordsFor(project, id, { brings = false, say = null, face = null } = {}) {
   const me = { ...about(project, brings), face };
   const part = PARTS[id];
-  const { He, his, who, vehicle, first } = me;
+  const { He, he, his, who, vehicle, first } = me;
+  const looks = looksOf(project);
   const motion = say ? inItsWords(say, project, { holds: brings && !!part.holds }) : part.motion(me);
   return [
     `One continuous shot ${placeIn(first)} ${LIGHT[project.options.light] ?? 'in natural light'}, with the camera standing completely still at eye level.`,
-    `${capital(who)} is all alone here.`,
+    `${capital(who)} is all alone here.${looks ? ` From beginning to end ${he} looks like this: ${looks}.` : ''}`,
     motion,
     `${vehicle ? `The ${vehicle.toLowerCase()} stays parked where it is, with its wheels still, and the` : 'The'} grass moves a little in the wind.`,
-    `${He} stays the same three-dimensional animated character from beginning to end, with ${his} own face, hair, headwear and clothes, in a place that looks filmed for real.`,
+    `${He} stays ${looks ? 'this' : 'the'} same ${heroOf(project)?.drawn ? 'hand-drawn' : 'three-dimensional'} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
+    // Without this, it often moves a cartoon character as in stop motion.
+    'Every movement is smooth, fluid and continuous, with natural motion blur, as filmed by a real camera.',
     `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : part.sounds(me)}.`,
+  ].join(' ');
+}
+
+// How the picture model dresses the hero like in the person's own picture. Image 1 is the last picture of the first clip, image 2 the hero.
+export function dressPrompt(project) {
+  const { He, he, his, who } = about(project, true);
+  const looks = looksOf(project);
+  return [
+    `Image 1 is a frame of a film. Change only one thing in it: ${who} is now exactly the character from image 2, with the same clothes, shoes, headwear, hair, face and body shape${looks ? `: ${looks}` : ''}.`,
+    `${He} stays ${heroOf(project)?.drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}. ${capital(his)} pose, ${his} size, the spot where ${he} stands and the direction ${he} looks in are exactly those of image 1, not those of image 2. ${capital(his)} hands are empty.`,
+    'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character in the picture.',
+    `Leave out the background of image 2. A clean, sharp picture. ${NO_TEXT}`,
   ].join(' ');
 }
 

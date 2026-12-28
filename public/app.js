@@ -1530,7 +1530,7 @@ $('#only-here').addEventListener('change', safely(async (e) => {
 let loading = false;
 function loadNew(now = false) {
   if (loading) return;
-  const writing = document.activeElement?.matches('textarea, input:not([type=checkbox])') || $('#idea').value.trim() || $('#picked').children.length || $('#take textarea');
+  const writing = document.activeElement?.matches('textarea, input:not([type=checkbox])') || $('#idea').value.trim() || $('#picked').children.length || $('#take textarea') || recorder;
   $('#updated').hidden = false;
   if (writing && !now) return;
   loading = true;

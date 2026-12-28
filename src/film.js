@@ -47,8 +47,10 @@ export function output(cmd, args, input, onChild = () => {}) {
 }
 
 export async function probe(file) {
-  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file]));
-  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: (info.streams || []).some((s) => s.codec_type === 'video') };
+  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json', file]));
+  const film = (info.streams || []).find((s) => s.codec_type === 'video');
+  const [pictures, seconds] = (film?.avg_frame_rate ?? '0/0').split('/').map(Number);
+  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: !!film, width: film?.width, height: film?.height, fps: pictures / seconds || null };
 }
 
 // Turn any recording the browser or phone makes into a clean, even voice track.
