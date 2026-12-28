@@ -8,6 +8,7 @@ import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './lo
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { redrawOptions, referencesFor as addedTo, setRedrawn, toRedraw } from './assets.js';
+import { smoothInPlace } from './smooth.js';
 import { addVersion, clipEnds, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
@@ -21,7 +22,7 @@ import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
 import { countPeople } from './clip-check.js';
-import { addTake, changeTake, checkTake, filmPart, finishedShots, inOneTake, joinSoFar, nextPart, partsOf as partsOfTake, setFilm, takeKey } from './one-take.js';
+import { addTake, changeTake, checkTake, filmPart, finishedShots, inOneTake, joinSoFar, nextPart, partsOf as partsOfTake, setFilm, smoothOlder, takeKey, toDress } from './one-take.js';
 import { finishPicture, layHeld, makePart, SECOND, seedFor, takePicture, TIDY } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
@@ -877,19 +878,22 @@ async function makeClip(run, sceneId) {
     return { label: `Making clip ${i + 1} of ${project.scenes.length}${old ? ' exactly again' : ''}`, job };
   }, target);
   run.kill = null;
+  run.step = 'Making the movement smooth';
+  const smooth = await smoothInPlace(target);
   remember(`clip-${size.quality}`, (Date.now() - started) / 1000 / size.seconds);
   const made = keepRecipe(run, sceneId, 'clip', file, job);
   change(run, (p) => {
     // From now on the reaction has its moment. New words move the voice, not the clip.
     const scene = p.scenes.find((s) => s.id === sceneId);
     if (scene?.direct && scene.direct.at === null) scene.direct.at = reacts;
-    if (scene) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file, made });
+    if (scene) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file, made, smooth });
     else fs.rmSync(target, { force: true });
   });
 }
 
 // ---------- A film in one take, five seconds at a time ----------
-// run.sceneId is the part to film. 'join' only puts what is there together again, and 'finish' makes the finished video of it.
+// run.sceneId is the part to film. 'join' only puts what is there together again, 'finish' makes the finished video of it, and 'smooth'
+// makes the movement smooth in clips from before an update.
 async function filmTake(run) {
   const look = () => store.getProject(run.projectId);
   const soFar = async () => {
@@ -897,14 +901,22 @@ async function filmTake(run) {
     const film = await joinSoFar(look());
     change(run, (p) => setFilm(p, film));
   };
+  const tell = (words) => { check(run)(); run.step = words; };
+  if (run.sceneId === 'smooth') {
+    await smoothOlder({ project: look(), tell, instead: (id, file, version) => change(run, (p) => addTake(p, id, version, file)) });
+    return soFar();
+  }
   while (!['join', 'finish'].includes(run.sceneId)) {
     const id = run.sceneId;
     run.workingOn = { sceneId: id, what: 'clip' };
+    tell('Getting the pictures ready');
+    estimateTake(run, id);
     const clean = await filmPart({
       project: look(), id, film: filmer(run, id), paint: painter(run, id),
-      tell: (words) => { check(run)(); run.step = words; },
+      tell,
       keep: (version) => change(run, (p) => addTake(p, id, version)),
       choose: (file) => change(run, (p) => changeTake(p, { id, file })),
+      dressed: (found) => change(run, (p) => { p.oneTake.look = found; }),
     });
     run.done += 1;
     const next = nextPart(look());
@@ -981,21 +993,24 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
 };
 // For one second of a clip. The first sharp one is guessed from the usual size.
 const usualClip = (quality) => { const known = usual(`clip-${quality}`); return quality === 'sharp' && !Number.isFinite(known) ? usual('clip-full') * SHARP_TIME : known; };
-// Watching it, laying in the hand and joining, in seconds.
-const AFTER_CLIP = 25;
+// Watching it, making it smooth, laying in the hand and joining, in seconds.
+const AFTER_CLIP = 45;
 function estimateTake(run, id) {
   const project = store.getProject(run.projectId);
   const parts = partsOfTake(project);
   const at = parts.findIndex((p) => p.id === id);
   const todo = project.oneTake?.goOn ? parts.filter((p, i) => i === at || (i > at && !p.version)) : [parts[at]];
   run.total = run.done + todo.length;
-  const left = todo.length * (5 * usualClip(bestSize(run)) + AFTER_CLIP) + (todo.slice(1).some((p) => p.brings) ? usual('picture') : 0);
+  const clip = 5 * usualClip(bestSize(run)) + AFTER_CLIP;
+  const left = todo.length * clip + (todo.slice(1).some((p) => p.brings) ? usual('picture') : 0) + (toDress(project, id) ? usual('picture') + (parts[at].version ? 0 : clip) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
 }
-// How long one part takes when nothing goes wrong, in minutes, for the page. Null before the first clip on this Mac.
-export function takeMinutes() {
-  const seconds = 5 * usualClip(bestSize()) + AFTER_CLIP;
+// How long the next part takes when nothing goes wrong, in minutes, for the page. Null before the first clip on this Mac.
+export function takeMinutes(project) {
+  const clip = 5 * usualClip(bestSize()) + AFTER_CLIP;
+  const first = partsOfTake(project).find((p) => !p.version);
+  const seconds = clip + (first && toDress(project, first.id) ? usual('picture') + clip : 0);
   return Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null;
 }
 

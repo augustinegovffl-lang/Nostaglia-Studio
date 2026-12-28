@@ -14,13 +14,15 @@ const SCRIPT = path.join(here, 'scripts', 'look_at_clip.py');
 const RATE = 6; // pictures a second that are looked at
 const SIZE = { width: 576, height: 1024 };
 
+export const canWatch = () => fs.existsSync(narratorPython());
 // What is in the pictures of a clip, see scripts/look_at_clip.py, or null when nothing can look at them here.
 //   hero   a picture that shows the hero as it should look
 //   last   how the clip should end, when something new comes into it
 //   covered    the hero holds something in front of the clothes, so only the face and what is on the head are compared
+//   dressed    a picture of the same place with the hero in the right clothes
 //   pictures   a few pictures instead of a clip
-export async function watchClip({ clip, pictures = null, hero, last = null, covered = false }) {
-  if (!fs.existsSync(narratorPython())) return null;
+export async function watchClip({ clip, pictures = null, hero, last = null, covered = false, dressed = null }) {
+  if (!canWatch()) return null;
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-look-'));
   const fit = `scale=${SIZE.width}:${SIZE.height}:force_original_aspect_ratio=increase:flags=area,crop=${SIZE.width}:${SIZE.height}`;
   try {
@@ -28,7 +30,7 @@ export async function watchClip({ clip, pictures = null, hero, last = null, cove
     if (pictures) for (const [i, file] of pictures.entries()) await still(file, `at-${i}.png`);
     else await run(FFMPEG(), [...quiet, '-i', clip, '-vf', `fps=${RATE},${fit}`, '-q:v', '2', path.join(workDir, 'at-%03d.jpg')]);
     const frames = fs.readdirSync(workDir).filter((f) => f.startsWith('at-')).sort().map((f) => path.join(workDir, f));
-    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, ...(last && { last: await still(last, 'last.png') }) };
+    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, ...(last && { last: await still(last, 'last.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
     return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify(job))).trim().split('\n').pop());
   } catch (err) {
     console.error(err);
@@ -60,7 +62,8 @@ export async function countPeople(picture) {
 //   comes    the hero should end up closer to the camera than at the beginning
 //   busy     the hero bends down, so the face may be hidden for a while
 //   brings   something new should be there at the end
-export function judgeClip(seen, { comes = false, busy = false, brings = false } = {}) {
+//   sits     the hero sits in a vehicle at first, so the clothes are only seen in the second half
+export function judgeClip(seen, { comes = false, busy = false, brings = false, sits = false } = {}) {
   const found = [];
   const say = (what, weight, i = null) => found.push({ what, weight, ...(i !== null && { at: at(i) }) });
   const frames = seen.frames.map((f) => ({ ...f, people: peopleIn(f) }));
@@ -82,6 +85,11 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false } 
   for (let k = 0; k + 4 <= faces.length; k += 1) {
     const part = faces.slice(k, k + 4);
     if (middle(part.map((f) => f.other ?? 0)) > 1) { say('changed', 80, part[0].i); break; }
+  }
+
+  const worn = faces.filter((f) => f.wears !== undefined && (!sits || f.i >= n * 0.45));
+  for (let k = 0; k + 4 <= worn.length; k += 1) {
+    if (middle(worn.slice(k, k + 4).map((f) => f.wears)) > 1) { say('clothes', 35, worn[k].i); break; }
   }
 
   const end = heroes.slice(-4);
@@ -112,6 +120,7 @@ const WORDS = {
   near: (p, name) => `${name} comes too close to the camera`,
   stays: (p, name) => `${name} doesn't come closer`,
   hidden: (p, name) => `${name}'s face can hardly be seen`,
+  clothes: (p, name) => `${name} wears the wrong clothes`,
   empty: (p, name) => `the can never gets into ${name}'s arms`,
 };
 export const inWords = (problem, name) => WORDS[problem.what](problem, name);

@@ -20,7 +20,8 @@ const [OFFER, DOWN, UP, OUT] = [0.6, 0.8, 34, 900];
 // from: how much of the film is over before this clip, so that the hand goes on moving where it was in the clip before.
 // gives: the second at which the hero has taken the can. Just before, the hand holds it out and sinks out of the picture with it.
 // tone: how much red, green and blue it needs, see lightOff.
-export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, tone = null }) {
+// sound: the clip that the sound comes from, when this one has none.
+export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, tone = null, sound = null }) {
   const time = `(on-1)/${fps}`;
   const waves = (list) => list.map(([much, often, begin]) => `${much}*sin(2*PI*${often}*(${from}+${time})+${begin})`).join('+');
   // From 0 to 1 between two moments, gently.
@@ -46,7 +47,8 @@ export async function finishClip(clip, target, { hand = null, on, from = 0, give
       `[clip][hand]overlay=format=gbrp:shortest=1,${NEWER}[v]`,
     );
   } else filters.push(`[clip]${NEWER}[v]`);
-  await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '0:a?', ...await videoCodec('master'), ...COLOUR_TAGS, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 600000 });
+  if (sound) inputs.push('-i', sound);
+  await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', `${sound ? inputs.length / 2 - 1 : 0}:a?`, ...await videoCodec('master'), ...COLOUR_TAGS, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 600000 });
 }
 
 // How much red, green and blue a clip needs to have the light of the picture that it starts on, in levels. The video model and the ways

@@ -1,0 +1,44 @@
+// Makes the movement in the clips of the video model smooth. It often moves a cartoon character as in stop motion, with only twelve
+// different pictures a second and each of them shown twice. That looks as if the film was stuttering. The missing pictures are drawn on
+// this computer in a few seconds, see scripts/smooth_clip.py.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { EXACT, output, probe, quiet, videoCodec } from './film.js';
+import { narratorPython } from './local.js';
+import { FFMPEG, run } from './video.js';
+
+const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT = path.join(here, 'scripts', 'smooth_clip.py');
+const MODEL = path.join(here, 'models', 'rife-4.25.onnx');
+
+// Returns { moving, repeated, drawn }: how many pictures should show something new, how many of them only repeat the one before, and how
+// many were drawn. target, a clip without sound, is only written when some were. Null when nothing here can do it.
+export async function smoothClip(clip, target) {
+  if (!fs.existsSync(narratorPython())) return null;
+  try {
+    const { width, height, fps } = await probe(clip);
+    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify({ clip, target, width, height, fps, model: MODEL, ffmpeg: FFMPEG() }))).trim().split('\n').pop());
+  } catch (err) {
+    console.error(err);
+    fs.rmSync(target, { force: true });
+    return null;
+  }
+}
+
+// The same for a clip that is used the way it is, with its sound. The colours stay in the system of the video model, see NEWER in film.js.
+export async function smoothInPlace(clip) {
+  const [even, done] = [`${clip}.mkv`, `${clip}.smooth.mp4`];
+  try {
+    const found = await smoothClip(clip, even);
+    if (!found?.drawn) return found;
+    await run(FFMPEG(), [...quiet, '-i', even, '-i', clip, '-map', '0:v', '-map', '1:a?', '-vf', `scale=out_color_matrix=bt601:out_range=tv:${EXACT},format=yuv420p`, ...await videoCodec('master'), '-c:a', 'copy', '-movflags', '+faststart', done], { timeoutMs: 600000 });
+    fs.renameSync(done, clip);
+    return found;
+  } catch (err) {
+    console.error(err); // the clip as it was filmed is still there
+    return null;
+  } finally {
+    for (const file of [even, done]) fs.rmSync(file, { force: true });
+  }
+}

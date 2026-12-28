@@ -1,0 +1,256 @@
+// A film in one take whose hero sits in a car at first: the clothes nobody can see yet, wrong ones in the clip, and clips from before.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+import { fakeComfy, fakeTools } from './fake-ai.js';
+
+const dir = sandbox();
+const tools = fakeTools(dir, '{}');
+const comfy = await fakeComfy(dir);
+const { createServer } = await import('../server.js');
+const { dressPrompt, looksOf, storyOf, wordsFor } = await import('../src/one-take-story.js');
+const { inWords, judgeClip } = await import('../src/clip-check.js');
+const { keepPlace, matchLight } = await import('../src/pixels.js');
+const { narratorPython } = await import('../src/local.js');
+const server = createServer().listen(0, '127.0.0.1');
+await new Promise((r) => server.once('listening', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+test.after(() => { server.close(); comfy.close(); });
+
+async function call(method, url, body, type = 'application/json') {
+  const res = await fetch(base + url, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : body && JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+}
+const get = async (id) => (await call('GET', `/api/projects/${id}`)).body;
+async function finished(id) {
+  for (const until = Date.now() + 240000; Date.now() < until;) {
+    const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
+    if (!['queued', 'running'].includes(run.status)) {
+      if (run.status !== 'done' || !(await get(id)).toApprove.length) return run;
+      await call('POST', `/api/projects/${id}/parts/approve`, {});
+    }
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  throw new Error('the run never finished');
+}
+const ff = (...args) => { const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...args], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+const draw = (name, size, back, ...boxes) => {
+  const file = path.join(dir, `${name}.png`);
+  ff('-f', 'lavfi', '-i', `color=${back}:s=${size}`, ...(boxes.length ? ['-vf', boxes.map(([c, x, y, w, h]) => `drawbox=${x}:${y}:${w}:${h}:${c}:fill`).join(',')] : []), '-frames:v', '1', file);
+  return file;
+};
+const colourAt = (file, x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `crop=20:20:${x}:${y},scale=1:1:flags=area`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout];
+const jobs = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|NostalgiaEdit|LTX2MLXGenerate|NostalgiaTake/.test(n.class_type)));
+const kinds = (from) => jobs(from).map((j) => j.class_type.replace(/RunnerEdit|NostalgiaEdit/, 'paint').replace('LTX2MLXGenerate', 'film').replace('NostalgiaTake', 'film to the end'));
+
+const LOOKS = 'a cartoon man with a red cap, a green striped jumper, brown trousers and yellow boots';
+const hill = {
+  id: 'x', idea: 'Gus ran out of gas on a hill and I bring him the fuel can', options: { kind: 'nostalgia', light: 'red' },
+  uses: [{ type: 'character', name: 'Gus', description: LOOKS, pictures: [] }, { type: 'vehicle', name: 'Old Truck' }],
+  scenes: [{ visual: 'HERO sits at the steering wheel of the Old Truck, about four metres away on a hillside.', motion: '' }],
+};
+
+test('both models are told what the hero wears, in the person\'s own words', () => {
+  assert.equal(looksOf(hill), LOOKS);
+  const gus = (description) => ({ ...hill, uses: [{ ...hill.uses[0], description }] });
+  assert.equal(looksOf(gus('Gus wears a blue coat. He carries the fuel can for you. Gus has a red nose.')), 'the cartoon man wears a blue coat. The cartoon man has a red nose');
+  assert.ok(looksOf(gus('a very long story, '.repeat(40))).split(' ').length <= 40);
+  assert.equal(looksOf(gus('')), null);
+  for (const { id, sits } of storyOf(hill, { brings: true })) {
+    const words = wordsFor(hill, id, { brings: true });
+    assert.ok(words.includes(`From beginning to end he looks like this: ${LOOKS}.`), id);
+    assert.match(words, /smooth, fluid and continuous/);
+    assert.ok(words.split(/\s+/).length < 200, `${id} has ${words.split(/\s+/).length} words`);
+    assert.equal(sits, true);
+  }
+  assert.doesNotMatch(wordsFor(gus(''), 'over'), /looks like this|null|undefined/);
+  const words = dressPrompt(hill);
+  assert.match(words, /^Image 1 is a frame of a film\. Change only one thing in it: the cartoon man is now exactly the character from image 2/);
+  assert.ok(words.includes(LOOKS));
+  assert.doesNotMatch(words, /Gus|HERO|undefined|null/);
+});
+
+test('wrong clothes are only seen once the hero has got out, and for a moment they are nothing', () => {
+  const face = (wears) => ({ x: 0.4, y: 0.3, w: 0.12, h: 0.12, sure: 0.9, skin: 0.2, other: 0.6, wears });
+  const seen = (wears) => ({ hero: face(), frames: Array.from({ length: 30 }, (_, i) => ({ faces: [face(wears(i))], place: 1, step: 1 })) });
+  const problems = (wears, part = { sits: true }) => judgeClip(seen(wears), part).problems;
+  assert.deepEqual(problems(() => 0.5), []);
+  assert.deepEqual(problems(() => undefined), []);
+  assert.deepEqual(problems((i) => (i < 12 ? 2 : 0.4)), [], 'behind the door');
+  assert.deepEqual(problems((i) => (i < 12 ? 2 : 0.4), {}).map((p) => p.what), ['clothes']);
+  assert.deepEqual(problems((i) => ([16, 20].includes(i) ? 1.5 : 0.4)), []);
+  const [found] = problems((i) => (i > 15 ? 1.4 : 0.8));
+  assert.equal(found.what, 'clothes');
+  assert.equal(inWords(found, 'Gus'), 'Gus wears the wrong clothes');
+});
+
+test('only the hero is taken from the newly painted picture, also where the clothes look the same', async () => {
+  const size = { width: 504, height: 896 };
+  const s = '504x896';
+  // The place, the same with somebody in it, and that one painted again: another jumper, a tree that nobody asked for, and more light.
+  const body = [['0xe0b090', 200, 200, 100, 100], ['0x902020', 180, 300, 140, 200], ['0x806040', 190, 500, 120, 200]];
+  const place = draw('p', s, '0x406020');
+  const frame = draw('f', s, '0x406020', ...body);
+  const painted = draw('d', s, '0x466626', ['0xe6b696', 200, 200, 100, 100], ['0x208040', 180, 300, 140, 200], ['0x866646', 190, 500, 120, 200], ['0x4a6a2a', 400, 600, 60, 60]);
+  const target = path.join(dir, 'k.png');
+  const { share } = await keepPlace(painted, frame, target, { also: place, size });
+  assert.ok(share > 0.15 && share < 0.6, String(share));
+  const near = (x, y, want) => { const now = colourAt(target, x, y); assert.ok(now.every((v, i) => Math.abs(v - want[i]) < 14), `${x},${y}: ${now} is not ${want}`); };
+  near(240, 390, [0x20, 0x80, 0x40]);
+  near(240, 240, [0xe0, 0xb0, 0x90]);
+  near(20, 20, [0x40, 0x60, 0x20]);
+  near(420, 620, [0x40, 0x60, 0x20]);
+  const { stdout } = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', target], { encoding: 'utf8' });
+  assert.equal(stdout.trim(), '504,896');
+  await matchLight(painted, frame, target, size);
+  assert.equal(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', target], { encoding: 'utf8' }).stdout.trim(), '504,896');
+});
+
+// ---------- Filming ----------
+// A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
+// or 'two' for a second person.
+const says = path.join(dir, 'says.json');
+const log = path.join(dir, 'looked.json');
+fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
+fs.writeFileSync(narratorPython(), `#!/usr/bin/env node
+const fs = require('node:fs');
+const job = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (process.argv[2].endsWith('smooth_clip.py')) {
+  require('node:child_process').execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', job.clip, '-an', '-c:v', 'ffv1', '-pix_fmt', 'bgr0', job.target]);
+  console.log(JSON.stringify({ moving: 100, repeated: 50, drawn: 50 }));
+  process.exit(0);
+}
+const [now, ...rest] = JSON.parse(fs.readFileSync(${JSON.stringify(says)}, 'utf8'));
+fs.writeFileSync(${JSON.stringify(says)}, JSON.stringify(rest));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pictures: job.frames.length, dressed: !!job.dressed }) + '\\n');
+const face = (x, wears) => ({ x, y: 0.3, w: 0.12, h: 0.1, sure: 0.9, skin: 0.2, other: 0.6, ...(job.dressed && { wears }) });
+const pair = job.frames.length === 2;
+console.log(JSON.stringify({ hero: face(0.4), frames: job.frames.map((_, i) => ({
+  faces: [{ ...face(0.4, pair && i ? 0 : now === 'two' ? 0.1 : now), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1 })) }));
+`, { mode: 0o755 });
+const looked = () => { const list = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []; fs.rmSync(log, { force: true }); return list.map((l) => `${l.pictures === 2 ? 'the picture' : 'the clip'}${l.dressed ? ' and the clothes' : ''}`); };
+
+let id;
+const saved = () => JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json'), 'utf8'));
+async function film(...answers) {
+  fs.writeFileSync(says, JSON.stringify(answers));
+  const from = comfy.log.length;
+  looked();
+  assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId: 'over' })).status, 202);
+  const run = await finished(id);
+  assert.equal(run.status, 'done', run.error);
+  assert.deepEqual(JSON.parse(fs.readFileSync(says, 'utf8')), [], 'every answer was needed');
+  const p = await get(id);
+  return { from, made: kinds(from), looked: looked(), part: p.oneTake.parts[0], look: saved().oneTake.look };
+}
+
+test('when the clothes in the first clip are wrong, the hero is dressed in its last picture, and the clip is filmed again towards it', async () => {
+  const profile = async (type, name, file, description = '') => {
+    const { body } = await call('POST', '/api/library', { type, name, description });
+    await call('POST', `/api/library/${body.id}/pictures`, fs.readFileSync(file), 'image/png');
+    return body.id;
+  };
+  // Of two pictures with the whole hero, the one with the arms at the sides is better.
+  const gus = await profile('character', 'Gus', draw('wide', '600x1100', 'white', ['0x2040c0', 240, 300, 110, 330], ['0xe0b090', 260, 210, 70, 90], ['0xe0b090', 120, 320, 180, 40]), LOOKS);
+  await call('POST', `/api/library/${gus}/pictures`, fs.readFileSync(draw('slim', '600x1100', 'white', ['0x20c040', 240, 300, 110, 330], ['0xe0b090', 260, 210, 70, 90])), 'image/png');
+  const truck = await profile('vehicle', 'Old Truck', draw('truck', '900x600', 'white', ['0x705030', 100, 200, 700, 260]));
+  comfy.paint = (inputs, target) => { ff('-f', 'lavfi', '-i', `color=0x406020:s=${inputs.width}x${inputs.height}`, '-frames:v', '1', target); return true; };
+  comfy.film = (inputs, target) => { ff('-f', 'lavfi', '-i', `color=0x3a5a1c:s=${inputs.width}x${inputs.height}:r=24:d=${inputs.num_frames / 24}`, '-f', 'lavfi', '-i', `anoisesrc=a=0.1:d=${inputs.num_frames / 24}`, '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', target); return true; };
+  tools.setAnswer(JSON.stringify({ title: 'Out of gas', same: '', shots: Array.from({ length: 4 }, (_, i) => ({ title: `${i}`, picture: 'HERO sits at the steering wheel of the Old Truck.', motion: 'HERO waves.' })) }));
+  fs.writeFileSync(says, '[]');
+  const { body } = await call('POST', '/api/projects', { idea: 'Gus waits in the Old Truck on a hill', sceneCount: 4, uses: [gus, truck], then: 'video', options: { kind: 'nostalgia' } });
+  id = body.id;
+  assert.equal((await finished(id)).status, 'done');
+
+  const { made, looked: seen, part, look, from } = await film(0, 1.6, 0.3);
+  assert.deepEqual(made, ['film', 'paint', 'film to the end']);
+  assert.deepEqual(seen, ['the clip', 'the picture and the clothes', 'the clip and the clothes']);
+  assert.equal(part.note, null);
+  assert.equal(part.versions.length, 2);
+  assert.equal(part.file, part.versions[1]);
+  assert.equal(part.undressed, false);
+  assert.equal(look.needed, true);
+  const [first, second] = saved().oneTake.parts.over.versions;
+  assert.deepEqual(first.problems, [{ what: 'clothes', weight: 35 }]);
+  assert.equal(second.last, look.file);
+  assert.deepEqual([second.smooth.drawn, second.gives], [50, null]);
+  // The model gets the last picture of the clip and the slim one of the two.
+  const [, painting] = jobs(from);
+  assert.match(painting.inputs.prompt, /^Image 1 is a frame of a film/);
+  assert.ok(painting.inputs.prompt.includes(LOOKS));
+  assert.deepEqual([painting.inputs.width, painting.inputs.height], [1008, 1792]);
+  const names = Object.values(comfy.log[from + 1]).filter((n) => n.class_type === 'LoadImage').map((n) => path.join(dir, `up-${n.inputs.image}`));
+  assert.equal(names.length, 2);
+  const greens = spawnSync('ffmpeg', ['-v', 'error', '-i', names[1], '-vf', 'scale=60:110,format=rgb24', '-f', 'rawvideo', '-']).stdout;
+  let green = 0;
+  for (let i = 0; i < greens.length; i += 3) if (greens[i] < 80 && greens[i + 1] > 150) green += 1;
+  assert.ok(green > 200, 'the one in green, without the arm');
+  // Nothing big is left behind.
+  assert.deepEqual(fs.readdirSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media')).filter((f) => f.endsWith('.mkv')), []);
+});
+
+test('filmed once more, a clip that ended on the painted picture gets a new one, painted on the same moment', async () => {
+  const before = saved().oneTake.look;
+  const { made, part, look } = await film(1.6, 0.3);
+  assert.deepEqual(made, ['paint', 'film to the end']);
+  assert.notEqual(look.file, before.file);
+  assert.equal(look.of, before.of);
+  assert.equal(part.versions.length, 3);
+  // Two people in both paintings: the picture from before stays the one to end on.
+  const failed = await film('two', 'two', 0.3);
+  assert.deepEqual(failed.made, ['paint', 'paint', 'film to the end']);
+  assert.equal(failed.look.file, look.file);
+});
+
+test('a clip from before the update becomes smooth when the video is opened, and gets the right clothes when it is filmed again', async () => {
+  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
+  const project = saved();
+  const { over } = project.oneTake.parts;
+  over.versions = over.versions.slice(0, 1).map(({ smooth, gives, ...v }) => ({ ...v, problems: [] }));
+  over.now = over.versions[0].file;
+  delete project.oneTake.look;
+  fs.writeFileSync(file, JSON.stringify(project));
+  let p = await get(id);
+  assert.deepEqual([p.oneTake.rough, p.oneTake.parts[0].undressed, p.oneTake.parts[0].note], [true, true, null]);
+  const count = comfy.log.length;
+  const [old] = p.oneTake.parts[0].versions;
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId: 'smooth' });
+  assert.equal((await finished(id)).status, 'done');
+  p = await get(id);
+  assert.equal(comfy.log.length, count, 'nothing is filmed for it');
+  assert.equal(p.oneTake.rough, false);
+  assert.equal(p.oneTake.parts[0].versions.length, 1);
+  assert.notEqual(p.oneTake.parts[0].file, old);
+  assert.equal(saved().oneTake.parts.over.versions[0].raw, over.versions[0].raw);
+
+  const { made, part } = await film(1.6, 0.3);
+  assert.deepEqual(made, ['paint', 'film to the end'], 'it is dressed first, so one clip is enough');
+  assert.equal(part.undressed, false);
+});
+
+test('clothes that were right already need no second clip, and those that stay wrong are told', async () => {
+  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
+  const fresh = () => { const project = saved(); delete project.oneTake; fs.writeFileSync(file, JSON.stringify(project)); };
+  fresh();
+  const fine = await film(0, 0.3);
+  assert.deepEqual(fine.made, ['film', 'paint']);
+  assert.equal(fine.look.needed, false);
+  assert.match(fine.look.file, /^frame-/);
+  assert.equal(fine.part.note, null);
+  // Should another version come out with wrong ones, the picture of the right ones is there to end on.
+  const other = await film(1.5, 0.3);
+  assert.deepEqual(other.made, ['film', 'film to the end']);
+  assert.equal(other.part.note, null);
+  fresh();
+  const bad = await film(0, 1.6, 1.5, 1.5);
+  assert.deepEqual(bad.made, ['film', 'paint', 'film to the end', 'film to the end']);
+  assert.equal(bad.part.note, 'Gus wears the wrong clothes.');
+  // Nobody can be dressed in a clip without the hero, so the next one is looked at instead. When no painting comes out right, the words have to do.
+  fresh();
+  const unlucky = await film('two', 0, 'two', 'two');
+  assert.deepEqual(unlucky.made, ['film', 'film', 'paint', 'paint']);
+  assert.deepEqual([unlucky.look.file, unlucky.part.note, unlucky.part.undressed], [null, null, false]);
+});

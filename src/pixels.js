@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 const [W, H] = [672, 1248];
+const USUAL = { width: W, height: H };
 const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'held-can.png');
 
 // Every pixel, as bytes.
@@ -190,27 +191,27 @@ function lightField(pixels, to, trusted, { width, height }) {
   });
 }
 const SMALL = { width: 84, height: 156 };
-// Between the spots of a small field.
-function spread(field, { width, height }, x, y) {
-  const [sx, sy] = [Math.min(width - 1.001, Math.max(0, ((x + 0.5) * width) / W - 0.5)), Math.min(height - 1.001, Math.max(0, ((y + 0.5) * height) / H - 0.5))];
+// Between the spots of a small field that covers a picture of the size `on`.
+function spread(field, { width, height }, x, y, on = USUAL) {
+  const [sx, sy] = [Math.min(width - 1.001, Math.max(0, ((x + 0.5) * width) / on.width - 0.5)), Math.min(height - 1.001, Math.max(0, ((y + 0.5) * height) / on.height - 0.5))];
   const [x0, y0] = [sx | 0, sy | 0];
   const [a, b, i] = [sx - x0, sy - y0, y0 * width + x0];
   return (field[i] * (1 - a) + field[i + 1] * a) * (1 - b) + (field[i + width] * (1 - a) + field[i + width + 1] * a) * b;
 }
-async function inLightOf(picture, reference) {
-  const [from, to, pixels] = await Promise.all([read(picture, SMALL), read(reference, SMALL), read(picture)]);
+async function inLightOf(picture, reference, size = USUAL) {
+  const [from, to, pixels] = await Promise.all([read(picture, SMALL), read(reference, SMALL), read(picture, size)]);
   const { curves, trusted } = curvesFrom(from, to, SMALL);
   const near = Float32Array.from(from, (v, i) => bend(curves[i % 3], v));
   const field = lightField(near, to, trusted, SMALL);
   const tables = curves.map((curve) => Float32Array.from({ length: 256 }, (_, v) => bend(curve, v)));
   const out = Buffer.alloc(pixels.length);
-  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) for (let c = 0; c < 3; c += 1) {
-    const i = (y * W + x) * 3 + c;
-    out[i] = Math.min(255, Math.max(0, Math.round(tables[c][pixels[i]] + spread(field[c], SMALL, x, y))));
+  for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) for (let c = 0; c < 3; c += 1) {
+    const i = (y * size.width + x) * 3 + c;
+    out[i] = Math.min(255, Math.max(0, Math.round(tables[c][pixels[i]] + spread(field[c], SMALL, x, y, size))));
   }
   return { pixels, out };
 }
-export const matchLight = async (picture, reference, target) => write((await inLightOf(picture, reference)).out, target);
+export const matchLight = async (picture, reference, target, size = USUAL) => write((await inLightOf(picture, reference, size)).out, target, size);
 
 // The same mood for a picture that shows the place from another distance, so that nothing in it is where it was. Only how dark, how
 // red and how blue it is altogether moves towards the place, and not all the way, or faces would lose their colours.
@@ -236,10 +237,13 @@ export async function matchMood(picture, reference, target, { width, height, str
 // Somebody was put into a place, and the model painted the place again along the way. Only the part with the hero is taken from
 // its picture. Everything else is the place itself, so it is the same in every scene.
 // most: how many separate things may be new in the picture. What is painted beyond that, such as the hero a second time, is left out.
+// also: another picture of the same place. What differs from the place there is taken from the picture too, such as somebody who only
+// changed the clothes, of whom nothing may be left out.
 // Returns { share, extra, beside }: how much of the picture is new, how many things were left out, and whether two figures seem to
 // stand side by side.
-export async function keepPlace(picture, place, target, { most = Infinity } = {}) {
-  const [{ pixels, out }, behind] = await Promise.all([inLightOf(picture, place), read(place)]);
+export async function keepPlace(picture, place, target, { most = Infinity, also = null, size = USUAL } = {}) {
+  const { width: W, height: H } = size;
+  const [{ pixels, out }, behind, other] = await Promise.all([inLightOf(picture, place, size), read(place, size), also && read(also, size)]);
   const s = 4;
   const [w, h] = [W / s, H / s];
   const shrink = (from) => {
@@ -247,8 +251,9 @@ export async function keepPlace(picture, place, target, { most = Infinity } = {}
     for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) for (let c = 0; c < 3; c += 1) small[c][(y / s | 0) * w + (x / s | 0)] += from[(y * W + x) * 3 + c] / (s * s);
     return small.map((v) => soften(v, w, h, 2, 2));
   };
-  const [a, b] = [shrink(out), shrink(behind)];
-  const off = a[0].map((_, i) => Math.abs(a[0][i] - b[0][i]) + Math.abs(a[1][i] - b[1][i]) + Math.abs(a[2][i] - b[2][i]));
+  const [a, b, o] = [shrink(out), shrink(behind), other && shrink(other)];
+  const apart = (one, i) => Math.abs(one[0][i] - b[0][i]) + Math.abs(one[1][i] - b[1][i]) + Math.abs(one[2][i] - b[2][i]);
+  const off = a[0].map((_, i) => Math.max(apart(a, i), o ? apart(o, i) : 0));
   // What clearly differs, with what differs a little right next to it, such as a shadow. Small spots are only repainted grass.
   const fresh = new Float32Array(w * h);
   const seen = new Uint8Array(w * h);
@@ -305,15 +310,15 @@ export async function keepPlace(picture, place, target, { most = Infinity } = {}
   const inner = soften(soften(hero, w, h, 1, 2).map((v) => (v > 0.95 ? 1 : 0)), w, h, 1, 2);
   const mixed = Buffer.alloc(out.length);
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-    const m = spread(around, { width: w, height: h }, x, y);
+    const m = spread(around, { width: w, height: h }, x, y, size);
     // The hero is lit by the same sky, but keeps most of the colours of skin and cloth.
-    const own = m ? spread(inner, { width: w, height: h }, x, y) * 0.45 : 0;
+    const own = m ? spread(inner, { width: w, height: h }, x, y, size) * 0.45 : 0;
     for (let c = 0; c < 3; c += 1) {
       const i = (y * W + x) * 3 + c;
       mixed[i] = Math.round(behind[i] * (1 - m) + (out[i] * (1 - own) + pixels[i] * own) * m);
     }
   }
-  await write(mixed, target);
+  await write(mixed, target, size);
   return { share, extra, beside };
 }
 

@@ -91,12 +91,13 @@ add_listener || echo "Captions for your own videos could not be added. Paste the
 # Your own pictures are checked for people, so nobody real ends up in a real-looking video.
 add_picture_check() {
   local py="$VOICE/venv/bin/python"
-  "$py" -c 'import cv2' 2>/dev/null && return 0
+  # Versions before 5 can check pictures, but not make the movement in clips smooth.
+  "$py" -c 'import cv2; assert int(cv2.__version__.split(".")[0]) >= 5' 2>/dev/null && return 0
   echo "Adding the picture checker. It's a small free download, and only happens once."
   if command -v uv >/dev/null; then
-    uv pip install -q --python "$py" opencv-python-headless
+    uv pip install -q --python "$py" --upgrade --only-binary :all: opencv-python-headless
   else
-    "$py" -m pip install -q --disable-pip-version-check opencv-python-headless
+    "$py" -m pip install -q --disable-pip-version-check --upgrade --only-binary :all: opencv-python-headless
   fi
 }
 add_picture_check || echo "The picture checker could not be added, so using your own picture won't work yet. Paste the same line again later to retry."
