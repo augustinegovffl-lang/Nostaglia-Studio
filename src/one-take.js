@@ -217,9 +217,13 @@ async function dress({ project, version, hero, paint, tell, seed }) {
   if (!whole) return { file: null, needed: false, ...about };
   const frame = await endOf(project, version);
   const who = castOf(project).name ?? 'your hero';
-  for (let n = 0; n < 2; n += 1) {
+  // The model may copy more than the clothes, such as the flat look of a drawing, or that it is seen from the side. Then the words alone
+  // say what the hero wears, if they do.
+  const words = dressPrompt(project, { alone: true });
+  for (let n = 0; n < TRIES; n += 1) {
     const raw = `dressed-raw-${Date.now()}.png`;
-    await paint(n ? `Painting ${who} once more, because the last picture was not right` : `Painting ${who} in the right clothes`, { prompt: dressPrompt(project), from: [frame, whole], seed: seed + n, ...GIVE }, raw);
+    const how = n === 1 && words ? { prompt: words, from: [frame] } : { prompt: dressPrompt(project), from: [frame, whole] };
+    await paint(n ? `Painting ${who} once more, because the last picture was not right` : `Painting ${who} in the right clothes`, { ...how, seed: seed + n, ...GIVE }, raw);
     tell('Looking at the clothes');
     const file = raw.replace('-raw', '');
     // Only the hero is new. In the first picture of the film nobody stands there, so it shows where the hero is.
@@ -268,6 +272,7 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
   const without = part.holds && !part.brings ? await endOf(project, parts[parts.findIndex((p) => p.brings) - 1].version) : null;
   let look = lookOf(project);
   let looked = false;
+  let doubted = false;
   const wear = async (version) => {
     looked = true;
     const found = await dress({ project, version, hero, paint, tell, seed: seedFor(project, project.scenes[0], tries) });
@@ -284,7 +289,7 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
     const title = part.i ? `part ${part.i + 1} of ${parts.length}, "${part.title}"` : 'the first 5 seconds';
     const wrong = made.at(-1)?.problems[0];
     // Without wrong clothes so far, the clip may end as it likes.
-    const last = give ?? (hides(part) && (look?.needed || made.at(-1)?.problems.some((p) => p.what === 'clothes')) ? look.file : null);
+    const last = give ?? (hides(part) && (look?.needed || (doubted && made.at(-1).problems.some((p) => p.what === 'clothes'))) ? look.file : null);
     const file = `take-${id}-${Date.now()}.mp4`;
     const raw = `raw-${file}`;
     const recipe = await film(wrong ? `Filming ${title} again, because ${inWords(wrong, name)}. Try ${n + 1} of ${TRIES}` : `Filming ${title}`,
@@ -300,7 +305,17 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
     const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, gives, smooth, problems: [...problems, ...unsure], face, ...(last && { last }), made: { ...recipe, words: part.say } };
     keep(version);
     made.push(version);
-    if (problems.length) continue;
+    // The clothes of an earlier clip were taken as right, and this one has others, so one of the two is wrong. A new painting tells which.
+    if (hides(part) && look && !look.needed && !doubted && problems.length === 1 && problems[0].what === 'clothes') {
+      const before = look.file;
+      doubted = true;
+      await wear(version);
+      if (look.file !== before && !look.needed) {
+        version.problems = [];
+        keep(version);
+      }
+    }
+    if (version.problems.some((p) => p.what !== 'unsure')) continue;
     if (!hides(part)) return !unsure.length;
     // Now that the hero stands there, the clothes can be compared for the first time.
     if (!look?.file && !looked) {

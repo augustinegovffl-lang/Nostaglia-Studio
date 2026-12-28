@@ -87,6 +87,11 @@ test('both models are told what the hero wears, in the person\'s own words', () 
   assert.match(words, /^Image 1 is a frame of a film\. Change only one thing in it: the cartoon man is now exactly the character from image 2/);
   assert.ok(words.includes(LOOKS));
   assert.doesNotMatch(words, /Gus|HERO|undefined|null/);
+  // Without the picture of the hero, the words have to name the clothes.
+  const alone = dressPrompt(hill, { alone: true });
+  assert.ok(alone.includes(`the cartoon man is now dressed exactly like this: ${LOOKS}. Nothing is left of the clothes that he wears in image 1.`));
+  assert.doesNotMatch(alone, /image 2|Gus|HERO|undefined|null/);
+  for (const without of ['', 'a big red nose and a beard']) assert.equal(dressPrompt(gus(without), { alone: true }), null);
 });
 
 test('wrong clothes are only seen once the hero has got out, and for a moment they are nothing', () => {
@@ -242,10 +247,14 @@ test('filmed once more, a clip that ended on the painted picture gets a new one,
   assert.notEqual(look.file, before.file);
   assert.equal(look.of, before.of);
   assert.equal(part.versions.length, 3);
-  // Two people in both paintings: the picture from before stays the one to end on.
-  const failed = await film('two', 'two', 0.3);
-  assert.deepEqual(failed.made, ['paint', 'paint', 'film to the end']);
+  // Two people in every painting: the picture from before stays the one to end on. The second time, the model only got the words.
+  const failed = await film('two', 'two', 'two', 0.3);
+  assert.deepEqual(failed.made, ['paint', 'paint', 'paint', 'film to the end']);
   assert.equal(failed.look.file, look.file);
+  const given = comfy.log.slice(failed.from, failed.from + 3).map((g) => Object.values(g).filter((n) => n.class_type === 'LoadImage').length);
+  assert.deepEqual(given, [2, 1, 2]);
+  assert.deepEqual(jobs(failed.from).slice(0, 3).map((j) => /image 2/.test(j.inputs.prompt)), [true, false, true]);
+  assert.equal(new Set(jobs(failed.from).slice(0, 3).map((j) => j.inputs.seed)).size, 3);
 });
 
 test('a clip from before the update becomes smooth when the video is opened, and gets the right clothes when it is filmed again', async () => {
@@ -283,10 +292,37 @@ test('clothes that were right already need no second clip, and those that stay w
   assert.equal(fine.look.needed, false);
   assert.match(fine.look.file, /^frame-/);
   assert.equal(fine.part.note, null);
-  // Should another version come out with wrong ones, the picture of the right ones is there to end on.
-  const other = await film(1.5, 0.3);
-  assert.deepEqual(other.made, ['film', 'film to the end']);
-  assert.equal(other.part.note, null);
+  // Another version has other clothes, so one of the two is wrong. A painting on the new one tells which: here those of the new one.
+  const other = await film(1.5, 1.6, 0.3);
+  assert.deepEqual(other.made, ['film', 'paint', 'film to the end']);
+  assert.deepEqual([other.look.needed, other.part.note], [true, null]);
+  assert.notEqual(other.look.of, fine.look.of);
+  // And here those that the app had taken for the right ones. The new clip is never pulled back to them.
+  fresh();
+  await film(0, 0.3);
+  const righted = await film(1.5, 0.3);
+  assert.deepEqual(righted.made, ['film', 'paint']);
+  assert.deepEqual([righted.look.needed, righted.part.note, righted.part.file], [false, null, righted.part.versions[1]]);
+  assert.equal(righted.look.of, saved().oneTake.parts.over.versions[1].raw);
+  // The same when the clip that was there already had the wrong clothes, and the first painting changed nothing.
+  fresh();
+  await film(0, 0.3);
+  const trapped = saved();
+  delete trapped.oneTake.look;
+  fs.writeFileSync(file, JSON.stringify(trapped));
+  const freed = await film(0.3, 1.5, 0.3);
+  assert.deepEqual(freed.made, ['paint', 'film', 'paint']);
+  assert.deepEqual([freed.look.needed, freed.part.note, freed.part.file], [false, null, freed.part.versions[1]]);
+  // Nobody can tell when no painting comes out right. Then the clothes that were found right once are those to end on.
+  fresh();
+  await film(0, 0.3);
+  const doubtful = await film(1.5, 'two', 'two', 'two', 0.3);
+  assert.deepEqual(doubtful.made, ['film', 'paint', 'paint', 'paint', 'film to the end']);
+  assert.equal(doubtful.look.needed, false);
+  // With something else wrong as well, the next one is looked at instead.
+  fresh();
+  await film(0, 0.3);
+  assert.deepEqual((await film('two', 0.3)).made, ['film', 'film']);
   fresh();
   const bad = await film(0, 1.6, 1.5, 1.5);
   assert.deepEqual(bad.made, ['film', 'paint', 'film to the end', 'film to the end']);
@@ -301,8 +337,8 @@ test('clothes that were right already need no second clip, and those that stay w
   // Nobody can be dressed in a clip without the hero, so the next one is looked at instead. When no painting comes out right, the words have to do.
   fresh();
   await call('PUT', `/api/projects/${id}/take`, { goOn: true });
-  const unlucky = await film('two', 0, 'two', 'two');
-  assert.deepEqual(unlucky.made, ['film', 'film', 'paint', 'paint'], 'and it stops there, because somebody has to look at the clothes');
+  const unlucky = await film('two', 0, 'two', 'two', 'two');
+  assert.deepEqual(unlucky.made, ['film', 'film', 'paint', 'paint', 'paint'], 'and it stops there, because somebody has to look at the clothes');
   assert.deepEqual([unlucky.look.file, unlucky.part.note, unlucky.part.undressed, unlucky.part.unchecked], [null, null, false, true]);
   // Filmed again, the clothes are painted once more, and with a picture of them the app can tell.
   await call('PUT', `/api/projects/${id}/take`, { goOn: false });
