@@ -132,6 +132,30 @@ test('a voice that can not be asked right now is tried again with the next video
   assert.deepEqual(p.exports[0].warnings || [], []);
 });
 
+test('stopping costs nothing: a video that is stopped before its voice asks for none, and one that goes on pays only once', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  const { body: { id: other } } = await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, then: 'write' });
+  const { p: story } = await finished(other);
+  await call('PUT', `/api/projects/${other}`, { scenes: story.scenes.map((s, i) => ({ ...s, narration: `${s.narration.replace(/\.$/, '')}, for the ${['first', 'second', 'third', 'last'][i]} time.` })) });
+  const before = asked.length;
+  // The other video is at work, so this one waits in line and is stopped there.
+  await call('PUT', `/api/projects/${id}`, { scenes: (await finished(id)).p.scenes.map((s, i) => (i ? s : { ...s, narration: 'Nobody had told Otto that this race was over.' })) });
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
+  await call('POST', `/api/projects/${other}/runs`, { kind: 'video' });
+  await call('POST', `/api/projects/${other}/stop`);
+  assert.equal((await finished(other)).run.status, 'stopped');
+  await finished(id);
+  assert.equal(asked.length, before + 1, 'only the video that was not stopped');
+  // Stopped after its voice was said and before its pictures are done.
+  await call('POST', `/api/projects/${other}/runs`, { kind: 'video' });
+  while (asked.length < before + 2) await new Promise((r) => { setTimeout(r, 5); });
+  await call('POST', `/api/projects/${other}/stop`);
+  assert.equal((await finished(other)).run.status, 'stopped');
+  const { run } = await again(other);
+  assert.equal(run.status, 'done', run.error);
+  assert.equal(asked.length, before + 2, 'what was paid for is used');
+});
+
 test('a scene without a clip gets the length of its line', async () => {
   tools.setAnswer(JSON.stringify(SNAIL));
   const { body } = await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, then: 'write' });

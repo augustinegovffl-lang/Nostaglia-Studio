@@ -69,7 +69,7 @@ test('a finished video is measured, and still nobody has looked at it', async ()
   const { stages } = (await call('GET', `/api/projects/${id}/stages`)).body;
   assert.equal(stages.length, 10);
   assert.ok(stages.every((s) => s.ready), stages.filter((s) => !s.ready).map((s) => s.name).join());
-  assert.match(stages.at(-1).problems.map((x) => x.text).join(' '), /Nobody has looked at scene 1, 2, 3 and 4 yet\./);
+  assert.match(stages.at(-1).problems.map((x) => x.text).join(' '), /Nobody has looked at scenes 1, 2, 3 and 4 yet\./);
 });
 
 test('a scene that somebody keeps stays as it is, whatever changes around it', async () => {

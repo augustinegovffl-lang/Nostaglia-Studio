@@ -199,3 +199,14 @@ test('a film without a voice stays quieter than one with a voice', { timeout: 60
   assert.deepEqual(filmProblems(seen, { speaks: false, alone: true }).map((p) => p.what), []);
   assert.ok(lightAt(target, made.starts[1]) < lightAt(target, made.starts[1] + 0.4) - 20, 'the eyes close for a moment');
 });
+
+test('a video that lost its sound is noticed, whether somebody speaks in it or not', async () => {
+  const [silent, still] = ['no-track.mp4', 'nothing-to-hear.mp4'].map((f) => path.join(dir, f));
+  const picture = ['-f', 'lavfi', '-i', 'testsrc2=s=108x192:r=30:d=3'];
+  execFileSync('ffmpeg', ['-y', '-v', 'error', ...picture, '-pix_fmt', 'yuv420p', silent]);
+  execFileSync('ffmpeg', ['-y', '-v', 'error', ...picture, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-shortest', '-pix_fmt', 'yuv420p', still]);
+  for (const file of [silent, still]) for (const speaks of [true, false]) {
+    const found = filmProblems(await measure(file), { speaks, alone: !speaks }).map((p) => p.what);
+    assert.ok(found.includes('mute'), `${path.basename(file)}, ${speaks ? 'with' : 'without'} a voice: ${found}`);
+  }
+});

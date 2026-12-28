@@ -1,7 +1,7 @@
 // Stage 10, the final quality control. What a machine can measure is measured, and everything else waits for a person: no scene
 // ever counts as good because it was made without an error.
 // Gets the pictures, the clips and the finished file. Gives what was measured, and which scenes somebody still has to look at.
-import { fault, list } from './words.js';
+import { fault, scenesAt } from './words.js';
 
 export default {
   id: 'final',
@@ -17,8 +17,8 @@ export default {
     });
     const at = (state) => scenes.map((s, i) => (s.made && s.state === state ? i : -1)).filter((i) => i >= 0);
     const [wrong, open] = [at('wrong'), at('open')];
-    if (wrong.length) found.push(fault(`You said that something is wrong in scene ${list(wrong.map((i) => String(i + 1)))}.`, { at: wrong[0] }));
-    if (open.length) found.push(fault(`Nobody has looked at scene ${list(open.map((i) => String(i + 1)))} yet.`, { at: open[0] }));
+    if (wrong.length) found.push(fault(`You said that something is wrong in ${scenesAt(wrong)}.`, { at: wrong[0] }));
+    if (open.length) found.push(fault(`Nobody has looked at ${scenesAt(open)} yet.`, { at: open[0] }));
     for (const what of film?.found ?? []) found.push(fault(`The finished video: ${what}`));
     return found;
   },

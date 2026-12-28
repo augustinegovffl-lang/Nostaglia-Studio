@@ -318,6 +318,8 @@ input[type='range'] { padding: 0; accent-color: var(--accent); }
 .change-box label { margin: 0; color: var(--ink); font-weight: 600; }
 .change-box textarea { font-weight: 400; }
 .change-box > button { width: 100%; margin-top: 0.4rem; }
+/* Every scene has one of these, so it only shines once somebody has written something. */
+.change-box:has(textarea:placeholder-shown) > .primary { background: var(--field); border-color: var(--edge); color: var(--ink); font-weight: 400; }
 .text { padding: 0; border: 0; background: none; color: var(--cyan); text-decoration: underline; font-size: inherit; white-space: normal; }
 
 /* The pictures that set the place and the character of a gaming nostalgia video. */

@@ -37,5 +37,8 @@ export const sentence = (text) => {
 };
 export const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
+// "scene 3", or "scenes 1, 2 and 5". at: the numbers from 0.
+export const scenesAt = (at) => `scene${at.length > 1 ? 's' : ''} ${list(at.map((i) => String(i + 1)))}`;
+
 // One thing that a stage found. at: the number of the scene, from 0. short: not worth filming like this.
 export const fault = (text, { at = null, short = false } = {}) => ({ text, short, ...(at !== null && { at }) });

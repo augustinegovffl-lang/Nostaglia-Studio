@@ -1,7 +1,7 @@
 // Stage 8, the sound and narration director. Every line gets a direction, all lines are said in one take, and the take is measured:
 // a voice that never changes is the first thing that makes people leave.
 // Gets the lines and the voice for this kind of video. Gives the recorded lines with the time of every word.
-import { fault, howMany, list } from './words.js';
+import { fault, howMany, scenesAt } from './words.js';
 
 const PACE = { slowest: 1.5, fastest: 4.4 }; // words a second that somebody can still follow
 // Less movement than this, from line to line, sounds like reading out loud. Measured on recordings, see pulseOf in src/takes.js.
@@ -17,7 +17,7 @@ export default {
   check({ lines }, takes) {
     const found = [];
     const silent = lines.map((l, i) => (l && !takes[i] ? i : -1)).filter((i) => i >= 0);
-    if (silent.length) found.push(fault(`Scene ${list(silent.map((i) => String(i + 1)))} has a line that nobody has said yet.`, { at: silent[0] }));
+    if (silent.length) found.push(fault(`The line of ${scenesAt(silent)} is not recorded yet.`, { at: silent[0] }));
     takes.forEach((t, i) => {
       if (!t || !lines[i] || howMany(lines[i]) < 4) return;
       const pace = howMany(lines[i]) / t.seconds;

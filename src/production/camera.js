@@ -1,7 +1,7 @@
 // Stage 5, the cinematography director. Decides how close every scene is and how the camera moves, and why.
 // Gets the scenes. Gives a size, a movement and a reason for each. Two neighbours in one place are never equally close, because that
 // cut looks like a mistake.
-import { fault, howMany, list } from './words.js';
+import { fault, howMany, list, scenesAt } from './words.js';
 
 export const SIZES = { wide: 'from further away', medium: 'from a few steps away', close: 'from very close' };
 const SEEN = {
@@ -93,7 +93,7 @@ export default {
       if (shots[i - 1] && OPPOSITE[camera] === shots[i - 1].camera && scenes[i - 1]?.place === scenes[i]?.place) found.push(fault(`The camera goes one way in scene ${i} and straight back in scene ${i + 1}.`, { at: i }));
     });
     const odd = direction ? shots.map((s, i) => (direction.moves.includes(s.camera) ? -1 : i)).filter((i) => i >= 0) : [];
-    if (odd.length) found.push(fault(`In this kind of video the camera does not do "${shots[odd[0]].camera}", as in scene ${list(odd.map((i) => String(i + 1)))}. Choose one of: ${direction.moves.join(', ')}.`, { at: odd[0] }));
+    if (odd.length) found.push(fault(`In this kind of video the camera does not do "${shots[odd[0]].camera}", as in ${scenesAt(odd)}. Choose one of: ${direction.moves.join(', ')}.`, { at: odd[0] }));
     if (shots.length > 5 && shots.every((s) => s.camera !== 'still')) found.push(fault('The camera moves in every scene, so no movement means anything. Let it stand still in most of them.'));
     return found;
   },

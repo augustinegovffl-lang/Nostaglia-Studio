@@ -1,6 +1,6 @@
 // Stage 7, the video editor. Decides how long every scene stays, how one scene gives way to the next, and when which words are seen.
 // Gets the scenes, their voices and the cutting rules of this kind of video. Gives a list of cuts, which src/cutting.js carries out.
-import { fault, list } from './words.js';
+import { fault, scenesAt } from './words.js';
 
 export const SHORTEST = 1.2; // seconds; less than this is a flash and not a scene
 const AIR = 0.35; // seconds that a line needs around it
@@ -137,7 +137,7 @@ export default {
   check({ wanted }, rows) {
     const found = [];
     const late = rows.map((r, i) => (!r.still && r.spoken > r.clip + 0.05 ? i : -1)).filter((i) => i >= 0);
-    if (late.length) found.push(fault(`The voice is longer than the clip in scene ${list(late.map((i) => String(i + 1)))}, so the picture would stand still at the end. Shorten the line, or make the scene longer.`, { at: late[0] }));
+    if (late.length) found.push(fault(`The voice is longer than the clip in ${scenesAt(late)}, so the picture would stand still at the end. Shorten the line, or make the scene longer.`, { at: late[0] }));
     const all = round(rows.reduce((n, r) => n + r.seconds, 0));
     if (wanted && rows.every((r) => r.spoken) && Math.abs(all - wanted) > Math.max(4, wanted * 0.25)) found.push(fault(`The video is ${all} seconds long, and you asked for about ${wanted}.`));
     return found;

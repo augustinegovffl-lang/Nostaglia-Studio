@@ -147,7 +147,7 @@ async function makeGaming() {
   const versions = parts.slice(0, 2).map(triesOf);
   const measured = versions.flat().map((v) => v.made?.measured).filter(Boolean);
   return {
-    ...made, notes: parts.slice(0, 2).map((p) => p.note).filter(Boolean), tries: versions.map((v) => v.length),
+    ...made, notes: parts.slice(0, 2).flatMap((p) => [p.note, p.unchecked && 'The app could not check the clothes in the first part, so look at them closely.']).filter(Boolean), tries: versions.map((v) => v.length),
     filming: Math.round(measured.reduce((n, m) => n + m.seconds, 0)), ...(measured.some((m) => m.mac) && { filmingMac: measured.map((m) => m.mac).filter(Boolean).sort((a, b) => b.most - a.most)[0] }),
     clip: ((v) => `${v?.width}x${v?.height}`)(versionsOf(parts[1]).at(-1).made), earlier: !filmed.length,
   };
