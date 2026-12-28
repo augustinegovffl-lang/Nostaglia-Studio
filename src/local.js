@@ -123,6 +123,17 @@ function logTail() {
   }
 }
 
+// The clock for how long something takes, in ms. It stands still while the Mac sleeps, because with its lid closed a clip stands still too.
+// Otherwise a clip would seem far too slow for this Mac as soon as the lid is opened again.
+let [asleep, heard] = [0, Date.now()];
+export function workClock() {
+  const now = Date.now();
+  if (now - heard > 20_000) asleep += now - heard;
+  heard = now;
+  return now - asleep;
+}
+setInterval(workClock, 5000).unref();
+
 // Long jobs stop if the Mac falls asleep, so hold it awake while work is running.
 let awake = null;
 export function keepAwake(on) {

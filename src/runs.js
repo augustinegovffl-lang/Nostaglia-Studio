@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as store from './storage.js';
 import { canCopyFour, canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
 import { watchMemory } from './memory.js';
-import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
+import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy, workClock } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
@@ -783,14 +783,14 @@ async function generate(run, build, target, { risky = null } = {}) {
     check(run)();
     run.step = label;
     const stopWatching = watchMemory();
-    const started = Date.now();
+    const started = workClock();
     const waiting = () => {
       check(run)();
-      if (risky && Date.now() - started > risky * 1000) throw new Error('It took far too long.');
+      if (risky && workClock() - started > risky * 1000) throw new Error('It took far too long.');
     };
     try {
       const report = await runJob(job, target, waiting);
-      job.measured = { seconds: (Date.now() - started) / 1000, mac: await stopWatching(), model: report?.memory ?? null, arrived: report?.pictures ?? null };
+      job.measured = { seconds: (workClock() - started) / 1000, mac: await stopWatching(), model: report?.memory ?? null, arrived: report?.pictures ?? null };
       return;
     } catch (err) {
       stopWatching();
@@ -1304,7 +1304,7 @@ async function filmTake(run) {
     const id = run.sceneId;
     run.workingOn = { sceneId: id, what: 'clip' };
     tell('Getting the pictures ready');
-    estimateTake(run, id);
+    estimateTake(run, id, false);
     const clean = await filmPart({
       project: look(), id, film: filmer(run, id), paint: painter(run, id),
       tell,
@@ -1347,7 +1347,7 @@ async function filmTake(run) {
   await addFilm(run, { file, target, seconds, warnings, plain, key: notDone(run) ? null : takeKey(project), now, take: shots.length, cuts: [], alone: onlyWorld(project) });
 }
 
-// The sharp size may be too much for a Mac that has a lot open. Then the clip is made in the usual size, and after two such times
+// The sharp size may be too much for a Mac that has a lot open. Then the clip is made in the usual size, and after two such times in a row
 // always. No Mac that is large enough needs longer than this for one sharp clip, in seconds.
 const patience = (seconds) => {
   const usually = seconds * usualClip('sharp');
@@ -1361,7 +1361,7 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
   for (;;) {
     const quality = bestSize(run);
     estimateTake(run, partId);
-    const started = Date.now();
+    const started = workClock();
     let job;
     // The video model can't be interrupted, so stopping means stopping the engine that runs it.
     run.kill = () => { if (ownsComfy()) stopComfy(); };
@@ -1373,7 +1373,8 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
         job = { ...clipGraph({ prompt, seed, image: first, last: end, seconds, quality }), from };
         return { label: run.small ? `${says}, a bit smaller because the sharp size was too much for this Mac` : says, job };
       }, path.join(mediaDir(run.projectId), name), { risky: quality === 'sharp' ? patience(seconds) : null });
-      remember(`clip-${quality}`, (Date.now() - started) / 1000 / seconds);
+      remember(`clip-${quality}`, (workClock() - started) / 1000 / seconds);
+      if (quality === 'sharp' && failures()) store.writeJson(TOO_MUCH(), { times: 0 });
       return keepRecipe(run, partId, 'clip', name, job);
     } catch (err) {
       check(run)();
@@ -1391,14 +1392,15 @@ const LONGER = { crisp: 1.3, sharp: SHARP_TIME, fine: 2.3, finest: 3 };
 const usualClip = (quality) => { const known = usual(`clip-${quality}`); return LONGER[quality] && !Number.isFinite(known) ? usual('clip-full') * LONGER[quality] : known; };
 // Watching it, making it smooth, laying in the hand and joining, in seconds.
 const AFTER_CLIP = 45;
-function estimateTake(run, id) {
+// painted: whether the picture that the handover ends on is there already.
+function estimateTake(run, id, painted = true) {
   const project = store.getProject(run.projectId);
   const parts = partsOfTake(project);
   const at = parts.findIndex((p) => p.id === id);
   const todo = project.oneTake?.goOn ? parts.filter((p, i) => i === at || (i > at && !p.version)) : [parts[at]];
   run.total = run.done + todo.length;
   const clip = 5 * usualClip(bestSize(run)) + AFTER_CLIP;
-  const left = todo.length * clip + (todo.slice(1).some((p) => p.brings) ? usual('picture') : 0) + (toDress(project, id) ? usual('picture') + (parts[at].version ? 0 : clip) : 0);
+  const left = todo.length * clip + (todo.slice(painted ? 1 : 0).some((p) => p.brings) ? usual('picture') : 0) + (toDress(project, id) ? usual('picture') + (parts[at].version ? 0 : clip) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
 }
@@ -1406,7 +1408,7 @@ function estimateTake(run, id) {
 export function takeMinutes(project) {
   const clip = 5 * usualClip(bestSize()) + AFTER_CLIP;
   const first = partsOfTake(project).find((p) => !p.version);
-  const seconds = clip + (first && toDress(project, first.id) ? usual('picture') + clip : 0);
+  const seconds = clip + (first?.brings ? usual('picture') : 0) + (first && toDress(project, first.id) ? usual('picture') + clip : 0);
   return Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null;
 }
 
