@@ -35,11 +35,13 @@ export function castOf(project) {
 const ENOUGH = 32;
 const FEELS = /\b(sleepy|half[- ]closed|tired|droopy|drowsy|sad|lonely|happy|cheerful|angry|worried|scared|surprised)\b.*\b(eyes?|eyelids?|mouth|face|expression|smile|look)\b|\b(smil|grin|frown|laugh|cry)(e|s|es|ing|ning)?\b/i;
 const WORN = /\b(shirt|t-shirt|jumper|sweater|pullover|hoodie|jacket|coat|vest|waistcoat|suit|uniform|dress|skirt|blouse|top|overalls|dungarees|apron|jeans|trousers|pants|shorts|leggings|tights|socks|shoes|sneakers|trainers|boots|sandals|slippers|cap|hat|helmet|beanie|hood|scarf|gloves|tie|belt|glasses|goggles|backpack|cape|cloak|armou?r|robe|wears?|wearing|clothes|outfit)\b/i;
+// The name next to another word for the same hero, as in "Gus, a man with a cap" and "a man named Gus". Said in both ways, it could be two.
+const besides = (name) => { const its = nameIn(name).source; return new RegExp(`^${its}(?:,(?= an? )|:|$) ?|,? (?:named|called) ${its}|, ${its}(?=[,.;]|$)|(?:his|her|its) name is ${its}`, 'giu'); };
 export function looksOf(project) {
   const hero = heroOf(project);
   const own = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim();
-  const pieces = (hero ? own.replace(nameIn(hero.name), castOf(project).who) : own).split(/(?<=[.;,])\s/)
-    .filter((p) => p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p) && (!FEELS.test(p) || WORN.test(p)));
+  const pieces = (hero ? own.replace(besides(hero.name), '').replace(nameIn(hero.name), castOf(project).who) : own).split(/(?<=[.;,])\s/)
+    .filter((p) => /\p{L}/u.test(p) && p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p) && (!FEELS.test(p) || WORN.test(p)));
   let room = ENOUGH;
   const kept = new Set();
   for (const piece of [...pieces.filter((p) => WORN.test(p)), ...pieces.filter((p) => !WORN.test(p))]) {
