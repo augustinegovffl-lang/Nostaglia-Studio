@@ -60,6 +60,8 @@ test('both models are told what the hero wears, in the person\'s own words', () 
   assert.equal(looksOf(gus('Gus wears a blue coat. He carries the fuel can for you. Gus has a red nose.')), 'the cartoon man wears a blue coat. The cartoon man has a red nose');
   assert.ok(looksOf(gus('a very long story, '.repeat(40))).split(' ').length <= 32);
   assert.ok(looksOf(gus('a very long story without any end '.repeat(10))).split(' ').length <= 32);
+  // It never ends in the middle of something, also when the name becomes longer.
+  assert.match(looksOf(gus('Gus wears a green cap. Gus wears a blue coat. Gus wears red boots. Gus wears long white socks. Gus has a big beard.')), /^the cartoon man wears a green cap\. .* The cartoon man wears long white socks$/);
   // The clothes are never what is left out.
   const long = looksOf(gus(`${Array.from({ length: 12 }, (_, i) => `a small mark number ${i}`).join(', ')}, a green coat, yellow boots`));
   assert.match(long, /^a small mark number 0, .*, a green coat, yellow boots$/);

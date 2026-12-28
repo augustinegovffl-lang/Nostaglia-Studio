@@ -277,7 +277,7 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
   const now = part.version;
   if (hides(part) && now && !now.problems.length && !look?.file) await wear(now);
   else if (hides(part) && look?.needed && now?.last === look.file) await wear({ raw: look.of, tone: part.fits.find((v) => v.raw === look.of)?.tone });
-  const prompt = wordsFor(project, id, { brings: !!start.hand, say: part.say, face: before?.face?.h ?? null });
+  const prompt = wordsFor(project, id, { brings: !!start.hand, say: part.say, face: before?.face });
 
   const made = [];
   for (let n = 0; n < TRIES; n += 1) {
@@ -350,7 +350,7 @@ export async function smoothOlder({ project, tell, instead }) {
     if (has(project, version.raw)) {
       const hero = at(project, await forModel(project, startOf(project).file, 'sharp'));
       const seen = part.brings && await watchClip({ clip: at(project, version.raw), hero, last: version.last && at(project, version.last), covered: true });
-      smooth = await finish({ project, parts, part, raw: version.raw, file, gives: part.brings ? (seen && judgeClip(seen, part).meets) || 1.6 : null, tone: version.tone, tell });
+      smooth = await finish({ project, parts, part, raw: version.raw, file, gives: part.brings ? (seen && judgeClip(seen, part).meets) ?? 1.6 : null, tone: version.tone, tell });
     }
     if (!smooth?.drawn) fs.rmSync(at(project, file), { force: true });
     instead(part.id, version.file, { ...version, smooth, ...(smooth?.drawn && { file }) });

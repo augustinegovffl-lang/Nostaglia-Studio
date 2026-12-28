@@ -29,7 +29,8 @@ export async function finishClip(clip, target, { hand = null, on, from = 0, give
   const lowered = gives === null ? '' : (() => {
     const end = Math.max(DOWN, gives - 0.05);
     const begin = end - DOWN;
-    return `-${UP}*${ease(Math.max(0, begin - OFFER), Math.max(0.01, begin))}+${OUT + UP}*${ease(begin, end)}`;
+    const up = UP * Math.min(1, begin / OFFER); // without the time for it, it only goes down
+    return `-${up}*${ease(Math.max(0, begin - OFFER), Math.max(0.01, begin))}+${OUT + up}*${ease(begin, end)}`;
   })();
   // Where the four corners of the hand's picture go: turned a little around the fist, and moved.
   const corner = (x, y) => [`${x}-(${y - FIST.y})*(${waves(SWAY.turn)})+${waves(SWAY.x)}`, `${y}+(${x - FIST.x})*(${waves(SWAY.turn)})+${waves(SWAY.y)}${lowered}`];
