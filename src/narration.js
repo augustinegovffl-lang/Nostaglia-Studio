@@ -192,3 +192,17 @@ export function placeLines(lines, clips) {
   const beforeLast = clips.slice(0, -1).reduce((n, s) => n + s, 0);
   return { at, last: spokenUntil ? Math.max(clips.at(-1), spokenUntil + AFTER - beforeLast) : clips.at(-1) };
 }
+// The same for a film in one take, whose parts have nothing to do with the lines: they are spread over all of it.
+export function spreadLines(lines, clips) {
+  const film = clips.reduce((n, s) => n + s, 0);
+  const said = lines.filter(Boolean);
+  const pause = Math.max(REST, (film - FIRST - AFTER - said.reduce((n, s) => n + s, 0)) / Math.max(1, said.length - 1));
+  let free = FIRST;
+  const at = lines.map((seconds) => {
+    if (!seconds) return null;
+    const start = free;
+    free += seconds + pause;
+    return start;
+  });
+  return { at, last: clips.at(-1) + (said.length ? Math.max(0, free - pause + AFTER - film) : 0) };
+}

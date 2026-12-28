@@ -1,0 +1,110 @@
+// Watches a finished clip the way somebody would who knows how it should be: is a stranger in it, does the place jump, and is the
+// hero still the same and still there at the end? Only then is it shown as good. It runs on this computer and takes a second or two.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { output, quiet } from './film.js';
+import { narratorPython } from './local.js';
+import { FFMPEG, run } from './video.js';
+
+const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MODEL = path.join(here, 'models', 'face_detection_yunet_2023mar.onnx');
+const SCRIPT = path.join(here, 'scripts', 'look_at_clip.py');
+const RATE = 6; // pictures a second that are looked at
+const SIZE = { width: 576, height: 1024 };
+
+// What is in the pictures of a clip, see scripts/look_at_clip.py, or null when nothing can look at them here.
+//   hero   a picture that shows the hero as it should look
+//   last   how the clip should end, when something new comes into it
+//   covered    the hero holds something in front of the clothes, so only the face and what is on the head are compared
+//   pictures   a few pictures instead of a clip
+export async function watchClip({ clip, pictures = null, hero, last = null, covered = false, workDir }) {
+  if (!fs.existsSync(narratorPython())) return null;
+  fs.rmSync(workDir, { recursive: true, force: true });
+  fs.mkdirSync(workDir, { recursive: true });
+  const fit = `scale=${SIZE.width}:${SIZE.height}:force_original_aspect_ratio=increase:flags=area,crop=${SIZE.width}:${SIZE.height}`;
+  try {
+    const still = async (file, name) => { await run(FFMPEG(), [...quiet, '-i', file, '-vf', fit, '-frames:v', '1', path.join(workDir, name)]); return path.join(workDir, name); };
+    if (pictures) for (const [i, file] of pictures.entries()) await still(file, `at-${i}.png`);
+    else await run(FFMPEG(), [...quiet, '-i', clip, '-vf', `fps=${RATE},${fit}`, '-q:v', '2', path.join(workDir, 'at-%03d.jpg')]);
+    const frames = fs.readdirSync(workDir).filter((f) => f.startsWith('at-')).sort().map((f) => path.join(workDir, f));
+    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, ...(last && { last: await still(last, 'last.png') }) };
+    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify(job))).trim().split('\n').pop());
+  } catch (err) {
+    console.error(err);
+    return null;
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+const at = (i) => Math.round((i / RATE) * 10) / 10;
+// Somebody's face, and not a fist or the front of a car: it has the skin of the hero, or at least something close to it. Without a face in
+// the picture of the hero there is nothing to compare with, so the finder has to be very sure.
+const isSomebody = (f) => (f.skin === undefined ? f.sure >= 0.85 : f.skin <= 0.72);
+// Everybody in one of the pictures, the one that looks most like the hero first. Two heads are never closer than this, so a second face
+// that touches the first is only a part of it, such as an ear or something on the back.
+const apart = (a, b) => Math.hypot((a.x + a.w / 2 - b.x - b.w / 2) * SIZE.width, (a.y + a.h / 2 - b.y - b.h / 2) * SIZE.height) > 1.2 * SIZE.width * Math.max(a.w, b.w);
+export const peopleIn = (frame) => frame.faces.filter(isSomebody).sort((a, b) => (a.other ?? 0) - (b.other ?? 0))
+  .reduce((all, f) => (all.every((other) => apart(f, other)) ? [...all, f] : all), []);
+
+// What is wrong with a clip, the worst first: [{ what, at (second), weight }].
+//   comes    the hero should end up closer to the camera than at the beginning
+//   busy     the hero bends down, so the face may be hidden for a while
+//   brings   something new should be there at the end
+export function judgeClip(seen, { comes = false, busy = false, brings = false } = {}) {
+  const found = [];
+  const say = (what, weight, i = null) => found.push({ what, weight, ...(i !== null && { at: at(i) }) });
+  const frames = seen.frames.map((f) => ({ ...f, people: peopleIn(f) }));
+  const n = frames.length;
+  // A jump is sudden. Slowly, the place may shift a little, as when the camera drifts, but it has to stay the same place.
+  const sudden = frames.findIndex((f, i) => i && f.step !== null && f.step < 0.87);
+  const drifts = frames.map((f, i) => middle(frames.slice(Math.max(0, i - 1), i + 2).map((x) => x.place ?? 1))).findIndex((p) => p < 0.78);
+  if (sudden > 0) say('jump', 90, sudden);
+  else if (drifts > 0) say('jump', 60, drifts);
+  // Something may look like a face for a moment, so a stranger has to be there for half a second.
+  const crowd = frames.map((f, i) => (f.people.length > 1 ? i : -1)).filter((i) => i >= 0);
+  if (crowd.length >= RATE / 2) say('stranger', 100, crowd[0]);
+
+  // Without a face in the picture of the hero, such as an animal's, nothing can be said about the hero.
+  if (!seen.hero) return { problems: found.sort((a, b) => b.weight - a.weight), face: null, meets: null };
+
+  const heroes = frames.map((f) => f.people[0] ?? null);
+  const faces = heroes.map((h, i) => h && { ...h, i }).filter(Boolean);
+  for (let k = 0; k + 4 <= faces.length; k += 1) {
+    const part = faces.slice(k, k + 4);
+    if (middle(part.map((f) => f.other ?? 0)) > 1) { say('changed', 80, part[0].i); break; }
+  }
+
+  const end = heroes.slice(-4);
+  const last = end.filter(Boolean).at(-1);
+  const aside = last && Math.abs(last.x + last.w / 2 - 0.5) > 0.33;
+  if (end.filter(Boolean).length < 2) say('gone', 70, n - 1);
+  else if (aside) say('aside', 50, n - 1);
+  else {
+    if (last.h > 0.34) say('near', 40, n - 1);
+    const first = heroes.slice(0, 4).find(Boolean);
+    if (comes && first && last.h < first.h * 1.2) say('stays', 30, n - 1);
+  }
+  if (!busy && faces.length < n / 2) say('hidden', 30);
+
+  const arrived = frames.map((f) => f.there).findIndex((t, i, all) => t > 0.5 && (all[i + 1] ?? 1) > 0.5);
+  if (brings && frames.some((f) => f.there !== undefined) && arrived < 0) say('empty', 45, n - 1);
+  return { problems: found.sort((a, b) => b.weight - a.weight), face: last ? { x: last.x, y: last.y, w: last.w, h: last.h } : null, meets: arrived >= 0 ? at(arrived) : null };
+}
+
+// The same in words, for the page. name: what the hero is called.
+const seconds = (at) => (at === undefined ? '' : ` at ${at} seconds`);
+const WORDS = {
+  stranger: (p) => `somebody else comes into the picture${seconds(p.at)}`,
+  changed: (p, name) => `${name} looks different${seconds(p.at)}`,
+  jump: (p) => `the place changes${seconds(p.at)}`,
+  gone: (p, name) => `${name} is not in the picture at the end`,
+  aside: (p, name) => `${name} walks out at the side`,
+  near: (p, name) => `${name} comes too close to the camera`,
+  stays: (p, name) => `${name} doesn't come closer`,
+  hidden: (p, name) => `${name}'s face can hardly be seen`,
+  empty: (p, name) => `the can never gets into ${name}'s arms`,
+};
+export const inWords = (problem, name) => WORDS[problem.what](problem, name);

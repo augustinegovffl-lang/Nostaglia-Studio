@@ -13,6 +13,7 @@ import { sceneEditor } from './scene-page.js';
 import { narratorWindow } from './narrator-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
+import { takePanel } from './one-take.js';
 
 let project = null;
 let chosen = null; // ids of the profiles for the new video, once the person chooses them; until then the text decides
@@ -637,8 +638,8 @@ async function flushSave() {
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, inOneTake, oneTake } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, inOneTake, oneTake });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   // Making the pictures first gives scenes their own start.
   let moved = false;
@@ -680,6 +681,8 @@ function render() {
   $('#year').value = project.options.year ?? '';
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects']) $(`#${key}`).checked = project.options[key];
   references.clear();
+  shownFilm = null;
+  folded = null;
   renderShots();
   refresh();
   references.saved(project);
@@ -750,6 +753,8 @@ function refresh() {
   $('#workspace').hidden = !project.scenes.length && !(isOwn() && project.clip && !busy);
 
   if (project.options.kind === 'nostalgia') references.refresh(busy);
+  oneTake.refresh(busy);
+  foldRest();
   if (projectIsFilm()) refreshFilm(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
@@ -760,6 +765,18 @@ function refresh() {
   $('#tests').replaceChildren(...(project.exports || []).filter((x) => !x.film).slice(0, 1).map((x) => el('a', { href: x.url, target: '_blank', textContent: 'Open the last card test' })));
 }
 
+// A film in one take has its own panel, with the one button that counts. Everything else about it is folded away below, and opens by
+// itself when something there waits for a yes.
+let folded = null; // the video whose rest was folded
+function foldRest() {
+  const rest = $('#rest');
+  const own = !!project.oneTake;
+  rest.classList.toggle('card', own);
+  rest.classList.toggle('begins', !!project.inOneTake && !own);
+  if (!own) { rest.open = true; folded = null; } else if (project.toApprove?.length || project.waiting) rest.open = true;
+  else if (folded !== project.id) { rest.open = false; folded = project.id; }
+}
+
 // One place always says what to do next. It goes away when there is nothing to do.
 function refreshActions(busy) {
   const states = project.scenes.map((s) => project.shots[s.id] || {});
@@ -767,6 +784,8 @@ function refreshActions(busy) {
   const threeD = projectIs3d();
   const pictures = threeD ? 0 : project.scenes.filter((s, i) => !states[i].picture && s.start !== 'follow').length; // that one starts on a clip
   const video = (project.exports || []).find((x) => x.film);
+  if (project.inOneTake) return refreshOneTake(busy, clips, video);
+  $('#make').classList.add('primary');
   $('#actions').hidden = busy || project.toApprove?.length > 0 || (!clips && video?.key === project.filmKey);
   $('#todo').textContent = isScenes() && !video && states.length === 1 && clips
     ? 'Set up your scene below and press "Make this scene". Add more scenes when you like it, then make the whole video here.'
@@ -783,6 +802,27 @@ function refreshActions(busy) {
   $('#make-pictures').disabled = busy || !engine?.ready;
   renderFilm(video);
 }
+
+// First one picture, and then the panel. The older way, with a clip for every picture, stays possible, but it is not what comes next.
+function refreshOneTake(busy, clips, video) {
+  const [first, second] = [$('#make'), $('#make-pictures')];
+  const begins = !project.oneTake;
+  $('#parts-title').textContent = begins ? 'The first picture' : 'Your shots';
+  $('#actions').hidden = busy || project.toApprove?.length > 0 || (!begins && !clips && (project.exports || []).some((x) => x.film && x.key === project.filmKey));
+  $('#todo').textContent = begins ? 'Your story is written. The app makes one picture first. When you like it, the whole film grows out of it.'
+    : 'The older way makes one clip for every picture and joins them. People and places can change from clip to clip.';
+  first.textContent = begins ? 'Make the first picture' : 'Make a video the older way';
+  first.value = 'video';
+  first.classList.toggle('primary', begins);
+  first.disabled = busy || !canMake();
+  second.hidden = true;
+  const file = project.oneTake?.finished ?? null;
+  renderFilm((project.exports || []).find((x) => x.file === file) ?? video);
+  // It appears above the panel, so somebody who waited for it further down has to be brought there.
+  if (file && lastFinished?.id === project.id && lastFinished.file !== file) $('#film').scrollIntoView({ block: 'start' });
+  lastFinished = { id: project.id, file };
+}
+let lastFinished = null; // the finished film in one take that the page showed last, and of which video
 
 // In the film look a small, quick preview comes first, and the full video after a yes.
 function refreshFilm(busy) {
@@ -846,9 +886,13 @@ let filmChange = null;
 function renderFilm(video, full) {
   filmChange?.show(true, isActive(myRun()));
   $('#film').hidden = !video;
-  const now = video && JSON.stringify([video.url, project.verdict]);
+  // While a film in one take is being made, an earlier video is only kept at hand.
+  const earlier = !!project.oneTake && !project.oneTake.finished;
+  const now = video && JSON.stringify([video.url, project.verdict, earlier]);
   if (!video || shownFilm === now) return;
   shownFilm = now;
+  if (earlier) $('#film').before($('#take'));
+  else if (project.oneTake) $('#film').after($('#take'));
   const { preview: small } = video;
   // Pause where something is wrong and say it. The scene on screen is the one that changes.
   const starts = (video.starts || []).filter((s) => project.scenes.some((x) => x.id === s.id));
@@ -862,16 +906,16 @@ function renderFilm(video, full) {
     name();
     filmChange.show(true, isActive(myRun()));
   }
-  $('#film').replaceChildren(
+  const all = [
     film,
     el('div', {}, [
-      el('h2', { textContent: small ? 'Your quick preview' : 'Your video is ready' }),
+      el('h2', { textContent: small ? 'Your quick preview' : earlier ? 'Your earlier video' : 'Your video is ready' }),
       el('p', { textContent: [`${Math.round(video.durationSec)} seconds long.`, paidFor(project)].filter(Boolean).join(' ') }),
       ...(video.warnings || []).map((w) => el('p', { class: 'warn', textContent: w })),
-      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : 'Want something different? Change any shot below.' }),
+      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
-        el('a', { class: 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
+        el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
         video.plainUrl ? el('a', { class: 'button', href: video.plainUrl, download: fileName(' (no music)'), textContent: 'Save without music' }) : null,
       ]),
       ...(video.plainUrl ? [
@@ -879,7 +923,8 @@ function renderFilm(video, full) {
       ] : []),
       isOwn() ? null : verdictBox(project.verdict, safely(async (body) => { take(await api(`${base()}/verdict`, { method: 'PUT', body })); learned = await api('/api/learned'); })),
     ]),
-  );
+  ];
+  $('#film').replaceChildren(...(earlier ? [el('details', {}, [el('summary', { textContent: 'Your earlier video' }), el('div', { class: 'film' }, all)])] : all));
 }
 
 function renderMusic() {
@@ -916,6 +961,10 @@ const startWork = safely(async (body) => {
 // ---------- The scene editor ----------
 const references = referencePage($('#masters'), {
   project: () => project, api, base, safely, take, flush: () => flushSave(), changed, pickFile, startWork: (body) => startWork(body), run: () => myRun(), canMake: () => !!engine?.ready,
+});
+const oneTake = takePanel($('#take'), {
+  project: () => project, run: () => myRun(), versions: (busy) => versionPicker(project.scenes[0], 'picture', project.shots[project.scenes[0].id]?.pictures || [], busy),
+  api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
 });
 const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'), box: $('#scene'), world: $('#scene-world') }, {
   project: () => project, busy: () => isActive(myRun()), working: () => (isActive(myRun()) ? myRun().workingOn : null), ready: () => !!engine?.ready,
@@ -1424,14 +1473,17 @@ async function refreshStatus() {
 
 const stillBusy = async () => { await refreshStatus(); return runs.some(isActive); };
 
+// The page always shows what the work on the open video has done up to now. Whoever asked for the news, it is loaded once for every
+// change, and asked for again when that didn't work.
 let polling = false;
+let loaded = ''; // the news that the page shows
 const poll = setInterval(async () => {
   if (polling) return;
   polling = true;
   try {
-    const before = JSON.stringify(myRun());
     await refreshStatus();
-    if (project && JSON.stringify(myRun()) !== before) {
+    const now = project && JSON.stringify([project.id, myRun()]);
+    if (project && now !== loaded) {
       const { id } = project;
       const fresh = await api(`/api/projects/${id}`);
       if (project?.id === id) {
@@ -1442,9 +1494,10 @@ const poll = setInterval(async () => {
           render();
           await loadProjects();
         }
+        loaded = now;
       }
     }
-  } catch { /* the banner already says that the app isn't running */ } finally {
+  } catch (err) { console.warn(err.message); } finally { // when the app isn't running, a banner says so
     polling = false;
   }
 }, 2000);

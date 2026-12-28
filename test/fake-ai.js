@@ -54,8 +54,8 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
   return { setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text) };
 }
 
-// delay: how long each job takes, in ms. Set paint(inputs, target, fileOf) to decide what a picture shows; it returns false to leave it
-// to the stand-in. fileOf(name) gives the uploaded picture.
+// delay: how long each job takes, in ms. Set paint(inputs, target, fileOf) to decide what a picture shows, and film(…) for a clip; it
+// returns false to leave it to the stand-in. fileOf(name) gives the uploaded picture.
 export async function fakeComfy(dir, { delay = 30 } = {}) {
   const jobs = new Map();
   const uploads = new Map();
@@ -120,7 +120,9 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     const video = !!inputs.num_frames;
     const filename = `${n}.${video ? 'mp4' : 'png'}`;
     const given = (node) => path.join(dir, `up-${job.prompt[node[0]].inputs.image}`);
-    if (video) {
+    if (video && state.film?.(inputs, path.join(dir, filename), given)) {
+      // it was made there
+    } else if (video) {
       const seconds = inputs.num_frames / inputs.frame_rate;
       ffmpeg('-f', 'lavfi', '-i', `testsrc2=s=${size}:r=24:d=${seconds}`, '-f', 'lavfi', '-i', `sine=frequency=200:duration=${seconds}`,
         '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(dir, filename));

@@ -1,0 +1,118 @@
+"""Looks through a finished clip: who is in it, whether that is still the same character, and whether the place stays the same.
+
+Reads JSON on stdin:
+    frames  the pictures of the clip in their order, all of one size
+    hero    a picture of the same size that shows the character as it should look
+    model   the face finder
+    last    if given, a picture of how the clip should end
+    covered true when the character holds something in front of its clothes, so that they can't be compared
+and prints JSON:
+    hero    the face in the picture of the character, or null
+    frames  for every picture: {"faces": [...], "place": how much the place is still that of the first picture, 0 to 1,
+            "step": the same for the picture just before, "there": with last, how much the new thing in it is there already, 0 to 1}
+A face is {"x", "y", "w", "h"} as shares of the picture, "sure" (0 to 1), and how far it is from the character: "skin" for the face
+alone, "other" for face, headwear and clothes together. The same character stays below 0.9 in the same light, somebody else is above 1.
+"""
+import json
+import sys
+
+import cv2
+import numpy as np
+
+job = json.load(sys.stdin)
+SURE = 0.7
+
+
+def read(path, size=None):
+    image = cv2.imread(path)
+    if image is None:
+        sys.exit("a picture of the clip could not be read")
+    return image if size is None or image.shape[1::-1] == size else cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+
+
+frames = [read(p) for p in job["frames"]]
+height, width = frames[0].shape[:2]
+finder = cv2.FaceDetectorYN.create(job["model"], "", (width, height), SURE)
+
+
+# Which colours a part of the picture has, wherever they are in it. How light it is doesn't count.
+def colours(image, face, left, top, right, bottom):
+    x, y, w, h = face[:4]
+    part = image[max(0, int(y + top * h)):max(0, int(y + bottom * h)), max(0, int(x + left * w)):max(0, int(x + right * w))]
+    if part.size < 300:
+        return None
+    hist = cv2.calcHist([cv2.cvtColor(part, cv2.COLOR_BGR2LAB)], [1, 2], None, [24, 24], [90, 190, 90, 190])
+    return cv2.normalize(cv2.GaussianBlur(hist, (3, 3), 0), None, 1, 0, cv2.NORM_L1)
+
+
+def looks(image, face):
+    return [colours(image, face, 0.05, 0.25, 0.95, 1.0), colours(image, face, -0.1, -0.45, 1.1, 0.05), colours(image, face, -0.35, 1.15, 1.35, 2.1)]
+
+
+def find(image):
+    faces = finder.detect(image)[1]
+    return [] if faces is None else [[float(v) for v in f] for f in faces]
+
+
+def box(face):
+    x, y, w, h = face[:4]
+    return {"x": round(x / width, 4), "y": round(y / height, 4), "w": round(w / width, 4), "h": round(h / height, 4), "sure": round(face[14], 2)}
+
+
+hero = read(job["hero"], (width, height))
+found = find(hero)
+star = max(found, key=lambda f: f[2] * f[3] * f[14]) if found else None
+own = looks(hero, star) if star else None
+
+
+def about(image, face):
+    out = box(face)
+    if own:
+        far = [cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA) if a is not None and b is not None else None for a, b in zip(own, looks(image, face))]
+        # What lies outside the picture or behind something says nothing, so the rest counts for it.
+        known = [(d, share) for d, share in zip(far, (1, 1, 0 if job.get("covered") else 0.5)) if d is not None]
+        if far[0] is not None:
+            out["skin"] = round(far[0], 3)
+            out["other"] = round(sum(d * s for d, s in known) / sum(s for _, s in known) * 2.5, 3)
+    return out
+
+
+# The place is looked at in small tiles of the upper part, where the sky and the horizon are. Each may move a little, as when the
+# camera sways, and those that the character covers are outvoted by the others.
+ROWS, COLUMNS, UPPER = 10, 6, 6
+small = [cv2.cvtColor(cv2.resize(f, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32) for f in frames]
+
+
+def same_place(before, image):
+    high, wide, reach = 256 // ROWS, 144 // COLUMNS, 9
+    values = []
+    for row in range(UPPER):
+        for column in range(COLUMNS):
+            top, left = row * high, column * wide
+            tile = before[top:top + high, left:left + wide]
+            if tile.std() < 2:  # an even piece of sky looks like any other
+                continue
+            around = image[max(0, top - reach):top + high + reach, max(0, left - reach):left + wide + reach]
+            values.append(float(cv2.matchTemplate(around, tile, cv2.TM_CCOEFF_NORMED).max()))
+    return round(float(np.median(values)), 3) if values else None
+
+
+# Where the last picture differs from the first, and for every moment which of the two it is closer to.
+there = None
+if job.get("last"):
+    soft = lambda image: cv2.GaussianBlur(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), (0, 0), 2).astype(np.int16)  # noqa: E731
+    begin, end = soft(frames[0]), soft(read(job["last"], (width, height)))
+    new = np.abs(end - begin).sum(axis=2) > 60
+    if new.mean() > 0.004:
+        def there(image):  # noqa: F811
+            now = soft(image)
+            to_begin, to_end = (float(np.abs(now - other).sum(axis=2)[new].mean()) for other in (begin, end))
+            return round(to_begin / max(1e-6, to_begin + to_end), 3)
+
+out = []
+for image, tiny, before in zip(frames, small, [small[0], *small]):
+    seen = {"faces": [about(image, f) for f in find(image)], "place": same_place(small[0], tiny), "step": same_place(before, tiny)}
+    if there:
+        seen["there"] = there(image)
+    out.append(seen)
+print(json.dumps({"hero": box(star) if star else None, "frames": out}))

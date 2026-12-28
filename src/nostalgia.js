@@ -349,6 +349,8 @@ const VEHICLE = 'jeep|pick-?up|truck|car|van|bus|buggy|tractor|motorbike|motorcy
 const DRIVES = /\b(drives?|driving|rolls?|rolling|pulls? (away|off|out)|speeds?|races?|rides?|sets? off|moves? off|takes? off)\b/i;
 const AT_THE_WHEEL = /\bHERO\b[^.]*\b(wheel|sits in|seat|drives|driving|rides|riding|handlebars?)\b/i;
 const anyVehicle = (uses) => new RegExp(`\\b(${[...uses.filter((u) => u.type === 'vehicle').map((u) => u.name.replace(/[^\p{L}\d ]/gu, '.')), VEHICLE].join('|')})\\b`, 'iu');
+// The vehicle that a text is about, as it is called there.
+export const vehicleIn = (text, uses = []) => anyVehicle(uses ?? []).exec(text)?.[0] ?? null;
 export function nobodyDrives(scenes, uses = []) {
   const vehicle = anyVehicle(uses);
   for (const s of scenes) {

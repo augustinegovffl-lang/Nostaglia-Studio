@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
-import { canCopyFour, canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, uploadImage } from './comfy.js';
+import { canCopyFour, canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
 import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
@@ -21,10 +21,11 @@ import { heroOf, nameIn, usedIn } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
 import { lookAtPicture } from './look.js';
+import { addTake, changeTake, checkTake, filmPart, finishedShots, inOneTake, joinSoFar, nextPart, partsOf as partsOfTake, setFilm, takeKey } from './one-take.js';
 import { finishPicture, layHeld, makePart, SECOND, seedFor, takePicture, TIDY } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
-import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly } from './narration.js';
+import { isNarrated, needsTake, placeLines, recordTake, setTake, spokenOnly, spreadLines } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { isScenes, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
@@ -33,8 +34,9 @@ import { canListen, dressClip, listen, ownKey } from './own.js';
 
 class Stopped extends Error {}
 
-// preview: a small, quick version of the whole video, for the film look only.
-const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice'];
+// preview: a small, quick version of the whole video, for the film look only. take: one part of a film in one take, see src/one-take.js,
+// whose id comes as sceneId.
+const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -54,6 +56,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (['picture', 'clip'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
     throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
   }
+  if (kind === 'take') checkTake(project, sceneId);
   if (!isFilm(project.options)) {
     if (kind === 'preview') kind = 'video';
     if (then === 'preview') then = 'video';
@@ -138,6 +141,7 @@ async function perform(run) {
     run.kind = run.then;
   }
   if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
+  if (run.kind === 'take') return filmTake(run);
   if (run.kind === 'star') return makeStar(run);
   if (run.kind === 'voice') {
     await speak(run);
@@ -176,16 +180,18 @@ async function perform(run) {
   if (run.kind === 'pictures' && store.getProject(run.projectId).options.kind !== 'nostalgia' && !isScenes(store.getProject(run.projectId).options)) {
     change(run, (p) => { for (const s of p.scenes) if (shotBefore(p, s) && !currentClip(p, shotBefore(p, s))) s.follows = false; });
   }
+  // A film in one take grows out of its first picture. So only that one is made, and then somebody decides, see src/one-take.js.
+  const onlyFirst = run.kind === 'video' && firstPictureMissing(store.getProject(run.projectId));
   // Look again after every job, so text changed in the page along the way is picked up.
   while (run.kind !== 'join') {
     check(run)();
-    if (run.kind === 'video') await speak(run);
+    if (run.kind === 'video' && !onlyFirst) await speak(run);
     const project = change(run, () => {});
     const stage = isStage(project.options);
     // A shot that carries on from the one before has no picture until that one moves.
     const canStart = (s) => ownPicture(project, s) || currentClip(project, shotBefore(project, s));
-    const pictures = stage ? [] : project.scenes.filter((s) => !currentPicture(project, s));
-    const clips = run.kind === 'pictures' ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
+    const pictures = stage ? [] : project.scenes.filter((s, i) => !currentPicture(project, s) && !(onlyFirst && i > 0));
+    const clips = run.kind === 'pictures' || onlyFirst ? [] : project.scenes.filter((s) => !isStill(project, s) && !currentClip(project, s));
     // The parts that all pictures of a take are made from come first, and wait for a yes.
     const parts = pictures.some((s) => partsFor(project, s).length) ? missingParts(project) : [];
     estimate(run, project, pictures, clips, parts);
@@ -206,10 +212,11 @@ async function perform(run) {
     else break;
     run.done += 1;
   }
-  if (run.kind === 'pictures') return;
+  if (run.kind === 'pictures' || onlyFirst) return;
   await speak(run);
   await join(run);
 }
+const firstPictureMissing = (project) => inOneTake(project) && !currentPicture(project, project.scenes[0]) && !project.media?.[project.scenes[0].id]?.pictures.length;
 
 // One scene to try things out: only the parts that it needs, and those wait for a yes too. Nothing else is made.
 async function waitsForYes(run) {
@@ -441,8 +448,9 @@ async function recordLines(run, project) {
   }
 }
 
-// Run one ComfyUI job. If the engine crashed and this app runs it, start it again and retry once.
-async function generate(run, build, target) {
+// Run one ComfyUI job. If the engine crashed and this app runs it, start it again and retry once. risky: a job that this Mac may be too
+// small for. It has only one try, and that many seconds.
+async function generate(run, build, target, { risky = null } = {}) {
   for (let attempt = 0; ; attempt += 1) {
     check(run)();
     if (!(await comfyRunning())) run.step = 'Starting the AI engine';
@@ -452,13 +460,18 @@ async function generate(run, build, target) {
     run.step = label;
     const stopWatching = watchMemory();
     const started = Date.now();
+    const waiting = () => {
+      check(run)();
+      if (risky && Date.now() - started > risky * 1000) throw new Error('It took far too long.');
+    };
     try {
-      const report = await runJob(job, target, check(run));
+      const report = await runJob(job, target, waiting);
       job.measured = { seconds: (Date.now() - started) / 1000, mac: await stopWatching(), model: report?.memory ?? null, arrived: report?.pictures ?? null };
       return;
     } catch (err) {
       stopWatching();
-      if (!err.engineLost || attempt > 0) throw err;
+      if (risky && !run.stopping) await stopComfy(); // or it would go on in the background
+      if (risky || !err.engineLost || attempt > 0) throw err;
       await stopComfy();
     }
   }
@@ -761,7 +774,7 @@ async function makePicture(run, sceneId) {
     if (run.match && run.kind === 'picture' && current) return make(`Putting the character right in picture ${i + 1}`, await matchedPicture(project, scene, current));
     if (isScenes(options)) return make(`Making picture ${i + 1} of ${project.scenes.length}`, await scenePicture(project, scene, currentPicture, limit));
     // Later shots copy the people and style from the first picture that is ready.
-    const label = `Making picture ${i + 1} of ${project.scenes.length}`;
+    const label = i === 0 && inOneTake(project) ? 'Making the first picture' : `Making picture ${i + 1} of ${project.scenes.length}`;
     // What was added to this video goes first: its characters, then the picture that sets the style.
     const star = currentStar(project);
     const model = modelFor(project, i);
@@ -867,6 +880,117 @@ async function makeClip(run, sceneId) {
   });
 }
 
+// ---------- A film in one take, five seconds at a time ----------
+// run.sceneId is the part to film. 'join' only puts what is there together again, and 'finish' makes the finished video of it.
+async function filmTake(run) {
+  const look = () => store.getProject(run.projectId);
+  const soFar = async () => {
+    run.step = 'Putting the parts together';
+    const film = await joinSoFar(look());
+    change(run, (p) => setFilm(p, film));
+  };
+  while (!['join', 'finish'].includes(run.sceneId)) {
+    const id = run.sceneId;
+    run.workingOn = { sceneId: id, what: 'clip' };
+    const clean = await filmPart({
+      project: look(), id, film: filmer(run, id), paint: painter(run, id),
+      tell: (words) => { check(run)(); run.step = words; },
+      keep: (version) => change(run, (p) => addTake(p, id, version)),
+      choose: (file) => change(run, (p) => changeTake(p, { id, file })),
+    });
+    run.done += 1;
+    const next = nextPart(look());
+    // Something that isn't right is for the person to look at first.
+    if (clean && !next) run.sceneId = 'finish';
+    else {
+      await soFar();
+      if (!clean || !look().oneTake.goOn) return;
+      run.sceneId = next.id;
+    }
+  }
+  if (run.sceneId === 'join') return soFar();
+  check(run)();
+  run.workingOn = null;
+  run.secondsLeft = null;
+  run.step = 'Finishing your film';
+  await soFar();
+  if (isNarrated(look().options)) await speak(run);
+  const project = look();
+  const { options, music } = project;
+  const at = (v) => (v ? path.join(mediaDir(project.id), v.file) : null);
+  const now = new Date().toISOString();
+  const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(store.projectDir(project.id), 'exports', file);
+  run.step = 'Finishing your film';
+  const shots = finishedShots(project);
+  const { warnings, seconds, plain } = await joinFilm({
+    ...(isNarrated(options) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: spreadLines } }),
+    shots, captions: false, music: at(music), musicLevel: options.musicLevel,
+    workDir: path.join(store.projectDir(project.id), 'join'), target, plain: withoutMusic(target), onStep: check(run),
+  });
+  if (run.unspoken) warnings.push(unspoken(run));
+  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken ? null : takeKey(project), now, take: shots.length });
+}
+
+// The sharp size may be too much for a Mac that has a lot open. Then the clip is made in the usual size, and after two such times
+// always. No Mac that is large enough needs longer than this for one sharp clip, in seconds.
+const patience = (seconds) => {
+  const usually = seconds * usualClip('sharp');
+  return Math.min(15 * 60, Number.isFinite(usually) ? 3 * usually + 120 : Infinity);
+};
+const TOO_MUCH = () => path.join(store.dataDir(), 'sharp-failed.json');
+const failures = () => store.readJson(TOO_MUCH(), { times: 0 }).times;
+const bestSize = (run) => (run?.small || failures() >= 2 ? 'full' : 'sharp');
+// Films one clip with LTX and keeps how, for src/one-take.js. image and last give the picture to start and to end on for a size.
+const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, last }, name) => {
+  for (;;) {
+    const quality = bestSize(run);
+    estimateTake(run, partId);
+    const started = Date.now();
+    let job;
+    // The video model can't be interrupted, so stopping means stopping the engine that runs it.
+    run.kill = () => { if (ownsComfy()) stopComfy(); };
+    try {
+      await generate(run, async () => {
+        const project = store.getProject(run.projectId);
+        const from = [await image(quality), ...(last && await canEndOnPicture() ? [await last(quality)] : [])];
+        const [first, end] = await Promise.all(from.map((f) => uploadFrom(project, f)));
+        job = { ...clipGraph({ prompt, seed, image: first, last: end, seconds, quality }), from };
+        return { label: says, job };
+      }, path.join(mediaDir(run.projectId), name), { risky: quality === 'sharp' ? patience(seconds) : null });
+      remember(`clip-${quality}`, (Date.now() - started) / 1000 / seconds);
+      return keepRecipe(run, partId, 'clip', name, job);
+    } catch (err) {
+      check(run)();
+      if (quality !== 'sharp') throw err;
+      console.error(err);
+      run.small = true;
+      store.writeJson(TOO_MUCH(), { times: failures() + 1 });
+    } finally {
+      run.kill = null;
+    }
+  }
+};
+// For one second of a clip. The first sharp one is guessed from the usual size.
+const usualClip = (quality) => { const known = usual(`clip-${quality}`); return quality === 'sharp' && !Number.isFinite(known) ? usual('clip-full') * SHARP_TIME : known; };
+// Watching it, laying in the hand and joining, in seconds.
+const AFTER_CLIP = 25;
+function estimateTake(run, id) {
+  const project = store.getProject(run.projectId);
+  const parts = partsOfTake(project);
+  const at = parts.findIndex((p) => p.id === id);
+  const todo = project.oneTake?.goOn ? parts.filter((p, i) => i === at || (i > at && !p.version)) : [parts[at]];
+  run.total = run.done + todo.length;
+  const left = todo.length * (5 * usualClip(bestSize(run)) + AFTER_CLIP) + (todo.slice(1).some((p) => p.brings) ? usual('picture') : 0);
+  run.secondsLeft = Number.isFinite(left) ? left : null;
+  run.estimatedAt = Date.now();
+}
+// How long one part takes when nothing goes wrong, in minutes, for the page. Null before the first clip on this Mac.
+export function takeMinutes() {
+  const seconds = 5 * usualClip(bestSize()) + AFTER_CLIP;
+  return Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null;
+}
+
 async function drawShot(run, sceneId) {
   const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
   const target = path.join(mediaDir(run.projectId), file);
@@ -956,6 +1080,7 @@ async function filmLine(run, project, scene, small) {
   });
 }
 
+const unspoken = (run) => `The narrator is not in this video, because ${run.unspoken}. When that is solved, make the video again. Your pictures and clips stay as they are.`;
 async function join(run) {
   check(run)();
   run.workingOn = null;
@@ -991,7 +1116,7 @@ async function join(run) {
     },
   });
   if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
-  if (run.unspoken) warnings.push(`The narrator is not in this video, because ${run.unspoken}. When that is solved, make the video again. Your pictures and clips stay as they are.`);
+  if (run.unspoken) warnings.push(unspoken(run));
   addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })) });
 }
 
@@ -1028,13 +1153,14 @@ async function dress(run) {
 }
 
 const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
-function addFilm(run, { starts, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+// take: how many parts a film in one take is made of.
+function addFilm(run, { take, starts, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   change(run, (p) => {
     // A preview is only there to be judged, so the newest one is enough.
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
     for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(take && { take }), createdAt: now },
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ].slice(0, 10);
   });
