@@ -219,7 +219,9 @@ export function dropUnusedMedia(project, needed = new Set()) {
 
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
-  project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : [])]),
+  project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : []),
+    // How a line is said, what was wished for in the review, and how a planned scene begins and moves.
+    ...(s.say || s.edit ? [s.say ?? '', s.edit ?? null] : []), ...(s.plan ? [s.plan.place, isStill(project, s) && s.plan.camera] : [])]),
   voiceNow(project), project.options.pitch, project.options.captions, project.options.effects, ...(couldSpeakBetter(project) ? ['a better voice'] : []),
   ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file, ...(needsTake(project) ? ['a better take'] : []),
 ));

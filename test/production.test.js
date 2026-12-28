@@ -18,7 +18,7 @@ const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
 const { default: consistency } = await import('../src/production/consistency.js');
 const { default: camera, cleanMove, cleanSize, direct } = await import('../src/production/camera.js');
 const { default: animation, motionOf } = await import('../src/production/animation.js');
-const { default: continuity, carryOn } = await import('../src/production/continuity.js');
+const { default: continuity, carryOn, ledger } = await import('../src/production/continuity.js');
 const { default: editor, lengthFor } = await import('../src/production/editor.js');
 const { objectsOf } = await import('../src/answers.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
@@ -237,21 +237,37 @@ test('objects stay where they are from one scene to the next', () => {
   assert.match(told(continuity.check({}, [plan(), plan({ who: ['Otto', 'Bea'], start: 'Otto looks up.' })])), /Bea is suddenly there in scene 2/);
 });
 
+test('an object only changes hands when somebody sees it', () => {
+  const cup = (where) => [{ what: 'a gold cup', where }];
+  const both = { who: ['Otto', 'the broom man'] };
+  const story = (action, more = {}) => [plan({ ...both, things: cup("on Otto's shell"), action, end: 'Otto blinks.' }), plan({ ...both, things: cup("in the broom man's hands"), start: 'The broom man holds a gold cup.', ...more })];
+  assert.match(told(continuity.check({}, story('Otto yawns.'))), /^Otto has "a gold cup" at the end of scene 1, and the broom man has it at the start of scene 2, but nobody sees how it changes hands/);
+  for (const action of ['The broom man grabs the cup.', 'Otto gives the cup to the broom man.', 'Otto lifts the cup, and the broom man takes it.', 'Otto hands the broom man his cup.', 'Otto drops the cup.'])
+    assert.equal(told(continuity.check({}, story(action))), '', action);
+  assert.equal(told(continuity.check({ lines: ['', 'So the broom man takes his cup back.'] }, story('Otto yawns.'))), '', 'the line says it');
+  // The way it went is written down for every scene, also when the object was not seen for a while.
+  const far = [...story('Otto grins.').slice(0, 1), plan({ start: 'Otto slides along.' }), story('')[1]];
+  assert.match(told(continuity.check({}, far)), /Otto has "a gold cup" at the end of scene 1, and the broom man has it at the start of scene 3/);
+  assert.deepEqual(ledger(story('Otto gives the cup to the broom man.')).map(([t]) => [t.has, t.then]), [['Otto', 'the broom man'], ['the broom man', 'the broom man']]);
+  // What was given away is in the new hands at once.
+  const given = carryOn([plan({ ...both, things: cup("on Otto's shell"), action: 'Otto gives the cup to the broom man.' }), plan({ ...both, start: 'The broom man smiles.' })]);
+  assert.deepEqual(given[1].things.map((t) => t.where), ["in the broom man's hands"]);
+});
+
 test('everybody and every place has one description that is good enough to draw twice', () => {
   const all = [{ kind: 'character', name: 'Otto', looks: 'a snail' }, { kind: 'character', name: 'Bea', looks: 'a small blue bird with a red scarf' }, { kind: 'character', name: 'Cleo', looks: 'a small blue bird with a red scarf' }, { kind: 'place', name: 'the shop', looks: 'a shop' }];
   const found = told(consistency.check({ scenes: [plan({ who: ['Otto', 'Dan'] }), plan({ who: ['Otto', 'Bea', 'Cleo'], place: 'the moon' })] }, all));
   for (const wrong of [/Otto is not described well enough/, /Bea and Cleo look almost the same/, /The place "the shop" needs more/, /Dan in scene 1 has no description/, /Scene 2 shows 3 characters/, /The place "the moon" in scene 2/]) assert.match(found, wrong);
 });
 
-test('a scene is as long as its line, and the picture never waits for the voice', () => {
+test('a scene is as long as its line, and never too short to be seen', () => {
   assert.deepEqual([lengthFor(3), lengthFor(0.4), lengthFor(9)], [3.4, 2, 5]);
   const project = { setup: { seconds: 30 }, options: { pace: 'quick' }, scenes: [{ durationSec: 4 }, { durationSec: 4 }, { durationSec: 1 }] };
   const rows = editor.output(project, { voices: [2.65, 4.6, 0.5] });
-  assert.deepEqual(rows.map((r) => [r.start, r.seconds]), [[0, 3], [3, 4], [7, 0.9]]);
+  assert.deepEqual(rows.map((r) => [r.start, r.seconds]), [[0, 3], [3, 5], [8, 1.2]]);
   const found = told(editor.check(editor.input(project), rows));
   assert.match(found, /longer than the clip in scene 2/);
-  assert.match(found, /Scene 3 is only 0\.9 seconds/);
-  assert.match(found, /The video is 7\.9 seconds long, and you asked for about 30/);
+  assert.match(found, /The video is 9\.2 seconds long, and you asked for about 30/);
 });
 
 // ---------- In the app ----------

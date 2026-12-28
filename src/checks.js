@@ -4,7 +4,7 @@
 // Whether a scene is good can't be measured. Who is in it, whether they look right and whether the movement makes sense is for somebody
 // to look at, and nothing here ever counts as a yes.
 import { spawn } from 'node:child_process';
-import { probe } from './film.js';
+import { LIKE_OTHERS, ONLY_WORLD, probe } from './film.js';
 import { FFMPEG } from './video.js';
 
 const WIDE = 180; // the pictures are looked at this small
@@ -70,6 +70,9 @@ export async function measure(file, { cuts = [] } = {}) {
     return a && b.length && Math.abs(f.light - a.light) > 20 && b.some((x) => Math.abs(x.light - a.light) < 8) && b.some((x) => Math.sign(x.light - f.light) === -Math.sign(f.light - a.light));
   }).map((f) => round(f.at));
   const [first, last] = [frames.slice(0, 6), frames.slice(-6)];
+  // Many clips stand for a moment before anything in them moves.
+  const usual = middle(frames.slice(1).map((f) => f.moves));
+  const wakes = usual < 0.35 ? 0 : frames[Math.max(0, frames.findIndex((f, i) => i > 0 && f.moves > usual * 0.35) - 1)].at;
   const away = (key) => mean(last.map((f) => f[key])) - mean(first.map((f) => f[key]));
   const colour = (some) => Object.fromEntries(['light', 'u', 'v'].map((key) => [key, round(mean(some.map((f) => f[key])), 10)]));
   const number = (name) => { const m = [...err.matchAll(new RegExp(`${name}:\\s+(-?[\\d.]+|-inf) (?:LUFS|dBFS)`, 'g'))].at(-1)?.[1]; return m === undefined ? null : Number(m.replace('-inf', '-99')); };
@@ -80,14 +83,13 @@ export async function measure(file, { cuts = [] } = {}) {
     frozen: stretches(frames, (f, i) => (i ? f.moves < 0.06 : frames[1]?.moves < 0.06) && !isJump.has(f.at), 0.7),
     jumps: jumps.filter((at) => !planned(at)).map((at) => round(at)),
     missing: cuts.filter((c) => !jumps.some((at) => Math.abs(c - at) < 0.15)).map((c) => round(c)),
-    flashes, moves: round(middle(frames.slice(1).map((f) => f.moves))), light: round(mean(frames.map((f) => f.light)), 10),
+    flashes, wakes: round(wakes), moves: round(usual), light: round(mean(frames.map((f) => f.light)), 10),
     drift: { light: round(away('light'), 10), colour: round(Math.hypot(away('u'), away('v')), 10) }, starts: colour(first), ends: colour(last),
     sound: audio ? { loudness: number('I'), peak: number('Peak'), silent: quiet } : null,
   };
 }
 
 // ---------- What is wrong with it ----------
-const LIKE_OTHERS = -14; // LUFS, what phones and video apps expect
 // What a measured clip has that nobody asked for: [{ what, ... }], in words with inWords() of public/review-words.js.
 //   seconds   how long it should be
 //   moves     whether something is supposed to move
@@ -104,8 +106,9 @@ export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } 
   if (seen.seconds < seconds - 0.3) found.push({ what: 'short', is: seen.seconds, should: seconds });
   return found;
 }
-// The same for a finished video. cuts: when its scenes start. size and seconds: what it should be. speaks: whether somebody talks.
-export function filmProblems(seen, { size = null, seconds = 0, speaks = true } = {}) {
+// The same for a finished video. cuts: when its scenes start. size and seconds: what it should be. speaks: whether somebody talks all the
+// time. alone: whether only the wind, the steps and the waves are heard, without a voice and without music.
+export function filmProblems(seen, { size = null, seconds = 0, speaks = true, alone = false } = {}) {
   const { sound } = seen;
   const found = [
     // A video may come up out of the dark in a moment.
@@ -115,7 +118,8 @@ export function filmProblems(seen, { size = null, seconds = 0, speaks = true } =
   if (size && (seen.width !== size.width || seen.height !== size.height)) found.push({ what: 'small', width: seen.width, height: seen.height, size: `${size.width}x${size.height}` });
   if (seconds && Math.abs(seen.seconds - seconds) > 0.5) found.push({ what: 'short', is: seen.seconds, should: seconds });
   if (!sound || sound.loudness === null || sound.loudness < -50) return [...found, { what: 'mute' }];
-  if (Math.abs(sound.loudness - LIKE_OTHERS) > 2) found.push({ what: 'loud', is: Math.round(sound.loudness), should: LIKE_OTHERS });
+  const [should, by] = alone ? [ONLY_WORLD, 6] : [LIKE_OTHERS, 2];
+  if (Math.abs(sound.loudness - should) > by) found.push({ what: 'loud', is: Math.round(sound.loudness), should });
   if (sound.peak > -0.3) found.push({ what: 'clips' });
   // The last moment may be silent.
   if (speaks) found.push(...sound.silent.filter((p) => p.to < seen.seconds - 0.3).map((p) => ({ what: 'quiet', ...p })));

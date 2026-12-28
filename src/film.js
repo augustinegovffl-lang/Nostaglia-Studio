@@ -16,7 +16,10 @@ const CAPTION = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 's
 const PACE = { memory: { lead: 0.25, tail: 0.35 }, story: { lead: 0.04, tail: 0.08 } };
 const ZOOM = 0.14;
 export const ENDING = 2.6;
-const FINISH = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
+// How loud a finished video is, in LUFS: as loud as others where somebody speaks or music plays. Wind as loud as a voice would be noise.
+export const LIKE_OTHERS = -14;
+export const ONLY_WORLD = -20;
+export const FINISH = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
 export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 // Pictures from a browser are full range and in the older colour system. Video apps expect the other one, so without this
 // the greens and blues of the film look come out too dark.
@@ -380,7 +383,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
     onStep(shots.length);
     fs.writeFileSync(path.join(workDir, 'parts.txt'), parts.map((p) => `file '${p}'`).join('\n'));
     // A narrator who almost whispers must not be pumped up, and neither must the silence after him.
-    const even = spokenAt.length ? 'anull' : 'loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000';
+    const even = spokenAt.length ? 'anull' : `loudnorm=I=${tune || shots.some((s) => s.voice) ? -15 : ONLY_WORLD}:TP=-1.5:LRA=11,aresample=48000`;
     if (spokenAt.length) {
       // The wind and the footsteps stay clearly there, and only step back a little while he speaks.
       const voices = spokenAt.map((v, i) => `[${i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(v.at * 1000)}:all=1[v${i}]`);

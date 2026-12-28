@@ -187,11 +187,14 @@ export function tellJobs(count, shape = SHAPES.plan) {
 // talk:   how many words a second its narrator says at most, or null for the usual number.
 // moves:  what its camera may do, and "most", the share of scenes in which it may move.
 // first and last: how close the first scene is at most, and what the camera does in the last one.
-// edit:   how it is cut, see joinFilm in film.js. All times in seconds.
+// edit:   how it is cut, see editor.js and src/cutting.js. All times in seconds.
 //   lead and tail   quiet before and after every line        breath   more quiet before the last line
 //   hold            how long the last picture stays after the last word
-//   open and close  out of black and back into it            places   how it gets from one place to another: cut, blink or melt
-//   words           how the words stand on screen: "beat", one or two at a time, or "line", the whole sentence quietly at the bottom
+//   air             how long a scene may go on without words after its line
+//   close           back into black at the end. Never out of black at the start: the first picture is also the cover of the video
+//   places          how it gets from one place to another: cut, blink or melt
+//   words           how the words stand on screen: "beat", one or two at a time, or "line", a few smaller ones at the bottom
+//   grain           a little of the grain of a film
 const ALL = ['still', 'push in', 'pull back', 'pan left', 'pan right', 'tilt up', 'tilt down', 'follow'];
 export const DIRECTIONS = {
   cartoon: {
@@ -204,7 +207,7 @@ export const DIRECTIONS = {
       'The faces show too much: eyes wide open, a mouth that hangs down, a proud chin.',
     ],
     moves: ['still', 'push in', 'follow', 'pan left', 'pan right'], most: 0.4, first: 'medium', last: 'still',
-    edit: { lead: 0.05, tail: 0.1, breath: 0.4, hold: 1, open: 0, close: 0, places: 'cut', words: 'beat' },
+    edit: { lead: 0.05, tail: 0.1, breath: 0.4, hold: 1, air: 0, close: 0, places: 'cut', words: 'beat', grain: false },
   },
   cinematic: {
     shapes: ['question', 'last', 'plan'],
@@ -216,7 +219,7 @@ export const DIRECTIONS = {
       'After a picture from far away comes a close one of hands, a face or the object.',
     ],
     moves: ['still', 'push in', 'pull back', 'pan left', 'pan right', 'tilt up', 'tilt down'], most: 0.6, first: 'wide', last: 'pull back',
-    edit: { lead: 0.45, tail: 0.55, breath: 0.5, hold: 1.8, open: 0.5, close: 1.1, places: 'melt', words: 'line' },
+    edit: { lead: 0.45, tail: 0.55, breath: 0.5, hold: 1.8, air: 1.6, close: 1.1, places: 'melt', words: 'line', grain: true },
   },
   pov: {
     shapes: ['always', 'dare', 'plan'],
@@ -228,13 +231,13 @@ export const DIRECTIONS = {
       'Things are as close as the end of an arm. What matters most is in the viewer\'s own hands at least once.',
     ],
     moves: ['still', 'push in', 'pan left', 'pan right', 'tilt up', 'tilt down'], most: 0.6, first: 'medium', last: 'still',
-    edit: { lead: 0.25, tail: 0.4, breath: 0.4, hold: 1.4, open: 0.5, close: 0.8, places: 'blink', words: 'line' },
+    edit: { lead: 0.25, tail: 0.4, breath: 0.4, hold: 1.4, air: 1.1, close: 0.8, places: 'blink', words: 'line', grain: true },
   },
   // Nobody knows what it will be, so it stays closest to the idea.
   custom: {
     shapes: ['plan', 'question', 'mistake', 'three', 'last'],
     lines: [], say: '', talk: null, film: [], moves: ALL, most: 0.6, first: 'wide', last: null,
-    edit: { lead: 0.25, tail: 0.35, breath: 0.2, hold: 1.2, open: 0.4, close: 0.6, places: 'cut', words: 'line' },
+    edit: { lead: 0.25, tail: 0.35, breath: 0.2, hold: 1.2, air: 1, close: 0.6, places: 'cut', words: 'line', grain: false },
   },
 };
 

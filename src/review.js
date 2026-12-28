@@ -15,6 +15,7 @@ import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
 import { quiet } from './film.js';
 import { usedIn } from './library.js';
+import { directionOf } from './modes.js';
 import { chooseVersion, currentClip, currentPicture, currentSpeech, currentStar, filmKey, hasWords, isStill, mediaDir, mediaOf } from './media.js';
 import { isNarrated } from './narration.js';
 import { risksOf } from './production/animation.js';
@@ -333,6 +334,7 @@ export function describeStages(project) {
   const found = review.films[0]?.found;
   return inspect(project, {
     voices: speech.map((v) => v?.seconds ?? 0), takes: speech,
+    edit: directionOf(project)?.edit, clips: review.scenes.map((s) => s.seconds),
     scenes: review.scenes.map((s) => ({ made: s.made, state: s.state === 'again' ? 'open' : s.state, measured: s.measured })),
     film: found ? { found } : null,
     changed: project.scenes.map((s, i) => (s.mine ? i : -1)).filter((i) => i >= 0),

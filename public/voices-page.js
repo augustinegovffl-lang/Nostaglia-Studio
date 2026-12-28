@@ -6,6 +6,8 @@ import { el } from './dom.js';
 
 const number = (n) => Math.max(0, Math.round(n)).toLocaleString('en-US');
 const day = (date) => new Date(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+// A moment of silence. Safari only lets a player start later when it has already played something at the click.
+const SILENCE = `data:audio/wav;base64,${btoa(`RIFF\xb4\x01\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x90\x01\x00\x00${'\x80'.repeat(400)}`)}`;
 // Measured on the finished stories: 70 seconds are about 1,100 letters with the directions for the voice.
 export const creditsFor = (seconds) => Math.round((seconds * 15.5) / 50) * 50;
 export const creditsLeft = ({ credits }) => credits && `${number(credits.left)} ${credits.all ? `of your ${number(credits.all)} ` : ''}credits are left${credits.resets && new Date(credits.resets) > new Date() ? ` until ${day(credits.resets)}` : ''}.`;
@@ -36,6 +38,8 @@ export function voicesWindow(box, { now, save, listen }) {
       const { id, name } = speaks();
       hear.disabled = true;
       tell(`${name} is getting ready`);
+      player.src = SILENCE;
+      player.play().catch(() => {});
       try {
         const { url, ...next } = await listen({ id, line: kind.line });
         state = next;

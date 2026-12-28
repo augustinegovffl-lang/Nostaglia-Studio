@@ -825,6 +825,7 @@ function renderSetup() {
       add: async ({ file, ...what }) => { await flushSave(); keep(await sendAsset(id, { ...what, raw: file })); },
       change: async (asset, what) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'PUT', body: what })),
       remove: async (asset) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'DELETE', body: {} })),
+      own: async (asset, raw) => { await flushSave(); keep(await api(`/api/projects/${id}/assets/${asset}/picture`, { method: 'POST', raw, type: raw.type || 'image/png' })); },
       pickFile,
     });
   }
@@ -1458,7 +1459,7 @@ function shotCard(scene, i) {
 //   then      'video' to put the change into the finished video as well
 function changeBox(scene, { moves, then, label = 'What should be different?' }) {
   let chosen = null; // picture or clip, when somebody corrects the guess
-  const text = el('textarea', { rows: 2, maxLength: 500, placeholder: 'Make the can much bigger', 'aria-label': label });
+  const text = el('textarea', { rows: 2, maxLength: 500, placeholder: project.options.kind === 'nostalgia' ? 'Make the can much bigger' : 'Make the hat red', 'aria-label': label });
   const what = el('p', { class: 'hint' });
   const go = el('button', { class: 'primary', textContent: 'Change it' });
   const kind = () => (!moves() ? 'picture' : chosen ?? (isAboutMovement(text.value) ? 'clip' : 'picture'));

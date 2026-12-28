@@ -106,7 +106,8 @@ const aboutVideo = ({ seconds, cuts }) => `${minutes(seconds)}, ${cuts ? `about 
 
 // list(): [{ id, kind, name, description, url, stills, use, person }]. add({ kind, name, description, file }), change(id, what) and remove(id)
 // keep it. A picture that isn't sent yet has no stills and can't set the style until the video exists.
-export function assetBox(box, { list, add, change, remove, pickFile }) {
+// own(id, file): somebody's own picture of a character or a place that the story brought along.
+export function assetBox(box, { list, add, change, remove, own, pickFile }) {
   let busy = '';
   let failed = '';
   const act = (what, fn) => async (...args) => {
@@ -149,9 +150,24 @@ export function assetBox(box, { list, add, change, remove, pickFile }) {
       !a.file && a.kind !== 'character' ? el('p', { class: 'hint', textContent: a.kind === 'image' ? 'The first picture you add sets the style, light and colours. You can change that later.' : 'You can copy the style of four moments from it once the video is started.' }) : null,
     ]),
   ]);
+  // Who and where the story is about. The app described them itself.
+  const told = (a) => el('div', { class: 'asset' }, [
+    a.url ? el('img', { src: a.url, alt: a.name }) : el('div', { class: 'blank', textContent: a.name.replace(/^(the|a|an) /i, '').slice(0, 1).toUpperCase() }),
+    el('div', {}, [
+      el('strong', { textContent: a.name }),
+      el('textarea', { rows: 3, maxLength: 300, value: a.description, disabled: !!busy, 'aria-label': `What ${a.name} looks like`, onchange: (e) => act('Changing it', change)(a.id, { description: e.target.value }) }),
+      el('div', { class: 'row' }, [
+        el('button', { type: 'button', textContent: 'Use my own picture', 'aria-label': `Use my own picture of ${a.name}`, disabled: !!busy, onclick: () => pickFile('image/*', (file) => act('Adding your picture', own)(a.id, file)) }),
+        el('span', { class: 'hint', textContent: a.url ? 'Every scene copies this picture.' : 'The app draws this one first, and every scene copies it.' }),
+      ]),
+    ]),
+  ]);
   function fill() {
+    const all = list();
+    const story = all.filter((a) => a.written);
     box.replaceChildren(
-      el('div', { class: 'assets' }, list().map(card)),
+      ...(story.length ? [el('p', { class: 'hint', textContent: 'From your story. Change the words when somebody or a place should look different.' }), el('div', { class: 'assets' }, story.map(told))] : []),
+      el('div', { class: 'assets' }, all.filter((a) => !a.written).map(card)),
       el('div', { class: 'row' }, ADD.map(([kind, label, accept]) => el('button', {
         type: 'button', textContent: label, disabled: !!busy,
         onclick: () => (kind === 'character' ? (fill(), character()) : pickFile(accept, (file) => act(kind === 'video' ? 'Looking at the video' : 'Adding the picture', add)({ kind, name: file.name.replace(/\.\w+$/, ''), file }))),

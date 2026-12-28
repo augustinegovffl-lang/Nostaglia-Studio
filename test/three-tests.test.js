@@ -107,11 +107,16 @@ test('one button makes the tests, next to the same seconds from before, and meas
   const close = openPage();
   try {
     const from = comfy.log.length;
+    // Somebody filmed the first part themselves just before. The tests wait for it, and don't film it once more.
+    assert.equal((await call('POST', `/api/projects/${gaming.id}/runs`, { kind: 'take', sceneId: 'over' })).status, 202);
+    assert.equal((await call('POST', '/api/tests', { what: 'start', only: 'gaming' })).status, 200);
+    await until((now) => now.running?.step === 'Finishing what was started before' || !now.running, 'the tests to wait');
+    await until((now) => !now.running, 'the gaming test');
     assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 200);
     assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 409, 'one at a time');
     const seen = new Set();
     const made = await until((now) => { if (now.running) seen.add(now.running.id); return !now.running; }, 'the end of the tests');
-    assert.deepEqual([...seen], ['town', 'gaming', 'sizes']);
+    assert.deepEqual([...seen], ['town', 'sizes']);
     const [first, second] = made.tests;
     for (const t of [first, second]) {
       assert.equal(t.error, null, t.id);
@@ -124,7 +129,7 @@ test('one button makes the tests, next to the same seconds from before, and meas
     assert.deepEqual([first.width, first.height], [1080, 1920]);
     const story = store.getProject(first.project);
     assert.deepEqual(story.scenes.map((s) => s.narration), Object.values(DIRECTED)[0].slice(0, 3).map(([line]) => line));
-    assert.deepEqual(second.tries, [1, 1]);
+    assert.deepEqual(second.tries, [0, 1], 'what was filmed before the test is not one of its tries');
     // The town is drawn and needs no model. Then two parts, one clip to warm up, five sizes with the same words and seed, and the best one
     // once more.
     const clips = comfy.log.slice(from).map((g) => Object.values(g).find((n) => n.inputs.num_frames)?.inputs).filter(Boolean);

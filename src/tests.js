@@ -45,16 +45,27 @@ const oldest = (project, is) => (project?.exports ?? []).filter((x) => is(x) && 
 const projects = () => store.listProjects().map((p) => store.getProject(p.id)).filter(Boolean);
 
 // ---------- Making one ----------
-let now = null; // { ids, id, step, secondsLeft, stopping, error }
+let now = null; // { ids, id, step, secondsLeft, stopping, works: the video that is worked on for a test }
 
+const stopped = () => Object.assign(new Error('It was stopped.'), { stopped: true });
+// Something else may still be going on with a video, such as an older clip that is being made smooth, or what somebody started just before.
+async function over(projectId) {
+  while (activeRun(projectId)) {
+    if (now.stopping) throw stopped();
+    Object.assign(now, { step: 'Finishing what was started before', secondsLeft: null });
+    await pause(400);
+  }
+}
 // Has a video worked on, and waits until that is over.
 async function work(projectId, job) {
+  await over(projectId);
   startRun(projectId, job);
+  now.works = projectId;
   for (;;) {
     const mine = listRuns().find((r) => r.projectId === projectId);
-    if (now.stopping || mine?.status === 'stopped') throw Object.assign(new Error('It was stopped.'), { stopped: true });
+    if (now.stopping || mine?.status === 'stopped') throw stopped();
     if (mine?.status === 'failed') throw new Error(mine.error);
-    if (!mine || mine.status === 'done') return;
+    if (!mine || mine.status === 'done') { now.works = null; return; }
     Object.assign(now, { step: mine.step, secondsLeft: mine.secondsLeft });
     await pause(400);
   }
@@ -71,7 +82,7 @@ async function result(file, name, { speaks }) {
   const after = await cut(file, name);
   const seen = await measure(path.join(testsDir(), after));
   // It is cut in the middle of the film, so only what is wrong inside of these seconds counts.
-  const problems = filmProblems(seen, { speaks }).filter((p) => !['short', 'small'].includes(p.what)).map(inWords);
+  const problems = filmProblems(seen, { speaks, alone: !speaks }).filter((p) => !['short', 'small'].includes(p.what)).map(inWords);
   return { after, length: seen.seconds, width: seen.width, height: seen.height, problems };
 }
 
@@ -107,27 +118,32 @@ async function makeGaming() {
   save('gaming', { project: id });
   const was = oldest(look(), (x) => x.film && !x.take);
   if (was) save('gaming', { before: await cut(exportOf(look(), was), 'gaming-before.mp4') });
+  // What was filmed before the test does not count for its numbers.
+  await over(id);
+  const versionsOf = (part) => look().oneTake?.parts?.[part.id]?.versions ?? [];
+  const old = new Set(describeTake(look()).parts.flatMap(versionsOf).map((v) => v.file));
+  const triesOf = (part) => versionsOf(part).filter((v) => !old.has(v.file));
   // The first two parts are 10 seconds. What was filmed already is not filmed again, unless the hero wears the wrong clothes in it.
-  const missing = () => describeTake(look()).parts.slice(0, 2).find((p) => !p.clip || p.undressed);
+  const missing = async () => { await over(id); return describeTake(look()).parts.slice(0, 2).find((p) => !p.clip || p.undressed); };
   const filmed = [];
-  for (let part; (part = missing());) {
+  for (let part; (part = await missing());) {
     if (filmed.includes(part.id)) throw new Error('One part could not be filmed.');
     filmed.push(part.id);
     await work(id, { kind: 'take', sceneId: part.id });
     // The next part would only go on with what is wrong, so a person decides first.
     const { note } = describeTake(look()).parts.find((p) => p.id === part.id);
-    if (note) throw Object.assign(new Error(`The part "${part.title}" is not right after ${store.getProject(id).oneTake.parts[part.id].versions.length} tries. ${note} Look at it under your video. You can film it again there, or go on with it as it is.`), { doubt: true });
+    if (note) throw Object.assign(new Error(`The part "${part.title}" is not right after ${triesOf(part).length} tries. ${note} Look at it under your video. You can film it again there, or go on with it as it is.`), { doubt: true });
   }
   if (!describeTake(look()).film) await work(id, { kind: 'take', sceneId: 'join' });
   const project = look();
   const { film, parts } = describeTake(project);
   const made = await result(path.join(store.projectDir(id), 'media', film.url.split('/').pop()), 'gaming-after.mp4', { speaks: false });
-  const versions = parts.slice(0, 2).map((p) => project.oneTake.parts[p.id].versions);
+  const versions = parts.slice(0, 2).map(triesOf);
   const measured = versions.flat().map((v) => v.made?.measured).filter(Boolean);
   return {
     ...made, notes: parts.slice(0, 2).map((p) => p.note).filter(Boolean), tries: versions.map((v) => v.length),
     filming: Math.round(measured.reduce((n, m) => n + m.seconds, 0)), ...(measured.some((m) => m.mac) && { filmingMac: measured.map((m) => m.mac).filter(Boolean).sort((a, b) => b.most - a.most)[0] }),
-    clip: `${versions.at(-1).at(-1).made?.width}x${versions.at(-1).at(-1).made?.height}`, earlier: !filmed.length,
+    clip: ((v) => `${v?.width}x${v?.height}`)(versionsOf(parts[1]).at(-1).made), earlier: !filmed.length,
   };
 }
 
@@ -157,7 +173,8 @@ export function stopTests() {
   if (!now?.id) return;
   now.stopping = true;
   now.step = 'Stopping';
-  for (const p of store.listProjects()) if (activeRun(p.id) && [saved().town?.project, saved().gaming?.project, now.project].includes(p.id)) stopRun(p.id);
+  // What somebody started before the tests goes on.
+  if (now.works && activeRun(now.works)) stopRun(now.works);
 }
 async function makeAll(ids) {
   try {

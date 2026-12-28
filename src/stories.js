@@ -112,16 +112,22 @@ Write a new story for the new rule, built the same way but with none of the even
 - At least four times somebody speaks, in double quotes at the end of the line. The line says who it is: The mayor yelled, "Stop doing that!" Nobody speaks to say what we already know.
 - Everybody is somebody we can picture: the mayor, a teacher, my grandma, a bus driver, a goose. ${film ? 'No other names than the ones below' : 'No made-up names'} and no made-up noises.
 - At least one chase, one crash and one thing that goes completely out of control.
+- There is not much time, and one short line says what happens if the kid fails.
+- Somebody in town hopes that the kid fails, because they get something out of it. They help it along once.
+- The end is made of something small that was already there in the first lines, and that nobody thought about.
 - If it fits, use one of these jokes in your own way: ${memes.join('; or ')}.
 ${words ? `- All lines together are ${words.least} to ${words.most} words.\n` : ''}${OWN}
 ${film ? `\n${REGULARS}` : ''}
-First write a plan of six short lines:
-Want: the one small thing the kid wants.
+First write a plan of nine short lines:
+Want: the one small thing the kid wants, and until when.
+Lose: what happens if it goes wrong. Something silly that we can see.
+Rival: who hopes that the kid fails, and what they get out of it.
+Hidden: one small thing that is there from the beginning, and that decides the end.
 Trouble: who or what gets in the way, and where the kid runs or falls because of it.
 Oops: how that makes the kid break the rule by accident, and what happens right then.
 Worse: how the first fix breaks the rule again, bigger.
 Chaos: how the whole town ends up in it, and what it looks like from far away.
-End: how it goes quiet, who breaks the rule last, somebody nobody expected, and the new problem.
+End: how it goes quiet, how the hidden thing comes back, who breaks the rule last, somebody nobody expected, and the new problem.
 Then write the numbered lines and nothing else.`;
   return { system, user: `Rule: In this town, ${ruleOf(idea)}.\nWrite a plan and exactly ${count} lines.` };
 }
