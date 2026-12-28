@@ -1,6 +1,7 @@
 // The last steps of a clip that was filmed without the viewer's hand. The hand with the can is laid over it, always the same cut-out
 // from the approved picture, so it can't change, vanish or turn into something else, and nobody but the hero is ever in the clip.
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import { promisify } from 'node:util';
 import { COLOUR_TAGS, EXACT, FILM, NEWER, quiet, toned, videoCodec } from './film.js';
 import { FFMPEG, run } from './video.js';
@@ -15,13 +16,15 @@ const SWAY = {
 const FIST = { x: 0.57 * W, y: 0.63 * H };
 // How long the hand holds the can out, and then goes down with it, in seconds, and how far, in pixels.
 const [OFFER, DOWN, UP, OUT] = [0.6, 0.8, 34, 900];
+const MELT = 8; // pictures
 
 // hand: { file, x, y, width } on a picture of the size `on`, or null when there is none any more.
 // from: how much of the film is over before this clip, so that the hand goes on moving where it was in the clip before.
 // gives: the second at which the hero has taken the can. Just before, the hand holds it out and sinks out of the picture with it.
 // tone: how much red, green and blue it needs, see lightOff.
 // sound: the clip that the sound comes from, when this one has none. louder: by how many dB, see soundOff.
-export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, tone = null, sound = null, louder = 0 }) {
+// begin: the picture that it goes on from, when it was only filmed towards that one, see turnAround. It melts into the clip.
+export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, tone = null, sound = null, louder = 0, begin = null }) {
   const time = `(on-1)/${fps}`;
   const waves = (list) => list.map(([much, often, begin]) => `${much}*sin(2*PI*${often}*(${from}+${time})+${begin})`).join('+');
   // From 0 to 1 between two moments, gently.
@@ -37,19 +40,35 @@ export async function finishClip(clip, target, { hand = null, on, from = 0, give
   const corners = [[0, 0], [W, 0], [0, H], [W, H]].flatMap(([x, y], i) => { const [a, b] = corner(x, y); return [`x${i}='${a}'`, `y${i}='${b}'`]; }).join(':');
   const move = `perspective=${corners}:sense=destination:eval=frame`;
 
-  const filters = [`[0:v]fps=${fps},scale=${W}:${H}:force_original_aspect_ratio=increase:${EXACT},crop=${W}:${H},setsar=1,unsharp=5:5:0.4:5:5:0,format=gbrp${toned(tone)}[clip]`];
+  const fit = `scale=${W}:${H}:force_original_aspect_ratio=increase:${EXACT},crop=${W}:${H},setsar=1,unsharp=5:5:0.4:5:5:0`;
+  const filters = [`[0:v]fps=${fps},${fit},format=gbrp${toned(tone)}[${begin ? 'later' : 'clip'}]`];
   const inputs = ['-i', clip];
+  if (begin) {
+    filters.push(`[1:v]${fit},format=rgba,loop=${MELT}:1,settb=1/${fps},setpts=N,fade=out:0:${MELT}:alpha=1[begin]`, '[later][begin]overlay=format=gbrp:eof_action=pass[clip]');
+    inputs.push('-i', begin);
+  }
   if (hand) {
     inputs.push('-i', hand.file);
     const k = W / on.width;
     const [width, x, y] = [hand.width * k, hand.x * k, hand.y * k - (on.height * k - H) / 2].map(Math.round);
     filters.push(
-      `[1:v]format=gbrap,scale=${width}:-1:flags=bicubic,pad=${W * 3}:${H * 3}:${W + x}:${H + y}:color=black@0,crop=${W}:${H}:${W}:${H},format=yuva444p,loop=-1:1,settb=1/${fps},setpts=N,${move},format=gbrap[hand]`,
+      `[${inputs.length / 2 - 1}:v]format=gbrap,scale=${width}:-1:flags=bicubic,pad=${W * 3}:${H * 3}:${W + x}:${H + y}:color=black@0,crop=${W}:${H}:${W}:${H},format=yuva444p,loop=-1:1,settb=1/${fps},setpts=N,${move},format=gbrap[hand]`,
       `[clip][hand]overlay=format=gbrp:shortest=1,${NEWER}[v]`,
     );
   } else filters.push(`[clip]${NEWER}[v]`);
   if (sound) inputs.push('-i', sound);
   await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', `${sound ? inputs.length / 2 - 1 : 0}:a?`, ...await videoCodec('master'), ...COLOUR_TAGS, '-af', `volume=${louder}dB,alimiter=limit=0.89:level=0`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 600000 });
+}
+
+// Plays a clip from its end to its beginning.
+export async function turnAround(clip) {
+  const turned = `${clip}.turned.mp4`;
+  try {
+    await run(FFMPEG(), [...quiet, '-i', clip, '-vf', 'reverse', '-af', 'areverse', ...await videoCodec('master'), '-c:a', 'aac', '-b:a', '192k', turned], { timeoutMs: 600000 });
+    fs.renameSync(turned, clip);
+  } finally {
+    fs.rmSync(turned, { force: true });
+  }
 }
 
 // How much red, green and blue a clip needs to have the light of the picture that it starts on, in levels. The video model and the ways

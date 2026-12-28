@@ -418,3 +418,35 @@ test('the clothes stay the same in every part, also behind the can, and the can 
   const lost = await filmPart('bye', 'lost', 'lost', 'lost');
   assert.equal(lost.part.note, 'The can disappears from Gus\'s arms at 2.2 seconds.');
 });
+
+test('every other try films the handover backwards, and what is shown still goes on from the clip before', async () => {
+  begin({ parts: { over: saved().oneTake.parts.over } });
+  const usual = { ...comfy };
+  const place = ({ width: w, height: h }, colour, much = '') => ['-f', 'lavfi', '-i', `color=0x3a5a1c:s=${w}x${h}${much}`, '-vf', `drawbox=${w * 0.35}:${h * 0.3}:${w * 0.3}:${h * 0.4}:${colour}:fill`];
+  // The hero is a blue box, and with the can a red one.
+  comfy.paint = (inputs, target) => { ff(...place(inputs, '0xb01010'), '-frames:v', '1', target); return true; };
+  comfy.film = (inputs, target) => { ff(...place(inputs, '0x2040c0', `:r=24:d=${inputs.num_frames / 24}`), '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', target); return true; };
+  await filmPart('see', 0.3);
+  // These clips begin all in blue and end all in red.
+  comfy.film = ({ width, height, num_frames: n }, target) => {
+    const half = (colour) => ['-f', 'lavfi', '-i', `color=${colour}:s=${width}x${height}:r=24:d=${n / 48}`];
+    ff(...half('0x2030a0'), ...half('0xa03020'), '-f', 'lavfi', '-i', `anoisesrc=a=0.1:d=${n / 24}`, '-filter_complex', '[0][1]concat=n=2[v]', '-map', '[v]', '-map', '2:a', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', target);
+    return true;
+  };
+  const { made, from, part } = await filmPart('take', 0.3, 'two', 0.3);
+  Object.assign(comfy, { paint: usual.paint, film: usual.film });
+  assert.deepEqual([made, part.note], [['paint', 'film to the end', 'film to the end'], null]);
+  const [first, second] = comfy.log.slice(from + 1).map((graph) => [graph[1], graph[4]].map((n) => colourAt(path.join(dir, `up-${n.inputs.image}`), 560, 1000)));
+  const blue = ([r, , b]) => b > r + 60;
+  assert.deepEqual([first.map(blue), second.map(blue)], [[true, false], [false, true]], 'the second one starts on the painted picture and ends on the last one of the clip before');
+  const [there, back] = jobs(from).slice(1).map((j) => j.inputs.prompt);
+  assert.match(there, /picks up|reaches down/);
+  assert.match(back, /empty hands/);
+  const [a, b] = saved().oneTake.parts.take.versions;
+  const at = (name, second) => { const still = path.join(dir, 'moment.png'); ff('-ss', String(second), '-i', path.join(path.dirname(written()), 'media', name), '-frames:v', '1', still); return colourAt(still, 40, 40); };
+  assert.deepEqual([a, b].map(({ raw }) => [1, 4].map((second) => blue(at(raw, second)))), [[true, false], [false, true]], 'the second one is turned around');
+  // The green of the clip before melts into the red.
+  const [start, soon] = [at(b.file, 0), at(b.file, 1)];
+  assert.ok(start[1] > start[0], `green at first, not ${start}`);
+  assert.ok(soon[0] > soon[1] + 60, `and then red, not ${soon}`);
+});

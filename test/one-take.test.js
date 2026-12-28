@@ -83,6 +83,17 @@ test('the video model is never told about somebody else, or about the can as lon
   for (const { id } of storyOf(hill)) assert.doesNotMatch(wordsFor(hill, id), /jerrycan|below the bottom edge/);
 });
 
+test('a handover that is filmed backwards is told from its end, unless smoke or water would give it away', () => {
+  const back = (face) => wordsFor(hill, 'take', { brings: true, back: true, face });
+  assert.match(back(), /He hugs the big red metal jerrycan.* lowers the jerrycan.* below the bottom edge of the picture\. .* empty hands/);
+  assert.match(back({ y: 0.1, h: 0.16 }), /bends down and lowers the jerrycan/);
+  assert.match(back(), /The only sounds are soft wind\.$/);
+  assert.doesNotMatch(back(), /clink|picks up|viewer/);
+  const turned = (visual) => storyOf({ ...hill, scenes: [{ visual, motion: '' }] }, { brings: true }).filter((p) => p.turns).map((p) => p.id);
+  assert.deepEqual(turned(hill.scenes[0].visual), ['take']);
+  assert.deepEqual(turned('HERO sits in the Old Truck, thin steam rising from it.'), []);
+});
+
 test('somebody\'s own words are put the way the video model understands them', () => {
   assert.equal(inItsWords('Gus looks at the can in my hand and waves at me', hill, { holds: false }), 'The cartoon man looks at something just below the edge of the picture and waves at the camera.');
   assert.equal(inItsWords('he hugs the red can', hill, { holds: true }), 'He hugs the big red metal jerrycan.');
