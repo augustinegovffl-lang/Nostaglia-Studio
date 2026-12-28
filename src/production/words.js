@@ -44,5 +44,5 @@ export const bare = (name) => String(name).replace(/^(the|a|an|my) /i, '');
 export const scenesAt = (at) => `scene${at.length > 1 ? 's' : ''} ${list(at.map((i) => String(i + 1)))}`;
 
 // One thing that a stage found. at: the number of the scene, from 0. short: not worth filming like this. soft: only the words were
-// compared, so somebody who understands them may know better.
-export const fault = (text, { at = null, short = false, soft = false } = {}) => ({ text, short, ...(soft && { soft }), ...(at !== null && { at }) });
+// compared, so somebody who understands them may know better. lines: only the words of these lines are wrong, from 0.
+export const fault = (text, { at = null, short = false, soft = false, lines = null } = {}) => ({ text, short, ...(soft && { soft }), ...(lines && { lines }), ...(at !== null && { at }) });

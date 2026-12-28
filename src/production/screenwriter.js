@@ -37,15 +37,35 @@ Write a new story for the user's idea, built the same way, but with none of the 
   const rest = (answer) => (/^[ \t>*#-]*Who[ \t*]*:/im.test(answer) && !/^[ \t>*#-]*1[.):]/m.test(answer) ? {
     user: `Idea: ${idea}\n\nThe plan is finished and stays as it is:\n${answer.trim().replace(/\n+Lines:\s*$/i, '')}\n\nNow write exactly ${count} lines for it, numbered from 1 to ${count}, in the form of the lines in the example. Write nothing else. Your answer begins with "1. ${silent ? '' : '['}".`,
   } : null);
-  return { system, user: `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines. You are only finished after line ${count}.`, rest };
+  return { system, user: `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines. You are only finished after line ${count}.`, rest, mend: (story, found) => mendPrompt(story, found, brief) };
+}
+
+// When nothing but the words of a few lines is wrong, only these lines are written again, so a good story doesn't get lost over a long
+// sentence. Gives the question, and read(answer), which puts the new lines into the story. Null when more is wrong.
+function mendPrompt(story, found, { least, most, silent }) {
+  const wrong = found.filter((f) => !f.soft); // somebody who listens tells later whether the others are true
+  const at = [...new Set(wrong.flatMap((f) => f.lines ?? []))].sort((a, b) => a - b);
+  if (!at.length || at.length > story.lines.length / 2 || wrong.some((f) => !f.lines)) return null;
+  const said = (l) => (l.say ? `[${l.say}] ${l.text}` : l.text);
+  return {
+    max_tokens: 40 + at.length * 50, temp: 0.4,
+    system: `You correct single lines of a story that somebody tells in a short video. The story is good and stays the same, with the same people, things and events. A new line says the same as the old one, in one whole sentence of ${least} to ${most} words, the way somebody says it to a friend, and it fits between the line before and the line after it.`,
+    user: `The story:\n${story.lines.map((l, i) => `${i + 1}. ${said(l)}`).join('\n')}\n\nWhat is wrong:\n${wrong.map((f) => `- ${f.text}`).join('\n')}\n\nWrite only ${numbers(at)} again. Begin each with its number${silent ? '' : ' and, in square brackets, how the narrator says it'}. Write nothing else.`,
+    read(answer) {
+      const made = readLines(answer).filter((l) => at.includes(l.n - 1));
+      if (!made.length) return null;
+      return { ...story, lines: story.lines.map((l, i) => { const { text, say } = made.find((m) => m.n === i + 1) ?? {}; return text ? { ...l, text, say: say || l.say } : l; }) };
+    },
+  };
 }
 
 const tidy = (line) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
+// The numbered lines of an answer: [{ n, say, text }].
+const readLines = (answer) => [...answer.matchAll(/^[ \t>*#-]*(\d+)[.):][ \t*]*(?:\[([^\]\n]*)\]|\(([^)\n]*)\))?[ \t*]*(.+)$/gm)]
+  .map(([, n, cue, other, text]) => ({ n: Number(n), say: tidy(cue ?? other ?? '').toLowerCase().slice(0, 60), text: tidy(text).replace(/^"([^"]*)"$/, '$1') })).filter((l) => l.text);
 // Gives { shape, title, who, others, want, …, lines: [{ job, text, say }] }, or null when there is no story in the answer.
 export function readScript(answer, count, shape = 'plan') {
-  const lines = [...answer.matchAll(/^[ \t>*#-]*\d+[.):][ \t*]*(?:\[([^\]\n]*)\]|\(([^)\n]*)\))?[ \t*]*(.+)$/gm)]
-    .map(([, cue, other, text]) => ({ say: tidy(cue ?? other ?? '').toLowerCase().slice(0, 60), text: tidy(text).replace(/^"([^"]*)"$/, '$1') }))
-    .filter((l) => l.text).slice(0, count);
+  const lines = readLines(answer).slice(0, count).map(({ say, text }) => ({ say, text }));
   if (lines.length < Math.ceil(count * 0.6)) return null;
   const jobs = jobsFor(lines.length, SHAPES[shape]);
   return { ...readStory(answer.slice(0, answer.search(/^[ \t>*#-]*1[.):]/m)), shape), lines: lines.map((l, i) => ({ job: jobs[i], ...l })) };
@@ -87,18 +107,18 @@ export default {
   check({ idea, story, count, least, most, silent, firstPerson, remembers }, lines) {
     const found = [];
     // what: ends so that "line 3" or "lines 3 and 4" can follow it.
-    const say = (at, what, fix) => at.length && found.push(fault(`${what} ${numbers(at)}. ${fix}`, { at: at[0] }));
+    const say = (at, what, fix) => at.length && found.push(fault(`${what} ${numbers(at)}. ${fix}`, { at: at[0], lines: at }));
     const texts = lines.map((l) => l.text);
     const all = texts.join(' ');
     if (lines.length < count) found.push(fault(`It has ${lines.length} lines. Write exactly ${count}.`, { short: lines.length < count * 0.7 }));
     say(where(texts, (t) => howMany(t) < Math.max(3, least - 1)), 'Too short to be a whole sentence:', `Say who does what, in ${least} to ${most} words.`);
     say(where(texts, (t) => howMany(t) > most + 2), 'Too long to be said in the time of one scene:', `Use at most ${most} words.`);
-    if (texts[0] && WEAK.test(texts[0])) found.push(fault(`Line 1 makes nobody curious: "${texts[0]}" Start in the middle of the strangest moment of the story.`, { at: 0 }));
+    if (texts[0] && WEAK.test(texts[0])) found.push(fault(`Line 1 makes nobody curious: "${texts[0]}" Start in the middle of the strangest moment of the story.`, { at: 0, lines: [0] }));
     say(where(texts, (t) => GRAND.test(t)), 'There are big empty words in', 'Say exactly what happens instead.');
     say(where(texts, (t) => STIFF.test(t)), 'Words that nobody says out loud are in', 'Say it the way a friend would: "tried" and not "attempted", "took apart" and not "dismantled".');
     const told = where(texts, (t) => FEELS.test(t));
     if (told.length > 1) say(told, 'Feelings are only named in', 'Show them with something that somebody does.');
-    if (texts.length > 1 && LESSON.test(texts.at(-1))) found.push(fault(`The last line is a lesson or a question: "${texts.at(-1)}" Say what is different now.`, { at: texts.length - 1 }));
+    if (texts.length > 1 && LESSON.test(texts.at(-1))) found.push(fault(`The last line is a lesson or a question: "${texts.at(-1)}" Say what is different now.`, { at: texts.length - 1, lines: [texts.length - 1] }));
     const starts = texts.map((t) => plain(t).split(' ')[0]);
     const usual = starts.find((w) => starts.filter((x) => x === w).length > Math.max(2, texts.length / 2));
     if (usual) found.push(fault(`More than half of the lines begin with "${usual}". Begin them differently.`));

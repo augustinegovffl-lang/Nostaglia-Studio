@@ -200,13 +200,15 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   if (plan) return { ...await planVideo({ idea, count, options, brief, shape: plan.shape }, { ask: readyWriter(plan) }), ready: true };
   let costUsd = 0;
   let failed = null;
+  // A story takes many questions, and none is asked after somebody pressed Stop.
+  const going = (tell) => async (prompt) => { if (stopped()) throw new Error('it was stopped'); return tell(prompt); };
   // Somebody's own script only needs pictures, which the free writer thinks up.
-  const all = writers(id, onStop).filter((w) => !script || w.name === 'gemma');
+  const all = writers(id, onStop).filter((w) => !script || w.name === 'gemma').map((w) => ({ ...w, ask: going(w.ask) }));
   const by = (writer) => (prompt, read, look, tries = writer.tries) => write(prompt, read, look, { ...writer, tries });
   for (const [n, writer] of all.entries()) {
     try {
       const story = brief?.direction
-        ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped, onStep, drafts: writer.drafts })
+        ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop, stopped), stopped, onStep, drafts: writer.drafts })
         : !isShort(options)
         ? await writePictures({ idea, count, options, brief, people, uses, opening, learned: [...learned, ...careful] }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
@@ -235,9 +237,18 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
       if (!best) throw err;
       break;
     }
-    const story = read(answer);
+    let story = read(answer);
     if (!story) continue;
-    const found = await look(story);
+    let found = await look(story);
+    // Where only single lines are wrong, the rest stays as it is, see mendPrompt in production/screenwriter.js.
+    for (let turn = 0; turn < 2; turn += 1) {
+      const mend = prompt.mend?.(story, found);
+      if (!mend || !more(mend.system, mend.user)) break;
+      const better = mend.read(await tell(mend).catch(() => ''));
+      const left = better && await look(better);
+      if (!left || left.length > found.length) break;
+      [story, found] = [better, left];
+    }
     if (!best || found.length < best.found.length) best = { story, found };
     if (!found.length || attempt === tries - 1) break;
     next = again(prompt, answer, found);
@@ -247,12 +258,16 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
 }
 
 // Hears the lines of a story without knowing the plan. Always the free writer, whoever wrote them, so it costs nothing.
-const listener = (onStop) => {
+const listener = (onStop, stopped) => {
   const model = writerModelDir();
-  return model && ((prompt) => ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL'))).catch((err) => {
-    console.error(err.message);
-    return null;
-  }));
+  if (!model) return null;
+  return async (prompt) => {
+    if (stopped()) return null;
+    return ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL'))).catch((err) => {
+      console.error(err.message);
+      return null;
+    });
+  };
 };
 
 async function writePictures({ idea, count, options, brief, people, uses = [], opening, learned }, writer) {

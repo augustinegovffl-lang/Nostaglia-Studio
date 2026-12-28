@@ -494,6 +494,31 @@ test('a writer that stops after the plan gets it back and writes the lines for i
   assert.deepEqual([p.story.who.name, p.story.found, p.scenes.map((s) => s.narration)], ['Otto', [], SNAIL.shots.map((s) => s.line)]);
 });
 
+test('a line that is too long or stiff is written again alone, and the rest of the story stays', async () => {
+  const good = SNAIL.shots[2].line;
+  const shots = SNAIL.shots.map((s, i) => (i === 2 ? { ...s, line: 'So Otto attempted to let go, crashes into the prizes and wears the cup.' } : s));
+  tools.setAnswer(JSON.stringify({ ...SNAIL, shots, mend: { 1: '[loud] Nobody asked for this line.', 3: `[fast] ${good}` } }));
+  tools.asked();
+  const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+  const asked = tools.asked();
+  const small = asked.find((q) => q.includes('You correct single lines'));
+  assert.match(small, /3\. \[\w+\] So Otto attempted to let go[^]*- Words that nobody says out loud are in line 3\.[^]*Write only line 3 again/);
+  assert.deepEqual([p.scenes.map((s) => s.narration), p.story.found], [SNAIL.shots.map((s) => s.line), []], 'only the faulty line is another one');
+  assert.equal(asked.filter((q) => /Write the plan, and then/.test(q)).length, 3, 'no story was written as a whole again');
+});
+
+test('after Stop the writer is asked nothing more', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  tools.asked();
+  const p = await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+  const runNow = async () => (await call('GET', '/api/status')).runs.find((r) => r.projectId === p.id);
+  while (!(await runNow())?.step?.startsWith('Writing story 1')) await new Promise((r) => { setTimeout(r, 10); });
+  await call('POST', `/api/projects/${p.id}/stop`);
+  while (['queued', 'running'].includes((await runNow()).status)) await new Promise((r) => { setTimeout(r, 10); });
+  assert.equal((await runNow()).status, 'stopped');
+  assert.ok(tools.asked().length <= 1, 'only the question that was open');
+});
+
 test('a story without a plot stops before the pictures, and the page says why', async () => {
   tools.setAnswer(JSON.stringify({ ...SNAIL, plan: { ...SNAIL.plan, Want: 'fun', Ending: 'yes' } }));
   const from = comfy.log.length;

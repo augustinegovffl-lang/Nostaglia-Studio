@@ -15,6 +15,7 @@ const comfy = await fakeComfy(dir);
 const { plan, asked, close } = await fakeEleven(dir);
 const { createServer } = await import('../server.js');
 const { VOICED, voiceFor } = await import('../src/voices.js');
+const { perform } = await import('../src/elevenlabs.js');
 const { pulseOf } = await import('../src/takes.js');
 const { spokenOnly } = await import('../src/narration.js');
 const server = createServer().listen(0, '127.0.0.1');
@@ -130,6 +131,12 @@ test('a voice that can not be asked right now is tried again with the next video
   assert.equal(asked.at(-1).text.split('\n').length, 1, 'the other lines were kept');
   assert.ok(p.scenes.every((s) => p.media[s.id].speech.by === 'eleven'));
   assert.deepEqual(p.exports[0].warnings || [], []);
+});
+
+test('what ElevenLabs calls a problem is passed on, but nothing that was sent', async () => {
+  plan.refuse = 'model_not_found';
+  await assert.rejects(perform('My words.', path.join(dir, 'refused.mp3'), undefined, { id: 'v1', name: 'Sean' }), { message: 'ElevenLabs had a problem (400, model_not_found)' });
+  plan.refuse = '';
 });
 
 test('stopping costs nothing: a video that is stopped before its voice asks for none, and one that goes on pays only once', async () => {

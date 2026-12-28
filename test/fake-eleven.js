@@ -45,6 +45,7 @@ export async function fakeEleven(dir) {
     if (req.url.startsWith('/v1/voices/add/')) { const id = req.url.split('/').at(-1); plan.added.push(id); return json(200, { voice_id: id }); }
     if (req.url.startsWith('/v1/voices/')) return json(200, { preview_url: `${process.env.NOSTALGIA_ELEVENLABS_URL}/sample/x.mp3` });
     if (plan.busy) { plan.busy -= 1; return json(429, { detail: { status: 'too_many_concurrent_requests' } }); }
+    if (plan.refuse) return json(400, { detail: { status: plan.refuse, message: `${JSON.parse(Buffer.concat(chunks)).text} is refused` } });
     const id = req.url.split('/')[3];
     if (plan.strict && !plan.added.includes(id)) return json(404, { detail: { status: 'voice_not_found' } });
     asked.push({ url: req.url, voice: id, ...JSON.parse(Buffer.concat(chunks)) });

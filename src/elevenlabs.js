@@ -58,7 +58,9 @@ async function ask(key, method, url, body, signal) {
     // It never began, so asking again costs nothing.
     if ([429, 503].includes(res.status) && turn < AGAIN.length) { await pause(AGAIN[turn], undefined, { signal }).catch(() => {}); continue; }
     if (res.status === 429) throw problem('ElevenLabs is busy. Try again in a minute');
-    throw Object.assign(problem(`ElevenLabs had a problem (${res.status})`), { gone: res.status === 404 || /voice_(not_found|does_not_exist)/i.test(what) });
+    // Its own short name for the problem, such as "model_not_found", helps whoever has to find the reason.
+    const name = [detail?.status, detail?.code].find((n) => /^[a-z]+(_[a-z]+)*$/.test(n));
+    throw Object.assign(problem(`ElevenLabs had a problem (${[res.status, name].filter(Boolean).join(', ')})`), { gone: res.status === 404 || /voice_(not_found|does_not_exist)/i.test(what) });
   }
 }
 const call = async (...request) => (await ask(...request)).json();

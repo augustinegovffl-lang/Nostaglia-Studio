@@ -146,7 +146,7 @@ For any character and any place. **Open the scene editor** starts with one empty
 - **The first picture of a scene** can be your own picture as it is, your own picture with the character put into it, a new one from your words, or the last moment of the scene before.
 - **Directing:** say what happens in your own words, press a moment such as "A hug", or choose from the lists: the face at the start and what it becomes, eyes, body, your own movement and your hands. The words behind every choice are in `public/scene-words.js`.
 - **Your words and the reaction:** the clip is made with the reaction at one moment, and the voice is placed so that it lands there. Moving the voice never makes a clip again. **Play it with the words** plays both before the video is joined.
-- **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832, the most a 24 GB Mac can do well, and enlarged to 1080x1920.
+- **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832 and enlarged to 1080x1920. **Tests** finds out whether your Mac can film them sharper.
 - **Photos of real people** are only zoomed. The face finder also finds faces of made-up characters, so you can say that nobody in a picture is real.
 
 ## Install or update on a Mac
