@@ -23,10 +23,9 @@ export const LIMITS = {
 };
 
 export const LOOKS = {
-  // light: what this look brings along where the words of a picture have no light of their own, see lookIn.
   film: {
     label: 'Realistic film', writer: 'a photorealistic film shot on 35mm, in the light of the hour in which it happens',
-    prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.', light: 'warm late afternoon light, ',
+    prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.',
   },
   camcorder: { label: '90s home video', prompt: 'Looks like a frame from a 1990s family camcorder tape: soft focus, slightly washed colours, gentle video noise, natural room light.' },
   super8: { label: 'Super 8', prompt: 'Looks like Super 8 home movie film: warm faded colours, heavy fine grain, soft edges, glowing highlights.' },
@@ -305,15 +304,6 @@ export function period(year, visual) {
   return [`The year is ${year}. Everything there is ordinary, used and from that time.`, ...objects].join(' ');
 }
 
-// The words of a look. words: what else the picture model reads. empty: nobody is in the picture. lit: it has a light of its own.
-// "Warm late afternoon light" would bring the sun into a living room at night.
-const OWN_LIGHT = /\b(nights?|midnight|evenings?|dusk|twilight|dawn|sunrise|mornings?|noon|midday|moon\w*|starlight|dark(ness)?|candle\w*|lamps?|lamplight|lanterns?|torch(es)?|flashlights?|neon|spotlights?|bulbs?|overhead|fluorescent|street ?lights?|tree lights|christmas lights|fairy lights|fire(light|place)?|campfire|glow\w*|overcast|grey light|foggy|misty|storm\w*|rain\w*|snow\w*)\b/i;
-export function lookIn(options, words, { empty = false, lit = OWN_LIGHT.test(words) } = {}) {
-  const { prompt, place, light } = LOOKS[options.look];
-  const style = (empty && place) || prompt;
-  return light && lit ? style.replace(light, '') : style;
-}
-
 export function picturePrompt(scene, options, withReference, sheets) {
   if (options.kind === 'nostalgia') {
     return heroPicturePrompt({ visual: scene.visual, hero: options.people, light: options.light, sheets, nameIn, noText: NO_TEXT });
@@ -328,7 +318,8 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  const style = lookIn(options, `${reference} ${visual}`, { empty: scene.plan?.who.length === 0 });
+  const look = LOOKS[options.look];
+  const style = (scene.plan?.who.length === 0 && look.place) || look.prompt;
   return [reference, pointOfView(options, visual), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
@@ -352,7 +343,8 @@ export const editPrompt = (instruction, shown) => [
 ].filter(Boolean).join(' ');
 
 export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneClipPrompt(scene, options) : options.kind === 'nostalgia' ? heroClipPrompt(scene, next) : [
-  'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
+  // A scene with nobody in it does not hear of faces and hands, because a video model shows what it reads.
+  `Animate the starting image exactly as it appears. Everything keeps the same ${scene.plan?.who.length === 0 && !/\bhands?\b/i.test(scene.visual) ? '' : 'faces, hands, '}colours, shapes and size from the first frame to the last.`,
   'One continuous shot, no cuts, no scene change.',
   isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
   // A scene that was planned already says how the camera moves.

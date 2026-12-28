@@ -13,7 +13,7 @@ import { lookAtPicture } from './look.js';
 import { bare, content, shared, whatIs } from './production/words.js';
 import { mediaDir } from './shot-files.js';
 import { newId } from './storage.js';
-import { fingerprint, isDrawn, lookIn, NO_TEXT, period, PERSON_LOOK } from './storyboard.js';
+import { fingerprint, isDrawn, LOOKS, NO_TEXT, period, PERSON_LOOK } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
 export const KINDS = ['image', 'video', 'character'];
@@ -172,7 +172,7 @@ export const sheetPrompt = ({ kind, name, description, past }, options) => [
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`
     : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(description)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${(kindOf(description) ?? kindOf(name)) === 'person' ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}, on a plain light grey background with nothing else.`,
-  past && period(options.year, description), lookIn(options, description, { empty: kind === 'place' }), options.style, NO_TEXT,
+  past && period(options.year, description), (kind === 'place' && LOOKS[options.look].place) || LOOKS[options.look].prompt, options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
 const styleOf = (project) => {
@@ -198,6 +198,7 @@ export async function cutNear(project, file) {
 }
 
 const HELD = /\b(hands?|paws?|arms?|mouth|teeth|beak|head|shoulders?|lap)\b/i;
+const SEVERAL = /^(the )?(two|three|four|both|some|many|several|a few|a pair)\b|[^su]s$/i;
 // What a picture is copied from: as many pictures as the engine takes, and a sentence for each. other: { file, says, first }, which
 // comes last, when there is room, or first.
 // near: which of them have to be cut closer first. The picture model keeps the distance from which the picture of a place was seen,
@@ -230,7 +231,7 @@ export function referencesFor(project, scene, other, limit = 2) {
   wanted.splice(limit);
   const told = [...cast, ...places].filter((a) => a.description).map((a) => `${a.name}: ${a.description.replace(/[.!]*$/, '.')}`);
   // What lies in the picture of a place and is in somebody's hand now would be there twice.
-  const held = (scene.plan?.things ?? []).filter((t) => HELD.test(t.where) && places.some((p) => shared(t.what, p.description).length >= Math.max(1, content(t.what).size)));
+  const held = (scene.plan?.things ?? []).filter((t) => HELD.test(t.where) && !SEVERAL.test(t.what) && places.some((p) => shared(t.what, p.description).length >= Math.max(1, content(t.what).size)));
   const once = held.map((t) => `There is exactly one ${bare(t.what)} in the new picture, ${t.where}.`);
   if (!cast.length && !places.length && !style) return null;
   return {
