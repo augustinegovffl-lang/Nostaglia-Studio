@@ -131,7 +131,7 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
         // The finished film is right above, with its own button to save it.
         t.finished ? null : el('div', { class: 'screen' }, [
           player(t, done),
-          done.length ? el('p', { class: 'hint' }, [el('a', { href: newest(t, done), download: fileName(`, ${done.length * 5} seconds`), textContent: `Save ${done.length > 1 ? 'these' : 'the first'} ${done.length * 5} seconds` })]) : null,
+          done.length ? el('p', { class: 'hint' }, [el('a', { class: 'text', href: newest(t, done), download: fileName(`, ${done.length * 5} seconds`), textContent: `Save ${done.length > 1 ? 'these' : 'the first'} ${done.length * 5} seconds` })]) : null,
         ]),
         el('div', {}, [
           ...next(t, done, able).filter(Boolean),
