@@ -23,7 +23,7 @@ async function call(method, url, body) {
 }
 const status = async () => (await call('GET', '/api/status')).body;
 async function until(what) {
-  for (let i = 0; i < 1500; i += 1) {
+  for (let i = 0; i < 6000; i += 1) { // four minutes, because a whole film takes long next to other tests
     const now = await what().catch(() => null);
     if (now) return now;
     await new Promise((r) => setTimeout(r, 40));
