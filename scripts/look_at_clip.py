@@ -7,7 +7,7 @@ Reads JSON on stdin:
     last    if given, a picture of how the clip should end
     covered true when only the face and the headwear can be compared, because the clothes are new or something is held in front of them
     dressed if given, a picture of the same place that shows the character with the right clothes
-    chest   false when something is held in front of the chest, so that of the clothes only those on the legs can be compared
+    chest   false when something is held in front of the chest, so that of the clothes only the lower legs can be compared
 and prints JSON:
     hero    the face in the picture of the character, or null
     frames  for every picture: {"faces": [...], "place": how much the place is still that of the first picture, 0 to 1,
@@ -55,11 +55,11 @@ def looks(image, face):
 
 
 # What is worn on the chest and on the legs, each only when at least half of it is in the picture.
-CHEST, LEGS = (0.1, 1.25, 0.9, 2.1), (0, 2.4, 1, 3.4)
+CHEST, LEGS, LOWER = (0.1, 1.25, 0.9, 2.1), (0, 2.4, 1, 3.4), (0, 3, 1, 4)
 
 
 def clothes(image, face):
-    parts = (CHEST if job.get("chest", True) else None, LEGS)
+    parts = (CHEST, LEGS) if job.get("chest", True) else (None, LOWER)
     return [colours(image, face, *part) if part and face[1] + (part[1] + part[3]) / 2 * face[3] < height else None for part in parts]
 
 

@@ -198,7 +198,7 @@ async function handover({ project, before, hero, paint, tell, tries }) {
     tell('Looking at the picture');
     const file = raw.replace('-raw', '');
     await keepPlace(at(project, raw), at(project, frame), at(project, file), { also: hero, size: GIVE });
-    // The can hides the chest, so of the clothes only the legs are compared. Without anything new in the picture there is no can in it.
+    // The can hides the chest, so of the clothes only the legs are compared. Without anything new in his arms there is no can.
     const seen = await compare(project, frame, file, hero, { dressed: at(project, frame), chest: false, last: at(project, file) });
     if (looksRight(seen) && (!seen || seen.frames[1].there !== undefined)) return file;
   }

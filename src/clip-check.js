@@ -20,7 +20,7 @@ export const canWatch = () => fs.existsSync(narratorPython());
 //   last   how the clip should end, when something new comes into it
 //   covered    the clothes are new, or something is held in front of them, so only the face and what is on the head have to be the same
 //   dressed    a picture of the same place with the hero in the right clothes
-//   chest      whether the clothes on the chest can be compared with it, or only those on the legs
+//   chest      whether the clothes on the chest can be compared with it, or only the lower legs
 //   pictures   a few pictures instead of a clip
 export async function watchClip({ clip, pictures = null, hero, last = null, covered = false, dressed = null, chest = !covered }) {
   if (!canWatch()) return null;
