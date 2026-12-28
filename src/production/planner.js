@@ -1,7 +1,7 @@
 // Stage 3, the storyboard planner. Gives every line one scene with a defined start, one action and an end, in one of a few places.
 // Gets the story with its lines. Gives scene.plan for every scene, see cleanPlan, and the words that the picture model reads.
 import { cleanMove, cleanSize, framing, MOVES } from './camera.js';
-import { fault, howMany, list, plain, sentence, shared, alike } from './words.js';
+import { alike, bare, fault, howMany, list, plain, sentence, shared } from './words.js';
 
 const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const MOST = { who: 3, things: 4 };
@@ -132,7 +132,7 @@ export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
   const things = plan.things.filter((t) => shared(t.what, plan.start).length < Math.min(2, howMany(t.what))).map((t) => sentence(`${t.what} ${t.where}`));
   return [
     start, ...things,
-    MANY.test([start, ...things].join(' ')) ? plan.who.map((w) => `There is only one ${w.replace(/^(the|a|an|my) /i, '')}.`).join(' ')
+    MANY.test([start, ...things].join(' ')) ? plan.who.map((w) => `There is only one ${bare(w)}.`).join(' ')
       : plan.who.length ? `Only ${who} ${plan.who.length > 1 ? 'are' : 'is'} in the picture, and nobody else.` : firstPerson ? '' : 'Nobody is in the picture.',
     plan.feeling && plan.who.length && sentence(`the face ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}shows: ${plan.feeling}`),
     plan.place && `The place is ${plan.place}.`,

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanReference, output, probe, quiet } from './film.js';
 import { lookAtPicture } from './look.js';
+import { bare } from './production/words.js';
 import { mediaDir } from './shot-files.js';
 import { newId } from './storage.js';
 import { fingerprint, isDrawn, LOOKS, NO_TEXT, PERSON_LOOK } from './storyboard.js';
@@ -179,7 +180,7 @@ export function referencesFor(project, scene, other, limit = 2) {
     ...cast.filter((a) => a.file || a.made).map((a) => ({
       file: pictureOf(a, project.options),
       says: (n) => (!a.file
-        ? `Image ${n} shows ${a.name} alone. There is exactly one ${a.name} in the new picture, with the same face, colours, markings, clothes and proportions as in image ${n}.`
+        ? `Image ${n} shows ${a.name} alone. There is exactly one ${bare(a.name)} in the new picture, with the same face, colours, markings, clothes and proportions as in image ${n}.`
         : `Image ${n} shows ${a.name}. Keep ${a.name} exactly as recognisable as in image ${n}: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image ${n}.`),
     })),
     ...places.filter((a) => a.made).map((a) => ({

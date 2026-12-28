@@ -21,7 +21,7 @@ import { isNarrated } from './narration.js';
 import { risksOf } from './production/animation.js';
 import { framing, moving, MOVES } from './production/camera.js';
 import { inspect } from './production/index.js';
-import { list, sentence } from './production/words.js';
+import { bare, list, sentence } from './production/words.js';
 import { causeOf, isStuck, stepsOf } from './repair.js';
 import { said as writeDown } from './record.js';
 import { castOf } from './scene-maker.js';
@@ -172,7 +172,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
   const next = { visual: scene.visual, motion: scene.motion, plan: scene.plan && structuredClone(scene.plan), edit: { ...scene.edit }, ...again };
   const { plan } = next;
   const who = plan?.who ?? [];
-  const all = list(who.map((w, i) => (i ? `one ${w}` : w)));
+  const all = list(who.map((w, i) => (i ? `one ${bare(w)}` : bare(w))));
   if (!said.edited && steps.has('picture')) {
     if (has('frame') && plan) {
       const size = NEARER[choices.frame]?.[plan.size] ?? SIZES.find((s) => s !== plan.size);
@@ -206,7 +206,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
 }
 // What is wrong, for the writer who plans the scene again.
 const WRONG = {
-  twice: (plan) => `The picture model drew somebody twice or left somebody out. There should be exactly ${plan.who.length ? `one ${list(plan.who.map((w, i) => (i ? `one ${w}` : w)))}` : 'nobody'}.`,
+  twice: (plan) => `The picture model drew somebody twice or left somebody out. There should be exactly ${plan.who.length ? `one ${list(plan.who.map((w, i) => (i ? `one ${bare(w)}` : bare(w))))}` : 'nobody'}.`,
   look: (plan) => `${list(plan.who) || 'Somebody'} came out with another look. Show them from closer and from the front.`,
   place: (plan) => `The place did not look like ${plan.place || 'it should'}. Name two things that stand there.`,
   frame: (_, choice) => `It is ${choice === 'further' ? 'too close' : 'too far away'}.`,
@@ -261,7 +261,7 @@ function lookClosely(project, scene, i) {
   if (!plan) return [];
   const before = project.scenes[i - 1]?.plan;
   return [
-    plan.who.length ? `There is exactly one ${list(plan.who.map((n, k) => (k ? `one ${n}` : n)))}, and nobody else.` : 'Nobody is in it.',
+    plan.who.length ? `There is exactly one ${list(plan.who.map((n, k) => (k ? `one ${bare(n)}` : bare(n))))}, and nobody else.` : 'Nobody is in it.',
     ...plan.things.slice(0, 2).map((t) => `${sentence(t.what).replace(/\.$/, '')}: ${t.where}.`),
     plan.end && `At the end: ${plan.end.replace(/[.]*$/, '.')}`,
     before && before.place === plan.place && before.end && `It goes on from: ${before.end.replace(/[.]*$/, '.')}`,

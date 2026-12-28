@@ -312,7 +312,7 @@ test('a planned video keeps its story, and every scene knows how it starts and e
   const sheets = jobs.filter((j) => !j.image);
   assert.deepEqual(sheets.map((j) => j.prompt.slice(0, 20)), ['a tiny green snail w', 'A grassy hill with a', 'a tall thin man with']);
   assert.equal(jobs.length, 7);
-  assert.ok(jobs.filter((j) => j.image).every((j) => /There is exactly one (Otto|the broom man) in the new picture/.test(j.prompt) && !/Use image \d only as the reference for the people/.test(j.prompt)));
+  assert.ok(jobs.filter((j) => j.image).every((j) => /There is exactly one (Otto|broom man) in the new picture/.test(j.prompt) && !/Use image \d only as the reference for the people/.test(j.prompt)));
   assert.deepEqual(p.assets.map((a) => [a.kind, a.name, a.written]), [['character', 'Otto', true], ['character', 'the broom man', true], ['place', 'the finish line', true]]);
   // The page sends the scenes back as it got them.
   const saved = await call('PUT', `/api/projects/${p.id}`, { scenes: p.scenes });
