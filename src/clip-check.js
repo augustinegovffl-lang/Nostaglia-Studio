@@ -32,7 +32,7 @@ export async function watchClip({ clip, pictures = null, hero, last = null, with
     if (pictures) for (const [i, file] of pictures.entries()) await still(file, `at-${i}.png`);
     else await run(FFMPEG(), [...quiet, '-i', clip, '-vf', `fps=${RATE},${fit}`, '-q:v', '2', path.join(workDir, 'at-%03d.jpg')]);
     const frames = fs.readdirSync(workDir).filter((f) => f.startsWith('at-')).sort().map((f) => path.join(workDir, f));
-    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, chest, ...(last && { last: await still(last, 'last.png') }), ...(without && { without: await still(without, 'without.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
+    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, chest, still: !!pictures, ...(last && { last: await still(last, 'last.png') }), ...(without && { without: await still(without, 'without.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
     return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify(job))).trim().split('\n').pop());
   } catch (err) {
     console.error(err);
@@ -125,8 +125,8 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
   const down = heroes.slice(0, Math.max(0, arrived)).map((h) => (h && from ? (h.y - from.y) / from.h : 0));
   const lowest = down.findIndex((d) => d > 0.4 && d === Math.max(...down));
   const meets = arrived < 0 ? null : at(Math.min(arrived, ...(shown >= 0 ? [Math.max(0, shown - 1)] : []), ...(lowest >= 0 ? [lowest] : [])));
-  // The clothes may have some of its colours, so up to 0.6 is left when it has gone. For a moment an arm may hide it.
-  const lost = frames.findIndex((_, i) => i + RATE / 2 <= n && frames.slice(i, i + RATE / 2).every((f) => f.kept < 0.64));
+  // Held, lowered or turned, more than 0.6 of it is seen, and next to nothing when it has gone. For a moment an arm may hide it.
+  const lost = frames.findIndex((_, i) => i + RATE / 2 <= n && frames.slice(i, i + RATE / 2).every((f) => f.kept < 0.4));
   if (lost >= 0) say('lost', 45, lost);
   return { problems: found.sort((a, b) => b.weight - a.weight), face: last ? { x: last.x, y: last.y, w: last.w, h: last.h } : null, meets };
 }
