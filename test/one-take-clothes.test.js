@@ -292,9 +292,15 @@ test('clothes that were right already need no second clip, and those that stay w
   assert.deepEqual((await film(0.3)).made, ['film to the end'], 'and pressed once more, it ends on the painted picture');
   // Nobody can be dressed in a clip without the hero, so the next one is looked at instead. When no painting comes out right, the words have to do.
   fresh();
+  await call('PUT', `/api/projects/${id}/take`, { goOn: true });
   const unlucky = await film('two', 0, 'two', 'two');
-  assert.deepEqual(unlucky.made, ['film', 'film', 'paint', 'paint']);
-  assert.deepEqual([unlucky.look.file, unlucky.part.note, unlucky.part.undressed], [null, null, false]);
+  assert.deepEqual(unlucky.made, ['film', 'film', 'paint', 'paint'], 'and it stops there, because somebody has to look at the clothes');
+  assert.deepEqual([unlucky.look.file, unlucky.part.note, unlucky.part.undressed, unlucky.part.unchecked], [null, null, false, true]);
+  // Filmed again, the clothes are painted once more, and with a picture of them the app can tell.
+  await call('PUT', `/api/projects/${id}/take`, { goOn: false });
+  const better = await film(1.6, 0.3);
+  assert.deepEqual(better.made, ['paint', 'film to the end']);
+  assert.deepEqual([better.part.note, better.part.unchecked], [null, false]);
 });
 
 test('the clothes stay the same in every part, also behind the can, and the can stays with the hero', async () => {

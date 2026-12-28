@@ -75,7 +75,7 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
     ];
     return [
       el('h2', { textContent: `${done.length * 5} seconds of your film` }),
-      note ?? el('p', { textContent: 'Look at it. Is it good?' }),
+      note ?? el('p', { textContent: last.unchecked ? `Look at it, above all at ${name}'s clothes, because the app could not check them. Is it good?` : 'Look at it. Is it good?' }),
       el('div', { class: 'row' }, note ? [again(main), button('I like it, film the next 5 seconds', coming.id)] : [button('Good, film the next 5 seconds', coming.id, main), again()]),
       status,
       el('p', { class: 'hint', textContent: `Next: ${coming.text}` }),
