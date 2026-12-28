@@ -5,7 +5,7 @@
 //
 // project.oneTake = {
 //   parts: { [id]: { say, now, versions: [{ file, raw, after, … }] } }   say: somebody's own words for it. now: the version in use
-//   look: { file, needed, of, start }                                    the hero in the right clothes, see dress
+//   look: { file, needed, failed, of, start }                            the hero in the right clothes, see dress
 //   film: { file, of, seconds, starts }                                  the parts so far, joined
 //   goOn                                                                 film the parts after it by itself
 // }
@@ -120,6 +120,8 @@ export function describeTake(project) {
       note: p.version ? noteOn(p.version, name ?? 'Your hero') : null,
       // Filmed before the app looked after the clothes.
       undressed: !!p.version && hides(p) && !lookOf(project) && !!heroOf(project)?.pictures.length,
+      // Whether the clothes in it could not be compared with anything.
+      unchecked: !!p.version && hides(p) && !!lookOf(project)?.failed,
       versions: p.fits.map((v) => v.file),
     })),
   };
@@ -207,8 +209,8 @@ async function handover({ project, before, hero, paint, tell, tries }) {
 // Somebody who sits in a car hardly shows any clothes, so the video model makes them up as soon as the hero gets out. That is why the last
 // picture of the first clip is painted once more, with the hero dressed as in the person's own picture. Where that changes the clothes, the
 // part is filmed again and ends on this picture, and the rest of the film grows out of it.
-// Returns { file, needed, of, start }: a picture with the right clothes, or null when there is none, whether those of the clip were others,
-// the clip it was painted on, and the first picture of the film.
+// Returns { file, needed, failed, of, start }: a picture with the right clothes, or null when there is none, whether those of the clip were
+// others, whether no painting came out right, the clip it was painted on, and the first picture of the film.
 async function dress({ project, version, hero, paint, tell, seed }) {
   const about = { of: version.raw, start: startOf(project).file };
   const whole = canWatch() && has(project, version.raw) ? await wholeOf(project) : null;
@@ -228,7 +230,7 @@ async function dress({ project, version, hero, paint, tell, seed }) {
     const needed = peopleIn(seen.frames[0])[0]?.wears > 0.7;
     return { file: needed ? file : frame, needed, ...about };
   }
-  return { file: null, needed: false, ...about };
+  return { file: null, needed: false, failed: true, ...about };
 }
 
 // A painted picture next to the one that it was painted on, or null when nothing can look at them here.
@@ -290,19 +292,26 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
     tell('Watching the clip for strangers, jumps and wrong clothes');
     const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), without: without && at(project, without), covered: part.holds, dressed: look?.file ? at(project, look.file) : null });
     const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part) }) : { problems: [], face: null, meets: null };
+    // Without a picture that it ends on, nothing here can tell whether the hero really gets the can, so somebody has to look at it.
+    const unsure = part.brings && !give ? [{ what: 'unsure', weight: 10 }] : [];
     const tone = await lightOff(at(project, await forModel(project, after, qualityOf(recipe), before?.tone)), at(project, raw));
     const gives = part.brings ? meets ?? 1.6 : null;
     const smooth = await finish({ project, parts, part, raw, file, gives, tone, tell });
-    const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, gives, smooth, problems, face, ...(last && { last }), made: { ...recipe, words: part.say } };
+    const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, gives, smooth, problems: [...problems, ...unsure], face, ...(last && { last }), made: { ...recipe, words: part.say } };
     keep(version);
     made.push(version);
     if (problems.length) continue;
+    if (!hides(part)) return !unsure.length;
     // Now that the hero stands there, the clothes can be compared for the first time.
-    if (!hides(part) || look?.file || looked) return true;
-    await wear(version);
-    if (!look?.needed) return true;
-    version.problems = [{ what: 'clothes', weight: 35 }];
-    keep(version);
+    if (!look?.file && !looked) {
+      await wear(version);
+      if (look.needed) {
+        version.problems = [{ what: 'clothes', weight: 35 }];
+        keep(version);
+        continue;
+      }
+    }
+    return !look.failed;
   }
   const weight = (v) => v.problems.reduce((sum, p) => sum + p.weight, 0);
   choose(made.reduce((best, v) => (weight(v) < weight(best) ? v : best)).file);
