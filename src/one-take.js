@@ -263,6 +263,8 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
   const hero = at(project, await forModel(project, start.file, 'sharp'));
   const tries = part.fits.length;
   const give = part.brings ? await handover({ project, before, hero, paint, tell, tries }) : null;
+  // Just before the hero got the can, to see that it stays.
+  const without = part.holds && !part.brings ? await endOf(project, parts[parts.findIndex((p) => p.brings) - 1].version) : null;
   let look = lookOf(project);
   let looked = false;
   const wear = async (version) => {
@@ -287,7 +289,7 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
     const recipe = await film(wrong ? `Filming ${title} again, because ${inWords(wrong, name)}. Try ${n + 1} of ${TRIES}` : `Filming ${title}`,
       { prompt, seed: seedFor(project, project.scenes[0], tries + n), seconds: SECONDS, image: (quality) => forModel(project, after, quality, before?.tone), last: last && ((quality) => forModel(project, last, quality)) }, raw);
     tell('Watching the clip for strangers, jumps and wrong clothes');
-    const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), covered: part.holds, dressed: look?.file ? at(project, look.file) : null });
+    const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), without: without && at(project, without), covered: part.holds, dressed: look?.file ? at(project, look.file) : null });
     const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part) }) : { problems: [], face: null, meets: null };
     const tone = await lightOff(at(project, await forModel(project, after, qualityOf(recipe), before?.tone)), at(project, raw));
     const gives = part.brings ? meets ?? 1.6 : null;

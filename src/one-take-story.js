@@ -103,7 +103,7 @@ const PARTS = {
     holds: true,
     title: () => 'Goodbye',
     text: ({ name }) => `${name} waves goodbye and smiles.`,
-    motion: ({ He, his, can, brings }) => `${He} stays on the same spot${brings ? ` with the ${can} under one arm` : ''}. ${He} lifts ${brings ? `${his} other hand` : 'one hand'} high and waves slowly three times. Then ${He.toLowerCase()} lowers the hand, stands still and smiles warmly into the lens.`,
+    motion: ({ He, his, can, brings }) => `${He} stays on the same spot${brings ? `, holding the ${can} tight against ${his} chest with one arm` : ''}. ${He} lifts ${brings ? `${his} other hand` : 'one hand'} high and waves slowly three times. Then ${He.toLowerCase()} lowers the hand, stands still and smiles warmly into the lens.`,
     sounds: () => 'soft wind and a quiet, happy sigh',
   },
 };

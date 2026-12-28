@@ -18,11 +18,12 @@ export const canWatch = () => fs.existsSync(narratorPython());
 // What is in the pictures of a clip, see scripts/look_at_clip.py, or null when nothing can look at them here.
 //   hero   a picture that shows the hero as it should look
 //   last   how the clip should end, when something new comes into it
+//   without    a picture from before the hero had what is in the hero's arms, when that has to stay there
 //   covered    the clothes are new, or something is held in front of them, so only the face and what is on the head have to be the same
 //   dressed    a picture of the same place with the hero in the right clothes
 //   chest      whether the clothes on the chest can be compared with it, or only the lower legs
 //   pictures   a few pictures instead of a clip
-export async function watchClip({ clip, pictures = null, hero, last = null, covered = false, dressed = null, chest = !covered }) {
+export async function watchClip({ clip, pictures = null, hero, last = null, without = null, covered = false, dressed = null, chest = !covered }) {
   if (!canWatch()) return null;
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-look-'));
   const fit = `scale=${SIZE.width}:${SIZE.height}:force_original_aspect_ratio=increase:flags=area,crop=${SIZE.width}:${SIZE.height}`;
@@ -31,7 +32,7 @@ export async function watchClip({ clip, pictures = null, hero, last = null, cove
     if (pictures) for (const [i, file] of pictures.entries()) await still(file, `at-${i}.png`);
     else await run(FFMPEG(), [...quiet, '-i', clip, '-vf', `fps=${RATE},${fit}`, '-q:v', '2', path.join(workDir, 'at-%03d.jpg')]);
     const frames = fs.readdirSync(workDir).filter((f) => f.startsWith('at-')).sort().map((f) => path.join(workDir, f));
-    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, chest, ...(last && { last: await still(last, 'last.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
+    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, chest, ...(last && { last: await still(last, 'last.png') }), ...(without && { without: await still(without, 'without.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
     return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify(job))).trim().split('\n').pop());
   } catch (err) {
     console.error(err);
@@ -114,6 +115,9 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
 
   const arrived = frames.map((f) => f.there).findIndex((t, i, all) => t > 0.5 && (all[i + 1] ?? 1) > 0.5);
   if (brings && frames.some((f) => f.there !== undefined) && arrived < 0) say('empty', 45, n - 1);
+  // The clothes may have some of its colours, so up to 0.6 is left when it has gone. For a moment an arm may hide it.
+  const lost = frames.findIndex((_, i) => i + RATE / 2 <= n && frames.slice(i, i + RATE / 2).every((f) => f.kept < 0.64));
+  if (lost >= 0) say('lost', 45, lost);
   return { problems: found.sort((a, b) => b.weight - a.weight), face: last ? { x: last.x, y: last.y, w: last.w, h: last.h } : null, meets: arrived >= 0 ? at(arrived) : null };
 }
 
@@ -131,5 +135,6 @@ const WORDS = {
   hidden: (p, name) => `${name}'s face can hardly be seen`,
   clothes: (p, name) => `${name} wears the wrong clothes`,
   empty: (p, name) => `the can never gets into ${name}'s arms`,
+  lost: (p, name) => `the can disappears from ${name}'s arms${seconds(p.at)}`,
 };
 export const inWords = (problem, name) => WORDS[problem.what](problem, name);
