@@ -20,8 +20,9 @@ import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAsset
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, carryOn, chooseWay, closeLine, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun } from './src/runs.js';
+import { activeRun, carryOn, chooseWay, closeLine, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
+import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
@@ -137,7 +138,8 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  const oneTake = describeTake(project);
+  return { ...project, inOneTake: inOneTake(project), oneTake: oneTake && { ...oneTake, minutes: takeMinutes() }, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -474,6 +476,14 @@ async function handle(req, res) {
         const masters = name ? { ...rest, [d]: name } : rest;
         if (Object.keys(masters).length) project.masters = masters;
         else delete project.masters;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      // A film in one take: somebody's own words for a part, another version of it, or whether it goes on by itself.
+      if (b && c === 'take' && m === 'PUT') {
+        const body = await readBody(req);
+        if (body.file !== undefined && activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        const project = needProject(b);
+        changeTake(project, body);
         return send(res, 200, view(store.saveProject(project)));
       }
       // What will be sent to the picture model, and the pictures that all scenes share.

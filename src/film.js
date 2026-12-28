@@ -22,6 +22,8 @@ export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 // the greens and blues of the film look come out too dark.
 export const COLOUR_TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...COLOUR_TAGS];
+// Pictures and clips of the AI models are in the older system too, without saying so. In a large video, a deep red would turn orange.
+export const NEWER = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
 
 // ffprobe sits next to ffmpeg.
 const ffprobe = () => {
@@ -45,8 +47,9 @@ export function output(cmd, args, input, onChild = () => {}) {
 }
 
 export async function probe(file) {
-  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file]));
-  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: (info.streams || []).some((s) => s.codec_type === 'video') };
+  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', file]));
+  const picture = (info.streams || []).find((s) => s.codec_type === 'video');
+  return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: !!picture, width: picture?.width, height: picture?.height };
 }
 
 // Turn any recording the browser or phone makes into a clean, even voice track.
@@ -156,9 +159,21 @@ export async function meanColour(file) {
   return [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < stdout.length; i += 3) sum += stdout[i]; return sum / (stdout.length / 3); });
 }
 
-// The last picture of a clip, so the next one can carry on from exactly there.
-export const lastFrame = (clip, target, { width, height }) =>
-  run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `scale=${width}:${height}:flags=lanczos`, '-update', '1', target]);
+// The last picture of a clip, so the next one can carry on from exactly there. Clips of all sizes are as wide as the finished video,
+// so with another shape something is cut off or mirrored at the top and bottom, where nobody sees it, and nothing is squeezed.
+// tone: see toned.
+export async function lastFrame(clip, target, { width, height, tone = null }) {
+  const [from] = JSON.parse(await output(ffprobe(), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', clip])).streams;
+  const high = Math.round((from.height * width) / from.width / 2) * 2;
+  const edge = (height - high) / 2;
+  const fit = Math.abs(edge) <= 1 ? `scale=${width}:${height}:${EXACT},format=gbrp`
+    : `scale=${width}:${high}:${EXACT},format=gbrp,${edge < 0 ? `crop=${width}:${height}` : `pad=${width}:${height}:0:${edge},fillborders=top=${edge}:bottom=${edge}:mode=mirror`}`;
+  await run(FFMPEG(), [...quiet, '-sseof', '-0.5', '-i', clip, '-vf', `${fit}${toned(tone)}`, '-update', '1', target]);
+}
+// Exact colours, for pictures that go through many steps.
+export const EXACT = 'flags=lanczos+accurate_rnd+full_chroma_int';
+// A little more or less red, green and blue, in levels, as part of a filter for RGB pictures. Black stays black.
+export const toned = (tone) => (tone?.some((v) => Math.abs(v) > 0.4) ? `,lutrgb=${['r', 'g', 'b'].map((c, i) => `${c}='clip(val+${tone[i].toFixed(2)}*min(val/24,1),0,255)'`).join(':')}` : '');
 
 // Turn any photo into a PNG the tools can read, changed by an FFmpeg filter.
 async function convertPicture(source, target, filter) {
@@ -231,21 +246,26 @@ function moveStill(i, frames) {
     + `zoompan=z='${zoom}':x='(iw-iw/zoom)*${side}':y='(ih-ih/zoom)*0.4':d=${frames}:s=${width}x${height}:fps=${fps}`;
 }
 
-export async function videoCodec() {
-  if ((await ffmpegCaps()).libx264) return ['-c:v', 'libx264', '-preset', 'medium', '-crf', '18'];
-  if (process.platform === 'darwin') return ['-c:v', 'h264_videotoolbox', '-b:v', '14M'];
+// quick: only to look at while the work goes on. master: goes into another video later, so nothing may get lost.
+const CODECS = { final: ['medium', '18', '14M'], quick: ['veryfast', '20', '12M'], master: ['veryfast', '14', '30M'] };
+export async function videoCodec(use = 'final') {
+  const [preset, crf, rate] = CODECS[use];
+  if ((await ffmpegCaps()).libx264) return ['-c:v', 'libx264', '-preset', preset, '-crf', crf];
+  if (process.platform === 'darwin') return ['-c:v', 'h264_videotoolbox', '-b:v', rate];
   return ['-c:v', 'mpeg4', '-q:v', '2'];
 }
 
 // finish of a shot: { tone, sway, kind, finish }, see finishing. narrator.captions: words appear when they are said.
 // narrator: { voices: [{ file, seconds } or null for each shot], place } for one voice over all shots, see placeLines in narration.js.
-// shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. Returns warnings for parts that had to be left out.
-export async function joinFilm({ shots, narrator = null, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', workDir, target, plain, onStep = () => {} }) {
+// shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. frames: how many a clip has, when its sound is a
+// little longer than its pictures. Returns warnings for parts that had to be left out.
+// fades: whether it comes out of black and goes back into it. quick: only to look at for now.
+export async function joinFilm({ shots, narrator = null, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', fades: soft = true, quick = false, workDir, target, plain, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
   const { width, height, fps } = FILM;
-  const codec = await videoCodec();
+  const codec = await videoCodec(quick ? 'quick' : 'final');
   const pace = story ? PACE.story : PACE.memory;
   const whoosh = story && effects;
   const noises = {};
@@ -276,6 +296,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
     for (const [i, shot] of shots.entries()) {
       onStep(i);
       const clip = shot.still ? { seconds: 0, audio: false } : await probe(shot.clip);
+      if (shot.frames) clip.seconds = shot.frames / fps;
       // A clip that carries on from the one before starts with that one's last picture, which was just seen.
       const skip = shot.after ? 1 / fps : 0;
       clip.seconds = Math.max(0, clip.seconds - skip);
@@ -310,7 +331,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
 
       const inputs = ['-i', shot.clip];
       const add = (...args) => { inputs.push(...args); return inputs.filter((a) => a === '-i').length - 1; };
-      const fades = story ? [] : [i === 0 && 'fade=t=in:d=0.4', i === shots.length - 1 && `fade=t=out:st=${(seconds - 0.6).toFixed(3)}:d=0.6`].filter(Boolean);
+      const fades = story || !soft ? [] : [i === 0 && 'fade=t=in:d=0.4', i === shots.length - 1 && `fade=t=out:st=${(seconds - 0.6).toFixed(3)}:d=0.6`].filter(Boolean);
       let picture = shot.still
         ? `[0:v]${moveStill(i, frames)},setsar=1`
         : `[0:v]fps=${fps}${skip ? ',trim=start_frame=1,setpts=PTS-STARTPTS' : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
@@ -324,7 +345,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       words.forEach((w, n) => {
         picture += `[b${n}];[b${n}][${add('-i', w.file)}:v]overlay=0:0:enable='gte(t,${w.start.toFixed(3)})*lt(t,${w.end.toFixed(3)})'`;
       });
-      const filters = [`${picture},trim=duration=${seconds},${[...fades, 'format=yuv420p'].join(',')}[v]`];
+      const filters = [`${picture},trim=duration=${seconds},${[...fades, NEWER].join(',')}[v]`];
       const natural = clip.audio ? '0:a' : `${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a`;
       const flowsOn = !!shots[i + 1]?.after;
       const fadeOut = clip.audio && !flowsOn ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
@@ -348,7 +369,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       filters.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first[a]`);
       const part = `part-${i}.mkv`;
       await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]',
-        ...codec, '-r', String(fps), '-c:a', 'pcm_s16le', part], { cwd: workDir, timeoutMs: 600000 });
+        ...codec, ...COLOUR_TAGS, '-r', String(fps), '-c:a', 'pcm_s16le', part], { cwd: workDir, timeoutMs: 600000 });
       parts.push(part);
     }
 

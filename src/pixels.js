@@ -158,13 +158,13 @@ function curvesFrom(from, to, size) {
         if (!trusted[i]) continue;
         const l = levels(from[i * 3 + c]);
         const a = Math.min(STEPS - 2, Math.floor(l));
-        for (const [k, part] of [[a, 1 - l + a], [a + 1, l - a]]) { sum[k] += to[i * 3 + c] * part; weight[k] += part; }
+        for (const [k, part] of [[a, 1 - l + a], [a + 1, l - a]]) { sum[k] += (to[i * 3 + c] - from[i * 3 + c]) * part; weight[k] += part; }
       }
-      // Levels that hardly occur follow their neighbours.
+      // Levels that hardly occur change like their neighbours. It is the change that is averaged, or black would turn grey.
       const all = sum.map((_, k) => {
         let [a, b] = [0, 0];
         for (let j = 0; j < STEPS; j += 1) { const near = Math.exp(-((j - k) ** 2) / 1.2); a += sum[j] * near; b += weight[j] * near; }
-        return (a + ((k / (STEPS - 1)) * 255) * n * 0.0005) / (b + n * 0.0005);
+        return (k / (STEPS - 1)) * 255 + a / (b + n * 0.0005);
       });
       for (let k = 1; k < STEPS; k += 1) all[k] = Math.max(all[k], all[k - 1]);
       return all;
@@ -361,6 +361,22 @@ export async function tidyHeld(file, target) {
   }
   await write(out, target, { alpha: true });
   return true;
+}
+
+// A cut-out that will be turned and made larger: its colours go on a little past its edge. Otherwise whatever is hidden in the
+// see-through parts mixes in there as a dark or pale rim.
+export async function pastEdge(file, target) {
+  const n = W * H;
+  const pixels = await read(file, { alpha: true });
+  const shown = Float32Array.from({ length: n }, (_, i) => pixels[i * 4 + 3] / 255);
+  const near = [2, 8].map((r) => [shown, ...[0, 1, 2].map((c) => shown.map((v, i) => v * pixels[i * 4 + c]))].map((v) => soften(v, W, H, r, 2)));
+  const out = Buffer.from(pixels);
+  for (let i = 0; i < n; i += 1) {
+    if (shown[i] > 0.1) continue;
+    const found = near.find(([known]) => known[i] > 0.01);
+    for (let c = 0; c < 3; c += 1) out[i * 4 + c] = found ? Math.round(found[c + 1][i] / found[0][i]) : 0;
+  }
+  await write(out, target, { alpha: true });
 }
 
 // ---------- The vehicle from closer by ----------

@@ -46,7 +46,9 @@ test('a change in a finished video is made in that scene, and put into the video
   const file = path.join(dir, 'can.png');
   spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=300x300', '-frames:v', '1', file]);
   await call('POST', `/api/library/${can.id}/pictures`, fs.readFileSync(file), 'image/png');
-  const { body } = await call('POST', '/api/projects', { idea: 'A van', sceneCount: 2, uses: [can.id], then: 'video', options: { kind: 'nostalgia' } });
+  const { body } = await call('POST', '/api/projects', { idea: 'A van', sceneCount: 2, uses: [can.id], then: 'pictures', options: { kind: 'nostalgia' } });
+  await finished(body.id);
+  await call('POST', `/api/projects/${body.id}/runs`, { kind: 'video' });
   let p = await finished(body.id);
   assert.deepEqual(p.exports[0].starts.map((s) => s.id), p.scenes.map((s) => s.id));
   assert.ok(Math.abs(p.exports[0].starts[1].at - 121 / 24) < 0.1);

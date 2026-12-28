@@ -71,8 +71,10 @@ test('a line that is too long for its scene moves the next one, never over it', 
 
 let id;
 test('without a key a free voice of this computer says the lines, and the video says so', async () => {
-  const { body } = await call('POST', '/api/projects', { idea: 'Bill runs out of gas and I bring him the can', mode: 'gaming', setup: { seconds: 20 }, options: { narrator: true }, then: 'video' });
+  const { body } = await call('POST', '/api/projects', { idea: 'Bill runs out of gas and I bring him the can', mode: 'gaming', setup: { seconds: 20 }, options: { narrator: true }, then: 'pictures' });
   id = body.id;
+  await finished(id);
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
   const { run, p } = await finished(id);
   assert.equal(run.status, 'done', run.error);
   assert.deepEqual(p.scenes.map((s) => s.narration), LINES);
@@ -130,6 +132,20 @@ test('all lines are said in one take, each in its scene, and no clip is made aga
   const [spoken, between] = [level(1.05, 0.5), level(3, 1.5)];
   assert.ok(spoken > between + 4, `${spoken} over ${between}`);
   assert.ok(between > -45, `the world is still heard: ${between}`);
+});
+
+test('a film in one take has the narrator too, wherever its parts begin', async () => {
+  for (const sceneId of ['over', 'finish']) {
+    await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId });
+    const { run } = await finished(id);
+    assert.equal(run.status, 'done', run.error);
+  }
+  const { p } = await finished(id);
+  assert.equal(asked.length, 1, 'the lines are there already');
+  assert.deepEqual([p.exports[0].take, p.exports[0].warnings], [1, []]);
+  // Three lines need longer than five seconds, so the last picture waits for them.
+  const said = p.scenes.map((s) => p.shots[s.id].take && seconds(media(p, p.shots[s.id].take))).filter(Boolean).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(p.exports[0].durationSec - (1 + said + 2 * 0.7 + 1.6)) < 0.2, `${p.exports[0].durationSec} for ${said}`);
 });
 
 test('a changed line is a new take, the same lines are not, and a lost cut is not paid for twice', async () => {

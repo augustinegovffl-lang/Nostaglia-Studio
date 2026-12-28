@@ -5,7 +5,7 @@ import path from 'node:path';
 import { delivery, magicWord } from './delivery.js';
 import { PICTURE } from './comfy.js';
 import { cropPicture, ENDING } from './film.js';
-import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
+import { addVersion, fitting, keptOf, mediaDir, mediaOf } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
 import { currentTake, isNarrated, needsTake } from './narration.js';
@@ -96,6 +96,8 @@ export async function makeMaster(project, kind, { file, x = 0.5, y = 0.5 }) {
 const placeOf = (project, head) => { const first = currentPicture(project, head); return first ? first.place ?? first.file : 'none'; };
 
 export function currentPicture(project, scene) {
+  const kept = keptOf(project, scene.id, 'picture');
+  if (kept) return kept;
   const m = mediaOf(project, scene.id);
   const key = keyOfPicture(project, scene);
   // A take from before the parts were kept with the project stays as it is until something about it changes.
@@ -169,6 +171,8 @@ const keyOfClip = (project, scene) => {
 };
 
 export function currentClip(project, scene) {
+  const kept = keptOf(project, scene.id, 'clip');
+  if (kept) return kept;
   if (isStage(project.options)) {
     const m = mediaOf(project, scene.id);
     const key = drawnKey(project, scene);
@@ -185,6 +189,8 @@ export function chooseVersion(project, scene, kind, file) {
   const m = mediaOf(project, scene.id);
   const version = m[`${kind}s`].find((v) => v.file === file);
   if (!version) return false;
+  // Somebody who chooses another one no longer keeps the one before.
+  if (project.review?.[scene.id]?.state === 'kept') delete project.review[scene.id];
   m[kind] = file;
   if (isStage(project.options)) version.key = drawnKey(project, scene);
   else if (kind === 'picture') version.key = keyOfPicture(project, scene);

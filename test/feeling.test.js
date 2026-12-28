@@ -83,8 +83,10 @@ test('a long script is said in equal parts, and no line is lost or cut', () => {
 
 let id;
 test('it takes over from the plain voice once it is installed, and nothing went wrong', async () => {
-  const { body } = await call('POST', '/api/projects', { idea: 'Bill is out of gas', mode: 'gaming', setup: { seconds: 20 }, options: { narrator: true }, then: 'video' });
+  const { body } = await call('POST', '/api/projects', { idea: 'Bill is out of gas', mode: 'gaming', setup: { seconds: 20 }, options: { narrator: true }, then: 'pictures' });
   id = body.id;
+  await finished(id);
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
   let p = await finished(id);
   assert.match(p.exports[0].warnings.join(' '), /flatter than the emotional narrator/);
   assert.equal(asked().length, 0);

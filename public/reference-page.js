@@ -242,7 +242,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
         }, [el('img', { src: src(file), alt: '' }), el('span', { textContent: name })]))),
       ] : []),
       el('div', { class: 'row' }, [
-        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? 'Yes, make my video' : plan.waiting?.compare ? 'Yes, compare the settings' : plan.waiting?.ask ? 'Yes, make the test picture' : plan.waiting?.sceneId ? 'Yes, go on with this scene' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
+        ...(asks.length ? [el('button', { class: 'primary big', textContent: plan.waiting?.kind === 'video' ? (p.inOneTake && !p.oneTake ? 'Yes, make the first picture' : 'Yes, make my video') : plan.waiting?.compare ? 'Yes, compare the settings' : plan.waiting?.ask ? 'Yes, make the test picture' : plan.waiting?.sceneId ? 'Yes, go on with this scene' : 'Yes, make the scenes', disabled: busy || !canMake(), onclick: async () => {
           await send('/parts/approve', {})();
           if (!plan?.waiting) startWork({ kind: 'pictures' });
         } })] : []),
@@ -254,7 +254,7 @@ export function referencePage(box, { project, api, base, safely, take, flush, ch
       ...(ready.length && !asks.length ? [el('p', { class: 'hint', textContent: 'Only pictures are made. Your words stay, nothing moves until you say so, and the pictures from before stay as older versions.' })] : []),
       ...[compared()].filter(Boolean),
       ...(testing ? [test()].filter(Boolean) : asks.length ? [] : [el('div', { class: 'row' }, [
-        el('button', { class: p.compared ? '' : 'primary', textContent: p.compared ? 'Compare the settings again' : 'Compare the settings on one scene', disabled: busy || !canMake(), onclick: () => compareWays(p.compared?.sceneId) }),
+        el('button', { class: p.compared || p.oneTake ? '' : 'primary', textContent: p.compared ? 'Compare the settings again' : 'Compare the settings on one scene', disabled: busy || !canMake(), onclick: () => compareWays(p.compared?.sceneId) }),
         el('button', { textContent: 'Make one test picture', disabled: busy || !canMake(), onclick: () => openTest() }),
       ])]),
       settings(),

@@ -21,12 +21,23 @@ export function fitting(versions, chosen, fits) {
   return picked && fits(picked) ? picked : versions.findLast(fits) || null;
 }
 
-export function addVersion(project, sceneId, kind, version) {
+// needed: the names of files that a finished video or the review still needs, see versions.js. They stay, however old they are.
+export function addVersion(project, sceneId, kind, version, needed = new Set()) {
   const m = mediaOf(project, sceneId);
   const list = `${kind}s`;
   m[list].push(version);
   m[kind] = version.file;
-  for (const old of m[list].splice(0, Math.max(0, m[list].length - KEEP[kind]))) {
-    fs.rmSync(path.join(mediaDir(project.id), old.file), { force: true });
+  const old = m[list].filter((v) => v !== version && !needed.has(v.file));
+  for (const v of old.slice(0, Math.max(0, m[list].length - KEEP[kind]))) {
+    fs.rmSync(path.join(mediaDir(project.id), v.file), { force: true });
+    if (v.seen?.moments) fs.rmSync(path.join(mediaDir(project.id), v.seen.moments), { force: true });
+    m[list].splice(m[list].indexOf(v), 1);
   }
+}
+
+// What somebody kept in the review: exactly this picture and exactly this clip, whatever changes around the scene. Null when the scene
+// is still open.
+export function keptOf(project, sceneId, kind) {
+  const said = project.review?.[sceneId];
+  return said?.state === 'kept' && said[kind] ? project.media?.[sceneId]?.[`${kind}s`].find((v) => v.file === said[kind]) ?? null : null;
 }

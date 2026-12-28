@@ -163,8 +163,29 @@ progress { width: 100%; height: 10px; margin-top: 0.75rem; accent-color: var(--a
 details.card { margin-top: 1rem; }
 summary { cursor: pointer; }
 
-#film { display: flex; gap: 1.25rem; }
+#film, .film { display: flex; gap: 1.25rem; }
 #film video { width: 270px; }
+#film > details { flex: 1; }
+.film { margin-top: 1rem; }
+
+/* A film in one take: what is there on the left, what comes next on the right. */
+.takes { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+#take h2 { margin-top: 0; }
+#take, #film { scroll-margin-top: 1rem; }
+.takes .screen { position: sticky; top: 1rem; }
+.takes .screen :is(img, video) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
+.takes .now { margin: 0.6rem 0 0; font-weight: 600; }
+.story { margin: 0; padding: 0; list-style: none; counter-reset: part; }
+.story li { position: relative; padding: 0.6rem 0 0.6rem 2.4rem; border-top: 1px solid var(--line); counter-increment: part; }
+.story li::before { content: counter(part); position: absolute; left: 0; top: 0.65rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid var(--line); border-radius: 99px; font-size: 0.8rem; }
+.story li.filmed::before { content: '✓'; border-color: var(--ok); color: var(--ok); }
+.story li.filming::before { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.story li > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; }
+.story :is(.hint, p) { margin: 0.1rem 0; }
+.story .row.tight { gap: 0.9rem; flex-wrap: wrap; font-size: 0.87rem; }
+#rest:not(.card) > summary { display: none; }
+#rest.card { margin-top: 1rem; }
+#rest.begins :is(#shots > :not(:first-child), #add-shot) { display: none; } /* only the first shot counts until its picture is there */
 video, .media img, .blank { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #000; }
 
 .shots { display: grid; gap: 1rem; margin-bottom: 0.75rem; }
@@ -195,7 +216,9 @@ audio { height: 34px; max-width: 230px; }
   .kinds { grid-template-columns: minmax(0, 1fr); }
   .shot { grid-template-columns: minmax(0, 1fr); }
   .shot > div:first-child { max-width: 220px; }
-  #film { flex-direction: column; }
+  .takes { grid-template-columns: minmax(0, 1fr); }
+  .takes .screen { position: static; max-width: 270px; }
+  #film, .film { flex-direction: column; }
 }
 .recipe p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .library > .hint { margin: 0.2rem 0 0; }

@@ -41,7 +41,7 @@ async function quit(signal) {
   await gone;
 }
 test.after(() => { app?.kill('SIGKILL'); comfy.close(); });
-const make = async (idea) => (await call('POST', '/api/projects', { idea, sceneCount: 2, then: 'video', options: { kind: 'nostalgia' } })).body.id;
+const make = async (idea) => (await call('POST', '/api/projects', { idea, sceneCount: 2, then: 'video', options: { kind: 'nostalgia', guided: false } })).body.id;
 
 // Everything is made, and the pictures that a video asks about are approved on the way.
 const allMade = () => until(async () => {
@@ -113,6 +113,22 @@ test('comparing one scene in every way is still that after a restart', async () 
   await call('POST', '/api/queue', { what: 'carry-on' });
   await allMade();
   assert.ok((await call('GET', `/api/projects/${p.id}`)).body.compared.ways.length > 1);
+});
+
+test('a film in one take goes on with the part it was at', async () => {
+  const { id } = (await call('POST', '/api/projects', { idea: 'In one take', sceneCount: 2, then: 'video', options: { kind: 'nostalgia' } })).body;
+  await allMade();
+  await call('PUT', `/api/projects/${id}/take`, { goOn: true });
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId: 'over' });
+  await until(async () => saved()[0]?.sceneId === 'see');
+  await quit('SIGKILL');
+  assert.deepEqual(saved().map((job) => [job.projectId, job.kind, job.sceneId]), [[id, 'take', 'see']]);
+  await open();
+  await call('POST', '/api/queue', { what: 'carry-on' });
+  await allMade();
+  const { oneTake, exports } = (await call('GET', `/api/projects/${id}`)).body;
+  assert.deepEqual([oneTake.next, exports.length, exports[0].take], [null, 1, oneTake.parts.length]);
+  assert.equal(oneTake.parts[0].versions.length, 1, 'nothing is filmed twice');
 });
 
 test('what is not wanted any more, stopped or deleted never comes back', async () => {
