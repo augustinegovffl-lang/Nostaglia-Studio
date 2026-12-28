@@ -130,6 +130,20 @@ test('a clip is only good when nobody else is in it, the place stays, and the he
   assert.deepEqual(wrong(seen(blended(9)), { brings: true, busy: true }), [], 'lifted up into the arms');
   assert.deepEqual(wrong(seen((i) => ({ ...blended(12)(i), faces: [face({ y: 0.4 + 0.05 * Math.sin((Math.PI * Math.min(i, 12)) / 12) })] })), { brings: true, busy: true }), [], 'or picked up');
   assert.deepEqual(wrong(seen((i) => ({ ...blended(12)(i), ...(i > 6 && i < 11 && { faces: [] }) })), { brings: true, busy: true }), [], 'also when the face is hidden');
+  // What was already so at the end of the part before has been let pass, so it is no mistake of this one. Only when it gets worse.
+  const goesOn = (change) => wrong(seen(change), { goesOn: true });
+  for (const [what, more] of [['changed', { other: 1.3 }], ['clothes', { wears: 1.4 }]]) {
+    assert.deepEqual(wrong(seen(() => ({ faces: [face(more)] }))), [what]);
+    assert.deepEqual(goesOn(() => ({ faces: [face(more)] })), []);
+    assert.deepEqual(goesOn((i) => ({ faces: [face(i > 15 ? { [Object.keys(more)[0]]: 1.9 } : more)] })), [what]);
+    assert.deepEqual(goesOn((i) => ({ faces: [face(i > 15 ? more : {})] })), [what], 'it was right at the beginning');
+  }
+  assert.deepEqual(wrong(seen((i) => ({ faces: [face({ h: i > 3 ? 0.36 : 0.2 })] }))), ['near']);
+  assert.deepEqual(goesOn(() => ({ faces: [face({ h: 0.36 })] })), []);
+  assert.deepEqual(goesOn(() => ({ faces: [face({ x: 0.85 })] })), []);
+  assert.deepEqual(goesOn(() => ({ faces: [face(), face({ x: 0.75, skin: 0.4, other: 1.3 })] })), []);
+  assert.deepEqual(goesOn(() => ({ faces: [] })), []);
+  assert.deepEqual(wrong(seen(() => ({ faces: [] }))), ['gone', 'hidden']);
   // Without a face in the picture of the hero, only the place and very clear faces count.
   assert.deepEqual(wrong({ hero: null, frames: seen(() => ({ faces: [{ x: 0.1, y: 0.1, w: 0.1, h: 0.1, sure: 0.75 }] })).frames }), []);
 });
@@ -251,7 +265,7 @@ const { frames } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const list = JSON.parse(fs.readFileSync(${JSON.stringify(says)}, 'utf8'));
 const now = list.shift(); fs.writeFileSync(${JSON.stringify(says)}, JSON.stringify(list));
 const face = (x) => ({ x, y: 0.4, w: 0.12, h: 0.09, sure: 0.9, skin: 0.2, other: 0.6 });
-console.log(JSON.stringify({ hero: face(0.4), frames: frames.map((_, i) => ({ faces: now === 'stranger' ? [face(0.4), face(0.75)] : now === 'gone' && i > 20 ? [] : [face(0.4)], place: 1, step: 1 })) }));
+console.log(JSON.stringify({ hero: face(0.4), frames: frames.map((_, i) => ({ faces: now === 'stranger' && i > 3 ? [face(0.4), face(0.75)] : now === 'gone' && i > 20 ? [] : [face(0.4)], place: 1, step: 1 })) }));
 `, { mode: 0o755 });
   try {
     const film = async (...list) => {

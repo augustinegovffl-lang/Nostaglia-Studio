@@ -13,13 +13,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLIP_SIZES } from './comfy.js';
-import { canWatch, inWords, judgeClip, peopleIn, SAME, watchClip } from './clip-check.js';
+import { asBefore, canWatch, inWords, judgeClip, peopleIn, watchClip } from './clip-check.js';
 import { FILM, joinFilm, lastFrame, quiet } from './film.js';
 import { finishClip, lightOff, soundOff } from './hand.js';
 import { heroOf } from './library.js';
 import { currentPicture, mediaDir } from './media.js';
 import { ownScenes } from './nostalgia.js';
-import { castOf, dressPrompt, handoverPrompt, storyOf, wordsFor } from './one-take-story.js';
+import { castOf, dressPrompt, handoverPrompt, looksOf, storyOf, wordsFor } from './one-take-story.js';
 import { canAlone, prepareRefs, wholeOf } from './parts.js';
 import { keepPlace, pastEdge, sizeOf } from './pixels.js';
 import { smoothClip } from './smooth.js';
@@ -248,7 +248,7 @@ function looksRight(seen) {
   if (!before.length || !now.length) return !seen.hero;
   const [a, b] = [before[0], now[0]];
   const moved = Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
-  return moved < 0.12 && b.h / a.h > 0.7 && b.h / a.h < 1.4 && (b.other ?? 0) < SAME && (b.wears ?? 0) < 1;
+  return moved < 0.12 && b.h / a.h > 0.7 && b.h / a.h < 1.4 && (b.other ?? 0) < asBefore(a.other) && (b.wears ?? 0) < 1;
 }
 
 // ---------- Filming a part ----------
@@ -283,7 +283,10 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
   const now = part.version;
   if (hides(part) && now && !now.problems.length && !look?.file) await wear(now);
   else if (hides(part) && look?.needed && now?.last === look.file) await wear({ raw: look.of, tone: part.fits.find((v) => v.raw === look.of)?.tone });
-  const prompt = wordsFor(project, id, { brings: !!start.hand, say: part.say, face: before?.face });
+  // Somebody may have let other clothes pass than those of the character. Named now, they would change in the middle of the film.
+  const looks = looksOf(project);
+  const named = parts.slice(0, part.i).every(({ version: v }) => !v.problems.some((p) => p.what === 'clothes') && (!looks || v.made?.prompt?.includes(looks)));
+  const prompt = wordsFor(project, id, { brings: !!start.hand, say: part.say, face: before?.face, named });
 
   const made = [];
   for (let n = 0; n < TRIES; n += 1) {
@@ -297,7 +300,7 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
       { prompt, seed: seedFor(project, project.scenes[0], tries + n), seconds: SECONDS, image: (quality) => forModel(project, after, quality, before?.tone), last: last && ((quality) => forModel(project, last, quality)) }, raw);
     tell('Watching the clip for strangers, jumps and wrong clothes');
     const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), without: without && at(project, without), covered: part.holds, dressed: look?.file ? at(project, look.file) : null });
-    const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part) }) : { problems: [], face: null, meets: null };
+    const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part), goesOn: part.i > 0 }) : { problems: [], face: null, meets: null };
     // Without a picture that it ends on, nothing here can tell whether the hero really gets the can, so somebody has to look at it.
     const unsure = part.brings && !give ? [{ what: 'unsure', weight: 10 }] : [];
     const tone = await lightOff(at(project, await forModel(project, after, qualityOf(recipe), before?.tone)), at(project, raw));

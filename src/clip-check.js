@@ -44,7 +44,9 @@ export async function watchClip({ clip, pictures = null, hero, last = null, with
 
 // How far a face with everything around it may be from the hero's. In real clips the same hero was at 0.6 to 1.1, because the light and the
 // side that is seen change, and somebody else at 1.2 to 1.5.
-export const SAME = 1.15;
+const SAME = 1.15;
+// The limit for a picture that goes on from another one, in which the face was as far away as this.
+export const asBefore = (far) => Math.max(SAME, (far ?? 0) * 1.1);
 const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 const at = (i) => Math.round((i / RATE) * 10) / 10;
 // Somebody's face, and not a fist or the front of a car: it has the skin of the hero, or at least something close to it. Without a face in
@@ -68,9 +70,11 @@ export async function countPeople(picture) {
 //   busy     the hero bends down, so the face may be hidden for a while
 //   brings   something new should be there at the end
 //   sits     the hero sits in a vehicle at first, so the clothes are only seen in the second half
-// Wrong clothes only count while they can be seen well, so for somebody who bends down that is at the end.
+//   goesOn   it starts where an earlier clip ends
+// Wrong clothes only count while they can be seen well, so for somebody who bends down that is at the end. And whatever the clip starts
+// with is no mistake of its own: somebody has looked at the clip before, and let it pass.
 // meets: the second at which the viewer's hand has to be gone with the can, because the hero gets it, or null when that never happens.
-export function judgeClip(seen, { comes = false, busy = false, brings = false, sits = false } = {}) {
+export function judgeClip(seen, { comes = false, busy = false, brings = false, sits = false, goesOn = false } = {}) {
   const found = [];
   const say = (what, weight, i = null) => found.push({ what, weight, ...(i !== null && { at: at(i) }) });
   const frames = seen.frames.map((f) => ({ ...f, people: peopleIn(f) }));
@@ -81,7 +85,9 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
   if (sudden > 0) say('jump', 90, sudden);
   else if (drifts > 0) say('jump', 60, drifts);
   // Something may look like a face for a moment, so a stranger has to be there for half a second.
-  const crowd = frames.map((f, i) => (f.people.length > 1 ? i : -1)).filter((i) => i >= 0);
+  const [one, two = one] = frames;
+  const usual = Math.max(1, Math.min(one.people.length, two.people.length));
+  const crowd = frames.map((f, i) => (f.people.length > usual ? i : -1)).filter((i) => i >= 0);
   if (crowd.length >= RATE / 2) say('stranger', 100, crowd[0]);
   // The wind alone changes a few levels. When there is hardly ever more, it is a still picture.
   const moves = frames.map((f) => f.moves).filter((m) => m !== undefined).sort((a, b) => a - b);
@@ -93,26 +99,30 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
   const heroes = frames.map((f) => f.people[0] ?? null);
   const faces = heroes.map((h, i) => h && { ...h, i }).filter(Boolean);
   // Who became somebody else stays that way, so it takes a second, or the last pictures, because the film goes on from those.
-  const other = faces.findIndex((_, k) => (k + RATE <= faces.length || k === faces.length - 3) && middle(faces.slice(k, k + RATE).map((f) => f.other ?? 0)) > SAME);
+  const before = (what) => (goesOn ? middle(faces.filter((f) => f.i < 3 && f[what] !== undefined).map((f) => f[what])) ?? 0 : 0);
+  const like = asBefore(before('other'));
+  const other = faces.findIndex((_, k) => (k + RATE <= faces.length || k === faces.length - 3) && middle(faces.slice(k, k + RATE).map((f) => f.other ?? 0)) > like);
   if (other >= 0) say('changed', 80, faces[other].i);
 
   const seenFrom = busy ? 0.7 : sits ? 0.45 : 0;
   const worn = faces.filter((f) => f.wears !== undefined && f.i >= n * seenFrom);
+  const right = Math.max(1, before('wears') * 1.2);
   for (let k = 0; k + 4 <= worn.length; k += 1) {
-    if (middle(worn.slice(k, k + 4).map((f) => f.wears)) > 1) { say('clothes', 35, worn[k].i); break; }
+    if (middle(worn.slice(k, k + 4).map((f) => f.wears)) > right) { say('clothes', 35, worn[k].i); break; }
   }
 
-  const end = heroes.slice(-4);
+  const [first, end] = [heroes.slice(0, 4).find(Boolean), heroes.slice(-4)];
   const last = end.filter(Boolean).at(-1);
-  const aside = last && Math.abs(last.x + last.w / 2 - 0.5) > 0.33;
-  if (end.filter(Boolean).length < 2) say('gone', 70, n - 1);
-  else if (aside) say('aside', 50, n - 1);
+  const aside = (h) => !!h && Math.abs(h.x + h.w / 2 - 0.5) > 0.33;
+  // Without a face at the end of the part before, it may be one that the finder doesn't see.
+  const shows = !!first || !goesOn;
+  if (end.filter(Boolean).length < 2) { if (shows) say('gone', 70, n - 1); }
+  else if (aside(last)) { if (!aside(first)) say('aside', 50, n - 1); }
   else {
-    if (last.h > 0.34) say('near', 40, n - 1);
-    const first = heroes.slice(0, 4).find(Boolean);
+    if (last.h > 0.34 && !(first?.h > 0.34)) say('near', 40, n - 1);
     if (comes && first && last.h < first.h * 1.2) say('stays', 30, n - 1);
   }
-  if (!busy && faces.length < n / 2) say('hidden', 30);
+  if (!busy && shows && faces.length < n / 2) say('hidden', 30);
 
   // Somebody who bends down can look a little like the last picture too, so what counts is from when on it stays like that.
   const missing = frames.findLastIndex((f) => !(f.there > 0.5));
@@ -121,8 +131,7 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
   // The viewer lets go before the can is seen in the clip, because otherwise there would be two. Should the hero bend down for it, the can
   // goes down with him, and is gone at the lowest point.
   const shown = frames.findIndex((f, i) => f.shows > 0.15 && (frames[i + 1]?.shows ?? 1) > 0.15);
-  const from = heroes.slice(0, 4).find(Boolean);
-  const down = heroes.slice(0, Math.max(0, arrived)).map((h) => (h && from ? (h.y - from.y) / from.h : 0));
+  const down = heroes.slice(0, Math.max(0, arrived)).map((h) => (h && first ? (h.y - first.y) / first.h : 0));
   const lowest = down.findIndex((d) => d > 0.4 && d === Math.max(...down));
   // Whoever takes something bends down for it or reaches for it, and it comes from somewhere. When it is there from one moment to the next
   // while the hero just stands there, the model has only blended it in.

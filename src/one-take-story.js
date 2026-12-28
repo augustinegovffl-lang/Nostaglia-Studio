@@ -145,12 +145,13 @@ export function inItsWords(text, project, { holds }) {
   return start(/[.!?]$/.test(words) ? words : `${words}.`);
 }
 
-// What the video model is told for one part. say: somebody's own words, instead of what happens usually.
-export function wordsFor(project, id, { brings = false, say = null, face = null } = {}) {
+// What the video model is told for one part. say: somebody's own words, instead of what happens usually. named: whether the words tell
+// what the hero wears.
+export function wordsFor(project, id, { brings = false, say = null, face = null, named = true } = {}) {
   const me = { ...about(project, brings), face };
   const part = PARTS[id];
   const { He, he, his, who, vehicle, first } = me;
-  const looks = looksOf(project);
+  const looks = named ? looksOf(project) : null;
   const motion = say ? inItsWords(say, project, { holds: brings && !!part.holds }) : part.motion(me);
   return [
     `One continuous shot ${placeIn(first)} ${LIGHT[project.options.light] ?? 'in natural light'}, with the camera standing completely still at eye level.`,
