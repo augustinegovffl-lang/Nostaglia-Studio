@@ -145,12 +145,13 @@ export function inItsWords(text, project, { holds }) {
   return start(/[.!?]$/.test(words) ? words : `${words}.`);
 }
 
-// What the video model is told for one part. say: somebody's own words, instead of what happens usually.
-export function wordsFor(project, id, { brings = false, say = null, face = null } = {}) {
+// What the video model is told for one part. say: somebody's own words, instead of what happens usually. named: whether the words tell
+// what the hero wears.
+export function wordsFor(project, id, { brings = false, say = null, face = null, named = true } = {}) {
   const me = { ...about(project, brings), face };
   const part = PARTS[id];
   const { He, he, his, who, vehicle, first } = me;
-  const looks = looksOf(project);
+  const looks = named ? looksOf(project) : null;
   const motion = say ? inItsWords(say, project, { holds: brings && !!part.holds }) : part.motion(me);
   return [
     `One continuous shot ${placeIn(first)} ${LIGHT[project.options.light] ?? 'in natural light'}, with the camera standing completely still at eye level.`,
@@ -172,7 +173,7 @@ export function dressPrompt(project, { alone = false } = {}) {
   if (alone && !WORN.test(looks ?? '')) return null;
   return [
     `Image 1 is a frame of a film. Change only one thing in it: ${alone
-      ? `${who} is now dressed exactly like this: ${looks}. Nothing is left of the clothes that ${he} wears in image 1.`
+      ? `from head to feet, ${who} now looks exactly like this: ${looks}. That is everything ${he} wears.`
       : `${who} is now exactly the character from image 2, with the same clothes, shoes, headwear, hair, face and body shape${looks ? `: ${looks}` : ''}.`}`,
     `${He} stays ${heroOf(project)?.drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}. ${capital(his)} ${alone ? `face, ${his} ` : ''}pose, ${his} size, the spot where ${he} stands and the direction ${he} looks in are exactly those of image 1${alone ? '' : ', not those of image 2'}. ${capital(his)} hands are empty.`,
     'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character in the picture.',

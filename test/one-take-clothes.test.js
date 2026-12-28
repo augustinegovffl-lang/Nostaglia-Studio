@@ -89,7 +89,7 @@ test('both models are told what the hero wears, in the person\'s own words', () 
   assert.doesNotMatch(words, /Gus|HERO|undefined|null/);
   // Without the picture of the hero, the words have to name the clothes.
   const alone = dressPrompt(hill, { alone: true });
-  assert.ok(alone.includes(`the cartoon man is now dressed exactly like this: ${LOOKS}. Nothing is left of the clothes that he wears in image 1.`));
+  assert.ok(alone.includes(`Change only one thing in it: from head to feet, the cartoon man now looks exactly like this: ${LOOKS}. That is everything he wears.`));
   assert.doesNotMatch(alone, /image 2|Gus|HERO|undefined|null/);
   for (const without of ['', 'a big red nose and a beard']) assert.equal(dressPrompt(gus(without), { alone: true }), null);
 });
@@ -155,7 +155,8 @@ test('only the hero is taken from the newly painted picture, also where the clot
 
 // ---------- Filming ----------
 // A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
-// 'two' for a second person, 'no can' for a painted picture without anything new in it, or 'lost' when the can vanishes in a clip.
+// 'two' for a second person, 'no can' for a painted picture without anything new in it, 'other' when the clothes become others in a clip,
+// or 'lost' when the can vanishes in it.
 const says = path.join(dir, 'says.json');
 const log = path.join(dir, 'looked.json');
 fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
@@ -176,7 +177,7 @@ const pair = job.frames.length === 2;
 const right = (i) => pair && (job.last ? !i : i);
 const there = (i) => (job.last && now !== 'no can' ? { there: pair ? i : i > 12 ? 0.9 : 0.1 } : job.without ? { kept: i > 12 && now === 'lost' ? 0.2 : 0.95 } : {});
 console.log(JSON.stringify({ hero: face(0.4), frames: job.frames.map((_, i) => ({
-  faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? 0.1 : now), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
+  faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? (now === 'other' && i > 8 ? 1.5 : 0.1) : now), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
 `, { mode: 0o755 });
 const looked = () => { const list = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []; fs.rmSync(log, { force: true }); return list.map((l) => `${l.pictures === 2 ? 'the picture' : 'the clip'}${l.dressed ? ` and the ${l.chest ? 'clothes' : 'legs'}` : ''}`); };
 
@@ -327,6 +328,20 @@ test('clothes that were right already need no second clip, and those that stay w
   const bad = await film(0, 1.6, 1.5, 1.5);
   assert.deepEqual(bad.made, ['film', 'paint', 'film to the end', 'film to the end']);
   assert.equal(bad.part.note, 'Gus wears the wrong clothes.');
+  // Whoever goes on with that clip has let the clothes pass, so the next part isn't filmed three times because of them.
+  const next = await filmPart('see', 1.5);
+  assert.deepEqual([next.made, next.part.note], [['film'], null]);
+  const said = (from) => jobs(from).at(-1).inputs.prompt;
+  assert.doesNotMatch(said(next.from), /looks like this/, 'and the words don\'t change them back');
+  // So it is with a clip from before the words named the clothes.
+  fresh();
+  await film(0, 0.3);
+  assert.ok(said((await filmPart('see', 0.3)).from).includes(LOOKS));
+  const older = saved();
+  older.oneTake.parts.over.versions[0].made.prompt = 'He gets out.';
+  delete older.oneTake.look;
+  fs.writeFileSync(file, JSON.stringify(older));
+  assert.match(said((await filmPart('see', 0.3)).from), /with his own face, hair, headwear and clothes/);
   // Never more than three clips, also when the clothes are only seen in the last one.
   fresh();
   const late = await film('two', 'two', 0, 1.6);
@@ -379,7 +394,7 @@ test('the clothes stay the same in every part, also behind the can, and the can 
   assert.equal(alone.part.note, 'The app could not check whether Gus really gets the can.');
   assert.equal((await get(id)).oneTake.next, 'thanks');
   await call('PUT', `/api/projects/${id}/take`, { goOn: false });
-  const thanks = await filmPart('thanks', 1.5, 'lost', 0.3);
+  const thanks = await filmPart('thanks', 'other', 'lost', 0.3);
   assert.deepEqual(thanks.made, ['film', 'film', 'film']);
   assert.deepEqual(thanks.looked, Array(3).fill('the clip and the legs'));
   assert.equal(thanks.part.note, null);
