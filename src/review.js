@@ -13,6 +13,7 @@ import { inWords, MISTAKES, mistakesFor, SAID } from '../public/review-words.js'
 import { CLOSENESS } from '../public/film/choices.js';
 import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
+import { canLook, hintsOf, isForEyes, unseen, wasRight } from './eyes.js';
 import { quiet } from './film.js';
 import { usedIn } from './library.js';
 import { directionOf } from './modes.js';
@@ -23,7 +24,7 @@ import { framing, moving, MOVES } from './production/camera.js';
 import { inspect } from './production/index.js';
 import { bare, list, sentence } from './production/words.js';
 import { causeOf, isStuck, stepsOf } from './repair.js';
-import { said as writeDown } from './record.js';
+import { eyesSoFar, said as writeDown } from './record.js';
 import { castOf } from './scene-maker.js';
 import { isFilm, isStage } from './storyboard.js';
 import { pulseOf } from './takes.js';
@@ -95,15 +96,16 @@ export function say(project, scene, { state, mistakes = [], choices = {}, note =
 export function answer(project, scene, body) {
   const all = (s) => ({ ...filesNow(project, s), key: null, voice: isFilm(project.options) ? null : currentSpeech(project, s)?.file });
   const seen = all(scene);
+  const eyes = wasRight(project, scene, body);
   say(project, scene, body);
   const now = project.review?.[scene.id];
   if (body.state === 'kept') {
     if (body.old) writeDown(project, scene.id, { verdict: 'worse', files: seen });
-    writeDown(project, scene.id, { verdict: 'kept', files: all(project.scenes.find((s) => s.id === scene.id)) });
+    writeDown(project, scene.id, { verdict: 'kept', files: all(project.scenes.find((s) => s.id === scene.id)), eyes });
   } else if (body.state === 'wrong') {
     const cause = isStuck(now) ? null : causeOf(project, scene, now);
     const steps = cause ? stepsOf(cause, now) : new Set(['picture', 'clip']);
-    writeDown(project, scene.id, { verdict: 'wrong', files: Object.fromEntries(Object.entries(seen).filter(([k]) => steps.has(k))), ...now, cause });
+    writeDown(project, scene.id, { verdict: 'wrong', files: Object.fromEntries(Object.entries(seen).filter(([k]) => steps.has(k))), ...now, cause, eyes });
   }
   return project;
 }
@@ -309,13 +311,13 @@ export function describeReview(project) {
       ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0 }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }),
       ...(cause && { cause: { step: cause.step, why: cause.why } }),
       before: state === 'again' && before ? { picture: url(before.picture), clip: url(before.clip), voice: url(before.speech?.file), words: before.scene.narration } : null,
-      measured: measured(project, scene, i), close: lookClosely(project, scene, i), like: likeWhat(project, scene, url),
+      measured: measured(project, scene, i), close: lookClosely(project, scene, i), hints: isForEyes(project) ? hintsOf(project, scene) : null, like: likeWhat(project, scene, url),
     };
   });
   const count = (state) => scenes.filter((s) => s.made && s.state === state).length;
   return {
     scenes, counts: { all: scenes.length, made: scenes.filter((s) => s.made).length, kept: count('kept'), wrong: toFix(project).length, stuck: scenes.filter((s) => s.stuck).length, again: count('again'), open: count('open') },
-    ...(isStage(project.options) ? {} : { note: true }), films: describeFilms(project), approved: project.approved ?? null,
+    ...(isStage(project.options) ? {} : { note: true }), ...(isForEyes(project) && canLook() && { eyes: { left: unseen(project).length, soFar: eyesSoFar() } }), films: describeFilms(project), approved: project.approved ?? null,
   };
 }
 // The finished videos, the newest first: what was measured in each, what is different in it, and whether it can come back.

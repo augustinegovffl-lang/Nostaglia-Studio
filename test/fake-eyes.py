@@ -1,0 +1,21 @@
+"""Stand-in for scripts/look_closely.py. It answers from a file, and writes down what it was asked next to it."""
+import json
+import os
+import sys
+import time
+
+job = json.load(sys.stdin)
+with open(sys.argv[1]) as f:
+    known = json.load(f)
+with open(sys.argv[1] + ".job", "a") as f:
+    f.write(json.dumps({**job, "there": [os.path.getsize(p) for look in job["looks"] for p in look["pictures"]]}) + "\n")
+for look in job["looks"]:
+    n = int(look["id"].split(" ")[0])
+    if n == known.get("stops"):
+        time.sleep(60)
+    if n == known.get("fails"):
+        raise SystemExit("not enough memory")
+    scene = known["scenes"][n]
+    for ask in look["asks"]:
+        answer = json.dumps(scene["living"]) if ask["id"] == "living" else scene["things"][int(ask["id"].split(" ")[1])]
+        print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": answer, "seconds": 1.5}), flush=True)

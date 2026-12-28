@@ -122,7 +122,7 @@ export function readBoard(data, story, { firstPerson = false } = {}) {
 }
 
 // More than the ones who are named may be there: a crowd, or all the cats of somebody.
-const MANY = /\b(crowds?|audience|queue|people|others|everybody|strangers|guests|neighbou?rs|customers|passengers|visitors|children|kids|boys|girls|men|women|animals|cats|kittens|dogs|puppies|birds|pigeons|geese|ducks|chickens|hens|mice|rats|rabbits|sheep|cows|pigs|horses|goats|bees|ants|frogs|fish|penguins|snails|toys|dolls|robots)\b/i;
+export const MANY = /\b(crowds?|audience|queue|people|others|everybody|strangers|guests|neighbou?rs|customers|passengers|visitors|children|kids|boys|girls|men|women|animals|cats|kittens|dogs|puppies|birds|pigeons|geese|ducks|chickens|hens|mice|rats|rabbits|sheep|cows|pigs|horses|goats|bees|ants|frogs|fish|penguins|snails|toys|dolls|robots)\b/i;
 // What the picture model reads about a scene. Who everybody is and how the place looks is added when the picture is made, so that it
 // is the same in every scene, see assets.js.
 export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {

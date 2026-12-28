@@ -25,6 +25,7 @@ import { TRIES } from './tries.js';
 import { clipProblems, filmProblems, measure } from './checks.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
 import { cutFilm } from './cutting.js';
+import { canLook, lookThroughScenes, unseen } from './eyes.js';
 import { directionOf, isSilent, planShots, writerBrief } from './modes.js';
 import { JOBS, shapeFor } from './production/direction.js';
 import { COMPARED, wayOf } from './ways.js';
@@ -52,8 +53,8 @@ class Stopped extends Error {}
 
 // preview: a small, quick version of the whole video, for the film look only. take: one part of a film in one take, see src/one-take.js,
 // whose id comes as sceneId. fix: everything that somebody noted in the review, and then the video once more. sheet: the clean picture of
-// a character or a place, whose id comes as sceneId.
-const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes'];
+// a character or a place, whose id comes as sceneId. look: the second pair of eyes goes through the scenes, see src/eyes.js.
+const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -124,6 +125,8 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
     throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
   }
   if (kind === 'take') checkTake(project, sceneId);
+  if (kind === 'look' && !canLook()) throw Object.assign(new Error('The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
+  if (kind === 'look' && !unseen(project).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
   if (kind === 'sheet' && !isDrawnHere(needAsset(project, sceneId))) throw Object.assign(new Error('This is your own picture, so the app doesn\'t draw it.'), { status: 400 });
   if (!isFilm(project.options)) {
@@ -246,6 +249,7 @@ async function work(run) {
   if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
   if (run.kind === 'take') return filmTake(run);
   if (run.kind === 'sizes') return trySizes(run);
+  if (run.kind === 'look') return lookCloser(run);
   if (run.kind === 'sheet') return redrawCharacter(run, needAsset(store.getProject(run.projectId), run.sceneId));
   if (run.kind === 'star') return makeStar(run);
   if (run.kind === 'voice') {
@@ -1427,6 +1431,33 @@ async function drawShot(run, sceneId) {
     else fs.rmSync(target, { force: true });
   });
 }
+
+// The second pair of eyes goes through every scene that it has not seen yet. The picture and the video model are put away first, because
+// this Mac's memory is not large enough for all of them.
+async function lookCloser(run) {
+  const project = store.getProject(run.projectId);
+  const scenes = unseen(project);
+  run.total = scenes.length;
+  run.step = 'Waking up Gemma';
+  const left = () => { run.secondsLeft = Number.isFinite(usual('look')) ? (run.total - run.done) * usual('look') : null; run.estimatedAt = Date.now(); };
+  left();
+  if (ownsComfy()) await stopComfy();
+  const memory = watchMemory();
+  let since = Date.now();
+  await lookThroughScenes(project, scenes, {
+    check: check(run), onChild: (child) => { run.kill = () => child.kill('SIGKILL'); },
+    onScene: (scene) => { run.step = `Gemma looks at scene ${position(project, scene.id) + 1} of ${project.scenes.length}`; since = Date.now(); },
+    found: (scene, file, eyes) => {
+      change(run, (p) => { for (const v of [...(p.media?.[scene.id]?.clips ?? []), ...(p.media?.[scene.id]?.pictures ?? [])]) if (v.file === file) v.eyes = eyes; });
+      if (run.done) remember('look', (Date.now() - since) / 1000); // the first one also waits for the model
+      run.done += 1;
+      left();
+    },
+  });
+  run.measured = { mac: await memory() };
+}
+// How long it takes for all scenes that it has not seen yet, in minutes. Before the first time that is a guess for a Mac with an M5 Pro.
+export const lookMinutes = (scenes) => Math.max(1, Math.round((15 + scenes * (Number.isFinite(usual('look')) ? usual('look') : 20)) / 60));
 
 // ---------- The film look: the narrator first, then every line is filmed, then the sound ----------
 async function makeEpisode(run) {

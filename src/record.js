@@ -64,8 +64,8 @@ export function made(project, { kind, file: name = null, sceneId = null, ...made
 }
 // verdict: 'kept', 'wrong', or 'worse' for the new version when somebody took the old one back. files: { picture, clip, voice }, those that
 // it is about. cause: why it was wrong, see repair.js.
-export function said(project, sceneId, { verdict, files, mistakes, choices, note: words, cause }) {
-  note({ what: 'said', verdict, files: Object.values(files).filter(Boolean), ...about(project), ...aboutScene(project, sceneId), ...(mistakes?.length && { mistakes }), ...(choices && Object.keys(choices).length && { choices }), ...(words && { note: words }), ...(cause && { step: cause.step, why: cause.why }) });
+export function said(project, sceneId, { verdict, files, mistakes, choices, note: words, cause, eyes }) {
+  note({ what: 'said', verdict, files: Object.values(files).filter(Boolean), ...about(project), ...aboutScene(project, sceneId), ...(mistakes?.length && { mistakes }), ...(choices && Object.keys(choices).length && { choices }), ...(words && { note: words }), ...(cause && { step: cause.step, why: cause.why }), ...(eyes && { eyes }) });
 }
 // What somebody changed by hand, or asked for in their own words (wish). files: what it was about.
 export function corrected(project, sceneId, { files = {}, field, was, is, wish }) {
@@ -136,6 +136,16 @@ export function totals() {
   const sum = (key) => all.reduce((n, e) => n + (e[key] || 0), 0);
   const made = all.filter((e) => ['picture', 'clip'].includes(e.kind));
   return { made: made.length, kept: made.filter((e) => e.verdict === 'kept').length, wrong: made.filter((e) => e.verdict === 'wrong').length, took: sum('took'), credits: sum('credits'), dollars: Math.round(sum('dollars') * 100) / 100 };
+}
+
+// How often the second pair of eyes was right, see src/eyes.js: { twice: { right, false, missed, clean }, look: … }. Whoever changes their mind
+// about a scene counts once.
+export function eyesSoFar() {
+  const last = new Map();
+  for (const e of events()) if (e.what === 'said' && e.eyes) last.set(e.eyes.of, e.eyes);
+  const count = {};
+  for (const { of, ...eyes } of last.values()) for (const [kind, how] of Object.entries(eyes)) { const c = (count[kind] ??= { right: 0, false: 0, missed: 0, clean: 0 }); c[how] += 1; }
+  return count;
 }
 
 // ---------- What can be learned by counting ----------

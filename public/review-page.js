@@ -140,8 +140,27 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   ] : []);
   const redraw = (l) => { if (confirm(`Draw another picture of ${l.name}? Every scene with ${l.kind === 'place' ? 'this place' : l.name} that you did not keep is made again the next time you update the video.`)) startWork({ kind: 'sheet', sceneId: l.id }); };
   const listed = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', { class: 'plain-list' }, all.map((textContent) => el('li', { textContent })))] : []);
+  // Gemma, the free model that writes the stories, can also see a little. What it says is a hint and never more: it is often wrong, and it
+  // misses a lot. How often it was right is counted by itself, from what somebody says about the same scenes.
+  function hinted(s) {
+    const { eyes } = data();
+    if (!s.hints) {
+      return eyes?.left && !busy() ? [el('p', { class: 'hint' }, ['Gemma, the free model on your Mac, can look too and say what seems odd to it. ', el('button', {
+        type: 'button', class: 'text', textContent: `Let it look at ${eyes.left === 1 ? 'this one' : `these ${eyes.left} scenes`}, ${minutes(eyes.minutes)}`, onclick: () => startWork({ kind: 'look' }),
+      })])] : [];
+    }
+    if (!s.hints.length) return [el('p', { class: 'hint', textContent: 'Gemma looked too and found nothing odd. It misses a lot, so look for yourself.' })];
+    const so = Object.values(eyes?.soFar ?? {}).reduce((n, c) => ({ right: n.right + c.right, wrong: n.wrong + c.false, missed: n.missed + c.missed }), { right: 0, wrong: 0, missed: 0 });
+    return [
+      el('h3', { textContent: 'Gemma thinks that something is odd' }),
+      el('ul', { class: 'plain-list found' }, s.hints.map(({ id, text }) => el('li', {}, [`${text} `, ['open', 'again'].includes(s.state) && s.can.includes(id) && writing?.id !== s.id
+        ? el('button', { type: 'button', class: 'text', textContent: 'That is right', onclick: () => { writing = { id: s.id, mistakes: [id], choices: {}, note: '', from: null }; draw(); } }) : null]))),
+      el('p', { class: 'hint', textContent: `It is often wrong. When the scene is fine, just keep it.${so.right + so.wrong >= 5 ? ` So far it was right ${so.right} times and wrong ${so.wrong} times, and it missed ${so.missed}.` : ''}` }),
+    ];
+  }
   const about = (s) => [
     ...listed('Look for yourself, because the app can\'t see this', s.close),
+    ...hinted(s),
     el('h3', { textContent: 'Measured by the app' }),
     s.measured === null ? el('p', { class: 'hint', textContent: 'Being measured now.' })
       : s.measured.length ? el('ul', { class: 'plain-list found' }, s.measured.map((textContent) => el('li', { textContent })))

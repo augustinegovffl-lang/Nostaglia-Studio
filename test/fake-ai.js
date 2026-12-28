@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 export const ffmpeg = (...args) => {
   const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...args], { encoding: 'utf8' });
@@ -18,7 +19,12 @@ export function fakeTools(dir, answer) {
     fs.writeFileSync(file, text, { mode });
   };
   const modules = path.join(dir, 'modules');
-  make(path.join(local, 'venv/bin/python'), `#!/bin/sh\nPYTHONPATH="${modules}" exec python3 "$@"\n`, 0o755);
+  // Its eyes, see scripts/look_closely.py, answer from what setEyes gets.
+  const eyes = path.join(modules, 'eyes.json');
+  make(path.join(local, 'venv/bin/python'), `#!/bin/sh
+case "$1" in */look_closely.py) exec python3 "${fileURLToPath(new URL('fake-eyes.py', import.meta.url))}" "${eyes}";; esac
+PYTHONPATH="${modules}" exec python3 "$@"
+`, 0o755);
   const gemma = path.join(local, 'huggingface/hub/models--mlx-community--gemma-3-12b-it-4bit/snapshots/abc');
   make(path.join(gemma, 'config.json'), '{}');
   make(path.join(gemma, 'model.safetensors'), '');
@@ -41,6 +47,9 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
   const asked = path.join(modules, 'asked.txt');
   return {
     setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text),
+    // scenes: for every scene that is looked at, in their order: { living: [{ who, looks, size }], things: ['yes', …] }.
+    setEyes: (scenes, more = {}) => fs.writeFileSync(eyes, JSON.stringify({ scenes, ...more })),
+    looked: () => fs.readFileSync(`${eyes}.job`, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
     // Everything that the free writer was asked since the last time.
     asked: () => { const all = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n<<<END>>>\n').filter(Boolean) : []; fs.rmSync(asked, { force: true }); return all; },
   };
