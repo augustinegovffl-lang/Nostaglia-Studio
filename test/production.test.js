@@ -213,6 +213,9 @@ test('a storyboard with a broken bracket keeps its other scenes', () => {
   assert.deepEqual([board.plans[0].who, board.plans[0].size, board.plans[0].camera], [['Otto'], 'close', 'push in'], 'names and camera words are understood');
   assert.equal(board.plans[4].start, story.lines[4].text, 'a lost scene shows what its line says');
   assert.equal(board.plans[4].place, 'the hill');
+  // Without any storyboard the pictures show the words of the lines, and whoever a line talks about is still in them.
+  const none = readBoard({ scenes: story.lines.map((l, i) => ({ line: i + 1, start: l.text, action: l.text })) }, story);
+  assert.deepEqual(none.plans.map((p) => p.who.join()), ['Otto', 'Otto', 'the broom man', 'Otto', 'Otto', 'Otto', 'the broom man', 'Otto']);
   assert.equal(readBoard({ scenes: [] }, story), null);
 });
 
@@ -381,6 +384,16 @@ test('a finished story of the start page passes every check, is used once, and t
     for (let again; !again || ['queued', 'running'].includes(again.status); await new Promise((r) => { setTimeout(r, 25); })) again = (await call('GET', '/api/status')).runs.find((r) => r.projectId === p.id);
     assert.doesNotMatch((await call('GET', `/api/projects/${p.id}`)).notice, /came with the app/);
   }
+});
+
+test('a writer that stops after the plan gets it back and writes the lines for it', async () => {
+  tools.setAnswer(JSON.stringify({ ...SNAIL, halfway: true }));
+  tools.asked();
+  const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+  const asked = tools.asked();
+  assert.equal(asked.length, 4, 'the plan, its lines, somebody who listens, and the storyboard');
+  assert.match(asked[1], /This is your plan, and it stays as it is:\nTitle: The Last Runner\nWho: Otto = [^]*\n\nNow write the 4 lines for it/);
+  assert.deepEqual([p.story.who.name, p.story.found, p.scenes.map((s) => s.narration)], ['Otto', [], SNAIL.shots.map((s) => s.line)]);
 });
 
 test('a story without a plot stops before the pictures, and the page says why', async () => {

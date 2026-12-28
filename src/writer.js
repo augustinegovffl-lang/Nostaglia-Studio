@@ -227,6 +227,9 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
     let answer;
     try {
       answer = await tell(next);
+      // What only came halfway is finished before anybody looks at it, see storyPrompt in production/screenwriter.js.
+      const rest = prompt.rest?.(answer);
+      if (rest && more(next.system, rest.user)) answer = `${answer.trim()}\n\n${await tell({ ...next, ...rest })}`;
     } catch (err) {
       if (!best) throw err;
       break;

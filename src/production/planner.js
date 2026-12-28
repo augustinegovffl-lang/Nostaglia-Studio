@@ -110,11 +110,14 @@ export function readBoard(data, story, { firstPerson = false } = {}) {
   const known = [story.who, ...story.others].filter(Boolean);
   const others = somebody(data.others).filter((o) => !called(o.name, known.map((k) => k.name)) && !(firstPerson && /^(i|me|the viewer|viewer)$/i.test(o.name))).slice(0, 3);
   const names = [...known, ...others].map((p) => p.name);
+  // Whoever a line names, or else the one whom the story is about.
+  const meant = (line) => { const named = names.filter((n) => shared(n, line).length).slice(0, 2); return named.length || !/\b(he|she|him|her|his|hers)\b/i.test(line) ? named : names.slice(0, story.who ? 1 : 0); };
   let place = places[0]?.name ?? '';
   const plans = rows.map((row, i) => {
     const plan = cleanPlan({ ...row, job: lines[i].job, tells: lines[i].text, say: lines[i].say });
     // A scene that got lost shows what the line says, in the same place as the one before.
-    if (!row) Object.assign(plan, { start: lines[i].text, who: names.filter((n) => shared(n, lines[i].text).length).slice(0, 2) });
+    if (!row) plan.start = lines[i].text;
+    if (!Array.isArray(row?.who)) plan.who = meant(lines[i].text);
     place = called(plan.place, places.map((p) => p.name)) ?? place;
     return { ...plan, place, who: [...new Set(plan.who.map((w) => called(w, names)).filter(Boolean))].slice(0, MOST.who) };
   });

@@ -69,7 +69,11 @@ def plan(made, prompt):
         parts.setdefault(name, texts[min(i, len(texts) - 1)])
     people = [f"Who: {who[0]}", *[f"Also: {w}" for w in who[1:]]]
     lines = [f"{i + 1}. [{s.get('say') or ['calm', 'quick', 'soft'][i % 3]}] {s.get('line') or s['picture']}" for i, s in enumerate(shots)]
-    return "\n".join([f"Title: {parts.pop('Title')}", *people, *[f"{k}: {v}" for k, v in parts.items()], "", *lines])
+    first = [f"Title: {parts.pop('Title')}", *people, *[f"{k}: {v}" for k, v in parts.items()]]
+    # "halfway" in the answer: it stops after the plan, as the real one often does, and writes the lines when it is asked for them.
+    if made.get("halfway"):
+        return "\n".join(lines if "This is your plan" in prompt else first)
+    return "\n".join([*first, "", *lines])
 
 
 def board(made, prompt):

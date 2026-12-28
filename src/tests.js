@@ -50,6 +50,9 @@ const ORDER = ['town', 'gaming', 'cartoon', 'eyes', 'sizes'];
 // The oldest finished video of a project is from before.
 const oldest = (project, is) => (project?.exports ?? []).filter((x) => is(x) && fs.existsSync(path.join(store.projectDir(project.id), 'exports', x.file))).at(-1);
 const projects = () => store.listProjects().map((p) => store.getProject(p.id)).filter(Boolean);
+// The one that was made before all others. The list has whatever was changed last at the top.
+const madeFirst = (all) => [...all].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))[0];
+const aboutCat = (p) => p.mode === 'cartoon' && /\bcat\b/i.test(p.idea ?? '');
 
 // ---------- Making one ----------
 let now = null; // { ids, id, step, secondsLeft, stopping, works: the video that is worked on for a test }
@@ -173,7 +176,7 @@ async function makeCartoon() {
   const id = await cartoonProject();
   const { voiceCredits: before = 0 } = store.getProject(id);
   const others = projects().filter((p) => p.id !== id && p.mode === 'cartoon' && oldest(p, (x) => x.film));
-  const was = others.find((p) => /\bcat\b/i.test(p.idea)) ?? others.at(-1);
+  const was = madeFirst(others.filter(aboutCat)) ?? madeFirst(others);
   if (was) save('cartoon', { before: await cut(exportOf(was, oldest(was, (x) => x.film)), 'cartoon-before.mp4') });
   await work(id, { kind: 'video' });
   const project = store.getProject(id);
@@ -183,7 +186,7 @@ async function makeCartoon() {
 
 // Gemma goes through the scenes of an older video, best of all the one with the cat, whose mistakes are known.
 const LOOKS_AT = 8; // scenes
-const forEyes = () => { const all = projects().filter((p) => unseen(p).length); const cats = all.filter((p) => p.mode === 'cartoon' && /\bcat\b/i.test(p.idea ?? '')); return (cats.length ? cats : all).at(-1); };
+const forEyes = () => { const all = projects().filter((p) => unseen(p).length); return madeFirst(all.filter(aboutCat)) ?? madeFirst(all); };
 async function lookHere() {
   const project = forEyes();
   if (!project) throw new Error('There is no video with filmed scenes on this Mac yet that Gemma has not seen.');

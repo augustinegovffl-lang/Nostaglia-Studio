@@ -33,7 +33,11 @@ ${(direction?.lines ?? []).map((l) => `- ${l}\n`).join('')}- Every line is one w
 - No famous people, and no characters, brands or places from existing films, shows or games.
 
 Write a new story for the user's idea, built the same way, but with none of the people, things or events of the example. Answer in exactly the form of the example, and with nothing else.`;
-  return { system, user: `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines.` };
+  const user = `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines.`;
+  // Small models often stop after the plan. Then they get it back and write the lines for it.
+  const rest = (answer) => (/^[ \t>*#-]*Who[ \t*]*:/im.test(answer) && !/^[ \t>*#-]*1[.):]/m.test(answer)
+    ? { user: `${user}\n\nThis is your plan, and it stays as it is:\n${answer.trim()}\n\nNow write the ${count} lines for it, numbered, in exactly the form of the example, and nothing else.` } : null);
+  return { system, user, rest };
 }
 
 const tidy = (line) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*+/g, '').replace(/\s+/g, ' ').trim();

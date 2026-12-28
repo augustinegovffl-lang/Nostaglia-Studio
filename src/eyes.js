@@ -109,7 +109,7 @@ const AT = [0.15, 0.5, 0.85]; // the moments of a clip that it sees
 // Whether this Mac has it: the free writer, whose files hold the eyes too.
 export const canLook = () => !!writerModelDir() && fs.existsSync(pythonPath());
 // Nobody can be there twice in what the page draws itself, and a film in one take has a checker of its own.
-export const isForEyes = (project) => !isStage(project.options) && !inOneTake(project);
+export const isForEyes = (project) => project.scenes.length > 0 && !isStage(project.options) && !inOneTake(project);
 const shown = (project, scene) => (isStill(project, scene) ? currentPicture(project, scene) : currentClip(project, scene));
 // The scenes on screen that it has not seen yet, and what it is asked about them: [{ scene, file, still, seconds, planned, asks }].
 export const unseen = (project) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, still: isStill(project, scene), version: shown(project, scene) }))
