@@ -323,6 +323,66 @@ export async function keepPlace(picture, place, target, { most = Infinity, also 
   return { share, extra, beside };
 }
 
+// ---------- The same head ----------
+// Asked for other clothes, the model paints the whole character again, and the face along with it. That one was right already, so the head
+// is taken from the picture before. It is cut out where both pictures look the same, such as in the sky around the hair and across the
+// chin or the neck, so that nobody sees where one ends and the other begins.
+// face: where the finder sees it in the picture before, { x, y, w, h } as parts of the picture.
+export async function keepHead(picture, before, target, face, size = USUAL) {
+  const { width: W, height: H } = size;
+  const [now, was] = await Promise.all([read(picture, size), read(before, size)]);
+  const s = 2;
+  const [w, h] = [W / s, H / s];
+  const apart = new Float32Array(w * h);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) for (let c = 0, i = (y * W + x) * 3; c < 3; c += 1, i += 1) apart[(y / s | 0) * w + (x / s | 0)] += Math.abs(now[i] - was[i]) / (s * s);
+  const differs = soften(apart, w, h, 1, 2);
+  // A line around the face, with one distance for every direction. It never cuts through the eyes, the nose or the mouth, and has room to
+  // go around hair and hats, also around a new one that is larger.
+  const [cx, cy, fw, fh] = [(face.x + face.w / 2) * w, (face.y + face.h / 2) * h, face.w * w, face.h * h];
+  const [TURNS, STEPS, BEND] = [720, 160, 4];
+  const range = (dx, dy) => [[0.56, 0.42], [2, dy < 0 ? 2 : 0.95]].map(([wide, high]) => 1 / Math.hypot(dx / (wide * fw), dy / (high * fh)));
+  const differ = Array.from({ length: TURNS }, (_, t) => {
+    const [dx, dy] = [Math.cos((t / TURNS) * 2 * Math.PI), Math.sin((t / TURNS) * 2 * Math.PI)];
+    const [near, far] = range(dx, dy);
+    return Float32Array.from({ length: STEPS }, (__, k) => {
+      const r = near + ((far - near) * k) / (STEPS - 1);
+      const [x, y] = [Math.round(cx + dx * r), Math.round(cy + dy * r)];
+      // Where it makes no difference, it stays close to the head.
+      return k / STEPS + (x < 0 || y < 0 || x >= w || y >= h ? 0 : differs[y * w + x]);
+    });
+  });
+  // The cheapest way around. It goes around twice, so that it ends where it began.
+  const best = (costs, k) => {
+    let at = k;
+    for (let n = Math.max(0, k - BEND); n <= Math.min(STEPS - 1, k + BEND); n += 1) if (costs[n] + Math.abs(n - k) < costs[at] + Math.abs(at - k)) at = n;
+    return at;
+  };
+  const costs = [differ[0]];
+  for (let t = 1; t < TURNS * 2; t += 1) {
+    const last = costs[t - 1];
+    costs.push(Float32Array.from(differ[t % TURNS], (v, k) => { const n = best(last, k); return v + last[n] + Math.abs(n - k); }));
+  }
+  const line = new Float32Array(TURNS);
+  for (let t = TURNS * 2 - 1, k = costs[t].indexOf(Math.min(...costs[t])); t >= TURNS / 2; t -= 1) {
+    if (t < TURNS * 1.5) line[t % TURNS] = k / (STEPS - 1);
+    k = best(costs[t - 1], k);
+  }
+  const inside = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const [dx, dy] = [x - cx, y - cy];
+    const r = Math.hypot(dx, dy) || 1;
+    const [near, far] = range(dx / r, dy / r);
+    if (r <= near + (far - near) * line[Math.floor((Math.atan2(dy, dx) / (2 * Math.PI)) * TURNS + TURNS) % TURNS]) inside[y * w + x] = 1;
+  }
+  const soft = soften(inside, w, h, 1, 2);
+  const out = Buffer.from(now);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const m = spread(soft, { width: w, height: h }, x, y, size);
+    for (let c = 0, i = (y * W + x) * 3; m && c < 3; c += 1, i += 1) out[i] = Math.round(now[i] * (1 - m) + was[i] * m);
+  }
+  await write(out, target, size);
+}
+
 // Between the fingers and along the can, scraps of the pale wall can stay in the cut-out. Under a sunset they shine white. They take the
 // colours around them, so that they look like shadow, and no hole can appear in the can. A can that is pale itself stays as it is.
 export async function tidyHeld(file, target) {

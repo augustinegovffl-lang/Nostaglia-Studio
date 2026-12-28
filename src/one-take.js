@@ -21,7 +21,7 @@ import { currentPicture, mediaDir } from './media.js';
 import { ownScenes } from './nostalgia.js';
 import { castOf, dressPrompt, handoverPrompt, looksOf, storyOf, wordsFor } from './one-take-story.js';
 import { canAlone, prepareRefs, wholeOf } from './parts.js';
-import { keepPlace, pastEdge, sizeOf } from './pixels.js';
+import { keepHead, keepPlace, pastEdge, sizeOf } from './pixels.js';
 import { smoothClip } from './smooth.js';
 import { projectDir } from './storage.js';
 import { fingerprint } from './storyboard.js';
@@ -230,9 +230,13 @@ async function dress({ project, version, hero, paint, tell, seed }) {
     // Only the hero is new. In the first picture of the film nobody stands there, so it shows where the hero is.
     await keepPlace(at(project, raw), at(project, frame), at(project, file), { also: hero, size: GIVE });
     const seen = await compare(project, frame, file, hero, { dressed: at(project, file), chest: true });
+    if (!seen) break;
     if (!looksRight(seen)) continue;
+    const [was, now] = seen.frames.map((f) => peopleIn(f)[0]);
     // Both show the same moment, so even a small difference counts.
-    const needed = peopleIn(seen.frames[0])[0]?.wears > 0.7;
+    const needed = was?.wears > 0.7;
+    // Only the clothes were wrong, so the film's own face stays, unless the new body belongs somewhere else.
+    if (needed && inPlace(was, now)) await keepHead(at(project, file), at(project, frame), at(project, file), was, GIVE);
     return { file: needed ? file : frame, needed, ...about };
   }
   return { file: null, needed: false, failed: true, ...about };
@@ -240,6 +244,8 @@ async function dress({ project, version, hero, paint, tell, seed }) {
 
 // A painted picture next to the one that it was painted on, or null when nothing can look at them here.
 const compare = (project, frame, file, hero, more) => watchClip({ pictures: [frame, file].map((f) => at(project, f)), hero, covered: true, ...more });
+// Whether a face is where the other one is and as large, so that it can take its place.
+const inPlace = (a, b) => Math.hypot((a.x + a.w / 2 - b.x - b.w / 2) * GIVE.width, (a.y + a.h / 2 - b.y - b.h / 2) * GIVE.height) < 0.12 * a.w * GIVE.width && b.h / a.h > 0.85 && b.h / a.h < 1.18;
 // The same character in the same spot and the same place, in the clothes that it should wear, and nobody else.
 function looksRight(seen) {
   if (!seen) return true;
