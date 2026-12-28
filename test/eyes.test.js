@@ -11,7 +11,8 @@ const dir = sandbox();
 const tools = fakeTools(dir, 'no');
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { dressedWrong, hintsFrom, kindOf, readLiving, whoIsWrong } = await import('../src/eyes.js');
+const { dressedWrong, hintsFrom, readLiving, whoIsWrong } = await import('../src/eyes.js');
+const { kindOf } = await import('../src/living.js');
 const { narratorPython } = await import('../src/local.js');
 const { eyesSoFar } = await import('../src/record.js');
 const server = createServer().listen(0, '127.0.0.1');
@@ -33,7 +34,7 @@ const being = (who, looks = '', size = 'large') => ({ who, looks, where: 'middle
 const says = (...beings) => JSON.stringify(beings);
 
 test('what a small model says about a picture is read, however it writes it', () => {
-  assert.deepEqual(['a cat', 'kitten', 'beaver', 'man', 'an old woman', 'a man with a dog', 'flower'].map(kindOf), ['cat', 'cat', 'wild', 'person', 'person', 'person', null]);
+  assert.deepEqual(['a cat', 'kitten', 'beaver', 'man', 'an old woman', 'a man with a dog', 'flower', 'a round baker with an apron', 'my sister, twelve', 'a fluffy dog who is the mayor', 'a guard dog', 'a cat lady'].map(kindOf), ['cat', 'cat', 'wild', 'person', 'person', 'person', null, 'person', 'person', 'dog', 'dog', 'person']);
   assert.deepEqual(readLiving('```json\n[{"who": "cat", "looks": "orange fur", "where": "left", "size": "large"}]\n```').map((b) => [b.kind, b.looks]), [['cat', 'orange fur']]);
   assert.equal(readLiving('[{"who": "cat", "looks": "orange"}, {"who": "man", "looks": "blue co').length, 1, 'an answer that was cut off');
   assert.deepEqual(readLiving('[{"who": "cat"}, {"who": "flowers"}, {"who": "portrait of a man"}, {"who": "man", "size": "tiny"}]').map((b) => b.who), ['cat'], 'things, pictures and dots are nobody');

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { jsonIn, objectsOf } from './answers.js';
 import { modelOf } from './assets.js';
 import { quiet } from './film.js';
+import { kindOf, kindsIn } from './living.js';
 import { localEnv, narratorPython, pythonPath, writerModelDir } from './local.js';
 import { findFaces } from './look.js';
 import { currentClip, currentPicture, isStill, mediaDir } from './media.js';
@@ -24,25 +25,10 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sc
 const small = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
 
 // ---------- Who is who ----------
-// Living beings in the words of a model, as few kinds as possible. A man on a bicycle and "a figure in a grey suit" are both a person.
-const KINDS = {
-  person: /\b(m[ae]n|wom[ae]n|child(ren)?|boys?|girls?|persons?|people|humans?|kids?|bab(y|ies)|lad(y|ies)|guys?|toddlers?|teen\w*|adults?|grand(ma|pa|mother|father)|mother|father|mom|dad|driver|farmer|chef|officer|policem[ae]n|worker|king|queen|wizard|witch|knight|pirate|astronaut|clown)\b/i,
-  cat: /\b(cats?|kittens?|tomcat|feline)\b/i, dog: /\b(dogs?|pupp(y|ies)|hound)\b/i,
-  bird: /\b(birds?|pigeons?|doves?|gulls?|seagulls?|crows?|owls?|parrots?|sparrows?|ducks?|geese|goose|chickens?|hens?|roosters?|penguins?|eagles?|swans?|ravens?|hawks?|turkeys?|peacocks?|flamingoe?s?|ostrich(es)?|toucans?|robins?|puffins?|pelicans?|storks?)\b/i,
-  rabbit: /\b(rabbits?|bunn(y|ies)|hares?)\b/i, mouse: /\b(mouse|mice|rats?|hamsters?|squirrels?|chipmunks?|guinea pigs?|gerbils?)\b/i, bear: /\b(bears?|pandas?)\b/i,
-  fox: /\b(fox(es)?|wol(f|ves))\b/i, horse: /\b(horses?|pon(y|ies)|donkeys?)\b/i, farm: /\b(cows?|bulls?|cal(f|ves)|pigs?|sheep|goats?|lambs?)\b/i,
-  frog: /\b(frogs?|toads?|lizards?|turtles?|tortoises?|snakes?|crocodiles?|dinosaurs?|dragons?)\b/i, fish: /\b(fish(es)?|sharks?|octopus|whales?|dolphins?|crabs?)\b/i,
-  snail: /\b(snails?|slugs?|worms?|caterpillars?|bees?|ants?|spiders?|beetles?|butterfl(y|ies)|insects?)\b/i,
-  wild: /\b(lions?|tigers?|elephants?|monkeys?|apes?|giraffes?|zebras?|deer|kangaroos?|hedgehogs?|raccoons?|otters?|seals?|beavers?|badgers?|moles?|weasels?|ferrets?|skunks?|sloths?|llamas?|alpacas?|camels?|walrus(es)?|koalas?|gorillas?|chimp(anzee)?s?|hippo(potamus|s)?|rhino(ceros|s)?|reindeer|moose|leopards?|cheetahs?|panthers?|porcupines?|meerkats?)\b/i,
-  robot: /\b(robots?|androids?)\b/i,
-};
 // What small models put into such a list although nobody asked for it.
 const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|unseen|none|nobody|nothing)\b/i;
 // Somebody on the wall: "man, dark hair, framed portrait".
 const PAINTED = /\b(portraits?|paintings?|posters?|photos?|photographs?|statues?|picture frames?)\b/i;
-// [{ kind, word }], in the order in which a text names them.
-const kindsIn = (text) => Object.entries(KINDS).map(([kind, words]) => ({ kind, at: words.exec(text) })).filter(({ at }) => at).sort((a, b) => a.at.index - b.at.index).map(({ kind, at }) => ({ kind, word: at[0] }));
-export const kindOf = (text) => kindsIn(text)[0]?.kind ?? null;
 const NAMES = { person: ['person', 'people'], farm: ['farm animal', 'farm animals'], wild: ['wild animal', 'wild animals'], mouse: ['mouse', 'mice'], fish: ['fish', 'fish'], fox: ['fox', 'foxes'] };
 const called = (kind, n) => { const [one, more] = NAMES[kind] ?? [kind, `${kind}s`]; return n === 1 ? `one ${one}` : `${['no', 'one', 'two', 'three', 'four', 'five'][n] ?? n} ${more}`; };
 

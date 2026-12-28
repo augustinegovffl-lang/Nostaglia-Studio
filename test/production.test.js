@@ -1,6 +1,9 @@
 // The ten stages of a planned video: what goes in, what comes out, and what every check finds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 
@@ -284,6 +287,52 @@ test('a character is read from every way that a small model writes one', () => {
   }
   assert.deepEqual(readPerson('My sister = Sarah, = twelve, with a pink swimsuit.'), { name: 'Sarah', looks: 'my sister, twelve, with a pink swimsuit' });
   assert.equal(readPerson('nobody'), null);
+});
+
+test('the clean picture of an animal shows the paws that a scene needs later', async () => {
+  const { sheetPrompt } = await import('../src/assets.js');
+  const words = (description) => sheetPrompt({ kind: 'character', name: 'Biscuit', description }, { look: 'clay' });
+  assert.match(words('a round orange cat in a cap that is much too large'), /whole from top to bottom, with both front paws and both ears in full view, standing/);
+  for (const other of ['a tiny blue snail with a hat', 'a tall man with a cat on his arm', 'a boxy yellow robot']) assert.match(words(other), /whole from top to bottom, standing/);
+});
+
+test('the picture of a place asks for nothing that has a face', async () => {
+  const { sheetPrompt } = await import('../src/assets.js');
+  const { LOOKS, picturePrompt } = await import('../src/storyboard.js');
+  const words = (kind, look) => sheetPrompt({ kind, name: 'the van', description: 'a small green van' }, { look });
+  for (const look of Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage)) assert.doesNotMatch(words('place', look), /eyes|face|figure|character|nose|mouth|puppets/i, look);
+  assert.match(words('character', 'clay'), /figures .*round eyes/);
+  const scene = (...who) => picturePrompt({ visual: 'A small green van stands in the street.', plan: { who } }, { kind: 'idea', look: 'clay' });
+  assert.doesNotMatch(scene(), /eyes|figures/);
+  assert.match(scene('Biscuit'), /round eyes/);
+});
+
+test('a closer scene copies from a closer part of the place', async () => {
+  const { cutNear, referencesFor, setRedrawn, setWritten } = await import('../src/assets.js');
+  const { mediaDir } = await import('../src/shot-files.js');
+  const { meanColour } = await import('../src/film.js');
+  const project = { id: '11111111-2222-4333-8444-555555555555', options: { look: 'clay' } };
+  setWritten(project, [{ kind: 'character', name: 'Biscuit', description: 'a round orange cat' }, { kind: 'place', name: 'the hallway', description: 'a narrow green hallway' }]);
+  const [biscuit, hallway] = project.assets;
+  setRedrawn(project, biscuit.id, 'biscuit.png', project.options);
+  setRedrawn(project, hallway.id, 'hallway.png', project.options);
+  const asked = (size, visual = 'Biscuit sits at the table. The place is the hallway.') => referencesFor(project, { visual, ...(size && { plan: { size } }) });
+  const medium = asked('medium');
+  assert.deepEqual([medium.files, medium.near], [['biscuit.png', 'hallway.png'], [false, true]]);
+  assert.match(medium.says, /Image 2 shows the place, the hallway, from close by, .*stay as close as in image 2/);
+  for (const whole of [asked('wide'), asked('close'), asked(), asked('medium', 'The hallway is empty.')]) {
+    assert.ok(!whole.near.includes(true));
+    assert.match(whole.says, /but see it from the distance that is described here/);
+  }
+  // A red picture with a green middle that reaches a little below the half: the closer part is green all over.
+  const media = mediaDir(project.id);
+  fs.mkdirSync(media, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=672x1248,format=rgb24,drawbox=x=120:y=320:w=432:h=800:color=lime:t=fill', '-frames:v', '1', path.join(media, 'hallway.png')]);
+  const near = await cutNear(project, 'hallway.png');
+  const [red, green] = await meanColour(path.join(media, near));
+  assert.ok(red < 5 && green > 240, `${red}, ${green}`);
+  setRedrawn(project, hallway.id, 'hallway-2.png', project.options);
+  assert.deepEqual(fs.readdirSync(media), [], 'another picture of the place takes the closer part of the old one along');
 });
 
 test('a storyboard with a broken bracket keeps its other scenes', () => {

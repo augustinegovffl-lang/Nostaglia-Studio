@@ -28,24 +28,29 @@ export const LOOKS = {
   super8: { label: 'Super 8', prompt: 'Looks like Super 8 home movie film: warm faded colours, heavy fine grain, soft edges, glowing highlights.' },
   disposable: { label: 'Disposable camera', prompt: 'Looks like a late 1990s disposable camera photo: direct flash, strong colours, dark corners, visible grain.' },
   // Drawn and built worlds. These are the app's own designs, not those of an existing game or show.
+  // place: the same style without its words about faces, for a picture with nobody in it. With "round eyes" a van got eyes.
   cartoon: {
     label: 'Cartoon',
     drawn: true,
     writer: 'a hand-drawn 2D cartoon with big expressive faces',
     prompt: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, big expressive faces, simple painted background.',
+    place: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, simple painted background.',
   },
   // Styles for the star of a picture. Each one is clearly made, never a photo.
   clay: {
     label: 'Clay', drawn: true, writer: 'stop-motion clay figures on small handmade sets',
     prompt: 'Original stop-motion clay animation: chunky modelling clay figures with visible fingerprints, round eyes, small handmade sets, soft studio light.',
+    place: 'Original stop-motion clay animation: a small handmade set of modelling clay with visible fingerprints, soft studio light.',
   },
   film3d: {
     label: '3D animated film', drawn: true, writer: 'a colourful 3D animated family film',
     prompt: 'Original 3D animated family film: stylised characters with big expressive eyes and simple rounded shapes, soft bright light, rich colours.',
+    place: 'Original 3D animated family film: simple rounded shapes, soft bright light, rich colours.',
   },
   anime: {
     label: 'Anime', drawn: true, writer: 'hand-drawn Japanese-style animation',
     prompt: 'Original Japanese-style hand-drawn animation: clean ink lines, cel shading, large expressive eyes, detailed painted background.',
+    place: 'Original Japanese-style hand-drawn animation: clean ink lines, cel shading, detailed painted background.',
   },
   comic: {
     label: 'Comic book', drawn: true, writer: 'a bold printed comic book',
@@ -54,6 +59,7 @@ export const LOOKS = {
   puppet: {
     label: 'Puppets', drawn: true, writer: 'felt hand puppets on a small stage set',
     prompt: 'Original felt and fleece hand puppets with yarn hair, button noses and wide mouths, stitched clothes, a small handmade stage set, soft studio light.',
+    place: 'Original puppet stage: a small handmade set of felt, fleece and yarn with visible stitches, soft studio light.',
   },
   painting: {
     label: 'Painting', drawn: true, writer: 'a storybook painted in gouache',
@@ -62,6 +68,7 @@ export const LOOKS = {
   pixel: {
     label: 'Pixel art', drawn: true, writer: 'detailed pixel art',
     prompt: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges, simple characters.',
+    place: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges.',
   },
   real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
   // Only for Cinematic Gaming Nostalgia. Its wording is in src/nostalgia.js.
@@ -293,7 +300,9 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, options.style, NO_TEXT]
+  const look = LOOKS[options.look];
+  const style = (scene.plan?.who.length === 0 && look.place) || look.prompt;
+  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 

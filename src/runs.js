@@ -10,7 +10,7 @@ import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
 import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
-import { isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
+import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
 import { smoothInPlace } from './smooth.js';
 import { keepSizes, measureSizes } from './sizes.js';
@@ -1194,7 +1194,7 @@ async function makePicture(run, sceneId) {
       first: !!star,
       says: (n) => (star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
     }, limit);
-    if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: added.files });
+    if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: await Promise.all(added.files.map((file, n) => (added.near[n] ? cutNear(project, file) : file))) });
     const { files, sheets } = await referencesFor(project, i, scene, limit);
     return make(label, { prompt: scene.prompt || picturePrompt(scene, options, files.length > 0, sheets), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files });
   }, inTwo ? path.join(mediaDir(run.projectId), without) : target);

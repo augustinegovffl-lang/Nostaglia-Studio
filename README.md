@@ -252,6 +252,7 @@ src/checks.js        Measures clips and finished videos
 src/versions.js      What belongs to every finished video, so that it can come back
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
+src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints
 src/tests.js         The three short tests
 src/sizes.js         How sharp this Mac can film
 src/memory.js        How much memory a job needs

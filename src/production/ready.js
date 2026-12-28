@@ -9,7 +9,7 @@ export const READY_PLANS = [
     shape: 'three',
     count: 8,
     story: `Title: Don't Push
-Who: Biscuit = a small round orange cat with a cream belly, big green eyes and ${CAP}
+Who: Biscuit = a small round orange cat with a cream belly and cream paws, big green eyes and ${CAP}
 Also: Mrs. Plum = a tiny old lady with a grey bun, round glasses and a purple cardigan
 Task: He has to deliver three glass vases, and he must not push them off anything
 First: At the first house he lasts four seconds and pushes the vase off the table
@@ -28,18 +28,19 @@ Ending: She orders ten vases a day, and the shop hires another cat
 8. [very dry] Now she orders ten vases a day, so the shop hired another cat.`,
     board: {
       places: [
-        { name: 'the delivery van', looks: 'a quiet street with a small mint green delivery van that has round headlights, a shop window with a striped awning behind it, and warm morning light from the left' },
+        { name: 'the delivery van', looks: 'a quiet street with a small old-fashioned mint green delivery van, beside a glass shop whose window under a striped awning is full of glass vases, in warm morning light from the left' },
         { name: 'the hallway', looks: 'a narrow hallway with green striped wallpaper, a small round wooden table, a wooden chair and bright daylight from an open door on the left' },
+        { name: 'the driver\'s cabin', looks: 'the front of a small mint green delivery van, seen through its wide windshield: two brown seats, a thin steering wheel, an open side window on the right and a quiet empty street behind it' },
         { name: 'the living room', looks: 'a cosy living room with a big flowery sofa, a round table with a white lace cloth, a standing lamp and soft light from a window on the right' },
       ],
       others: [{ name: 'the new cat', looks: `a tiny grey kitten with huge blue eyes and ${CAP}` }],
       scenes: [
         {
           line: 1, place: 'the delivery van', who: ['Biscuit'],
-          things: [{ what: 'a tall thin glass vase', where: 'in both of Biscuit\'s front paws' }, { what: 'rows of glass vases', where: 'stacked up to the roof in the open back of the van' }, { what: 'three brooms', where: 'leaning against the van' }],
-          start: 'Biscuit stands in front of the open back of the van, which is packed to the roof with glass vases, and hugs one tall thin glass vase with both front paws. His eyes are wide and nervous.',
+          things: [{ what: 'a tall thin glass vase', where: 'in both of Biscuit\'s front paws' }, { what: 'two more glass vases', where: 'loose on the roof of the van' }, { what: 'three brooms', where: 'leaning against the van' }],
+          start: 'Biscuit stands in front of the van and hugs one tall thin glass vase with both front paws. His eyes are wide and nervous. Two more glass vases stand loose on the roof of the van behind him.',
           action: 'Biscuit holds the vase tighter and slowly looks down at it.', end: 'Biscuit stares at the vase in his paws with huge eyes.',
-          size: 'medium', camera: 'still', why: 'the cat and all the glass behind him belong in one look', feeling: 'very nervous', sound: 'glass that clinks softly',
+          size: 'medium', camera: 'still', why: 'the cat and the glass on the roof behind him belong in one look', feeling: 'very nervous', sound: 'glass that clinks softly',
         },
         {
           line: 2, place: 'the hallway', who: ['Biscuit'],
@@ -51,14 +52,14 @@ Ending: She orders ten vases a day, and the shop hires another cat
         {
           line: 3, place: 'the hallway', who: ['Biscuit'],
           things: [{ what: 'a tall thin glass vase', where: 'half over the edge of the small round table, against Biscuit\'s paw' }],
-          start: 'Biscuit sits upright behind the small round table and looks straight ahead with a perfectly calm face. His outstretched front paw touches the tall thin glass vase, which already stands half over the edge.',
+          start: 'Biscuit sits upright behind the small round table, which fills the bottom of the picture, and looks straight ahead with a perfectly calm face. One front paw is stretched out to the side against the tall thin empty glass vase. It stands at the very edge of the table, with half of its foot already in the air.',
           action: 'Biscuit pushes the vase over the edge with one paw and keeps looking straight ahead.', end: 'The table is empty, and his paw is still stretched out.',
           size: 'medium', camera: 'still', why: 'the joke is his calm face, so everything stands still', feeling: 'perfectly calm', sound: 'glass that shatters on the floor',
         },
         {
-          line: 4, place: 'the delivery van', who: ['Biscuit'],
+          line: 4, place: 'the driver\'s cabin', who: ['Biscuit'],
           things: [{ what: 'a second glass vase', where: 'on the seat next to Biscuit, with a seat belt across it' }],
-          start: 'Seen from the front through the windshield, Biscuit sits at the steering wheel of the van and looks at the road. On the seat next to him stands a second glass vase with a seat belt across it, right beside the open side window.',
+          start: 'Seen from the front through the windshield, Biscuit sits at the steering wheel and looks at the road. On the seat next to him stands a second glass vase with a seat belt across it, right beside the open side window.',
           action: 'Biscuit\'s paw pushes the vase out of the open side window.', end: 'The seat next to him is empty, and the seat belt swings.',
           size: 'wide', camera: 'still', why: 'the whole van, so that everybody sees the empty street and the vase that wears a seat belt', feeling: 'innocent', sound: 'a small engine, and glass that breaks far away',
         },
@@ -85,8 +86,8 @@ Ending: She orders ten vases a day, and the shop hires another cat
         },
         {
           line: 8, place: 'the delivery van', who: ['Biscuit', 'the new cat'],
-          things: [{ what: 'a new glass vase', where: 'in both front paws of the new cat' }, { what: 'rows of glass vases', where: 'stacked up to the roof in the open back of the van' }],
-          start: 'The new cat stands in front of the open back of the van, which is packed to the roof with glass vases, and hugs a new glass vase with both front paws. Biscuit sits next to the new cat and looks very proud.',
+          things: [{ what: 'a new glass vase', where: 'in both front paws of the new cat' }, { what: 'a whole pile of glass vases', where: 'loose on the roof of the van' }, { what: 'ten brooms', where: 'leaning against the van' }],
+          start: 'The new cat stands in front of the van and hugs a new glass vase with both front paws. Biscuit sits next to the new cat and looks very proud. A whole pile of glass vases stands loose on the roof of the van behind them.',
           action: 'The new cat slowly looks down at the vase.', end: 'The new cat stares at the vase with huge eyes.',
           size: 'medium', camera: 'still', why: 'it is the first picture once more, with somebody new in it', feeling: 'proud', sound: 'glass that clinks softly',
         },

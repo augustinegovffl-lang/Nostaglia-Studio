@@ -6,7 +6,9 @@
 // whole earlier scene as the example is what put the same cat into a picture twice.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanReference, output, probe, quiet } from './film.js';
+import { PICTURE } from './comfy.js';
+import { cleanReference, cropPicture, output, probe, quiet } from './film.js';
+import { kindOf } from './living.js';
 import { lookAtPicture } from './look.js';
 import { bare } from './production/words.js';
 import { mediaDir } from './shot-files.js';
@@ -58,7 +60,7 @@ async function countCuts(file) {
 }
 
 // ---------- Changing and removing ----------
-const filesOf = (a) => [a.file, a.made?.file, ...(a.stills || []).map((s) => s.file)].filter(Boolean);
+const filesOf = (a) => [a.file, a.made?.file, a.kind === 'place' && a.made && nearFile(a.made.file), ...(a.stills || []).map((s) => s.file)].filter(Boolean);
 export function needAsset(project, id) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) throw fail(404, 'That file no longer exists.');
@@ -148,16 +150,18 @@ export const redrawOptions = (options) => ({ ...options, look: madeLook(options)
 export function setRedrawn(project, id, file, options) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) return fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
-  if (asset.made) fs.rmSync(path.join(mediaDir(project.id), asset.made.file), { force: true });
+  if (asset.made) for (const old of [asset.made.file, nearFile(asset.made.file)]) fs.rmSync(path.join(mediaDir(project.id), old), { force: true });
   asset.made = { file, key: madeKey(asset, options) };
   return asset;
 }
+// Under a large hat and behind a round belly the picture model leaves out what a scene needs later, such as the paw that pushes a vase.
+const PAWED = ['cat', 'dog', 'rabbit', 'mouse', 'bear', 'fox'];
 // The one clean picture of somebody or some place from the story.
 export const sheetPrompt = ({ kind, name, description }, options) => [
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}. The place is empty: no people and no animals. Seen from a few steps away at eye level, with room for somebody in the middle.`
-    : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom, standing in the middle and turned a little to the side, with a calm face, on a plain light grey background with nothing else.`,
-  LOOKS[options.look].prompt, options.style, NO_TEXT,
+    : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(description)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and turned a little to the side, with a calm face, on a plain light grey background with nothing else.`,
+  (kind === 'place' && LOOKS[options.look].place) || LOOKS[options.look].prompt, options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
 const styleOf = (project) => {
@@ -174,14 +178,25 @@ export function assetsKey(project, scene) {
   return cast.length || style || places.length ? fingerprint(cast.map((a) => [a.name, a.description, a.file, a.person && madeLook(project.options), ...(a.made && !a.file ? [a.made.file] : [])]), style, ...(places.length ? [places.map((a) => [a.name, a.description, a.made?.file])] : [])) : null;
 }
 
+// The closer part of a place, where somebody stands: the lower middle. It lies beside the whole picture.
+const nearFile = (file) => `near-${path.parse(file).name}.png`;
+export async function cutNear(project, file) {
+  const [from, target] = [file, nearFile(file)].map((f) => path.join(mediaDir(project.id), f));
+  if (!fs.existsSync(target)) await cropPicture(from, target, { ...PICTURE, zoom: 1.6, x: 0.5, y: 0.7 });
+  return nearFile(file);
+}
+
 // What a picture is copied from: as many pictures as the engine takes, and a sentence for each. other: { file, says, first }, which
 // comes last, when there is room, or first.
+// near: which of them have to be cut closer first. The picture model keeps the distance from which the picture of a place was seen,
+// whatever it is told. There, somebody whose face matters would be a third as tall as the picture.
 export function referencesFor(project, scene, other, limit = 2) {
   // Whoever the scene names first is copied first.
   const place = (a) => scene.visual.toLowerCase().indexOf(a.name.toLowerCase());
   const cast = inShot(project, scene).sort((a, b) => place(a) - place(b));
   const places = inShot(project, scene, 'place');
   const style = styleOf(project);
+  const near = cast.length > 0 && scene.plan?.size === 'medium';
   const wanted = [
     ...cast.filter((a) => a.file || a.made).map((a) => ({
       file: pictureOf(a, project.options),
@@ -191,7 +206,10 @@ export function referencesFor(project, scene, other, limit = 2) {
     })),
     ...places.filter((a) => a.made).map((a) => ({
       file: pictureOf(a, project.options),
-      says: (n) => `Image ${n} shows the place, ${a.name}, while nobody is there. Keep its things, colours and light, but see it from the distance that is described here.`,
+      near,
+      says: (n) => (near
+        ? `Image ${n} shows the place, ${a.name}, from close by, while nobody is there. Keep its things, colours and light, and stay as close as in image ${n}.`
+        : `Image ${n} shows the place, ${a.name}, while nobody is there. Keep its things, colours and light, but see it from the distance that is described here.`),
     })),
     ...(style ? [{ file: style, says: (n) => `Use image ${n} only as the reference for the art style, the light and the colours. Leave out the people and things in image ${n}.` }] : []),
     ...(other && !other.first ? [other] : []),
@@ -202,6 +220,7 @@ export function referencesFor(project, scene, other, limit = 2) {
   if (!cast.length && !places.length && !style) return null;
   return {
     files: wanted.map((r) => r.file),
+    near: wanted.map((r) => r.near === true),
     says: [...wanted.map((r, i) => r.says(i + 1)), ...told, wanted.length ? 'Create a completely new picture with a new camera position:' : ''].filter(Boolean).join(' '),
   };
 }
