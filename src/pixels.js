@@ -211,7 +211,7 @@ async function inLightOf(picture, reference, size = USUAL) {
   }
   return { pixels, out };
 }
-export const matchLight = async (picture, reference, target, size = USUAL) => write((await inLightOf(picture, reference, size)).out, target, size);
+export const matchLight = async (picture, reference, target) => write((await inLightOf(picture, reference)).out, target);
 
 // The same mood for a picture that shows the place from another distance, so that nothing in it is where it was. Only how dark, how
 // red and how blue it is altogether moves towards the place, and not all the way, or faces would lose their colours.
@@ -237,8 +237,8 @@ export async function matchMood(picture, reference, target, { width, height, str
 // Somebody was put into a place, and the model painted the place again along the way. Only the part with the hero is taken from
 // its picture. Everything else is the place itself, so it is the same in every scene.
 // most: how many separate things may be new in the picture. What is painted beyond that, such as the hero a second time, is left out.
-// also: another picture of the same place. What differs from the place there is taken from the picture too, such as somebody who only
-// changed the clothes, of whom nothing may be left out.
+// also: another picture of the same place, from when somebody wasn't there yet. What differs from the place there is taken from the
+// picture too, such as somebody who only changed the clothes, of whom nothing may be left out. Whatever else is new is left out.
 // Returns { share, extra, beside }: how much of the picture is new, how many things were left out, and whether two figures seem to
 // stand side by side.
 export async function keepPlace(picture, place, target, { most = Infinity, also = null, size = USUAL } = {}) {
@@ -279,8 +279,9 @@ export async function keepPlace(picture, place, target, { most = Infinity, also 
     const near = things.find(({ box: t }) => box[0] < t[1] + 6 && box[1] > t[0] - 6 && box[2] < t[3] + 6 && box[3] > t[2] - 6);
     if (near) near.spots.push(spot); else things.push({ box, spots: [spot] });
   }
-  for (const thing of things.slice(0, most)) for (const spot of thing.spots) for (const j of spot) fresh[j] = 1;
-  const extra = Math.max(0, things.length - most);
+  const kept = (o ? things.filter((t) => t.spots.some((spot) => spot.some((j) => apart(o, j) >= 40))) : things).slice(0, most);
+  for (const thing of kept) for (const spot of thing.spots) for (const j of spot) fresh[j] = 1;
+  const extra = things.length - kept.length;
   // Nothing of the place shows through the hero.
   const outside = new Uint8Array(w * h);
   const open = [];

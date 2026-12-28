@@ -145,7 +145,7 @@ test('a new idea stops at its first picture, and the film starts from that one w
     await profile('prop', 'Fuel Can', draw('can', '500x700', 'white', ['0xb01010', 100, 150, 300, 450])),
   ];
   comfy.paint = (inputs, target) => { if (/the fist/.test(inputs.prompt)) return false; ff('-f', 'lavfi', '-i', `color=0x406020:s=${inputs.width}x${inputs.height}`, '-frames:v', '1', target); return true; };
-  comfy.film = (inputs, target) => { ff('-f', 'lavfi', '-i', `color=0x3a5a1c:s=${inputs.width}x${inputs.height}:r=24:d=${inputs.num_frames / 24}`, '-f', 'lavfi', '-i', `anoisesrc=a=0.1:d=${inputs.num_frames / 24}`, '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', target); return true; };
+  comfy.film = (inputs, target) => { ff('-f', 'lavfi', '-i', `color=0x3a5a1c:s=${inputs.width}x${inputs.height}:r=24:d=${inputs.num_frames / 24}`, '-f', 'lavfi', '-i', `anoisesrc=a=${/eyebrows rise/.test(inputs.prompt) ? 0.01 : 0.1}:d=${inputs.num_frames / 24}`, '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', target); return true; };
   tools.setAnswer(JSON.stringify({ title: 'Out of gas', same: '', shots: Array.from({ length: 4 }, (_, i) => ({ title: `${i}`, picture: 'HERO waits by the Old Truck.', motion: 'HERO waves.' })) }));
   const { body } = await call('POST', '/api/projects', { idea: 'Gus ran out of gas on a hill and I bring him the Fuel Can', sceneCount: 4, uses, then: 'video', options: { kind: 'nostalgia' } });
   id = body.id;
@@ -191,6 +191,10 @@ test('a part goes on from the last picture of the one before, and the film so fa
   assert.equal(frames, 121 + 120, 'the picture that both parts share is there once');
   // No fading to black between or around the parts.
   assert.ok(colourAt(mediaFile(p, p.oneTake.film.url), 0, 100, 300)[1] > 60);
+  // The model made the wind of the second one much quieter, 20 dB. Nobody hears that, also not where they meet.
+  const loud = (from, long) => Number(/mean_volume: (-?[\d.]+)/.exec(spawnSync('ffmpeg', ['-hide_banner', '-ss', String(from), '-t', String(long), '-i', mediaFile(p, p.oneTake.film.url), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1]);
+  const [before, meet, after] = [loud(2, 2), loud(5.1, 0.4), loud(7, 2)];
+  assert.ok(Math.abs(before - after) < 1.5 && Math.abs(before - meet) < 1.5, `${before}, ${meet}, ${after}`);
 });
 
 test('a film can be finished early, and once more when the music changes, without a new clip', async () => {

@@ -31,13 +31,14 @@ export function castOf(project) {
 
 // What the hero looks like, in the person's own words. The models need them for whatever the first picture doesn't show, such as the
 // clothes of somebody who sits in a car. The name, the can and the viewer mean nothing here, and too many words crowd out the movement.
-// So when it is long, the clothes come first.
+// So when it is long, the clothes come first. How somebody feels, such as "sleepy eyes", is left out, because that changes in the film.
 const ENOUGH = 32;
+const FEELS = /\b(sleepy|half[- ]closed|tired|droopy|drowsy|sad|lonely|happy|cheerful|angry|worried|scared|surprised)\b.*\b(eyes?|eyelids?|mouth|face|expression|smile|look)\b|\b(smil|grin|frown|laugh|cry)(e|s|es|ing|ning)?\b/i;
 const WORN = /\b(shirt|t-shirt|jumper|sweater|pullover|hoodie|jacket|coat|vest|waistcoat|suit|uniform|dress|skirt|blouse|top|overalls|dungarees|apron|jeans|trousers|pants|shorts|leggings|tights|socks|shoes|sneakers|trainers|boots|sandals|slippers|cap|hat|helmet|beanie|hood|scarf|gloves|tie|belt|glasses|goggles|backpack|cape|cloak|armou?r|robe|wears?|wearing|clothes|outfit)\b/i;
 export function looksOf(project) {
   const hero = heroOf(project);
   const pieces = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim().split(/(?<=[.;,])\s/)
-    .filter((p) => p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p));
+    .filter((p) => p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p) && (!FEELS.test(p) || WORN.test(p)));
   let room = ENOUGH;
   const kept = new Set();
   for (const piece of [...pieces.filter((p) => WORN.test(p)), ...pieces.filter((p) => !WORN.test(p))]) {

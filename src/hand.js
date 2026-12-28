@@ -20,8 +20,8 @@ const [OFFER, DOWN, UP, OUT] = [0.6, 0.8, 34, 900];
 // from: how much of the film is over before this clip, so that the hand goes on moving where it was in the clip before.
 // gives: the second at which the hero has taken the can. Just before, the hand holds it out and sinks out of the picture with it.
 // tone: how much red, green and blue it needs, see lightOff.
-// sound: the clip that the sound comes from, when this one has none.
-export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, tone = null, sound = null }) {
+// sound: the clip that the sound comes from, when this one has none. louder: by how many dB, see soundOff.
+export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, tone = null, sound = null, louder = 0 }) {
   const time = `(on-1)/${fps}`;
   const waves = (list) => list.map(([much, often, begin]) => `${much}*sin(2*PI*${often}*(${from}+${time})+${begin})`).join('+');
   // From 0 to 1 between two moments, gently.
@@ -48,7 +48,7 @@ export async function finishClip(clip, target, { hand = null, on, from = 0, give
     );
   } else filters.push(`[clip]${NEWER}[v]`);
   if (sound) inputs.push('-i', sound);
-  await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', `${sound ? inputs.length / 2 - 1 : 0}:a?`, ...await videoCodec('master'), ...COLOUR_TAGS, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 600000 });
+  await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', `${sound ? inputs.length / 2 - 1 : 0}:a?`, ...await videoCodec('master'), ...COLOUR_TAGS, '-af', `volume=${louder}dB,alimiter=limit=0.89:level=0`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 600000 });
 }
 
 // How much red, green and blue a clip needs to have the light of the picture that it starts on, in levels. The video model and the ways
@@ -64,4 +64,20 @@ export async function lightOff(picture, clip) {
     const near = off.sort((a, b) => a - b).slice(Math.floor(off.length * 0.3), Math.ceil(off.length * 0.7));
     return Math.min(most, Math.max(-most, near.reduce((a, b) => a + b, 0) / near.length));
   });
+}
+
+// How many dB louder a clip has to be, so that its quiet moments, in which only the wind is heard, are as loud as in every other part. The
+// video model makes some clips much quieter than others, and the wind would change where two parts meet.
+const [WIND, LEAST, MOST] = [-34, -12, 18];
+export async function soundOff(clip) {
+  const [rate, piece] = [8000, 800]; // a tenth of a second
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', clip, '-map', '0:a:0?', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { encoding: 'buffer', maxBuffer: 2 ** 26 }).catch(() => ({ stdout: Buffer.alloc(0) }));
+  const loud = [];
+  for (let i = 0; i + piece * 4 <= stdout.length; i += piece * 4) {
+    let sum = 0;
+    for (let k = i; k < i + piece * 4; k += 4) sum += stdout.readFloatLE(k) ** 2;
+    loud.push(10 * Math.log10(sum / piece));
+  }
+  const quiet = loud.sort((a, b) => a - b)[Math.floor(loud.length / 5)];
+  return quiet > -75 ? Math.round(Math.min(MOST, Math.max(LEAST, WIND - quiet)) * 10) / 10 : 0; // without any sound there is nothing to make louder
 }
