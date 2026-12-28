@@ -6,7 +6,7 @@ import { heroOf, nameIn } from './library.js';
 import { isScenes, matchPrompt, calledBy, poseKey, scenePicturePrompt } from './direct.js';
 import { cropPicture, meanColour, referenceSheet } from './film.js';
 import { addVersion, mediaDir, mediaOf } from './shot-files.js';
-import { fingerprint, LOOKS, NO_TEXT } from './storyboard.js';
+import { fingerprint, lookIn, NO_TEXT } from './storyboard.js';
 import { PICTURE } from './comfy.js';
 import { CAMERAS } from '../public/scene-words.js';
 
@@ -84,7 +84,8 @@ export async function scenePicture(project, scene, currentPicture, limit = 2) {
     if (file) place = { image: add(file), saved: !earlier };
   }
   const style = !base && from.length < limit && styleOf(project) ? { image: add(styleOf(project)) } : null;
-  return { prompt: scenePicturePrompt({ scene, options, style, look: LOOKS[options.look].prompt, base: base && 1, sheet, place, says, noText: NO_TEXT }), from };
+  const look = lookIn(options, `${scene.visual} ${options.place}`, options.lighting ? { lit: true } : {});
+  return { prompt: scenePicturePrompt({ scene, options, style, look, base: base && 1, sheet, place, says, noText: NO_TEXT }), from };
 }
 
 // The current picture once more, with the character as it is in the supplied pictures.

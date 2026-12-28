@@ -374,6 +374,21 @@ test('the picture of a place from back then knows its year, and that of today do
   assert.doesNotMatch(words()[0], /year|tube/);
 });
 
+// Told that the style is "warm late afternoon light", a writer puts the sun into a story about Christmas Eve.
+test('the planner chooses the light by the story, and the picture of a dark place has no sun in it', async () => {
+  const { sheetPrompt } = await import('../src/assets.js');
+  const { answer } = exampleFor({ shape: 'always', remembers: true, firstPerson: true });
+  const { setup, options } = startIn({ mode: 'pov', options: {} });
+  let asked;
+  const ask = async (prompt, read, check) => { const scenes = /storyboard/.test(prompt.user); if (scenes) asked = prompt.system; const story = read(scenes ? '{"scenes": []}' : answer); return { story, found: story ? await check(story) : [] }; };
+  await planVideo({ idea: 'Christmas Eve', count: 6, options, brief: writerBrief(setup, options), shape: 'always' }, { ask }).catch(() => {});
+  assert.match(asked, /The style is a photorealistic film shot on 35mm, in the light of the hour/);
+  assert.doesNotMatch(asked, /afternoon/);
+  const words = (description) => sheetPrompt({ kind: 'place', name: 'the living room', description }, options);
+  assert.doesNotMatch(words('A small living room at night, lit only by the lights of a Christmas tree.'), /afternoon/);
+  assert.match(words('A small living room with a brown sofa.'), /warm late afternoon light/);
+});
+
 test('a boat or a car that is a place stands somewhere', async () => {
   const { sheetPrompt } = await import('../src/assets.js');
   const words = (description) => sheetPrompt({ kind: 'place', name: 'it', description }, { look: 'film' });
@@ -391,6 +406,16 @@ test('the picture of a place asks for nothing that has a face', async () => {
   const scene = (...who) => picturePrompt({ visual: 'A small green van stands in the street.', plan: { who } }, { kind: 'idea', look: 'clay' });
   assert.doesNotMatch(scene(), /eyes|figures/);
   assert.match(scene('Biscuit'), /round eyes/);
+});
+
+// The brush lay on the boat behind him and was in his hand as well.
+test('what somebody holds is not left lying in the place too', async () => {
+  const { referencesFor, setWritten } = await import('../src/assets.js');
+  const project = { id: '11111111-2222-4333-8444-555555555557', options: { look: 'film' } };
+  setWritten(project, [{ kind: 'character', name: 'my grandfather', description: 'a small man' }, { kind: 'place', name: 'the boat', description: 'a blue boat with a bucket and scrubbing brush on deck' }]);
+  const says = (...things) => referencesFor(project, { visual: 'My grandfather laughs. The place is the boat.', plan: { things } }).says;
+  assert.match(says({ what: 'the scrubbing brush', where: 'in his hand' }), /There is exactly one scrubbing brush in the new picture, in his hand\./);
+  assert.doesNotMatch(says({ what: 'the scrubbing brush', where: 'in the bucket' }, { what: 'a mug', where: 'in his hand' }), /exactly one/);
 });
 
 test('a closer scene copies from a closer part of the place', async () => {

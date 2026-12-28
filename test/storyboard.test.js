@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateStoryboard, picturePrompt, pictureKey, sanitizeOptions, sanitizeScenes, totalDuration, yearIn } from '../src/storyboard.js';
+import { generateStoryboard, lookIn, picturePrompt, pictureKey, sanitizeOptions, sanitizeScenes, totalDuration, yearIn } from '../src/storyboard.js';
 
 test('generates the requested number of scenes from an idea', () => {
   const scenes = generateStoryboard('  Saturday   morning cartoons ', 4);
@@ -33,9 +33,19 @@ test('objects are described as they looked in that year', () => {
   assert.match(then, /five fingers/);
   const now = picturePrompt({ visual: 'A TV in a kitchen.' }, sanitizeOptions({ year: 2015 }), false);
   assert.doesNotMatch(now, /tube set/);
-  assert.match(now, /None of the viewer's own body/);
+  assert.match(now, /^First-person view through the viewer's own eyes, at eye level\. A TV in a kitchen\./);
+  assert.doesNotMatch(now, /hands|legs|body/, 'what is named is painted');
   assert.equal(sanitizeOptions({ year: 'soon' }).year, null);
   assert.equal(yearIn('a rainy day in 1998.'), 1998);
+});
+
+test('the afternoon light of the film look stays out of scenes with a light of their own', () => {
+  const film = sanitizeOptions({ look: 'film' });
+  const sun = (visual) => /warm late afternoon light/.test(picturePrompt({ visual }, film, false));
+  for (const visual of ['A tent on a green meadow.', 'A truck on a hill, lit by the setting sun.', 'The nightstand is empty.']) assert.equal(sun(visual), true, visual);
+  for (const visual of ['A living room at night with a Christmas tree.', 'My grandmother lights a candle.', 'A shop with a neon sign.', 'The kitchen on a grey morning.']) assert.equal(sun(visual), false, visual);
+  assert.equal(lookIn(film, 'a closet with a single bulb'), 'Photorealistic, 35mm lens, shallow depth of field, soft film grain.');
+  assert.equal(lookIn(sanitizeOptions({ look: 'real' }), 'a dark street'), lookIn(sanitizeOptions({ look: 'real' }), 'a street'));
 });
 
 test('a year is understood the way people say it', () => {

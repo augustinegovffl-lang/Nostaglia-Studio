@@ -23,7 +23,11 @@ export const LIMITS = {
 };
 
 export const LOOKS = {
-  film: { label: 'Realistic film', prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.' },
+  // light: what this look brings along where the words of a picture have no light of their own, see lookIn.
+  film: {
+    label: 'Realistic film', writer: 'a photorealistic film shot on 35mm, in the light of the hour in which it happens',
+    prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.', light: 'warm late afternoon light, ',
+  },
   camcorder: { label: '90s home video', prompt: 'Looks like a frame from a 1990s family camcorder tape: soft focus, slightly washed colours, gentle video noise, natural room light.' },
   super8: { label: 'Super 8', prompt: 'Looks like Super 8 home movie film: warm faded colours, heavy fine grain, soft edges, glowing highlights.' },
   disposable: { label: 'Disposable camera', prompt: 'Looks like a late 1990s disposable camera photo: direct flash, strong colours, dark corners, visible grain.' },
@@ -278,11 +282,11 @@ export function yearIn(text) {
 const NOT_MINE = /(?:\b(?:his|her|their|its)|(?<!viewer)['’]s) (?:\p{L}+ ){0,2}hands?\b|\bin hand\b|-hands?\b|\bhand(?:-| side)/giu;
 function pointOfView(options, visual) {
   if (!options.firstPerson) return '';
-  // Half-seen hands and legs come out misshapen, so show hands clearly or not at all.
+  // Half-seen hands come out misshapen, so they are shown clearly or not named at all. After "the viewer's legs are never seen", two knees
+  // stood in the picture.
   const hands = /\bhands?\b/i.test(visual.replace(NOT_MINE, ' '))
-    ? `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`
-    : "None of the viewer's own body is in the picture.";
-  return `First-person view through the viewer's own eyes, at eye level. ${hands} The viewer's face and legs are never seen.`;
+    && `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`;
+  return ["First-person view through the viewer's own eyes, at eye level.", hands].filter(Boolean).join(' ');
 }
 
 // Picture models draw today's version of an object unless told what it looked like then.
@@ -301,6 +305,15 @@ export function period(year, visual) {
   return [`The year is ${year}. Everything there is ordinary, used and from that time.`, ...objects].join(' ');
 }
 
+// The words of a look. words: what else the picture model reads. empty: nobody is in the picture. lit: it has a light of its own.
+// "Warm late afternoon light" would bring the sun into a living room at night.
+const OWN_LIGHT = /\b(nights?|midnight|evenings?|dusk|twilight|dawn|sunrise|mornings?|noon|midday|moon\w*|starlight|dark(ness)?|candle\w*|lamps?|lamplight|lanterns?|torch(es)?|flashlights?|neon|spotlights?|bulbs?|overhead|fluorescent|street ?lights?|tree lights|christmas lights|fairy lights|fire(light|place)?|campfire|glow\w*|overcast|grey light|foggy|misty|storm\w*|rain\w*|snow\w*)\b/i;
+export function lookIn(options, words, { empty = false, lit = OWN_LIGHT.test(words) } = {}) {
+  const { prompt, place, light } = LOOKS[options.look];
+  const style = (empty && place) || prompt;
+  return light && lit ? style.replace(light, '') : style;
+}
+
 export function picturePrompt(scene, options, withReference, sheets) {
   if (options.kind === 'nostalgia') {
     return heroPicturePrompt({ visual: scene.visual, hero: options.people, light: options.light, sheets, nameIn, noText: NO_TEXT });
@@ -315,8 +328,7 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  const look = LOOKS[options.look];
-  const style = (scene.plan?.who.length === 0 && look.place) || look.prompt;
+  const style = lookIn(options, `${reference} ${visual}`, { empty: scene.plan?.who.length === 0 });
   return [reference, pointOfView(options, visual), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
