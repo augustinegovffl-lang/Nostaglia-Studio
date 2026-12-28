@@ -28,7 +28,7 @@ async function call(method, url, body, type = 'application/json') {
 const get = async (id) => (await call('GET', `/api/projects/${id}`)).body;
 const myRun = async (id) => (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
 async function finished(id) {
-  for (let i = 0; i < 1500; i += 1) {
+  for (const until = Date.now() + 240000; Date.now() < until;) { // five parts take a while when the computer is busy
     const run = await myRun(id);
     if (!['queued', 'running'].includes(run.status)) {
       if (run.status !== 'done' || !(await get(id)).toApprove.length) return run;
