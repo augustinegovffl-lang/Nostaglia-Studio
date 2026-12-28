@@ -174,7 +174,7 @@ test('in new clothes the hero keeps the face from the film, and nothing of the o
 // ---------- Filming ----------
 // A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
 // 'two' for a second person, 'no can' for a painted picture without anything new in it, 'other' when the clothes become others in a clip,
-// or 'lost' when the can vanishes in it.
+// 'lost' when the can vanishes in it, or 'broken' when nothing can be said about it.
 const says = path.join(dir, 'says.json');
 const log = path.join(dir, 'looked.json');
 fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
@@ -189,6 +189,7 @@ if (process.argv[2].endsWith('smooth_clip.py')) {
 const [now, ...rest] = JSON.parse(fs.readFileSync(${JSON.stringify(says)}, 'utf8'));
 fs.writeFileSync(${JSON.stringify(says)}, JSON.stringify(rest));
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pictures: job.frames.length, dressed: !!job.dressed, chest: job.chest }) + '\\n');
+if (now === 'broken') process.exit(1);
 const face = (x, wears) => ({ x, y: 0.3, w: 0.12, h: 0.1, sure: 0.9, skin: 0.2, other: 0.6, ...(job.dressed && { wears }) });
 const pair = job.frames.length === 2;
 // In a pair one of the two is what the other is compared with: the new one shows the right clothes, or the one with the can has kept them.
@@ -200,7 +201,10 @@ console.log(JSON.stringify({ hero: face(0.4), frames: job.frames.map((_, i) => (
 const looked = () => { const list = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []; fs.rmSync(log, { force: true }); return list.map((l) => `${l.pictures === 2 ? 'the picture' : 'the clip'}${l.dressed ? ` and the ${l.chest ? 'clothes' : 'legs'}` : ''}`); };
 
 let id;
-const saved = () => JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json'), 'utf8'));
+const written = () => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
+const saved = () => JSON.parse(fs.readFileSync(written(), 'utf8'));
+const begin = (oneTake) => fs.writeFileSync(written(), JSON.stringify({ ...saved(), oneTake }));
+const fresh = () => begin(undefined);
 const film = (...answers) => filmPart('over', ...answers);
 async function filmPart(part, ...answers) {
   fs.writeFileSync(says, JSON.stringify(answers));
@@ -277,13 +281,10 @@ test('filmed once more, a clip that ended on the painted picture gets a new one,
 });
 
 test('a clip from before the update becomes smooth when the video is opened, and gets the right clothes when it is filmed again', async () => {
-  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
-  const project = saved();
-  const { over } = project.oneTake.parts;
+  const { over } = saved().oneTake.parts;
   over.versions = over.versions.slice(0, 1).map(({ smooth, gives, ...v }) => ({ ...v, problems: [] }));
   over.now = over.versions[0].file;
-  delete project.oneTake.look;
-  fs.writeFileSync(file, JSON.stringify(project));
+  begin({ parts: { over } });
   let p = await get(id);
   assert.deepEqual([p.oneTake.rough, p.oneTake.parts[0].undressed, p.oneTake.parts[0].note], [true, true, null]);
   const count = comfy.log.length;
@@ -303,9 +304,6 @@ test('a clip from before the update becomes smooth when the video is opened, and
 });
 
 test('clothes that were right already need no second clip, and those that stay wrong are told', async () => {
-  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
-  const begin = (oneTake) => { const project = saved(); project.oneTake = oneTake; fs.writeFileSync(file, JSON.stringify(project)); };
-  const fresh = () => begin(undefined);
   fresh();
   const fine = await film(0, 0.3);
   const filmed = saved().oneTake;
@@ -371,6 +369,13 @@ test('clothes that were right already need no second clip, and those that stay w
   const better = await film(1.6, 0.3);
   assert.deepEqual(better.made, ['paint', 'film to the end']);
   assert.deepEqual([better.part.note, better.part.unchecked], [null, false]);
+});
+
+test('when nothing can look at the painted picture, the film goes on in its own clothes and says so', async () => {
+  fresh();
+  const { made, look, part } = await film(0, 'broken');
+  assert.deepEqual(made, ['film', 'paint']);
+  assert.deepEqual([look.file, look.failed, part.note, part.unchecked], [null, true, null, true]);
 });
 
 test('the clothes stay the same in every part, also behind the can, and the can stays with the hero', async () => {
