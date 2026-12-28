@@ -12,7 +12,7 @@ const minutes = (s) => (s < 50 ? `${Math.max(1, Math.round(s))} seconds` : s < 9
 const gb = (bytes) => (bytes / 2 ** 30).toFixed(1);
 const hint = (text) => el('p', { class: 'hint', textContent: text });
 const sizeOf = (s) => `${s.width}x${s.height}`;
-const USUAL = { town: 5, gaming: 12, sizes: 15 }; // minutes, a first guess
+const USUAL = { town: 5, gaming: 12, cartoon: 12, sizes: 15 }; // minutes, a first guess
 
 export const memoryUsed = (mac) => (mac ? `The Mac used up to ${gb(mac.most)} of ${Math.round(mac.total / 2 ** 30)} GB${(mac.swapMost ?? 0) - (mac.swapBefore ?? 0) > 2 ** 30 ? ', and moved some of it to the disk, which is slow' : ''}.` : '');
 // What was measured for a test, in sentences.
@@ -106,7 +106,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
           ] : [el('div', { class: 'row' }, [button('It is better', () => judge(t.id, { verdict: 'better' }), { class: 'primary' }), button('Not good enough yet', () => { saying = t.id; })])]),
           t.project ? el('p', { class: 'hint' }, [openIt('Open this video', 'text')]) : null,
         ]),
-      ]) : hint(t.waits ? `${t.about} It waits until you have looked at ${t.waits} and like it.` : t.about),
+      ]) : hint(t.waits ? `${t.about} It waits until you have looked at ${t.waits} and said what you think.` : t.about),
       t.error ? el('p', { class: 'warn', textContent: t.error }) : null,
       t.error ? el('div', { class: 'row' }, [
         t.doubt && t.project ? openIt('Look at it', 'primary') : null,

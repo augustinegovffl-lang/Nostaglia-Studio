@@ -6,6 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
+import { readyPlan, readyWriter } from './production/ready.js';
 import { READY, readyScenes } from './ready-stories.js';
 import { claudeFor, claudeWrites } from './claude.js';
 import { nameIn } from './library.js';
@@ -188,11 +189,14 @@ function writers(id, onStop) {
 
 // job: { id, idea, count, options, episode, brief, people, script, shape, learned, careful }. shape: how the story is built, see
 // production/direction.js. learned and careful: what earlier videos taught about stories and about scenes, see learn.js and record.js.
+// first: this video never had a story, so one that comes with the app may be used, see production/ready.js.
 // Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, shape, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false } = {}) {
+export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, shape, first = false, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))) };
+  const plan = first && brief?.direction && !people.length ? readyPlan(idea, count) : null;
+  if (plan) return { ...await planVideo({ idea, count, options, brief, shape: plan.shape }, { ask: readyWriter(plan) }), ready: true };
   let costUsd = 0;
   let failed = null;
   // Somebody's own script only needs pictures, which the free writer thinks up.

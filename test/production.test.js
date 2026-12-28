@@ -205,6 +205,13 @@ test('the picture names everybody once and says who else is not there', () => {
   assert.doesNotMatch(pictureOf(plan({ who: [] }), { firstPerson: true }), /Nobody is/);
 });
 
+test('somebody in a crowd is there once, and the crowd may stay', () => {
+  const seen = pictureOf(plan({ who: ['Mrs. Plum'], start: 'Mrs. Plum stands in her living room. Forty cats sit on the sofa behind her.' }));
+  assert.match(seen, /There is only one Mrs\. Plum\./);
+  assert.doesNotMatch(seen, /nobody else/);
+  assert.match(motionOf(plan({ end: 'Mrs. Plum beams.' })), /At the end, Mrs\. Plum beams\./);
+});
+
 test('neighbouring scenes are never equally close, and the camera never goes back and forth', () => {
   assert.deepEqual(['static', 'dolly in', 'slow push-in', 'pulls back', 'tracking shot', 'pan to the left', 'tilts down'].map(cleanMove), ['still', 'push in', 'push in', 'pull back', 'follow', 'pan left', 'tilt down']);
   assert.deepEqual(['extreme close-up', 'establishing shot', 'waist up', ''].map(cleanSize), ['close', 'wide', 'medium', 'medium']);
@@ -328,6 +335,26 @@ test('the next video of the same kind is built in another way, and so is a new s
   assert.match(tools.asked()[0], /- Task: what the main character has to do three times/);
   const film = await made({ idea: 'A snail wants to win a race', mode: 'cinematic', setup: { seconds: 20 }, options: { voice: '' }, then: 'write' });
   assert.equal(film.p.story.shape, 'question', 'another kind of video has its own ways');
+});
+
+test('a finished story of the start page passes every check, is used once, and then the writer writes a new one', async () => {
+  const { IDEAS } = await import('../public/ideas-page.js');
+  const { READY_PLANS } = await import('../src/production/ready.js');
+  tools.setAnswer('no');
+  for (const { idea, count } of READY_PLANS) {
+    const { mode } = IDEAS.find((i) => i.idea === idea);
+    const { run, p } = await made({ idea, mode, wait: false, then: null });
+    assert.equal(run.status, 'done', run.error);
+    assert.equal(p.scenes.length, count);
+    assert.deepEqual(p.story.found, [], 'nothing is wrong with it');
+    assert.match(p.notice, /came with the app/);
+    assert.ok(p.scenes.every((s) => s.plan?.start && s.plan.action && s.plan.end && s.narration));
+    assert.ok(p.assets.some((a) => a.written && a.name === p.story.who.name));
+    const { status } = await fetch(`http://127.0.0.1:${server.address().port}/api/projects/${p.id}/runs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'write' }) });
+    assert.equal(status, 202);
+    for (let again; !again || ['queued', 'running'].includes(again.status); await new Promise((r) => { setTimeout(r, 25); })) again = (await call('GET', '/api/status')).runs.find((r) => r.projectId === p.id);
+    assert.doesNotMatch((await call('GET', `/api/projects/${p.id}`)).notice, /came with the app/);
+  }
 });
 
 test('a story without a plot stops before the pictures, and the page says why', async () => {

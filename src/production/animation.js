@@ -5,7 +5,7 @@ import { moving } from './camera.js';
 import { content, fault, howMany, sentence } from './words.js';
 
 const LONGEST = { action: 38, each: 5 }; // words for a scene of five seconds
-const small = (text) => (/^(I|[A-Z][a-z]+'s|[A-Z]{2,})\b/.test(text) ? text : text[0].toLowerCase() + text.slice(1));
+const small = (text) => (/^(I|(Mr|Mrs|Ms|Miss|Dr|Uncle|Aunt|Grandma|Grandpa)\.? [A-Z]\w*|[A-Z][a-z]+'s|[A-Z]{2,})\b/.test(text) ? text : text[0].toLowerCase() + text.slice(1));
 export function motionOf(plan, { firstPerson = false, names = [] } = {}) {
   const end = sentence(plan.end);
   const kept = names.some((n) => end.startsWith(n)) ? end : end && small(end);

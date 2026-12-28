@@ -522,12 +522,13 @@ async function write(run) {
   const mine = hero && ownScenes(idea);
   try {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
-      id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project),
+      id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
     notice = [
+      written.ready && 'This story came with the app. "Write new shots from the idea" gives you a new one.',
       written.instead && `Claude could not write this one, because ${written.instead}. The free writer on this Mac did it.`,
       short && (written.story ? `This story has no real plot yet, so nothing was made from it: ${written.found.filter((f) => f.short).map((f) => f.text).join(' ')} Write a new story from the idea, or change the lines yourself.`
         : 'The story came out much too short, so nothing was made from it yet. Write a new story from the idea, or add to it yourself.'),

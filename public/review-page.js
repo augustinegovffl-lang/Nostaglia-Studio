@@ -312,6 +312,13 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
 
   // ---------- Putting it together ----------
   function draw() {
+    // A film in one take grew out of its first picture. The other pictures of the plan are not in it, so there is nothing to keep or to
+    // fix here, and its parts have their own buttons under the video.
+    if (project().inOneTake && newest()) {
+      at = 'all';
+      box.replaceChildren(el('div', { class: 'between' }, [el('h2', { textContent: 'What the app measured' }), el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => close() })]), whole());
+      return;
+    }
     const s = at === 'all' ? null : data().scenes.find((x) => x.id === at) ?? data().scenes[0];
     if (at !== 'all') at = s.id;
     const { counts } = data();

@@ -121,6 +121,8 @@ export function readBoard(data, story, { firstPerson = false } = {}) {
   return { year: Number(data.year) || null, places, others, plans };
 }
 
+// More than the ones who are named may be there: a crowd, or all the cats of somebody.
+const MANY = /\b(crowds?|audience|queue|people|others|everybody|strangers|guests|neighbou?rs|customers|passengers|visitors|children|kids|boys|girls|men|women|animals|cats|kittens|dogs|puppies|birds|pigeons|geese|ducks|chickens|hens|mice|rats|rabbits|sheep|cows|pigs|horses|goats|bees|ants|frogs|fish|penguins|snails|toys|dolls|robots)\b/i;
 // What the picture model reads about a scene. Who everybody is and how the place looks is added when the picture is made, so that it
 // is the same in every scene, see assets.js.
 export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
@@ -130,7 +132,8 @@ export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
   const things = plan.things.filter((t) => shared(t.what, plan.start).length < Math.min(2, howMany(t.what))).map((t) => sentence(`${t.what} ${t.where}`));
   return [
     start, ...things,
-    plan.who.length ? `Only ${who} ${plan.who.length > 1 ? 'are' : 'is'} in the picture, and nobody else.` : firstPerson ? '' : 'Nobody is in the picture.',
+    MANY.test([start, ...things].join(' ')) ? plan.who.map((w) => `There is only one ${w.replace(/^(the|a|an|my) /i, '')}.`).join(' ')
+      : plan.who.length ? `Only ${who} ${plan.who.length > 1 ? 'are' : 'is'} in the picture, and nobody else.` : firstPerson ? '' : 'Nobody is in the picture.',
     plan.feeling && plan.who.length && sentence(`the face ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}shows: ${plan.feeling}`),
     plan.place && `The place is ${plan.place}.`,
     framing(plan),

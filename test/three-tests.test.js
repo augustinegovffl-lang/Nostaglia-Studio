@@ -142,10 +142,31 @@ test('one button makes the tests, next to the same seconds from before, and meas
     // The video itself did not change.
     assert.equal(store.getProject(gaming.id).exports.length, 1);
     assert.deepEqual(made.next, []);
-    assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 409, 'everything is made');
+    assert.equal(made.tests[2].waits, 'Cinematic Gaming Nostalgia');
+    for (const only of [undefined, 'cartoon']) assert.equal((await call('POST', '/api/tests', { what: 'start', only })).status, 409, 'nobody has looked at the second one');
   } finally {
     await close();
   }
+});
+
+test('the third test waits for somebody to look at the second, and tells the same idea with a story', async () => {
+  assert.equal((await call('PUT', '/api/tests/gaming', { verdict: 'worse', note: 'later' })).status, 200);
+  // The older video of the same idea.
+  const cat = store.saveProject({ id: store.newId(), title: 'First Delivery', idea: 'A claymation short about a nervous cat', mode: 'cartoon', options: { kind: 'memory' }, scenes: [], exports: [{ file: 'old.mp4', film: true, durationSec: 12, createdAt: '2026-12-27T00:00:00.000Z' }], createdAt: '2026-12-27T00:00:00.000Z' });
+  const to = path.join(store.projectDir(cat.id), 'exports', 'old.mp4');
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=108x192:r=30:d=12', '-pix_fmt', 'yuv420p', to);
+  const from = comfy.log.length;
+  assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 200);
+  const { tests: [, , third] } = await until((now) => !now.running, 'the cartoon test');
+  assert.equal(third.error, null);
+  assert.ok(third.after && third.verdict === null);
+  assert.ok(Math.abs(await secondsOf(third.before) - 8) < 0.2);
+  const p = store.getProject(third.project);
+  assert.equal(p.scenes.length, 3, 'only the first scenes of the story are filmed');
+  assert.equal(p.story.shape, 'three');
+  assert.equal(comfy.log.slice(from).filter((g) => Object.values(g).some((n) => n.inputs.num_frames)).length, 3);
+  assert.equal(store.getProject(cat.id).exports.length, 1);
 });
 
 test('what was measured is said in plain words, also when something failed', () => {
@@ -169,6 +190,7 @@ test('only a person says that a test is better, and a new size is only used afte
   assert.equal((await call('PUT', '/api/tests/nothing', { verdict: 'better' })).status, 404);
   const { body } = await call('PUT', '/api/tests/gaming', { verdict: 'worse', note: '  the arm  looks odd ' });
   assert.deepEqual([body.tests[1].verdict, body.tests[1].note], ['worse', 'the arm looks odd']);
+  assert.equal(body.tests[2].waits, null);
   const size = (quality, seconds) => ({ quality, seconds, detail: 1, strained: false, unsteady: false });
   const sizes = [size('full', 60), size('crisp', 70), size('sharp', 100), size('fine', 200)];
   keepSizes({ sizes, best: 'sharp', proof: null });
