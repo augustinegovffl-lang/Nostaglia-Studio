@@ -65,8 +65,8 @@ export function voicesWindow(box, { now, save, listen }) {
       ...(!state.ready ? [
         el('p', { textContent: 'Every kind of video has its own voice from ElevenLabs. Connect your account once to use them. Until then a free voice on this Mac speaks, and it sounds flat.' }),
         el('label', {}, ['Paste your ElevenLabs key', key]),
-        el('div', { class: 'row' }, [connect, el('a', { href: 'https://elevenlabs.io/app/settings/api-keys', target: '_blank', rel: 'noreferrer', textContent: 'Where do I find the key?' })]),
-        el('p', { class: 'hint', textContent: 'The key needs access to Text to Speech, and to read Voices and User.' }),
+        el('div', { class: 'row' }, [connect, el('a', { href: 'https://elevenlabs.io/app/developers/api-keys', target: '_blank', rel: 'noreferrer', textContent: 'Where do I find the key?' })]),
+        el('p', { class: 'hint', textContent: 'The link opens the page of ElevenLabs with your keys. Create one there and copy it. If you restrict what it may do, it still needs Text to Speech, and has to read Voices and User.' }),
       ] : []),
       ...(usable ? [
         el('p', { textContent: ['The app picks the voice by itself. Change one here if you like another better.', creditsLeft(state), `A 70 second video takes about ${number(creditsFor(70))}.`].filter(Boolean).join(' ') }),

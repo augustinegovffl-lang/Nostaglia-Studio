@@ -94,7 +94,7 @@ Every kind of video has a voice of its own from ElevenLabs, so nobody has to cho
 
 - **Connecting:** paste a key there that may use Text to Speech and read Voices and User. It is tried once and kept in a file on the Mac that only you can read. Voices you added on the ElevenLabs website can be chosen too.
 - **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again.
-- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100.
+- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100. Pressing **Stop** while somebody speaks doesn't waste them: the recording still arrives, and the next try uses it.
 - Only the words of the story and their directions are sent to ElevenLabs.
 - **When it can't be asked**, a free voice of the Mac says the whole video, and the video says so and why. Make it again later, and the right voice speaks.
 - A video that was made with a free voice keeps it. A line under its settings gives it the new one.

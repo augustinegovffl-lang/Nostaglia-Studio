@@ -43,6 +43,7 @@ export async function fakeEleven(dir) {
     if (req.url === '/v1/user/subscription') return json(200, { character_count: ALL - plan.left, character_limit: ALL, next_character_count_reset_unix: 1893456000 });
     if (req.url.startsWith('/v2/voices')) return json(200, { voices: plan.voices });
     if (req.url.startsWith('/v1/shared-voices')) return json(200, { voices: plan.library });
+    if (req.url.startsWith('/v1/voices/add/') && plan.readOnly) return json(401, { detail: { status: 'missing_permissions', message: 'The API key you used is missing the permission voices_write' } });
     if (req.url.startsWith('/v1/voices/add/')) { const id = req.url.split('/').at(-1); plan.added.push(id); return json(200, { voice_id: id }); }
     if (req.url.startsWith('/v1/voices/')) return json(200, { preview_url: `${process.env.NOSTALGIA_ELEVENLABS_URL}/sample/x.mp3` });
     if (plan.busy) { plan.busy -= 1; return json(429, { detail: { status: 'too_many_concurrent_requests' } }); }

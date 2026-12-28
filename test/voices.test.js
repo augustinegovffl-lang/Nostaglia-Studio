@@ -239,6 +239,10 @@ test('a story of the town is one take too, and its own sounds stay', async () =>
 test('a voice from the public library is added when the first request does not do it', async () => {
   Object.assign(plan, { strict: true, added: [], library: [{ voice_id: voiceFor('cartoon').slice(7), name: 'Jade - Upbeat and Natural', public_owner_id: 'owner' }] });
   const { p } = await finished(id);
+  // A key that may only read can't add her.
+  plan.readOnly = true;
+  await assert.rejects(perform('Hello.', path.join(dir, 'added.mp3'), undefined, { id: voiceFor('cartoon').slice(7), name: 'Jade' }), { message: 'Jade is not in your voices yet, and this key may not add anybody. Open Voices on the ElevenLabs website, find "Jade - Upbeat and Natural" and add it to My Voices' });
+  plan.readOnly = false;
   await call('PUT', `/api/projects/${id}`, { scenes: p.scenes.map((s, i) => (i ? s : { ...s, narration: 'Nobody ever tells Otto that a race has an end.' })) });
   const { run } = await again(id, 'voice');
   assert.equal(run.status, 'done', run.error);

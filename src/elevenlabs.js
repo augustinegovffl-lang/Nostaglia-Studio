@@ -56,7 +56,7 @@ async function ask(key, method, url, body, signal, { paid = false } = {}) {
     const { detail } = await res.json().catch(() => ({}));
     const what = typeof detail === 'string' ? detail : `${detail?.status || ''} ${detail?.code || ''}`;
     const known = WRONG.find(([sign]) => sign.test(what));
-    if (known) throw problem(known[1]);
+    if (known) throw Object.assign(problem(known[1]), { denied: /missing_permissions/i.test(what) });
     if (res.status === 401 || res.status === 403) throw problem('ElevenLabs did not accept the key');
     // It never began, so asking again costs nothing.
     if ([429, 503].includes(res.status) && turn < AGAIN.length) { await pause(AGAIN[turn], undefined, { signal }).catch(() => {}); continue; }
@@ -107,7 +107,11 @@ export async function changeKey({ key }) {
 async function adopt(key, { id, name }, signal) {
   const found = (await inLibrary(key, name.split(/[\s,]/)[0], signal)).find((v) => v.voice_id === id);
   if (!found) throw problem(`${name} is not at ElevenLabs any more. Choose another voice under Voices`);
-  return (await call(key, 'POST', `/v1/voices/add/${encodeURIComponent(found.public_owner_id)}/${encodeURIComponent(id)}`, { new_name: found.name }, signal)).voice_id || id;
+  try {
+    return (await call(key, 'POST', `/v1/voices/add/${encodeURIComponent(found.public_owner_id)}/${encodeURIComponent(id)}`, { new_name: found.name }, signal)).voice_id || id;
+  } catch (err) {
+    throw err.denied ? problem(`${name} is not in your voices yet, and this key may not add anybody. Open Voices on the ElevenLabs website, find "${found.name}" and add it to My Voices`) : err;
+  }
 }
 
 // The takes that are on their way, by the file that they go to.
