@@ -136,5 +136,6 @@ const WORDS = {
   clothes: (p, name) => `${name} wears the wrong clothes`,
   empty: (p, name) => `the can never gets into ${name}'s arms`,
   lost: (p, name) => `the can disappears from ${name}'s arms${seconds(p.at)}`,
+  unsure: (p, name) => `the app could not check whether ${name} really gets the can`,
 };
 export const inWords = (problem, name) => WORDS[problem.what](problem, name);

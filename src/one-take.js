@@ -291,15 +291,17 @@ export async function filmPart({ project, id, film, paint, tell, keep, choose, d
     tell('Watching the clip for strangers, jumps and wrong clothes');
     const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), without: without && at(project, without), covered: part.holds, dressed: look?.file ? at(project, look.file) : null });
     const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part) }) : { problems: [], face: null, meets: null };
+    // Without a picture that it ends on, nothing here can tell whether the hero really gets the can, so somebody has to look at it.
+    const unsure = part.brings && !give ? [{ what: 'unsure', weight: 10 }] : [];
     const tone = await lightOff(at(project, await forModel(project, after, qualityOf(recipe), before?.tone)), at(project, raw));
     const gives = part.brings ? meets ?? 1.6 : null;
     const smooth = await finish({ project, parts, part, raw, file, gives, tone, tell });
-    const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, gives, smooth, problems, face, ...(last && { last }), made: { ...recipe, words: part.say } };
+    const version = { file, raw, after, seconds: recipe.num_frames / recipe.frame_rate, tone, gives, smooth, problems: [...problems, ...unsure], face, ...(last && { last }), made: { ...recipe, words: part.say } };
     keep(version);
     made.push(version);
     if (problems.length) continue;
     // Now that the hero stands there, the clothes can be compared for the first time.
-    if (!hides(part) || look?.file || looked) return true;
+    if (!hides(part) || look?.file || looked) return !unsure.length;
     await wear(version);
     if (!look?.needed) return true;
     version.problems = [{ what: 'clothes', weight: 35 }];

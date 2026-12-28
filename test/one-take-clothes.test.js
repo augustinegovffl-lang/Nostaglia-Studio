@@ -322,6 +322,13 @@ test('the clothes stay the same in every part, also behind the can, and the can 
   const { gives, last } = saved().oneTake.parts.take.versions[0];
   assert.match(last, /^give-/);
   assert.ok(gives > 2 && gives < 2.5, String(gives));
+  // When no painting comes out right, the words have to do. Then nobody but a person can tell, so it stops there.
+  await call('PUT', `/api/projects/${id}/take`, { goOn: true });
+  const alone = await filmPart('take', 'no can', 'no can', 'two', 0.3);
+  assert.deepEqual(alone.made, ['paint', 'paint', 'paint', 'film']);
+  assert.equal(alone.part.note, 'The app could not check whether Gus really gets the can.');
+  assert.equal((await get(id)).oneTake.next, 'thanks');
+  await call('PUT', `/api/projects/${id}/take`, { goOn: false });
   const thanks = await filmPart('thanks', 1.5, 'lost', 0.3);
   assert.deepEqual(thanks.made, ['film', 'film', 'film']);
   assert.deepEqual(thanks.looked, Array(3).fill('the clip and the legs'));
