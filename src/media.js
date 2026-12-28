@@ -9,6 +9,9 @@ import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
 import { currentTake, isNarrated, needsTake } from './narration.js';
+import { canPerform } from './elevenlabs.js';
+import { saidKey } from './takes.js';
+import { isEleven, voiceNow } from './voices.js';
 import { usedIn } from './library.js';
 import { isScenes } from './direct.js';
 import { spoken } from '../public/scene-words.js';
@@ -108,9 +111,15 @@ export function speechPlan(project, scene) {
   return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
     { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
 }
+// How the voice should say a line, in a few words. What somebody chose in the review counts more than the plan of the writer.
+export const sayOf = (scene) => scene.say ?? scene.plan?.say ?? '';
+// A line as a voice from ElevenLabs gets it, see takes.js. It acts by itself, so the plan above only says where the app's own sounds go.
+export const spokenLine = (project, scene) => ({ text: scene.narration.trim(), say: sayOf(scene), pieces: speechPlan(project, scene).filter((p, _, all) => all.some((x) => x.sound)) });
 export function speechKey(project, scene) {
   const { recording } = mediaOf(project, scene.id);
-  return recording ? fingerprint('speech 7', recording.file, project.options.pitch) : fingerprint('speech 7', project.options.voice, speechPlan(project, scene));
+  if (recording) return fingerprint('speech 7', recording.file, project.options.pitch);
+  const voice = voiceNow(project);
+  return isEleven(voice) ? saidKey(voice, spokenLine(project, scene)) : fingerprint('speech 7', voice, speechPlan(project, scene));
 }
 export function currentSpeech(project, scene) {
   const { recording, speech } = mediaOf(project, scene.id);
@@ -118,8 +127,11 @@ export function currentSpeech(project, scene) {
   if (recording && project.options.pitch === 1) return recording;
   return speech?.key === speechKey(project, scene) ? speech : null;
 }
+export const hasWords = (scene) => /[a-z0-9]/i.test(scene.narration);
 export const needsSpeech = (project, scene) => !isNarrated(project.options) && !currentSpeech(project, scene)
-  && !!(mediaOf(project, scene.id).recording || (project.options.voice && /[a-z0-9]/i.test(scene.narration)));
+  && !!(mediaOf(project, scene.id).recording || (voiceNow(project) && hasWords(scene)));
+// A free voice stepped in, and the chosen one can be asked again.
+export const couldSpeakBetter = (project) => isEleven(project.options.voice) && !!project.spare && canPerform();
 export function setSpeech(project, sceneId, speech) {
   const m = mediaOf(project, sceneId);
   if (m.speech) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
@@ -202,7 +214,7 @@ export function dropUnusedMedia(project) {
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : [])]),
-  project.options.voice, project.options.pitch, project.options.captions, project.options.effects,
+  voiceNow(project), project.options.pitch, project.options.captions, project.options.effects, ...(couldSpeakBetter(project) ? ['a better voice'] : []),
   ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file, ...(needsTake(project) ? ['a better take'] : []),
 ));
 

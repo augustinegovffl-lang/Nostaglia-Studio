@@ -3,12 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
+import { fakeEleven, KEY, SEAN } from './fake-eleven.js';
 
-const KEY = `sk_${'b'.repeat(40)}`;
 const LINES = ['[quiet] Hey, Bill.', "[soft nervous laugh] You don't remember me, do you?", '', '[shaky exhale] I brought the gas.'];
 const dir = sandbox();
 fakeTools(dir, JSON.stringify({
@@ -17,47 +16,14 @@ fakeTools(dir, JSON.stringify({
 }));
 const comfy = await fakeComfy(dir);
 
-// A take in which every word is a tone of 0.3 s, a breath of noise comes before every line but the first, and lines are 1.2 s apart.
-const plan = { left: 100000, voices: [{ voice_id: 'v2', name: 'Seana' }, { voice_id: 'v1', name: 'Sean - Expressive and Conversational' }], letters: true };
-const asked = [];
-function takeOf(text) {
-  const [characters, starts, ends, sounds] = [[], [], [], []];
-  let at = 0.2;
-  for (const line of text.split('\n')) {
-    if (sounds.length) { sounds.push(['anoisesrc=a=0.1', at - 0.45, 0.2]); }
-    for (const part of line.split(/(\[[^\]]*\]|\s+)/).filter(Boolean)) {
-      const word = !/^[[\s]/.test(part);
-      for (const letter of part) { characters.push(letter); starts.push(at); ends.push(word ? at + 0.3 : at); }
-      if (word) { sounds.push(['sine=frequency=300', at, 0.3]); at += 0.35; }
-    }
-    characters.push('\n'); starts.push(at); ends.push(at);
-    at += 1.2;
-  }
-  const file = path.join(dir, 'take.mp3');
-  const inputs = sounds.flatMap(([kind, , seconds]) => ['-f', 'lavfi', '-i', `${kind}:d=${seconds}`]);
-  const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...inputs, '-filter_complex', `${sounds.map(([, from], i) => `[${i}]adelay=${Math.round(from * 1000)}:all=1[s${i}]`).join(';')};${sounds.map((_, i) => `[s${i}]`).join('')}amix=inputs=${sounds.length}:normalize=0[a]`, '-map', '[a]', file], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  return { audio_base64: fs.readFileSync(file).toString('base64'), alignment: plan.letters ? { characters, character_start_times_seconds: starts, character_end_times_seconds: ends } : null };
-}
-const eleven = http.createServer(async (req, res) => {
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  const json = (status, data) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-  if (req.headers['xi-api-key'] !== KEY) return json(401, { detail: { status: 'invalid_api_key', message: `bad ${req.headers['xi-api-key']}` } });
-  if (req.url === '/v1/user/subscription') return json(200, { character_count: 121000 - plan.left, character_limit: 121000 });
-  if (req.url.startsWith('/v2/voices')) return json(200, { voices: plan.voices });
-  asked.push({ url: req.url, ...JSON.parse(Buffer.concat(chunks)) });
-  return json(200, takeOf(asked.at(-1).text));
-}).listen(0, '127.0.0.1');
-await new Promise((r) => eleven.once('listening', r));
-process.env.NOSTALGIA_ELEVENLABS_URL = `http://127.0.0.1:${eleven.address().port}`;
+const { plan, asked, close } = await fakeEleven(dir);
 
 const { createServer } = await import('../server.js');
 const { findLines, placeLines, spokenOnly, wordsFromLetters } = await import('../src/narration.js');
 const { sanitizeOptions } = await import('../src/storyboard.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
-test.after(() => { server.close(); comfy.close(); eleven.close(); });
+test.after(() => { server.close(); comfy.close(); close(); });
 
 async function call(method, url, body) {
   const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
@@ -117,17 +83,22 @@ test('without a key a free voice of this computer says the lines, and the video 
 });
 
 test('the key is tried first, kept private, and never comes back out', async () => {
-  const wrong = await call('PUT', '/api/narrator', { key: 'sk_wrong_wrong_wrong_wrong' });
+  const wrong = await call('PUT', '/api/voices', { key: 'sk_wrong_wrong_wrong_wrong' });
   assert.equal(wrong.status, 400);
   assert.match(wrong.body.error, /did not accept the key/);
   assert.doesNotMatch(wrong.body.error, /sk_wrong/);
-  const [, sean] = plan.voices;
+  // Without Sean the other voices still work, and somebody else speaks for him. One in the public library is as good as an own one.
+  const gaming = ({ body }) => { const { now, choices } = body.kinds.find((k) => k.id === 'gaming'); return choices.find((v) => v.id === now).name; };
   plan.voices.pop();
-  assert.match((await call('PUT', '/api/narrator', { key: KEY })).body.error, /add it to My Voices/);
-  plan.voices.push(sean);
-  const { body } = await call('PUT', '/api/narrator', { key: KEY });
-  assert.equal(body.voice, sean.name);
-  assert.doesNotMatch(JSON.stringify([body, (await call('GET', '/api/narrator')).body]), /sk_/);
+  const without = await call('PUT', '/api/voices', { key: KEY });
+  assert.deepEqual([without.body.ready, without.body.sean, gaming(without)], [true, false, 'Darian']);
+  plan.library = [{ ...SEAN, voice_id: 'dear', rate: 2 }, { ...SEAN, voice_id: 'v3', rate: 1 }];
+  assert.deepEqual((await call('PUT', '/api/voices', { key: KEY })).body.kinds.find((k) => k.id === 'gaming').now, 'v3');
+  plan.voices.push(SEAN);
+  const { body } = await call('PUT', '/api/voices', { key: KEY });
+  assert.deepEqual([body.sean, gaming({ body })], [true, 'Sean']);
+  assert.deepEqual([body.credits.left, body.credits.all], [100000, 121000]);
+  assert.doesNotMatch(JSON.stringify([body, (await call('GET', '/api/voices')).body]), /sk_/);
   assert.equal(fs.statSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'elevenlabs.json')).mode & 0o777, 0o600);
 });
 
@@ -188,7 +159,7 @@ test('"Only on this Mac" asks nobody, and the real narrator comes back when it i
   assert.equal(asked.length, before);
   assert.match(p.exports[0].warnings.join(' '), /A free voice .* because "Only on this Mac" is switched on\./);
   assert.equal(p.exports[0].key, p.filmKey);
-  assert.equal((await call('PUT', '/api/narrator', { key: KEY })).status, 400);
+  assert.equal((await call('PUT', '/api/voices', { key: KEY })).status, 400);
 
   await call('PUT', '/api/only-here', { on: false });
   ({ p } = await finished(id));

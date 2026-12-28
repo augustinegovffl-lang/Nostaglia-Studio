@@ -11,6 +11,8 @@ import path from 'node:path';
 import { copyAssets } from './assets.js';
 import { LOOKS } from './storyboard.js';
 import { dataDir, newId, readJson, writeJson } from './storage.js';
+import { NARRATOR } from './voice.js';
+import { voiceFor } from './voices.js';
 
 // Ways to start a video, by options.kind.
 const IDEA = 'memory';
@@ -21,7 +23,7 @@ const SCENES = 'scenes';
 const REAL = ['real', 'film', 'camcorder', 'super8', 'disposable'];
 const DRAWN = Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage);
 const AI = Object.keys(LOOKS).filter((id) => !LOOKS[id].stage && id !== 'blend');
-const FIRST = 'first'; // the first voice this Mac has
+const FIRST = 'first'; // the voice that fits the mode, see voices.js
 
 export const MODES = {
   town: {
@@ -137,7 +139,17 @@ const only = (options = {}) => Object.fromEntries(CHOICES.filter((k) => options?
 
 // ---------- What the person saved: their own usual settings, presets, and categories ----------
 const file = () => path.join(dataDir(), 'modes.json');
-const saved = () => ({ usual: {}, presets: [], ...readJson(file(), {}) });
+// Settings from before every mode had a voice of its own hold the only one there was. They get the one that fits, once: whoever chooses
+// the old one after that keeps it.
+const VOICES = 2;
+const fitted = (settings) => (settings.options?.voice === NARRATOR ? { ...settings, options: { ...settings.options, voice: FIRST } } : settings);
+function saved() {
+  const all = { usual: {}, presets: [], ...readJson(file(), {}) };
+  if (all.voices === VOICES) return all;
+  return { ...all, voices: VOICES, usual: Object.fromEntries(Object.entries(all.usual).map(([id, s]) => [id, fitted(s)])), presets: all.presets.map(fitted) };
+}
+// The voice that fits stays that, also when another one is chosen for the mode later.
+const asFitting = (options, base) => (options.voice === voiceFor(base) ? { ...options, voice: FIRST } : options);
 const presetDir = (id) => path.join(dataDir(), 'presets', id);
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -175,7 +187,7 @@ export function saveUsual(id, settings) {
   const mode = Object.hasOwn(MODES, id) && id !== 'town' ? modeOf(id) : null;
   if (!mode) throw fail(404, 'This mode has no settings of its own here.');
   const all = saved();
-  if (settings) all.usual[id] = { setup: cleanSetup(settings.setup, mode.setup), options: only(settings.options) };
+  if (settings) all.usual[id] = { setup: cleanSetup(settings.setup, mode.setup), options: asFitting(only(settings.options), mode.base) };
   else delete all.usual[id];
   writeJson(file(), all);
   return listModes();
@@ -194,7 +206,7 @@ export function savePreset({ name, category = false, mode: from, kind, setup, op
   const preset = {
     id, name: title, category: category === true, mode: mode.id, base: mode.base, line: mode.own ? mode.line : `Your own, from ${mode.name}`,
     kind: mode.starts.includes(source.options.kind) || project ? source.options.kind : mode.starts[0],
-    options: { ...only(source.options), ...(mode.base === 'town' && { tune: source.options.tune, musicLevel: source.options.musicLevel }) },
+    options: { ...asFitting(only(source.options), mode.base), ...(mode.base === 'town' && { tune: source.options.tune, musicLevel: source.options.musicLevel }) },
     ...(mode.base === 'town' ? { episode: source.episode } : { setup: cleanSetup(source.setup, mode.setup) }),
   };
   if (project?.assets?.length) preset.assets = copyAssets(project.assets, path.join(dataDir(), 'projects', project.id, 'media'), presetDir(id));

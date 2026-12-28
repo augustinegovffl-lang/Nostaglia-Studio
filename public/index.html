@@ -14,7 +14,7 @@
     <span class="badge" id="engine">Checking the AI tools</span>
     <label class="tick only-here" title="Nothing is sent to paid services such as Claude or ElevenLabs. Your keys stay saved."><input type="checkbox" id="only-here"> Only on this Mac</label>
     <button id="writer-open" class="quiet">Script writer</button>
-    <button id="narrator-open" class="quiet">Narrator</button>
+    <button id="voices-open" class="quiet">Voices</button>
     <button id="quit" class="quiet">Quit</button>
   </header>
 
@@ -22,7 +22,7 @@
   <p id="missing" class="banner bad" hidden></p>
 
   <dialog id="writer" class="card"></dialog>
-  <dialog id="narrator" class="card"></dialog>
+  <dialog id="voices" class="card"></dialog>
 
   <div class="layout">
     <aside class="sidebar">
@@ -139,6 +139,7 @@
           <p class="hint" id="progress-note"></p>
         </div>
         <p id="failed" class="banner bad" role="alert" hidden></p>
+        <div id="speaker" class="banner between" hidden></div>
 
         <div class="card" id="film" hidden></div>
 

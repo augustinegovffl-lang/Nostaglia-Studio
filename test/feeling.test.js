@@ -91,7 +91,7 @@ test('it takes over from the plain voice once it is installed, and nothing went 
 
   put('voice/maya1/model.safetensors');
   put('voice/maya1/decoder.onnx');
-  assert.equal((await call('GET', '/api/narrator')).body.here, true);
+  assert.equal((await call('GET', '/api/voices')).body.here, true);
   p = await call('GET', `/api/projects/${id}`).then((r) => r.body);
   assert.notEqual(p.exports[0].key, p.filmKey);
   await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });

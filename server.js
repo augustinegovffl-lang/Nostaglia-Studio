@@ -23,12 +23,11 @@ import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, carryOn, chooseWay, closeLine, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun } from './src/runs.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
 import { scriptLines } from './public/script-lines.js';
-import { addVersion, chooseVersion, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
+import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
 import { blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
-import { listVoices } from './src/voice.js';
-import { changeNarrator, narratorStatus } from './src/elevenlabs.js';
+import { changeVoices, heard, kindOf, listenTo, voiceChoices, voiceFor, voiceStatus } from './src/voices.js';
 import { canFeel } from './src/feeling.js';
 import { cleanClip, correctLine, ownKey } from './src/own.js';
 import { lookAtPicture } from './src/look.js';
@@ -52,6 +51,7 @@ const MIME = {
   '.mp4': 'video/mp4',
   '.svg': 'image/svg+xml',
   '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
 };
 const MAX_UPLOAD = 200 * 1024 * 1024;
@@ -137,7 +137,7 @@ function needScene(project, sceneId) {
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
-  return { ...project, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -247,13 +247,15 @@ async function handle(req, res) {
     if (a === 'only-here' && m === 'PUT') return send(res, 200, { onlyHere: setOnlyHere((await readBody(req)).on) });
     if (a === 'choices' && m === 'GET') {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
-      return send(res, 200, { looks, lights: Object.entries(LIGHTS).map(([id, { label }]) => ({ id, label })), rules: RULES, ready: Object.keys(READY), voices: await listVoices() });
+      return send(res, 200, { looks, lights: Object.entries(LIGHTS).map(([id, { label }]) => ({ id, label })), rules: RULES, ready: Object.keys(READY), ...await voiceChoices() });
     }
     // Who writes the scripts. The key only ever goes in, never out.
     if (a === 'writer' && m === 'GET') return send(res, 200, claudeStatus());
     if (a === 'writer' && m === 'PUT') return send(res, 200, await changeClaude(await readBody(req)));
-    if (a === 'narrator' && m === 'GET') return send(res, 200, { ...narratorStatus(), here: canFeel() });
-    if (a === 'narrator' && m === 'PUT') return send(res, 200, { ...await changeNarrator(await readBody(req)), here: canFeel() });
+    // Who speaks in which kind of video. The key of ElevenLabs only ever goes in, never out.
+    if (a === 'voices' && !b && m === 'GET') return send(res, 200, { ...voiceStatus(), here: canFeel() });
+    if (a === 'voices' && !b && m === 'PUT') return send(res, 200, { ...await changeVoices(await readBody(req)), here: canFeel() });
+    if (a === 'voices' && b === 'listen' && m === 'POST') return send(res, 200, { url: `/files/voices/${await listenTo(await readBody(req))}`, ...voiceStatus(), here: canFeel() });
     // What worked before in each mode.
     if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
     // The production modes, what each of them starts with, and what somebody saved.
@@ -345,8 +347,8 @@ async function handle(req, res) {
         const idea = cleanIdea(script ? script[0] : body.idea);
         if (!idea) throw new HttpError(400, script ? 'Paste your script first.' : 'Enter a nostalgia idea first.');
         const start = body.mode ? startIn(body) : null;
-        if (start?.options.voice === 'first') start.options.voice = (await listVoices())[0]?.name || '';
         const options = withSetup(sanitizeOptions({ ...(start ? start.options : body.options), ...(script && { kind: 'story' }) }), start?.setup);
+        if (options.voice === 'first') options.voice = voiceFor(kindOf({ options, setup: start?.setup }));
         // Without a choice, the prompt says who and what is in it.
         const uses = (Array.isArray(body.uses) ? body.uses : ['nostalgia', 'scenes'].includes(options.kind) ? library.mentioned(idea) : []).map((id) => library.needProfile(id));
         const ready = body.starter === 'huss' ? hussStory(options.movement)
@@ -679,6 +681,7 @@ async function handle(req, res) {
 
   if (parts[0] === 'files' && m === 'GET') {
     const [, id, folder, file] = parts;
+    if (id === 'voices' && !file && /^\w+\.mp3$/.test(folder || '')) return serveFile(req, res, heard(folder), store.dataDir());
     if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
     if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
       throw new HttpError(404, 'not found');

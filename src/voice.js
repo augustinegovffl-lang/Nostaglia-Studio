@@ -10,6 +10,7 @@ import { FFMPEG, run } from './video.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'narrator.py');
 const SOUNDS = path.join(path.dirname(SCRIPT), 'sounds');
+export const soundFile = (name) => path.join(SOUNDS, `${name}.wav`);
 const SAY = () => process.env.SAY_PATH || 'say';
 export const NARRATOR = 'Town narrator';
 const ADAM = 11; // speaker number in Kokoro
@@ -39,7 +40,7 @@ export async function speakLines(lines, { voice, pitch, story, rate = 1, workDir
   try {
     const ending = voice === NARRATOR ? 'wav' : 'aiff';
     const piece = (p, name) => (p.sound
-      ? { ...p, tape: 1, out: path.join(SOUNDS, `${p.sound}.wav`) }
+      ? { ...p, tape: 1, out: soundFile(p.sound) }
       : { ...p, tape: voice === NARRATOR ? 1 : p.pitch, out: path.join(workDir, `${name}.${ending}`) });
     const jobs = lines.map((line, i) => (line.recording
       ? [{ out: line.recording, tape: pitch }]

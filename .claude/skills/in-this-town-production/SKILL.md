@@ -71,7 +71,7 @@ Each point says where it is made, so you know where to improve it.
 
 **Sound**
 - The narrator first, at one fixed loudness; 78 recorded effects on the exact moment (`town/sounds/`), a quiet background for every place, everything makes room while somebody talks (`src/mix.js`).
-- Speed and pitch are settings. The voice itself and the "huss" sounds are settled: leave them alone.
+- The voice comes from ElevenLabs, in one take with a direction for every line (`src/voices.js`, `src/takes.js`). A free voice only steps in when it can't be asked, and then speed and pitch are settings. The "huss" sounds are settled: leave them alone.
 
 **Words on screen**
 - Two to five at a time, each one appearing when it is spoken, white with a thick black outline, the word that matters in yellow, inside the free part of the screen, never over a face (`captions.js`).

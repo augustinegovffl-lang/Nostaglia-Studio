@@ -4,7 +4,7 @@
 import { fault, howMany, list } from './words.js';
 
 const PACE = { slowest: 1.5, fastest: 4.4 }; // words a second that somebody can still follow
-// Less movement than this, from line to line, sounds like reading out loud. Measured on recordings, see pulseOf in src/voices.js.
+// Less movement than this, from line to line, sounds like reading out loud. Measured on recordings, see pulseOf in src/takes.js.
 export const FLAT = { loudness: 1.2, pace: 0.09 };
 
 export default {

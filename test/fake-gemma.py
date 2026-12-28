@@ -61,7 +61,7 @@ def plan(made, prompt):
         "Ending": f"{shots[-1].get('line') or shots[-1]['picture']} at last", "Feeling": "warm", **made.get("plan", {}),
     }
     people = [f"Who: {who[0]}", *[f"Also: {w}" for w in who[1:]]]
-    lines = [f"{i + 1}. [{['calm', 'quick', 'soft'][i % 3]}] {s.get('line') or s['picture']}" for i, s in enumerate(shots)]
+    lines = [f"{i + 1}. [{s.get('say') or ['calm', 'quick', 'soft'][i % 3]}] {s.get('line') or s['picture']}" for i, s in enumerate(shots)]
     return "\n".join([f"Title: {parts.pop('Title')}", *people, *[f"{k}: {v}" for k, v in parts.items()], "", *lines])
 
 

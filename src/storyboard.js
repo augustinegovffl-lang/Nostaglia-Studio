@@ -164,6 +164,7 @@ export function sanitizeScenes(scenes) {
       id,
       title: text(s?.title, 80) || `Shot ${i + 1}`,
       narration: text(s?.narration, 400),
+      ...(text(s?.say, 80) && { say: text(s.say, 80) }), // how the voice says it, in a few words
       visual: text(s?.visual, LIMITS.maxText),
       motion: text(s?.motion, LIMITS.maxText),
       stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks

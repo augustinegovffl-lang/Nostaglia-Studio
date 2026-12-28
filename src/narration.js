@@ -6,10 +6,11 @@ import path from 'node:path';
 import { RATE, decode } from './mix.js';
 import { mediaDir, mediaOf } from './shot-files.js';
 import { fingerprint } from './storyboard.js';
-import { canPerform, MODEL, narratorVoice, perform } from './elevenlabs.js';
+import { canPerform, MODEL, perform } from './elevenlabs.js';
 import { BETWEEN, FEELING, canFeel, feel } from './feeling.js';
 import { canListen, hear } from './own.js';
 import { listVoices, speakLines } from './voice.js';
+import { narratorVoice } from './voices.js';
 
 export const isNarrated = (options) => ['nostalgia', 'scenes'].includes(options.kind) && options.narrator === true;
 
@@ -31,7 +32,7 @@ Rules for the hero's reaction:
 
 // ---------- One take for the whole video ----------
 export const script = (project) => project.scenes.filter(speaks).map((s) => s.narration.trim()).join(' [long pause]\n');
-const takeKey = (project, by) => (by === 'here' ? fingerprint('take 1', script(project), FEELING) : fingerprint('take 1', script(project), narratorVoice(), MODEL));
+const takeKey = (project, by) => (by === 'here' ? fingerprint('take 1', script(project), FEELING) : fingerprint('take 1', script(project), narratorVoice().id, MODEL));
 const lineKey = (scene) => fingerprint('take line 1', scene.narration);
 
 export const currentTake = (project, scene) => {
@@ -93,9 +94,9 @@ export function findLines(lines, heard) {
 }
 
 const STEP = RATE / 100;
-// Cut a take into lines. A breath, a swallow or a laugh between two lines belongs to the line after it, so the cut comes as soon as the
-// line before has faded out. The silences around a line go, because the scenes decide how long they are.
-export function cutTake(sound, times) {
+// Where each line of a take begins and ends, in samples: [{ from, to }]. A breath, a swallow or a laugh between two lines belongs to the
+// line after it, so the cut comes as soon as the line before has faded out. The silences around a line are left out.
+export function cutsOf(sound, times) {
   const loud = Array.from({ length: Math.ceil(sound.length / STEP) }, (_, i) => {
     let sum = 0;
     for (let k = i * STEP; k < Math.min(sound.length, (i + 1) * STEP); k += 1) sum += sound[k] ** 2;
@@ -117,18 +118,24 @@ export function cutTake(sound, times) {
     let [from, to] = [cuts[n], cuts[n + 1]];
     while (from < to && silent(from)) from += 1;
     while (to > from && silent(to - 1)) to -= 1;
-    const part = sound.slice(Math.max(0, from - 4) * STEP, Math.min(sound.length, (to + 12) * STEP));
-    const fade = Math.min(RATE / 50, Math.floor(part.length / 2));
-    for (let i = 0; i < fade; i += 1) {
-      part[i] *= i / fade;
-      part[part.length - 1 - i] *= i / fade;
-    }
-    return part;
+    return { from: Math.max(0, from - 4) * STEP, to: Math.min(sound.length, (to + 12) * STEP) };
   });
 }
+// One line of a take, with soft edges.
+export function partOf(sound, { from, to }) {
+  const part = sound.slice(from, to);
+  const fade = Math.min(RATE / 50, Math.floor(part.length / 2));
+  for (let i = 0; i < fade; i += 1) {
+    part[i] *= i / fade;
+    part[part.length - 1 - i] *= i / fade;
+  }
+  return part;
+}
+// Cut a take into lines. The silences around a line go, because the scenes decide how long they are.
+export const cutTake = (sound, times) => cutsOf(sound, times).map((cut) => partOf(sound, cut));
 
 // The same loudness for every take, with one step for all of it, so a whisper stays a whisper.
-function level(sound) {
+export function level(sound) {
   const all = Float32Array.from(sound);
   let sum = 0;
   let count = 0;
@@ -142,7 +149,7 @@ function level(sound) {
   return all.map((v) => v * gain);
 }
 
-function writeWav(file, sound) {
+export function writeWav(file, sound) {
   const data = Buffer.alloc(44 + sound.length * 2);
   data.write('RIFF', 0); data.writeUInt32LE(36 + sound.length * 2, 4); data.write('WAVEfmt ', 8);
   data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(RATE, 24);
@@ -160,7 +167,7 @@ export async function recordTake(project, { workDir, onStop = () => {} }) {
   const key = takeKey(project, 'sean');
   const file = path.join(dir, `take-${key}.mp3`);
   const notes = path.join(dir, `take-${key}.json`);
-  if (!fs.existsSync(file) || !fs.existsSync(notes)) fs.writeFileSync(notes, JSON.stringify((await perform(script(project), file, onStop)) || {}));
+  if (!fs.existsSync(file) || !fs.existsSync(notes)) fs.writeFileSync(notes, JSON.stringify((await perform(script(project), file, onStop, narratorVoice())) || {}));
   let times = findLines(lines, wordsFromLetters(JSON.parse(fs.readFileSync(notes, 'utf8'))));
   if (times.some((t) => !t) && canListen()) times = findLines(lines, await hear(file, workDir, (child) => onStop(() => child.kill('SIGKILL'))));
   const missing = times.findIndex((t) => !t);

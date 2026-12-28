@@ -7,8 +7,11 @@ import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
+import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
+import { sayLines, tidyLines } from './takes.js';
+import { lengthFor } from './production/editor.js';
 import { redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
-import { addVersion, clipEnds, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
+import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
@@ -459,10 +462,13 @@ function paceShots(scenes, setup, options) {
 // Make the voice for every shot whose words changed. A voice that fails is left out, with a warning.
 async function speak(run) {
   if (run.mute) return;
-  const project = store.getProject(run.projectId);
+  let project = store.getProject(run.projectId);
   if (needsTake(project, { better: !run.tried })) return recordLines(run, project);
+  project = backToBest(run, project);
+  const waiting = () => project.scenes.filter((s) => needsSpeech(project, s));
+  if (isEleven(voiceNow(project)) && waiting().some((s) => !mediaOf(project, s.id).recording)) project = await actLines(run, project);
   const { options } = project;
-  const scenes = project.scenes.filter((s) => needsSpeech(project, s));
+  const scenes = waiting();
   if (!scenes.length) return;
   run.step = 'Recording the voice';
   const dir = mediaDir(project.id);
@@ -474,7 +480,7 @@ async function speak(run) {
   });
   let made;
   try {
-    made = await speakLines(lines, { voice: options.voice, pitch: options.pitch, story: isQuick(options), workDir: path.join(store.projectDir(project.id), 'speech') },
+    made = await speakLines(lines, { voice: voiceNow(project), pitch: options.pitch, story: isQuick(options), workDir: path.join(store.projectDir(project.id), 'speech') },
       (child) => { run.kill = () => child.kill('SIGKILL'); });
   } catch (err) {
     check(run)();
@@ -490,7 +496,65 @@ async function speak(run) {
       if (p.scenes.some((s) => s.id === id)) setSpeech(p, id, { file: lines[i].file, ...made[i], key: lines[i].key });
       else fs.rmSync(lines[i].target, { force: true });
     });
+    followVoice(p, scenes);
   });
+}
+
+// ---------- A voice from ElevenLabs ----------
+// When it can't be asked, a free voice of this Mac steps in for the whole video, so no video changes its voice halfway, and the video
+// says why. As soon as the chosen one can be asked again, it speaks again.
+const ELEVEN = 'eleven';
+const backToBest = (run, project) => (couldSpeakBetter(project) && !run.tried?.includes(ELEVEN) ? change(run, (p) => { delete p.spare; }) : project);
+async function stepIn(run, why) {
+  run.tried = [...(run.tried || []), ELEVEN];
+  const voice = await spareVoice();
+  return change(run, (p) => { p.spare = { voice, why }; });
+}
+const howToAct = (project, run) => {
+  const { lively, pace } = VOICED[kindOf(project)];
+  return { voice: elevenVoice(project.options.voice), lively, pace, calm: !isQuick(project.options), onStop: (stop) => { run.kill = stop; } };
+};
+
+// Says the lines of a video that is told scene by scene. Every line is kept, so a change that is taken back costs nothing.
+async function actLines(run, project) {
+  if (!canPerform()) return stepIn(run, whyNot());
+  run.step = `Recording ${nameOf(project.options.voice)}`;
+  const dir = path.join(store.projectDir(project.id), 'voice');
+  const lines = project.scenes.filter((s) => hasWords(s) && !mediaOf(project, s.id).recording).map((s) => {
+    const key = speechKey(project, s);
+    return { id: s.id, key, ...spokenLine(project, s), file: path.join(dir, `${key}.wav`), notes: path.join(dir, `${key}.json`) };
+  });
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const { credits, said } = await sayLines(lines, { ...howToAct(project, run), workDir: dir });
+    tidyLines(dir, new Set(lines.map((l) => l.key)));
+    return change(run, (p) => {
+      if (credits) p.voiceCredits = (p.voiceCredits || 0) + credits;
+      const fresh = lines.filter((l) => p.scenes.some((s) => s.id === l.id) && (said.includes(l) || mediaOf(p, l.id).speech?.key !== l.key));
+      fs.mkdirSync(mediaDir(p.id), { recursive: true });
+      for (const { id, key, file, notes } of fresh) {
+        const name = `speech-${shortId(id)}-${Date.now()}.wav`;
+        fs.copyFileSync(file, path.join(mediaDir(p.id), name));
+        setSpeech(p, id, { file: name, ...store.readJson(notes, {}), key, by: ELEVEN });
+      }
+      followVoice(p, fresh);
+    });
+  } catch (err) {
+    check(run)();
+    console.error(err.message);
+    return stepIn(run, err.message);
+  } finally {
+    run.kill = null;
+  }
+}
+
+// A planned scene is as long as its line needs, so the picture never waits for the voice. Clips that are finished stay as they are.
+function followVoice(p, spoken) {
+  const { each } = p.setup ? planShots(p.setup, p.options) : {};
+  for (const scene of p.scenes) {
+    const { seconds } = (scene.plan && spoken.some((s) => s.id === scene.id) && !currentClip(p, scene) && currentSpeech(p, scene)) || {};
+    if (seconds) scene.durationSec = lengthFor(seconds, { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
+  }
 }
 
 const withoutSean = () => (canPerform() ? null : { why: onlyHere() ? '"Only on this Mac" is switched on' : 'ElevenLabs is not connected', chosen: true });
@@ -997,8 +1061,8 @@ async function makeEpisode(run) {
   // Look again after every line, so text changed in the page along the way is picked up.
   while (run.kind !== 'join') {
     check(run)();
-    let project = change(run, () => {});
-    if (!run.mute && needsVoice(project)) {
+    let project = backToBest(run, change(run, () => {}));
+    for (let turn = 0; turn < 2 && !run.mute && needsVoice(project); turn += 1) { // the second turn is for a voice that steps in
       await narrate(run, project);
       project = store.getProject(run.projectId);
     }
@@ -1021,22 +1085,35 @@ async function makeEpisode(run) {
   const { seconds, warnings } = await joinEpisode(project, { small, target, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); } });
   run.kill = null;
   // With a warning it doesn't count as finished, so the button to try again stays there.
-  addFilm(run, { file, target, seconds, warnings, plain: false, key: warnings.length ? null : key, now, preview: small, size: pictureOf(project, small) });
+  const done = !warnings.length && !couldSpeakBetter(project);
+  addFilm(run, { file, target, seconds, warnings: [...warnings, ...steppedIn(project)], plain: false, key: done ? key : null, now, preview: small, size: pictureOf(project, small), voice: speakerIn(project) });
 }
 
-// A voice that fails is left out, with a warning, just like in the other looks.
+// Who speaks in a finished video, and why it isn't the chosen voice.
+const speakerIn = (project) => { const voice = voiceNow(project); return voice && { name: nameOf(voice), ...(isEleven(voice) ? { credits: project.voiceCredits || 0 } : { free: true }) }; };
+function steppedIn({ spare, options }) {
+  if (!spare || !isEleven(options.voice)) return [];
+  const better = `${/connected/.test(spare.why) ? `Connect ElevenLabs under Voices at the top and make the video again to hear ${nameOf(options.voice)}` : `Make the video again later to hear ${nameOf(options.voice)}`}.`;
+  return [spare.voice ? `A free voice on this Mac says the words, because ${spare.why}. It sounds flatter. ${better}` : `Nobody says the words, because ${spare.why}, and this computer has no voice of its own. ${better}`];
+}
+
+// A voice that fails is left out, with a warning, just like in the other looks. For one from ElevenLabs, a free one steps in.
 async function narrate(run, project) {
   run.step = 'Recording the narrator';
+  const acting = isEleven(voiceNow(project));
+  if (acting && !canPerform()) return stepIn(run, whyNot());
   try {
-    await recordVoice(project, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); }, onStep: (step) => { run.step = step === 'voice' ? 'Recording the narrator' : 'Listening for the time of every word'; } });
+    const credits = await recordVoice(project, { acts: acting ? howToAct(project, run) : null, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); }, onStep: (step) => { run.step = step === 'voice' ? `Recording ${acting ? nameOf(voiceNow(project)) : 'the narrator'}` : 'Listening for the time of every word'; } });
+    if (credits) change(run, (p) => { p.voiceCredits = (p.voiceCredits || 0) + credits; });
   } catch (err) {
     check(run)();
     console.error(err);
+    if (acting) return stepIn(run, err.message);
     run.mute = true;
   } finally {
     run.kill = null;
   }
-  check(run)();
+  return check(run)();
 }
 
 async function filmLine(run, project, scene, small) {
@@ -1075,7 +1152,7 @@ async function join(run) {
   const looks = await finishOf(project, project.scenes.map((s) => currentPicture(project, s)));
   const { warnings, seconds, plain, starts } = await joinFilm({
     ...((narrated || scened) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: scened ? placeByReaction(project.scenes) : placeLines, captions: scened } }),
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: narrated || scened ? spokenOnly(scene.narration) : scene.narration, ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, words: currentSpeech(project, scene)?.words, rest: currentSpeech(project, scene)?.rest, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: isQuick(options),
     effects: options.effects,
     captions: options.captions,
@@ -1098,7 +1175,8 @@ async function join(run) {
   const because = instead ? `, because ${instead.why}` : '';
   if (speakers.includes('spare')) warnings.push(`A free voice on this Mac says the narrator's lines${because}. It sounds flatter than the emotional narrator.`);
   else if (speakers.includes('here') && instead?.chosen === false) warnings.push(`The emotional voice on this Mac says the narrator's lines${because}.`);
-  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken || run.instead?.chosen === false ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })) });
+  if (!narrated) warnings.push(...steppedIn(project));
+  addFilm(run, { file, target, seconds, warnings, plain, key: run.unspoken || run.instead?.chosen === false || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })), voice: narrated ? null : speakerIn(project) });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.
@@ -1134,13 +1212,13 @@ async function dress(run) {
 }
 
 const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
-function addFilm(run, { starts, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+function addFilm(run, { starts, voice, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   change(run, (p) => {
     // A preview is only there to be judged, so the newest one is enough.
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
     for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(voice && { voice }), createdAt: now },
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ].slice(0, 10);
   });

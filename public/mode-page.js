@@ -23,8 +23,17 @@ export function modeCards(box, modes, chosen, use) {
 }
 
 // ---------- The settings of a mode or a video ----------
-// settings: { setup, options }, changed in place. lights: only for videos told without words, see nostalgia.js. looks and voices: what can be chosen. star: the story is about somebody's picture.
-export function setupPanel(box, { settings, looks, lights = [], voices, star = false, changed }) {
+// The voices in groups by where they come from, for pick(). The ones that act come first.
+export function voiceGroups(voices) {
+  const groups = {};
+  for (const v of voices) (groups[v.from ?? ''] ??= []).push([v.name, v.label]);
+  return groups;
+}
+export const actsByItself = (voice) => String(voice).startsWith('eleven:');
+
+// settings: { setup, options }, changed in place. lights: only for videos told without words, see nostalgia.js. looks and voices: what can be chosen.
+// fitting: the voice for this kind of video. star: the story is about somebody's picture.
+export function setupPanel(box, { settings, looks, lights = [], voices, fitting, star = false, changed }) {
   const { setup, options } = settings;
   const redo = () => { changed(); fill(); };
   const note = (key, placeholder, label = 'In your own words') => el('label', {}, [label, el('textarea', {
@@ -33,7 +42,7 @@ export function setupPanel(box, { settings, looks, lights = [], voices, star = f
   const part = (name, ...children) => el('section', { class: 'part' }, [el('h3', { textContent: name }), ...children]);
   const set = (key, cast = (v) => v) => (v) => { options[key] = cast(v); changed(); };
   function talk(how) {
-    if (how === 'voice') options.voice = voices.find((v) => v.name)?.name || '';
+    if (how === 'voice') options.voice = fitting || voices.find((v) => v.name)?.name || '';
     else options.voice = '';
     options.captions = how !== 'none';
     redo();
@@ -53,7 +62,7 @@ export function setupPanel(box, { settings, looks, lights = [], voices, star = f
       })])),
       ...(lights.length ? [part('Narrator', el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: options.narrator === true, onchange: (e) => { options.narrator = e.target.checked; redo(); } }), 'The grown-up player talks to the hero']),
         ...(options.narrator ? [note('narration', 'How he should sound, or something he has to say')] : []))] : [part('Narration', pick('Words', { '': voices.some((v) => v.name) ? TALK : TALK.slice(1) }, how, talk),
-        ...(how === 'voice' ? [pick('Voice', { '': voices.filter((v) => v.name).map((v) => [v.name, v.label]) }, options.voice, set('voice')), pick('How high the voice is', { '': PITCHES }, options.pitch ?? 1, set('pitch', Number))] : []),
+        ...(how === 'voice' ? [pick('Voice', voiceGroups(voices), options.voice, (v) => { set('voice')(v); fill(); }), ...(actsByItself(options.voice) ? [] : [pick('How high the voice is', { '': PITCHES }, options.pitch ?? 1, set('pitch', Number))])] : []),
         ...(how === 'none' ? [] : [note('narration', 'How it should sound')]))]),
       part('Editing', pick('Pace', { '': PACE }, options.pace ?? (star ? 'quick' : 'calm'), set('pace')),
         ...(how === 'voice' ? [el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: options.captions !== false, onchange: (e) => set('captions')(e.target.checked) }), 'Show the words on screen'])] : [])),

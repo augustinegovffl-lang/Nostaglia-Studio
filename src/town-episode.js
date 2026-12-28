@@ -15,6 +15,7 @@ import { fingerprint } from './storyboard.js';
 import { ruleOf } from './stories.js';
 import { directTown } from './town-director.js';
 import { FFMPEG } from './video.js';
+import { voiceNow } from './voices.js';
 
 // ---------- Settings ----------
 // The standard is town/settings.json. What somebody changes in the app counts for all their new episodes, and every
@@ -96,10 +97,12 @@ const storyOf = (project) => ({
 });
 function planOf(project) {
   const plan = directTown(storyOf(project), { settings: settingsFor(project) });
-  for (const shot of plan.shots) {
-    const file = recordingOf(project, project.scenes[shot.line]);
+  plan.shots.forEach((shot, i) => {
+    const scene = project.scenes[shot.line];
+    const file = recordingOf(project, scene);
     if (file) shot.own = path.join(mediaDir(project.id), file);
-  }
+    if (scene.say && plan.shots[i - 1]?.line !== shot.line) shot.say = scene.say;
+  });
   return { ...plan, settings: project.episode };
 }
 
@@ -112,7 +115,13 @@ function remember(key, make) {
   if (kept.size > 8) kept.delete(kept.keys().next().value);
   return found;
 }
-const inputs = (project) => [storyOf(project), project.episode, project.options.voice, project.scenes.map((s) => recordingOf(project, s))];
+const inputs = (project) => [
+  storyOf(project),
+  project.episode,
+  voiceNow(project),
+  project.scenes.map((s) => recordingOf(project, s)),
+  ...(project.scenes.some((s) => s.say) ? [project.scenes.map((s) => s.say)] : []),
+];
 const recordedAt = (project) => fs.statSync(readyFile(project), { throwIfNoEntry: false })?.mtimeMs || 0;
 const stampOf = (project) =>
   fingerprint(
@@ -126,7 +135,7 @@ const stampOf = (project) =>
 export function episodeOf(project) {
   return remember(`plan ${stampOf(project)}`, () => {
     const plan = planOf(project);
-    const { voice } = project.options;
+    const voice = voiceNow(project);
     if (!voice) return guessEpisode(plan);
     const ready = readJson(readyFile(project), null);
     if (ready?.voice) ready.voice.file = path.join(dirOf(project), 'voice.wav');
@@ -136,13 +145,17 @@ export function episodeOf(project) {
   });
 }
 const hasVoice = (episode) => !episode.guessed && !episode.unmixed;
-export const needsVoice = (project) => !!project.options.voice && !hasVoice(episodeOf(project));
+export const needsVoice = (project) => !!voiceNow(project) && !hasVoice(episodeOf(project));
 
-export async function recordVoice(project, { onChild, onStep }) {
-  const ready = await recordEpisode(planOf(project), { workDir: dirOf(project), voice: project.options.voice, onChild, onStep });
+// Gives the credits it took, for a voice from ElevenLabs. acts: see recordEpisode.
+export async function recordVoice(project, { acts, onChild, onStep }) {
+  const plan = planOf(project);
+  const pace = acts && (acts.pace * settingsFor(project).narrator.wordsAMinute) / standard().narrator.wordsAMinute;
+  const ready = await recordEpisode(plan, { workDir: dirOf(project), voice: voiceNow(project), acts: acts && { ...acts, pace }, onChild, onStep });
   const part = `${readyFile(project)}.part`;
   fs.writeFileSync(part, JSON.stringify(ready));
   fs.renameSync(part, readyFile(project));
+  return ready.credits;
 }
 
 // ---------- Which pictures belong to which line ----------
@@ -163,7 +176,7 @@ export function partsOf(project) {
       const start = shots[from].from;
       const take = shots
         .slice(from, to + 1)
-        .map(({ sounds, ambience, quiet: silent, says, hold, least, own, line: of, ...look }) => ({
+        .map(({ sounds, ambience, quiet: silent, says, say, hold, least, own, line: of, ...look }) => ({
           ...look,
           from: picture(look.from - start),
           to: picture(look.to - start),
@@ -450,7 +463,7 @@ export async function joinEpisode(project, { small, target, onChild }) {
     fs.rmSync(work, { recursive: true, force: true });
   }
   const warnings =
-    !hasVoice(episode) && project.options.voice
+    !hasVoice(episode) && voiceNow(project)
       ? ['The voice did not work, so this video has no spoken words. Press the button again to try once more.']
       : [];
   return { seconds: Math.round(episode.seconds * 10) / 10, warnings };

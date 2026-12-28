@@ -1,6 +1,6 @@
 # Nostalgia Studio
 
-Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the emotional narrator from ElevenLabs.
+Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the voices from ElevenLabs.
 
 1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them. Beside the box are four moving examples of what can be made: press one, and its idea goes in the box for you to change.
 2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
@@ -23,6 +23,25 @@ A finished "In this town" script can be pasted into the same box. It is then sai
 
 Each kind has its own settings, and nothing of one kind reaches another. Settings can be saved as a preset or as a new kind of video. They are in `src/modes.js`.
 
+## How a story is planned
+
+Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom Creation go through ten stages before and while they are made. Each has a fixed input, a fixed output and a check of its own, in `src/production/`:
+
+| Stage | What it settles |
+| --- | --- |
+| Creative director | Who it is about, what they want, what stands in the way, how it ends |
+| Screenwriter | Whole sentences that can be said in the time of a scene, each with a direction for the voice |
+| Storyboard planner | How every scene begins and ends, who is in it and where things are |
+| Character and place keeper | One clean picture of everybody, and one description of every place |
+| Cinematography director | How close, and a reason for every movement |
+| Animation director | One action for every scene that fits in its time |
+| Video editor | How long every scene stays |
+| Sound and narration director | Which voice, and if it lives or reads |
+| Continuity supervisor | That nothing jumps, disappears or shows up twice from scene to scene |
+| Final quality control | What is still open before the video counts as good |
+
+A story in which nobody wants anything, nothing goes wrong, or the end has nothing to do with the start goes back to the writer with what is wrong. If it stays like that, it isn't filmed.
+
 ## Who writes the script
 
 - **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't.
@@ -35,17 +54,30 @@ Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by
 
 ## Only on this Mac
 
-Tick **Only on this Mac** at the top and nothing is sent to Claude or ElevenLabs, whatever keys are saved. The free writer writes, and a free voice says the narrator's lines. The keys stay, so taking the tick off brings both back.
+Tick **Only on this Mac** at the top and nothing is sent to Claude or ElevenLabs, whatever keys are saved. The free writer writes, and a free voice says the words. The keys stay, so taking the tick off brings both back.
 
 ## Several videos at once
 
 Videos are made one after the other. The list on the left shows what is being made and what waits, and any of it can be stopped or moved up. The line is kept in `queue.json` in the data folder, so nothing is lost when the app closes or crashes. After opening the app again, **Carry on** starts it again.
 
+## The voices
+
+Every kind of video has a voice of its own from ElevenLabs, so nobody has to choose one: Warren for In This Town, Jade for Cartoon Shorts, Sawyer for Cinematic Shorts, Caleb for First-Person POV, Sean for Cinematic Gaming Nostalgia, and Darian for the rest. All but Sean were picked from their descriptions and not by ear, so press **Voices** at the top right, listen, and choose another one for any kind.
+
+- **Connecting:** paste a key there that may use Text to Speech and read Voices and User. It is tried once and kept in a file on the Mac that only you can read. Voices you added on the ElevenLabs website can be chosen too.
+- **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again.
+- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100.
+- Only the words of the story and their directions are sent to ElevenLabs.
+- **When it can't be asked**, a free voice of the Mac says the whole video, and the video says so and why. Make it again later, and the right voice speaks.
+- A video that was made with a free voice keeps it. A line under its settings gives it the new one.
+
+ElevenLabs switches its older voices off on 31 December 2026. The app only uses ones that stay.
+
 ## The emotional narrator
 
 In Cinematic Gaming Nostalgia, the grown-up player can talk to the hero, who answers only with face and body. Write "narrator" in your sentence, or tick it under the settings. The writer adds acting cues in square brackets, such as `[swallows]`, which are never heard as words.
 
-The voice is Sean from ElevenLabs, with the Eleven v4 model. Choose **Narrator** at the top right and paste a key that may use Text to Speech and read Voices and User. Sean has to be in **My Voices** there. All lines are said in one take, cut into the scenes and mixed over the wind and footsteps, so another take never makes a clip again. He uses only credits already in your plan, stops before they run out, and never uses more than 30,000 letters a month. Only his lines are sent to ElevenLabs. Without a key, with **Only on this Mac** ticked, or when ElevenLabs can't be asked, the emotional voice on the Mac says them: Maya1, which turns the cues into real chuckles, swallows and sighs. The installer offers it. Without that one, a plain free voice says the lines without the acting, and the video says so.
+Sean speaks him, once he is in **My Voices** at ElevenLabs. His lines are mixed over the wind and footsteps, so another take never makes a clip again. Without ElevenLabs, the emotional voice on the Mac says them: Maya1, which turns the cues into real chuckles, swallows and sighs. The installer offers it. Without that one, a plain free voice says the lines without the acting, and the video says so.
 
 ## The Film town look
 
@@ -100,7 +132,7 @@ The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missi
 | ComfyUI with the mflux Runner and ltx2-mlx add-ons | Runs the picture and video models, which Film town and the 3D looks don't need. The app starts and stops it by itself |
 | FLUX.2 klein 4B (8-bit) | Pictures |
 | LTX-2.3 distilled (8-bit) | Clips with natural sound |
-| Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The town narrator. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
+| Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The free voice, for when ElevenLabs can't be asked. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
 | Maya1 (Apache 2.0) with the SNAC decoder (MIT) | The emotional narrator without ElevenLabs. The installer asks first, because it is about 3.6 GB. It runs on the same tool as the free writer |
 | NVIDIA Parakeet 110M (CC BY 4.0) through sherpa-onnx | Hears when each word is said, for Film town and for the captions on your own clips. The installer adds it, about 100 MB. Without it, Film town guesses the times |
 | YuNet face finder (MIT) through OpenCV | Checks your pictures for people. Comes with the app |
@@ -156,7 +188,7 @@ The tests need FFmpeg, and Python 3 with Pillow. They make real videos in a thro
 
 ## Cost controls
 
-Only the Claude script writer and the ElevenLabs narrator use a paid account, and each has its own limits: see **Who writes the script** and **The emotional narrator**. The controls below are separate. They exist so that adding a paid picture or video service later is safe from day one. The page shows only the limit; approvals are available through the API.
+Only the Claude script writer and the ElevenLabs voices use a paid account, and each has its own limits: see **Who writes the script** and **The voices**. The controls below are separate. They exist so that adding a paid picture or video service later is safe from day one. The page shows only the limit; approvals are available through the API.
 
 - **Hard cap.** `hardCapUsd` in `config/budget.json` (default **$5.00**) is the most that can ever be spent or reserved. The page can't change it; only editing the file can. The server checks it three times: when approval is requested, when it's approved, and right before a paid run.
 - **Estimates.** `/api/budget` reports the cap, what's spent, reserved and left. `/api/projects/:id/estimate` says what the storyboard would cost with a paid service.
@@ -174,6 +206,8 @@ Put the provider call in `runPaidGeneration()` in `src/budget.js`, after all the
 server.js            HTTP server and API routes (Node built-ins only)
 src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
+src/production/      The ten stages of a story, each with its input, output and check
+src/answers.js       Reads what a writer answered
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
@@ -181,7 +215,9 @@ src/scene-maker.js   The scene editor: which pictures a scene is copied from, ow
 src/alone.js         The "Only on this Mac" switch
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
 src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
-src/elevenlabs.js    Records him with somebody's own ElevenLabs key, within its limits
+src/voices.js        Which voice speaks in which kind of video, and what happens when it can't
+src/takes.js         A whole story in one take: directions, cutting it into lines, and the time of every word
+src/elevenlabs.js    Asks ElevenLabs with somebody's own key, within its credits
 src/ready-stories.js Finished scripts behind "Surprise me"
 src/town-reader.js   Film town: finds places, people, actions and jokes in the words of a story
 src/town-director.js Film town: turns a story into shots with acting, cameras, light and sounds
@@ -206,6 +242,7 @@ town/                Episodes, the standard numbers (settings.json) and 78 sound
 public/              The page (HTML, CSS, plain JS, no build step)
   film/              The Film town engine: people, animals, moves, faces, rooms, streets, light, camera, captions
   ideas-page.js      The examples of the start page. Each has a clip and a first picture in ideas/, own work only, never game artwork
+  voices-page.js     The window with the voice of every kind of video
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
@@ -222,7 +259,8 @@ test/                node:test tests
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/status` | AI tools and the current work |
-| GET / PUT | `/api/narrator` | The emotional narrator: is it connected, or `{ key }`. The key never comes back out |
+| GET / PUT | `/api/voices` | The voices: is ElevenLabs connected, how many credits are left, and which voice every kind of video has. Send `{ key }`, `{ kind, voice }` or `{ refresh: true }`. The key never comes back out |
+| POST | `/api/voices/listen` | `{ id, line }`: hear a voice. Without a line it is ElevenLabs' own sample, which costs nothing |
 | PUT | `/api/only-here` | `{ on }`: keep every paid online service out |
 | POST | `/api/queue` | `{ what }`: `carry-on` or `forget` for what was unfinished when the app closed, `first` with `projectId` to make a waiting video next |
 | GET | `/api/projects` | List projects |
