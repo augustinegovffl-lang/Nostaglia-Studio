@@ -67,6 +67,15 @@ test('every second picture that only repeats the one before is drawn anew, in be
   }
 });
 
+test('when the drawing fails altogether, the clip stays as it is, and the page can still say that it stutters', { skip: !able && 'this computer has no OpenCV 5' }, async () => {
+  fs.writeFileSync(narratorPython(), '#!/bin/sh\njob=$(cat)\ncase "$job" in *rife*) kill -9 $$ ;; esac\nprintf %s "$job" | python3 "$@"\n', { mode: 0o755 });
+  const clip = rolls('crash', 12);
+  const before = fs.readFileSync(clip);
+  const { repeated, drawn } = await smoothInPlace(clip);
+  assert.ok(repeated >= 20 && drawn === 0);
+  assert.ok(before.equals(fs.readFileSync(clip)));
+});
+
 test('a clip without sound is finished with the sound of another, with or without a hand on top', async () => {
   const [clip, mute, hand, target] = [rolls('sound', 24), ...['mute.mkv', 'hand.png', 'done.mp4'].map((f) => path.join(dir, f))];
   ff('-i', clip, '-an', '-c:v', 'ffv1', '-pix_fmt', 'bgr0', mute);

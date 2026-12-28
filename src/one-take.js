@@ -225,7 +225,14 @@ async function dress({ project, version, hero, paint, tell, seed }) {
   for (let n = 0; n < TRIES; n += 1) {
     const raw = `dressed-raw-${Date.now()}.png`;
     const how = n === 1 && words ? { prompt: words, from: [frame] } : { prompt: dressPrompt(project), from: [frame, whole] };
-    await paint(n ? `Painting ${who} once more, because the last picture was not right` : `Painting ${who} in the right clothes`, { ...how, seed: seed + n, ...GIVE }, raw);
+    try {
+      await paint(n ? `Painting ${who} once more, because the last picture was not right` : `Painting ${who} in the right clothes`, { ...how, seed: seed + n, ...GIVE }, raw);
+    } catch (err) {
+      // The film can go on without this picture, for example when the Mac is short of memory. Only somebody who presses Stop ends it here.
+      tell('Going on without a picture of the clothes');
+      console.error(err);
+      break;
+    }
     tell('Looking at the clothes');
     const file = raw.replace('-raw', '');
     // Only the hero is new. In the first picture of the film nobody stands there, so it shows where the hero is.
