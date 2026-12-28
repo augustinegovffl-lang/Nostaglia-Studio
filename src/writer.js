@@ -265,17 +265,26 @@ async function writePictures({ idea, count, options, brief, people, uses = [], o
 
 // One wish worked into the description of a movement, by the free writer. A video model does what a prompt forbids, so "no waving" has to
 // become a description without waving. Without the writer the wish simply comes first.
-export async function changeMotion(motion, wish, onStop = () => {}) {
-  const plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${motion}`.trim();
+export const changeMotion = (motion, wish, onStop) => workIn(motion, wish, {
+  key: 'motion', most: 250, onStop,
+  system: 'You rewrite the description of the movement in a 5 second video clip so that it follows a wish. The wish counts more than the description. Keep everything that the wish does not touch, also the sounds and the word HERO. Describe only what does happen, never what does not. One to three plain sentences. Answer with JSON only: {"motion": "..."}',
+});
+// The same for a picture. The remark says what is wrong ("he has two tails"), and the picture model has to read what is right ("he has
+// one long tail").
+export const changePicture = (visual, remark, onStop) => workIn(visual, remark, {
+  key: 'picture', most: 420, onStop,
+  system: 'You correct the description of one picture. Somebody looked at the picture and says what is wrong with it. Change the description so that this can not happen again. Write what is right instead of what was wrong: "he has two tails" becomes "he has exactly one tail". Never write what is not there. Keep every other sentence of the description word for word, with all names. Answer with JSON only: {"picture": "..."}',
+});
+async function workIn(text, wish, { key, system, most, onStop = () => {} }) {
+  const plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${text}`.trim();
   const model = writerModelDir();
-  if (!model || !motion.trim()) return plain;
+  if (!model || !text.trim()) return plain;
   try {
     const answer = await ask({
-      model, max_tokens: 250, seed: newSeed(),
-      system: 'You rewrite the description of the movement in a 5 second video clip so that it follows a wish. The wish counts more than the description. Keep everything that the wish does not touch, also the sounds and the word HERO. Describe only what does happen, never what does not. One to three plain sentences. Answer with JSON only: {"motion": "..."}',
-      user: `The description:\n${motion}\n\nThe wish:\n${wish}`,
+      model, max_tokens: most, seed: newSeed(), system,
+      user: `The description:\n${text}\n\nThe ${key === 'motion' ? 'wish' : 'remark'}:\n${wish}`,
     }, (child) => onStop(() => child.kill('SIGKILL')));
-    const made = readJson(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1))?.motion;
+    const made = readJson(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1))?.[key];
     return typeof made === 'string' && made.trim() ? made.trim() : plain;
   } catch {
     return plain;

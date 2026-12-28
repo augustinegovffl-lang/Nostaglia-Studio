@@ -5,7 +5,7 @@ import path from 'node:path';
 import { delivery, magicWord } from './delivery.js';
 import { PICTURE } from './comfy.js';
 import { cropPicture, ENDING } from './film.js';
-import { addVersion, fitting, keptOf, mediaDir, mediaOf } from './shot-files.js';
+import { addVersion, fitting, keptOf, mediaDir, mediaOf, openAgain } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
 import { currentTake, isNarrated, needsTake } from './narration.js';
@@ -116,7 +116,7 @@ export function speechPlan(project, scene) {
 // How the voice should say a line, in a few words. What somebody chose in the review counts more than the plan of the writer.
 export const sayOf = (scene) => scene.say ?? scene.plan?.say ?? '';
 // A line as a voice from ElevenLabs gets it, see takes.js. It acts by itself, so the plan above only says where the app's own sounds go.
-export const spokenLine = (project, scene) => ({ text: scene.narration.trim(), say: sayOf(scene), pieces: speechPlan(project, scene).filter((p, _, all) => all.some((x) => x.sound)) });
+export const spokenLine = (project, scene) => ({ text: scene.narration.trim(), say: sayOf(scene), take: scene.edit?.take, pieces: speechPlan(project, scene).filter((p, _, all) => all.some((x) => x.sound)) });
 export function speechKey(project, scene) {
   const { recording } = mediaOf(project, scene.id);
   if (recording) return fingerprint('speech 7', recording.file, project.options.pitch);
@@ -134,9 +134,10 @@ export const needsSpeech = (project, scene) => !isNarrated(project.options) && !
   && !!(mediaOf(project, scene.id).recording || (voiceNow(project) && hasWords(scene)));
 // A free voice stepped in, and the chosen one can be asked again.
 export const couldSpeakBetter = (project) => isEleven(project.options.voice) && !!project.spare && canPerform();
-export function setSpeech(project, sceneId, speech) {
+// needed: files that the review still plays, see versions.js.
+export function setSpeech(project, sceneId, speech, needed = new Set()) {
   const m = mediaOf(project, sceneId);
-  if (m.speech) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
+  if (m.speech && !needed.has(m.speech.file)) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
   m.speech = speech;
 }
 
@@ -189,8 +190,7 @@ export function chooseVersion(project, scene, kind, file) {
   const m = mediaOf(project, scene.id);
   const version = m[`${kind}s`].find((v) => v.file === file);
   if (!version) return false;
-  // Somebody who chooses another one no longer keeps the one before.
-  if (project.review?.[scene.id]?.state === 'kept') delete project.review[scene.id];
+  openAgain(project, scene.id);
   m[kind] = file;
   if (isStage(project.options)) version.key = drawnKey(project, scene);
   else if (kind === 'picture') version.key = keyOfPicture(project, scene);
@@ -205,12 +205,12 @@ export function turnIntoNostalgia(project) {
   for (const [scene, file] of kept) if (file) chooseVersion(project, scene, 'picture', file);
 }
 
-// Forget shots that were removed from the storyboard, with their files.
-export function dropUnusedMedia(project) {
-  const ids = new Set(project.scenes.map((s) => s.id));
+// Forget shots that were removed from the storyboard, with their files. needed: the ids of scenes that a finished video still has.
+export function dropUnusedMedia(project, needed = new Set()) {
+  const ids = new Set([...project.scenes.map((s) => s.id), ...needed]);
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech, m.take, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, ...m.clips.map((v) => ({ file: v.seen?.moments })), m.recording, m.speech, m.take, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];

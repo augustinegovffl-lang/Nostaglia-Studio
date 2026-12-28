@@ -35,6 +35,10 @@ export function addVersion(project, sceneId, kind, version, needed = new Set()) 
   }
 }
 
+// Somebody who brings or chooses another picture or clip no longer keeps the one before.
+export function openAgain(project, sceneId) {
+  if (project.review?.[sceneId]?.state === 'kept') delete project.review[sceneId];
+}
 // What somebody kept in the review: exactly this picture and exactly this clip, whatever changes around the scene. Null when the scene
 // is still open.
 export function keptOf(project, sceneId, kind) {

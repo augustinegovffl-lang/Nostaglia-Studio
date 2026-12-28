@@ -16,11 +16,14 @@ import { RULES, ruleOf } from './src/stories.js';
 import { changeClaude, claudeStatus } from './src/claude.js';
 import { judge, usualChoices } from './src/learn.js';
 import * as budget from './src/budget.js';
-import { changeAsset, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, copyAssets, removeAsset } from './src/assets.js';
+import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, needAsset, removeAsset, setOwnPicture } from './src/assets.js';
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, carryOn, chooseWay, closeLine, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
+import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
+import { describeReview, describeStages, keepSeen, lookThrough, say } from './src/review.js';
+import { openAgain } from './src/shot-files.js';
+import { bringBack, neededFiles } from './src/versions.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
 import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
@@ -130,6 +133,8 @@ function withSetup(options, setup) {
   return options;
 }
 
+// What can be seen of a scene, as opposed to its words.
+const SEEN = ['visual', 'motion', 'still', 'follows', 'prompt', 'refs', 'seed', 'stage', 'notes', 'start', 'direct', 'durationSec'];
 function needScene(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new HttpError(404, 'That shot no longer exists.');
@@ -139,7 +144,7 @@ function needScene(project, sceneId) {
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
-  return { ...project, inOneTake: inOneTake(project), oneTake: oneTake && { ...oneTake, minutes: takeMinutes() }, modeName: modeOf(project.mode)?.name || null, assets: (project.assets || []).map((v) => ({ ...v, url: v.file ? url(v) : null, stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, inOneTake: inOneTake(project), oneTake: oneTake && { ...oneTake, minutes: takeMinutes() }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : { ...describeReview(project), minutes: fixMinutes(project) }, assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -402,7 +407,10 @@ async function handle(req, res) {
           if (body.idea !== undefined) project.idea = cleanIdea(body.idea) || project.idea;
           if (body.scenes !== undefined) {
             const before = new Map(project.scenes.map((s) => [s.id, s]));
-            project.scenes = sanitizeScenes(body.scenes);
+            // The page only sends what somebody changed in a scene (part), because the work on the video can change the rest meanwhile.
+            project.scenes = sanitizeScenes(body.part === true && Array.isArray(body.scenes) ? body.scenes.map((s) => ({ ...before.get(s?.id), ...s })) : body.scenes);
+            // A scene that somebody kept and then changes by hand is open again.
+            for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && SEEN.some((k) => JSON.stringify(s[k]) !== JSON.stringify(before.get(s.id)[k]))) delete project.review[s.id];
             // What somebody changed by hand is theirs, so new shots from the idea leave it alone.
             for (const s of project.scenes) if (before.get(s.id)?.mine || (before.has(s.id) && ['visual', 'motion', 'prompt'].some((k) => s[k] !== before.get(s.id)[k]))) s.mine = true;
           }
@@ -447,7 +455,7 @@ async function handle(req, res) {
       }
       if (b && c === 'assets') {
         if (!d && m === 'POST') {
-          if ((needProject(b).assets || []).length >= MOST_ASSETS) throw new HttpError(400, `One video can have ${MOST_ASSETS} of these. Remove one first.`);
+          if (broughtAssets(needProject(b)) >= MOST_ASSETS) throw new HttpError(400, `One video can have ${MOST_ASSETS} of these. Remove one first.`);
           const written = String(req.headers['content-type']).startsWith('application/json') ? await readBody(req) : null; // a character without a picture
           const { kind, name, description } = written || Object.fromEntries(url.searchParams);
           if (!ASSETS.includes(kind) || (written && kind !== 'character')) throw new HttpError(400, 'Choose a picture, a video or a character.');
@@ -459,12 +467,41 @@ async function handle(req, res) {
           project.assets = [...(project.assets || []), asset];
           return send(res, 201, view(store.saveProject(project)));
         }
+        if (d && e === 'picture' && m === 'POST') {
+          needAsset(needProject(b), d);
+          const file = await takeUpload(req, b, { type: 'image', name: `asset-${d}-${Date.now()}.png`, convert: cleanReference });
+          const change = await setOwnPicture(needProject(b), d, file);
+          const project = needProject(b);
+          change(project);
+          return send(res, 200, view(store.saveProject(project)));
+        }
         const body = m === 'PUT' ? await readBody(req) : null;
         const project = needProject(b);
         if (d && m === 'PUT') changeAsset(project, d, body);
         else if (d && m === 'DELETE') removeAsset(project, d);
         else throw new HttpError(404, 'unknown endpoint');
         return send(res, 200, view(store.saveProject(project)));
+      }
+      // What somebody says about a scene, see src/review.js. 'look' measures the clips that nobody measured yet.
+      if (b && c === 'review' && m === 'POST') {
+        if (d === 'look') {
+          await readBody(req);
+          const found = await lookThrough(needProject(b));
+          const project = needProject(b);
+          return send(res, 200, view(Object.keys(found).length ? store.saveProject(keepSeen(project, found)) : project));
+        }
+        const body = await readBody(req);
+        const project = needProject(b);
+        if (body.all === 'open') delete project.review;
+        else say(project, needScene(project, body.sceneId), body);
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'stages' && m === 'GET') return send(res, 200, { stages: describeStages(needProject(b)) });
+      // An earlier finished video, with its words, settings, pictures and clips.
+      if (b && c === 'back' && m === 'POST') {
+        const { file } = await readBody(req);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        return send(res, 200, view(store.saveProject(bringBack(needProject(b), String(file)))));
       }
       // A picture that sets the place or the hero for all pictures of a gaming nostalgia video.
       if (b && c === 'masters' && (m === 'POST' || m === 'DELETE')) {
@@ -529,6 +566,7 @@ async function handle(req, res) {
         if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
         const project = needProject(b);
         project.round = (project.round ?? 0) + 1;
+        delete project.review; // every picture is made again, also those that were kept
         store.saveProject(project);
         startRun(b, { kind: 'pictures' });
         return send(res, 200, view(needProject(b)));
@@ -650,7 +688,7 @@ async function handle(req, res) {
         if (e === 'picture' && m === 'POST') {
           const file = await takeUpload(req, b, { type: 'image', name: `picture-${short}-${Date.now()}.png`, convert: (raw, out) => cleanPicture(raw, out, PICTURE) });
           const person = (await lookAtPicture(path.join(mediaDir(b), file)))?.face !== false;
-          edit = (p) => addVersion(p, d, 'picture', { file, own: true, person });
+          edit = (p) => { openAgain(p, d); addVersion(p, d, 'picture', { file, own: true, person }, neededFiles(p)); };
         } else if (e === 'recording' && m === 'POST') {
           const file = await takeUpload(req, b, { type: 'audio', name: `voice-${short}-${Date.now()}.wav`, convert: cleanVoice });
           const { seconds } = await probe(path.join(mediaDir(b), file));

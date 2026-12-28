@@ -52,7 +52,7 @@ export function linesOf(shots) {
       return;
     }
     if (open && open.own !== shot.own) open = null;
-    if (!open) lines.push((open = { text: '', shots: [], own: shot.own, say: shot.say ?? '' }));
+    if (!open) lines.push((open = { text: '', shots: [], own: shot.own, say: shot.say ?? '', take: shot.take }));
     open.text = `${open.text} ${text}`.trim();
     open.shots.push(i);
     if (shot.hold !== undefined) open.hold = shot.hold;

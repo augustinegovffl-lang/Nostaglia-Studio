@@ -151,6 +151,14 @@ export const blankStoryboard = (idea, count) => sanitizeScenes(Array.from({ leng
 
 export const sceneTotal = (n) => clampInt(n, LIMITS.minScenes, LIMITS.maxScenes, 5);
 
+// words: where they stand in this scene, or not at all. cut: how many steps longer (or shorter) it stays. take: how often its line was
+// said again.
+function cleanEdit(edit) {
+  const [cut, take] = [Math.round(Number(edit?.cut)) || 0, Math.round(Number(edit?.take)) || 0];
+  const out = { ...(['higher', 'off'].includes(edit?.words) && { words: edit.words }), ...(cut && { cut: Math.max(-3, Math.min(3, cut)) }), ...(take > 0 && { take: Math.min(99, take) }) };
+  return Object.keys(out).length ? out : null;
+}
+
 // Validate and normalise scenes coming from the browser or the AI writer.
 export function sanitizeScenes(scenes) {
   if (!Array.isArray(scenes)) throw new Error('scenes must be an array');
@@ -165,6 +173,7 @@ export function sanitizeScenes(scenes) {
       title: text(s?.title, 80) || `Shot ${i + 1}`,
       narration: text(s?.narration, 400),
       ...(text(s?.say, 80) && { say: text(s.say, 80) }), // how the voice says it, in a few words
+      ...(cleanEdit(s?.edit) && { edit: cleanEdit(s.edit) }), // what only the editing decides, chosen in the review
       visual: text(s?.visual, LIMITS.maxText),
       motion: text(s?.motion, LIMITS.maxText),
       stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks

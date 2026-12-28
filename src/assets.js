@@ -58,9 +58,13 @@ async function countCuts(file) {
 
 // ---------- Changing and removing ----------
 const filesOf = (a) => [a.file, a.made?.file, ...(a.stills || []).map((s) => s.file)].filter(Boolean);
-export function changeAsset(project, id, { name, description, use }) {
+export function needAsset(project, id) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) throw fail(404, 'That file no longer exists.');
+  return asset;
+}
+export function changeAsset(project, id, { name, description, use }) {
+  const asset = needAsset(project, id);
   if (name !== undefined) asset.name = clean(name, 60) || asset.name;
   if (description !== undefined && ['character', 'place'].includes(asset.kind)) asset.description = clean(description, 300);
   if (use !== undefined && ['image', 'video'].includes(asset.kind)) {
@@ -75,11 +79,25 @@ export function changeAsset(project, id, { name, description, use }) {
   return asset;
 }
 export function removeAsset(project, id) {
-  const asset = project.assets?.find((a) => a.id === id);
-  if (!asset) throw fail(404, 'That file no longer exists.');
+  const asset = needAsset(project, id);
   for (const file of filesOf(asset)) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
   project.assets = project.assets.filter((a) => a !== asset);
 }
+// Somebody's own picture for a character or a place from the story. From then on it is theirs, and stays when a new story is written.
+// file: already converted, in the video's folder.
+export async function setOwnPicture(project, id, file) {
+  const asset = needAsset(project, id);
+  const person = asset.kind === 'character' && await showsPerson(path.join(mediaDir(project.id), file));
+  return (fresh) => {
+    const now = needAsset(fresh, id);
+    for (const old of filesOf(now)) if (old !== file) fs.rmSync(path.join(mediaDir(project.id), old), { force: true });
+    delete now.made;
+    delete now.written;
+    return Object.assign(now, { file, person });
+  };
+}
+// How many of them somebody brought. Who the story brings along doesn't count against that.
+export const broughtAssets = (project) => (project.assets ?? []).filter((a) => !a.written).length;
 // The people and places of a new story take the place of those of the one before. all: [{ kind, name, description }]. Somebody's own
 // characters stay, and a character that is described exactly as before keeps its picture.
 export function setWritten(project, all) {
@@ -117,6 +135,8 @@ const pictureOf = (asset, options) => (asset.file && !asset.person ? asset.file 
 // scene" nothing is drawn first.
 const onlyTold = (project, scene) => (!project.story || project.options.sameLook === false ? [] : [...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => !a.file && a.description));
 export const toRedraw = (project, scene) => [...inShot(project, scene).filter((a) => a.file), ...onlyTold(project, scene)].find((a) => !pictureOf(a, project.options));
+// Whether the app draws the picture that the scenes copy from, so that it can draw another one.
+export const isDrawnHere = (asset) => ['character', 'place'].includes(asset.kind) && (asset.file ? asset.person === true : !!asset.description);
 export const redrawOptions = (options) => ({ ...options, look: madeLook(options), person: true });
 export function setRedrawn(project, id, file, options) {
   const asset = project.assets?.find((a) => a.id === id);

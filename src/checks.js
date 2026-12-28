@@ -1,0 +1,125 @@
+// What can be measured in a clip or a finished video, without any AI: is it black, does it stand still, does the picture jump where no
+// cut was planned, does it flash, do the colours run away, is it loud enough. It takes a second or two.
+//
+// Whether a scene is good can't be measured. Who is in it, whether they look right and whether the movement makes sense is for somebody
+// to look at, and nothing here ever counts as a yes.
+import { spawn } from 'node:child_process';
+import { probe } from './film.js';
+import { FFMPEG } from './video.js';
+
+const WIDE = 180; // the pictures are looked at this small
+const CUT = 10; // how different two neighbours are at a cut. Movement stays below 6, every cut in the finished videos was above 15.
+const DARK = { all: 42, brightest: 62 }; // from 0 to 255. A good night scene has 49 and 77, one in which nobody saw anything had 35 and 48.
+const round = (n, by = 100) => Math.round(n * by) / by;
+
+const say = (args) => new Promise((resolve, reject) => {
+  const child = spawn(FFMPEG(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  let [out, err] = ['', ''];
+  child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
+  child.stderr.setEncoding('utf8').on('data', (d) => (err += d));
+  child.on('error', reject);
+  child.on('close', (code) => (code ? reject(new Error(err.trim().split('\n').pop() || 'the video could not be read')) : resolve({ out, err })));
+});
+
+// One line for every picture: when, how different from the one before, how light, which colour.
+function framesIn(text) {
+  const frames = [];
+  for (const line of text.split('\n')) {
+    const time = line.match(/pts_time:([\d.]+)/);
+    if (time) { frames.push({ at: Number(time[1]) }); continue; }
+    const [, key, value] = line.match(/^lavfi\.(?:signalstats|scd)\.(\w+)=([-\d.]+)/) ?? [];
+    if (key) frames.at(-1)[{ score: 'jump', YAVG: 'light', YHIGH: 'bright', UAVG: 'u', VAVG: 'v', YDIF: 'moves' }[key] ?? key] = Number(value);
+  }
+  return frames;
+}
+// Stretches of at least so many seconds in which something is true for every picture.
+function stretches(frames, is, least) {
+  const found = [];
+  let from = null;
+  const step = frames.length > 1 ? (frames.at(-1).at - frames[0].at) / (frames.length - 1) : 0;
+  frames.forEach((f, i) => {
+    if (is(f, i)) from ??= f.at;
+    const over = from !== null && (!is(f, i) || i === frames.length - 1);
+    if (!over) return;
+    const to = is(f, i) ? f.at + step : f.at;
+    if (to - from >= least) found.push({ from: round(from), to: round(to) });
+    from = null;
+  });
+  return found;
+}
+const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
+const mean = (list) => list.reduce((n, v) => n + v, 0) / Math.max(1, list.length);
+
+// Everything that was measured. cuts: when the picture is supposed to change, in seconds.
+export async function measure(file, { cuts = [] } = {}) {
+  const { seconds, video, audio, width, height } = await probe(file);
+  if (!video) throw new Error('there is no picture in this file');
+  const { out, err } = await say([
+    '-hide_banner', '-nostats', '-i', file,
+    '-map', '0:v:0', '-vf', `scale=${WIDE}:-2,scdet=t=100,signalstats,metadata=mode=print:file=-`, '-f', 'null', '-',
+    ...(audio ? ['-map', '0:a:0', '-af', 'silencedetect=noise=-42dB:d=1,ebur128=peak=true:framelog=quiet', '-f', 'null', '-'] : []),
+  ]);
+  const frames = framesIn(out);
+  if (!frames.length) throw new Error('there is no picture in this file');
+  const planned = (at) => cuts.some((c) => Math.abs(c - at) < 0.15);
+  const jumps = frames.filter((f) => f.jump >= CUT).map((f) => f.at);
+  const isJump = new Set(jumps);
+  // A flash is light and gone again within a tenth of a second or two.
+  const flashes = frames.filter((f, i) => {
+    const [a, b] = [frames[i - 1], frames.slice(i + 1, i + 5)];
+    return a && b.length && Math.abs(f.light - a.light) > 20 && b.some((x) => Math.abs(x.light - a.light) < 8) && b.some((x) => Math.sign(x.light - f.light) === -Math.sign(f.light - a.light));
+  }).map((f) => round(f.at));
+  const [first, last] = [frames.slice(0, 6), frames.slice(-6)];
+  const away = (key) => mean(last.map((f) => f[key])) - mean(first.map((f) => f[key]));
+  const colour = (some) => Object.fromEntries(['light', 'u', 'v'].map((key) => [key, round(mean(some.map((f) => f[key])), 10)]));
+  const number = (name) => { const m = [...err.matchAll(new RegExp(`${name}:\\s+(-?[\\d.]+|-inf) (?:LUFS|dBFS)`, 'g'))].at(-1)?.[1]; return m === undefined ? null : Number(m.replace('-inf', '-99')); };
+  const quiet = [...err.matchAll(/silence_start: (-?[\d.]+)[\s\S]*?silence_end: ([\d.]+)/g)].map(([, from, to]) => ({ from: round(Math.max(0, Number(from))), to: round(Number(to)) }));
+  return {
+    seconds: round(seconds), width, height, cuts: jumps.map((at) => round(at)),
+    dark: stretches(frames, (f) => f.light < DARK.all && f.bright < DARK.brightest, 0.25),
+    frozen: stretches(frames, (f, i) => (i ? f.moves < 0.06 : frames[1]?.moves < 0.06) && !isJump.has(f.at), 0.7),
+    jumps: jumps.filter((at) => !planned(at)).map((at) => round(at)),
+    missing: cuts.filter((c) => !jumps.some((at) => Math.abs(c - at) < 0.15)).map((c) => round(c)),
+    flashes, moves: round(middle(frames.slice(1).map((f) => f.moves))), light: round(mean(frames.map((f) => f.light)), 10),
+    drift: { light: round(away('light'), 10), colour: round(Math.hypot(away('u'), away('v')), 10) }, starts: colour(first), ends: colour(last),
+    sound: audio ? { loudness: number('I'), peak: number('Peak'), silent: quiet } : null,
+  };
+}
+
+// ---------- What is wrong with it ----------
+const LIKE_OTHERS = -14; // LUFS, what phones and video apps expect
+// What a measured clip has that nobody asked for: [{ what, ... }], in words with inWords() of public/review-words.js.
+//   seconds   how long it should be
+//   moves     whether something is supposed to move
+//   drawn     a clip that the page drew. It may cut inside, and nothing in it runs away.
+export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } = {}) {
+  const found = [
+    ...seen.dark.map((p) => ({ what: 'dark', ...p })),
+    ...seen.frozen.filter(() => moves).map((p) => ({ what: 'frozen', ...p })),
+    ...(drawn ? [] : seen.jumps.map((at) => ({ what: 'jump', at }))),
+    ...seen.flashes.map((at) => ({ what: 'flash', at })),
+  ];
+  if (moves && !seen.frozen.length && seen.moves < 0.35) found.push({ what: 'still' });
+  if (!drawn && (seen.drift.colour > 5 || Math.abs(seen.drift.light) > 25)) found.push({ what: 'colours' });
+  if (seen.seconds < seconds - 0.3) found.push({ what: 'short', is: seen.seconds, should: seconds });
+  return found;
+}
+// The same for a finished video. cuts: when its scenes start. size and seconds: what it should be. speaks: whether somebody talks.
+export function filmProblems(seen, { size = null, seconds = 0, speaks = true } = {}) {
+  const { sound } = seen;
+  const found = [
+    // A video may come up out of the dark in a moment.
+    ...seen.dark.filter((p) => p.to > 0.4).map((p) => ({ what: 'dark', ...p })), ...seen.frozen.map((p) => ({ what: 'frozen', ...p })),
+    ...seen.jumps.map((at) => ({ what: 'jump', at })), ...seen.flashes.filter((at) => !seen.cuts.some((c) => Math.abs(c - at) < 0.15)).map((at) => ({ what: 'flash', at })),
+  ];
+  if (size && (seen.width !== size.width || seen.height !== size.height)) found.push({ what: 'small', width: seen.width, height: seen.height, size: `${size.width}x${size.height}` });
+  if (seconds && Math.abs(seen.seconds - seconds) > 0.5) found.push({ what: 'short', is: seen.seconds, should: seconds });
+  if (!sound || sound.loudness === null || sound.loudness < -50) return [...found, { what: 'mute' }];
+  if (Math.abs(sound.loudness - LIKE_OTHERS) > 2) found.push({ what: 'loud', is: Math.round(sound.loudness), should: LIKE_OTHERS });
+  if (sound.peak > -0.3) found.push({ what: 'clips' });
+  // The last moment may be silent.
+  if (speaks) found.push(...sound.silent.filter((p) => p.to < seen.seconds - 0.3).map((p) => ({ what: 'quiet', ...p })));
+  return found;
+}
+// How far the end of one clip and the start of the next are apart in light and colour, when both are in the same place.
+export const farApart = (before, after) => Math.abs(before.ends.light - after.starts.light) > 34 || Math.hypot(before.ends.u - after.starts.u, before.ends.v - after.starts.v) > 11;

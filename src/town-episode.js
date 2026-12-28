@@ -102,6 +102,7 @@ function planOf(project) {
     const file = recordingOf(project, scene);
     if (file) shot.own = path.join(mediaDir(project.id), file);
     if (scene.say && plan.shots[i - 1]?.line !== shot.line) shot.say = scene.say;
+    if (scene.edit?.take && plan.shots[i - 1]?.line !== shot.line) shot.take = scene.edit.take;
   });
   return { ...plan, settings: project.episode };
 }
@@ -236,13 +237,33 @@ export function clipOf(project, scene, small) {
   const key = clipKey(project, part, small);
   return fitting(mediaOf(project, scene.id).clips, null, (v) => v.key === key);
 }
+// When every line begins in the finished video, and when the picture cuts, in seconds.
+export function timesOf(project) {
+  const { fps, shots } = episodeOf(project);
+  const parts = partsOf(project);
+  return {
+    begins: project.scenes.filter((s) => parts[s.id]).map((s) => ({ id: s.id, at: Math.round((parts[s.id].first / fps) * 100) / 100 })),
+    cuts: shots.filter((s) => !s.continues && s.from > 0).map((s) => s.from),
+  };
+}
+// What there is of a line now, for the review: its clip in the best size, and a name for what the director decided about it.
+export const lineNow = (project, scene) =>
+  safely(
+    () => ({
+      clip: clipOf(project, scene, false) ?? clipOf(project, scene, true),
+      key: partsOf(project)[scene.id]?.key ?? null,
+    }),
+    { clip: null, key: null },
+  );
 const KEEP = 2; // clips of the same size per line, so a change can be taken back without filming again
-export function addClip(project, sceneId, version) {
+// needed: files that the review still compares with, see versions.js.
+export function addClip(project, sceneId, version, needed = new Set()) {
   const m = mediaOf(project, sceneId);
   const same = m.clips.filter((v) => v.small === version.small);
-  for (const old of same.slice(0, Math.max(0, same.length + 1 - KEEP))) {
-    fs.rmSync(path.join(mediaDir(project.id), old.file), { force: true });
-    m.clips.splice(m.clips.indexOf(old), 1);
+  const old = same.filter((v) => !needed.has(v.file));
+  for (const v of old.slice(0, Math.max(0, same.length + 1 - KEEP))) {
+    for (const file of [v.file, v.seen?.moments].filter(Boolean)) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
+    m.clips.splice(m.clips.indexOf(v), 1);
   }
   m.clips.push(version);
   m.clip = version.file;

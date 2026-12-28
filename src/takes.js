@@ -17,8 +17,9 @@ const REST = { quick: [0.06, 0.4], calm: [0.25, 1] }; // seconds of the voice's 
 const FASTER = 1.15; // a take can be played this much faster before it sounds hurried
 const round = (n) => Math.round(n * 1000) / 1000;
 
-// What decides how a line sounds. voice: options.voice of the video. say: a direction such as "whispering, a bit scared".
-export const saidKey = (voice, { text, say = '', pieces = [] }) => fingerprint('eleven line 1', voice, MODEL, say, text, ...(pieces.some((p) => p.sound) ? [pieces.map((p) => [p.text, p.sound])] : []));
+// What decides how a line sounds. voice: options.voice of the video. say: a direction such as "whispering, a bit scared". take: how often
+// somebody asked for the same line once more.
+export const saidKey = (voice, { text, say = '', pieces = [], take = 0 }) => fingerprint('eleven line 1', voice, MODEL, say, text, ...(pieces.some((p) => p.sound) ? [pieces.map((p) => [p.text, p.sound])] : []), ...(take ? [take] : []));
 const isKept = ({ file, notes }) => fs.existsSync(file) && fs.existsSync(notes);
 
 // A line in the order it is heard. The app has sounds of its own for a word like "huss"; everything around them is said by the voice.
