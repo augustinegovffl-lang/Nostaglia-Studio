@@ -260,7 +260,19 @@ export function cleanYear(value) {
   const year = Number(value);
   return Number.isInteger(year) && year >= 1900 && year <= 2030 ? year : null;
 }
-export const yearIn = (text) => cleanYear(/\b(19\d\d|20[0-3]\d)\b/.exec(text)?.[1]);
+const TENS = ['thirties', 'forties', 'fifties', 'sixties', 'seventies', 'eighties', 'nineties'];
+const DECADE = new RegExp(`(?<!\\b(?:my|his|her|their)\\s+(?:(?:early|mid|late)[ -])?)(?:\\b(early|mid|late)[ -])?(?<!\\w)['’]?((?:19|20)?\\d0['’]?s|${TENS.join('|')})\\b`, 'i');
+// The year that a text is about: "1994", "the summer of '94", "the late 80s" or "the seventies". A decade counts as the year in its middle,
+// or as one near its start or end when the text says so. "In her eighties" is an age.
+export function yearIn(text) {
+  const [, year, short] = /\b(19\d\d|20[0-3]\d)\b(?!(?<=0)['’]s\b)|(?<!\S)['’](\d\d)\b/.exec(text) ?? [];
+  if (year || short) return cleanYear(year ?? (short > 30 ? 1900 : 2000) + Number(short));
+  const [, when, decade] = DECADE.exec(text) ?? [];
+  if (!decade) return null;
+  const n = parseInt(decade, 10);
+  const first = n >= 1900 ? n : n >= 30 ? 1900 + n : 1930 + 10 * TENS.indexOf(decade.toLowerCase());
+  return n < 30 ? null : cleanYear(first + ({ early: 2, late: 8 }[when?.toLowerCase()] ?? 5));
+}
 
 // "In his hand" and "my grandfather's hands" are somebody else's. Only "my hands" or "two hands" are those of the viewer.
 const NOT_MINE = /(?:\b(?:his|her|their|its)|(?<!viewer)['’]s) (?:\p{L}+ ){0,2}hands?\b|\bin hand\b|-hands?\b|\bhand(?:-| side)/giu;
@@ -282,10 +294,11 @@ const THEN = [
   { word: /\b(phone|telephone)\b/i, until: 1999, looks: 'The telephone is a landline with a coiled cord.' },
 ];
 
-function period(year, visual) {
+export function period(year, visual) {
   if (!year) return '';
   const objects = THEN.filter((t) => t.word.test(visual) && year >= (t.from ?? 0) && year <= t.until).map((t) => t.looks);
-  return [`The year is ${year}. Everything in the room or street is ordinary, used and from that time.`, ...objects].join(' ');
+  // "Everything in the room or street" put a boat into a street.
+  return [`The year is ${year}. Everything there is ordinary, used and from that time.`, ...objects].join(' ');
 }
 
 export function picturePrompt(scene, options, withReference, sheets) {
@@ -304,7 +317,7 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
   const look = LOOKS[options.look];
   const style = (scene.plan?.who.length === 0 && look.place) || look.prompt;
-  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
+  return [reference, pointOfView(options, visual), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 

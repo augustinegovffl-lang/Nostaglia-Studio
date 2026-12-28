@@ -38,6 +38,12 @@ test('objects are described as they looked in that year', () => {
   assert.equal(yearIn('a rainy day in 1998.'), 1998);
 });
 
+test('a year is understood the way people say it', () => {
+  const years = { "the summer of '94": 1994, 'Christmas ’08': 2008, 'Saturday mornings in the 90s': 1995, "the early '90s": 1992, 'an arcade in the late 1980s': 1988, "the 1980's": 1985, 'growing up in the seventies': 1975, 'the mid-2000s': 2005 };
+  for (const [idea, year] of Object.entries(years)) assert.equal(yearIn(idea), year, idea);
+  for (const other of ['a woman in her 80s', 'a man in his late seventies', "a 5'10 man", 'ninety cats in 20 rooms', 'the cat who pushed a vase', undefined]) assert.equal(yearIn(other), null, other);
+});
+
 test('pictures made before years existed stay valid', () => {
   const scene = generateStoryboard('fort', 1)[0];
   const { year, ...old } = sanitizeOptions();

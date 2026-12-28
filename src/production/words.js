@@ -37,6 +37,12 @@ export const sentence = (text) => {
 };
 export const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
+// What a place or a thing is, without what is said about it: "a small, old wooden dock jutting into a grey lake, tall reeds" is an "old
+// wooden dock". "Dark, plush cinema" starts with a word that only says how it is.
+const ONLY_HOW = /^((dark|bright|small|large|big|old|quiet|empty|dusty|tiny|long|narrow|wide|warm|cold|co[sz]y|sunny|busy|simple|worn|weathered)\s*)*$/i;
+const GOES_ON = / (?:(?:lit|\w+(?:ing|ed)) )?(?:with|of|in|into|on|onto|at|by|beside|behind|between|near|next|along|around|under|over|above|inside|outside|across|through|up|down|where|that|which|full|from|to|and|overlooking) /i;
+export const whatIs = (looks) => (String(looks ?? '').split(/[,.;:]/).map((p) => p.trim().replace(/^(an?|the) /i, '')).find((p) => !ONLY_HOW.test(p)) ?? '').split(GOES_ON)[0];
+
 // "the broom man" without his article, for "exactly one broom man".
 export const bare = (name) => String(name).replace(/^(the|a|an|my) /i, '');
 

@@ -15,7 +15,7 @@ const { STAGES, inspect } = await import('../src/production/index.js');
 const { exampleFor } = await import('../src/production/examples.js');
 const { default: director, readPerson } = await import('../src/production/director.js');
 const { default: screenwriter, checkListener, listenerPrompt, readListener, readScript, storyPrompt } = await import('../src/production/screenwriter.js');
-const { default: planner, boardPrompt, cleanPlan, pictureOf, readBoard } = await import('../src/production/planner.js');
+const { default: planner, boardPrompt, cleanPlan, endToday, pictureOf, readBoard } = await import('../src/production/planner.js');
 const { directionFor, DIRECTIONS, JOBS, jobsFor, shapeFor, SHAPES } = await import('../src/production/direction.js');
 const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
 const { planVideo } = await import('../src/production/produce.js');
@@ -194,6 +194,39 @@ Feeling: quietly settled
   assert.match(await found(null), /Nobody who hears the lines learns what they want/, 'without anybody to ask, the words have to do');
 });
 
+test('the year in the idea counts, not the one that the planner of the scenes makes up', async () => {
+  const { idea, answer } = exampleFor({ shape: 'always', remembers: true, firstPerson: true });
+  const { setup, options } = startIn({ mode: 'pov', options: {} });
+  const board = JSON.stringify({ year: 1992, places: [], scenes: Array.from({ length: 6 }, (_, i) => ({ line: i + 1, start: `Light number ${i} falls on the wall.`, action: 'It moves on.' })) });
+  const plan = async (words, year = null) => {
+    let asked;
+    const ask = async (prompt, read, check) => { const scenes = /storyboard/.test(prompt.user); if (scenes) asked = prompt.system; const story = read(scenes ? board : answer); return { story, found: await check(story) }; };
+    const made = await planVideo({ idea: words, count: 6, options: { ...options, year }, brief: writerBrief(setup, options), shape: 'always' }, { ask });
+    return [made.year, /choose one between 1988 and 2002/.test(asked), Number(/"year": (\d+)/.exec(asked)[1])];
+  };
+  assert.deepEqual(await plan(idea), [1992, true, 1996]);
+  assert.deepEqual(await plan(`${idea}, in the summer of 1987`), [1987, false, 1987]);
+  assert.deepEqual(await plan(`${idea}, in the summer of 1987`, 1979), [1979, false, 1979], 'a year that somebody set themselves');
+});
+
+test('a writer who leaves the ending of a memory in the old place does not spoil it', async () => {
+  const { idea, answer } = exampleFor({ shape: 'always', remembers: true, firstPerson: true });
+  const { setup, options } = startIn({ mode: 'pov', options: {} });
+  const board = JSON.stringify({
+    places: [{ name: 'the kitchen', looks: 'a small kitchen with yellow walls, a round table and warm light from the window' }],
+    scenes: Array.from({ length: 6 }, (_, i) => ({ line: i + 1, place: 'the kitchen', who: [], things: i === 5 ? [{ what: 'an old wooden spoon', where: 'on the wall of a new flat' }] : [{ what: 'a blue bowl', where: 'on the table' }], start: `Light number ${i} falls on the wall.`, action: 'The light moves on.', end: `Light number ${i} is gone.` })),
+  });
+  const ask = async (prompt, read, check) => { const story = read(/storyboard/.test(prompt.user) ? board : answer); return { story, found: await check(story) }; };
+  const made = await planVideo({ idea, count: 6, options, brief: writerBrief(setup, options), shape: 'always' }, { ask });
+  assert.deepEqual(made.written.filter((w) => w.kind === 'place').map((w) => [w.name, w.past]), [['the kitchen', true], ['the place today', false]]);
+  assert.match(made.scenes.at(-1).visual, /The place is the place today\./);
+  // What is left of it today does not look like 1994.
+  const { picturePrompt } = await import('../src/storyboard.js');
+  assert.deepEqual(made.scenes.map((s) => /The year is 1994/.test(picturePrompt(s, { ...options, year: 1994 }))), [true, true, true, true, true, false]);
+  assert.match(made.scenes.at(-2).visual, /The place is the kitchen\./);
+  assert.doesNotMatch(told(made.notes), /is about today/);
+});
+
 test('of several stories the one is made that somebody who hears only their lines likes best', async () => {
   const { idea, answer } = exampleFor({});
   const drafts = [answer, answer.replace('calls it a tie.', 'gives him the cup.'), answer.replace('calls it a tie.', 'carries him home.')];
@@ -318,9 +351,35 @@ test('the words for an empty place name nobody', async () => {
   const { LOOKS } = await import('../src/storyboard.js');
   for (const look of Object.keys(LOOKS).filter((id) => !LOOKS[id].stage)) {
     const words = sheetPrompt({ kind: 'place', name: 'the cinema', description: 'a dark cinema with red velvet seats.' }, { look });
-    assert.match(words, /^a dark cinema with red velvet seats\. The place is deserted\. Seen from a few steps away at eye level/);
+    assert.match(words, LOOKS[look].drawn ? /^a dark cinema with red velvet seats\. The place is deserted\. Seen from a few steps away at eye level/ : /The place is deserted, real and full-size\. Seen/);
     assert.doesNotMatch(words, /\b(people|person|animals?|somebody|anybody|nobody|man|woman|child(ren)?)\b/i, look);
   }
+});
+
+// Every scene copies the picture of its place, so a living room of 1992 without the year has a flat television in all of them.
+test('the picture of a place from back then knows its year, and that of today does not', async () => {
+  const { setRedrawn, setWritten, sheetPrompt, toRedraw } = await import('../src/assets.js');
+  const project = { id: '11111111-2222-4333-8444-555555555556', story: {}, options: { look: 'film', year: 1992 } };
+  const room = { kind: 'place', name: 'the living room', description: 'a living room with a television' };
+  setWritten(project, [{ ...room, past: true }, { ...room, name: 'the place today', past: false }]);
+  const words = () => project.assets.map((a) => sheetPrompt(a, project.options));
+  assert.match(words()[0], /The year is 1992\. .*heavy, bulky tube set/);
+  assert.doesNotMatch(words()[1], /year|tube/);
+  const again = () => toRedraw(project, { visual: 'A lamp is lit. The place is the living room.' })?.name;
+  setRedrawn(project, project.assets[0].id, 'room.png', project.options);
+  assert.equal(again(), undefined);
+  project.options.year = 1975;
+  assert.equal(again(), 'the living room', 'in another year it looks different');
+  project.options.year = null;
+  assert.doesNotMatch(words()[0], /year|tube/);
+});
+
+test('a boat or a car that is a place stands somewhere', async () => {
+  const { sheetPrompt } = await import('../src/assets.js');
+  const words = (description) => sheetPrompt({ kind: 'place', name: 'it', description }, { look: 'film' });
+  for (const boat of ['A small wooden sailboat, blue paint peeling, a bucket on deck.', 'a small, old rowboat with oars inside']) assert.match(words(boat), /\. It lies in the water at the shore, large enough to climb in\. The place is deserted/, boat);
+  assert.match(words('An old green pickup truck, rust on the doors.'), /\. It stands at the side of the road, large enough to climb in\. The place is deserted/);
+  for (const other of ['A blue sailboat at a wooden dock on a grey lake.', 'The interior of an old truck, green seats.', 'A living room with a toy car on the floor.', 'A small wooden dock with a boat.', 'A yellow bus in a snowy car park.']) assert.doesNotMatch(words(other), /climb in/, other);
 });
 
 test('the picture of a place asks for nothing that has a face', async () => {
@@ -404,6 +463,29 @@ test('nobody has to paint a smell, and what somebody always wears cannot get los
   const kept = (all) => readBoard({ scenes: story.lines.map((_, i) => ({ line: i + 1, who: ['my grandfather'], things: all, start: 'My grandfather sits by the window.' })) }, story, { firstPerson: true }).plans[0].things.map((t) => t.what);
   assert.deepEqual([kept(things.slice(0, 3)), kept(things.slice(3))], [[], ['a music box']]);
   assert.deepEqual(kept([{ what: 'his blue sweater', where: 'on a hook behind the door' }]), ['his blue sweater'], 'taken off, it is a thing like any other');
+  assert.deepEqual(kept([{ what: 'blue sweater', where: 'on my grandfather' }]), []);
+});
+
+test('a place that is described again for every scene is one place', () => {
+  const story = readScript(exampleFor({ shape: 'always', remembers: true, firstPerson: true }).answer, 6, 'always');
+  const looks = ['on the grey lake', 'seen from lower', 'from the stern', 'from the bow'].map((how) => ({ name: 'The boat', looks: `an old wooden boat ${how}` }));
+  const { places } = readBoard({ places: [{ name: 'the dock', looks: 'a wooden dock' }, ...looks, { name: 'my closet', looks: 'a narrow closet' }], scenes: story.lines.map((_, i) => ({ line: i + 1, place: 'the boat', start: 'A gull sits on the mast.' })) }, story, { firstPerson: true });
+  assert.deepEqual(places.map((p) => p.name), ['the dock', 'The boat', 'my closet']);
+  assert.equal(places[1].looks, 'an old wooden boat on the grey lake');
+});
+
+test('a place that carries the name from the example gets its own', () => {
+  const story = readScript(exampleFor({ shape: 'always', remembers: true, firstPerson: true }).answer, 6, 'always');
+  const read = (looks, told = story) => readBoard({ places: [{ name: 'The finish line', looks }], scenes: told.lines.map((_, i) => ({ line: i + 1, place: 'the finish line', start: 'A gull sits near the finish line.' })) }, told, { firstPerson: true });
+  for (const [looks, name] of [['a small wooden dock, grey wood, a boat', 'the small wooden dock'], ['A dark, plush cinema with red seats', 'the plush cinema'], ['the kitchen of an old house, yellow walls', 'the kitchen'], ['an overgrown garden behind the house', 'the overgrown garden'], ['a small wooden dock jutting into a grey lake, reeds along the edge', 'the small wooden dock'], ['a narrow road winding up a grassy hill, tall weeds', 'the narrow road'], ['an old house overlooking the sea', 'the old house']]) {
+    const { places, plans } = read(looks);
+    assert.deepEqual([places[0].name, plans[0].place, plans[0].start], [name, name, `A gull sits near ${name}.`]);
+  }
+  const race = { ...story, lines: story.lines.map((l, i) => (i ? l : { ...l, text: 'Every summer we ran one race.' })) };
+  assert.equal(read('a white line across the path', race).places[0].name, 'The finish line', 'in a story about a race it is right');
+  // The last line says by itself that it is about today, also in a story that is not built that way.
+  const ends = (line) => readBoard({ scenes: story.lines.map((_, i) => ({ line: i + 1 })) }, { ...story, shape: 'plan', lines: [...story.lines.slice(0, -1), { ...story.lines.at(-1), text: line }] }).plans.at(-1).today;
+  assert.deepEqual([ends('It is a car park now, and I still slow down.'), ends('Nobody ever told her.')], [true, undefined]);
 });
 
 test('a memory ends today, in a place of its own', () => {
@@ -415,6 +497,13 @@ test('a memory ends today, in a place of its own', () => {
   const plans = [plan({ place: 'the dock' }), plan({ place: 'the boat' }), plan({ place: 'the dock' })];
   assert.match(told(planner.check({ lines: [], back: true }, plans)), /Line 3 is about today, but its scene is still in "the dock" from back then/);
   assert.equal(told(planner.check({ lines: [], back: true }, [...plans.slice(0, 2), plan({ place: 'the hallway today' })])), '');
+  // When the writer still leaves it there, what stands in that scene makes the place. The other scenes stay where they are.
+  const board = { places: [{ name: 'the dock', looks: 'a grey wooden dock' }], plans: [...plans.slice(0, 2), plan({ who: [], place: 'the dock', things: [{ what: 'a closet door', where: 'slightly ajar' }], start: 'Warm light falls out of the closet.' })] };
+  const made = endToday(board);
+  assert.deepEqual(made.plans.map((p) => p.place), ['the dock', 'the boat', 'the place today']);
+  assert.deepEqual(made.places.at(-1), { name: 'the place today', looks: 'a closet door slightly ajar. Warm light falls out of the closet' });
+  assert.equal(told(planner.check({ lines: [], back: true }, made.plans)), '');
+  for (const same of [{ ...board, plans: board.plans.slice(1) }, { ...board, plans: [...plans.slice(0, 2), plan({ place: 'the hallway' })] }]) assert.equal(endToday(same), same);
   assert.equal(told(planner.check({ lines: [] }, plans)), '');
 });
 
@@ -435,6 +524,7 @@ test('the picture names everybody once and says who else is not there', () => {
   assert.equal(words, 'Otto sits on the counter. A gold cup on his shell. Only Otto is in the picture, and nobody else. The face shows: proud. The place is the shop. Close-up of Otto, whose face is large and easy to read. The face is in the upper half of the picture.');
   assert.match(pictureOf(plan({ who: [], start: 'An empty shop.' })), /Nobody is in the picture\./);
   assert.doesNotMatch(pictureOf(plan({ who: [] }), { firstPerson: true }), /Nobody is/);
+  assert.match(pictureOf(plan({ who: ['Otto', 'Clara'], size: 'close' })), /Only Otto and Clara are in the picture, .*of Otto and Clara, whose faces are large and easy to read\. The faces are in the upper half/);
 });
 
 test('somebody in a crowd is there once, and the crowd may stay', () => {

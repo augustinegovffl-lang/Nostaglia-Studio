@@ -10,10 +10,10 @@ import { PICTURE } from './comfy.js';
 import { cleanReference, cropPicture, output, probe, quiet } from './film.js';
 import { kindOf } from './living.js';
 import { lookAtPicture } from './look.js';
-import { bare } from './production/words.js';
+import { bare, whatIs } from './production/words.js';
 import { mediaDir } from './shot-files.js';
 import { newId } from './storage.js';
-import { fingerprint, isDrawn, LOOKS, NO_TEXT, PERSON_LOOK } from './storyboard.js';
+import { fingerprint, isDrawn, LOOKS, NO_TEXT, period, PERSON_LOOK } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
 export const KINDS = ['image', 'video', 'character'];
@@ -101,14 +101,14 @@ export async function setOwnPicture(project, id, file) {
 }
 // How many of them somebody brought. Who the story brings along doesn't count against that.
 export const broughtAssets = (project) => (project.assets ?? []).filter((a) => !a.written).length;
-// The people and places of a new story take the place of those of the one before. all: [{ kind, name, description }]. Somebody's own
-// characters stay, and a character that is described exactly as before keeps its picture.
+// The people and places of a new story take the place of those of the one before. all: [{ kind, name, description, past }], past: a place
+// from the year of the video. Somebody's own characters stay, and a character that is described exactly as before keeps its picture.
 export function setWritten(project, all) {
   const [old, own] = [[], []];
   for (const a of project.assets ?? []) (a.written ? old : own).push(a);
-  const fresh = all.filter((n) => !own.some((a) => a.kind === n.kind && a.name.toLowerCase() === n.name.toLowerCase())).map(({ kind, name, description }) => {
-    const next = { kind, name: clean(name, 60), description: clean(description, 300) };
-    const at = old.findIndex((a) => ['kind', 'name', 'description'].every((k) => a[k] === next[k]));
+  const fresh = all.filter((n) => !own.some((a) => a.kind === n.kind && a.name.toLowerCase() === n.name.toLowerCase())).map(({ kind, name, description, past }) => {
+    const next = { kind, name: clean(name, 60), description: clean(description, 300), ...(past && { past }) };
+    const at = old.findIndex((a) => ['kind', 'name', 'description', 'past'].every((k) => a[k] === next[k]));
     return at < 0 ? { id: newId().slice(0, 8), ...next, written: true } : old.splice(at, 1)[0];
   });
   for (const a of old) for (const file of filesOf(a)) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
@@ -132,7 +132,7 @@ const inShot = (project, scene, kind = 'character') => (project.assets || []).fi
 // A photo of a real person is redrawn once as a made character, in the style of the video or as an animated film. Who was written is
 // drawn from the description, in the style of the video.
 const madeLook = (options) => (isDrawn(options) ? options.look : PERSON_LOOK);
-const madeKey = (asset, options) => (asset.file ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('sheet 1', asset.kind, asset.description, options.look, options.style ?? ''));
+const madeKey = (asset, options) => (asset.file ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('sheet 1', asset.kind, asset.description, options.look, options.style ?? '', ...(asset.past && options.year ? [options.year] : [])));
 const pictureOf = (asset, options) => (asset.file && !asset.person ? asset.file : asset.made?.key === madeKey(asset, options) ? asset.made.file : null);
 // The picture that the scenes copy somebody from. Undefined while there is none.
 export function modelOf(project, name) {
@@ -156,13 +156,23 @@ export function setRedrawn(project, id, file, options) {
 }
 // Under a large hat and behind a round belly the picture model leaves out what a scene needs later, such as the paw that pushes a vase.
 const PAWED = ['cat', 'dog', 'rabbit', 'mouse', 'bear', 'fox'];
+// "A small wooden sailboat, blue paint peeling" as a place came out like a toy on a table, until the words said where it is.
+const RIDES = [
+  { word: /\b(\w*boat|ship|dinghy|canoe|kayak|ferry|yacht)$/i, at: 'It lies in the water at the shore, large enough to climb in.' },
+  { word: /\b(car|truck|pickup|\w*van|bus|camper|jeep|tractor|taxi|wagon)$/i, at: 'It stands at the side of the road, large enough to climb in.' },
+  { word: /\b(train|tram|locomotive)$/i, at: 'It stands at the platform of a station, large enough to climb in.' },
+];
+const SOMEWHERE = /\b(water|waves|sea|ocean|lake|pond|river|harbou?r|dock|pier|shore|beach|sand|roads?|roadside|street|highway|yard|driveway|garage|barn|field|meadow|grass|forest|woods|hill|snow|platform|station|rails|parking lot|car park)\b/i;
+const whereItIs = (description) => (SOMEWHERE.test(description) ? '' : ` ${RIDES.find((r) => r.word.test(whatIs(description)))?.at ?? ''}`).trimEnd();
 // The one clean picture of somebody or some place from the story. Turned to the side, a real-looking person stands there almost in
 // profile, and every scene needs the whole face. Words such as "no people" or "room for somebody" put a stranger into an empty place.
-export const sheetPrompt = ({ kind, name, description }, options) => [
+// A boat that is a place was a toy on a table until it was called full-size. A place from back then needs the things of that time,
+// because the scenes copy those too.
+export const sheetPrompt = ({ kind, name, description, past }, options) => [
   kind === 'place'
-    ? `${description.replace(/[.!]*$/, '')}. The place is deserted. Seen from a few steps away at eye level, with free space in the middle.`
+    ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`
     : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(description)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${(kindOf(description) ?? kindOf(name)) === 'person' ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}, on a plain light grey background with nothing else.`,
-  (kind === 'place' && LOOKS[options.look].place) || LOOKS[options.look].prompt, options.style, NO_TEXT,
+  past && period(options.year, description), (kind === 'place' && LOOKS[options.look].place) || LOOKS[options.look].prompt, options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
 const styleOf = (project) => {

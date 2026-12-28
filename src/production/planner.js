@@ -2,7 +2,7 @@
 // Gets the story with its lines. Gives scene.plan for every scene, see cleanPlan, and the words that the picture model reads.
 import { cleanMove, cleanSize, framing, MOVES } from './camera.js';
 import { looksBack } from './direction.js';
-import { alike, bare, content, fault, howMany, list, plain, sentence, shared, wordsIn } from './words.js';
+import { alike, bare, content, fault, howMany, list, plain, sentence, shared, whatIs, wordsIn } from './words.js';
 
 const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const MOST = { who: 3, things: 4 };
@@ -16,6 +16,8 @@ export function cleanPlan(raw) {
     things: (Array.isArray(raw.things) ? raw.things : []).map((t) => ({ what: text(t?.what, 80), where: text(t?.where, 80) })).filter((t) => t.what).slice(0, MOST.things),
     start: text(raw.start, 400), action: text(raw.action, 300), end: text(raw.end, 300),
     size: cleanSize(raw.size), camera: cleanMove(raw.camera), why: text(raw.why, 120), feeling: text(raw.feeling, 60), sound: text(raw.sound, 120),
+    // The end of a memory. The year of the video does not count for its picture.
+    ...(raw.today === true && { today: true }),
   };
 }
 
@@ -35,13 +37,14 @@ const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- 
 // What the example in the prompt shows. A small model likes to carry it over into its own storyboard.
 const EXAMPLE = { place: 'the finish line', looks: 'a grassy hill with a white line across the path, two wooden posts and low orange evening light from the left', thing: 'a folded white ribbon' };
 // brief: see writerBrief in modes.js. story: from the screenwriter, with its lines. careful: what went wrong in earlier videos, see record.js.
-export function boardPrompt({ story, brief, firstPerson, style, careful = [] }) {
+// year: when it happens, if that is known already.
+export function boardPrompt({ story, brief, firstPerson, style, careful = [], year = null }) {
   const { what, seconds, remembers, wishes, direction } = brief;
   const known = [story.who, ...story.others].filter(Boolean);
   const backs = !direction || direction.moves.includes('pull back');
   const system = `You are the storyboard artist and the director of photography of short vertical ${what}. The story is finished. For every numbered line you plan one scene of about ${seconds} seconds. A picture model draws how the scene starts, and then a video model moves that picture. Both see one scene at a time and remember nothing.
 
-${wishes.length ? `What this video needs:\n${wishes.join('\n')}\n\n` : ''}"places": where it happens, one or two for most stories and never more than three. Each has a short "name" such as "the finish line", and "looks": what it is, its colours, two or three things that stand in it, and where the light comes from.
+${wishes.length ? `What this video needs:\n${wishes.join('\n')}\n\n` : ''}"places": where it happens, one or two for most stories and never more than three. Each has a short "name" such as "the finish line", and "looks": what it is, what lies around it, its colours, two or three things that stand in it, and where the light comes from.
 "others": anybody else who is seen and is not in the list of characters, each with a "name" and with "looks". Leave it empty when there is nobody.
 
 "scenes": exactly one for every line, in the same order.
@@ -51,11 +54,11 @@ What makes it one film:
 - A scene starts where the scene before it ended. Whoever fell still lies there, what broke stays broken, and what somebody carries stays with them until they put it down.
 - The first scene already shows the strangest thing of the story, large and in plain view${firstPerson ? '' : ', with somebody from the list of characters in it'}.
 ${firstPerson ? '' : '- The last scene shows somebody from that list too, and what is different for them now.\n'}${looksBack(story) ? `- Line ${story.lines.length} is about today, many years later. It has a place of its own, where the viewer is now, with its own light.\n` : remembers ? '- A line about today, many years later, has a place of its own, where the viewer is now, with its own light.\n' : ''}- Show what the line says, never people who only stand and talk.
-${careful.map((c) => `- ${c}\n`).join('')}${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
+${careful.map((c) => `- ${c}\n`).join('')}${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${year ? `- It happens in ${year}. That is "year", and everything fits it.\n` : remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
 - No readable words, no logos, no famous people, and nobody from existing films, shows or games.
 
 Answer with JSON only, with every scene on one line. This is the start of a storyboard for another story, about a snail who comes too late to a race. Take its form, and nothing that is in it:
-{"year": ${remembers ? 1996 : null}, "places": [{"name": "${EXAMPLE.place}", "looks": "${EXAMPLE.looks}"}], "others": [], "scenes": [
+{"year": ${year ?? (remembers ? 1996 : null)}, "places": [{"name": "${EXAMPLE.place}", "looks": "${EXAMPLE.looks}"}], "others": [], "scenes": [
 {"line": 1, "place": "${EXAMPLE.place}", "who": ["Otto"], "things": [{"what": "${EXAMPLE.thing}", "where": "on the grass behind Otto"}], "start": "Otto sits alone at the bottom of the empty hill and looks up with wide hopeful eyes.", "action": "Otto stretches his neck towards the top of the hill.", "end": "Otto leans forward, ready to go.", "size": "close", "camera": ${backs ? '"pull back", "why": "to show that nobody else is left"' : '"push in", "why": "to see how much he hopes"'}, "feeling": "hopeful", "sound": "soft wind"}]}`;
   const user = `The characters:\n${known.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || '- nobody yet'}\n\nThe ${story.lines.length} lines:\n${story.lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}\n\nWrite the storyboard with exactly ${story.lines.length} scenes, in the places where these lines happen.`;
   return { system, user };
@@ -101,6 +104,16 @@ function called(name, names) {
   return names.find((n) => plain(n) === wanted) ?? names.find((n) => { const own = plain(n).replace(/^(the|my|a|an) /, ''); return ` ${wanted} `.includes(` ${own} `) || ` ${own} `.includes(` ${wanted.replace(/^(the|my|a|an) /, '')} `); }) ?? null;
 }
 
+// A small model likes to give its own place the name from the example, such as "the finish line" to a dock, and then the picture would show
+// a finish line. The first words about the place are a better name: "a small wooden dock, grey wood" is "the small wooden dock".
+const RACE = /\b(finish line|races?|runners?)\b/i;
+function ownNames(data, story) {
+  const place = Array.isArray(data?.places) && data.places.find((p) => plain(p?.name) === EXAMPLE.place);
+  if (!place || RACE.test([story.title, ...story.lines.map((l) => l.text)].join(' '))) return data;
+  const name = wordsIn(whatIs(place.looks)).slice(-3).join(' ').toLowerCase();
+  return name ? JSON.parse(JSON.stringify(data).replaceAll(new RegExp(EXAMPLE.place, 'gi'), `the ${name}`)) : data;
+}
+
 // Nobody can paint a smell, and a face is described on its own. "The smell of salt" is one, "a music box" is not.
 const UNSEEN = /^(smells?|scents?|odou?rs?|sounds?|noises?|voices?|silence|hum(ming)?|music|melod(y|ies)|songs?|echo(es)?|laughter|whispers?|feelings?|memor(y|ies)|warmth|atmosphere|mood|darkness|emptiness|nothing|expressions?|smiles?|frowns?|gaze|look)$/i;
 const WORN = /\b(worn|wear(s|ing)|on (his|her|their|its|.+['’]s?) (body|shoulders?|head|feet|chest|torso))\b/i;
@@ -109,18 +122,21 @@ const WORN = /\b(worn|wear(s|ing)|on (his|her|their|its|.+['’]s?) (body|should
 function paintable({ what, where }, people) {
   if (UNSEEN.test(wordsIn(what.split(/ (?:of|from|with|in|on|at) /i)[0]).at(-1) ?? '')) return false;
   const bareThing = what.replace(/\b(worn|wearing)\b/gi, '');
-  return !(WORN.test(`${what} ${where}`) && people.some((p) => shared(bareThing, p.looks).length >= content(bareThing).size));
+  return !people.some((p) => (WORN.test(`${what} ${where}`) || plain(where) === `on ${plain(p.name)}`) && shared(bareThing, p.looks).length >= content(bareThing).size);
 }
 
+const NOW = /\b(today|nowadays|these days|to this day|years later)\b|\b(is|are)\b.{0,30}\bnow\b/i;
 const BODY = 'faces?|heads?|eyes?|hands?|paws?|arms?|legs?|feet|foot|back|ears?|noses?|mouths?|tails?|wings?|beaks?|shoulders?';
-// data: what the writer answered, already read as JSON. Gives { year, places, others, plans }, or null when it can't be used.
-export function readBoard(data, story, { firstPerson = false } = {}) {
+// answer: what the writer said, already read as JSON. Gives { year, places, others, plans }, or null when it can't be used.
+export function readBoard(answer, story, { firstPerson = false } = {}) {
+  const data = ownNames(answer, story);
   const raw = (Array.isArray(data?.scenes) ? data.scenes : []).filter((s) => s && typeof s === 'object');
   const { lines } = story;
   const numbered = raw.some((s) => Number(s.line) > 0);
   const rows = lines.map((_, i) => (numbered ? raw.find((s) => Number(s.line) === i + 1) : raw[i]));
   if (rows.filter(Boolean).length < lines.length * 0.6) return null;
-  const somebody = (all) => (Array.isArray(all) ? all : []).map((p) => ({ name: text(p?.name, 60), looks: text(p?.looks, 300).replace(/[.\s]+$/, '') })).filter((p) => p.name && p.looks);
+  // A small model may describe one place again for every scene in it. The first time counts, or it would be painted several times.
+  const somebody = (all) => (Array.isArray(all) ? all : []).map((p) => ({ name: text(p?.name, 60), looks: text(p?.looks, 300).replace(/[.\s]+$/, '') })).filter((p, i, list) => p.name && p.looks && list.findIndex((q) => plain(q.name) === plain(p.name)) === i);
   const places = somebody(data.places).slice(0, 4);
   const known = [story.who, ...story.others].filter(Boolean);
   const others = somebody(data.others).filter((o) => !called(o.name, known.map((k) => k.name)) && !(firstPerson && /^(i|me|the viewer|viewer)$/i.test(o.name))).slice(0, 3);
@@ -140,7 +156,19 @@ export function readBoard(data, story, { firstPerson = false } = {}) {
     place = called(plan.place, places.map((p) => p.name)) ?? place;
     return { ...plan, place, who: [...new Set(plan.who.map((w) => called(w, names)).filter(Boolean))].slice(0, MOST.who) };
   });
+  if (looksBack(story) || NOW.test(lines.at(-1).text)) plans.at(-1).today = true;
   return { year: Number(data.year) || null, places, others, plans };
+}
+
+// A memory ends today. Where its last scene is still in a place from back then, that one would be copied into it. So what stands in the
+// scene makes a place of its own.
+export function endToday(board) {
+  const last = board.plans.at(-1);
+  if (board.plans.length < 3 || !board.plans.slice(0, -1).some((p) => p.place === last.place)) return board;
+  const looks = text([last.things.map((t) => `${t.what} ${t.where}`).join(', '), !last.who.length && last.start.replace(/[.\s]+$/, '')].filter(Boolean).join('. '), 300);
+  if (howMany(looks) < 6) return board;
+  const name = 'the place today';
+  return { ...board, places: [...board.places, { name, looks }], plans: board.plans.map((p) => (p === last ? { ...p, place: name } : p)) };
 }
 
 // More than the ones who are named may be there: a crowd, or all the cats of somebody.
@@ -159,7 +187,7 @@ export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
     plan.feeling && plan.who.length && sentence(`the face ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}shows: ${plan.feeling}`),
     plan.place && `The place is ${plan.place}.`,
     framing(plan),
-    captions && plan.who.length && plan.size !== 'wide' && 'The face is in the upper half of the picture.',
+    captions && plan.who.length && plan.size !== 'wide' && `The ${plan.who.length > 1 ? 'faces are' : 'face is'} in the upper half of the picture.`,
   ].filter(Boolean).join(' ').slice(0, 900);
 }
 

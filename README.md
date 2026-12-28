@@ -2,7 +2,7 @@
 
 Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the voices from ElevenLabs.
 
-1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them. Beside the box are four moving examples of what can be made: press one, and its idea goes in the box for you to change.
+1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. Name a time, such as "the summer of '94" or "the late 80s", and the things in the pictures are from then. **Choose everything yourself** has all the settings, and nobody needs them. Beside the box are four moving examples of what can be made: press one, and its idea goes in the box for you to change.
 2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
 3. Under every finished picture, clip and video is a box: type what should be different, and it is made again from there. In a finished video, pause at the scene you mean. You can also change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
 4. **Save to Downloads** when you like it, and say whether you liked the video. The next ones learn from it.
@@ -32,7 +32,7 @@ Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom Creation go throug
 | Creative director | Who it is about, what they want, what stands in the way, how it ends |
 | Screenwriter | Whole sentences that can be said in the time of a scene, each with a direction for the voice |
 | Storyboard planner | How every scene begins and ends, who is in it and where things are |
-| Character and place keeper | One clean picture of everybody, and one description of every place |
+| Character and place keeper | One clean picture of everybody and of every empty place, which all scenes copy |
 | Cinematography director | How close, and a reason for every movement |
 | Animation director | One action for every scene that fits in its time |
 | Video editor | How long every scene stays |

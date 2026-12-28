@@ -7,7 +7,7 @@ export const SIZES = { wide: 'from further away', medium: 'from a few steps away
 const SEEN = {
   wide: (who) => `Wide shot from further away: the whole place is in view${who ? `, and ${who} ${/ and /.test(who) ? 'take' : 'takes'} up about a third of the height of the picture` : ''}.`,
   medium: (who) => (who ? `Medium shot: ${who} ${/ and /.test(who) ? 'take' : 'takes'} up about two thirds of the height of the picture.` : 'Medium shot from a few steps away.'),
-  close: (who) => (who ? `Close-up of ${who}, whose face is large and easy to read.` : 'Close-up, so that the one thing that matters is large.'),
+  close: (who) => (who ? `Close-up of ${who}, whose ${/ and /.test(who) ? 'faces are' : 'face is'} large and easy to read.` : 'Close-up, so that the one thing that matters is large.'),
 };
 export const MOVES = {
   still: 'The camera stands still.',
