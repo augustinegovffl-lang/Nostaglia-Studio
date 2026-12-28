@@ -160,6 +160,32 @@ test('a hook that greets, a list without cause and a hidden plan are caught too'
   assert.match(found, /sounds the same three times in a row/);
 });
 
+// The first story that the real Gemma wrote with these rules.
+test('luck that solves everything and words that nobody says out loud are caught', () => {
+  const story = readScript(`Title: The Feathered Friend
+Who: Silas = a short, round man with a grey beard and a blue knitted hat
+Also: Pip = a small, fluffy seagull with one yellow sock on its left foot
+Want: to have a friend to share his tea and biscuits with
+Obstacle: Pip is terrified of the ocean waves crashing against the lighthouse
+Worse: Silas tries to encourage Pip with a miniature boat, which Pip promptly destroys.
+Turn: A sudden storm blows a pile of colourful blankets against the window.
+Ending: Pip builds a nest inside the lighthouse, using the blankets and Silas's hat.
+
+1. [urgent] Silas found a seagull dismantling a tiny wooden sailboat.
+2. [hopeful] Silas is a lighthouse keeper who simply wants a friend nearby.
+3. [concerned] But Pip the seagull refuses to even look at the sea.
+4. [helpful] So Silas built a miniature boat to show Pip how it floats.
+5. [frustrated] Pip then tore the boat apart, scattering the pieces everywhere.
+6. [determined] He attempted to build Pip a sandy beach inside the tower.
+7. [calm] A sudden storm pushed a pile of blankets against the glass.
+8. [content] Pip now sleeps soundly, nestled in blankets and Silas's hat.`, 8);
+  const check = () => told(screenwriter.check({ story, count: 8, ...limits }, story.lines));
+  assert.match(check(), /nobody and nothing in it was there before, in line 7\./);
+  assert.match(check(), /nobody says out loud are in lines 1 and 6\./);
+  story.lines[6].text = 'Then the storm took his roof, and Pip sat down on his tea.';
+  assert.doesNotMatch(check(), /was there before/);
+});
+
 test('somebody who only hears the lines has to understand the story', () => {
   const lines = Array.from({ length: 6 }, (_, i) => ({ text: `Line ${i}` }));
   const heard = readListener('Who: a cat\nWant: not said\nProblem: unclear\nChange: he has a hat\nBored: 2, 3 and 5', lines);

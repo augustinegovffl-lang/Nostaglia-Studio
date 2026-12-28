@@ -16,7 +16,7 @@ const store = await import('../src/storage.js');
 const { bestOf, strained, provedSizes, keepSizes } = await import('../src/sizes.js');
 const { startIn } = await import('../src/modes.js');
 const { DIRECTED } = await import('../src/ready-stories.js');
-const { asText, numbersOf, sizeLine } = await import('../public/tests-page.js');
+const { asText, eyesLine, numbersOf, sizeLine } = await import('../public/tests-page.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -75,7 +75,7 @@ test('the largest size is only suggested when it is worth it and the Mac stays w
 
 test('one button makes the tests, next to the same seconds from before, and measures five clip sizes', async () => {
   const start = await call('GET', '/api/tests');
-  assert.deepEqual(start.body.next, ['town', 'gaming', 'sizes']);
+  assert.deepEqual(start.body.next, ['town', 'gaming', 'sizes'], 'there is no video yet for Gemma to look at');
   assert.ok(start.body.tests.every((t) => !t.after && !t.verdict));
   // What was made before the update: a town video, and a gaming video that still has its first picture.
   tools.setAnswer(JSON.stringify({ title: 'Out of gas', same: '', shots: Array.from({ length: 4 }, () => ({ title: 'x', picture: 'HERO waits by the old truck.', motion: 'HERO waves.' })) }));
@@ -167,6 +167,29 @@ test('the third test waits for somebody to look at the second, and tells the sam
   assert.equal(p.story.shape, 'three');
   assert.equal(comfy.log.slice(from).filter((g) => Object.values(g).some((n) => n.inputs.num_frames)).length, 3);
   assert.equal(store.getProject(cat.id).exports.length, 1);
+});
+
+test('Gemma looks at the oldest video about the cat, which has no plan, and what it notices decides nothing', async () => {
+  const shots = ['The cat sits on the kitchen floor.', 'The cat rides a bicycle.', 'Two people wave.'].map((picture) => ({ title: 'x', picture, motion: 'The cat blinks.', line: 'He was nervous.' }));
+  tools.setAnswer(JSON.stringify({ title: 'Nervous', same: '', shots }));
+  const { body: made } = await call('POST', '/api/projects', { idea: 'A nervous cat on his first day', sceneCount: 3, then: 'video', options: { kind: 'memory', voice: '' } });
+  for (const end = Date.now() + 60000; ;) {
+    const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === made.id);
+    if (run && !['queued', 'running'].includes(run.status)) { assert.equal(run.status, 'done', run.error); break; }
+    assert.ok(Date.now() < end, 'the older video was never made');
+    await new Promise((r) => { setTimeout(r, 60); });
+  }
+  store.saveProject({ ...store.getProject(made.id), title: 'Very old', mode: 'cartoon', createdAt: '2026-12-20T00:00:00.000Z' });
+  const cat = { who: 'cat', looks: 'orange fur', where: 'left', size: 'large' };
+  tools.setEyes([{ living: [cat], things: [] }, { living: [cat, cat], things: [] }]);
+  const start = await call('POST', '/api/tests', { what: 'start' });
+  assert.equal(start.body.running?.name, 'What Gemma sees', JSON.stringify(start.body));
+  const { eyes, next } = await until((now) => !now.running, 'Gemma');
+  assert.equal(eyes.error, null);
+  assert.deepEqual([eyes.title, eyes.looked, eyes.hints], ['Very old', 2, [{ n: 2, text: 'It sees two cats, and there should be one cat.' }]], 'a scene with a crowd is left out');
+  assert.ok(eyes.took >= 0 && !next.includes('eyes'));
+  assert.equal(store.getProject(made.id).review, undefined);
+  assert.match(eyesLine({ ...eyes, took: 70, mac: { most: 9 * 2 ** 30, total: 24 * 2 ** 30 } }), /^Gemma looked at 2 scenes of .Very old. in a minute\. The Mac used up to 9\.0 of 24 GB\.$/);
 });
 
 test('what was measured is said in plain words, also when something failed', () => {

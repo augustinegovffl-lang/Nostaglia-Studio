@@ -26,8 +26,8 @@ The lines:
 - ${tellJobs(count, shape)}
 ${(direction?.lines ?? []).map((l) => `- ${l}\n`).join('')}- Every line is one whole sentence of ${least} to ${most} words, the way somebody tells it to a friend. Never a fragment, a title or a list.
 - The hook starts in the middle of the strangest moment, so that people ask "why?". It never greets, never introduces anybody and never asks the viewer something.
-- Every line happens because of the line before it.
-- Say who does what, with exact things, names and numbers. Never say what somebody feels, and never use big empty words such as "chaos", "magical", "suddenly" or "little did they know".
+- Every line happens because of the line before it, through somebody or something that the story already has. Nothing falls from the sky to solve it: no sudden storm, no stranger, no lucky find.
+- Say who does what, with exact things, names and numbers, in the words that people say out loud: "tried", not "attempted". Never say what somebody feels, and never use big empty words such as "chaos", "magical", "suddenly" or "little did they know".
 - The last line shows what is different now. It is no lesson and no question.
 - ${silent ? 'Nobody speaks in this video, so the line says what we see happen.' : `In front of every line stands, in square brackets, how the narrator says it, in one to three words. It follows the story and is never the same twice in a row.${direction?.say ? ` The narrator tells it ${direction.say}.` : ''}${voice ? ` How the narrator sounds: ${voice}` : ''}`}
 - No famous people, and no characters, brands or places from existing films, shows or games.
@@ -51,6 +51,10 @@ const WEAK = /^(once upon|meet |this is |today\b|hey\b|hi\b|hello\b|welcome|imag
 const GRAND = /\b(chaos|magical|unforgettable|incredible|adventure|journey|little did|everything changed|would ever be the same|from that day|happily ever|destiny|whirlwind|enchant\w*|epic)\b/i;
 const FEELS = /\b(felt|feels|(was|were|is|are|became|got) (so |very |really |too )?(happy|sad|excited|scared|nervous|confused|surprised|proud|angry|worried|shocked|amazed|delighted|frustrated))\b/i;
 const LESSON = /\b(the end|lesson|moral of|learned that|reali[sz]ed that|never give up|believe in|follow for|subscribe|what would you)\b|\?["']?$/i;
+const STIFF = /\b(attempt(s|ed|ing)?|purchas(e|es|ed|ing)|commenc\w+|utili[sz]\w+|subsequent\w*|endeavou?r\w*|promptly|numerous|assist(s|ed|ing|ance)?|dismantl\w+|proceed(s|ed|ing)?|upon|retriev\w+|observ(e|es|ed|ing)|possess\w*|acquir\w+|resid(e|es|ed|ing)|beverage\w*)\b/i;
+// The lines that something before has to lead to, and whoever was there before and may do something new.
+const LED_TO = new Set(['try', 'worse', 'bigger', 'turn', 'answer', 'after']);
+const SOMEBODY = /\b(he|she|they|we|i|him|her|his|them|their|my|our|us|me)\b/i;
 const BECAUSE = /\b(so|but|because|until|unless|instead|when|before|after|while|why|which|who|if|then|now|still|already|once|again|only)\b/i;
 const numbers = (found) => (found.length > 1 ? `lines ${list(found.map((i) => String(i + 1)))}` : `line ${found[0] + 1}`);
 const where = (lines, test) => lines.map((l, i) => (test(l, i) ? i : -1)).filter((i) => i >= 0);
@@ -73,6 +77,7 @@ export default {
     say(where(texts, (t) => howMany(t) > most + 2), 'Too long to be said in the time of one scene:', `Use at most ${most} words.`);
     if (texts[0] && WEAK.test(texts[0])) found.push(fault(`Line 1 makes nobody curious: "${texts[0]}" Start in the middle of the strangest moment of the story.`, { at: 0 }));
     say(where(texts, (t) => GRAND.test(t)), 'There are big empty words in', 'Say exactly what happens instead.');
+    say(where(texts, (t) => STIFF.test(t)), 'Words that nobody says out loud are in', 'Say it the way a friend would: "tried" and not "attempted", "took apart" and not "dismantled".');
     const told = where(texts, (t) => FEELS.test(t));
     if (told.length > 1) say(told, 'Feelings are only named in', 'Show them with something that somebody does.');
     if (texts.length > 1 && LESSON.test(texts.at(-1))) found.push(fault(`The last line is a lesson or a question: "${texts.at(-1)}" Say what is different now.`, { at: texts.length - 1 }));
@@ -81,6 +86,9 @@ export default {
     if (usual) found.push(fault(`More than half of the lines begin with "${usual}". Begin them differently.`));
     if (texts.length > 4 && texts.slice(1).filter((t) => BECAUSE.test(t)).length < (texts.length - 1) / 4) found.push(fault('The lines stand next to each other like a list. Every line has to happen because of the line before it, so use words such as "so", "but", "because" and "until".'));
     say(where(texts, (t, i) => texts.slice(0, i).some((b) => plain(b) === plain(t) || (howMany(t) > 5 && alike(b, t) > 0.8))), 'Something that was said before comes again in', 'Every line has to say something new.');
+    // What nobody and nothing in the story leads to is luck, and luck is no story.
+    const names = story ? [story.who, ...story.others].filter(Boolean).map((p) => p.name).join(' ') : '';
+    say(where(texts, (t, i) => LED_TO.has(lines[i].job) && !SOMEBODY.test(t) && !shared(t, [names, ...texts.slice(0, i)].join(' ')).length), 'Something falls from the sky, because nobody and nothing in it was there before, in', 'Let it come from somebody or something that the lines before have named.');
     // Whoever only hears the lines has to get the whole plan.
     if (story && texts.length > 3) {
       const enough = (part) => Math.min(2, Math.floor(content(part).size / 3)) || 1; // one word in common can be chance

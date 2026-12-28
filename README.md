@@ -42,6 +42,34 @@ Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom Creation go throug
 
 A story in which nobody wants anything, nothing goes wrong, or the end has nothing to do with the start goes back to the writer with what is wrong. If it stays like that, it isn't filmed.
 
+Each kind of video is directed in its own way, in `src/production/direction.js`, and two videos of one kind in a row are not built alike:
+
+| Kind | How its stories are built | How it is told and filmed |
+| --- | --- | --- |
+| Cartoon Shorts | A plan that goes wrong, somebody gets it wrong, or three times the same task | With a straight face. Hard cuts, one or two big words at a time, and a camera that stands still for a joke |
+| Cinematic Shorts | A question and its answer, one last time, or a plan that goes wrong | Quietly and with few words. Slow camera, soft changes to a new place, small words at the bottom |
+| First-Person POV | How it always was until one day, a dare, or a plan that goes wrong | Like somebody who remembers it while they speak. The view only does what a head can do |
+| Custom Creation | What fits the idea | Close to the idea |
+
+The example of the nervous delivery cat on the start page brings a finished story along (`src/production/ready.js`). Asking for new shots writes a new one.
+
+## Checking a video scene by scene
+
+**Check it scene by scene** plays every scene and lets you keep it or say what is wrong with it. Nothing counts as good because it was made: only you can keep a scene, and a kept scene stays as it is, whatever changes around it.
+
+- **What the app measures:** darkness, frozen or flashing pictures, jumps, colours that change, length, size and loudness. It says so in plain words, and says what only eyes can judge: who should be there, where things are, how the scene ends.
+- **When something is wrong,** press what it is, or write it. The app looks for the likely reason first and makes only that part again: the clean picture of a character, the plan of the scene, its picture, its clip, one line of the voice, or the cut. After three tries it stops and asks you (`src/repair.js`, `src/tries.js`).
+- **Before and after** play next to each other, and you take the better one. Earlier videos can be compared and brought back whole.
+- **Gemma's hints.** The free writer can also see a little, and the installed files already hold what it needs. Press the line under a scene, and it looks at three moments of every clip and says who and what is in them. The app compares that with the plan of the scene, so Gemma never hears what should be there. What most moments agree on is shown as a hint. It keeps, rejects and repairs nothing, and the app counts how often it was right from what you say about the same scenes (`src/eyes.js`).
+
+## What worked
+
+The app writes down everything it makes, in one file in its data folder, `record.jsonl`: the words, the settings, the seed, the model, the pictures it was copied from, the time, the memory and the cost, and what you said about it. **What worked** at the top searches in it. When something goes wrong again and again, such as scenes with two characters, the app says so and plans around it, and you can switch that off. This is counting and not training: the AI models stay exactly as they are.
+
+## Three short tests
+
+**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. You say whether a test is better, never the app.
+
 ## Who writes the script
 
 - **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't.
@@ -214,6 +242,19 @@ server.js            HTTP server and API routes (Node built-ins only)
 src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
 src/production/      The ten stages of a story, each with its input, output and check
+src/modes.js         The kinds of video, with their settings
+src/assets.js        The clean pictures of characters and places, and what every picture is copied from
+src/cutting.js       Cuts a planned video: camera moves, changes of place, words off faces, even colours and sound
+src/review.js        What somebody said about every scene, and what is made again because of it
+src/repair.js        The likely reason of a mistake, and where to begin again
+src/tries.js         How often the app tries by itself: three times
+src/checks.js        Measures clips and finished videos
+src/versions.js      What belongs to every finished video, so that it can come back
+src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
+src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
+src/tests.js         The three short tests
+src/sizes.js         How sharp this Mac can film
+src/memory.js        How much memory a job needs
 src/answers.js       Reads what a writer answered
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
@@ -255,6 +296,9 @@ public/              The page (HTML, CSS, plain JS, no build step)
   film/              The Film town engine: people, animals, moves, faces, rooms, streets, light, camera, captions
   ideas-page.js      The examples of the start page. Each has a clip and a first picture in ideas/, own work only, never game artwork
   voices-page.js     The window with the voice of every kind of video
+  review-page.js     Checking a video scene by scene
+  record-page.js     The window behind "What worked"
+  tests-page.js      The window behind "Tests"
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
@@ -280,7 +324,7 @@ test/                node:test tests
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |
 | GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options, episode }`, delete |
 | GET | `/api/projects/:id/film` | The timed plan of a Film town video, for the page to draw |
-| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join` or `take`. A `take` films one part of a film in one take, and `sceneId` is that part, `join`, `finish`, or `smooth` for clips from before the app made their movement smooth. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
+| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join`, `take`, `fix` (what was noted in the review), `sheet` (a new clean picture of a character) or `look` (Gemma's hints). A `take` films one part of a film in one take, and `sceneId` is that part, `join`, `finish`, or `smooth` for clips from before the app made their movement smooth. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
 | PUT | `/api/projects/:id/take` | A film in one take: `{ id, say }` for your own words, `{ id, file }` for another version, `{ goOn }` to film the rest by itself |
 | GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames`, and says goodbye with `/api/draw/left` |
 | POST | `/api/projects/:id/stop` | Stop the current work |
@@ -288,6 +332,12 @@ test/                node:test tests
 | POST / PUT | `/api/projects/:id/shots/:shot/base` | Scene editor: upload a starting picture, or choose its part with `{ frame: { x, y, zoom }, made }` |
 | POST / DELETE | `/api/projects/:id/shots/:shot/recording` | Add or remove a voice recording |
 | POST | `/api/projects/:id/shots/:shot/version` | Go back to `{ kind, file }` |
+| POST | `/api/projects/:id/review` | `{ sceneId, state, mistakes, choices, note }`: keep a scene, or say what is wrong with it. `{ approve: file }` for the whole video |
+| POST | `/api/projects/:id/back` | `{ file }`: bring an earlier video back, with its words and settings |
+| GET | `/api/projects/:id/stages` | What each of the ten stages gives, and what it found |
+| GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
+| GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |
+| PUT | `/api/tests/:id` | `{ verdict, note }`: what you think of a test |
 | POST / DELETE | `/api/projects/:id/music` | Add or remove music |
 | POST | `/api/projects/:id/export` | Silent test video with coloured cards |
 | POST | `/api/quit` | Close the app |

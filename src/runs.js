@@ -1436,7 +1436,7 @@ async function drawShot(run, sceneId) {
 // this Mac's memory is not large enough for all of them.
 async function lookCloser(run) {
   const project = store.getProject(run.projectId);
-  const scenes = unseen(project);
+  const scenes = unseen(project).slice(0, run.count || undefined);
   run.total = scenes.length;
   run.step = 'Waking up Gemma';
   const left = () => { run.secondsLeft = Number.isFinite(usual('look')) ? (run.total - run.done) * usual('look') : null; run.estimatedAt = Date.now(); };

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { inWords } from '../public/review-words.js';
 import { filmProblems, measure } from './checks.js';
+import { canLook, hintsOf, unseen } from './eyes.js';
 import { quiet, videoCodec } from './film.js';
 import { watchMemory } from './memory.js';
 import { startIn, withSetup } from './modes.js';
@@ -43,8 +44,8 @@ export const TESTS = {
   },
 };
 // What else the button does on the way.
-const EXTRA = { sizes: { name: 'How sharp this Mac can film' } };
-const ORDER = ['town', 'gaming', 'cartoon', 'sizes'];
+const EXTRA = { eyes: { name: 'What Gemma sees' }, sizes: { name: 'How sharp this Mac can film' } };
+const ORDER = ['town', 'gaming', 'cartoon', 'eyes', 'sizes'];
 
 // The oldest finished video of a project is from before.
 const oldest = (project, is) => (project?.exports ?? []).filter((x) => is(x) && fs.existsSync(path.join(store.projectDir(project.id), 'exports', x.file))).at(-1);
@@ -180,6 +181,18 @@ async function makeCartoon() {
   return { ...await result(exportOf(project, film), 'cartoon-after.mp4', { speaks: true }), credits: (project.voiceCredits ?? 0) - before, voice: film.voice ?? null, notes: film.warnings ?? [] };
 }
 
+// Gemma goes through the scenes of an older video, best of all the one with the cat, whose mistakes are known.
+const LOOKS_AT = 8; // scenes
+const forEyes = () => { const all = projects().filter((p) => unseen(p).length); const cats = all.filter((p) => p.mode === 'cartoon' && /\bcat\b/i.test(p.idea ?? '')); return (cats.length ? cats : all).at(-1); };
+async function lookHere() {
+  const project = forEyes();
+  if (!project) throw new Error('There is no video with filmed scenes on this Mac yet that Gemma has not seen.');
+  const files = new Set(unseen(project).slice(0, LOOKS_AT).map((s) => s.scene.id));
+  await work(project.id, { kind: 'look', count: LOOKS_AT });
+  const now = store.getProject(project.id);
+  return { project: now.id, title: now.title, looked: files.size, hints: now.scenes.flatMap((s, i) => (files.has(s.id) ? hintsOf(now, s) ?? [] : []).map(({ text }) => ({ n: i + 1, text }))) };
+}
+
 async function measureHere() {
   const project = gamingProject() ?? projects().find((p) => Object.values(p.media ?? {}).some((m) => m.pictures?.length));
   if (!project) throw new Error('There is no picture on this Mac yet that could be filmed.');
@@ -187,14 +200,15 @@ async function measureHere() {
   return {};
 }
 
-const MAKE = { town: makeTown, gaming: makeGaming, cartoon: makeCartoon, sizes: measureHere };
+const MAKE = { town: makeTown, gaming: makeGaming, cartoon: makeCartoon, eyes: lookHere, sizes: measureHere };
 
 // ---------- The button ----------
 const isMade = (id) => (id === 'sizes' ? !!sizesHere().at : !!saved()[id]?.at);
 // What the button would make now: everything that is missing and may be made.
 // A test that waits is made after somebody said what they think of the one before, whatever that is.
 const waitsFor = (id) => (TESTS[id]?.waits && !saved()[TESTS[id].waits]?.verdict ? TESTS[id].waits : null);
-export const toMake = () => ORDER.filter((id) => !isMade(id) && !waitsFor(id));
+// Without the free writer or a video with scenes there is nothing for Gemma to look at.
+export const toMake = () => ORDER.filter((id) => !isMade(id) && !waitsFor(id) && (id !== 'eyes' || (canLook() && forEyes())));
 
 export function startTests(only = null) {
   if (now?.id) throw fail(409, 'The tests are being made already.');
@@ -254,6 +268,7 @@ export function describeTests() {
       const { project, before, after, ...t } = all[id] ?? {};
       return { id, n: i + 1, name, about, weak, before: url(before), after: url(after), project: project && store.getProject(project) ? project : null, waits: waitsFor(id) && TESTS[waitsFor(id)].name, ...t };
     }),
+    eyes: all.eyes ? { ...all.eyes, project: store.getProject(all.eyes.project ?? '') ? all.eyes.project : null } : null,
     sizes: { ...sizesHere(), sizes: sizesHere().sizes?.map((s) => ({ ...s, url: url(s.file) })), can: provedSizes(), error: all.sizes?.error ?? null },
   };
 }

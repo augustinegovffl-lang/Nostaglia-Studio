@@ -1,5 +1,5 @@
-// The window behind "Tests": three short tests, each next to the same seconds from before, and how sharp this Mac can film. One button
-// makes everything that may be made now. What it means is for the person to say, so nothing here is marked as good by itself.
+// The window behind "Tests": three short tests, each next to the same seconds from before, what Gemma notices in an older video, and how
+// sharp this Mac can film. One button makes everything that may be made now. What it means is for the person to say, so nothing here is marked as good by itself.
 //   load()                what there is, see describeTests in src/tests.js
 //   start(only), stop()   makes the tests, or only one of them
 //   judge(id, said)       { verdict: 'better' | 'worse' | null, note }
@@ -12,7 +12,10 @@ const minutes = (s) => (s < 50 ? `${Math.max(1, Math.round(s))} seconds` : s < 9
 const gb = (bytes) => (bytes / 2 ** 30).toFixed(1);
 const hint = (text) => el('p', { class: 'hint', textContent: text });
 const sizeOf = (s) => `${s.width}x${s.height}`;
-const USUAL = { town: 5, gaming: 12, cartoon: 12, sizes: 15 }; // minutes, a first guess
+const USUAL = { town: 5, gaming: 12, cartoon: 12, eyes: 3, sizes: 15 }; // minutes, a first guess
+
+// What the test on the scenes of the three older videos showed, see docs/gemma-eyes.md.
+const EYES_TRIED = 'It is often wrong, so it only gives hints and never keeps or rejects anything.';
 
 export const memoryUsed = (mac) => (mac ? `The Mac used up to ${gb(mac.most)} of ${Math.round(mac.total / 2 ** 30)} GB${(mac.swapMost ?? 0) - (mac.swapBefore ?? 0) > 2 ** 30 ? ', and moved some of it to the disk, which is slow' : ''}.` : '');
 // What was measured for a test, in sentences.
@@ -32,12 +35,14 @@ export function sizeLine(s, usual) {
   const more = finer(s, usual);
   return [`${sizeOf(s)}: ${more > 2 ? `${more}% more fine detail` : 'no more detail to see'}, takes ${(s.seconds / usual.seconds).toFixed(1)} times as long.`, s.strained && 'It was too much for the memory.', s.unsteady && 'The picture was not steady.', s.tooLong && 'It was too much for a clip of five seconds.'].filter(Boolean).join(' ');
 }
+export const eyesLine = (e) => `Gemma looked at ${e.looked} scene${e.looked === 1 ? '' : 's'} of \u201c${e.title}\u201d in ${minutes(e.took)}. ${memoryUsed(e.mac)}`.trim();
 // Everything as plain text, to send to somebody who helps.
-export function asText({ tests, sizes }) {
+export function asText({ tests, eyes, sizes }) {
   const usual = sizes.sizes?.[0];
   return [
     'Tests in Nostalgia Studio',
     ...tests.map((t) => (t.after ? `Test ${t.n}, ${t.name}: ${numbersOf(t).join(' ')}${t.length ? ` ${t.length} s, ${t.width}x${t.height}.` : ''}${t.problems?.length ? ` Found: ${t.problems.join(' ')}` : ''}${t.notes?.length ? ` Notes: ${t.notes.join(' ')}` : ''}${t.verdict ? ` I said: ${t.verdict}${t.note ? `, "${t.note}"` : ''}.` : ''}` : `Test ${t.n}, ${t.name}: ${t.error ? `failed. ${t.error}` : 'not made yet.'}`)),
+    ...(eyes?.at ? [eyesLine(eyes), ...eyes.hints.map((h) => `Scene ${h.n}: ${h.text}`)] : []),
     ...(usual ? ['Clip sizes:', ...sizes.sizes.map((s) => `${sizeLine(s, usual)} ${s.seconds ?? '-'} s, ${memoryUsed(s.mac)}`), sizes.proof ? `Five seconds in ${sizeOf(sizes.proof)}: ${sizes.proof.error ?? `${sizes.proof.seconds} s, ${memoryUsed(sizes.proof.mac)}`}` : '', sizes.best ? `Suggested: ${sizes.best}.` : ''] : []),
   ].filter(Boolean).join('\n');
 }
@@ -69,7 +74,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
     const later = tests.find((t) => t.waits);
     if (!ids.length) return [el('p', { textContent: look ? `${later ? '' : 'Everything is made. '}Look at test ${look.n} below and say what you think.${later && look.name === later.waits ? ` Then test ${later.n} can be made.` : ''}` : 'Everything is made, and you have looked at it.' })];
     const long = Math.max(5, Math.round(ids.reduce((n, id) => n + (USUAL[id] ?? 15), 0) / 5) * 5);
-    const speaks = ids.some((id) => id !== 'gaming' && id !== 'sizes');
+    const speaks = ids.some((id) => ['town', 'cartoon'].includes(id));
     return [
       el('div', { class: 'row' }, [
         button(ids.length < 3 && tests.some((t) => t.after) ? 'Go on with the tests' : 'Make the tests', () => start(), { class: 'primary big' }),
@@ -116,6 +121,21 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
     ]);
   }
 
+  // ---------- What Gemma sees ----------
+  function eyes() {
+    const { eyes: e } = data;
+    return el('section', { class: 'test' }, [
+      el('h3', { textContent: 'What Gemma sees' }),
+      ...(e?.at ? [
+        el('p', { textContent: eyesLine(e) }),
+        e.hints.length ? el('ul', { class: 'plain-list' }, e.hints.map((h) => el('li', { class: 'wrong', textContent: `Scene ${h.n}: ${h.text}` }))) : hint('It found nothing odd.'),
+        e.project ? el('p', { class: 'hint' }, ['Is it right? ', el('button', { type: 'button', class: 'text', textContent: 'Open this video', onclick: () => { box.close(); open(e.project); } }), ' and look at the scenes under \u201cCheck it scene by scene\u201d.']) : null,
+      ] : [hint('Gemma, the free model that writes the stories, can also see a little. Here it goes through an older video and says what seems odd to it.')]),
+      hint(EYES_TRIED),
+      e?.error ? el('div', { class: 'row' }, [el('span', { class: 'warn', textContent: e.error }), button('Try it again', () => start('eyes'), { disabled: !!data.running })]) : null,
+    ]);
+  }
+
   // ---------- How sharp ----------
   function sizes() {
     const { sizes: all = [], best, proof, use: now, error } = data.sizes;
@@ -142,7 +162,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
     if (!always && key === shown) return;
     shown = key;
     const copy = el('button', { type: 'button', textContent: 'Copy the results', onclick: async () => { await navigator.clipboard.writeText(asText(data)); copy.textContent = 'Copied'; } });
-    list.replaceChildren(...data.tests.map(card), sizes(), ...(data.tests.some((t) => t.after) || data.sizes.sizes ? [el('div', { class: 'row' }, [copy, el('span', { class: 'hint', textContent: 'Only the numbers and your words, to paste into the chat with Claude.' })])] : []));
+    list.replaceChildren(...data.tests.map(card), eyes(), sizes(), ...(data.tests.some((t) => t.after) || data.sizes.sizes ? [el('div', { class: 'row' }, [copy, el('span', { class: 'hint', textContent: 'Only the numbers and your words, to paste into the chat with Claude.' })])] : []));
   }
 
   box.replaceChildren(
