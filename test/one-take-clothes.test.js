@@ -14,7 +14,7 @@ const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { dressPrompt, looksOf, storyOf, wordsFor } = await import('../src/one-take-story.js');
 const { inWords, judgeClip } = await import('../src/clip-check.js');
-const { keepPlace } = await import('../src/pixels.js');
+const { keepHead, keepPlace } = await import('../src/pixels.js');
 const { narratorPython } = await import('../src/local.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -153,6 +153,24 @@ test('only the hero is taken from the newly painted picture, also where the clot
   assert.equal(stdout.trim(), '504,896');
 });
 
+test('in new clothes the hero keeps the face from the film, and nothing of the old clothes shows below it', async () => {
+  const s = '504x896';
+  const eye = (x, y) => ['0x101010', x, y, 14, 14];
+  // The new head is a little larger and further up, with a blue cap, and the old collar begins right under the chin.
+  const frame = draw('film-head', s, '0x406020', ['0xe0b090', 200, 200, 100, 100], eye(225, 235), eye(265, 235), ['0xc02020', 195, 170, 110, 40], ['0xf0f0f0', 180, 300, 140, 200]);
+  const painted = draw('new-head', s, '0x406020', ['0xd8a888', 196, 192, 106, 106], eye(222, 224), eye(268, 224), ['0x2040c0', 190, 160, 118, 40], ['0x208040', 180, 298, 140, 202]);
+  const target = path.join(dir, 'head.png');
+  await keepHead(painted, frame, target, { x: 200 / 504, y: 200 / 896, w: 100 / 504, h: 100 / 896 }, { width: 504, height: 896 });
+  const near = (x, y, want, why) => { const now = colourAt(target, x, y); assert.ok(now.every((v, i) => Math.abs(v - want[i]) < 16), `${why}: ${now} is not ${want}`); };
+  near(240, 175, [0xc0, 0x20, 0x20], 'the cap');
+  near(240, 262, [0xe0, 0xb0, 0x90], 'the face');
+  near(222, 232, colourAt(frame, 222, 232), 'an eye');
+  near(240, 304, [0x20, 0x80, 0x40], 'the new collar');
+  near(240, 400, [0x20, 0x80, 0x40], 'the new jumper');
+  near(240, 140, [0x40, 0x60, 0x20], 'nothing is left of the higher cap');
+  near(20, 20, [0x40, 0x60, 0x20], 'the place');
+});
+
 // ---------- Filming ----------
 // A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
 // 'two' for a second person, 'no can' for a painted picture without anything new in it, 'other' when the clothes become others in a clip,
@@ -286,9 +304,11 @@ test('a clip from before the update becomes smooth when the video is opened, and
 
 test('clothes that were right already need no second clip, and those that stay wrong are told', async () => {
   const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
-  const fresh = () => { const project = saved(); delete project.oneTake; fs.writeFileSync(file, JSON.stringify(project)); };
+  const begin = (oneTake) => { const project = saved(); project.oneTake = oneTake; fs.writeFileSync(file, JSON.stringify(project)); };
+  const fresh = () => begin(undefined);
   fresh();
   const fine = await film(0, 0.3);
+  const filmed = saved().oneTake;
   assert.deepEqual(fine.made, ['film', 'paint']);
   assert.equal(fine.look.needed, false);
   assert.match(fine.look.file, /^frame-/);
@@ -299,30 +319,23 @@ test('clothes that were right already need no second clip, and those that stay w
   assert.deepEqual([other.look.needed, other.part.note], [true, null]);
   assert.notEqual(other.look.of, fine.look.of);
   // And here those that the app had taken for the right ones. The new clip is never pulled back to them.
-  fresh();
-  await film(0, 0.3);
+  begin(filmed);
   const righted = await film(1.5, 0.3);
   assert.deepEqual(righted.made, ['film', 'paint']);
   assert.deepEqual([righted.look.needed, righted.part.note, righted.part.file], [false, null, righted.part.versions[1]]);
   assert.equal(righted.look.of, saved().oneTake.parts.over.versions[1].raw);
   // The same when the clip that was there already had the wrong clothes, and the first painting changed nothing.
-  fresh();
-  await film(0, 0.3);
-  const trapped = saved();
-  delete trapped.oneTake.look;
-  fs.writeFileSync(file, JSON.stringify(trapped));
+  begin({ ...filmed, look: undefined });
   const freed = await film(0.3, 1.5, 0.3);
   assert.deepEqual(freed.made, ['paint', 'film', 'paint']);
   assert.deepEqual([freed.look.needed, freed.part.note, freed.part.file], [false, null, freed.part.versions[1]]);
   // Nobody can tell when no painting comes out right. Then the clothes that were found right once are those to end on.
-  fresh();
-  await film(0, 0.3);
+  begin(filmed);
   const doubtful = await film(1.5, 'two', 'two', 'two', 0.3);
   assert.deepEqual(doubtful.made, ['film', 'paint', 'paint', 'paint', 'film to the end']);
   assert.equal(doubtful.look.needed, false);
   // With something else wrong as well, the next one is looked at instead.
-  fresh();
-  await film(0, 0.3);
+  begin(filmed);
   assert.deepEqual((await film('two', 0.3)).made, ['film', 'film']);
   fresh();
   const bad = await film(0, 1.6, 1.5, 1.5);
@@ -334,13 +347,11 @@ test('clothes that were right already need no second clip, and those that stay w
   const said = (from) => jobs(from).at(-1).inputs.prompt;
   assert.doesNotMatch(said(next.from), /looks like this/, 'and the words don\'t change them back');
   // So it is with a clip from before the words named the clothes.
-  fresh();
-  await film(0, 0.3);
+  begin(filmed);
   assert.ok(said((await filmPart('see', 0.3)).from).includes(LOOKS));
-  const older = saved();
-  older.oneTake.parts.over.versions[0].made.prompt = 'He gets out.';
-  delete older.oneTake.look;
-  fs.writeFileSync(file, JSON.stringify(older));
+  const older = structuredClone(filmed);
+  older.parts.over.versions[0].made.prompt = 'He gets out.';
+  begin({ ...older, look: undefined });
   assert.match(said((await filmPart('see', 0.3)).from), /with his own face, hair, headwear and clothes/);
   // Never more than three clips, also when the clothes are only seen in the last one.
   fresh();
