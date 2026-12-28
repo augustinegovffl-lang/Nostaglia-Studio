@@ -887,7 +887,7 @@ function refresh() {
   for (const update of cards.values()) update();
   if (isScenes()) scenes.refresh();
   renderMusic();
-  $('#tests').replaceChildren(...(project.exports || []).filter((x) => !x.film).slice(0, 1).map((x) => el('a', { href: x.url, target: '_blank', textContent: 'Open the last card test' })));
+  $('#card-test').replaceChildren(...(project.exports || []).filter((x) => !x.film).slice(0, 1).map((x) => el('a', { href: x.url, target: '_blank', textContent: 'Open the last card test' })));
   showChecked();
   review.refresh();
 }
