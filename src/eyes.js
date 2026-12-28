@@ -26,16 +26,18 @@ const small = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0
 const KINDS = {
   person: /\b(m[ae]n|wom[ae]n|child(ren)?|boys?|girls?|persons?|people|humans?|kids?|bab(y|ies)|lad(y|ies)|guys?|toddlers?|teen\w*|adults?|grand(ma|pa|mother|father)|mother|father|mom|dad|driver|farmer|chef|officer|policem[ae]n|worker|king|queen|wizard|witch|knight|pirate|astronaut|clown)\b/i,
   cat: /\b(cats?|kittens?|tomcat|feline)\b/i, dog: /\b(dogs?|pupp(y|ies)|hound)\b/i,
-  bird: /\b(birds?|pigeons?|doves?|gulls?|seagulls?|crows?|owls?|parrots?|sparrows?|ducks?|geese|goose|chickens?|hens?|roosters?|penguins?|eagles?)\b/i,
-  rabbit: /\b(rabbits?|bunn(y|ies)|hares?)\b/i, mouse: /\b(mouse|mice|rats?|hamsters?|squirrels?)\b/i, bear: /\b(bears?|pandas?)\b/i,
-  fox: /\b(fox(es)?|wol(f|ves))\b/i, horse: /\b(horses?|pon(y|ies)|donkeys?)\b/i, farm: /\b(cows?|pigs?|sheep|goats?|lambs?)\b/i,
+  bird: /\b(birds?|pigeons?|doves?|gulls?|seagulls?|crows?|owls?|parrots?|sparrows?|ducks?|geese|goose|chickens?|hens?|roosters?|penguins?|eagles?|swans?|ravens?|hawks?|turkeys?|peacocks?|flamingoe?s?|ostrich(es)?|toucans?|robins?|puffins?|pelicans?|storks?)\b/i,
+  rabbit: /\b(rabbits?|bunn(y|ies)|hares?)\b/i, mouse: /\b(mouse|mice|rats?|hamsters?|squirrels?|chipmunks?|guinea pigs?|gerbils?)\b/i, bear: /\b(bears?|pandas?)\b/i,
+  fox: /\b(fox(es)?|wol(f|ves))\b/i, horse: /\b(horses?|pon(y|ies)|donkeys?)\b/i, farm: /\b(cows?|bulls?|cal(f|ves)|pigs?|sheep|goats?|lambs?)\b/i,
   frog: /\b(frogs?|toads?|lizards?|turtles?|tortoises?|snakes?|crocodiles?|dinosaurs?|dragons?)\b/i, fish: /\b(fish(es)?|sharks?|octopus|whales?|dolphins?|crabs?)\b/i,
   snail: /\b(snails?|slugs?|worms?|caterpillars?|bees?|ants?|spiders?|beetles?|butterfl(y|ies)|insects?)\b/i,
-  wild: /\b(lions?|tigers?|elephants?|monkeys?|apes?|giraffes?|zebras?|deer|kangaroos?|hedgehogs?|raccoons?|foxes|otters?|seals?)\b/i,
+  wild: /\b(lions?|tigers?|elephants?|monkeys?|apes?|giraffes?|zebras?|deer|kangaroos?|hedgehogs?|raccoons?|otters?|seals?|beavers?|badgers?|moles?|weasels?|ferrets?|skunks?|sloths?|llamas?|alpacas?|camels?|walrus(es)?|koalas?|gorillas?|chimp(anzee)?s?|hippo(potamus|s)?|rhino(ceros|s)?|reindeer|moose|leopards?|cheetahs?|panthers?|porcupines?|meerkats?)\b/i,
   robot: /\b(robots?|androids?)\b/i,
 };
 // What small models put into such a list although nobody asked for it.
 const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|unseen|none|nobody|nothing)\b/i;
+// Somebody on the wall: "man, dark hair, framed portrait".
+const PAINTED = /\b(portraits?|paintings?|posters?|photos?|photographs?|statues?|picture frames?)\b/i;
 // [{ kind, word }], in the order in which a text names them.
 const kindsIn = (text) => Object.entries(KINDS).map(([kind, words]) => ({ kind, at: words.exec(text) })).filter(({ at }) => at).sort((a, b) => a.at.index - b.at.index).map(({ kind, at }) => ({ kind, word: at[0] }));
 export const kindOf = (text) => kindsIn(text)[0]?.kind ?? null;
@@ -47,49 +49,67 @@ export const ASKS = {
   living: {
     most: 230,
     text: 'Look for living beings in this picture: people and animals, also one that is half hidden or cut off by the edge. Things, plants, food, pictures on a wall, statues and shadows don\'t count. List each being once, the largest first, at most five. Answer with JSON only: [{"who": "man, woman, child, cat, dog and so on", "looks": "hair or fur and clothes, with their colours, in at most ten words", "where": "left, middle or right", "size": "large, small or tiny"}]',
+    // Asked for every one of them again. In a dark picture it makes up a small animal now and then, and says so when it is asked for that one.
+    each: 'Can you see {who} in this picture? Answer with one word, yes or no.',
   },
   thing: { most: 4, text: (thing) => `Can you see ${thing} in this picture? Answer with one word, yes or no.` },
 };
 
-// The beings of one answer: [{ kind, looks, where, size }], or null when there is no list in it.
-export function readLiving(answer) {
+// The beings of one answer: [{ kind, looks, where, size }], or null when there is no list in it. sure: what it said when it was asked for
+// each of them again.
+export function readLiving(answer, sure = {}) {
   const from = answer.indexOf('[');
   if (from < 0) return null;
   const whole = jsonIn(`{"all": ${answer.slice(from, answer.lastIndexOf(']') + 1) || '['}}`)?.all;
   // An answer that was cut off still names the ones before the cut.
   const all = Array.isArray(whole) ? whole : objectsOf(`{"all": ${answer.slice(from)}`, 'all', 'none');
-  return all.filter((b) => b && typeof b === 'object').map((b) => ({ who: small(b.who), looks: small(b.looks), where: small(b.where), size: small(b.size).toLowerCase() }))
-    .filter((b) => b.who && !NOBODY.test(b.who) && !/\b(tiny)\b/.test(b.size)).map((b) => ({ kind: kindOf(b.who), ...b }));
+  return all.filter((b) => b && typeof b === 'object').map((b) => ({ who: small(b.who), looks: small(b.looks), where: small(b.where).toLowerCase(), size: small(b.size).toLowerCase() }))
+    .filter((b) => b.who && !NOBODY.test(b.who) && !PAINTED.test(b.looks) && !/\b(tiny)\b/.test(b.size) && readYes(sure[b.who.toLowerCase().replace(/^(an?|the) /, '')] ?? '') !== false).map((b) => ({ kind: kindOf(b.who), ...b }));
 }
 export const readYes = (answer) => (/^\W*yes\b/i.test(answer) ? true : /^\W*no\b/i.test(answer) ? false : null);
 
 // Who should be there against who was seen. people: [{ name, looks }] from the plan.
-// Gives { what: 'twice' | 'stranger' | 'gone', text } or null.
+// Gives [{ what: 'twice' | 'stranger' | 'gone', kind, where, text }], and nothing when it is as planned.
 export function whoIsWrong(people, seen) {
   const should = {};
   for (const p of people) { const kind = kindOf(p.looks) ?? kindOf(p.name) ?? 'any'; should[kind] = (should[kind] ?? 0) + 1; }
-  if (should.any) return seen.length > people.length ? { what: 'twice', text: `It sees ${seen.length} living beings, and there should be ${people.length}.` } : null;
+  if (should.any) return seen.length > people.length ? [{ what: 'twice', kind: 'any', text: `It sees ${seen.length} living beings, and there should be ${people.length}.` }] : [];
   const there = {};
   for (const b of seen) there[b.kind ?? 'any'] = (there[b.kind ?? 'any'] ?? 0) + 1;
-  for (const [kind, n] of Object.entries(should)) if ((there[kind] ?? 0) > n) return { what: 'twice', text: `It sees ${called(kind, there[kind])}, and there should be ${called(kind, n)}.` };
-  const other = seen.find((b) => b.kind && !should[b.kind]);
-  if (other) return { what: 'stranger', text: `It sees somebody who is not in the plan: ${[other.who, other.looks].filter(Boolean).join(', ')}.` };
+  const twice = Object.entries(should).filter(([kind, n]) => (there[kind] ?? 0) > n).map(([kind, n]) => ({ what: 'twice', kind, text: `It sees ${called(kind, there[kind])}, and there should be ${called(kind, n)}.` }));
+  const strangers = Object.keys(there).filter((kind) => kind !== 'any' && !should[kind]).map((kind) => {
+    const { who, looks, where } = seen.find((b) => b.kind === kind);
+    return { what: 'stranger', kind, where, text: `It sees somebody who is not in the plan: ${[who, looks].filter(Boolean).join(', ')}.` };
+  });
   const gone = people.filter((p) => !there[kindOf(p.looks) ?? kindOf(p.name)] && !there.any);
-  return gone.length ? { what: 'gone', text: `It can't find ${list(gone.map((p) => p.name))}.` } : null;
+  return [...twice, ...strangers, ...(gone.length ? [{ what: 'gone', kind: list(gone.map((p) => p.name)), text: `It can't find ${list(gone.map((p) => p.name))}.` }] : [])];
 }
 
-// Clothes and fur in the words of the plan against the words of the model: only a thing that both name in other colours counts.
-const COLOURS = { red: 'red', orange: 'orange', ginger: 'orange', yellow: 'yellow', gold: 'yellow', golden: 'yellow', green: 'green', teal: 'green', mint: 'green', turquoise: 'blue', blue: 'blue', navy: 'blue', purple: 'purple', violet: 'purple', pink: 'pink', brown: 'brown', beige: 'brown', tan: 'brown', black: 'black', grey: 'grey', gray: 'grey', silver: 'grey', white: 'white', cream: 'white' };
+// Clothes and fur in the words of the plan against the words of the model: only a thing that both name in colours far apart counts. One
+// and the same hoodie is teal, green and blue, and dark blue is black in the evening.
+const COLOURS = {
+  red: ['red'], orange: ['orange'], ginger: ['orange'], yellow: ['yellow'], gold: ['yellow', 'brown'], golden: ['yellow', 'brown'], green: ['green'], teal: ['green', 'blue'], mint: ['green', 'blue'], turquoise: ['green', 'blue'],
+  blue: ['blue'], navy: ['blue', 'black'], purple: ['purple'], violet: ['purple'], pink: ['pink'], brown: ['brown'], beige: ['brown', 'white'], tan: ['brown'], black: ['black'], grey: ['grey'], gray: ['grey'], silver: ['grey'],
+  white: ['white'], cream: ['white', 'yellow'],
+};
+const SHADES = { dark: ['black'], pale: ['white'], light: ['white'] }; // they make a colour wider, but are none on their own
 const WORN = { shirt: 'top', plaid: 'top', jacket: 'top', coat: 'top', hoodie: 'top', sweater: 'top', jumper: 'top', cardigan: 'top', vest: 'top', dress: 'top', jeans: 'legs', trousers: 'legs', pants: 'legs', overalls: 'legs', skirt: 'legs', cap: 'head', hat: 'head', beanie: 'head', fur: 'fur', hair: 'hair', scarf: 'neck' };
 export function worn(text) {
   const found = {};
-  const words = wordsIn(text).map((w) => w.toLowerCase());
-  words.forEach((w, i) => {
-    const part = WORN[w];
-    if (!part || found[part]) return;
-    const colours = words.slice(Math.max(0, i - 3), i).map((c) => COLOURS[c]).filter(Boolean);
-    if (colours.length) found[part] = colours;
-  });
+  for (const piece of String(text ?? '').toLowerCase().split(/[,;.]| with /)) {
+    const words = wordsIn(piece);
+    words.forEach((w, i) => {
+      const part = WORN[w];
+      if (!part || found[part]) return;
+      // Its colours are right before it, but not those of something else: "a red shirt and jeans" says nothing about the jeans.
+      const [colours, shades] = [[], []];
+      for (let n = i - 1; n >= 0 && n >= i - 4 && (WORN[words[n]] ?? part) === part; n -= 1) {
+        colours.push(...(COLOURS[words[n]] ?? []));
+        shades.push(...(SHADES[words[n]] ?? []));
+      }
+      if (colours.length) found[part] = [...colours, ...shades];
+    });
+  }
   return found;
 }
 export function dressedWrong(person, seen) {
@@ -127,13 +147,17 @@ function plannedIn(project, { plan, visual }) {
   return { people: MANY.test([plan.start, ...plan.things.map((t) => t.what)].join(' ')) ? null : plan.who.map((name) => ({ name, looks: looks(name) })), things: plan.things.map((t) => t.what).slice(0, 2) };
 }
 
-// What seems odd in a scene, when it says so for most of the moments: [{ what, text }]. moments: [{ living, things }], its answers in its
-// own words.
+// What seems odd in a scene, when it says so for most of the moments: [{ what, text }]. moments: [{ living, sure, things }], its answers in
+// its own words.
 export function hintsFrom({ people, things, loose = false }, moments) {
   const most = (all) => { const said = all.filter((x) => x !== undefined); return (test) => said.length > 0 && said.filter(test).length > said.length / 2; };
-  const seen = moments.map((m) => (people ? readLiving(m.living ?? '') ?? undefined : undefined));
+  const seen = moments.map((m) => (people ? readLiving(m.living ?? '', m.sure) ?? undefined : undefined));
   const wrong = seen.map((s) => s && whoIsWrong(people, s));
-  const hints = (loose ? ['twice'] : ['twice', 'stranger', 'gone']).filter((what) => most(wrong)((w) => w?.what === what)).map((what) => wrong.find((w) => w?.what === what));
+  // Somebody it makes up is a dog here and a cat there. Somebody who is really there stays the same, or stays in the same place: a beaver is
+  // easily a dog in the next moment.
+  const animal = ({ kind }) => !['person', 'robot', 'any'].includes(kind);
+  const same = (a) => (b) => a.what === b.what && (a.kind === b.kind || (a.what === 'stranger' && animal(a) && animal(b) && a.where === b.where));
+  const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(wrong)((there) => there?.some(same(w))));
   if (!hints.length && people && !loose) {
     for (const person of people) {
       const dressed = seen.map((s) => s && dressedWrong(person, s));
@@ -167,11 +191,11 @@ export async function lookThroughScenes(project, scenes, { onChild, check, onSce
     let current = null;
     const begins = (n) => { if (n !== current && scenes[n]) { current = n; onScene(scenes[n].scene); } };
     begins(0);
-    await answersTo({ model: writerModelDir(), looks }, onChild, ({ look, ask, answer }) => {
+    await answersTo({ model: writerModelDir(), looks }, onChild, ({ look, ask, answer, sure }) => {
       const [n, k] = look.split(' ').map(Number);
       begins(n);
       const s = scenes[n];
-      if (ask === 'living') s.moments[k].living = answer;
+      if (ask === 'living') Object.assign(s.moments[k], { living: answer, sure });
       else s.moments[k].things[Number(ask.split(' ')[1])] = answer;
       s.left -= 1;
       if (!s.left) found(s.scene, s.file, { at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments) });

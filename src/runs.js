@@ -160,6 +160,7 @@ export function stopRun(projectId) {
 
 export function stopAll() {
   for (const run of runs) stopRun(run.projectId);
+  stepAside();
 }
 
 export function publicRun(run) {
@@ -175,13 +176,18 @@ export const listRuns = () => runs.map((run) => ({ ...publicRun(run), title: sto
 async function next() {
   if (working) return;
   const run = runs.find((r) => r.status === 'queued');
-  if (!run) return keepAwake(false);
+  if (!run) {
+    keepAwake(false);
+    return lookSoon();
+  }
   working = true;
   keepAwake(true);
   run.status = 'running';
   try {
+    await stepAside();
     await perform(run);
     run.status = run.stopping ? 'stopped' : 'done';
+    if (run.status === 'done' && run.kind === 'video' && !toSee.includes(run.projectId)) toSee.push(run.projectId);
   } catch (err) {
     run.status = run.stopping || err instanceof Stopped ? 'stopped' : 'failed';
     if (run.status === 'failed') {
@@ -195,6 +201,56 @@ async function next() {
   keepLine();
   working = false;
   next();
+}
+
+// ---------- Gemma looks by itself ----------
+// When a video is finished and nothing waits, Gemma goes through its scenes, see src/eyes.js. This is no work on the video: nobody has to
+// wait for it, nothing is locked meanwhile, and it makes room for whatever somebody starts. It goes on when that is done.
+const toSee = []; // the videos that were finished and not looked at yet
+let aside = null; // like a run, but nobody started it
+let soon = null;
+let resting = false;
+export const looking = () => (aside && !aside.stopping ? { projectId: aside.projectId, done: aside.done, total: aside.total } : null);
+
+// Somebody who goes on right away is not disturbed, so it waits until it was quiet for a minute.
+function lookSoon() {
+  clearTimeout(soon);
+  if (!toSee.length || resting) return;
+  soon = setTimeout(lookAside, Number(process.env.NOSTALGIA_CALM ?? 60000));
+  soon.unref();
+}
+async function lookAside() {
+  if (working || aside || resting) return;
+  const seen = (id) => { const project = store.getProject(id); return !project || !unseen(project).length; };
+  while (toSee.length && (!canLook() || seen(toSee[0]))) toSee.shift();
+  if (!toSee.length) return keepAwake(false);
+  let over;
+  const me = { projectId: toSee[0], kind: 'look', done: 0, total: 0, stopping: false, kill: null, goes: false, over: new Promise((r) => { over = r; }) };
+  aside = me;
+  keepAwake(true);
+  try {
+    await lookCloser(me);
+  } catch (err) {
+    if (!me.stopping) console.error(err.message); // the button in the review is still there
+  }
+  aside = null;
+  over();
+  if (me.goes) return;
+  toSee.shift();
+  lookAside();
+}
+async function stepAside() {
+  clearTimeout(soon);
+  if (!aside) return;
+  Object.assign(aside, { goes: true, stopping: true });
+  aside.kill?.();
+  await aside.over;
+}
+// Whoever measures the memory wants nobody else in it.
+export async function restEyes(on) {
+  resting = on;
+  if (on) await stepAside();
+  else lookSoon();
 }
 
 const check = (run) => () => {
@@ -1451,17 +1507,26 @@ async function lookCloser(run) {
   if (ownsComfy()) await stopComfy();
   const memory = watchMemory();
   let since = Date.now();
-  await lookThroughScenes(project, scenes, {
-    check: check(run), onChild: (child) => { run.kill = () => child.kill('SIGKILL'); },
-    onScene: (scene) => { run.step = `Gemma looks at scene ${position(project, scene.id) + 1} of ${project.scenes.length}`; since = Date.now(); },
-    found: (scene, file, eyes) => {
-      change(run, (p) => { for (const v of [...(p.media?.[scene.id]?.clips ?? []), ...(p.media?.[scene.id]?.pictures ?? [])]) if (v.file === file) v.eyes = eyes; });
-      if (run.done) remember('look', (Date.now() - since) / 1000); // the first one also waits for the model
-      run.done += 1;
-      left();
-    },
-  });
-  run.measured = { mac: await memory() };
+  try {
+    await lookThroughScenes(project, scenes, {
+      check: check(run),
+      onChild: (child) => {
+        run.kill = () => child.kill('SIGKILL');
+        if (run.stopping) run.kill();
+      },
+      onScene: (scene) => { run.step = `Gemma looks at scene ${position(project, scene.id) + 1} of ${project.scenes.length}`; since = Date.now(); },
+      found: (scene, file, eyes) => {
+        if (!store.getProject(run.projectId)) run.stopping = true; // deleted while it looked
+        if (run.stopping) return run.kill();
+        change(run, (p) => { for (const v of [...(p.media?.[scene.id]?.clips ?? []), ...(p.media?.[scene.id]?.pictures ?? [])]) if (v.file === file) v.eyes = eyes; });
+        if (run.done) remember('look', (Date.now() - since) / 1000); // the first one also waits for the model
+        run.done += 1;
+        left();
+      },
+    });
+  } finally {
+    run.measured = { mac: await memory() };
+  }
 }
 // How long it takes for all scenes that it has not seen yet, in minutes. Before the first time that is a guess for a Mac with an M5 Pro.
 export const lookMinutes = (scenes) => Math.max(1, Math.round((15 + scenes * (Number.isFinite(usual('look')) ? usual('look') : 20)) / 60));

@@ -414,6 +414,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .mark b { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 99px; background: var(--cyan); color: #04222d; font-size: 0.75rem; }
 .mark.kept b { background: var(--accent); color: var(--on-accent); }
 .mark.wrong b { background: var(--bad); color: #22060d; }
+.mark.odd b { background: var(--orange); color: #2b1500; }
 .mark.kept { border-color: var(--accent); }
 .mark.wrong { border-color: var(--bad); }
 .mark.again { border-color: var(--cyan); }

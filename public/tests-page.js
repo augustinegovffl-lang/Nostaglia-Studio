@@ -14,8 +14,8 @@ const hint = (text) => el('p', { class: 'hint', textContent: text });
 const sizeOf = (s) => `${s.width}x${s.height}`;
 const USUAL = { town: 5, gaming: 12, cartoon: 12, eyes: 3, sizes: 15 }; // minutes, a first guess
 
-// What the test on the scenes of the three older videos showed, see docs/gemma-eyes.md.
-const EYES_TRIED = 'It is often wrong, so it only gives hints and never keeps or rejects anything.';
+// What the test on the scenes of the three older videos showed, see "Gemma's hints" in the README.
+const EYES_TRIED = 'Tried on 39 scenes of your three older videos, it noticed all 18 that had somebody twice or a stranger in them, and it was wrong about 3 of 18 good ones. It can\'t judge hands, legs and faces. So it only gives hints, and never keeps or rejects anything.';
 
 export const memoryUsed = (mac) => (mac ? `The Mac used up to ${gb(mac.most)} of ${Math.round(mac.total / 2 ** 30)} GB${(mac.swapMost ?? 0) - (mac.swapBefore ?? 0) > 2 ** 30 ? ', and moved some of it to the disk, which is slow' : ''}.` : '');
 // What was measured for a test, in sentences.

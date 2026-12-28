@@ -15,7 +15,9 @@ for look in job["looks"]:
         time.sleep(60)
     if n == known.get("fails"):
         raise SystemExit("not enough memory")
+    time.sleep(known.get("slow", 0))
     scene = known["scenes"][n]
     for ask in look["asks"]:
-        answer = json.dumps(scene["living"]) if ask["id"] == "living" else scene["things"][int(ask["id"].split(" ")[1])]
-        print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": answer, "seconds": 1.5}), flush=True)
+        living = ask["id"] == "living"
+        answer = json.dumps(scene["living"]) if living else scene["things"][int(ask["id"].split(" ")[1])]
+        print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": answer, "sure": scene.get("sure", {}) if living else {}, "seconds": 1.5}), flush=True)

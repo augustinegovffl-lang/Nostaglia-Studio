@@ -21,7 +21,7 @@ import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, m
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, lookMinutes, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
+import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
 import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } from './src/tests.js';
 import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
 import { byHand } from './src/repair.js';
@@ -145,7 +145,8 @@ function needScene(project, sceneId) {
 // The review with how long its two buttons take.
 function reviewOf(project) {
   const review = describeReview(project);
-  return { ...review, minutes: fixMinutes(project), ...(review.eyes && { eyes: { ...review.eyes, minutes: lookMinutes(review.eyes.left) } }) };
+  const now = looking();
+  return { ...review, minutes: fixMinutes(project), ...(review.eyes && { eyes: { ...review.eyes, minutes: lookMinutes(review.eyes.left), now: now?.projectId === project.id ? now : null } }) };
 }
 
 const view = (project) => {
@@ -248,7 +249,7 @@ async function handle(req, res) {
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
 
-    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), left: listLeft(), onlyHere: onlyHere() });
+    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere() });
     // The videos that wait for their turn, and those that were not finished when the app closed.
     if (a === 'queue' && m === 'POST') {
       const { what, projectId } = await readBody(req);

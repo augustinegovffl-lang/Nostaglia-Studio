@@ -3,13 +3,16 @@
 The installed files of Gemma 3 already hold the part that sees. mlx_lm only reads text and leaves that part out, so it is built here
 from the same files, and nothing has to be downloaded.
 
-Reads as JSON on stdin: {model, looks: [{id, pictures: [path, ...], asks: [{id, text, most}]}]}
+Reads as JSON on stdin: {model, looks: [{id, pictures: [path, ...], asks: [{id, text, most, each}]}]}
 The pictures of one look are read once, and every question about them is answered on its own, without knowing the other answers.
-Prints one line of JSON for every answer as soon as it is there: {look, ask, answer, seconds}
+    each  a second question about everybody that the answer lists as "who", with {who} in it. In dark pictures the model makes somebody
+          up now and then, to have more than one in its list, and says so when it is asked for that one alone
+Prints one line of JSON for every answer as soon as it is there: {look, ask, answer, sure: {who: answer}, seconds}
 """
 import glob
 import json
 import os
+import re
 import sys
 import time
 
@@ -131,6 +134,12 @@ class Reader:
             kept.trim(kept.offset - upto)
 
 
+def listed(answer):
+    """Everybody in a list of the model, once each: ["a dog", "people"]."""
+    names = [re.sub(r"^(an?|the) ", "", who.strip().lower()) for who in re.findall(r'"who"\s*:\s*"([^"]{2,40})"', answer)]
+    return {who: who if re.search(r"(s|people|children|men|mice|geese)$", who) else f"{'an' if who[0] in 'aeiou' else 'a'} {who}" for who in names if who}
+
+
 def main():
     job = json.load(sys.stdin)
     from mlx_lm import load
@@ -147,17 +156,23 @@ def main():
             parts += [words(f"{'Picture ' + str(n + 1) + ':' if len(look['pictures']) > 1 else ''}\n\n<start_of_image>"), eyes(load_picture(file)), words("<end_of_image>\n\n")]
         reader.read(parts)
         seen = reader.kept[0].offset
-        for ask in look["asks"]:
-            likely = reader.read([words(f"{ask['text']}<end_of_turn>\n<start_of_turn>model\n")])
+
+        def answer(text, most):
+            likely = reader.read([words(f"{text}<end_of_turn>\n<start_of_turn>model\n")])
             said = []
-            for _ in range(ask.get("most", 80)):
+            for _ in range(most):
                 word = int(mx.argmax(likely))
                 if word in ends:
                     break
                 said.append(word)
                 likely = reader.read([[word]])
-            print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": tokenizer.decode(said).strip(), "seconds": round(time.time() - began, 1)}), flush=True)
             reader.forget(seen)
+            return tokenizer.decode(said).strip()
+
+        for ask in look["asks"]:
+            said = answer(ask["text"], ask.get("most", 80))
+            sure = {who: answer(ask["each"].replace("{who}", one), 4) for who, one in listed(said).items()} if "each" in ask else {}
+            print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": said, "sure": sure, "seconds": round(time.time() - began, 1)}), flush=True)
             began = time.time()
 
 

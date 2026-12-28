@@ -12,7 +12,7 @@ import { watchMemory } from './memory.js';
 import { startIn, withSetup } from './modes.js';
 import { describeTake, inOneTake } from './one-take.js';
 import { readyScenes } from './ready-stories.js';
-import { activeRun, listRuns, startRun, stopRun } from './runs.js';
+import { activeRun, listRuns, restEyes, startRun, stopRun } from './runs.js';
 import { chooseSize, provedSizes, sizesHere } from './sizes.js';
 import * as store from './storage.js';
 import { sanitizeOptions, sanitizeScenes } from './storyboard.js';
@@ -230,6 +230,7 @@ export function stopTests() {
 }
 async function makeAll(ids) {
   try {
+    await restEyes(true);
     for (const id of ids) {
       if (now.stopping) return;
       Object.assign(now, { id, step: 'Getting ready', secondsLeft: null });
@@ -247,6 +248,7 @@ async function makeAll(ids) {
     }
   } finally {
     now = null;
+    restEyes(false);
   }
 }
 

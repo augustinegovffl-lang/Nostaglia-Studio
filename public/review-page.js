@@ -11,6 +11,14 @@ const AFTER = {
 const TRIES = 3;
 const minutes = (n) => (n < 2 ? 'about a minute' : `about ${n} minutes`);
 const scenesOf = (n) => (n === 1 ? '1 scene' : `${n} scenes`);
+const isOdd = (s) => s.state === 'open' && s.hints?.length > 0;
+// What Gemma thinks of the scenes that nobody has looked at yet, in one sentence, see hinted below.
+export function gemmaSays({ scenes, eyes }) {
+  if (eyes?.now) return `Gemma is looking through it too, ${eyes.now.done} of ${scenesOf(eyes.now.total)} so far.`;
+  const odd = scenes.flatMap((s, i) => (isOdd(s) ? [i + 1] : []));
+  if (odd.length < 2) return odd.length ? `Gemma thinks that something is odd in scene ${odd[0]}.` : '';
+  return `Gemma thinks that something is odd in scenes ${odd.slice(0, -1).join(', ')} and ${odd.at(-1)}.`;
+}
 const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const long = (seconds) => `${Math.round(seconds)} seconds`;
 
@@ -70,6 +78,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   let compared = null; // the file of the earlier video that is beside this one
   let stages = null;
   let looked = ''; // the video whose clips were sent to be measured
+  let later = false; // something is new, but it waits until nothing plays any more
+  const films = new Map(); // the players of whole videos, so that drawing them again doesn't start them again
   const now = el('p', { class: 'hint', role: 'status' });
   const data = () => project().review;
   const busy = () => ['queued', 'running'].includes(run()?.status);
@@ -89,14 +99,15 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
 
   // ---------- The strip of all scenes ----------
   const MARKS = { kept: '\u2713', wrong: '!', again: '\u21bb', open: '' };
+  const markOf = (s) => (isOdd(s) ? '?' : MARKS[s.state]);
   const strip = () => el('div', { class: 'marks', role: 'group', 'aria-label': 'All scenes' }, [
     newest() ? el('button', { type: 'button', class: `mark whole${at === 'all' ? ' on' : ''}`, 'aria-pressed': at === 'all', onclick: () => go('all') }, [el('span', { class: 'n', textContent: 'Whole video' })]) : null,
     ...data().scenes.map((s, i) => el('button', {
-      type: 'button', class: `mark ${s.state}${at === s.id ? ' on' : ''}`, disabled: !s.made && s.state !== 'wrong', 'aria-pressed': at === s.id,
-      'aria-label': `Scene ${i + 1}, ${s.made ? STATES[s.state].toLowerCase() : 'not made yet'}`, onclick: () => go(s.id),
+      type: 'button', class: `mark ${s.state}${isOdd(s) ? ' odd' : ''}${at === s.id ? ' on' : ''}`, disabled: !s.made && s.state !== 'wrong', 'aria-pressed': at === s.id,
+      'aria-label': `Scene ${i + 1}, ${s.made ? STATES[s.state].toLowerCase() : 'not made yet'}${isOdd(s) ? ', Gemma thinks that something is odd' : ''}`, onclick: () => go(s.id),
     }, [
       s.picture ? el('img', { src: s.picture, alt: '', loading: 'lazy' }) : s.moments ? el('i', { class: 'first', style: `background-image:url("${s.moments}")` }) : el('i', { class: 'first' }),
-      el('span', { class: 'n', textContent: String(i + 1) }), MARKS[s.state] ? el('b', { textContent: MARKS[s.state], 'aria-hidden': 'true' }) : null,
+      el('span', { class: 'n', textContent: String(i + 1) }), markOf(s) ? el('b', { textContent: markOf(s), 'aria-hidden': 'true' }) : null,
     ])),
   ]);
 
@@ -117,7 +128,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       ];
     }
     if (counts.again) return [el('p', { textContent: `${scenesOf(counts.again)} ${counts.again === 1 ? 'was' : 'were'} made again. Compare, and choose the better one.` })];
-    if (counts.open) return [el('p', { textContent: `Look at each ${film ? 'scene' : 'picture'} and keep it, or say what is wrong. ${counts.open} of ${counts.made} to go.` })];
+    if (counts.open) return [el('p', { textContent: `Look at each ${film ? 'scene' : 'picture'} and keep it, or say what is wrong. ${counts.open} of ${counts.made} to go. ${gemmaSays(data())}`.trim() })];
     if (!film) return [el('p', { textContent: `You kept all ${counts.made} pictures.` }), button('Make my video', () => startWork({ kind: 'video' }), { class: 'primary' })];
     if (film.key !== project().filmKey) return [el('p', { textContent: 'You kept every scene. The finished video doesn\'t have all of them yet.' }), button('Update my video', () => startWork({ kind: film.preview ? 'preview' : 'video' }), { class: 'primary' })];
     if (film.preview) return [el('p', { textContent: 'You kept every scene of the preview.' }), button('Make the full video', () => startWork({ kind: 'video' }), { class: 'primary' })];
@@ -140,22 +151,23 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   ] : []);
   const redraw = (l) => { if (confirm(`Draw another picture of ${l.name}? Every scene with ${l.kind === 'place' ? 'this place' : l.name} that you did not keep is made again the next time you update the video.`)) startWork({ kind: 'sheet', sceneId: l.id }); };
   const listed = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', { class: 'plain-list' }, all.map((textContent) => el('li', { textContent })))] : []);
-  // Gemma, the free model that writes the stories, can also see a little. What it says is a hint and never more: it is often wrong, and it
-  // misses a lot. How often it was right is counted by itself, from what somebody says about the same scenes.
+  // Gemma, the free model that writes the stories, can also see a little. What it says is a hint and never more: it is wrong now and then,
+  // and it can't judge hands, legs and faces. How often it was right is counted by itself, from what somebody says about the same scenes.
   function hinted(s) {
     const { eyes } = data();
     if (!s.hints) {
+      if (eyes?.now) return [el('p', { class: 'hint', textContent: 'Gemma looks through the scenes by itself now. When something seems odd to it, you read it here.' })];
       return eyes?.left && !busy() ? [el('p', { class: 'hint' }, ['Gemma, the free model on your Mac, can look too and say what seems odd to it. ', el('button', {
         type: 'button', class: 'text', textContent: `Let it look at ${eyes.left === 1 ? 'this one' : `these ${eyes.left} scenes`}, ${minutes(eyes.minutes)}`, onclick: () => startWork({ kind: 'look' }),
       })])] : [];
     }
-    if (!s.hints.length) return [el('p', { class: 'hint', textContent: 'Gemma looked too and found nothing odd. It misses a lot, so look for yourself.' })];
+    if (!s.hints.length) return [el('p', { class: 'hint', textContent: 'Gemma looked too and found nothing odd. It can\'t judge hands, legs and faces, so look for yourself.' })];
     const so = Object.values(eyes?.soFar ?? {}).reduce((n, c) => ({ right: n.right + c.right, wrong: n.wrong + c.false, missed: n.missed + c.missed }), { right: 0, wrong: 0, missed: 0 });
     return [
       el('h3', { textContent: 'Gemma thinks that something is odd' }),
       el('ul', { class: 'plain-list found' }, s.hints.map(({ id, text }) => el('li', {}, [`${text} `, ['open', 'again'].includes(s.state) && s.can.includes(id) && writing?.id !== s.id
         ? el('button', { type: 'button', class: 'text', textContent: 'That is right', onclick: () => { writing = { id: s.id, mistakes: [id], choices: {}, note: '', from: null }; draw(); } }) : null]))),
-      el('p', { class: 'hint', textContent: `It is often wrong. When the scene is fine, just keep it.${so.right + so.wrong >= 5 ? ` So far it was right ${so.right} times and wrong ${so.wrong} times, and it missed ${so.missed}.` : ''}` }),
+      el('p', { class: 'hint', textContent: `It is wrong now and then. When the scene is fine, just keep it.${so.right + so.wrong >= 5 ? ` So far it was right ${so.right} times and wrong ${so.wrong} times, and it missed ${so.missed}.` : ''}` }),
     ];
   }
   const about = (s) => [
@@ -274,10 +286,15 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     player.stop();
     playing = 'all';
     const film = newest();
-    const { films } = data();
-    const [mine, ...others] = [films.find((f) => f.file === film.file), ...films.filter((f) => f.file !== film.file)];
+    const { films: all } = data();
+    const [mine, ...others] = [all.find((f) => f.file === film.file), ...all.filter((f) => f.file !== film.file)];
     const other = others.find((f) => f.file === compared);
-    const video = (f, label) => el('figure', {}, [el('video', { src: f.url, controls: true, playsInline: true, preload: 'metadata' }), label ? el('figcaption', { textContent: label }) : null]);
+    const filmOf = ({ url }) => {
+      if (!films.has(url)) films.set(url, el('video', { src: url, controls: true, playsInline: true, preload: 'metadata' }));
+      if (films.get(url).paused) films.get(url).muted = false; // it may have played without sound next to another one
+      return films.get(url);
+    };
+    const video = (f, label) => el('figure', {}, [filmOf(f), label ? el('figcaption', { textContent: label }) : null]);
     const both = el('div', { class: 'versions-beside' }, other ? [video(other, `Before, ${when(other.createdAt)}`), video(mine, 'Now')] : []);
     const together = () => { const all = [...both.querySelectorAll('video')]; const start = all.some((v) => v.paused); all.forEach((v, n) => { v.muted = n === 0; if (start) v.play().catch(() => {}); else v.pause(); }); };
     return el('div', { class: `pane${other ? ' two' : ''}` }, [
@@ -356,6 +373,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   }
   function close() {
     player.stop();
+    for (const film of films.values()) film.pause();
+    films.clear();
     at = null;
     playing = '';
     box.hidden = true;
@@ -363,7 +382,11 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     closed(false);
   }
 
-  return {
+  // What plays is not drawn again under somebody's eyes. What is new appears as soon as it stops.
+  const plays = () => [...box.querySelectorAll('video, audio')].some((v) => !v.paused && !v.ended);
+  for (const event of ['pause', 'ended']) box.addEventListener(event, () => { if (later) setTimeout(() => panel.refresh()); }, true);
+
+  const panel = {
     // id: a scene, 'all', or nothing for the first one that nobody has looked at.
     open(id = null) {
       const { scenes } = data();
@@ -387,9 +410,11 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       const missing = p.review.scenes.filter((s) => s.measured === null).map((s) => s.id).join();
       if (missing && looked !== p.id + missing) { looked = p.id + missing; api(`${base()}/review/look`, { method: 'POST', body: {} }).then((saved) => { if (project()?.id === saved.id) take(saved); }).catch((err) => console.error(err)); }
       const state = JSON.stringify([p.id, p.review, busy(), canMake(), newest()?.url, p.filmKey, p.scenes.map((s) => [s.title, s.narration])]);
-      if (state === shown) return;
+      later = state !== shown && plays();
+      if (state === shown || later) return;
       shown = state;
       draw();
     },
   };
+  return panel;
 }

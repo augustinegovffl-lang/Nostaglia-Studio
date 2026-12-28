@@ -30,27 +30,29 @@ const being = (who, looks = '', size = 'large') => ({ who, looks, where: 'middle
 const says = (...beings) => JSON.stringify(beings);
 
 test('what a small model says about a picture is read, however it writes it', () => {
-  assert.deepEqual(['a cat', 'kitten', 'man', 'an old woman', 'a man with a dog', 'flower'].map(kindOf), ['cat', 'cat', 'person', 'person', 'person', null]);
+  assert.deepEqual(['a cat', 'kitten', 'beaver', 'man', 'an old woman', 'a man with a dog', 'flower'].map(kindOf), ['cat', 'cat', 'wild', 'person', 'person', 'person', null]);
   assert.deepEqual(readLiving('```json\n[{"who": "cat", "looks": "orange fur", "where": "left", "size": "large"}]\n```').map((b) => [b.kind, b.looks]), [['cat', 'orange fur']]);
   assert.equal(readLiving('[{"who": "cat", "looks": "orange"}, {"who": "man", "looks": "blue co').length, 1, 'an answer that was cut off');
   assert.deepEqual(readLiving('[{"who": "cat"}, {"who": "flowers"}, {"who": "portrait of a man"}, {"who": "man", "size": "tiny"}]').map((b) => b.who), ['cat'], 'things, pictures and dots are nobody');
+  assert.deepEqual(readLiving('[{"who": "cat", "looks": "orange fur"}, {"who": "man", "looks": "dark hair, formal attire, portrait"}, {"who": "boy", "looks": "black-framed glasses"}]').map((b) => b.who), ['cat', 'boy'], 'somebody on the wall is nobody');
+  assert.deepEqual(readLiving('[{"who": "cat"}, {"who": "A dog"}, {"who": "man"}]', { cat: 'Yes.', dog: 'No.' }).map((b) => b.who), ['cat', 'man'], 'asked for the dog alone, it says that there is none');
   assert.deepEqual(readLiving('[]'), []);
   assert.equal(readLiving('I see a cat.'), null);
 });
 
 test('what it says is compared with the plan', () => {
-  const who = (...seen) => whoIsWrong(CAT, seen.map((b) => ({ ...b, kind: kindOf(b.who) })))?.what ?? null;
-  assert.equal(who(being('cat')), null);
+  const who = (...seen) => whoIsWrong(CAT, seen.map((b) => ({ ...b, kind: kindOf(b.who) }))).map((w) => w.what).join();
+  assert.equal(who(being('cat')), '');
   assert.equal(who(being('cat'), being('kitten')), 'twice');
   assert.equal(who(being('cat'), being('man')), 'stranger');
-  assert.equal(who(being('man')), 'stranger', 'somebody else instead of the cat');
+  assert.equal(who(being('man')), 'stranger,gone', 'somebody else instead of the cat');
   assert.equal(who(), 'gone');
-  assert.equal(whoIsWrong([], []), null);
-  assert.equal(whoIsWrong([{ name: 'Otto', looks: 'a tiny green snail' }, { name: 'Pim', looks: 'a snail with a red shell' }], [being('snail'), being('snail')].map((b) => ({ ...b, kind: 'snail' }))), null);
+  assert.deepEqual(whoIsWrong([], []), []);
+  assert.deepEqual(whoIsWrong([{ name: 'Otto', looks: 'a tiny green snail' }, { name: 'Pim', looks: 'a snail with a red shell' }], [being('snail'), being('snail')].map((b) => ({ ...b, kind: 'snail' }))), []);
   // Only what both of them name in other colours counts as other clothes.
   const boy = { name: 'the boy', looks: 'a bald boy in a teal hoodie and black trousers' };
   const worn = (looks) => !!dressedWrong(boy, [{ kind: 'person', who: 'boy', looks }]);
-  assert.deepEqual([worn('green hoodie, black pants'), worn('red jacket, black pants'), worn('a funny face'), worn('hoodie')], [false, true, false, false]);
+  assert.deepEqual([worn('green hoodie, black pants'), worn('red jacket, black pants'), worn('a funny face'), worn('hoodie'), worn('green hoodie, trousers, brown hair'), worn('turquoise hoodie, dark blue trousers')], [false, true, false, false, false, false], 'a colour belongs to what comes right after it, and its neighbours count as the same');
 });
 
 test('one odd moment is not enough for a hint, most of them are', () => {
@@ -60,6 +62,11 @@ test('one odd moment is not enough for a hint, most of them are', () => {
   assert.deepEqual(hints(two, one, two), ['twice']);
   assert.deepEqual(hints(two, 'no idea', 'no idea'), ['twice'], 'what could not be read does not count');
   assert.deepEqual(hints('?', '?', '?'), []);
+  const beside = (who, where) => says(being('cat', 'orange fur'), { ...being(who, 'brown fur', 'small'), where });
+  assert.deepEqual(hints(beside('dog', 'left'), beside('mouse', 'right'), one), [], 'somebody else in every moment is made up');
+  assert.deepEqual(hints(beside('dog', 'left'), beside('man', 'left'), one), []);
+  assert.deepEqual(hints(beside('dog', 'left'), one, beside('puppy', 'right')), ['stranger']);
+  assert.deepEqual(hints(beside('dog', 'left'), one, beside('beaver', 'left')), ['stranger'], 'an animal is easily taken for another one');
   assert.deepEqual(hintsFrom({ people: null, things: ['a red can'] }, [['no'], ['No.'], ['yes']].map((things) => ({ things }))).map((h) => h.text), ['It can\'t find a red can.']);
 });
 
@@ -87,7 +94,7 @@ test('it looks at every scene once, and only says what seems odd to it', async (
   assert.equal(p.review.eyes.left, 4);
   assert.ok(p.review.eyes.minutes >= 1);
   assert.deepEqual(p.review.scenes.map((s) => s.hints), [null, null, null, null]);
-  tools.setEyes([{ living: [otto], things: ['no'] }, { living: [otto, otto], things: [] }, { living: [otto], things: [] }, { living: [otto, being('man', 'grey suit')], things: [] }]);
+  tools.setEyes([{ living: [otto, being('dog', 'brown fur', 'small')], sure: { snail: 'Yes.', dog: 'No.' }, things: ['no'] }, { living: [otto, otto], things: [] }, { living: [otto], things: [] }, { living: [otto, being('man', 'grey suit')], things: [] }]);
   assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'look' })).status, 202);
   const end = await finished(id);
   assert.equal(end.run.status, 'done', end.run.error);
@@ -102,6 +109,7 @@ test('it looks at every scene once, and only says what seems odd to it', async (
   assert.equal(job.looks.length, 12, 'three moments of every clip');
   assert.ok(job.there.every((size) => size > 100));
   assert.ok(!JSON.stringify(job.looks.map((l) => l.asks[0])).includes('snail'), 'it is not told who should be there, because it likes to agree');
+  assert.ok(job.looks[0].asks[0].each.includes('{who}'), 'it is asked for everybody in its list again');
   assert.equal(p.review.eyes.left, 0);
   assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'look' })).status, 409);
 });
@@ -136,6 +144,42 @@ test('stopped in the middle, it knows what it saw and goes on from there', async
   assert.equal(end.run.status, 'failed');
   assert.match(end.run.error, /Gemma could not look: not enough memory/);
   assert.equal(end.p.review.eyes.left, 1);
+});
+
+test('after a video is finished it looks by itself, locks nothing, and makes room for whatever somebody starts', async () => {
+  const until = async (project, is) => { for (;;) { const p = (await call('GET', `/api/projects/${project}`)).body; if (is(p.review)) return p; await new Promise((r) => setTimeout(r, 40)); } };
+  const make = async (title) => {
+    tools.setAnswer(JSON.stringify({ ...SNAIL, title }));
+    return (await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'video' })).body.id;
+  };
+  process.env.NOSTALGIA_CALM = '0';
+  try {
+    // It gets stuck at the third scene, so there is time to do something else.
+    tools.setEyes(Array(4).fill({ living: [otto, otto], things: ['yes'] }), { stops: 2 });
+    const first = await make('A Third Race');
+    let p = await until(first, (r) => r.scenes.length && r.eyes?.now?.done === 2);
+    assert.deepEqual(p.review.scenes.map((s) => s.hints?.length ?? null), [1, 1, null, null]);
+    assert.deepEqual((await call('GET', '/api/status')).body.looking, { projectId: first, done: 2, total: 4 });
+    assert.equal((await runOf(first)).status, 'done', 'the video is finished, and nobody waits for Gemma');
+    assert.equal((await call('POST', `/api/projects/${first}/review`, { sceneId: p.scenes[0].id, state: 'kept' })).status, 200);
+    // Something else is started, on this video or on another one. It begins at once, and Gemma goes on when that is done.
+    const jobs = tools.looked().length;
+    tools.setEyes(Array(2).fill({ living: [otto], things: ['yes'] }));
+    assert.equal((await call('POST', `/api/projects/${first}/runs`, { kind: 'join' })).status, 202);
+    assert.equal((await finished(first)).run.status, 'done');
+    p = await until(first, (r) => r.eyes.left === 0 && !r.eyes.now);
+    assert.deepEqual(p.review.scenes.map((s) => s.hints.length), [1, 1, 0, 0]);
+    assert.equal(p.review.scenes[0].state, 'kept', 'what somebody said meanwhile stays');
+    assert.equal(tools.looked().length, jobs + 1, 'only the two scenes that were missing');
+    // Deleted while it looks.
+    tools.setEyes(Array(4).fill({ living: [otto], things: ['yes'] }), { slow: 0.3 });
+    const second = await make('A Fourth Race');
+    await until(second, (r) => r.eyes?.now?.done === 1);
+    assert.equal((await call('DELETE', `/api/projects/${second}`, {})).status, 200);
+    while ((await call('GET', '/api/status')).body.looking) await new Promise((r) => setTimeout(r, 40));
+  } finally {
+    delete process.env.NOSTALGIA_CALM;
+  }
 });
 
 test('what the page draws itself needs no second pair of eyes', async () => {
