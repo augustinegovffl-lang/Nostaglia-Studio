@@ -156,11 +156,12 @@ export function setRedrawn(project, id, file, options) {
 }
 // Under a large hat and behind a round belly the picture model leaves out what a scene needs later, such as the paw that pushes a vase.
 const PAWED = ['cat', 'dog', 'rabbit', 'mouse', 'bear', 'fox'];
-// The one clean picture of somebody or some place from the story.
+// The one clean picture of somebody or some place from the story. Turned to the side, a real-looking person stands there almost in
+// profile, and every scene needs the whole face. Words such as "no people" or "room for somebody" put a stranger into an empty place.
 export const sheetPrompt = ({ kind, name, description }, options) => [
   kind === 'place'
-    ? `${description.replace(/[.!]*$/, '')}. The place is empty: no people and no animals. Seen from a few steps away at eye level, with room for somebody in the middle.`
-    : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(description)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and turned a little to the side, with a calm face, on a plain light grey background with nothing else.`,
+    ? `${description.replace(/[.!]*$/, '')}. The place is deserted. Seen from a few steps away at eye level, with free space in the middle.`
+    : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(description)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${(kindOf(description) ?? kindOf(name)) === 'person' ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}, on a plain light grey background with nothing else.`,
   (kind === 'place' && LOOKS[options.look].place) || LOOKS[options.look].prompt, options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 

@@ -1,7 +1,8 @@
 // Stage 3, the storyboard planner. Gives every line one scene with a defined start, one action and an end, in one of a few places.
 // Gets the story with its lines. Gives scene.plan for every scene, see cleanPlan, and the words that the picture model reads.
 import { cleanMove, cleanSize, framing, MOVES } from './camera.js';
-import { alike, bare, fault, howMany, list, plain, sentence, shared } from './words.js';
+import { looksBack } from './direction.js';
+import { alike, bare, content, fault, howMany, list, plain, sentence, shared, wordsIn } from './words.js';
 
 const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const MOST = { who: 3, things: 4 };
@@ -28,7 +29,7 @@ const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- 
 - "size": "wide", "medium" or "close".
 - "camera": ${moves.map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
 - "why": why the scene is this close or why the camera moves, in a few words.
-- "feeling": what the face shows, in one or two words.
+- "feeling": what the face shows at the start, in one or two words.
 - "sound": what we hear from the action, in a few words. No speech and no music.`;
 
 // What the example in the prompt shows. A small model likes to carry it over into its own storyboard.
@@ -49,7 +50,7 @@ ${direction?.film.length ? `\nHow this kind of video is filmed:\n${direction.fil
 What makes it one film:
 - A scene starts where the scene before it ended. Whoever fell still lies there, what broke stays broken, and what somebody carries stays with them until they put it down.
 - The first scene already shows the strangest thing of the story, large and in plain view${firstPerson ? '' : ', with somebody from the list of characters in it'}.
-${firstPerson ? '' : '- The last scene shows somebody from that list too, and what is different for them now.\n'}- Show what the line says, never people who only stand and talk.
+${firstPerson ? '' : '- The last scene shows somebody from that list too, and what is different for them now.\n'}${looksBack(story) ? `- Line ${story.lines.length} is about today, many years later. It has a place of its own, where the viewer is now, with its own light.\n` : remembers ? '- A line about today, many years later, has a place of its own, where the viewer is now, with its own light.\n' : ''}- Show what the line says, never people who only stand and talk.
 ${careful.map((c) => `- ${c}\n`).join('')}${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
 - No readable words, no logos, no famous people, and nobody from existing films, shows or games.
 
@@ -90,7 +91,7 @@ export function readAgain(data, { plans, i, known }) {
   const now = plans[i];
   const next = cleanPlan({ ...now, ...raw, job: now.job, tells: now.tells, say: now.say });
   const people = known.people.map((p) => p.name);
-  return { ...next, place: called(next.place, known.places.map((p) => p.name)) ?? now.place, who: Array.isArray(raw.who) ? [...new Set(next.who.map((w) => called(w, people)).filter(Boolean))] : now.who };
+  return { ...next, things: next.things.filter((t) => paintable(t, known.people)), place: called(next.place, known.places.map((p) => p.name)) ?? now.place, who: Array.isArray(raw.who) ? [...new Set(next.who.map((w) => called(w, people)).filter(Boolean))] : now.who };
 }
 
 // The name of somebody as it is written in the list, for "Otto the snail" or "broom man".
@@ -98,6 +99,17 @@ function called(name, names) {
   const wanted = plain(name);
   if (!wanted) return null;
   return names.find((n) => plain(n) === wanted) ?? names.find((n) => { const own = plain(n).replace(/^(the|my|a|an) /, ''); return ` ${wanted} `.includes(` ${own} `) || ` ${own} `.includes(` ${wanted.replace(/^(the|my|a|an) /, '')} `); }) ?? null;
+}
+
+// Nobody can paint a smell, and a face is described on its own. "The smell of salt" is one, "a music box" is not.
+const UNSEEN = /^(smells?|scents?|odou?rs?|sounds?|noises?|voices?|silence|hum(ming)?|music|melod(y|ies)|songs?|echo(es)?|laughter|whispers?|feelings?|memor(y|ies)|warmth|atmosphere|mood|darkness|emptiness|nothing|expressions?|smiles?|frowns?|gaze|look)$/i;
+const WORN = /\b(worn|wear(s|ing)|on (his|her|their|its|.+['’]s?) (body|shoulders?|head|feet|chest|torso))\b/i;
+// An object for the picture. What somebody always wears belongs to them, see their looks: as an object it would seem to get lost in
+// the next scene.
+function paintable({ what, where }, people) {
+  if (UNSEEN.test(wordsIn(what.split(/ (?:of|from|with|in|on|at) /i)[0]).at(-1) ?? '')) return false;
+  const bareThing = what.replace(/\b(worn|wearing)\b/gi, '');
+  return !(WORN.test(`${what} ${where}`) && people.some((p) => shared(bareThing, p.looks).length >= content(bareThing).size));
 }
 
 const BODY = 'faces?|heads?|eyes?|hands?|paws?|arms?|legs?|feet|foot|back|ears?|noses?|mouths?|tails?|wings?|beaks?|shoulders?';
@@ -120,6 +132,7 @@ export function readBoard(data, story, { firstPerson = false } = {}) {
   let place = places[0]?.name ?? '';
   const plans = rows.map((row, i) => {
     const plan = cleanPlan({ ...row, job: lines[i].job, tells: lines[i].text, say: lines[i].say });
+    plan.things = plan.things.filter((t) => paintable(t, [...known, ...others]));
     // A scene that got lost shows what the line says, in the same place as the one before.
     if (!row) plan.start = lines[i].text;
     if (!Array.isArray(row?.who)) plan.who = meant(lines[i].text);
@@ -150,15 +163,20 @@ export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
   ].filter(Boolean).join(' ').slice(0, 900);
 }
 
+const ANYBODY = /\b(they|them|their|both|together|each other|he|him|his|she|her|hers|two|everybody)\b/i;
+
 export default {
   id: 'planner',
   name: 'Storyboard planner',
   gets: 'the finished lines and the characters',
   gives: 'for every scene a start, one action, an end, who is there, and where every object is',
-  input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim() || s.plan?.tells || '') }),
+  input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim() || s.plan?.tells || ''), back: looksBack(project.story) }),
   output: (project) => (project.scenes.length && project.scenes.every((s) => s.plan) ? project.scenes.map((s) => s.plan) : null),
-  check({ lines, places = [], people = [] }, plans) {
+  // back: whether the last line is about today and everything before it about another time.
+  check({ lines, places = [], people = [], back = false }, plans) {
     const found = [];
+    const last = plans.at(-1);
+    if (back && plans.length > 2 && last.place && plans.slice(0, -1).some((p) => p.place === last.place)) found.push(fault(`Line ${plans.length} is about today, but its scene is still in "${last.place}" from back then. Give it a place of its own, where the viewer is now.`, { at: plans.length - 1 }));
     // People stay for somebody and not for a room, and an ending is what has become of somebody.
     if (people.length && plans.length > 2) {
       if (!plans[0].who.length) found.push(fault(`Nobody is in the first scene. Show ${people[0]} at once, in the strangest moment of the story.`, { at: 0 }));
@@ -171,6 +189,9 @@ export default {
       if (missing.length) found.push(fault(`Scene ${i + 1} has no ${list(missing)}. Every scene needs a start, one action and an end.`, { at: i }));
       if (!p.place) found.push(fault(`Scene ${i + 1} does not say where it is.`, { at: i }));
       if (!p.who.length && !p.things.length) found.push(fault(`Nobody and nothing is named in scene ${i + 1}. Say who or what we see.`, { at: i }));
+      // The picture shows the start, so somebody who only comes up in the action has no place in it.
+      const lost = p.who.length > 1 && !ANYBODY.test(p.start) ? p.who.filter((w) => !shared(w, p.start).length) : [];
+      if (lost.length) found.push(fault(`Scene ${i + 1} does not say where ${list(lost)} ${lost.length > 1 ? 'are' : 'is'} when it starts. Everybody in a scene is there from its beginning.`, { at: i }));
       for (const t of p.things) if (!t.where) found.push(fault(`Scene ${i + 1} does not say where "${t.what}" is.`, { at: i }));
       if (howMany(p.end) > 3 && alike(p.start, p.end) > 0.9 && howMany(p.start) < howMany(p.end) * 1.5) found.push(fault(`Scene ${i + 1} ends exactly as it starts, so nothing happens in it.`, { at: i }));
     });

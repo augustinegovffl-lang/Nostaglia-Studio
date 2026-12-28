@@ -10,7 +10,7 @@ import { motionOf } from './animation.js';
 import { direct } from './camera.js';
 import { carryOn } from './continuity.js';
 import { againPrompt, boardPrompt, pictureOf, readAgain, readBoard } from './planner.js';
-import { JOBS } from './direction.js';
+import { JOBS, looksBack } from './direction.js';
 import { checkListener, choicePrompt, listenerPrompt, readChoice, readListener, readScript, storyPrompt } from './screenwriter.js';
 import { fault, list, sentence } from './words.js';
 
@@ -88,7 +88,7 @@ async function planScenes({ options, brief, story, careful }, { ask, spare, stop
   const check = ({ plans, places, others }) => {
     const all = [...[...everybody(story), ...others].map((p) => ({ kind: 'character', own: mine.includes(p.name.toLowerCase()), ...p })), ...places.map((p) => ({ kind: 'place', ...p }))];
     return [
-      ...planner.check({ lines, places, people: firstPerson ? [] : everybody(story).map((p) => p.name) }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
+      ...planner.check({ lines, places, people: firstPerson ? [] : everybody(story).map((p) => p.name), back: looksBack(story) }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
       ...animation.check({ seconds: plans.map(() => brief.seconds) }, plans), ...continuity.check({ lines }, plans),
     ];
   };

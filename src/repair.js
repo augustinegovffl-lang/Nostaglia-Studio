@@ -28,15 +28,20 @@ const inIt = (scene, asset) => ` ${scene.visual.toLowerCase()} `.includes(asset.
 const spotted = (said) => ['wrong', 'again'].includes(said?.state);
 
 // The character or place whose own picture is to blame, with the reason, or null. It is, when it looks wrong in more than one scene, or
-// when nobody could draw it twice from its description.
+// when nobody could draw it twice from its description. A place is also to blame when there is somebody too many in more than one of its
+// scenes: the picture model likes to put a person into an empty place, and then every scene copies that one.
 function badSheet(project, scene, mistakes) {
-  const kinds = [mistakes.some((id) => ['look', 'twice'].includes(id)) && 'character', mistakes.includes('place') && 'place'];
+  const has = (...ids) => ids.some((id) => mistakes.includes(id));
+  const kinds = [has('look', 'twice') && 'character', has('place', 'twice') && 'place'];
   const drawn = (project.assets ?? []).filter((a) => a.written && kinds.includes(a.kind) && isDrawnHere(a) && inIt(scene, a));
   for (const asset of drawn) {
-    const wrong = asset.kind === 'place' ? 'place' : 'look';
+    const wrong = asset.kind === 'character' ? 'look' : has('place') ? 'place' : 'twice';
     const others = project.scenes.filter((s) => s === scene || (inIt(s, asset) && spotted(project.review?.[s.id]) && project.review[s.id].mistakes?.includes(wrong)));
-    if (mistakes.includes(wrong) && others.length > 1) return { asset: asset.id, why: `${asset.name} ${asset.kind === 'place' ? 'is' : 'looks'} wrong in ${others.length} scenes, so the picture that they all copy is not clear enough.` };
-    const thin = consistency.check({ scenes: [] }, [{ ...asset, looks: asset.description ?? '', own: false }])[0];
+    if (has(wrong) && others.length > 1) {
+      return { asset: asset.id, why: wrong === 'twice' ? `The people are wrong in ${others.length} scenes in ${asset.name}, so there may be somebody in the picture of the empty place that they all copy.`
+        : `${asset.name} ${asset.kind === 'place' ? 'is' : 'looks'} wrong in ${others.length} scenes, so the picture that they all copy is not clear enough.` };
+    }
+    const thin = wrong !== 'twice' && consistency.check({ scenes: [] }, [{ ...asset, looks: asset.description ?? '', own: false }])[0];
     if (thin) return { asset: asset.id, thin: true, why: thin.text };
   }
   return null;

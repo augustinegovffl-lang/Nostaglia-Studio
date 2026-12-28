@@ -130,7 +130,7 @@ test('characters and a style picture reach only the shots of their own video', a
   assert.match(jobs[0].prompt, /^Turn the person in image 1 into an original made character/);
   assert.match(jobs[1].prompt, /^a tiny blue snail\. This is Mo, one single figure/);
   assert.ok(!jobs[1].image, 'Mo is drawn from words alone');
-  assert.match(jobs[2].prompt, /^A small shop with green shelves.*The place is empty/);
+  assert.match(jobs[2].prompt, /^A small shop with green shelves.*The place is deserted/);
   assert.match(jobs[3].prompt, /^Image 1 shows Rex\..*Image 2 shows Mo alone\. There is exactly one Mo.*Image 3 shows the place, the shop.*Use image 4 only as the reference for the art style.*Rex: red dragon\. Mo: a tiny blue snail\. the shop: A small shop/);
   assert.match(jobs[4].prompt, /^Image 1 shows the place, the shop, while nobody is there\..*Use image 2 only as the reference for the art style/);
   // A new description makes only that character's pictures out of date.

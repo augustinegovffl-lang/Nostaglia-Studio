@@ -296,6 +296,33 @@ test('the clean picture of an animal shows the paws that a scene needs later', a
   for (const other of ['a tiny blue snail with a hat', 'a tall man with a cat on his arm', 'a boxy yellow robot']) assert.match(words(other), /whole from top to bottom, standing/);
 });
 
+test('in a first-person picture, only the hands of the viewer count as theirs', async () => {
+  const { picturePrompt } = await import('../src/storyboard.js');
+  const mine = (visual) => /viewer's own hands are in/.test(picturePrompt({ visual }, { kind: 'idea', look: 'real', firstPerson: true }));
+  for (const text of ['My hands hold a red bucket.', 'Two hands unwrap a chocolate bar.', "The viewer's hands hold the rope.", 'He lays the brush in my hand.', 'Her hand lies in my hands.']) assert.ok(mine(text), text);
+  for (const text of ['My grandfather holds a brush in his hand.', "A brush in my grandfather's old hands.", 'My brother runs, bucket in hand.', 'A hand-painted sign.', 'A second-hand radio.']) assert.ok(!mine(text), text);
+});
+
+test('the clean picture of a person shows the whole face', async () => {
+  const { sheetPrompt } = await import('../src/assets.js');
+  const words = (name, description) => sheetPrompt({ kind: 'character', name, description }, { look: 'real' });
+  for (const [name, looks] of [['Elias', 'a man of sixty, short, grey suit'], ['my grandfather', 'small, always in a faded blue sweater'], ['Agnes', 'a round baker with grey hair']]) {
+    assert.match(words(name, looks), /standing in the middle and looking at the viewer, with a calm face in full view, on a plain/, name);
+  }
+  assert.match(words('Biscuit', 'a round orange cat'), /standing in the middle and turned a little to the side, with a calm face, on a plain/);
+});
+
+// With "no people and no animals" and "room for somebody in the middle", a stranger sat in the empty cinema, and every scene copied him.
+test('the words for an empty place name nobody', async () => {
+  const { sheetPrompt } = await import('../src/assets.js');
+  const { LOOKS } = await import('../src/storyboard.js');
+  for (const look of Object.keys(LOOKS).filter((id) => !LOOKS[id].stage)) {
+    const words = sheetPrompt({ kind: 'place', name: 'the cinema', description: 'a dark cinema with red velvet seats.' }, { look });
+    assert.match(words, /^a dark cinema with red velvet seats\. The place is deserted\. Seen from a few steps away at eye level/);
+    assert.doesNotMatch(words, /\b(people|person|animals?|somebody|anybody|nobody|man|woman|child(ren)?)\b/i, look);
+  }
+});
+
 test('the picture of a place asks for nothing that has a face', async () => {
   const { sheetPrompt } = await import('../src/assets.js');
   const { LOOKS, picturePrompt } = await import('../src/storyboard.js');
@@ -367,12 +394,40 @@ test('the first and the last scene show somebody from the story', () => {
   assert.doesNotMatch(check([empty, plan(), empty], []), /Nobody is in the/, 'what somebody sees with their own eyes needs nobody');
 });
 
+test('nobody has to paint a smell, and what somebody always wears cannot get lost', () => {
+  const story = readScript(exampleFor({ shape: 'always', remembers: true, firstPerson: true }).answer, 6, 'always');
+  story.who = { name: 'my grandfather', looks: "a small man, always wearing a faded blue fisherman's sweater" };
+  const things = [
+    { what: 'The smell of salt and wood', where: 'permeating the air' }, { what: 'distant voices', where: 'behind the door' }, { what: 'a surprised expression', where: 'on his face' },
+    { what: "a faded blue fisherman's sweater", where: "worn on my grandfather's shoulders" }, { what: 'a music box', where: 'on the shelf' },
+  ];
+  const kept = (all) => readBoard({ scenes: story.lines.map((_, i) => ({ line: i + 1, who: ['my grandfather'], things: all, start: 'My grandfather sits by the window.' })) }, story, { firstPerson: true }).plans[0].things.map((t) => t.what);
+  assert.deepEqual([kept(things.slice(0, 3)), kept(things.slice(3))], [[], ['a music box']]);
+  assert.deepEqual(kept([{ what: 'his blue sweater', where: 'on a hook behind the door' }]), ['his blue sweater'], 'taken off, it is a thing like any other');
+});
+
+test('a memory ends today, in a place of its own', () => {
+  const today = readScript(exampleFor({ shape: 'always', remembers: true, firstPerson: true }).answer, 6, 'always');
+  const prompt = (story) => boardPrompt({ story, firstPerson: true, style: 'real life', brief: { what: 'memories', seconds: 5, remembers: true, wishes: [] } }).system;
+  assert.match(prompt(today), /Line 6 is about today, many years later\. It has a place of its own/);
+  // Another way of telling may end today or not, so there it is only said for the case that it does.
+  assert.match(prompt({ ...today, shape: 'plan' }), /- A line about today, many years later, has a place of its own/);
+  const plans = [plan({ place: 'the dock' }), plan({ place: 'the boat' }), plan({ place: 'the dock' })];
+  assert.match(told(planner.check({ lines: [], back: true }, plans)), /Line 3 is about today, but its scene is still in "the dock" from back then/);
+  assert.equal(told(planner.check({ lines: [], back: true }, [...plans.slice(0, 2), plan({ place: 'the hallway today' })])), '');
+  assert.equal(told(planner.check({ lines: [] }, plans)), '');
+});
+
 test('every scene needs a start, an action, an end, and a place for every object', () => {
   const found = told(planner.check({ lines: [] }, [plan({ end: '' }), plan({ things: [{ what: 'a cup' }] }), plan({ place: '' }), plan({ start: 'Otto sits calmly on the red counter.', end: 'Otto sits calmly on the red counter.' })]));
   assert.match(found, /Scene 1 has no "end"/);
   assert.match(found, /Scene 2 does not say where "a cup" is/);
   assert.match(found, /Scene 3 does not say where it is/);
   assert.match(found, /Scene 4 ends exactly as it starts/);
+  // The picture shows the start, so two people need two places in it.
+  const two = (start) => told(planner.check({ lines: [] }, [plan({ who: ['Otto', 'Clara'], start })]));
+  assert.match(two('Otto sits alone in the last row.'), /Scene 1 does not say where Clara is when it starts/);
+  for (const start of ['Otto sits in the last row, and Clara stands behind him.', 'They sit in the last row.', 'Otto holds her hand in the last row.']) assert.equal(two(start), '', start);
 });
 
 test('the picture names everybody once and says who else is not there', () => {
@@ -399,6 +454,11 @@ test('neighbouring scenes are never equally close, and the camera never goes bac
   assert.equal(told(camera.check({ scenes: right }, right)), '');
 });
 
+test('a scene without any light is caught, because its picture would be black', () => {
+  const dark = (start) => told(camera.check({ scenes: [plan({ start })] }, [plan({ start })]));
+  for (const start of ['The cinema is completely dark after the bulb exploded.', 'Otto sits alone in the darkness and looks lost.', 'The lights are out, and the room is totally dark.']) assert.match(dark(start), /Scene 1 is so dark that its picture would be black/, start);
+  for (const start of ['The cinema is completely dark, and only the green glow of a sign falls on the seats.', 'Otto still sits in the dark cinema and looks up.', 'A nearly black cat sits on the white sofa.', 'Five fishing boats sail in the dark.']) assert.equal(dark(start), '', start);
+});
 test('one movement a scene, only in words that say what does happen', () => {
   assert.equal(motionOf(plan({ camera: 'push in', sound: 'a clink' }), { names: ['Otto'] }), 'Otto pushes a cup. The camera slowly moves closer. At the end, the cup lies on the floor. A clink.');
   assert.match(motionOf(plan({ camera: 'pan left' }), { firstPerson: true }), /The view slowly turns to the left/);

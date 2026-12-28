@@ -262,10 +262,12 @@ export function cleanYear(value) {
 }
 export const yearIn = (text) => cleanYear(/\b(19\d\d|20[0-3]\d)\b/.exec(text)?.[1]);
 
+// "In his hand" and "my grandfather's hands" are somebody else's. Only "my hands" or "two hands" are those of the viewer.
+const NOT_MINE = /(?:\b(?:his|her|their|its)|(?<!viewer)['’]s) (?:\p{L}+ ){0,2}hands?\b|\bin hand\b|-hands?\b|\bhand(?:-| side)/giu;
 function pointOfView(options, visual) {
   if (!options.firstPerson) return '';
   // Half-seen hands and legs come out misshapen, so show hands clearly or not at all.
-  const hands = /\bhands?\b/i.test(visual)
+  const hands = /\bhands?\b/i.test(visual.replace(NOT_MINE, ' '))
     ? `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`
     : "None of the viewer's own body is in the picture.";
   return `First-person view through the viewer's own eyes, at eye level. ${hands} The viewer's face and legs are never seen.`;

@@ -68,6 +68,15 @@ test('a character who looks wrong in more than one scene is drawn again first', 
   assert.equal(why(p, { mistakes: ['look'] }).step, 'picture');
 });
 
+test('somebody too many in several scenes of one place comes from the picture of the empty place', () => {
+  const p = film([plan(), plan({ size: 'close' })], { review: { s1: { state: 'wrong', mistakes: ['twice'] } } });
+  const cause = why(p, { mistakes: ['twice'] });
+  assert.deepEqual([cause.step, cause.asset], ['sheet', 'hill']);
+  assert.match(cause.why, /^The people are wrong in 2 scenes in the hill, so there may be somebody in the picture of the empty place/);
+  assert.equal(why(p, { mistakes: ['twice'], from: 'later' }).step, 'clip', 'who only comes in later was not copied');
+  assert.equal(why(p, { mistakes: ['twice'], tried: ['sheet'] }).step, 'picture');
+});
+
 test('a plan that can not work is planned again, and a good picture stays', () => {
   const p = film([plan({ action: 'Otto runs and jumps and then falls and gets up and then waves and shouts, and looks at the bird while the wind blows the ribbon away over the hill and the posts.' }), plan({ size: 'close' })]);
   const cause = why(p, { mistakes: ['move'] });

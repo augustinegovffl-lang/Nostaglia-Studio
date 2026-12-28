@@ -161,6 +161,8 @@ export const SHAPES = {
   },
 };
 export const shapeOf = (story) => SHAPES[story?.shape] ?? SHAPES.plan;
+// Whether the story is long ago, and only its last line is about today.
+export const looksBack = (story) => shapeOf(story).parts.ending === LOOK_BACK;
 // The part of the plan that a line tells, when it has another name than the job of the line.
 export const FIRST = { question: 'hook', always: 'hook', dare: 'hook' };
 

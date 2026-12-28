@@ -36,6 +36,14 @@ export function cleanMove(word) {
   return 'still';
 }
 
+// A picture model paints a room that is "completely dark" as a black picture. In films there is always some light left. Boats that sail
+// "in the dark" only sail at night.
+const ENDS = '(?=[.,;:!?]|$| (?:and|while|with|as|but|until|after|because|now|again|when|behind|around|next|beside|under|on|at) )';
+const DARK = new RegExp(`\\b(?:(?:completely|totally|entirely|fully|utterly|pitch|almost|nearly) (?:dark(?! ?(?:blue|green|red|brown|gr[ae]y))|black${ENDS})|pitch-(?:dark|black)|(?:total|complete|utter|pitch) (?:darkness|blackness)|in (?:the )?darkness)`, 'i');
+const LIGHT = /\b(lights?|lit|lamps?|glow\w*|shin\w+|gleam\w*|flicker\w*|moon\w*|stars?|candles?|lanterns?|flames?|fire\w*|torch\w*|flashlights?|headlights?|beams?|rays?|sparks?|sun\w*|dawn|dusk|neon)\b/i;
+const OUT = /\b(lights?|lamps?|candles?|lanterns?|flames?|fire|torch\w*|flashlights?|sun)\b[^.,;]{0,24}\b(out|off|gone|dead|broken|dark|black)\b|\b(no|without( any)?|any) (lights?|lamps?|candles?|moon\w*|stars?)\b/gi;
+export const isBlack = ({ start = '' }) => DARK.test(start) && !LIGHT.test(start.replace(OUT, ''));
+
 export const framing = ({ size, who = [] }) => SEEN[size ?? 'medium'](list(who));
 // Through the viewer's own eyes there is no camera, only a head that turns.
 export const moving = ({ camera }, firstPerson) => (firstPerson ? (camera === 'still' ? '' : MOVES[camera].replace('The camera', 'The view')) : MOVES[camera] ?? MOVES.still);
@@ -91,6 +99,7 @@ export default {
       if (together(scenes[i - 1], scenes[i]) && shots[i - 1].size === size) found.push(fault(`Scenes ${i} and ${i + 1} show the same characters in the same place from the same distance, so the cut looks like a mistake. Come closer or go further away.`, { at: i }));
       if (i > 1 && shots[i - 1].size === size && shots[i - 2].size === size) found.push(fault(`Scenes ${i - 1} to ${i + 1} are all equally close. Change one of them.`, { at: i }));
       if (shots[i - 1] && OPPOSITE[camera] === shots[i - 1].camera && scenes[i - 1]?.place === scenes[i]?.place) found.push(fault(`The camera goes one way in scene ${i} and straight back in scene ${i + 1}.`, { at: i }));
+      if (scenes[i] && isBlack(scenes[i])) found.push(fault(`Scene ${i + 1} is so dark that its picture would be black. Say what gives a little light there, and what it falls on.`, { at: i }));
     });
     const odd = direction ? shots.map((s, i) => (direction.moves.includes(s.camera) ? -1 : i)).filter((i) => i >= 0) : [];
     if (odd.length) found.push(fault(`In this kind of video the camera does not do "${shots[odd[0]].camera}", as in ${scenesAt(odd)}. Choose one of: ${direction.moves.join(', ')}.`, { at: odd[0] }));
