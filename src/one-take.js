@@ -202,7 +202,9 @@ async function handover({ project, before, hero, paint, tell, tries }) {
     await keepPlace(at(project, raw), at(project, frame), at(project, file), { also: hero, size: GIVE });
     // The can hides the chest, so of the clothes only the legs are compared. Without anything new in his arms there is no can.
     const seen = await compare(project, frame, file, hero, { dressed: at(project, frame), chest: false, last: at(project, file) });
-    if (looksRight(seen) && (!seen || seen.frames[1].there !== undefined)) return file;
+    if (!seen) return file;
+    if (!looksRight(seen) || seen.frames[1].there === undefined) continue;
+    if (sameFace(seen) || await putBack(project, file, frame, seen)) return file;
   }
   return null;
 }
@@ -232,11 +234,10 @@ async function dress({ project, version, hero, paint, tell, seed }) {
     const seen = await compare(project, frame, file, hero, { dressed: at(project, file), chest: true });
     if (!seen) break;
     if (!looksRight(seen)) continue;
-    const [was, now] = seen.frames.map((f) => peopleIn(f)[0]);
     // Both show the same moment, so even a small difference counts.
-    const needed = was?.wears > 0.7;
-    // Only the clothes were wrong, so the film's own face stays, unless the new body belongs somewhere else.
-    if (needed && inPlace(was, now)) await keepHead(at(project, file), at(project, frame), at(project, file), was, GIVE);
+    const needed = peopleIn(seen.frames[0])[0]?.wears > 0.7;
+    // Only the clothes were wrong, but the model paints the face again as well, so the film's own one comes back.
+    if (needed && !await putBack(project, file, frame, seen) && !sameFace(seen)) continue;
     return { file: needed ? file : frame, needed, ...about };
   }
   return { file: null, needed: false, failed: true, ...about };
@@ -244,17 +245,17 @@ async function dress({ project, version, hero, paint, tell, seed }) {
 
 // A painted picture next to the one that it was painted on, or null when nothing can look at them here.
 const compare = (project, frame, file, hero, more) => watchClip({ pictures: [frame, file].map((f) => at(project, f)), hero, covered: true, ...more });
-// Whether a face is where the other one is and as large, so that it can take its place.
-const inPlace = (a, b) => Math.hypot((a.x + a.w / 2 - b.x - b.w / 2) * GIVE.width, (a.y + a.h / 2 - b.y - b.h / 2) * GIVE.height) < 0.12 * a.w * GIVE.width && b.h / a.h > 0.85 && b.h / a.h < 1.18;
-// The same character in the same spot and the same place, in the clothes that it should wear, and nobody else.
+// Whether the painted hero has the film's face, and the head from the film on the painted body, if it fits.
+const sameFace = ({ frames }) => { const [a, b] = frames.map((f) => peopleIn(f)[0]?.other ?? 0); return b < asBefore(a); };
+const putBack = (project, file, frame, { frames }) => keepHead(at(project, file), at(project, frame), at(project, file), peopleIn(frames[0])[0], GIVE);
+// Somebody in the same spot and the same place, in the clothes that the hero should wear, and nobody else.
 function looksRight(seen) {
-  if (!seen) return true;
   const [before, now] = seen.frames.map((f) => peopleIn(f));
   if (now.length > Math.max(1, before.length) || (seen.frames[1].place ?? 1) < 0.8) return false;
   if (!before.length || !now.length) return !seen.hero;
   const [a, b] = [before[0], now[0]];
   const moved = Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
-  return moved < 0.12 && b.h / a.h > 0.7 && b.h / a.h < 1.4 && (b.other ?? 0) < asBefore(a.other) && (b.wears ?? 0) < 1;
+  return moved < 0.12 && b.h / a.h > 0.7 && b.h / a.h < 1.4 && (b.wears ?? 0) < 1;
 }
 
 // ---------- Filming a part ----------

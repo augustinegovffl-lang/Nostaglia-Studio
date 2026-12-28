@@ -328,59 +328,96 @@ export async function keepPlace(picture, place, target, { most = Infinity, also 
 // is taken from the picture before. It is cut out where both pictures look the same, such as in the sky around the hair and across the
 // chin or the neck, so that nobody sees where one ends and the other begins.
 // face: where the finder sees it in the picture before, { x, y, w, h } as parts of the picture.
+// Returns whether it fits. When the cut would show, nothing is written.
+const SHOWS = 16; // levels between the two pictures along the cut
 export async function keepHead(picture, before, target, face, size = USUAL) {
   const { width: W, height: H } = size;
   const [now, was] = await Promise.all([read(picture, size), read(before, size)]);
-  const s = 2;
-  const [w, h] = [W / s, H / s];
-  const apart = new Float32Array(w * h);
-  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) for (let c = 0, i = (y * W + x) * 3; c < 3; c += 1, i += 1) apart[(y / s | 0) * w + (x / s | 0)] += Math.abs(now[i] - was[i]) / (s * s);
-  const differs = soften(apart, w, h, 1, 2);
-  // A line around the face, with one distance for every direction. It never cuts through the eyes, the nose or the mouth, and has room to
-  // go around hair and hats, also around a new one that is larger.
-  const [cx, cy, fw, fh] = [(face.x + face.w / 2) * w, (face.y + face.h / 2) * h, face.w * w, face.h * h];
-  const [TURNS, STEPS, BEND] = [720, 160, 4];
-  const range = (dx, dy) => [[0.56, 0.42], [2, dy < 0 ? 2 : 0.95]].map(([wide, high]) => 1 / Math.hypot(dx / (wide * fw), dy / (high * fh)));
-  const differ = Array.from({ length: TURNS }, (_, t) => {
-    const [dx, dy] = [Math.cos((t / TURNS) * 2 * Math.PI), Math.sin((t / TURNS) * 2 * Math.PI)];
-    const [near, far] = range(dx, dy);
-    return Float32Array.from({ length: STEPS }, (__, k) => {
-      const r = near + ((far - near) * k) / (STEPS - 1);
-      const [x, y] = [Math.round(cx + dx * r), Math.round(cy + dy * r)];
-      // Where it makes no difference, it stays close to the head.
-      return k / STEPS + (x < 0 || y < 0 || x >= w || y >= h ? 0 : differs[y * w + x]);
-    });
-  });
-  // The cheapest way around. It goes around twice, so that it ends where it began.
-  const best = (costs, k) => {
-    let at = k;
-    for (let n = Math.max(0, k - BEND); n <= Math.min(STEPS - 1, k + BEND); n += 1) if (costs[n] + Math.abs(n - k) < costs[at] + Math.abs(at - k)) at = n;
-    return at;
-  };
-  const costs = [differ[0]];
-  for (let t = 1; t < TURNS * 2; t += 1) {
-    const last = costs[t - 1];
-    costs.push(Float32Array.from(differ[t % TURNS], (v, k) => { const n = best(last, k); return v + last[n] + Math.abs(n - k); }));
+  const around = { x: (face.x + face.w / 2) * W, y: (face.y + face.h / 2) * H, wide: face.w * W, high: face.h * H };
+  const { right, down, scale, reach, seam } = bestCut(now, was, around, size);
+  if (seam > SHOWS) return false;
+
+  // How far every spot of the new picture is from the middle of the face, as large as it was before.
+  const back = (x, y) => [(x - around.x - right) / scale, (y - around.y - down) / scale];
+  const half = { width: W / 2, height: H / 2 };
+  const mask = new Float32Array(half.width * half.height);
+  for (let y = 0; y < half.height; y += 1) for (let x = 0; x < half.width; x += 1) {
+    const [dx, dy] = back(x * 2 + 1, y * 2 + 1);
+    if (Math.hypot(dx, dy) <= reach(dx, dy)) mask[y * half.width + x] = 1;
   }
-  const line = new Float32Array(TURNS);
-  for (let t = TURNS * 2 - 1, k = costs[t].indexOf(Math.min(...costs[t])); t >= TURNS / 2; t -= 1) {
-    if (t < TURNS * 1.5) line[t % TURNS] = k / (STEPS - 1);
-    k = best(costs[t - 1], k);
-  }
-  const inside = new Float32Array(w * h);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-    const [dx, dy] = [x - cx, y - cy];
-    const r = Math.hypot(dx, dy) || 1;
-    const [near, far] = range(dx / r, dy / r);
-    if (r <= near + (far - near) * line[Math.floor((Math.atan2(dy, dx) / (2 * Math.PI)) * TURNS + TURNS) % TURNS]) inside[y * w + x] = 1;
-  }
-  const soft = soften(inside, w, h, 1, 2);
+  const soft = soften(mask, half.width, half.height, 1, 2);
   const out = Buffer.from(now);
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-    const m = spread(soft, { width: w, height: h }, x, y, size);
-    for (let c = 0, i = (y * W + x) * 3; m && c < 3; c += 1, i += 1) out[i] = Math.round(now[i] * (1 - m) + was[i] * m);
+    const m = spread(soft, half, x, y, size);
+    if (!m) continue;
+    const [dx, dy] = back(x + 0.5, y + 0.5);
+    const [px, py] = [Math.min(W - 1.001, Math.max(0, around.x + dx - 0.5)), Math.min(H - 1.001, Math.max(0, around.y + dy - 0.5))];
+    const [a, b, i, o] = [px % 1, py % 1, ((py | 0) * W + (px | 0)) * 3, (y * W + x) * 3];
+    for (let c = 0; c < 3; c += 1) {
+      const head = (was[i + c] * (1 - a) + was[i + 3 + c] * a) * (1 - b) + (was[i + W * 3 + c] * (1 - a) + was[i + W * 3 + 3 + c] * a) * b;
+      out[o + c] = Math.round(now[o + c] * (1 - m) + head * m);
+    }
   }
   await write(out, target, size);
+  return true;
+}
+
+// The line around the face on which the two pictures differ least. The new body may be a little further on or larger, so the head is also
+// tried in other places and sizes. Returns how far it moves, in pixels, and grows, how far the line is from the middle of the face in any
+// direction, and how much the pictures differ along it.
+function bestCut(now, was, { x: cx, y: cy, wide, high }, size) {
+  const s = 4;
+  const small = { width: size.width / s, height: size.height / s };
+  const shrink = (pixels) => {
+    const sums = [0, 1, 2].map(() => new Float32Array(small.width * small.height));
+    for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) for (let c = 0; c < 3; c += 1) sums[c][(y / s | 0) * small.width + (x / s | 0)] += pixels[(y * size.width + x) * 3 + c] / (s * s);
+    return sums.map((v) => soften(v, small.width, small.height, 1, 1));
+  };
+  const [a, b] = [shrink(now), shrink(was)];
+  const colour = (from, x, y) => (x >= 0 && y >= 0 && x < size.width && y < size.height ? from.map((v) => spread(v, small, x, y, size)) : null);
+
+  // It never goes through the eyes, the nose or the mouth, and has room to go around hair and hats, also around a new one that is larger.
+  const [TURNS, STEPS, BEND] = [360, 80, 2];
+  const range = (dx, dy) => [[0.56, 0.42], [2, dy < 0 ? 2 : 0.95]].map(([w, h]) => 1 / Math.hypot(dx / (w * wide), dy / (h * high)));
+  const spots = Array.from({ length: TURNS }, (_, t) => {
+    const [dx, dy] = [Math.cos((t / TURNS) * 2 * Math.PI), Math.sin((t / TURNS) * 2 * Math.PI)];
+    const [near, far] = range(dx, dy);
+    return Array.from({ length: STEPS }, (__, k) => { const r = near + ((far - near) * k) / (STEPS - 1); return { dx: dx * r, dy: dy * r, before: colour(b, cx + dx * r, cy + dy * r) }; });
+  });
+  const cheapest = (costs, k) => {
+    let at = k;
+    for (let n = Math.max(0, k - BEND); n <= Math.min(STEPS - 1, k + BEND); n += 1) if (costs[n] + 2 * Math.abs(n - k) < costs[at] + 2 * Math.abs(at - k)) at = n;
+    return at;
+  };
+  const cut = (right, down, scale) => {
+    const differs = spots.map((list) => Float32Array.from(list, ({ dx, dy, before }, k) => {
+      const after = before && colour(a, cx + right + dx * scale, cy + down + dy * scale);
+      // Where it makes no difference, the line stays close to the head.
+      return k / STEPS + (after ? after.reduce((sum, v, c) => sum + Math.abs(v - before[c]), 0) : 0);
+    }));
+    // Twice around, so that it ends where it began.
+    const costs = [differs[0]];
+    for (let t = 1; t < TURNS * 2; t += 1) costs.push(Float32Array.from(differs[t % TURNS], (v, k) => { const n = cheapest(costs[t - 1], k); return v + costs[t - 1][n] + 2 * Math.abs(n - k); }));
+    const line = new Float32Array(TURNS);
+    let sum = 0;
+    for (let t = TURNS * 2 - 1, k = costs[t].indexOf(Math.min(...costs[t])); t >= TURNS / 2; t -= 1) {
+      if (t < TURNS * 1.5) { line[t % TURNS] = k / (STEPS - 1); sum += differs[t % TURNS][k]; }
+      k = cheapest(costs[t - 1], k);
+    }
+    // It only moves for something that can be seen.
+    const seam = sum / TURNS;
+    return { right, down, scale, line, seam, cost: seam + 15 * (Math.abs(scale - 1) + Math.hypot(right / wide, down / high)) };
+  };
+  // First in large steps, then in small ones around the best.
+  const search = (from, scales, across, along) => scales.flatMap((k) => across.flatMap((x) => along.map((y) => cut(from.right + x * wide, from.down + y * high, from.scale + k)))).reduce((one, two) => (two.cost < one.cost ? two : one));
+  const rough = search({ right: 0, down: 0, scale: 1 }, [-0.08, -0.04, 0, 0.04, 0.08, 0.12], [-0.08, 0, 0.08], [-0.08, -0.04, 0, 0.04, 0.08]);
+  const found = search(rough, [-0.02, 0, 0.02], [-0.04, 0, 0.04], [-0.02, 0, 0.02]);
+  const reach = (dx, dy) => {
+    const r = Math.hypot(dx, dy) || 1;
+    const [near, far] = range(dx / r, dy / r);
+    return near + (far - near) * found.line[Math.floor((Math.atan2(dy, dx) / (2 * Math.PI)) * TURNS + TURNS + 0.5) % TURNS];
+  };
+  return { ...found, reach };
 }
 
 // Between the fingers and along the can, scraps of the pale wall can stay in the cut-out. Under a sunset they shine white. They take the

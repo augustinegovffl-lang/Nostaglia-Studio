@@ -160,7 +160,8 @@ test('in new clothes the hero keeps the face from the film, and nothing of the o
   const frame = draw('film-head', s, '0x406020', ['0xe0b090', 200, 200, 100, 100], eye(225, 235), eye(265, 235), ['0xc02020', 195, 170, 110, 40], ['0xf0f0f0', 180, 300, 140, 200]);
   const painted = draw('new-head', s, '0x406020', ['0xd8a888', 196, 192, 106, 106], eye(222, 224), eye(268, 224), ['0x2040c0', 190, 160, 118, 40], ['0x208040', 180, 298, 140, 202]);
   const target = path.join(dir, 'head.png');
-  await keepHead(painted, frame, target, { x: 200 / 504, y: 200 / 896, w: 100 / 504, h: 100 / 896 }, { width: 504, height: 896 });
+  const [face, size] = [{ x: 200 / 504, y: 200 / 896, w: 100 / 504, h: 100 / 896 }, { width: 504, height: 896 }];
+  assert.equal(await keepHead(painted, frame, target, face, size), true);
   const near = (x, y, want, why) => { const now = colourAt(target, x, y); assert.ok(now.every((v, i) => Math.abs(v - want[i]) < 16), `${why}: ${now} is not ${want}`); };
   near(240, 175, [0xc0, 0x20, 0x20], 'the cap');
   near(240, 262, [0xe0, 0xb0, 0x90], 'the face');
@@ -169,12 +170,17 @@ test('in new clothes the hero keeps the face from the film, and nothing of the o
   near(240, 400, [0x20, 0x80, 0x40], 'the new jumper');
   near(240, 140, [0x40, 0x60, 0x20], 'nothing is left of the higher cap');
   near(20, 20, [0x40, 0x60, 0x20], 'the place');
+  // Nothing fits when everything around the head is different too.
+  const elsewhere = draw('elsewhere', s, '0xe0e0ff', ['0xd8a888', 196, 192, 106, 106]);
+  assert.equal(await keepHead(elsewhere, frame, path.join(dir, 'none.png'), face, size), false);
+  assert.equal(fs.existsSync(path.join(dir, 'none.png')), false);
 });
 
 // ---------- Filming ----------
 // A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
 // 'two' for a second person, 'no can' for a painted picture without anything new in it, 'other' when the clothes become others in a clip,
-// 'lost' when the can vanishes in it, or 'broken' when nothing can be said about it.
+// 'lost' when the can vanishes in it, 'new face' when somebody has another face in the painted picture and the clothes were wrong before, or
+// 'broken' when nothing can be said about it.
 const says = path.join(dir, 'says.json');
 const log = path.join(dir, 'looked.json');
 fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
@@ -196,7 +202,7 @@ const pair = job.frames.length === 2;
 const right = (i) => pair && (job.last ? !i : i);
 const there = (i) => (job.last && now !== 'no can' ? { there: pair ? i : i > 12 ? 0.9 : 0.1 } : job.without ? { kept: i > 12 && now === 'lost' ? 0.2 : 0.95 } : {});
 console.log(JSON.stringify({ hero: face(0.4), frames: job.frames.map((_, i) => ({
-  faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? (now === 'other' && i > 8 ? 1.5 : 0.1) : now), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
+  faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? ((now === 'other' && i > 8) || (now === 'new face' && !job.last) ? 1.5 : 0.1) : now), ...(now === 'new face' && i && { other: 1.4 }), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
 `, { mode: 0o755 });
 const looked = () => { const list = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []; fs.rmSync(log, { force: true }); return list.map((l) => `${l.pictures === 2 ? 'the picture' : 'the clip'}${l.dressed ? ` and the ${l.chest ? 'clothes' : 'legs'}` : ''}`); };
 
@@ -369,6 +375,13 @@ test('clothes that were right already need no second clip, and those that stay w
   const better = await film(1.6, 0.3);
   assert.deepEqual(better.made, ['paint', 'film to the end']);
   assert.deepEqual([better.part.note, better.part.unchecked], [null, false]);
+});
+
+test('a new face in the painted picture is no reason to paint again, because the head of the film comes back', async () => {
+  fresh();
+  const { made, look } = await film(0, 'new face', 0.3);
+  assert.deepEqual(made, ['film', 'paint', 'film to the end']);
+  assert.deepEqual([look.needed, /^dressed-/.test(look.file)], [true, true]);
 });
 
 test('when nothing can look at the painted picture, the film goes on in its own clothes and says so', async () => {
