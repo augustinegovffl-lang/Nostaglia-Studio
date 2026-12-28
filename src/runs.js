@@ -709,13 +709,18 @@ export async function freshCans(project) {
       Object.assign(v, { file, made: { ...v.made, tidy: TIDY } });
       changed = true;
     }
-    // Fists and headlights were once taken for faces, so what was said to show a second character is looked at once more.
-    const now = m.pictures?.find((v) => v.file === m.picture && !v.counted && v.checks?.some((c) => c.text === SECOND));
-    const people = now && await countPeople(at(now.without && fs.existsSync(at(now.without)) ? now.without : now.file));
-    if (!Number.isFinite(people)) continue;
-    if (people < 2) now.checks = now.checks.filter((c) => c.text !== SECOND);
-    now.counted = true;
-    changed = true;
+  }
+  // Fists and headlights were once taken for faces, so what was said to show a second character is looked at once more. Somebody waits for
+  // the video to open, so a few at a time.
+  const twice = Object.values(project.media ?? {}).map((m) => m.pictures?.find((v) => v.file === m.picture && !v.counted && v.checks?.some((c) => c.text === SECOND))).filter(Boolean);
+  for (let i = 0; i < twice.length; i += 6) {
+    await Promise.all(twice.slice(i, i + 6).map(async (v) => {
+      const people = await countPeople(at(v.without && fs.existsSync(at(v.without)) ? v.without : v.file));
+      if (!Number.isFinite(people)) return;
+      if (people < 2) v.checks = v.checks.filter((c) => c.text !== SECOND);
+      v.counted = true;
+      changed = true;
+    }));
   }
   return changed;
 }

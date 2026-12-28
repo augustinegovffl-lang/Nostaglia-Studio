@@ -63,7 +63,13 @@ function duration(seconds) {
 async function loadProjects() {
   const list = await api('/api/projects');
   $('#project-list').replaceChildren(...list.map((p) => el('li', {}, el('button', {
-    class: project?.id === p.id ? 'link active' : 'link', textContent: p.title, title: p.idea, onclick: safely(() => openProject(p.id)),
+    class: project?.id === p.id ? 'link active' : 'link', textContent: p.title, title: p.idea,
+    // The first time after an update it takes a moment to open, so the list shows at once that somebody pressed.
+    onclick: safely((event) => {
+      $('#project-list .active')?.classList.remove('active');
+      event.currentTarget.classList.add('active');
+      return openProject(p.id);
+    }),
   }))));
 }
 
