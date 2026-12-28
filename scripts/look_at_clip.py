@@ -14,7 +14,8 @@ and prints JSON:
     frames  for every picture: {"faces": [...], "place": how much the place is still that of the first picture, 0 to 1,
             "step": the same for the picture just before, "moves": how much changes since that one where the most changes, in levels,
             "there": with last, how much the new thing in it is there already, 0 to 1. Without anything new in the arms of the
-            character there is no "there", "kept": with without, how much of what the character holds is still there, 1 for all of it}
+            character there is no "there", "shows": how much of that thing can be seen anywhere, 0 as long as it could also be the
+            character itself, "kept": with without, how much of what the character holds is still there, 1 for all of it}
 A face is {"x", "y", "w", "h"} as shares of the picture, "sure" (0 to 1), and how far it is from the character: "skin" for the face
 alone, "other" for face, headwear and clothes together. The same character stays below 1.1, somebody else is above 1.2.
 With dressed, "wears" is how far the clothes are from the right ones: below 1 for the same, and above for others.
@@ -144,39 +145,59 @@ def soft(image, much):
     return cv2.GaussianBlur(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), (0, 0), much).astype(np.int16)
 
 
+# The colours of the thing that somebody has in the second picture and did not have in the first: those that are new in front of the chest.
+def thing(before, after):
+    faces = [biggest(find(image)) for image in (before, after)]
+    old, new = (colours(image, face, *CHEST) if face else None for image, face in zip((before, after), faces))
+    if new is None or old is None:
+        return None
+    new = np.clip(new - old, 0, None)
+    return (new * (255 / new.max()), faces) if new.sum() >= 0.2 else None
+
+
+# Where a picture has these colours, 0 to 1, and not what the other picture has there.
+def where(image, colour, other):
+    lab = cv2.cvtColor(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
+    known = cv2.calcBackProject([lab], [1, 2], colour, [90, 190, 90, 190], 1).astype(np.float32) / 255
+    return known * (np.abs(soft(image, 1) - other).sum(axis=2) > 45)
+
+
 # Where the last picture differs from the first, and for every moment which of the two it is closer to.
-there = None
+there = shows = None
 if job.get("last"):
     ending = read(job["last"], (width, height))
     begin, end = soft(frames[0], 2), soft(ending, 2)
-    new = np.abs(end - begin).sum(axis=2) > 60
+    new = np.abs(end - begin).sum(axis=2) > 40  # a red can in front of a red shirt differs that little
     if new.mean() > 0.004 and in_arms(new, find(ending)) > 0.1:
         def there(image):  # noqa: F811
             now = soft(image, 2)
             to_begin, to_end = (float(np.abs(now - other).sum(axis=2)[new].mean()) for other in (begin, end))
             return round(to_begin / max(1e-6, to_begin + to_end), 3)
 
+        # Whoever bends down moves as well. What has the same colours in the clothes could show anywhere then, so that much says nothing.
+        new_thing = thing(frames[0], ending)
+        if new_thing:
+            colour, start = new_thing[0], soft(frames[0], 1)
+            whole, worn = where(ending, colour, start).sum(), where(frames[0], colour, soft(hero, 1)).sum()
+            if whole > 0:
+                def shows(image):  # noqa: F811
+                    return round(max(0.0, float(where(image, colour, start).sum() - worn) / float(whole)), 3)
 
-# What the character holds is known by its colours: those that are in front of the chest now and were not before. They are looked for in
-# everything around the character that is not the place itself, so it may be lowered, or held at the side with one arm.
+
+# What the character holds is known by its colours. They are looked for in everything around the character that is not the place itself, so
+# it may be lowered, or held at the side with one arm.
 def holding(without):
-    first, earlier = biggest(find(frames[0])), biggest(find(without))
-    new, old = (colours(image, face, *CHEST) if face else None for image, face in ((frames[0], first), (without, earlier)))
-    if new is None or old is None:
+    new_thing = thing(without, frames[0])
+    if not new_thing:
         return None
-    new = np.clip(new - old, 0, None)
-    if new.sum() < 0.2:
-        return None
-    new *= 255 / new.max()
+    colour, (earlier, first) = new_thing
     place = soft(hero, 1)
 
     # In faces: 1 is as much as the face is large.
     def amount(image, face):
         x, y, w, h = (v * 256 / height for v in face[:4])
         area = (slice(max(0, int(y + 1.1 * h)), max(0, int(y + 2.95 * h))), slice(max(0, int(x - 1.3 * w)), max(0, int(x + 2.3 * w))))
-        lab = cv2.cvtColor(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
-        known = cv2.calcBackProject([lab], [1, 2], new, [90, 190, 90, 190], 1)[area]
-        return float(known[np.abs(soft(image, 1) - place).sum(axis=2)[area] > 45].sum()) / 255 / (w * h)
+        return float(where(image, colour, place)[area].sum()) / (w * h)
 
     whole = amount(frames[0], first)
     # Nobody could tell when it is small, or when the clothes have nearly the same colours.
@@ -191,6 +212,8 @@ for image, tiny, before in zip(frames, small, [small[0], *small]):
     seen = {"faces": [about(image, f) for f in faces], "place": same_place(small[0], tiny), "step": same_place(before, tiny), "moves": moves(before, tiny)}
     if there:
         seen["there"] = there(image)
+    if shows:
+        seen["shows"] = shows(image)
     if kept and faces:
         seen["kept"] = kept(image, biggest(faces))
     out.append(seen)

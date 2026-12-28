@@ -70,7 +70,9 @@ const jerrycan = (project) => `big ${COLOURS.exec((project.uses ?? []).find((u) 
 // ---------- What happens ----------
 // comes, busy, brings: what the finished clip is checked for, see judgeClip in clip-check.js. holds: the hero has the can.
 // sits: the film begins with the hero in a vehicle.
-// face: how high the hero's face is in the picture that the part starts on, as a part of the picture.
+// face: where the hero's face is in the picture that the part starts on, { y, h } as parts of the picture, or null.
+// Below the forehead, a cartoon hero is about four faces tall, a child less and a man more, so this tells whether the feet can be seen.
+const seesFeet = (face) => !!face && face.y + 4 * face.h < 0.95;
 const PARTS = {
   over: {
     comes: true,
@@ -82,14 +84,17 @@ const PARTS = {
   see: {
     title: () => 'The big surprise',
     text: ({ name, brings }) => (brings ? `${name} looks down at the can, then up at you, and can't believe it.` : `${name} knows who you are, and can't believe it.`),
-    motion: ({ He, his, face, brings }) => `${He} ${face !== null && face < 0.12 ? 'takes two slow steps closer and stops' : face > 0.24 ? 'takes one small step back and stops' : 'stays on the same spot'}. ${brings ? `${He} looks down at something just below the edge of the picture. Slowly ${He.toLowerCase()} lifts ${his} eyes to the lens again.` : `${He} tilts ${his} head a little and looks closely into the lens.`} ${capital(his)} eyebrows rise, ${his} eyes open wide and ${his} lips part a little. ${He} blinks twice and lets out a long, quiet breath.`,
+    motion: ({ He, his, face, brings }) => `${He} ${face?.h < 0.12 ? 'takes two slow steps closer and stops' : seesFeet(face) ? 'takes one slow step closer and stops' : face?.h > 0.24 ? 'takes one small step back and stops' : 'stays on the same spot'}. ${brings ? `${He} looks down at something just below the edge of the picture. Slowly ${He.toLowerCase()} lifts ${his} eyes to the lens again.` : `${He} tilts ${his} head a little and looks closely into the lens.`} ${capital(his)} eyebrows rise, ${his} eyes open wide and ${his} lips part a little. ${He} blinks twice and lets out a long, quiet breath.`,
     sounds: () => 'soft wind and one long breath',
   },
   take: {
     busy: true, brings: true, holds: true,
     title: () => 'The can',
     text: ({ name }) => `You hold out the can. ${name} takes it and hugs it.`,
-    motion: ({ He, his, can }) => `${He} leans forward and reaches down with both arms, below the bottom edge of the picture. ${He} straightens up again with a ${can} in both arms and pulls it against ${his} chest. ${capital(his)} shoulders drop, ${his} eyes close for a moment and a small smile begins.`,
+    // Nobody whose feet are in the picture can reach below its edge.
+    motion: ({ He, his, him, face, can }) => `${seesFeet(face)
+      ? `${He} bends down and picks up a ${can} from the ground right in front of ${him} with both hands. ${He} straightens up again and pulls it against ${his} chest with both arms.`
+      : `${He} leans forward and reaches down with both arms, below the bottom edge of the picture. ${He} straightens up again with a ${can} in both arms and pulls it against ${his} chest.`} ${capital(his)} shoulders drop, ${his} eyes close for a moment and a small smile begins.`,
     sounds: () => 'soft wind, the clink of a metal handle, liquid sloshing softly and a long breath',
   },
   thanks: {
@@ -171,10 +176,10 @@ export function dressPrompt(project) {
 
 // How the picture model makes the picture that the handover ends on. Image 1 is the last picture of the part before, image 2 the can.
 export function handoverPrompt(project) {
-  const { He, his, who } = about(project, true);
+  const { He, he, his, who } = about(project, true);
   return [
     `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest, and hugs it. The can is as wide as ${his} whole chest, with its handle on top, and made of real painted metal.`,
-    `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, clothes and size stay exactly the same as in image 1, and ${his} feet stay on the same spot.`,
+    `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, clothes and size stay exactly the same as in image 1, and ${he} stays on the same spot.`,
     'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character and one can in the picture.',
     `Leave out the background of image 2. A clean, sharp picture. ${NO_TEXT}`,
   ].join(' ');

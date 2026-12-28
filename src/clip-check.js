@@ -69,6 +69,7 @@ export async function countPeople(picture) {
 //   brings   something new should be there at the end
 //   sits     the hero sits in a vehicle at first, so the clothes are only seen in the second half
 // Wrong clothes only count while they can be seen well, so for somebody who bends down that is at the end.
+// meets: the second at which the viewer's hand has to be gone with the can, because the hero gets it, or null when that never happens.
 export function judgeClip(seen, { comes = false, busy = false, brings = false, sits = false } = {}) {
   const found = [];
   const say = (what, weight, i = null) => found.push({ what, weight, ...(i !== null && { at: at(i) }) });
@@ -113,12 +114,21 @@ export function judgeClip(seen, { comes = false, busy = false, brings = false, s
   }
   if (!busy && faces.length < n / 2) say('hidden', 30);
 
-  const arrived = frames.map((f) => f.there).findIndex((t, i, all) => t > 0.5 && (all[i + 1] ?? 1) > 0.5);
+  // Somebody who bends down can look a little like the last picture too, so what counts is from when on it stays like that.
+  const missing = frames.findLastIndex((f) => !(f.there > 0.5));
+  const arrived = missing < n - 1 ? missing + 1 : -1;
   if (brings && frames.some((f) => f.there !== undefined) && arrived < 0) say('empty', 45, n - 1);
+  // The viewer lets go before the can is seen in the clip, because otherwise there would be two. Should the hero bend down for it, the can
+  // goes down with him, and is gone at the lowest point.
+  const shown = frames.findIndex((f, i) => f.shows > 0.15 && (frames[i + 1]?.shows ?? 1) > 0.15);
+  const from = heroes.slice(0, 4).find(Boolean);
+  const down = heroes.slice(0, Math.max(0, arrived)).map((h) => (h && from ? (h.y - from.y) / from.h : 0));
+  const lowest = down.findIndex((d) => d > 0.4 && d === Math.max(...down));
+  const meets = arrived < 0 ? null : at(Math.min(arrived, ...(shown >= 0 ? [Math.max(0, shown - 1)] : []), ...(lowest >= 0 ? [lowest] : [])));
   // The clothes may have some of its colours, so up to 0.6 is left when it has gone. For a moment an arm may hide it.
   const lost = frames.findIndex((_, i) => i + RATE / 2 <= n && frames.slice(i, i + RATE / 2).every((f) => f.kept < 0.64));
   if (lost >= 0) say('lost', 45, lost);
-  return { problems: found.sort((a, b) => b.weight - a.weight), face: last ? { x: last.x, y: last.y, w: last.w, h: last.h } : null, meets: arrived >= 0 ? at(arrived) : null };
+  return { problems: found.sort((a, b) => b.weight - a.weight), face: last ? { x: last.x, y: last.y, w: last.w, h: last.h } : null, meets };
 }
 
 // The same in words, for the page. name: what the hero is called.

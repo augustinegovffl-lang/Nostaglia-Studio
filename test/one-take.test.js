@@ -69,9 +69,15 @@ test('the video model is never told about somebody else, or about the can as lon
     assert.equal(/jerrycan/.test(words), ['take', 'thanks', 'bye'].includes(id), `${id} and the can`);
   }
   assert.match(wordsFor(hill, 'over', { brings: true }), /He opens the door and climbs out of the parked old truck\. He walks slowly toward the camera/);
-  // How far away the hero ended up decides whether there is a step to go.
-  assert.match(wordsFor(hill, 'see', { brings: true, face: 0.08 }), /takes two slow steps closer/);
-  assert.match(wordsFor(hill, 'see', { brings: true, face: 0.18 }), /stays on the same spot/);
+  // How far away the hero ended up decides whether there is a step to go, and where the can comes from.
+  const [far, whole, half, near] = [{ y: 0.3, h: 0.08 }, { y: 0.1, h: 0.16 }, { y: 0.1, h: 0.22 }, { y: 0.1, h: 0.28 }];
+  const says = (id, face) => wordsFor(hill, id, { brings: true, face });
+  assert.match(says('see', far), /takes two slow steps closer/);
+  assert.match(says('see', whole), /takes one slow step closer/);
+  for (const face of [half, null, undefined]) assert.match(says('see', face), /He stays on the same spot/);
+  assert.match(says('see', near), /takes one small step back/);
+  for (const face of [far, whole]) assert.match(says('take', face), /bends down and picks up a big red metal jerrycan from the ground right in front of him/);
+  for (const face of [half, near, null]) assert.match(says('take', face), /reaches down with both arms, below the bottom edge/);
   // Without a can there is no handover, and nobody holds one.
   assert.deepEqual(storyOf(hill).map((p) => p.id), ['over', 'see', 'thanks', 'bye']);
   for (const { id } of storyOf(hill)) assert.doesNotMatch(wordsFor(hill, id), /jerrycan|below the bottom edge/);
@@ -108,7 +114,14 @@ test('a clip is only good when nobody else is in it, the place stays, and the he
   assert.deepEqual(wrong(seen((i) => (i > 5 && i < 25 ? { faces: [] } : {})), { busy: true }), [], 'who bends down has no face for a while');
   // The can has to arrive, and when it does, the viewer's hand lets go.
   assert.deepEqual(wrong(seen(() => ({ there: 0.1 })), { brings: true }), ['empty']);
-  assert.equal(judgeClip(seen((i) => ({ there: i > 11 ? 0.9 : 0.1 })), { brings: true }).meets, 2);
+  const meets = (change) => judgeClip(seen(change), { brings: true, busy: true }).meets;
+  const comes = (i) => ({ there: i > 11 ? 0.9 : 0.1 });
+  assert.equal(meets(comes), 2);
+  // It lets go earlier when the can is seen before that, or when the hero bends down for it, and a bend alone is no can.
+  assert.equal(meets((i) => ({ ...comes(i), shows: i > 8 ? 0.6 : 0.1 })), 1.3);
+  assert.equal(meets((i) => ({ ...comes(i), faces: [face({ y: 0.4 + 0.1 * Math.sin((Math.PI * Math.min(i, 12)) / 12) })] })), 1);
+  assert.equal(meets((i) => ({ there: i > 11 ? 0.9 : i === 5 || i === 6 ? 0.6 : 0.1 })), 2);
+  assert.deepEqual(wrong(seen((i) => ({ there: i > 5 && i < 15 ? 0.6 : 0.1 })), { brings: true, busy: true }), ['empty']);
   // Without a face in the picture of the hero, only the place and very clear faces count.
   assert.deepEqual(wrong({ hero: null, frames: seen(() => ({ faces: [{ x: 0.1, y: 0.1, w: 0.1, h: 0.1, sure: 0.75 }] })).frames }), []);
 });
