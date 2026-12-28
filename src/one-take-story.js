@@ -31,17 +31,22 @@ export function castOf(project) {
 
 // What the hero looks like, in the person's own words. The models need them for whatever the first picture doesn't show, such as the
 // clothes of somebody who sits in a car. The name, the can and the viewer mean nothing here, and too many words crowd out the movement.
-const ENOUGH = 40;
+// So when it is long, the clothes come first.
+const ENOUGH = 32;
+const WORN = /\b(shirt|t-shirt|jumper|sweater|pullover|hoodie|jacket|coat|vest|waistcoat|suit|uniform|dress|skirt|blouse|top|overalls|dungarees|apron|jeans|trousers|pants|shorts|leggings|tights|socks|shoes|sneakers|trainers|boots|sandals|slippers|cap|hat|helmet|beanie|hood|scarf|gloves|tie|belt|glasses|goggles|backpack|cape|cloak|armou?r|robe|wears?|wearing|clothes|outfit)\b/i;
 export function looksOf(project) {
   const hero = heroOf(project);
   const pieces = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim().split(/(?<=[.;,])\s/)
     .filter((p) => p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p));
-  const count = (words) => words.split(' ').length;
-  let words = '';
-  for (const piece of pieces) {
-    if (words && count(words) + count(piece) > ENOUGH) break;
-    words = `${words} ${piece}`.trim();
+  let room = ENOUGH;
+  const kept = new Set();
+  for (const piece of [...pieces.filter((p) => WORN.test(p)), ...pieces.filter((p) => !WORN.test(p))]) {
+    const long = piece.split(' ').length;
+    if (kept.size && long > room) continue;
+    kept.add(piece);
+    room -= long;
   }
+  let words = pieces.filter((p) => kept.has(p)).join(' ');
   if (hero) words = words.replace(nameIn(hero.name), castOf(project).who).replace(/([.!?] )(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
   return words.split(' ').slice(0, ENOUGH).join(' ').replace(/[\s.;,]+$/, '') || null;
 }
@@ -144,7 +149,7 @@ export function wordsFor(project, id, { brings = false, say = null, face = null 
     `${capital(who)} is all alone here.${looks ? ` From beginning to end ${he} looks like this: ${looks}.` : ''}`,
     motion,
     `${vehicle ? `The ${vehicle.toLowerCase()} stays parked where it is, with its wheels still, and the` : 'The'} grass moves a little in the wind.`,
-    `${He} stays the same ${heroOf(project)?.drawn ? 'hand-drawn' : 'three-dimensional'} character all the time, with ${his} own face, hair, headwear and clothes, in a place that looks filmed for real.`,
+    `${He} stays ${looks ? 'this' : 'the'} same ${heroOf(project)?.drawn ? 'hand-drawn' : 'three-dimensional'} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
     // Without this, it often moves a cartoon character as in stop motion.
     'Every movement is smooth, fluid and continuous, with natural motion blur, as filmed by a real camera.',
     `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : part.sounds(me)}.`,
