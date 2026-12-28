@@ -157,17 +157,22 @@ export function setRedrawn(project, id, file, options) {
 // Under a large hat and behind a round belly the picture model leaves out what a scene needs later, such as the paw that pushes a vase.
 const PAWED = ['cat', 'dog', 'rabbit', 'mouse', 'bear', 'fox'];
 // "A small wooden sailboat, blue paint peeling" as a place came out like a toy on a table, until the words said where it is.
-const RIDES = [
-  { word: /\b(\w*boat|ship|dinghy|canoe|kayak|ferry|yacht)$/i, at: 'It lies in the water at the shore, large enough to climb in.' },
-  { word: /\b(car|truck|pickup|\w*van|bus|camper|jeep|tractor|taxi|wagon)$/i, at: 'It stands at the side of the road, large enough to climb in.' },
-  { word: /\b(train|tram|locomotive)$/i, at: 'It stands at the platform of a station, large enough to climb in.' },
-];
+const BOAT = /\b(\w*boat|ship|dinghy|canoe|kayak|ferry|yacht)$/i;
+const CAR = /\b(car|truck|pickup|\w*van|bus|camper|jeep|tractor|taxi|wagon)$/i;
+const TRAIN = /\b(train|tram|locomotive)$/i;
 const SOMEWHERE = /\b(water|waves|sea|ocean|lake|pond|river|harbou?r|dock|pier|shore|beach|sand|roads?|roadside|street|highway|yard|driveway|garage|barn|field|meadow|grass|forest|woods|hill|snow|platform|station|rails|parking lot|car park)\b/i;
-const whereItIs = (description) => (SOMEWHERE.test(description) ? '' : ` ${RIDES.find((r) => r.word.test(whatIs(description)))?.at ?? ''}`).trimEnd();
+const INSIDE = /\b(inside|interior|seats?|dashboard|windshield|windscreen|steering wheel)\b/i;
+function whereItIs(description) {
+  const what = whatIs(description);
+  if (SOMEWHERE.test(description)) return '';
+  if (BOAT.test(what)) return ' It lies in the water at the shore, large enough to climb in.';
+  if (INSIDE.test(description)) return '';
+  if (CAR.test(what)) return ' It stands at the side of the road, large enough to climb in.';
+  return TRAIN.test(what) ? ' It stands at the platform of a station, large enough to climb in.' : '';
+}
 // The one clean picture of somebody or some place from the story. Turned to the side, a real-looking person stands there almost in
 // profile, and every scene needs the whole face. Words such as "no people" or "room for somebody" put a stranger into an empty place.
-// A boat that is a place was a toy on a table until it was called full-size. A place from back then needs the things of that time,
-// because the scenes copy those too.
+// A place from back then needs the things of that time, because the scenes copy those too.
 export const sheetPrompt = ({ kind, name, description, past }, options) => [
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`

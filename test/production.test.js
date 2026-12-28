@@ -374,7 +374,7 @@ test('the picture of a place from back then knows its year, and that of today do
   assert.doesNotMatch(words()[0], /year|tube/);
 });
 
-// Told that the style is "warm late afternoon light", a writer puts the sun into a story about Christmas Eve.
+// The style says "warm late afternoon light" to the picture model. A story about Christmas Eve happens at night.
 test('the planner chooses the light by the story', async () => {
   const { answer } = exampleFor({ shape: 'always', remembers: true, firstPerson: true });
   const { setup, options } = startIn({ mode: 'pov', options: {} });
@@ -390,7 +390,7 @@ test('a boat or a car that is a place stands somewhere', async () => {
   const words = (description) => sheetPrompt({ kind: 'place', name: 'it', description }, { look: 'film' });
   for (const boat of ['A small wooden sailboat, blue paint peeling, a bucket on deck.', 'a small, old rowboat with oars inside']) assert.match(words(boat), /\. It lies in the water at the shore, large enough to climb in\. The place is deserted/, boat);
   assert.match(words('An old green pickup truck, rust on the doors.'), /\. It stands at the side of the road, large enough to climb in\. The place is deserted/);
-  for (const other of ['A blue sailboat at a wooden dock on a grey lake.', 'The interior of an old truck, green seats.', 'A living room with a toy car on the floor.', 'A small wooden dock with a boat.', 'A yellow bus in a snowy car park.']) assert.doesNotMatch(words(other), /climb in/, other);
+  for (const other of ['A blue sailboat at a wooden dock on a grey lake.', 'The interior of an old truck, green seats.', "inside my father's car, a cassette player", 'A yellow school bus with green seats, sun through the windows.', 'A living room with a toy car on the floor.', 'A small wooden dock with a boat.', 'A yellow bus in a snowy car park.']) assert.doesNotMatch(words(other), /climb in/, other);
 });
 
 test('the picture of a place asks for nothing that has a face', async () => {
