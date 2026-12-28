@@ -964,7 +964,7 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
         const from = [await image(quality), ...(last && await canEndOnPicture() ? [await last(quality)] : [])];
         const [first, end] = await Promise.all(from.map((f) => uploadFrom(project, f)));
         job = { ...clipGraph({ prompt, seed, image: first, last: end, seconds, quality }), from };
-        return { label: says, job };
+        return { label: run.small ? `${says}, a bit smaller because the sharp size was too much for this Mac` : says, job };
       }, path.join(mediaDir(run.projectId), name), { risky: quality === 'sharp' ? patience(seconds) : null });
       remember(`clip-${quality}`, (Date.now() - started) / 1000 / seconds);
       return keepRecipe(run, partId, 'clip', name, job);
