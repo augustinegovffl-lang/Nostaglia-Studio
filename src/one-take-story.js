@@ -37,7 +37,8 @@ const FEELS = /\b(sleepy|half[- ]closed|tired|droopy|drowsy|sad|lonely|happy|che
 const WORN = /\b(shirt|t-shirt|jumper|sweater|pullover|hoodie|jacket|coat|vest|waistcoat|suit|uniform|dress|skirt|blouse|top|overalls|dungarees|apron|jeans|trousers|pants|shorts|leggings|tights|socks|shoes|sneakers|trainers|boots|sandals|slippers|cap|hat|helmet|beanie|hood|scarf|gloves|tie|belt|glasses|goggles|backpack|cape|cloak|armou?r|robe|wears?|wearing|clothes|outfit)\b/i;
 export function looksOf(project) {
   const hero = heroOf(project);
-  const pieces = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim().split(/(?<=[.;,])\s/)
+  const own = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim();
+  const pieces = (hero ? own.replace(nameIn(hero.name), castOf(project).who) : own).split(/(?<=[.;,])\s/)
     .filter((p) => p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p) && (!FEELS.test(p) || WORN.test(p)));
   let room = ENOUGH;
   const kept = new Set();
@@ -47,8 +48,7 @@ export function looksOf(project) {
     kept.add(piece);
     room -= long;
   }
-  let words = pieces.filter((p) => kept.has(p)).join(' ');
-  if (hero) words = words.replace(nameIn(hero.name), castOf(project).who).replace(/([.!?] )(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
+  const words = pieces.filter((p) => kept.has(p)).join(' ').replace(/([.!?] )(\p{Ll})/gu, (_, a, b) => a + b.toUpperCase());
   return words.split(' ').slice(0, ENOUGH).join(' ').replace(/[\s.;,]+$/, '') || null;
 }
 
