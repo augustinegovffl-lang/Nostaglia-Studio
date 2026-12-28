@@ -910,7 +910,7 @@ async function filmTake(run) {
     const id = run.sceneId;
     run.workingOn = { sceneId: id, what: 'clip' };
     tell('Getting the pictures ready');
-    estimateTake(run, id);
+    estimateTake(run, id, false);
     const clean = await filmPart({
       project: look(), id, film: filmer(run, id), paint: painter(run, id),
       tell,
@@ -995,14 +995,15 @@ const filmer = (run, partId) => async (says, { prompt, seed, seconds, image, las
 const usualClip = (quality) => { const known = usual(`clip-${quality}`); return quality === 'sharp' && !Number.isFinite(known) ? usual('clip-full') * SHARP_TIME : known; };
 // Watching it, making it smooth, laying in the hand and joining, in seconds.
 const AFTER_CLIP = 45;
-function estimateTake(run, id) {
+// painted: whether the picture that the handover ends on is there already.
+function estimateTake(run, id, painted = true) {
   const project = store.getProject(run.projectId);
   const parts = partsOfTake(project);
   const at = parts.findIndex((p) => p.id === id);
   const todo = project.oneTake?.goOn ? parts.filter((p, i) => i === at || (i > at && !p.version)) : [parts[at]];
   run.total = run.done + todo.length;
   const clip = 5 * usualClip(bestSize(run)) + AFTER_CLIP;
-  const left = todo.length * clip + (todo.slice(1).some((p) => p.brings) ? usual('picture') : 0) + (toDress(project, id) ? usual('picture') + (parts[at].version ? 0 : clip) : 0);
+  const left = todo.length * clip + (todo.slice(painted ? 1 : 0).some((p) => p.brings) ? usual('picture') : 0) + (toDress(project, id) ? usual('picture') + (parts[at].version ? 0 : clip) : 0);
   run.secondsLeft = Number.isFinite(left) ? left : null;
   run.estimatedAt = Date.now();
 }
@@ -1010,7 +1011,7 @@ function estimateTake(run, id) {
 export function takeMinutes(project) {
   const clip = 5 * usualClip(bestSize()) + AFTER_CLIP;
   const first = partsOfTake(project).find((p) => !p.version);
-  const seconds = clip + (first && toDress(project, first.id) ? usual('picture') + clip : 0);
+  const seconds = clip + (first?.brings ? usual('picture') : 0) + (first && toDress(project, first.id) ? usual('picture') + clip : 0);
   return Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null;
 }
 
