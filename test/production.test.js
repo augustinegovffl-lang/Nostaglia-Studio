@@ -1,0 +1,255 @@
+// The ten stages of a planned video: what goes in, what comes out, and what every check finds.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sandbox } from './helpers.js';
+import { fakeComfy, fakeTools } from './fake-ai.js';
+
+const dir = sandbox();
+const tools = fakeTools(dir, 'no');
+const comfy = await fakeComfy(dir);
+const { createServer } = await import('../server.js');
+const { STAGES, inspect } = await import('../src/production/index.js');
+const { exampleFor } = await import('../src/production/examples.js');
+const { default: director, readPerson } = await import('../src/production/director.js');
+const { default: screenwriter, jobsFor, readScript, readListener, checkListener } = await import('../src/production/screenwriter.js');
+const { default: planner, cleanPlan, pictureOf, readBoard } = await import('../src/production/planner.js');
+const { default: consistency } = await import('../src/production/consistency.js');
+const { default: camera, cleanMove, cleanSize, direct } = await import('../src/production/camera.js');
+const { default: animation, motionOf } = await import('../src/production/animation.js');
+const { default: continuity, carryOn } = await import('../src/production/continuity.js');
+const { default: editor, lengthFor } = await import('../src/production/editor.js');
+const { objectsOf } = await import('../src/answers.js');
+const { sanitizeScenes } = await import('../src/storyboard.js');
+const server = createServer().listen(0, '127.0.0.1');
+await new Promise((r) => server.once('listening', r));
+test.after(() => { server.close(); comfy.close(); });
+const call = async (method, url, body) => (await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) })).json();
+async function made(body) {
+  const { id } = await call('POST', '/api/projects', body);
+  for (;;) {
+    const run = (await call('GET', '/api/status')).runs.find((r) => r.projectId === id);
+    if (!['queued', 'running'].includes(run.status)) return { run, p: await call('GET', `/api/projects/${id}`) };
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+const told = (found) => found.map((f) => f.text).join('\n');
+const limits = { least: 6, most: 12, silent: false, firstPerson: false };
+const plan = (more) => cleanPlan({ job: 'try', place: 'the shop', who: ['Otto'], things: [], start: 'Otto sits on the counter.', action: 'Otto pushes a cup.', end: 'The cup lies on the floor.', size: 'medium', camera: 'still', ...more });
+
+test('there are ten stages, and each says what goes in and what comes out', () => {
+  assert.deepEqual(STAGES.map((s) => s.name), ['Creative director', 'Screenwriter', 'Storyboard planner', 'Character and place keeper', 'Cinematography director', 'Animation director', 'Video editor', 'Sound and narration director', 'Continuity supervisor', 'Final quality control']);
+  for (const s of STAGES) {
+    assert.ok(s.gets && s.gives && s.id, s.name);
+    for (const step of ['input', 'output', 'check']) assert.equal(typeof s[step], 'function', `${s.name} ${step}`);
+  }
+});
+
+test('the finished examples pass the checks that new stories have to pass', () => {
+  for (const how of [{ quick: true }, {}, { remembers: true, firstPerson: true }]) {
+    const { idea, answer } = exampleFor(how);
+    const story = readScript(answer, 8);
+    const firstPerson = !!how.firstPerson;
+    assert.equal(told(director.check({ idea, firstPerson }, story)), '', idea);
+    assert.equal(told(screenwriter.check({ story, count: 8, ...limits, firstPerson }, story.lines)), '', idea);
+  }
+});
+
+test('every line has its own job, and the last ones are always the lowest point, the turn and the ending', () => {
+  assert.deepEqual(jobsFor(1), ['hook']);
+  assert.deepEqual(jobsFor(4), ['hook', 'obstacle', 'turn', 'ending']);
+  assert.deepEqual(jobsFor(8), ['hook', 'want', 'obstacle', 'worse', 'try', 'worse', 'turn', 'ending']);
+  for (let n = 6; n < 20; n += 1) assert.deepEqual([jobsFor(n).length, ...jobsFor(n).slice(-3)], [n, 'worse', 'turn', 'ending']);
+});
+
+test('a video without a plot is caught before anything is made', () => {
+  // Fragments without somebody who wants anything, like the first cat video.
+  const answer = `Title: The Delivery\nWho: Biscuit = a cat\nWant: something nice\nObstacle: a problem\nEnding: he is happy\n\n${['A new job!', 'Biscuit is nervous.', 'A very big box.', 'So much chaos everywhere!', 'He was sad.', 'He was happy.', 'What an adventure!', 'What would you do?'].map((l, i) => `${i + 1}. ${l}`).join('\n')}`;
+  const story = readScript(answer, 8);
+  const plot = director.check({ idea: 'A cat delivers parcels', firstPerson: false }, story);
+  assert.match(told(plot), /"Want" is missing or too short/);
+  assert.match(told(plot), /"Turn" is missing/);
+  assert.ok(plot.some((f) => f.short), 'and it is not worth filming');
+  const lines = told(screenwriter.check({ story, count: 8, ...limits }, story.lines));
+  for (const wrong of [/Too short to be a whole sentence: lines 1, 2, 3, 4, 5, 6, 7 and 8/, /big empty words in lines 4 and 7/, /Feelings are only named in lines 2, 5 and 6/, /last line is a lesson or a question/, /do not say how the narrator sounds/]) assert.match(lines, wrong);
+});
+
+test('a hook that greets, a list without cause and a hidden plan are caught too', () => {
+  const story = readScript(exampleFor({}).answer, 8);
+  const lines = ['Meet Ada, who lives in a small town.', 'Ada has a shop with many old radios.', 'Ada has a cat with very white fur.', 'Ada has a kettle in the back room.', 'Ada has a window with green paint.', 'Ada has a bicycle from her uncle.', 'Ada has a garden with yellow flowers.', 'Ada has a friend called Tom Miller.'].map((text) => ({ text, say: 'calm' }));
+  const found = told(screenwriter.check({ story, count: 8, ...limits }, lines));
+  assert.match(found, /Line 1 makes nobody curious/);
+  assert.match(found, /begin with "ada"/);
+  assert.match(found, /stand next to each other like a list/);
+  assert.match(found, /learns what stops them/);
+  assert.match(found, /sounds the same three times in a row/);
+});
+
+test('somebody who only hears the lines has to understand the story', () => {
+  const lines = Array.from({ length: 6 }, (_, i) => ({ text: `Line ${i}` }));
+  const heard = readListener('Who: a cat\nWant: not said\nProblem: unclear\nChange: he has a hat\nBored: 2, 3 and 5', lines);
+  assert.deepEqual(heard.bored, [2, 3, 5]);
+  const found = told(checkListener(heard, lines));
+  assert.match(found, /could not say what they want and what stops them/);
+  assert.match(found, /scroll on at lines 2, 3 and 5/);
+  assert.equal(readListener('I liked it!', lines), null, 'no answer proves nothing');
+  assert.deepEqual(checkListener(null, lines), []);
+});
+
+test('a character is read from every way that a small model writes one', () => {
+  for (const line of ['Otto = a green snail with a hat', 'Otto - a green snail with a hat.', 'Otto, a green snail with a hat', '"Otto": a green snail with a hat', 'Otto (a green snail with a hat)']) {
+    assert.deepEqual(readPerson(line), { name: 'Otto', looks: 'a green snail with a hat' }, line);
+  }
+  assert.equal(readPerson('nobody'), null);
+});
+
+test('a storyboard with a broken bracket keeps its other scenes', () => {
+  const story = readScript(exampleFor({ quick: true }).answer, 8);
+  const scene = (n) => `{"line": ${n}, "place": "the hill", "who": ["Otto the snail", "a stranger"], "things": [{"what": "a cup", "where": "on his shell"}], "start": "Otto sits on the hill.", "action": "Otto looks up.", "end": "Otto leans forward.", "size": "close-up", "camera": "slow zoom in", "why": "to see him"}`;
+  const answer = `{"year": null, "places": [{"name": "the hill", "looks": "a green hill"}], "others": [], "scenes": [${[1, 2, 3, 4].map(scene).join(',')}, {"line": 5, "place": , ${[6, 7, 8].map(scene).join(',')}`;
+  const board = readBoard({ places: objectsOf(answer, 'places', 'others'), others: [], scenes: objectsOf(answer, 'scenes') }, story);
+  assert.equal(board.plans.length, 8);
+  assert.deepEqual([board.plans[0].who, board.plans[0].size, board.plans[0].camera], [['Otto'], 'close', 'push in'], 'names and camera words are understood');
+  assert.equal(board.plans[4].start, story.lines[4].text, 'a lost scene shows what its line says');
+  assert.equal(board.plans[4].place, 'the hill');
+  assert.equal(readBoard({ scenes: [] }, story), null);
+});
+
+test('every scene needs a start, an action, an end, and a place for every object', () => {
+  const found = told(planner.check({ lines: [] }, [plan({ end: '' }), plan({ things: [{ what: 'a cup' }] }), plan({ place: '' }), plan({ start: 'Otto sits calmly on the red counter.', end: 'Otto sits calmly on the red counter.' })]));
+  assert.match(found, /Scene 1 has no "end"/);
+  assert.match(found, /Scene 2 does not say where "a cup" is/);
+  assert.match(found, /Scene 3 does not say where it is/);
+  assert.match(found, /Scene 4 ends exactly as it starts/);
+});
+
+test('the picture names everybody once and says who else is not there', () => {
+  const words = pictureOf(plan({ things: [{ what: 'a gold cup', where: 'on his shell' }], feeling: 'proud', size: 'close' }));
+  assert.equal(words, 'Otto sits on the counter. A gold cup on his shell. Only Otto is in the picture, and nobody else. The face shows: proud. The place is the shop. Close-up of Otto, whose face is large and easy to read. The face is in the upper half of the picture.');
+  assert.match(pictureOf(plan({ who: [], start: 'An empty shop.' })), /Nobody is in the picture\./);
+  assert.doesNotMatch(pictureOf(plan({ who: [] }), { firstPerson: true }), /Nobody is/);
+});
+
+test('neighbouring scenes are never equally close, and the camera never goes back and forth', () => {
+  assert.deepEqual(['static', 'dolly in', 'slow push-in', 'pulls back', 'tracking shot', 'pan to the left', 'tilts down'].map(cleanMove), ['still', 'push in', 'push in', 'pull back', 'follow', 'pan left', 'tilt down']);
+  assert.deepEqual(['extreme close-up', 'establishing shot', 'waist up', ''].map(cleanSize), ['close', 'wide', 'medium', 'medium']);
+  const raw = () => [plan(), plan({ camera: 'push in', why: 'to see his face' }), plan({ camera: 'pull back', why: 'to show the shop' }), plan({ place: 'the hill' })];
+  const wrong = raw();
+  assert.match(told(camera.check({ scenes: wrong }, wrong)), /Scenes 1 and 2 show the same characters in the same place from the same distance[\s\S]*straight back/);
+  const right = direct(raw());
+  assert.equal(told(camera.check({ scenes: right }, right)), '');
+});
+
+test('one movement a scene, only in words that say what does happen', () => {
+  assert.equal(motionOf(plan({ camera: 'push in', sound: 'a clink' }), { names: ['Otto'] }), 'Otto pushes a cup. The camera slowly moves closer. At the end, the cup lies on the floor. A clink.');
+  assert.match(motionOf(plan({ camera: 'pan left' }), { firstPerson: true }), /The view slowly turns to the left/);
+  const found = told(animation.check({ seconds: [5, 5, 5] }, [plan({ action: 'Otto does not move.' }), plan({ action: 'Otto jumps up, runs to the door, opens it, waves and then falls into the river' }), plan({ action: '' })]));
+  assert.match(found, /Scene 1 says what does not happen \("not"\)/);
+  assert.match(found, /Too much happens in scene 2/);
+  assert.match(found, /Nothing moves in scene 3/);
+  assert.deepEqual(animation.risks([plan({ action: 'Otto hugs the winner.' })]).map((r) => r.at), [0]);
+});
+
+test('objects stay where they are from one scene to the next', () => {
+  const cup = (where) => [{ what: 'a gold cup', where }];
+  const jump = [plan({ things: cup('on the counter'), action: 'Otto yawns.', end: 'Otto sleeps.' }), plan({ things: cup('under the door') })];
+  assert.match(told(continuity.check({}, jump)), /"a gold cup" is on the counter in scene 1, and under the door at the start of scene 2/);
+  const pushed = [plan({ things: cup('on the counter'), action: 'Otto pushes the cup away.' }), plan({ things: cup('under the door') })];
+  assert.equal(told(continuity.check({}, pushed)), '');
+  const worn = () => [plan({ things: cup("on Otto's shell"), action: 'Otto yawns.', end: 'Otto sleeps.' }), plan({ start: 'Otto wakes up.' })];
+  assert.match(told(continuity.check({}, worn())), /Otto still has "a gold cup" at the end of scene 1, and it is gone in scene 2/);
+  assert.equal(told(continuity.check({}, carryOn(worn()))), '', 'what somebody wears is carried on');
+  assert.match(told(continuity.check({}, [plan(), plan({ who: ['Otto', 'Bea'], start: 'Otto looks up.' })])), /Bea is suddenly there in scene 2/);
+});
+
+test('everybody and every place has one description that is good enough to draw twice', () => {
+  const all = [{ kind: 'character', name: 'Otto', looks: 'a snail' }, { kind: 'character', name: 'Bea', looks: 'a small blue bird with a red scarf' }, { kind: 'character', name: 'Cleo', looks: 'a small blue bird with a red scarf' }, { kind: 'place', name: 'the shop', looks: 'a shop' }];
+  const found = told(consistency.check({ scenes: [plan({ who: ['Otto', 'Dan'] }), plan({ who: ['Otto', 'Bea', 'Cleo'], place: 'the moon' })] }, all));
+  for (const wrong of [/Otto is not described well enough/, /Bea and Cleo look almost the same/, /The place "the shop" needs more/, /Dan in scene 1 has no description/, /Scene 2 shows 3 characters/, /The place "the moon" in scene 2/]) assert.match(found, wrong);
+});
+
+test('a scene is as long as its line, and the picture never waits for the voice', () => {
+  assert.deepEqual([lengthFor(3), lengthFor(0.4), lengthFor(9)], [3.4, 2, 5]);
+  const project = { setup: { seconds: 30 }, options: { pace: 'quick' }, scenes: [{ durationSec: 4 }, { durationSec: 4 }, { durationSec: 1 }] };
+  const rows = editor.output(project, { voices: [2.65, 4.6, 0.5] });
+  assert.deepEqual(rows.map((r) => [r.start, r.seconds]), [[0, 3], [3, 4], [7, 0.9]]);
+  const found = told(editor.check(editor.input(project), rows));
+  assert.match(found, /longer than the clip in scene 2/);
+  assert.match(found, /Scene 3 is only 0\.9 seconds/);
+  assert.match(found, /The video is 7\.9 seconds long, and you asked for about 30/);
+});
+
+// ---------- In the app ----------
+const SNAIL = {
+  title: 'The Last Runner', year: null,
+  who: ['Otto = a tiny green snail with a cracked yellow shell and a blue headband', 'the broom man = a tall thin man with a grey moustache and an orange vest'],
+  plan: { Want: 'to cross one finish line, just once', Obstacle: 'the broom man is rolling up the finish line', Worse: 'he crashes into the prizes and wears the gold cup', Turn: 'the crowd chases its cup, so the race goes on', Ending: 'Otto crosses the line first, backwards' },
+  places: [{ name: 'the finish line', looks: 'a grassy hill with a white line across the path, two wooden posts and orange evening light' }],
+  shots: [
+    ['Nobody had told Otto that the race ended four hours ago.', 'Otto sits alone at the bottom of the empty hill.', 'Otto stretches his neck towards the top.', {}],
+    ['But the broom man is already rolling up the finish line.', 'The broom man bends over a white ribbon.', 'The broom man rolls the ribbon up with both hands.', { things: [{ what: 'a white ribbon', where: 'on the grass' }] }],
+    ['So Otto lets go, crashes into the prizes and wears the cup.', 'Otto slides down the hill towards a table with a gold cup.', 'Otto hits the table and the cup lands on his shell.', { things: [{ what: 'a gold cup', where: 'on a small table' }] }],
+    ['Otto crosses it first, backwards, and the winner calls it a tie.', 'Otto with the gold cup on his shell is one step before the line.', 'Otto slides backwards over the white line.', { things: [{ what: 'a gold cup', where: "on Otto's shell" }] }],
+  ].map(([line, picture, motion, scene]) => ({ title: '', line, picture, motion, scene })),
+};
+
+test('a planned video keeps its story, and every scene knows how it starts and ends', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  tools.asked();
+  const { run, p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'pictures' });
+  assert.equal(run.status, 'done', run.error);
+  assert.equal(p.notice, null);
+  assert.deepEqual([p.title, p.story.who.name, p.story.want, p.story.found], ['The Last Runner', 'Otto', 'to cross one finish line, just once', []]);
+  const asked = tools.asked();
+  assert.equal(asked.length, 3, 'the story, somebody who listens, and the storyboard');
+  assert.doesNotMatch(asked[1], /finish line, just once/, 'whoever listens never sees the plan');
+  assert.deepEqual(p.scenes.map((s) => s.title), ['The hook', 'What stops them', 'The turn', 'The ending']);
+  const [first, , , last] = p.scenes;
+  assert.deepEqual([first.plan.start, first.plan.who, first.plan.place], ['Otto sits alone at the bottom of the empty hill.', ['Otto'], 'the finish line']);
+  assert.match(last.visual, /^Otto with the gold cup on his shell is one step before the line\. Only Otto is in the picture/);
+  assert.match(first.motion, /^Otto stretches his neck towards the top\. The camera stands still\. At the end, /);
+  // Two characters and the place are drawn once, alone, before the scenes that need them. No scene is copied as a whole.
+  const jobs = comfy.log.map((g) => Object.values(g).find((n) => n.inputs.prompt).inputs);
+  const sheets = jobs.filter((j) => !j.image);
+  assert.deepEqual(sheets.map((j) => j.prompt.slice(0, 20)), ['a tiny green snail w', 'A grassy hill with a', 'a tall thin man with']);
+  assert.equal(jobs.length, 7);
+  assert.ok(jobs.filter((j) => j.image).every((j) => /There is exactly one (Otto|the broom man) in the new picture/.test(j.prompt) && !/Use image \d only as the reference for the people/.test(j.prompt)));
+  assert.deepEqual(p.assets.map((a) => [a.kind, a.name, a.written]), [['character', 'Otto', true], ['character', 'the broom man', true], ['place', 'the finish line', true]]);
+  // The page sends the scenes back as it got them.
+  const saved = await call('PUT', `/api/projects/${p.id}`, { scenes: p.scenes });
+  assert.deepEqual(saved.scenes[2].plan, p.scenes[2].plan);
+  assert.ok(saved.scenes.every((s) => saved.shots[s.id].picture), 'saving changes nothing');
+  // Other words for somebody make only their pictures out of date.
+  const after = await call('PUT', `/api/projects/${p.id}/assets/${p.assets[1].id}`, { description: 'a short round man with a red beard and an orange vest' });
+  assert.deepEqual(after.scenes.map((s) => !!after.shots[s.id].picture), [true, false, true, true]);
+});
+
+test('a story without a plot stops before the pictures, and the page says why', async () => {
+  tools.setAnswer(JSON.stringify({ ...SNAIL, plan: { ...SNAIL.plan, Want: 'fun', Ending: 'yes' } }));
+  const from = comfy.log.length;
+  const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'video' });
+  assert.match(p.notice, /no real plot yet, so nothing was made from it: "Want" is missing/);
+  assert.equal(p.scenes.length, 4, 'it can still be read and changed');
+  assert.equal(comfy.log.length, from);
+});
+
+test('without a storyboard the story is kept, and its pictures show what the lines say', async () => {
+  // Good lines, but the second answer can't be read.
+  tools.setAnswer(JSON.stringify({ ...SNAIL, shots: SNAIL.shots.map((s) => ({ ...s, picture: s.line, motion: s.line })), places: [{ name: 'x' }] }));
+  const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cinematic', setup: { seconds: 20 }, options: { voice: '' }, then: 'write' });
+  assert.equal(p.scenes.length, 4);
+  assert.ok(p.story.found.length, 'what is wrong is kept with the story');
+  assert.deepEqual(p.assets.filter((a) => a.kind === 'place'), []);
+});
+
+test('the page can ask what every stage found', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+  const stages = Object.fromEntries(inspect(p).map((s) => [s.id, s]));
+  for (const id of ['director', 'screenwriter', 'planner', 'consistency', 'camera', 'animation', 'continuity']) assert.deepEqual([id, stages[id].ready, stages[id].problems], [id, true, []]);
+  assert.deepEqual([stages.sound.ready, stages.final.ready], [false, false], 'nothing was recorded or made yet');
+  p.scenes[1].plan.start = '';
+  assert.match(inspect(p).find((s) => s.id === 'planner').problems[0].text, /Scene 2 has no "start"/);
+  assert.deepEqual(inspect(p, { changed: [1] }).find((s) => s.id === 'planner').problems, [], 'who writes a scene alone is not told off by the plan');
+  // A video from before has no plan, and nothing is wrong with that.
+  assert.deepEqual(inspect({ options: {}, scenes: sanitizeScenes([{ visual: 'x' }]) }).filter((s) => s.problems.length), []);
+});

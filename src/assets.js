@@ -1,12 +1,16 @@
 // What somebody adds to one video: pictures, videos and characters. They are kept in project.assets, with their files in the
 // video's own media folder, and are never used in another video.
+//
+// The story writer adds to the same list who and where its story is about, marked "written": characters and places that only have a
+// description. The app draws one clean picture of each, alone, and every scene copies from that one and not from an earlier scene. A
+// whole earlier scene as the example is what put the same cat into a picture twice.
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanReference, output, probe, quiet } from './film.js';
 import { lookAtPicture } from './look.js';
 import { mediaDir } from './shot-files.js';
 import { newId } from './storage.js';
-import { fingerprint, isDrawn, PERSON_LOOK } from './storyboard.js';
+import { fingerprint, isDrawn, LOOKS, NO_TEXT, PERSON_LOOK } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
 export const KINDS = ['image', 'video', 'character'];
@@ -58,8 +62,8 @@ export function changeAsset(project, id, { name, description, use }) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) throw fail(404, 'That file no longer exists.');
   if (name !== undefined) asset.name = clean(name, 60) || asset.name;
-  if (description !== undefined && asset.kind === 'character') asset.description = clean(description, 300);
-  if (use !== undefined && asset.kind !== 'character') {
+  if (description !== undefined && ['character', 'place'].includes(asset.kind)) asset.description = clean(description, 300);
+  if (use !== undefined && ['image', 'video'].includes(asset.kind)) {
     const file = use === true ? asset.file : use;
     const shown = asset.kind === 'image' ? asset : asset.stills.find((s) => s.file === file);
     if (use && !shown) throw fail(404, 'That picture no longer exists.');
@@ -76,9 +80,23 @@ export function removeAsset(project, id) {
   for (const file of filesOf(asset)) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
   project.assets = project.assets.filter((a) => a !== asset);
 }
+// The people and places of a new story take the place of those of the one before. all: [{ kind, name, description }]. Somebody's own
+// characters stay, and a character that is described exactly as before keeps its picture.
+export function setWritten(project, all) {
+  const [old, own] = [[], []];
+  for (const a of project.assets ?? []) (a.written ? old : own).push(a);
+  const fresh = all.filter((n) => !own.some((a) => a.kind === n.kind && a.name.toLowerCase() === n.name.toLowerCase())).map(({ kind, name, description }) => {
+    const next = { kind, name: clean(name, 60), description: clean(description, 300) };
+    const at = old.findIndex((a) => ['kind', 'name', 'description'].every((k) => a[k] === next[k]));
+    return at < 0 ? { id: newId().slice(0, 8), ...next, written: true } : old.splice(at, 1)[0];
+  });
+  for (const a of old) for (const file of filesOf(a)) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
+  project.assets = [...own, ...fresh];
+}
 export function copyAssets(assets, from, to) {
   fs.mkdirSync(to, { recursive: true });
-  return assets.map((asset) => {
+  // Who only belongs to one story isn't kept for the next one.
+  return assets.filter((a) => !a.written).map((asset) => {
     const { made, ...copy } = asset; // drawn again for the new video's style
     for (const file of filesOf(copy)) fs.copyFileSync(path.join(from, file), path.join(to, file));
     return structuredClone(copy);
@@ -88,13 +106,17 @@ export function copyAssets(assets, from, to) {
 // ---------- Using them in a picture ----------
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const named = (text, name) => new RegExp(`(^|[^\\p{L}\\p{N}])${escaped(name)}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
-const inShot = (project, scene) => (project.assets || []).filter((a) => a.kind === 'character' && named(scene.visual, a.name));
+const inShot = (project, scene, kind = 'character') => (project.assets || []).filter((a) => a.kind === kind && named(scene.visual, a.name));
 
-// A photo of a real person is redrawn once as a made character, in the style of the video or as an animated film.
+// A photo of a real person is redrawn once as a made character, in the style of the video or as an animated film. Who was written is
+// drawn from the description, in the style of the video.
 const madeLook = (options) => (isDrawn(options) ? options.look : PERSON_LOOK);
-const madeKey = (asset, options) => fingerprint('character 1', asset.file, madeLook(options));
-const pictureOf = (asset, options) => (!asset.person ? asset.file : asset.made?.key === madeKey(asset, options) ? asset.made.file : null);
-export const toRedraw = (project, scene) => inShot(project, scene).find((a) => a.file && !pictureOf(a, project.options));
+const madeKey = (asset, options) => (asset.file ? fingerprint('character 1', asset.file, madeLook(options)) : fingerprint('sheet 1', asset.kind, asset.description, options.look, options.style ?? ''));
+const pictureOf = (asset, options) => (asset.file && !asset.person ? asset.file : asset.made?.key === madeKey(asset, options) ? asset.made.file : null);
+// Who only has a description gets a clean picture first, in videos that were planned (src/production). Without "the same look in every
+// scene" nothing is drawn first.
+const onlyTold = (project, scene) => (!project.story || project.options.sameLook === false ? [] : [...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => !a.file && a.description));
+export const toRedraw = (project, scene) => [...inShot(project, scene).filter((a) => a.file), ...onlyTold(project, scene)].find((a) => !pictureOf(a, project.options));
 export const redrawOptions = (options) => ({ ...options, look: madeLook(options), person: true });
 export function setRedrawn(project, id, file, options) {
   const asset = project.assets?.find((a) => a.id === id);
@@ -103,6 +125,13 @@ export function setRedrawn(project, id, file, options) {
   asset.made = { file, key: madeKey(asset, options) };
   return asset;
 }
+// The one clean picture of somebody or some place from the story.
+export const sheetPrompt = ({ kind, name, description }, options) => [
+  kind === 'place'
+    ? `${description.replace(/[.!]*$/, '')}. The place is empty: no people and no animals. Seen from a few steps away at eye level, with room for somebody in the middle.`
+    : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom, standing in the middle and turned a little to the side, with a calm face, on a plain light grey background with nothing else.`,
+  LOOKS[options.look].prompt, options.style, NO_TEXT,
+].filter(Boolean).join(' ');
 
 const styleOf = (project) => {
   const asset = project.assets?.find((a) => a.use);
@@ -113,27 +142,37 @@ const styleOf = (project) => {
 // Changes when a shot has to be drawn again because of what was added. Empty when nothing was, so older pictures stay valid.
 export function assetsKey(project, scene) {
   const cast = inShot(project, scene);
+  const places = inShot(project, scene, 'place');
   const style = styleOf(project);
-  return cast.length || style ? fingerprint(cast.map((a) => [a.name, a.description, a.file, a.person && madeLook(project.options)]), style) : null;
+  return cast.length || style || places.length ? fingerprint(cast.map((a) => [a.name, a.description, a.file, a.person && madeLook(project.options), ...(a.made && !a.file ? [a.made.file] : [])]), style, ...(places.length ? [places.map((a) => [a.name, a.description, a.made?.file])] : [])) : null;
 }
 
-// What a picture is copied from: up to two pictures, and a sentence for each. other: { file, says, first }, which comes last,
-// when there is room, or first.
+// What a picture is copied from: as many pictures as the engine takes, and a sentence for each. other: { file, says, first }, which
+// comes last, when there is room, or first.
 export function referencesFor(project, scene, other, limit = 2) {
-  const cast = inShot(project, scene);
+  // Whoever the scene names first is copied first.
+  const place = (a) => scene.visual.toLowerCase().indexOf(a.name.toLowerCase());
+  const cast = inShot(project, scene).sort((a, b) => place(a) - place(b));
+  const places = inShot(project, scene, 'place');
   const style = styleOf(project);
   const wanted = [
-    ...cast.filter((a) => a.file).map((a) => ({
+    ...cast.filter((a) => a.file || a.made).map((a) => ({
       file: pictureOf(a, project.options),
-      says: (n) => `Image ${n} shows ${a.name}. Keep ${a.name} exactly as recognisable as in image ${n}: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image ${n}.`,
+      says: (n) => (!a.file
+        ? `Image ${n} shows ${a.name} alone. There is exactly one ${a.name} in the new picture, with the same face, colours, markings, clothes and proportions as in image ${n}.`
+        : `Image ${n} shows ${a.name}. Keep ${a.name} exactly as recognisable as in image ${n}: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image ${n}.`),
+    })),
+    ...places.filter((a) => a.made).map((a) => ({
+      file: pictureOf(a, project.options),
+      says: (n) => `Image ${n} shows the place, ${a.name}, while nobody is there. Keep its things, colours and light, but see it from the distance that is described here.`,
     })),
     ...(style ? [{ file: style, says: (n) => `Use image ${n} only as the reference for the art style, the light and the colours. Leave out the people and things in image ${n}.` }] : []),
     ...(other && !other.first ? [other] : []),
   ].filter((r) => r.file);
   if (other?.first) wanted.unshift(other);
   wanted.splice(limit);
-  const told = cast.filter((a) => a.description).map((a) => `${a.name}: ${a.description.replace(/[.!]*$/, '.')}`);
-  if (!cast.length && !style) return null;
+  const told = [...cast, ...places].filter((a) => a.description).map((a) => `${a.name}: ${a.description.replace(/[.!]*$/, '.')}`);
+  if (!cast.length && !places.length && !style) return null;
   return {
     files: wanted.map((r) => r.file),
     says: [...wanted.map((r, i) => r.says(i + 1)), ...told, wanted.length ? 'Create a completely new picture with a new camera position:' : ''].filter(Boolean).join(' '),

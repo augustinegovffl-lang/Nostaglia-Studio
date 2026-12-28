@@ -1,0 +1,41 @@
+// Small tools to compare sentences, so that a stage can check a story without asking an AI model.
+export const wordsIn = (text) => String(text ?? '').match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? [];
+export const howMany = (text) => wordsIn(text).length;
+
+const EMPTY = new Set(`a an the this that these those and or but so because then than as at by for from in into of off on onto out over to up down with without
+  is are was were be been being am do does did done has have had having will would can could may might must should shall
+  i me my mine we us our you your he him his she her hers it its they them their who whom whose which what when where why how
+  not no nor only just very too also again still even ever all any some every each both one two there here now today
+  get gets got go goes going gone went come comes came make makes made take takes took let lets want wants wanted wanting need needs
+  something somebody someone anything anybody everything everybody nothing nobody thing things`.split(/\s+/));
+
+// The same root for "rolls", "rolled" and "rolling". Rough, but always the same for both sides of a comparison.
+export function root(word) {
+  const w = word.toLowerCase().replace(/’/g, "'").replace(/'s?$/, '');
+  if (w.length < 4) return w;
+  const bare = w.replace(/(ies|ied)$/, 'y').replace(/(ing|ed|es|s)$/, (end) => (w.length - end.length >= 3 ? '' : end));
+  return bare.replace(/([b-df-hj-np-tv-z])\1$/, '$1').replace(/e$/, '');
+}
+
+// The words that say something, by their roots.
+export const content = (text) => new Set(wordsIn(text).filter((w) => w.length > 2 && !EMPTY.has(w.toLowerCase())).map(root));
+// The words of a that b has too. "fish", "fishing" and "fisherman" count as one.
+export function shared(a, b) {
+  const other = [...content(b)];
+  const kin = (one, two) => two.length > 3 && one.startsWith(two);
+  return [...content(a)].filter((w) => other.some((o) => o === w || kin(o, w) || kin(w, o)));
+}
+// How much of the shorter text is also in the other one, from 0 to 1. Two or three words prove nothing.
+export function alike(a, b) {
+  const least = Math.min(content(a).size, content(b).size);
+  return least > 2 ? shared(a, b).length / least : 0;
+}
+export const plain = (text) => wordsIn(text).join(' ').toLowerCase();
+export const sentence = (text) => {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[,;:–-]+$/, '');
+  return t && t[0].toUpperCase() + t.slice(1) + (/[.!?…"”]$/.test(t) ? '' : '.');
+};
+export const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+// One thing that a stage found. at: the number of the scene, from 0. short: not worth filming like this.
+export const fault = (text, { at = null, short = false } = {}) => ({ text, short, ...(at !== null && { at }) });

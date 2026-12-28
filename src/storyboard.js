@@ -7,6 +7,7 @@ import { newId } from './storage.js';
 import { nameIn } from './library.js';
 import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
 import { WAYS } from './ways.js';
+import { cleanPlan } from './production/planner.js';
 import { carriesCan, DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
@@ -167,6 +168,7 @@ export function sanitizeScenes(scenes) {
       motion: text(s?.motion, LIMITS.maxText),
       stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks
       notes: cleanNotes(s?.notes), // what somebody changed by hand, for the film look
+      ...(s?.plan && { plan: cleanPlan(s.plan) }), // its start, action and end, who is in it and where everything is, see src/production
       follows: s?.follows === true, // starts on the last frame of the shot before it, as one long take
       // Only in the scene editor: where the starting picture comes from, and how the scene is acted.
       ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct) }),
@@ -307,7 +309,8 @@ export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneCl
   'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
   'One continuous shot, no cuts, no scene change.',
   isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
-  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera ? '' : 'Slow, steady camera.',
+  // A scene that was planned already says how the camera moves.
+  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera || /\bthe camera\b/i.test(scene.motion) ? '' : 'Slow, steady camera.',
   options.camera && `Camera: ${options.camera}`,
   scene.motion || 'Very small natural movement. Quiet room sound.',
   isDrawn(options) ? 'Playful matching sounds, no speech, no music.' : 'Natural sound only, no speech, no music.',

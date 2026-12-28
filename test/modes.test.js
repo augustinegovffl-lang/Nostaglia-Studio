@@ -69,8 +69,8 @@ test('no mode is told the rules of another', () => {
 test('the length decides how many shots there are', () => {
   assert.deepEqual(planShots({ seconds: 30 }, { kind: 'memory', pace: 'calm' }), { count: 6, each: 5 });
   assert.deepEqual(planShots({ seconds: 5 }, { kind: 'memory', pace: 'calm' }), { count: 1, each: 5 });
-  assert.deepEqual(planShots({ seconds: 30 }, { kind: 'memory', pace: 'quick' }), { count: 10, each: 3 });
-  assert.equal(planShots({ seconds: 90 }, { kind: 'memory', pace: 'quick' }).count, 30);
+  assert.deepEqual(planShots({ seconds: 30 }, { kind: 'memory', pace: 'quick' }), { count: 8, each: 3.8 });
+  assert.equal(planShots({ seconds: 90 }, { kind: 'memory', pace: 'quick' }).count, 23);
 });
 
 test('changing a mode changes neither the other modes nor older videos', async () => {
@@ -112,21 +112,31 @@ test('characters and a style picture reach only the shots of their own video', a
   assert.equal(mo.url, null);
   assert.equal(rex.person, true, 'a picture nobody could check counts as a person');
   await call('PUT', `/api/projects/${id}/assets/${style.id}`, { use: true });
-  tools.setAnswer(JSON.stringify({ title: 'Rex', year: null, same: '', shots: ['Rex and Mo stand in a shop.', 'An empty shelf.', 'Rex pays.', 'Rex waves.', 'The door.'].map((p, i) => ({ title: `${i}`, picture: p, motion: 'A wave.', line: 'Hello.' })) }));
+  tools.setAnswer(JSON.stringify({
+    title: 'Rex pays', year: null, who: ['Rex = a dragon', 'Mo = a snail'], places: [{ name: 'the shop', looks: 'a small shop with green shelves, a wooden counter and warm light from the window' }],
+    shots: [
+      ['Rex and Mo stand in front of the counter.', 'Rex lays a hat on the counter.', 'Rex has eaten the only hat in the shop, so Mo hides.'],
+      ['An empty shelf with one label.', 'The label falls to the floor.', 'Now the shelf is empty, and somebody wants that hat back.'],
+      ['Rex holds out a gold coin.', 'Rex drops the coin into the till.', 'So Rex pays with the last coin of the dragons.'],
+      ['Rex waves from the door.', 'Rex wears the empty box and walks out.', 'The shop sells boxes now, and Rex goes shopping in one.'],
+    ].map(([picture, motion, line], i) => ({ title: `${i}`, picture, motion, line })),
+  }));
   const from = comfy.log.length;
   await call('POST', `/api/projects/${id}/runs`, { kind: 'write', then: 'pictures' });
   const run = await finished(id);
   assert.equal(run.status, 'done', run.error);
   const jobs = comfy.log.slice(from).map(promptOf);
-  assert.equal(jobs.length, 6, 'one redrawn character and five pictures');
+  assert.equal(jobs.length, 7, 'Rex redrawn, Mo and the shop drawn alone, and four pictures');
   assert.match(jobs[0].prompt, /^Turn the person in image 1 into an original made character/);
-  assert.match(jobs[1].prompt, /^Image 1 shows Rex\..*Use image 2 only as the reference for the art style.*Mo: a tiny blue snail\. Rex: red dragon\./);
-  assert.ok(jobs[1].reference);
-  assert.match(jobs[2].prompt, /^Use image 1 only as the reference for the art style/);
+  assert.match(jobs[1].prompt, /^a tiny blue snail\. This is Mo, one single figure/);
+  assert.ok(!jobs[1].image, 'Mo is drawn from words alone');
+  assert.match(jobs[2].prompt, /^A small shop with green shelves.*The place is empty/);
+  assert.match(jobs[3].prompt, /^Image 1 shows Rex\..*Image 2 shows Mo alone\. There is exactly one Mo.*Image 3 shows the place, the shop.*Use image 4 only as the reference for the art style.*Rex: red dragon\. Mo: a tiny blue snail\. the shop: A small shop/);
+  assert.match(jobs[4].prompt, /^Image 1 shows the place, the shop, while nobody is there\..*Use image 2 only as the reference for the art style/);
   // A new description makes only that character's pictures out of date.
   await call('PUT', `/api/projects/${id}/assets/${mo.id}`, { description: 'a tiny green snail' });
   const p = await get(id);
-  assert.deepEqual(p.scenes.map((s) => !!p.shots[s.id].picture), [false, true, true, true, true]);
+  assert.deepEqual(p.scenes.map((s) => !!p.shots[s.id].picture), [false, true, true, true]);
   await call('DELETE', `/api/projects/${id}/assets/${rex.id}`, {});
   assert.equal(fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media', rex.file)), false);
   tools.setAnswer(shotsAnswer(6));

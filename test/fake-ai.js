@@ -29,20 +29,7 @@ export function fakeTools(dir, answer) {
   make(path.join(modules, 'mlx/core.py'), 'class random:\n    seed = staticmethod(lambda n: None)\n');
   make(path.join(modules, 'mlx_lm/sample_utils.py'), 'def make_sampler(**k): return None\n');
   make(path.join(modules, 'answer.txt'), answer);
-  make(path.join(modules, 'mlx_lm/__init__.py'), `
-import os, re
-class Tokenizer:
-    def apply_chat_template(self, messages, add_generation_prompt): return messages[0]["content"]
-class Part:
-    def __init__(self, text): self.text = text
-def load(model): return None, Tokenizer()
-def stream_generate(model, tokenizer, prompt, **k):
-    text = open(os.path.join(os.path.dirname(__file__), "..", "answer.txt")).read()
-    if "Write a plan" in prompt: # a story: first only its lines
-        lines = re.findall(r'"line":"([^"]*)"', text)
-        text = "\\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
-    yield Part(text)
-`);
+  make(path.join(modules, 'mlx_lm/__init__.py'), fs.readFileSync(new URL('fake-gemma.py', import.meta.url), 'utf8'));
   const say = path.join(dir, 'say');
   make(say, `#!/bin/sh
 if [ "$2" = "?" ]; then echo "Samantha            en_US    # Hello"; echo "Thomas              fr_FR    # Bonjour"; exit; fi
@@ -51,7 +38,12 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
 `, 0o755);
   process.env.NOSTALGIA_LOCAL_DIR = local;
   process.env.SAY_PATH = say;
-  return { setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text) };
+  const asked = path.join(modules, 'asked.txt');
+  return {
+    setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text),
+    // Everything that the free writer was asked since the last time.
+    asked: () => { const all = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n<<<END>>>\n').filter(Boolean) : []; fs.rmSync(asked, { force: true }); return all; },
+  };
 }
 
 // delay: how long each job takes, in ms. Set paint(inputs, target, fileOf) to decide what a picture shows; it returns false to leave it

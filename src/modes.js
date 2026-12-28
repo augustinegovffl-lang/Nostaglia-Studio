@@ -67,13 +67,13 @@ export const MODES = {
     what: 'funny cartoon videos',
     ask: 'What happens?',
     example: 'A nervous penguin has his first day as a lifeguard, and nobody told him about the slide',
-    options: { look: 'cartoon', firstPerson: false, movement: 'few', pace: 'quick', voice: FIRST, pitch: 1.4, captions: true },
+    options: { look: 'cartoon', firstPerson: false, movement: 'all', pace: 'quick', voice: FIRST, pitch: 1.4, captions: true },
     setup: {
       characters: 'One or two original characters with simple shapes that are easy to recognise.',
       animation: '', places: 'Bright, simple places with few things in the background.',
       camera: 'Close to the faces, at their eye level.',
       story: 'Something small goes wrong at once, and every try to fix it makes it bigger. The last line is a surprise that follows from the whole story.',
-      narration: 'Quick and with a straight face, in very short sentences.',
+      narration: 'Quick and with a straight face, like a friend who still cannot believe that this happened.',
       seconds: 30,
     },
   },
@@ -237,12 +237,15 @@ export const looksFor = (mode, kind) => (kind === PICTURE ? [...mode.looks, ...O
 // How many shots fit, and how long each of them is.
 export function planShots({ seconds }, { kind, pace }) {
   if (kind === PICTURE) return { count: Math.max(5, Math.min(40, Math.round(seconds / 1.5))), each: null };
-  const count = Math.max(1, Math.min(40, Math.ceil(seconds / (pace === 'quick' ? 3 : 5))));
+  // Long enough for one whole sentence and for something to happen. Three seconds were not: they left room for six words.
+  const count = Math.max(1, Math.min(40, Math.ceil(seconds / (pace === 'quick' ? 4 : 5))));
   return { count, each: Math.max(1, Math.round((seconds / count) * 10) / 10) };
 }
 
 // ---------- What the writer is told ----------
 const words = (seconds) => Math.max(3, Math.floor(seconds * 2.2));
+// One whole sentence that a voice can say in the time of one scene. A quick video follows the voice, so there it may fill the scene.
+const sentenceIn = (seconds, pace) => (pace === 'quick' ? { least: Math.max(4, Math.round(seconds * 1.9)), most: Math.max(6, Math.round(seconds * 3)) } : { least: Math.max(4, Math.round(seconds * 1.2)), most: Math.max(6, Math.floor(seconds * 2.3)) });
 export const isSilent = (options) => !options.voice && !options.captions && !options.narrator;
 export function writerBrief(setup, options, assets = []) {
   const { what, remembers = false } = MODES[setup.base] || MODES.custom;
@@ -252,6 +255,6 @@ export function writerBrief(setup, options, assets = []) {
     ['The characters', setup.characters], ['The style', setup.animation], ['The places', setup.places], ['The camera', setup.camera], ['The story', setup.story],
   ].filter(([, text]) => text).map(([name, text]) => `- ${name}: ${text}`);
   if (options.narrator && setup.narration) wishes.push(`- How the narrator sounds: ${setup.narration}`);
-  if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this in every "picture" they are in: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
-  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes };
+  if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this every time they are seen: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
+  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, ...sentenceIn(each || 5, options.pace), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
 }

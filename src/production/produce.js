@@ -1,0 +1,98 @@
+// The stages that work before anything is drawn, one after the other: the creative director and the screenwriter think up a small
+// story, somebody who has not seen the plan listens to it, and then the storyboard planner, the character and place keeper, the
+// cinematography director, the animation director and the continuity supervisor turn its lines into scenes. Whatever a check finds goes
+// back to the writer in plain words.
+import { jsonIn, objectsOf } from '../answers.js';
+import { cleanYear, isQuick, LOOKS, sanitizeScenes, yearIn } from '../storyboard.js';
+import { animation, camera, consistency, continuity, director, planner, screenwriter } from './index.js';
+import { motionOf } from './animation.js';
+import { direct } from './camera.js';
+import { carryOn } from './continuity.js';
+import { boardPrompt, pictureOf, readBoard } from './planner.js';
+import { checkListener, JOBS, listenerPrompt, readListener, readScript, storyPrompt } from './screenwriter.js';
+import { fault, list, sentence } from './words.js';
+
+const same = (a, b) => a.toLowerCase().includes(b.toLowerCase());
+const everybody = (story) => [story.who, ...story.others].filter(Boolean);
+
+// ask(prompt, read, check, tries): asks the writer until the check finds nothing, and gives the best { story, found }.
+// spare: the same, with the free writer, for when the one who wrote the story can't do the storyboard as well. Can be left out.
+// listen(prompt): asks somebody else once and gives the answer as text, or null. Can be left out.
+// stopped(): whether somebody pressed Stop.
+async function writeStory({ idea, count, options, brief, people, learned }, { ask, listen }) {
+  const { firstPerson } = options;
+  const prompt = storyPrompt({ idea, count, firstPerson, quick: isQuick(options), brief });
+  if (learned.length) prompt.user = `${learned.join('\n')}\n\n${prompt.user}`;
+  return ask({ ...prompt, max_tokens: 500 + count * 60 }, (answer) => readScript(answer, count), async (story) => {
+    const lost = people.filter((name) => ![...everybody(story).map((p) => p.name), ...story.lines.map((l) => l.text)].some((text) => same(text, name)));
+    const found = [
+      ...director.check({ idea, firstPerson }, story), ...screenwriter.check({ story, count, firstPerson, ...brief }, story.lines),
+      ...(lost.length ? [fault(`${list(lost)} ${lost.length > 1 ? 'are' : 'is'} not in the story. Use ${lost.length > 1 ? 'these names' : 'this name'} exactly as written.`)] : []),
+    ];
+    // Only a story that the app has nothing against is told to somebody.
+    if (found.length || !listen) return found;
+    const answer = await listen(listenerPrompt(story.lines));
+    story.heard = answer ? readListener(answer, story.lines) : null;
+    return checkListener(story.heard, story.lines);
+  });
+}
+
+// The storyboard as the model wrote it. One slip in a long answer doesn't cost the other scenes.
+const boardIn = (answer) => jsonIn(answer) ?? {
+  year: answer.match(/"year"\s*:\s*(\d{4})/)?.[1], places: objectsOf(answer, 'places', 'others'), others: objectsOf(answer, 'others', 'scenes'), scenes: objectsOf(answer, 'scenes'),
+};
+async function planScenes({ options, brief, story }, { ask, spare, stopped = () => false }) {
+  const { firstPerson, look } = options;
+  const lines = story.lines.map((l) => l.text);
+  const mine = (brief.cast ?? []).map((c) => c.name.toLowerCase());
+  const read = (data) => {
+    const board = data && readBoard(data, story, { firstPerson });
+    // What a small model often gets wrong is put right here, so that nobody has to ask it again.
+    if (board) carryOn(direct(board.plans));
+    return board;
+  };
+  const check = ({ plans, places, others }) => {
+    const all = [...[...everybody(story), ...others].map((p) => ({ kind: 'character', own: mine.includes(p.name.toLowerCase()), ...p })), ...places.map((p) => ({ kind: 'place', ...p }))];
+    return [
+      ...planner.check({ lines }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans }, plans),
+      ...animation.check({ seconds: plans.map(() => brief.seconds) }, plans), ...continuity.check({ lines }, plans),
+    ];
+  };
+  const style = LOOKS[look].writer ?? LOOKS[look].prompt.replace(/[.\s]+$/, '');
+  const prompt = { ...boardPrompt({ story, brief, firstPerson, style }), max_tokens: 800 + lines.length * 260 };
+  for (const writer of [ask, spare].filter(Boolean)) {
+    try {
+      return await writer(prompt, (answer) => read(boardIn(answer)), check, 2);
+    } catch (err) {
+      if (stopped()) throw err;
+      console.error(`No storyboard: ${err.message}`);
+    }
+  }
+  // The story is good, so it isn't thrown away. Its pictures show what the lines say.
+  return { story: read({ scenes: lines.map((text, i) => ({ line: i + 1, start: text, action: text })) }), found: [fault('The storyboard could not be written, so every picture is described with the words of its line. Say in the scenes below what you want to see.')] };
+}
+
+// job: { idea, count, options, brief, people, learned }, see writeShots in src/writer.js. Gives the story, its characters and places,
+// its scenes, and what the checks still found: found in the story, notes in the storyboard.
+export async function planVideo(job, tools) {
+  const { idea, options: { firstPerson, captions }, brief } = job;
+  const { story, found } = await writeStory({ people: [], learned: [], ...job }, tools);
+  // Somebody's own words about their character count more than what the writer made of them.
+  for (const p of everybody(story)) p.looks = (brief.cast ?? []).find((c) => same(p.name, c.name))?.looks || p.looks;
+  const { story: { plans, places, others, year }, found: notes } = await planScenes({ ...job, story }, tools);
+  const seen = [...everybody(story), ...others].filter((p) => plans.some((s) => s.who.includes(p.name)));
+  const names = seen.map((p) => p.name);
+  const { lines, ...plan } = story;
+  const title = (job) => JOBS[job][0].toUpperCase() + JOBS[job].slice(1);
+  return {
+    title: story.title, year: cleanYear(year) ?? yearIn(idea), people: '', story: plan, found, notes,
+    written: [
+      ...seen.map((p) => ({ kind: 'character', name: p.name, description: p.looks })),
+      ...places.filter((p) => plans.some((s) => s.place === p.name)).map((p) => ({ kind: 'place', name: p.name, description: sentence(p.looks) })),
+    ],
+    scenes: sanitizeScenes(plans.map((p, i) => ({
+      title: title(lines[i].job), narration: brief.silent ? '' : lines[i].text,
+      visual: pictureOf(p, { captions, firstPerson }), motion: motionOf(p, { firstPerson, names }), plan: p,
+    }))),
+  };
+}

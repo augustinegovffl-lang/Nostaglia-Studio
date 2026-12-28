@@ -14,6 +14,8 @@ import { broughtBy, heroWriterPrompt, inTakes } from './nostalgia.js';
 import { arcFor } from './arc.js';
 import { again, checkLines, checkShots } from './story-check.js';
 import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
+import { blockEnd, readJson } from './answers.js';
+import { planVideo } from './production/produce.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
@@ -54,27 +56,6 @@ Answer with JSON only, in exactly this form:
 }
 
 const slug = (v) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 31);
-
-const readJson = (text) => {
-  try {
-    return JSON.parse(text.replace(/,(\s*[\]}])/g, '$1'));
-  } catch {
-    return null;
-  }
-};
-
-// The end of the { } block that starts at a place in the text, or -1 when it is never closed.
-function blockEnd(text, from) {
-  let depth = 0;
-  let quoted = false;
-  for (let i = from; i < text.length; i += 1) {
-    if (quoted && text[i] === '\\') i += 1;
-    else if (text[i] === '"') quoted = !quoted;
-    else if (!quoted && text[i] === '{') depth += 1;
-    else if (!quoted && text[i] === '}' && (depth -= 1) === 0) return i + 1;
-  }
-  return -1;
-}
 
 // In a long answer the model sometimes closes a bracket too many or too few. Then every
 // shot is read on its own, so one slip does not cost the whole story.
@@ -213,9 +194,13 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   let costUsd = 0;
   let failed = null;
   // Somebody's own script only needs pictures, which the free writer thinks up.
-  for (const writer of writers(id, onStop).filter((w) => !script || w.name === 'gemma')) {
+  const all = writers(id, onStop).filter((w) => !script || w.name === 'gemma');
+  const by = (writer) => (prompt, read, look, tries = writer.tries) => write(prompt, read, look, { ...writer, tries });
+  for (const [n, writer] of all.entries()) {
     try {
-      const story = !isShort(options)
+      const story = isPlanned(options, brief)
+        ? await planVideo({ idea, count, options, brief, people, learned }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped })
+        : !isShort(options)
         ? await writePictures({ idea, count, options, brief, people, uses, opening, learned }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
       return { ...story, by: writer.name, costUsd: costUsd + writer.spent(), instead: failed?.message || null };
@@ -242,14 +227,27 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
     }
     const story = read(answer);
     if (!story) continue;
-    const found = look(story);
+    const found = await look(story);
     if (!best || found.length < best.found.length) best = { story, found };
     if (!found.length || attempt === tries - 1) break;
     next = again(prompt, answer, found);
   }
-  if (!best) throw new Error(UNREADABLE);
+  if (!best) throw Object.assign(new Error(UNREADABLE), { unreadable: true });
   return best;
 }
+
+// A video that somebody started in a mode, with a story of its own: its stages are in src/production. Videos from before the modes, the
+// town, the scene editor and gaming nostalgia have their own way.
+export const isPlanned = (options, brief) => options.kind === 'memory' && !!brief && !LOOKS[options.look].stage;
+
+// Hears the lines of a story without knowing the plan. Always the free writer, whoever wrote them, so it costs nothing.
+const listener = (onStop) => {
+  const model = writerModelDir();
+  return model && ((prompt) => ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL'))).catch((err) => {
+    console.error(err.message);
+    return null;
+  }));
+};
 
 async function writePictures({ idea, count, options, brief, people, uses = [], opening, learned }, writer) {
   const hero = options.kind === 'nostalgia'; // see nostalgia.js. Its scenes say HERO where the hero is.

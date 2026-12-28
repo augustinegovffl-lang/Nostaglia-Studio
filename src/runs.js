@@ -7,7 +7,7 @@ import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
-import { redrawOptions, referencesFor as addedTo, setRedrawn, toRedraw } from './assets.js';
+import { redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
 import { addVersion, clipEnds, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, stageSeconds, starNeeded } from './media.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice } from './town-episode.js';
@@ -373,7 +373,8 @@ async function write(run) {
     short = !script && written.found?.some((f) => f.short);
     notice = [
       written.instead && `Claude could not write this one, because ${written.instead}. The free writer on this Mac did it.`,
-      short && 'The story came out much too short, so nothing was made from it yet. Write a new story from the idea, or add to it yourself.',
+      short && (written.story ? `This story has no real plot yet, so nothing was made from it: ${written.found.filter((f) => f.short).map((f) => f.text).join(' ')} Write a new story from the idea, or change the lines yourself.`
+        : 'The story came out much too short, so nothing was made from it yet. Write a new story from the idea, or add to it yourself.'),
     ].filter(Boolean).join(' ') || null;
   } catch (err) {
     if (err.costUsd) change(run, (p) => { p.script = { by: 'template', costUsd: (p.script?.costUsd || 0) + err.costUsd }; });
@@ -405,6 +406,12 @@ async function write(run) {
     }
     if (written.by) p.script = { by: written.by, costUsd: (p.script?.costUsd || 0) + written.costUsd };
     if (written.title) p.title = written.title;
+    // Who and where a planned story is about, and what its checks still found, see src/production.
+    delete p.story;
+    if (written.story) {
+      p.story = { ...written.story, found: [...written.found, ...written.notes].map(({ text }) => text) };
+      setWritten(p, written.written);
+    } else if (p.assets?.some((a) => a.written)) setWritten(p, []);
     p.options.people = written.people;
     if (written.cast) p.cast = options.kind === 'star' ? { ...written.cast, narrator: { ...written.cast.narrator, ...p.looks } } : written.cast;
     // The writer may call the hero by name.
@@ -438,12 +445,14 @@ async function write(run) {
   if (short) run.then = null;
 }
 
-// The length and movement that the settings ask for, and no words in a video without any.
+// The length and movement that the settings ask for, and no words in a video without any. When only a few scenes move, it is those in
+// which the story turns.
+const MOVING = ['hook', 'worse', 'turn'];
 function paceShots(scenes, setup, options) {
   const { each } = planShots(setup, options);
   return scenes.map((s, i) => ({
     ...s, durationSec: each, narration: isSilent(options) ? '' : s.narration,
-    still: options.movement === 'none' || (options.movement === 'few' && i % 3 !== 0),
+    still: options.movement === 'none' || (options.movement === 'few' && (s.plan ? !MOVING.includes(s.plan.job) : i % 3 !== 0)),
   }));
 }
 
@@ -576,13 +585,15 @@ async function makeStar(run) {
   change(run, (p) => setStar(p, file, made));
 }
 
-// A photo of a real person among the added characters becomes a made character first, once.
+// A photo of a real person among the added characters becomes a made character first, once. Who or where a story is about is drawn from
+// the description, alone, so that every scene can copy it.
 async function redrawCharacter(run, asset) {
-  const file = `character-${asset.id}-${Date.now()}.png`;
+  const file = `${asset.kind}-${asset.id}-${Date.now()}.png`;
   let options;
   await generate(run, async () => {
     ({ options } = store.getProject(run.projectId));
-    return { label: `Drawing ${asset.name}`, job: pictureGraph({ prompt: starPrompt(redrawOptions(options)), seed: newSeed(), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) }) };
+    const how = asset.file ? { prompt: starPrompt(redrawOptions(options)), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) } : { prompt: sheetPrompt(asset, options) };
+    return { label: `Drawing ${asset.name}`, job: pictureGraph({ ...how, seed: newSeed() }) };
   }, path.join(mediaDir(run.projectId), file));
   change(run, (p) => setRedrawn(p, asset.id, file, options));
 }
@@ -591,7 +602,8 @@ async function redrawCharacter(run, asset) {
 // copied from the first picture that shows the hero.
 function modelFor(project, i) {
   const star = currentStar(project);
-  if (star || !project.options.sameLook) return star;
+  // A planned video has clean pictures of its characters and places instead, see assets.js. A whole scene would bring its people along.
+  if (star || !project.options.sameLook || project.story) return star;
   const earlier = project.scenes.slice(0, i).filter((s) => currentPicture(project, s));
   const best = project.options.kind === 'nostalgia' && hasHero(project.scenes[i].visual) && earlier.find((s) => hasHero(s.visual));
   const scene = best || earlier[0];

@@ -1,0 +1,78 @@
+"""Stand-in for mlx_lm, the free writer. It answers every question from answer.txt, one JSON object with "shots", and writes down
+what it was asked in asked.txt."""
+import json
+import os
+import re
+
+HERE = os.path.join(os.path.dirname(__file__), "..")
+
+
+class Tokenizer:
+    def apply_chat_template(self, messages, add_generation_prompt):
+        return messages[0]["content"]
+
+
+class Part:
+    def __init__(self, text):
+        self.text = text
+
+
+def load(model):
+    return None, Tokenizer()
+
+
+def stream_generate(model, tokenizer, prompt, **k):
+    with open(os.path.join(HERE, "answer.txt")) as f:
+        text = f.read()
+    with open(os.path.join(HERE, "asked.txt"), "a") as f:
+        f.write(prompt + "\n<<<END>>>\n")
+    yield Part(answer(prompt, text))
+
+
+def answer(prompt, text):
+    if "Write a plan" in prompt:  # a town story: first only its lines
+        lines = re.findall(r'"line":"([^"]*)"', text)
+        return "\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
+    if "You scroll through short videos" in prompt:  # somebody who only hears the lines
+        return "Who: two sisters\nWant: to build a fort\nProblem: the rain\nChange: the fort stands\nBored: none"
+    # The two questions of a planned video, see src/production.
+    question = re.search(r"Write the (plan, and then|storyboard with) exactly (\d+)", prompt)
+    made = question and read(text)
+    if not made:
+        return text
+    return (plan if question[1].startswith("plan") else board)(made, prompt)
+
+
+def read(text):
+    try:
+        return json.loads(re.sub(r",(\s*[\]}])", r"\1", text[text.index("{"):text.rindex("}") + 1]))
+    except ValueError:
+        return None
+
+
+# "who" and "plan" in the answer say who the story is about and what happens. Without them it is about two sisters.
+def plan(made, prompt):
+    shots = made["shots"]
+    who = made.get("who") or ["my sister = a girl of nine with brown plaits and yellow pyjamas"]
+    idea = prompt.rsplit("Idea: ", 1)[1].split("\n")[0]
+    parts = {
+        "Title": made.get("title", ""), "Want": f"{idea[:80]}, before the evening comes", "Obstacle": f"{shots[0].get('line') or shots[0]['picture']} and nothing helps",
+        "Worse": "the roof falls on the lamp and the lamp goes out", "Turn": "somebody holds the roof up with a broom",
+        "Ending": f"{shots[-1].get('line') or shots[-1]['picture']} at last", "Feeling": "warm", **made.get("plan", {}),
+    }
+    people = [f"Who: {who[0]}", *[f"Also: {w}" for w in who[1:]]]
+    lines = [f"{i + 1}. [{['calm', 'quick', 'soft'][i % 3]}] {s.get('line') or s['picture']}" for i, s in enumerate(shots)]
+    return "\n".join([f"Title: {parts.pop('Title')}", *people, *[f"{k}: {v}" for k, v in parts.items()], "", *lines])
+
+
+def board(made, prompt):
+    listed = [l[2:].split(":")[0] for l in prompt.rsplit("The characters:\n", 1)[1].split("\n\n")[0].split("\n") if l.startswith("- ")]
+    places = made.get("places") or [{"name": "the living room", "looks": "a living room with a brown sofa, a tall lamp and grey rain light from the window"}]
+    scenes = []
+    for i, shot in enumerate(made["shots"]):
+        scenes.append({
+            "line": i + 1, "place": places[0]["name"], "who": [w for w in listed if w.lower() in shot["picture"].lower()], "things": [{"what": "a blanket", "where": "on the sofa"}],
+            "start": shot["picture"], "action": shot.get("motion", ""), "end": f"The {['lamp', 'sofa', 'window'][i % 3]} is covered by now.",
+            "size": ["wide", "medium", "close"][i % 3], "camera": "still", "why": "", "feeling": "calm", "sound": "rain", **shot.get("scene", {}),
+        })
+    return json.dumps({"year": made.get("year"), "places": places, "others": [], "scenes": scenes})

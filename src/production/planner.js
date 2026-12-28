@@ -1,0 +1,129 @@
+// Stage 3, the storyboard planner. Gives every line one scene with a defined start, one action and an end, in one of a few places.
+// Gets the story with its lines. Gives scene.plan for every scene, see cleanPlan, and the words that the picture model reads.
+import { cleanMove, cleanSize, framing, MOVES } from './camera.js';
+import { fault, howMany, list, plain, sentence, shared, alike } from './words.js';
+
+const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const MOST = { who: 3, things: 4 };
+// A plan as it comes from the writer or the page, with only what the app knows.
+export function cleanPlan(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  return {
+    job: text(raw.job, 20), tells: text(raw.tells, 400), say: text(raw.say, 60),
+    place: text(raw.place, 60),
+    who: (Array.isArray(raw.who) ? raw.who : []).map((w) => text(w, 60)).filter(Boolean).slice(0, MOST.who),
+    things: (Array.isArray(raw.things) ? raw.things : []).map((t) => ({ what: text(t?.what, 80), where: text(t?.where, 80) })).filter((t) => t.what).slice(0, MOST.things),
+    start: text(raw.start, 400), action: text(raw.action, 300), end: text(raw.end, 300),
+    size: cleanSize(raw.size), camera: cleanMove(raw.camera), why: text(raw.why, 120), feeling: text(raw.feeling, 60), sound: text(raw.sound, 120),
+    ...(text(raw.wrote, 40) && { wrote: text(raw.wrote, 40) }), // a fingerprint of the words that came from this plan, see index.js
+  };
+}
+
+// brief: see writerBrief in modes.js. story: from the screenwriter, with its lines.
+export function boardPrompt({ story, brief, firstPerson, style }) {
+  const { what, seconds, remembers, wishes } = brief;
+  const known = [story.who, ...story.others].filter(Boolean);
+  const system = `You are the storyboard artist and the director of photography of short vertical ${what}. The story is finished. For every numbered line you plan one scene of about ${seconds} seconds. A picture model draws how the scene starts, and then a video model moves that picture. Both see one scene at a time and remember nothing.
+
+${wishes.length ? `What this video needs:\n${wishes.join('\n')}\n\n` : ''}"places": where it happens, one or two for most stories and never more than three. Each has a short "name" such as "the finish line", and "looks": what it is, its colours, two or three things that stand in it, and where the light comes from.
+"others": anybody else who is seen and is not in the list of characters, each with a "name" and with "looks". Leave it empty when there is nobody.
+
+"scenes": exactly one for every line, in the same order.
+- "place": the name of one of the places.
+- "who": the names of everybody who is seen, written exactly as in the list, two at most.${firstPerson ? ' The viewer is "I", is never seen and is never in this list.' : ''} Empty when nobody is seen.
+- "things": every object that the scene needs, three at most, each with "what" it is and "where" it is.
+- "start": what the picture shows before anything moves: who is where, doing what, with which face. One or two sentences. Everything that moves later is already there to see.
+- "action": the one movement that shows what the line says, in one sentence. One person or thing does one thing that fits into ${seconds} seconds. Only say what does happen.
+- "end": one sentence about what looks different when the movement is over.
+- "size": "wide", "medium" or "close".
+- "camera": ${Object.keys(MOVES).map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
+- "why": why the scene is this close or why the camera moves, in a few words.
+- "feeling": what the face shows, in one or two words.
+- "sound": what we hear from the action, in a few words. No speech and no music.
+
+What makes it one film:
+- A scene starts where the scene before it ended. Whoever fell still lies there, what broke stays broken, and what somebody carries stays with them until they put it down.
+- The first scene already shows the strangest thing of the story, large and in plain view.
+- Show what the line says, never people who only stand and talk.
+${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
+- No readable words, no logos, no famous people, and nobody from existing films, shows or games.
+
+Answer with JSON only, in exactly this form, with every scene on one line:
+{"year": ${remembers ? 1996 : null}, "places": [{"name": "the finish line", "looks": "a grassy hill with a white line across the path, two wooden posts and low orange evening light from the left"}], "others": [], "scenes": [
+{"line": 1, "place": "the finish line", "who": ["Otto"], "things": [{"what": "a folded white ribbon", "where": "on the grass behind Otto"}], "start": "Otto sits alone at the bottom of the empty hill and looks up with wide hopeful eyes.", "action": "Otto stretches his neck towards the top of the hill.", "end": "Otto leans forward, ready to go.", "size": "close", "camera": "pull back", "why": "to show that nobody else is left", "feeling": "hopeful", "sound": "soft wind"}]}`;
+  const user = `The characters:\n${known.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || '- nobody yet'}\n\nThe ${story.lines.length} lines:\n${story.lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}\n\nWrite the storyboard with exactly ${story.lines.length} scenes.`;
+  return { system, user };
+}
+
+// The name of somebody as it is written in the list, for "Otto the snail" or "broom man".
+function called(name, names) {
+  const wanted = plain(name);
+  if (!wanted) return null;
+  return names.find((n) => plain(n) === wanted) ?? names.find((n) => { const own = plain(n).replace(/^(the|my|a|an) /, ''); return ` ${wanted} `.includes(` ${own} `) || ` ${own} `.includes(` ${wanted.replace(/^(the|my|a|an) /, '')} `); }) ?? null;
+}
+
+// data: what the writer answered, already read as JSON. Gives { year, places, others, plans }, or null when it can't be used.
+export function readBoard(data, story, { firstPerson = false } = {}) {
+  const raw = (Array.isArray(data?.scenes) ? data.scenes : []).filter((s) => s && typeof s === 'object');
+  const { lines } = story;
+  const numbered = raw.some((s) => Number(s.line) > 0);
+  const rows = lines.map((_, i) => (numbered ? raw.find((s) => Number(s.line) === i + 1) : raw[i]));
+  if (rows.filter(Boolean).length < lines.length * 0.6) return null;
+  const somebody = (all) => (Array.isArray(all) ? all : []).map((p) => ({ name: text(p?.name, 60), looks: text(p?.looks, 300).replace(/[.\s]+$/, '') })).filter((p) => p.name && p.looks);
+  const places = somebody(data.places).slice(0, 4);
+  const known = [story.who, ...story.others].filter(Boolean);
+  const others = somebody(data.others).filter((o) => !called(o.name, known.map((k) => k.name)) && !(firstPerson && /^(i|me|the viewer|viewer)$/i.test(o.name))).slice(0, 3);
+  const names = [...known, ...others].map((p) => p.name);
+  let place = places[0]?.name ?? '';
+  const plans = rows.map((row, i) => {
+    const plan = cleanPlan({ ...row, job: lines[i].job, tells: lines[i].text, say: lines[i].say });
+    // A scene that got lost shows what the line says, in the same place as the one before.
+    if (!row) Object.assign(plan, { start: lines[i].text, who: names.filter((n) => shared(n, lines[i].text).length).slice(0, 2) });
+    place = called(plan.place, places.map((p) => p.name)) ?? place;
+    return { ...plan, place, who: [...new Set(plan.who.map((w) => called(w, names)).filter(Boolean))].slice(0, MOST.who) };
+  });
+  return { year: Number(data.year) || null, places, others, plans };
+}
+
+// What the picture model reads about a scene. Who everybody is and how the place looks is added when the picture is made, so that it
+// is the same in every scene, see assets.js.
+export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
+  const who = list(plan.who);
+  const start = sentence(plan.start);
+  // Something that hangs in the air of a sentence is easily forgotten, so what isn't in the start is named again.
+  const things = plan.things.filter((t) => shared(t.what, plan.start).length < Math.min(2, howMany(t.what))).map((t) => sentence(`${t.what} ${t.where}`));
+  return [
+    start, ...things,
+    plan.who.length ? `Only ${who} ${plan.who.length > 1 ? 'are' : 'is'} in the picture, and nobody else.` : firstPerson ? '' : 'Nobody is in the picture.',
+    plan.feeling && plan.who.length && sentence(`the face ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}shows: ${plan.feeling}`),
+    plan.place && `The place is ${plan.place}.`,
+    framing(plan),
+    captions && plan.who.length && plan.size !== 'wide' && 'The face is in the upper half of the picture.',
+  ].filter(Boolean).join(' ').slice(0, 900);
+}
+
+export default {
+  id: 'planner',
+  name: 'Storyboard planner',
+  gets: 'the finished lines and the characters',
+  gives: 'for every scene a start, one action, an end, who is there, and where every object is',
+  input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim() || s.plan?.tells || '') }),
+  output: (project) => (project.scenes.length && project.scenes.every((s) => s.plan) ? project.scenes.map((s) => s.plan) : null),
+  check({ lines }, plans) {
+    const found = [];
+    plans.forEach((p, i) => {
+      const missing = [['start', p.start], ['action', p.action], ['end', p.end]].filter(([, t]) => howMany(t) < 3).map(([name]) => `"${name}"`);
+      if (missing.length) found.push(fault(`Scene ${i + 1} has no ${list(missing)}. Every scene needs a start, one action and an end.`, { at: i }));
+      if (!p.place) found.push(fault(`Scene ${i + 1} does not say where it is.`, { at: i }));
+      if (!p.who.length && !p.things.length) found.push(fault(`Nobody and nothing is named in scene ${i + 1}. Say who or what we see.`, { at: i }));
+      for (const t of p.things) if (!t.where) found.push(fault(`Scene ${i + 1} does not say where "${t.what}" is.`, { at: i }));
+      if (howMany(p.end) > 3 && alike(p.start, p.end) > 0.9 && howMany(p.start) < howMany(p.end) * 1.5) found.push(fault(`Scene ${i + 1} ends exactly as it starts, so nothing happens in it.`, { at: i }));
+    });
+    // One picture may show what its line doesn't say. When it happens often, the scenes don't belong to their lines.
+    const other = plans.map((p, i) => i).filter((i) => howMany(lines[i]) > 4 && !shared(lines[i], [plans[i].start, plans[i].action, plans[i].end, ...plans[i].who, ...plans[i].things.map((t) => t.what)].join(' ')).length);
+    if (other.length > plans.length / 3) found.push(fault(`Scenes ${list(other.map((i) => String(i + 1)))} show something else than their lines say. Every scene shows what its own line tells.`, { at: other[0] }));
+    const repeats = plans.map((p, i) => i).filter((i) => i && plans.slice(0, i).some((b) => howMany(b.start) > 5 && alike(b.start, plans[i].start) > 0.9 && alike(b.action, plans[i].action) > 0.9));
+    for (const i of repeats) found.push(fault(`Scene ${i + 1} shows the same as an earlier scene. Every scene has to show the next thing that happens.`, { at: i }));
+    return found;
+  },
+};
