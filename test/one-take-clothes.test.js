@@ -112,9 +112,9 @@ test('what the hero holds must not vanish, but for a moment an arm may hide it',
   const face = { x: 0.4, y: 0.3, w: 0.12, h: 0.12, sure: 0.9, skin: 0.2, other: 0.6 };
   const problems = (kept) => judgeClip({ hero: face, frames: Array.from({ length: 30 }, (_, i) => ({ faces: [face], place: 1, step: 1, kept: kept(i) })) }).problems;
   assert.deepEqual(problems(() => 1), []);
-  assert.deepEqual(problems((i) => ([9, 10].includes(i) ? 0.5 : 0.9)), []);
+  assert.deepEqual(problems((i) => ([9, 10].includes(i) ? 0.1 : 0.7)), []);
   assert.deepEqual(problems(() => undefined), []);
-  const found = problems((i) => (i > 17 ? 0.5 : 0.9));
+  const found = problems((i) => (i > 17 ? 0.2 : 0.7));
   assert.deepEqual(found, [{ what: 'lost', weight: 45, at: 3 }]);
   assert.equal(inWords(found[0], 'Gus'), 'the can disappears from Gus\'s arms at 3 seconds');
 });
@@ -163,7 +163,7 @@ const face = (x, wears) => ({ x, y: 0.3, w: 0.12, h: 0.1, sure: 0.9, skin: 0.2, 
 const pair = job.frames.length === 2;
 // In a pair one of the two is what the other is compared with: the new one shows the right clothes, or the one with the can has kept them.
 const right = (i) => pair && (job.last ? !i : i);
-const there = (i) => (job.last && now !== 'no can' ? { there: pair ? i : i > 12 ? 0.9 : 0.1 } : job.without ? { kept: i > 12 && now === 'lost' ? 0.5 : 0.95 } : {});
+const there = (i) => (job.last && now !== 'no can' ? { there: pair ? i : i > 12 ? 0.9 : 0.1 } : job.without ? { kept: i > 12 && now === 'lost' ? 0.2 : 0.95 } : {});
 console.log(JSON.stringify({ hero: face(0.4), frames: job.frames.map((_, i) => ({
   faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? 0.1 : now), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
 `, { mode: 0o755 });

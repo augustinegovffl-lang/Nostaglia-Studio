@@ -9,6 +9,7 @@ Reads JSON on stdin:
     covered true when only the face and the headwear can be compared, because the clothes are new or something is held in front of them
     dressed if given, a picture of the same place that shows the character with the right clothes
     chest   false when something is held in front of the chest, so that of the clothes only the lower legs can be compared
+    still   true when the frames are one moment, painted in two ways, so that the character stands on the same spot in all of them
 and prints JSON:
     hero    the face in the picture of the character, or null
     frames  for every picture: {"faces": [...], "place": how much the place is still that of the first picture, 0 to 1,
@@ -42,18 +43,42 @@ height, width = frames[0].shape[:2]
 finder = cv2.FaceDetectorYN.create(job["model"], "", (width, height), SURE)
 
 
-# Which colours a part of the picture has, wherever they are in it. How light it is doesn't count.
-def colours(image, face, left, top, right, bottom):
+# A part of the picture that is found from the face, or null when it is mostly outside.
+def part(image, face, left, top, right, bottom):
     x, y, w, h = face[:4]
-    part = image[max(0, int(y + top * h)):max(0, int(y + bottom * h)), max(0, int(x + left * w)):max(0, int(x + right * w))]
-    if part.size < 300:
+    cut = image[max(0, int(y + top * h)):max(0, int(y + bottom * h)), max(0, int(x + left * w)):max(0, int(x + right * w))]
+    return cv2.cvtColor(cut, cv2.COLOR_BGR2LAB) if cut.size >= 300 else None
+
+
+# Which colours it has, wherever they are in it. How light it is doesn't count.
+def colours(image, face, *where):
+    cut = part(image, face, *where)
+    if cut is None:
         return None
-    hist = cv2.calcHist([cv2.cvtColor(part, cv2.COLOR_BGR2LAB)], [1, 2], None, [24, 24], [90, 190, 90, 190])
+    hist = cv2.calcHist([cut], [1, 2], None, [24, 24], [90, 190, 90, 190])
     return cv2.normalize(cv2.GaussianBlur(hist, (3, 3), 0), None, 1, 0, cv2.NORM_L1)
 
 
+# The same with how light they are. In a sunset the red of a can is the red of a nose, only darker.
+SHADES = [0, 256, 90, 190, 90, 190]
+
+
+def shades(image, face, *where):
+    cut = part(image, face, *where)
+    if cut is None:
+        return None
+    layers = np.array([cv2.GaussianBlur(layer, (3, 3), 0) for layer in cv2.calcHist([cut], [0, 1, 2], None, [12, 24, 24], SHADES)])
+    around = layers.copy()
+    around[1:] += layers[:-1] / 2
+    around[:-1] += layers[1:] / 2
+    return around / around.sum()
+
+
+FACE = (0.05, 0.25, 0.95, 1)
+
+
 def looks(image, face):
-    return [colours(image, face, 0.05, 0.25, 0.95, 1.0), colours(image, face, -0.1, -0.45, 1.1, 0.05), colours(image, face, -0.35, 1.15, 1.35, 2.1)]
+    return [colours(image, face, *FACE), colours(image, face, -0.1, -0.45, 1.1, 0.05), colours(image, face, -0.35, 1.15, 1.35, 2.1)]
 
 
 # What is worn on the chest and on the legs, each only when at least half of it is in the picture.
@@ -62,7 +87,7 @@ CHEST, LEGS, LOWER = (0.1, 1.25, 0.9, 2.1), (0, 2.4, 1, 3.4), (0, 3, 1, 4)
 
 def clothes(image, face):
     parts = (CHEST, LEGS) if job.get("chest", True) else (None, LOWER)
-    return [colours(image, face, *part) if part and face[1] + (part[1] + part[3]) / 2 * face[3] < height else None for part in parts]
+    return [colours(image, face, *p) if p and face[1] + (p[1] + p[3]) / 2 * face[3] < height else None for p in parts]
 
 
 def find(image):
@@ -82,11 +107,13 @@ def box(face):
 hero = read(job["hero"], (width, height))
 star = biggest(find(hero))
 own = looks(hero, star) if star else None
-right = None
+right = spot = None
 if job.get("dressed"):
     dressed = read(job["dressed"], (width, height))
     face = biggest(find(dressed))
     right = [clothes(dressed, face)] if face else None
+    # The same face can be found a little smaller, for example above a can, and then the legs would be looked for too high up.
+    spot = face if job.get("still") else None
 
 
 def about(image, face):
@@ -100,7 +127,7 @@ def about(image, face):
             out["other"] = round(sum(d * s for d, s in known) / sum(s for _, s in known) * 2.5, 3)
     if right:
         # Legs are seen from all sides when somebody walks, so they differ more than a chest does.
-        far = [cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA) / most for a, b, most in zip(right[0], clothes(image, face), (0.36, 0.58)) if a is not None and b is not None]
+        far = [cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA) / most for a, b, most in zip(right[0], clothes(image, spot or face), (0.36, 0.58)) if a is not None and b is not None]
         if far:
             out["wears"] = round(max(far), 3)
     return out
@@ -137,28 +164,38 @@ def in_arms(new, faces):
         return 1
     x, y, w, h = biggest(faces)[:4]
     high, wide = new.shape
-    part = new[int((y + 1.1 * h) / height * high):int((y + 2.9 * h) / height * high), max(0, int((x - 0.6 * w) / width * wide)):int((x + 1.6 * w) / width * wide)]
-    return part.mean() if part.size else 1
+    arms = new[int((y + 1.1 * h) / height * high):int((y + 2.9 * h) / height * high), max(0, int((x - 0.6 * w) / width * wide)):int((x + 1.6 * w) / width * wide)]
+    return arms.mean() if arms.size else 1
 
 
 def soft(image, much):
     return cv2.GaussianBlur(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), (0, 0), much).astype(np.int16)
 
 
-# The colours of the thing that somebody has in the second picture and did not have in the first: those that are new in front of the chest.
+# Only real colours tell a thing from everything else. Grey, black and white are everywhere.
+steps = 90 + (np.arange(24) + 0.5) * 100 / 24 - 128
+COLOURED = np.hypot(steps[:, None], steps[None, :]) > 18
+
+
+# The colours of the thing that somebody has in the second picture and did not have in the first: those that are new in front of the chest,
+# without the skin of the hands that hold it. For every colour, how much of it is the thing, 0 to 1.
 def thing(before, after):
     faces = [biggest(find(image)) for image in (before, after)]
-    old, new = (colours(image, face, *CHEST) if face else None for image, face in zip((before, after), faces))
-    if new is None or old is None:
+    if not all(faces):
         return None
-    new = np.clip(new - old, 0, None)
-    return (new * (255 / new.max()), faces) if new.sum() >= 0.2 else None
+    old, new, skin = shades(before, faces[0], *CHEST), shades(after, faces[1], *CHEST), shades(before, faces[0], *FACE)
+    if new is None or old is None or skin is None:
+        return None
+    more = np.clip(new - old - skin, 0, None) * COLOURED
+    return (more / np.maximum(new, 1e-6) * (new > 0.001), faces) if more.sum() >= 0.1 else None
 
 
-# Where a picture has these colours, 0 to 1, and not what the other picture has there.
+# Where a picture shows the thing, 0 to 1, and not what the other picture has there.
 def where(image, colour, other):
-    lab = cv2.cvtColor(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
-    known = cv2.calcBackProject([lab], [1, 2], colour, [90, 190, 90, 190], 1).astype(np.float32) / 255
+    lab = cv2.cvtColor(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).astype(int)
+    light, *tones = lab[..., 0] * 12 // 256, *((lab[..., i] - 90) * 24 // 100 for i in (1, 2))
+    inside = np.all([(t >= 0) & (t < 24) for t in tones], axis=0)
+    known = colour[light, *(np.clip(t, 0, 23) for t in tones)] * inside
     return known * (np.abs(soft(image, 1) - other).sum(axis=2) > 45)
 
 
@@ -201,7 +238,7 @@ def holding(without):
 
     whole = amount(frames[0], first)
     # Nobody could tell when it is small, or when the clothes have nearly the same colours.
-    return (lambda image, face: round(amount(image, face) / whole, 3)) if whole > max(0.25, 1.4 * amount(without, earlier)) else None
+    return (lambda image, face: round(amount(image, face) / whole, 3)) if whole > max(0.15, 3 * amount(without, earlier)) else None
 
 
 kept = holding(read(job["without"], (width, height))) if job.get("without") else None

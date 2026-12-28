@@ -179,7 +179,7 @@ export function handoverPrompt(project) {
   const { He, he, his, who } = about(project, true);
   return [
     `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest, and hugs it. The can is as wide as ${his} whole chest, with its handle on top, and made of real painted metal.`,
-    `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, clothes and size stay exactly the same as in image 1, and ${he} stays on the same spot.`,
+    `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} stays on the same spot.`,
     'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character and one can in the picture.',
     `Leave out the background of image 2. A clean, sharp picture. ${NO_TEXT}`,
   ].join(' ');
