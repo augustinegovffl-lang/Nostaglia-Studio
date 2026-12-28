@@ -23,14 +23,13 @@ import { matchLight, pastEdge, sizeOf } from './pixels.js';
 import { projectDir } from './storage.js';
 import { fingerprint } from './storyboard.js';
 import { seedFor, tidyHand } from './take.js';
+import { TRIES } from './tries.js'; // how often a part is filmed until nothing is wrong with it
 import { FFMPEG, run } from './video.js';
 
 const at = (project, file) => path.join(mediaDir(project.id), file);
 const has = (project, file) => !!file && fs.existsSync(at(project, file));
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const SECONDS = 5;
-// How often a part is filmed until nothing is wrong with it.
-export const TRIES = 3;
 // Versions of one part that are kept.
 const KEEP = 12;
 

@@ -15,7 +15,7 @@ import { arcFor } from './arc.js';
 import { again, checkLines, checkShots } from './story-check.js';
 import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
 import { blockEnd, readJson } from './answers.js';
-import { planVideo } from './production/produce.js';
+import { planAgain, planVideo } from './production/produce.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
@@ -186,8 +186,9 @@ function writers(id, onStop) {
   ].filter(Boolean);
 }
 
-// job: { id, idea, count, options, episode, brief, people, script }. Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, learned = [] }, { onStop = () => {}, stopped = () => false } = {}) {
+// job: { id, idea, count, options, episode, brief, people, script, learned, careful }. learned and careful: what earlier videos taught
+// about stories and about scenes, see learn.js and record.js. Gives the story, who wrote it, what it cost, and what is still wrong with it.
+export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
@@ -199,9 +200,9 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   for (const [n, writer] of all.entries()) {
     try {
       const story = isPlanned(options, brief)
-        ? await planVideo({ idea, count, options, brief, people, learned }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped })
+        ? await planVideo({ idea, count, options, brief, people, learned, careful }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped })
         : !isShort(options)
-        ? await writePictures({ idea, count, options, brief, people, uses, opening, learned }, writer)
+        ? await writePictures({ idea, count, options, brief, people, uses, opening, learned: [...learned, ...careful] }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
       return { ...story, by: writer.name, costUsd: costUsd + writer.spent(), instead: failed?.message || null };
     } catch (err) {
@@ -288,6 +289,20 @@ async function workIn(text, wish, { key, system, most, onStop = () => {} }) {
     return typeof made === 'string' && made.trim() ? made.trim() : plain;
   } catch {
     return plain;
+  }
+}
+
+// One scene of a planned video, planned again because of what is wrong with it. Always by the free writer, so it costs nothing. Null
+// when it isn't there or didn't manage it.
+export async function changePlan(job, onStop = () => {}) {
+  const model = writerModelDir();
+  if (!model) return null;
+  const tell = (prompt) => ask({ model, ...prompt, seed: newSeed() }, (child) => onStop(() => child.kill('SIGKILL')));
+  try {
+    return await planAgain(job, (prompt, read, look, tries) => write(prompt, read, look, { ask: tell, tries }));
+  } catch (err) {
+    console.error(`The scene was not planned again: ${err.message}`);
+    return null;
   }
 }
 

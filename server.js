@@ -22,9 +22,11 @@ import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, sta
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
-import { approve, describeReview, describeStages, keepSeen, lookThrough, say } from './src/review.js';
+import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
+import { byHand } from './src/repair.js';
+import * as record from './src/record.js';
 import { openAgain } from './src/shot-files.js';
-import { bringBack, neededFiles } from './src/versions.js';
+import { bringBack, filesNow, neededFiles } from './src/versions.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
 import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
@@ -269,6 +271,16 @@ async function handle(req, res) {
     if (a === 'voices' && b === 'listen' && m === 'POST') return send(res, 200, { url: `/files/voices/${await listenTo(await readBody(req))}`, ...voiceStatus(), here: canFeel() });
     // What worked before in each mode.
     if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
+    // What the app made so far, with what somebody said about it, and what it noticed by counting.
+    if (a === 'record' && !b && m === 'GET') {
+      const { q: words, verdict, kind, mode, from } = Object.fromEntries(url.searchParams);
+      return send(res, 200, { ...record.search({ words, verdict, kind, mode, from }), ...(!Number(from) && { totals: record.totals(), noticed: listModes().modes.filter((x) => !x.own).flatMap((x) => record.noticed(x.id).map((l) => ({ ...l, mode: x.id }))) }) });
+    }
+    if (a === 'record' && b === 'noticed' && m === 'PUT') {
+      const { mode, id, on } = await readBody(req);
+      record.switchNoticed(String(mode), String(id), on === true);
+      return send(res, 200, { ok: true });
+    }
     // The production modes, what each of them starts with, and what somebody saved.
     if (a === 'modes' && !b && m === 'GET') return send(res, 200, listModes());
     if (a === 'modes' && b && m === 'PUT') return send(res, 200, saveUsual(b, await readBody(req)));
@@ -417,6 +429,14 @@ async function handle(req, res) {
             for (const s of project.scenes) if (project.review?.[s.id]?.state === 'kept' && before.has(s.id) && SEEN.some((k) => JSON.stringify(s[k]) !== JSON.stringify(before.get(s.id)[k]))) delete project.review[s.id];
             // What somebody changed by hand is theirs, so new shots from the idea leave it alone.
             for (const s of project.scenes) if (before.get(s.id)?.mine || (before.has(s.id) && ['visual', 'motion', 'prompt'].some((k) => s[k] !== before.get(s.id)[k]))) s.mine = true;
+            // Own words for a scene that is noted as wrong are a new start for it. What somebody corrects in a finished scene is remembered.
+            for (const s of project.scenes) {
+              const was = before.get(s.id);
+              const files = was && ['narration', 'visual', 'motion'].some((k) => s[k] !== was[k]) ? filesNow({ ...project, scenes: [...before.values()] }, was) : {};
+              if (files.picture || files.clip) for (const field of ['narration', 'visual', 'motion']) if (s[field] !== was[field]) record.corrected(project, s.id, { files, field, was: was[field], is: s[field] });
+              if (was && ['visual', 'prompt'].some((k) => s[k] !== was[k])) byHand(project, s.id, 'picture');
+              else if (was && s.motion !== was.motion) byHand(project, s.id, 'clip');
+            }
           }
           if (body.cast !== undefined) project.cast = cleanCast(body.cast);
           if (Array.isArray(body.lines) && project.lines) project.lines = project.lines.map((l, i) => correctLine(l, body.lines[i]?.text ?? l.text));
@@ -439,6 +459,7 @@ async function handle(req, res) {
         const body = await readBody(req);
         const project = needProject(b);
         judge(project, body);
+        record.judged(project, body);
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'runs' && m === 'POST') {
@@ -498,7 +519,7 @@ async function handle(req, res) {
         const project = needProject(b);
         if (body.all === 'open') delete project.review;
         else if (body.approve) approve(project, String(body.approve));
-        else say(project, needScene(project, body.sceneId), body);
+        else answer(project, needScene(project, body.sceneId), body);
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'stages' && m === 'GET') return send(res, 200, { stages: describeStages(needProject(b)) });
@@ -693,7 +714,7 @@ async function handle(req, res) {
         if (e === 'picture' && m === 'POST') {
           const file = await takeUpload(req, b, { type: 'image', name: `picture-${short}-${Date.now()}.png`, convert: (raw, out) => cleanPicture(raw, out, PICTURE) });
           const person = (await lookAtPicture(path.join(mediaDir(b), file)))?.face !== false;
-          edit = (p) => { openAgain(p, d); addVersion(p, d, 'picture', { file, own: true, person }, neededFiles(p)); };
+          edit = (p) => { openAgain(p, d); byHand(p, d, 'own'); addVersion(p, d, 'picture', { file, own: true, person }, neededFiles(p)); };
         } else if (e === 'recording' && m === 'POST') {
           const file = await takeUpload(req, b, { type: 'audio', name: `voice-${short}-${Date.now()}.wav`, convert: cleanVoice });
           const { seconds } = await probe(path.join(mediaDir(b), file));

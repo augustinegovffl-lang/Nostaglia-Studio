@@ -3,7 +3,12 @@
 import { el } from './dom.js';
 import { MISTAKES, STATES } from './review-words.js';
 
-const AFTER = { picture: 'A new picture is made, and then it moves again', clip: 'Only the movement is made again', voice: 'Only the line is said again', cut: 'Only the editing changes' };
+// What is made again because of the likely reason, see src/repair.js.
+const AFTER = {
+  sheet: 'a new clean picture of them, and then this scene again', words: 'the scene is planned again, and then made again', picture: 'a new picture, and then it moves again',
+  clip: 'only the clip is filmed again, with the same picture', voice: 'only the line is said again', cut: 'only the editing changes',
+};
+const TRIES = 3;
 const minutes = (n) => (n < 2 ? 'about a minute' : `about ${n} minutes`);
 const scenesOf = (n) => (n === 1 ? '1 scene' : `${n} scenes`);
 const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -59,7 +64,7 @@ function scenePlayer() {
 export function reviewPanel(box, { project, run, newest, api, base, safely, take, flush, startWork, canMake, openVoices, pickFile, openScene, closed }) {
   const player = scenePlayer();
   let at = null; // the id of the scene that is open, 'all' for the whole video, or null when the review is closed
-  let writing = null; // { id, mistakes, choices, note } while somebody says what is wrong
+  let writing = null; // { id, mistakes, choices, note, from } while somebody says what is wrong
   let shown = '';
   let playing = ''; // what the player shows
   let compared = null; // the file of the earlier video that is beside this one
@@ -102,6 +107,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     const things = film ? 'scenes' : 'pictures';
     const button = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, disabled: !canMake(), ...props });
     if (busy()) return [el('p', { textContent: counts.wrong ? 'Your notes are being worked in. You can go on looking at the other scenes.' : 'The app is working on this video. You can go on looking.' }), now];
+    const asks = data().scenes.findIndex((s) => s.stuck);
+    if (asks >= 0 && !counts.wrong) return [el('p', { textContent: `Scene ${asks + 1} needs you: three tries did not put it right.` }), at === data().scenes[asks].id ? null : el('button', { type: 'button', class: 'primary', textContent: `Go to scene ${asks + 1}`, onclick: () => go(data().scenes[asks].id) })];
     if (counts.wrong) {
       const all = !counts.open && !counts.again;
       return [
@@ -144,9 +151,22 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   const noted = (s) => [...(s.mistakes ?? []).map((id) => { const { label, choices } = MISTAKES[id]; const more = choices?.[s.choices?.[id]]; return more ? `${label}: ${more.toLowerCase()}` : label; }), s.note && `\u201c${s.note}\u201d`].filter(Boolean).join('. ');
 
   function buttons(s) {
-    const open = (textContent = 'Something is wrong', props = {}) => el('button', { type: 'button', textContent, onclick: () => { writing = { id: s.id, mistakes: s.state === 'wrong' ? [...(s.mistakes ?? [])] : [], choices: { ...s.choices }, note: s.state === 'wrong' ? s.note ?? '' : '' }; draw(); }, ...props });
+    // What was noted before is a good start when it is still wrong.
+    const known = ['wrong', 'again'].includes(s.state);
+    const open = (textContent = 'Something is wrong', props = {}) => el('button', { type: 'button', textContent, onclick: () => { writing = { id: s.id, mistakes: known ? [...(s.mistakes ?? [])] : [], choices: { ...s.choices }, note: known ? s.note ?? '' : '', from: known ? s.from ?? null : null }; draw(); }, ...props });
+    if (s.stuck) return [
+      el('p', { class: 'said' }, [el('strong', { textContent: 'You noted: ' }), noted(s)]),
+      el('p', { textContent: `The app made it ${TRIES} times, each time in another way, and it is still wrong. It stops here, so that your Mac doesn't work for nothing. What should happen?` }),
+      el('div', { class: 'row' }, [
+        el('button', { type: 'button', class: 'primary', textContent: 'Change this scene myself', disabled: busy(), onclick: () => openScene(s.id) }),
+        el('button', { type: 'button', textContent: 'Use my own picture', disabled: busy(), onclick: () => pickFile('image/*', async (file) => { await flush(); take(await api(`${base()}/shots/${s.id}/picture`, { method: 'POST', raw: file, type: file.type })); }) }),
+        el('button', { type: 'button', textContent: 'Three more tries', onclick: () => send({ sceneId: s.id, state: 'more' }) }),
+        el('button', { type: 'button', class: 'quiet', textContent: 'It is fine after all', onclick: () => send({ sceneId: s.id, state: 'open' }) }),
+      ]),
+    ];
     if (s.state === 'wrong') return [
       el('p', { class: 'said' }, [el('strong', { textContent: s.working ? 'Being fixed: ' : 'You noted: ' }), noted(s)]),
+      s.cause ? el('p', { class: 'hint' }, [el('strong', { textContent: 'Likely reason: ' }), `${s.cause.why} What happens next: ${AFTER[s.cause.step]}.${s.tried ? ` This is try ${s.tried + 1} of ${TRIES}.` : ''}`]) : null,
       s.working ? null : el('div', { class: 'row' }, [open('Change the note'), el('button', { type: 'button', class: 'quiet', textContent: 'It is fine after all', onclick: () => send({ sceneId: s.id, state: 'open' }) })]),
     ];
     if (s.state === 'again') return [
@@ -180,17 +200,19 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     const more = (id) => (id === 'voice' && free
       ? el('p', { class: 'hint' }, ['A free voice always sounds the same. ', el('button', { type: 'button', class: 'text', textContent: 'Connect ElevenLabs', onclick: openVoices }), ' to have it say the line in another way.'])
       : el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${MISTAKES[id].label}:` }), ...Object.entries(MISTAKES[id].choices).map(([value, textContent]) => el('button', { type: 'button', class: `chip${w.choices[id] === value ? ' on' : ''}`, 'aria-pressed': w.choices[id] === value, textContent, onclick: () => { w.choices[id] = value; draw(); } }))]));
-    const steps = w.mistakes.map((id) => MISTAKES[id].again);
-    const what = steps.includes('picture') && s.clip ? AFTER.picture : steps.includes('picture') ? 'A new picture is made' : steps.includes('clip') ? AFTER.clip : steps.includes('voice') ? AFTER.voice : steps.includes('cut') ? AFTER.cut : '';
+    // Whether the picture or only the clip is to blame can be seen at once, and nothing helps more to find the reason.
+    const shown = w.mistakes.some((id) => ['picture', 'clip'].includes(MISTAKES[id].again)) || (!w.mistakes.length && w.note.trim());
+    const starts = shown && data().note && s.clip && s.picture ? el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'It goes wrong:' }), ...[['start', 'Right from the start'], ['later', 'Only later']].map(([value, textContent]) => el('button', { type: 'button', class: `chip${w.from === value ? ' on' : ''}`, 'aria-pressed': w.from === value, textContent, onclick: () => { w.from = w.from === value ? null : value; draw(); } }))]) : null;
     const done = el('button', { type: 'button', class: 'primary', textContent: 'Note it', disabled: !w.mistakes.length && !w.note.trim(), onclick: () => { const { id, ...said } = w; judge(s, { state: 'wrong', ...said }); writing = null; } });
     return [
       el('p', {}, [el('strong', { textContent: 'What is wrong?' })]),
       el('div', { class: 'row chips' }, s.can.map(chip)),
       ...w.mistakes.filter((id) => MISTAKES[id].choices).map(more),
-      data().note ? el('textarea', { rows: 2, maxLength: 300, value: w.note, placeholder: 'In your own words, if you like: he has two tails', 'aria-label': 'What is wrong, in your own words', oninput: (e) => { w.note = e.target.value; done.disabled = !w.mistakes.length && !w.note.trim(); } })
+      starts,
+      data().note ? el('textarea', { rows: 2, maxLength: 300, value: w.note, placeholder: 'In your own words, if you like: he has two tails', 'aria-label': 'What is wrong, in your own words', oninput: (e) => { const had = !!w.note.trim(); w.note = e.target.value; done.disabled = !w.mistakes.length && !w.note.trim(); if (had !== !!w.note.trim()) draw(); } })
         : el('p', { class: 'hint' }, ['The director films it another way. ', el('button', { type: 'button', class: 'text', textContent: 'Choose the place, the people and the camera yourself', onclick: () => openScene(s.id) })]),
       el('div', { class: 'row' }, [done, el('button', { type: 'button', class: 'quiet', textContent: 'Cancel', onclick: () => { writing = null; draw(); } })]),
-      what ? el('p', { class: 'hint', textContent: `${what}. ${s.state === 'open' || !newest() ? 'Nothing starts until you press "Fix".' : ''}`.trim() }) : null,
+      el('p', { class: 'hint', textContent: 'The app looks for the reason first, and only makes that part again. Nothing starts until you press "Fix".' }),
     ];
   }
 
@@ -298,7 +320,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     box.replaceChildren(
       el('div', { class: 'between' }, [
         el('h2', { textContent: newest() ? 'Check it scene by scene' : 'Check the pictures one by one' }),
-        el('span', { class: 'hint counts', textContent: [`${counts.kept} kept`, counts.wrong && `${counts.wrong} to fix`, counts.again && `${counts.again} to compare`, counts.open && `${counts.open} not looked at yet`].filter(Boolean).join(', ') }),
+        el('span', { class: 'hint counts', textContent: [`${counts.kept} kept`, counts.wrong && `${counts.wrong} to fix`, counts.stuck && `${counts.stuck} need${counts.stuck > 1 ? '' : 's'} you`, counts.again && `${counts.again} to compare`, counts.open && `${counts.open} not looked at yet`].filter(Boolean).join(', ') }),
         el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => close() }),
       ]),
       strip(), el('div', { class: 'between next' }, next()), busy() ? null : now, at === 'all' ? whole() : scene(s),

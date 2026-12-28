@@ -13,6 +13,7 @@ import { isAboutMovement, sceneAt } from './change.js';
 import { sceneEditor } from './scene-page.js';
 import { creditsLeft, voicesWindow } from './voices-page.js';
 import { queueList } from './queue-page.js';
+import { recordWindow } from './record-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
@@ -289,6 +290,12 @@ const openVoices = safely(async () => voicesWindow($('#voices'), {
   listen: (what) => api('/api/voices/listen', { method: 'POST', body: what }),
 }));
 $('#voices-open').addEventListener('click', openVoices);
+$('#record-open').addEventListener('click', () => recordWindow($('#record'), {
+  look: (asked) => api(`/api/record?${new URLSearchParams(asked)}`),
+  use: ({ mode, id }, on) => api('/api/record/noticed', { method: 'PUT', body: { mode, id, on } }),
+  open: safely(openProject),
+  modes: Object.fromEntries(modes.filter((m) => !m.own).map((m) => [m.id, m.name])),
+}));
 // The voices that can be chosen, and the one for each kind of video.
 async function takeVoices(choices) {
   const from = choices ?? await api('/api/choices');

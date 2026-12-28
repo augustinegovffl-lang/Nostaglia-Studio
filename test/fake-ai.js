@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const ffmpeg = (...args) => {
+export const ffmpeg = (...args) => {
   const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...args], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(r.stderr);
 };

@@ -15,21 +15,11 @@ export function cleanPlan(raw) {
     things: (Array.isArray(raw.things) ? raw.things : []).map((t) => ({ what: text(t?.what, 80), where: text(t?.where, 80) })).filter((t) => t.what).slice(0, MOST.things),
     start: text(raw.start, 400), action: text(raw.action, 300), end: text(raw.end, 300),
     size: cleanSize(raw.size), camera: cleanMove(raw.camera), why: text(raw.why, 120), feeling: text(raw.feeling, 60), sound: text(raw.sound, 120),
-    ...(text(raw.wrote, 40) && { wrote: text(raw.wrote, 40) }), // a fingerprint of the words that came from this plan, see index.js
   };
 }
 
-// brief: see writerBrief in modes.js. story: from the screenwriter, with its lines.
-export function boardPrompt({ story, brief, firstPerson, style }) {
-  const { what, seconds, remembers, wishes } = brief;
-  const known = [story.who, ...story.others].filter(Boolean);
-  const system = `You are the storyboard artist and the director of photography of short vertical ${what}. The story is finished. For every numbered line you plan one scene of about ${seconds} seconds. A picture model draws how the scene starts, and then a video model moves that picture. Both see one scene at a time and remember nothing.
-
-${wishes.length ? `What this video needs:\n${wishes.join('\n')}\n\n` : ''}"places": where it happens, one or two for most stories and never more than three. Each has a short "name" such as "the finish line", and "looks": what it is, its colours, two or three things that stand in it, and where the light comes from.
-"others": anybody else who is seen and is not in the list of characters, each with a "name" and with "looks". Leave it empty when there is nobody.
-
-"scenes": exactly one for every line, in the same order.
-- "place": the name of one of the places.
+// What the writer has to say about a scene.
+const sceneRules = ({ seconds, firstPerson }) => `- "place": the name of one of the places.
 - "who": the names of everybody who is seen, written exactly as in the list, two at most.${firstPerson ? ' The viewer is "I", is never seen and is never in this list.' : ''} Empty when nobody is seen.
 - "things": every object that the scene needs, three at most, each with "what" it is and "where" it is.
 - "start": what the picture shows before anything moves: who is where, doing what, with which face. One or two sentences. Everything that moves later is already there to see.
@@ -39,13 +29,25 @@ ${wishes.length ? `What this video needs:\n${wishes.join('\n')}\n\n` : ''}"place
 - "camera": ${Object.keys(MOVES).map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
 - "why": why the scene is this close or why the camera moves, in a few words.
 - "feeling": what the face shows, in one or two words.
-- "sound": what we hear from the action, in a few words. No speech and no music.
+- "sound": what we hear from the action, in a few words. No speech and no music.`;
+
+// brief: see writerBrief in modes.js. story: from the screenwriter, with its lines. careful: what went wrong in earlier videos, see record.js.
+export function boardPrompt({ story, brief, firstPerson, style, careful = [] }) {
+  const { what, seconds, remembers, wishes } = brief;
+  const known = [story.who, ...story.others].filter(Boolean);
+  const system = `You are the storyboard artist and the director of photography of short vertical ${what}. The story is finished. For every numbered line you plan one scene of about ${seconds} seconds. A picture model draws how the scene starts, and then a video model moves that picture. Both see one scene at a time and remember nothing.
+
+${wishes.length ? `What this video needs:\n${wishes.join('\n')}\n\n` : ''}"places": where it happens, one or two for most stories and never more than three. Each has a short "name" such as "the finish line", and "looks": what it is, its colours, two or three things that stand in it, and where the light comes from.
+"others": anybody else who is seen and is not in the list of characters, each with a "name" and with "looks". Leave it empty when there is nobody.
+
+"scenes": exactly one for every line, in the same order.
+${sceneRules({ seconds, firstPerson })}
 
 What makes it one film:
 - A scene starts where the scene before it ended. Whoever fell still lies there, what broke stays broken, and what somebody carries stays with them until they put it down.
 - The first scene already shows the strangest thing of the story, large and in plain view.
 - Show what the line says, never people who only stand and talk.
-${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
+${careful.map((c) => `- ${c}\n`).join('')}${firstPerson ? `- Everything is seen through the viewer's own eyes. Only their two hands can be seen, and only when they hold or touch something.\n` : ''}${remembers ? '- "year" is when it happens, and everything fits that year. If the story does not say it, choose one between 1988 and 2002.\n' : ''}- The style is ${style}. Do not name any other style.
 - No readable words, no logos, no famous people, and nobody from existing films, shows or games.
 
 Answer with JSON only, in exactly this form, with every scene on one line:
@@ -53,6 +55,39 @@ Answer with JSON only, in exactly this form, with every scene on one line:
 {"line": 1, "place": "the finish line", "who": ["Otto"], "things": [{"what": "a folded white ribbon", "where": "on the grass behind Otto"}], "start": "Otto sits alone at the bottom of the empty hill and looks up with wide hopeful eyes.", "action": "Otto stretches his neck towards the top of the hill.", "end": "Otto leans forward, ready to go.", "size": "close", "camera": "pull back", "why": "to show that nobody else is left", "feeling": "hopeful", "sound": "soft wind"}]}`;
   const user = `The characters:\n${known.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || '- nobody yet'}\n\nThe ${story.lines.length} lines:\n${story.lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}\n\nWrite the storyboard with exactly ${story.lines.length} scenes.`;
   return { system, user };
+}
+
+// One scene planned again, after somebody saw what is wrong with it. The scenes around it stay, so it begins where the one before ended.
+//   plans     all scenes as they are now, and i the number of the one to plan again
+//   known     everybody and every place in the story: { people, places }, each with a name and looks
+//   wrong     what is wrong with it, in whole sentences
+export function againPrompt({ plans, i, known, wrong, brief, firstPerson, style }) {
+  const { what, seconds } = brief;
+  const now = plans[i];
+  const { job, tells, say, ...plan } = now;
+  const [before, after] = [plans[i - 1], plans[i + 1]];
+  const system = `You are the storyboard artist and the director of photography of short vertical ${what}. One finished scene of about ${seconds} seconds came out wrong, and you plan it again. A picture model draws how the scene starts, and then a video model moves that picture. Both see only this scene.
+
+${sceneRules({ seconds, firstPerson })}
+
+- It still shows what its line says, with the same people in the same place, unless they are what is wrong.
+- It has to be easier to draw and to film than before: fewer things, one clear movement, nobody hidden behind somebody else.
+- It starts where the scene before it ended.
+- Write what is right, never what was wrong and never what is not there.
+- The style is ${style}. Do not name any other style.
+
+Answer with JSON only, in exactly the form of the scene you get.`;
+  const user = `The people:\n${known.people.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || '- nobody'}\n\nThe places:\n${known.places.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || `- ${now.place}`}\n${before ? `\nThe scene before is in ${before.place || 'the same place'} and ends like this: ${sentence(before.end || before.action)}` : ''}${after ? `\nThe scene after is in ${after.place || 'the same place'} and starts like this: ${sentence(after.start)}` : ''}\n\nThe line of the scene: ${tells}\n\nThe scene that came out wrong:\n${JSON.stringify(plan)}\n\nWhat is wrong with it: ${wrong}\n\nWrite the scene again.`;
+  return { system, user, max_tokens: 420 };
+}
+// data: what the writer answered, already read as JSON. What it left out stays as it was. Null when there is no scene in it.
+export function readAgain(data, { plans, i, known }) {
+  const raw = Array.isArray(data?.scenes) ? data.scenes[0] : data;
+  if (!raw || typeof raw !== 'object' || !(raw.start || raw.action)) return null;
+  const now = plans[i];
+  const next = cleanPlan({ ...now, ...raw, job: now.job, tells: now.tells, say: now.say });
+  const people = known.people.map((p) => p.name);
+  return { ...next, place: called(next.place, known.places.map((p) => p.name)) ?? now.place, who: Array.isArray(raw.who) ? [...new Set(next.who.map((w) => called(w, people)).filter(Boolean))] : now.who };
 }
 
 // The name of somebody as it is written in the list, for "Otto the snail" or "broom man".

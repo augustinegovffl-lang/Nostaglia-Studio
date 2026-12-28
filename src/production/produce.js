@@ -8,7 +8,7 @@ import { animation, camera, consistency, continuity, director, planner, screenwr
 import { motionOf } from './animation.js';
 import { direct } from './camera.js';
 import { carryOn } from './continuity.js';
-import { boardPrompt, pictureOf, readBoard } from './planner.js';
+import { againPrompt, boardPrompt, pictureOf, readAgain, readBoard } from './planner.js';
 import { checkListener, JOBS, listenerPrompt, readListener, readScript, storyPrompt } from './screenwriter.js';
 import { fault, list, sentence } from './words.js';
 
@@ -41,7 +41,7 @@ async function writeStory({ idea, count, options, brief, people, learned }, { as
 const boardIn = (answer) => jsonIn(answer) ?? {
   year: answer.match(/"year"\s*:\s*(\d{4})/)?.[1], places: objectsOf(answer, 'places', 'others'), others: objectsOf(answer, 'others', 'scenes'), scenes: objectsOf(answer, 'scenes'),
 };
-async function planScenes({ options, brief, story }, { ask, spare, stopped = () => false }) {
+async function planScenes({ options, brief, story, careful }, { ask, spare, stopped = () => false }) {
   const { firstPerson, look } = options;
   const lines = story.lines.map((l) => l.text);
   const mine = (brief.cast ?? []).map((c) => c.name.toLowerCase());
@@ -59,7 +59,7 @@ async function planScenes({ options, brief, story }, { ask, spare, stopped = () 
     ];
   };
   const style = LOOKS[look].writer ?? LOOKS[look].prompt.replace(/[.\s]+$/, '');
-  const prompt = { ...boardPrompt({ story, brief, firstPerson, style }), max_tokens: 800 + lines.length * 260 };
+  const prompt = { ...boardPrompt({ story, brief, firstPerson, style, careful }), max_tokens: 800 + lines.length * 260 };
   for (const writer of [ask, spare].filter(Boolean)) {
     try {
       return await writer(prompt, (answer) => read(boardIn(answer)), check, 2);
@@ -72,7 +72,7 @@ async function planScenes({ options, brief, story }, { ask, spare, stopped = () 
   return { story: read({ scenes: lines.map((text, i) => ({ line: i + 1, start: text, action: text })) }), found: [fault('The storyboard could not be written, so every picture is described with the words of its line. Say in the scenes below what you want to see.')] };
 }
 
-// job: { idea, count, options, brief, people, learned }, see writeShots in src/writer.js. Gives the story, its characters and places,
+// job: { idea, count, options, brief, people, learned, careful }, see writeShots in src/writer.js. Gives the story, its characters and places,
 // its scenes, and what the checks still found: found in the story, notes in the storyboard.
 export async function planVideo(job, tools) {
   const { idea, options: { firstPerson, captions }, brief } = job;
@@ -95,4 +95,32 @@ export async function planVideo(job, tools) {
       visual: pictureOf(p, { captions, firstPerson }), motion: motionOf(p, { firstPerson, names }), plan: p,
     }))),
   };
+}
+
+// One scene of a finished plan, planned again because of what somebody saw in it. The other scenes stay as they are.
+// ask: as above. keeps: its picture is right, so only what moves is planned again. Gives { plan, visual, motion }.
+const MOVES_ONLY = ['action', 'end', 'camera', 'why', 'sound'];
+export async function planAgain({ project, scene, wrong, brief, keeps = false }, ask) {
+  const { options: { firstPerson, captions, look } } = project;
+  const i = project.scenes.indexOf(scene);
+  const plans = project.scenes.map((s) => s.plan);
+  const of = (kind) => (project.assets ?? []).filter((a) => a.kind === kind).map((a) => ({ kind, name: a.name, looks: a.description ?? '', own: !a.written }));
+  const known = { people: of('character'), places: of('place') };
+  const lines = project.scenes.map((s) => s.narration.trim() || s.plan.tells);
+  const seconds = project.scenes.map((s) => s.durationSec);
+  // Only what the new plan of this scene breaks counts, here or where the next one goes on from it.
+  const near = (list) => [
+    ...planner.check({ lines }, list), ...consistency.check({ scenes: list }, [...known.people, ...known.places]), ...camera.check({ scenes: list }, list),
+    ...animation.check({ seconds }, list), ...continuity.check({ lines }, list),
+  ].filter((p) => p.at === i || p.at === i + 1);
+  const style = LOOKS[look].writer ?? LOOKS[look].prompt.replace(/[.\s]+$/, '');
+  const { story: plan } = await ask({ ...againPrompt({ plans, i, known, wrong, brief: { ...brief, seconds: scene.durationSec }, firstPerson, style }) }, (answer) => {
+    const read = readAgain(jsonIn(answer), { plans, i, known });
+    if (!read) return null;
+    const next = keeps ? { ...plans[i], ...Object.fromEntries(MOVES_ONLY.map((k) => [k, read[k]])) } : read;
+    // Two equal distances in a row are put right here, as in a new storyboard.
+    const { size, camera: move } = direct(structuredClone(plans.map((p, n) => (n === i ? next : p))))[i];
+    return { ...next, ...(!keeps && { size }), camera: move };
+  }, (next) => near(plans.map((p, n) => (n === i ? next : p))), 2);
+  return { plan, visual: keeps ? scene.visual : pictureOf(plan, { captions, firstPerson }), motion: motionOf(plan, { firstPerson, names: known.people.map((p) => p.name) }) };
 }

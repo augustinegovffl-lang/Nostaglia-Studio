@@ -16,9 +16,11 @@ import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generate
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
-import { changeMotion, changePicture, linesOnly, plainShots, writeShots } from './writer.js';
-import { beforeOf, lookAt, putRight, stepsFor, toFix } from './review.js';
-import { filmProblems, measure } from './checks.js';
+import { changeMotion, changePicture, changePlan, linesOnly, plainShots, writeShots } from './writer.js';
+import { beforeOf, lookAt, putRight, toFix } from './review.js';
+import { causeOf, hardFaults, stepsOf } from './repair.js';
+import { TRIES } from './tries.js';
+import { clipProblems, filmProblems, measure } from './checks.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
 import { isSilent, planShots, writerBrief } from './modes.js';
 import { COMPARED, wayOf } from './ways.js';
@@ -36,9 +38,11 @@ import { soundsOf } from './sounds.js';
 import { isScenes, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
 import { readDirection, reactionAt } from '../public/scene-words.js';
+import { inWords } from '../public/review-words.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
 import { canPerform } from './elevenlabs.js';
 import { onlyHere } from './alone.js';
+import { corrected, made as writeDown, modeIn, toldTo } from './record.js';
 
 class Stopped extends Error {}
 
@@ -335,22 +339,27 @@ async function waitsForYes(run) {
 }
 
 // ---------- What somebody noted in the review ----------
-// First the words of a scene are changed, so that the mistake can't easily happen again. Then its picture and its clip are made again.
-// What was there before stays, to compare with. The steps are kept with the note, so a fix that was interrupted goes on where it was.
+// First the likely cause is looked for, and the words are changed so that the mistake can't easily happen again. Then only the step that
+// went wrong and the ones after it are made again, see src/repair.js. What was there before stays, to compare with. The steps are kept
+// with the note, so a fix that was interrupted goes on where it was.
 async function fix(run) {
   const noted = (p, id) => p.scenes.some((s) => s.id === id) && p.review?.[id]?.state === 'wrong'; // or somebody changed their mind meanwhile
   const look = (id) => { const project = store.getProject(run.projectId); return noted(project, id) ? { project, scene: project.scenes[position(project, id)], said: project.review[id] } : null; };
   const ids = toFix(store.getProject(run.projectId)).map((s) => s.id);
-  const left = () => { const p = store.getProject(run.projectId); return toFix(p).flatMap((s) => p.review[s.id].steps ?? [...stepsFor(p.review[s.id])]).length; };
+  const left = () => { const p = store.getProject(run.projectId); return toFix(p).flatMap((s) => todoOf(p, s)).length; };
   const all = left();
-  const tell = () => { [run.total, run.done] = [all, all - left()]; run.secondsLeft = fixSeconds(store.getProject(run.projectId)); run.estimatedAt = Date.now(); };
+  const tell = () => { [run.total, run.done] = [all, Math.max(0, all - left())]; run.secondsLeft = fixSeconds(store.getProject(run.projectId)); run.estimatedAt = Date.now(); };
+  const stoppable = (stop) => { run.kill = stop; };
   for (const id of ids) {
     check(run)();
     const { project, scene, said } = look(id) ?? {};
     if (!said || said.steps) continue;
     run.workingOn = { sceneId: id, what: 'picture' };
-    run.step = `Working in what you said about scene ${position(project, id) + 1}`;
-    const { steps, words } = await putRight(project, scene, said, { change: (text, wish, what) => (what === 'picture' ? changePicture : changeMotion)(text, wish, (stop) => { run.kill = stop; }) });
+    run.step = `Finding out why scene ${position(project, id) + 1} went wrong`;
+    const { cause, steps, words } = await putRight(project, scene, said, {
+      change: (text, wish, what) => (what === 'picture' ? changePicture : changeMotion)(text, wish, stoppable),
+      plan: (wrong, keeps) => changePlan({ project, scene, wrong, keeps, brief: writerBrief(project.setup ?? {}, project.options, project.assets) }, stoppable),
+    });
     run.kill = null;
     check(run)();
     change(run, (p) => {
@@ -359,7 +368,9 @@ async function fix(run) {
       const before = beforeOf(p, s);
       // A scene that has no clip yet only gets its picture again.
       const todo = isStage(p.options) ? [] : [...steps].filter((x) => ['picture', 'clip'].includes(x) && before[x]);
-      p.review[id] = { ...p.review[id], steps: todo, before };
+      if (cause.step === 'sheet' && todo.length) todo.unshift('sheet');
+      const { tried = [] } = p.review[id];
+      p.review[id] = { ...p.review[id], steps: todo, before, cause, tried: [...tried, cause.step] };
       for (const [key, value] of Object.entries(words)) s[key] = typeof value === 'string' ? value.slice(0, LIMITS.maxText) : value;
     });
   }
@@ -368,7 +379,16 @@ async function fix(run) {
     tell();
   };
   tell();
-  // All pictures first, because the picture model and the video model don't fit into the memory together.
+  // The clean picture of a character comes first, once for all scenes that need it.
+  const drawn = new Set();
+  for (const id of ids) {
+    const { project, said } = look(id) ?? {};
+    if (!said?.steps.includes('sheet')) continue;
+    const asset = project.assets?.find((a) => a.id === said.cause.asset);
+    if (asset && !drawn.has(asset.id)) { drawn.add(asset.id); await redrawCharacter(run, asset); }
+    done(id, 'sheet');
+  }
+  // All pictures before the first clip, because the picture model and the video model don't fit into the memory together.
   for (const id of ids) if (look(id)?.said.steps.includes('picture')) { await makePicture(run, id); done(id, 'picture'); }
   for (const id of ids) {
     const { project, scene, said } = look(id) ?? {};
@@ -384,7 +404,7 @@ async function fix(run) {
     }
     change(run, (p) => {
       if (!noted(p, id)) return;
-      const { steps, ...rest } = p.review[id];
+      const { steps, edited, ...rest } = p.review[id];
       p.review[id] = { ...rest, state: 'again', at: new Date().toISOString() };
     });
   }
@@ -394,16 +414,22 @@ async function fix(run) {
   Object.assign(run, { kind: !last ? 'pictures' : isFilm(options) && last.preview ? 'preview' : 'video', sceneId: null, done: 0, total: 0, workingOn: null });
   keepLine();
 }
+// What is still to be made for a noted scene.
+function todoOf(project, scene) {
+  const said = project.review[scene.id];
+  if (said.steps) return said.steps;
+  const cause = causeOf(project, scene, said);
+  return [...(cause.step === 'sheet' ? ['sheet'] : []), ...stepsOf(cause, said)];
+}
 // How long that takes, in seconds. NaN before the first picture and the first clip on this Mac.
 function fixSeconds(project) {
   const noted = toFix(project);
   const parts = noted.length && isFilm(project.options) ? partsOf(project) : {};
   return noted.reduce((n, scene) => {
-    const said = project.review[scene.id];
-    const steps = said.steps ?? [...stepsFor(said)];
     if (isFilm(project.options)) return n + (parts[scene.id]?.frames ?? 0) * usual('film');
     if (isStage(project.options)) return n;
-    return n + (steps.includes('picture') ? usual('picture') : 0) + (steps.includes('clip') && !isStill(project, scene) && currentClip(project, scene) ? scene.durationSec * usual(`clip-${project.options.quality}`) : 0);
+    const steps = todoOf(project, scene);
+    return n + steps.filter((x) => ['sheet', 'picture'].includes(x)).length * usual('picture') + (steps.includes('clip') && !isStill(project, scene) && currentClip(project, scene) ? scene.durationSec * usual(`clip-${project.options.quality}`) : 0);
   }, 0);
 }
 export function fixMinutes(project) {
@@ -425,6 +451,7 @@ function changed(run, moves) {
 async function changeShot(run) {
   const look = () => { const project = store.getProject(run.projectId); return [project, project.scenes[position(project, run.sceneId)]]; };
   let [project, scene] = look();
+  corrected(project, scene.id, { files: filesNow(project, scene), field: run.kind === 'picture' ? 'visual' : 'motion', wish: run.instruction });
   if (run.kind === 'picture') {
     const moved = !!currentClip(project, scene);
     run.total = moved ? 2 : 1;
@@ -483,6 +510,7 @@ async function write(run) {
   const story = isShort(options);
   const hero = options.kind === 'nostalgia';
   let written;
+  const started = Date.now();
   let notice = null;
   let reason = 'the writer left too much out';
   let short = false;
@@ -490,7 +518,7 @@ async function write(run) {
   try {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
       id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }),
-      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: lessons(project),
+      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
@@ -513,6 +541,7 @@ async function write(run) {
   }
   run.kill = null;
   check(run)();
+  if (written.by) writeDown({ ...project, title: written.title || project.title }, { kind: 'script', by: written.by, prompt: [idea, ...written.scenes.map((s) => s.narration)].filter(Boolean).join('\n'), dollars: written.costUsd || undefined, seconds: (Date.now() - started) / 1000, faults: written.found?.length });
   change(run, (p) => {
     const before = p.scenes;
     p.scenes = story ? paceStory(written.scenes, options.movement) : setup ? paceShots(written.scenes, setup, options) : written.scenes;
@@ -647,7 +676,9 @@ async function actLines(run, project) {
   });
   try {
     fs.mkdirSync(dir, { recursive: true });
+    const started = Date.now();
     const { credits, said } = await sayLines(lines, { ...howToAct(project, run), workDir: dir });
+    if (said.length) writeDown(project, { kind: 'voice', by: nameOf(project.options.voice), prompt: said.map((l) => `${l.say ? `[${l.say}] ` : ''}${l.text}`).join('\n'), credits, seconds: (Date.now() - started) / 1000 });
     tidyLines(dir, new Set(lines.map((l) => l.key)));
     return change(run, (p) => {
       if (credits) p.voiceCredits = (p.voiceCredits || 0) + credits;
@@ -765,13 +796,13 @@ async function makeStar(run) {
   const target = path.join(mediaDir(run.projectId), file);
   const started = Date.now();
   let made;
+  let job;
   await generate(run, async () => {
     made = store.getProject(run.projectId);
-    return {
-      label: 'Drawing your star',
-      job: pictureGraph({ prompt: starPrompt(made.options), seed: newSeed(), image: await uploadImage(path.join(mediaDir(made.id), made.reference.file)) }),
-    };
+    job = { ...pictureGraph({ prompt: starPrompt(made.options), seed: newSeed(), image: await uploadImage(path.join(mediaDir(made.id), made.reference.file)) }), from: [made.reference.file] };
+    return { label: 'Drawing your star', job };
   }, target);
+  remembered(run, 'sheet', file, job);
   remember('picture', (Date.now() - started) / 1000);
   change(run, (p) => setStar(p, file, made));
 }
@@ -781,11 +812,14 @@ async function makeStar(run) {
 async function redrawCharacter(run, asset) {
   const file = `${asset.kind}-${asset.id}-${Date.now()}.png`;
   let options;
+  let job;
   await generate(run, async () => {
     ({ options } = store.getProject(run.projectId));
     const how = asset.file ? { prompt: starPrompt(redrawOptions(options)), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) } : { prompt: sheetPrompt(asset, options) };
-    return { label: `Drawing ${asset.name}`, job: pictureGraph({ ...how, seed: newSeed() }) };
+    job = { ...pictureGraph({ ...how, seed: newSeed() }), from: [asset.file].filter(Boolean) };
+    return { label: `Drawing ${asset.name}`, job };
   }, path.join(mediaDir(run.projectId), file));
+  remembered(run, 'sheet', file, job);
   change(run, (p) => setRedrawn(p, asset.id, file, options));
 }
 
@@ -877,8 +911,11 @@ export async function planAlone(project, scene, limit) {
 function keepRecipe(run, sceneId, kind, file, job) {
   const made = { ...job.recipe, from: job.from, madeAt: new Date().toISOString(), ...(job.measured && { measured: job.measured }) };
   fs.appendFileSync(path.join(store.projectDir(run.projectId), 'recipes.jsonl'), `${JSON.stringify({ file, kind, sceneId, ...made })}\n`);
+  remembered(run, kind, file, job, sceneId);
   return made;
 }
+// The same for the record of all videos, which can be searched, see src/record.js.
+const remembered = (run, kind, file, job, sceneId = null) => writeDown(store.getProject(run.projectId), { kind, file, sceneId, ...job.recipe, from: job.from, seconds: job.measured?.seconds, memory: job.measured?.mac?.most });
 function recipeOf(project, kind, sceneId, file) {
   return ['picture', 'clip'].includes(kind) ? mediaOf(project, sceneId)[`${kind}s`].find((v) => v.file === file)?.made : null;
 }
@@ -1113,7 +1150,20 @@ function savePicture(run, sceneId, target, version) {
 
 // What can be measured in a clip that was made just now, see src/checks.js. Without it, the review measures it later.
 const watched = (file) => lookAt(file).catch((err) => { console.error(err); return undefined; });
+// A clip that flashes, jumps or stands still is filmed again with another seed. After three tries the best one stays, and the review says
+// what is wrong with it. Whether a clip without such a fault is good is for somebody to say.
 async function makeClip(run, sceneId) {
+  const made = [];
+  for (let n = 0; n < TRIES; n += 1) {
+    const clip = await filmClip(run, sceneId, made.at(-1)?.faults[0], n + 1);
+    if (!clip) return; // the scene is gone
+    made.push(clip);
+    if (run.again || !clip.faults.length) return;
+  }
+  const best = made.reduce((a, b) => (b.faults.length < a.faults.length ? b : a));
+  change(run, (p) => { const m = p.media?.[sceneId]; if (m?.clips.some((v) => v.file === best.file)) { m.clip = best.file; m.clips.find((v) => v.file === best.file).tries = TRIES; } });
+}
+async function filmClip(run, sceneId, fault, n) {
   const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
   const target = path.join(mediaDir(run.projectId), file);
   const started = Date.now();
@@ -1154,19 +1204,22 @@ async function makeClip(run, sceneId) {
     const [image, last] = await Promise.all(from.map((f) => uploadFrom(project, f)));
     const next = from[1] && project.scenes[i + 1];
     job = { ...clipGraph({ prompt: old ? old.prompt : clipPrompt(scene, options, next), seed: old ? old.seed : seedFor(project, scene, mediaOf(project, sceneId).clips.filter((v) => v.key === key).length), image, last, ...size }), from };
-    return { label: `Making clip ${i + 1} of ${project.scenes.length}${old ? ' exactly again' : ''}`, job };
+    return { label: `Making clip ${i + 1} of ${project.scenes.length}${old ? ' exactly again' : fault ? ` again, try ${n} of ${TRIES}. ${inWords(fault).replace(/\.$/, '')}` : ''}`, job };
   }, target);
   run.kill = null;
   remember(`clip-${size.quality}`, (Date.now() - started) / 1000 / size.seconds);
   const made = keepRecipe(run, sceneId, 'clip', file, job);
   const seen = await watched(target);
+  let there = false;
   change(run, (p) => {
     // From now on the reaction has its moment. New words move the voice, not the clip.
     const scene = p.scenes.find((s) => s.id === sceneId);
     if (scene?.direct && scene.direct.at === null) scene.direct.at = reacts;
+    there = !!scene;
     if (scene) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file, made, seen }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
+  return there ? { file, faults: seen ? hardFaults(clipProblems(seen, { seconds: size.seconds }), size.seconds) : [] } : null;
 }
 
 // ---------- A film in one take, five seconds at a time ----------
@@ -1355,7 +1408,10 @@ async function narrate(run, project) {
   if (acting && !canPerform()) return stepIn(run, whyNot());
   try {
     const credits = await recordVoice(project, { acts: acting ? howToAct(project, run) : null, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); }, onStep: (step) => { run.step = step === 'voice' ? `Recording ${acting ? nameOf(voiceNow(project)) : 'the narrator'}` : 'Listening for the time of every word'; } });
-    if (credits) change(run, (p) => { p.voiceCredits = (p.voiceCredits || 0) + credits; });
+    if (credits) {
+      change(run, (p) => { p.voiceCredits = (p.voiceCredits || 0) + credits; });
+      writeDown(project, { kind: 'voice', by: nameOf(voiceNow(project)), prompt: project.scenes.map((s) => s.narration).join('\n'), credits });
+    }
   } catch (err) {
     check(run)();
     console.error(err);
@@ -1486,6 +1542,7 @@ async function watchFilm(run, file, { cuts = null, size, speaks }) {
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time.
 async function addFilm(run, { take, starts, begins, cuts, speaks = false, voice, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   const seen = await watchFilm(run, target, { cuts, size, speaks });
+  if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
   change(run, (p) => {
     // A preview is only there to be judged, so the newest one is enough.
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];

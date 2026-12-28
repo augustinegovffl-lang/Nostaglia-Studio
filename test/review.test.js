@@ -55,7 +55,7 @@ test('a finished video is measured, and still nobody has looked at it', async ()
   ({ p } = await finished(id));
   scenes = p.scenes.map((s) => s.id);
   assert.deepEqual(states(p), ['open', 'open', 'open', 'open']);
-  assert.deepEqual(p.review.counts, { all: 4, made: 4, kept: 0, wrong: 0, again: 0, open: 4 });
+  assert.deepEqual(p.review.counts, { all: 4, made: 4, kept: 0, wrong: 0, stuck: 0, again: 0, open: 4 });
   for (const s of p.review.scenes) {
     assert.ok(there(p, s.moments), 'eight moments side by side');
     assert.ok(Array.isArray(s.measured));
