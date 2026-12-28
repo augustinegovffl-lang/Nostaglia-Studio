@@ -106,6 +106,17 @@ test('a clip in which hardly anything moves is a still picture', () => {
   assert.equal(inWords({ what: 'still' }, 'Gus'), 'hardly anything moves');
 });
 
+test('what the hero holds must not vanish, but for a moment an arm may hide it', () => {
+  const face = { x: 0.4, y: 0.3, w: 0.12, h: 0.12, sure: 0.9, skin: 0.2, other: 0.6 };
+  const problems = (kept) => judgeClip({ hero: face, frames: Array.from({ length: 30 }, (_, i) => ({ faces: [face], place: 1, step: 1, kept: kept(i) })) }).problems;
+  assert.deepEqual(problems(() => 1), []);
+  assert.deepEqual(problems((i) => ([9, 10].includes(i) ? 0.5 : 0.9)), []);
+  assert.deepEqual(problems(() => undefined), []);
+  const found = problems((i) => (i > 17 ? 0.5 : 0.9));
+  assert.deepEqual(found, [{ what: 'lost', weight: 45, at: 3 }]);
+  assert.equal(inWords(found[0], 'Gus'), 'the can disappears from Gus\'s arms at 3 seconds');
+});
+
 test('only the hero is taken from the newly painted picture, also where the clothes look the same', async () => {
   const size = { width: 504, height: 896 };
   const s = '504x896';
@@ -131,7 +142,7 @@ test('only the hero is taken from the newly painted picture, also where the clot
 
 // ---------- Filming ----------
 // A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
-// 'two' for a second person, or 'no can' for a painted picture without anything new in it.
+// 'two' for a second person, 'no can' for a painted picture without anything new in it, or 'lost' when the can vanishes in a clip.
 const says = path.join(dir, 'says.json');
 const log = path.join(dir, 'looked.json');
 fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
@@ -150,7 +161,7 @@ const face = (x, wears) => ({ x, y: 0.3, w: 0.12, h: 0.1, sure: 0.9, skin: 0.2, 
 const pair = job.frames.length === 2;
 // In a pair one of the two is what the other is compared with: the new one shows the right clothes, or the one with the can has kept them.
 const right = (i) => pair && (job.last ? !i : i);
-const there = (i) => (job.last && now !== 'no can' ? { there: pair ? i : i > 12 ? 0.9 : 0.1 } : {});
+const there = (i) => (job.last && now !== 'no can' ? { there: pair ? i : i > 12 ? 0.9 : 0.1 } : job.without ? { kept: i > 12 && now === 'lost' ? 0.5 : 0.95 } : {});
 console.log(JSON.stringify({ hero: face(0.4), frames: job.frames.map((_, i) => ({
   faces: [{ ...face(0.4, right(i) ? 0 : typeof now === 'string' ? 0.1 : now), h: pair ? 0.1 : 0.08 + i * 0.002 }, ...(now === 'two' && i ? [face(0.8, 0)] : [])], place: 1, step: 1, ...there(i) })) }));
 `, { mode: 0o755 });
@@ -286,7 +297,7 @@ test('clothes that were right already need no second clip, and those that stay w
   assert.deepEqual([unlucky.look.file, unlucky.part.note, unlucky.part.undressed], [null, null, false]);
 });
 
-test('the clothes stay the same in every part, and with the can in front of them the legs still show it', async () => {
+test('the clothes stay the same in every part, also behind the can, and the can stays with the hero', async () => {
   const first = await get(id);
   const { body: can } = await call('POST', '/api/library', { type: 'prop', name: 'Fuel Can', description: '' });
   await call('POST', `/api/library/${can.id}/pictures`, fs.readFileSync(draw('can', '500x700', 'white', ['0xb01010', 100, 150, 300, 450])), 'image/png');
@@ -311,8 +322,11 @@ test('the clothes stay the same in every part, and with the can in front of them
   const { gives, last } = saved().oneTake.parts.take.versions[0];
   assert.match(last, /^give-/);
   assert.ok(gives > 2 && gives < 2.5, String(gives));
-  const thanks = await filmPart('thanks', 1.5, 0.3);
-  assert.deepEqual(thanks.made, ['film', 'film']);
-  assert.deepEqual(thanks.looked, Array(2).fill('the clip and the legs'));
+  const thanks = await filmPart('thanks', 1.5, 'lost', 0.3);
+  assert.deepEqual(thanks.made, ['film', 'film', 'film']);
+  assert.deepEqual(thanks.looked, Array(3).fill('the clip and the legs'));
   assert.equal(thanks.part.note, null);
+  assert.deepEqual(saved().oneTake.parts.thanks.versions.map((v) => v.problems.map((p) => p.what)), [['clothes'], ['lost'], []]);
+  const lost = await filmPart('bye', 'lost', 'lost', 'lost');
+  assert.equal(lost.part.note, 'The can disappears from Gus\'s arms at 2.2 seconds.');
 });

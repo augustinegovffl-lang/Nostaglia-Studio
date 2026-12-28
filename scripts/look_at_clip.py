@@ -5,6 +5,7 @@ Reads JSON on stdin:
     hero    a picture of the same size that shows the character as it should look
     model   the face finder
     last    if given, a picture of how the clip should end
+    without if given, a picture from just before the character got what is in its arms at the beginning of the clip
     covered true when only the face and the headwear can be compared, because the clothes are new or something is held in front of them
     dressed if given, a picture of the same place that shows the character with the right clothes
     chest   false when something is held in front of the chest, so that of the clothes only the lower legs can be compared
@@ -13,7 +14,7 @@ and prints JSON:
     frames  for every picture: {"faces": [...], "place": how much the place is still that of the first picture, 0 to 1,
             "step": the same for the picture just before, "moves": how much changes since that one where the most changes, in levels,
             "there": with last, how much the new thing in it is there already, 0 to 1. Without anything new in the arms of the
-            character there is no "there"}
+            character there is no "there", "kept": with without, how much of what the character holds is still there, 1 for all of it}
 A face is {"x", "y", "w", "h"} as shares of the picture, "sure" (0 to 1), and how far it is from the character: "skin" for the face
 alone, "other" for face, headwear and clothes together. The same character stays below 1.1, somebody else is above 1.2.
 With dressed, "wears" is how far the clothes are from the right ones: below 1 for the same, and above for others.
@@ -68,19 +69,23 @@ def find(image):
     return [] if faces is None else [[float(v) for v in f] for f in faces]
 
 
+def biggest(faces):
+    return max(faces, key=lambda f: f[2] * f[3] * f[14], default=None)
+
+
 def box(face):
     x, y, w, h = face[:4]
     return {"x": round(x / width, 4), "y": round(y / height, 4), "w": round(w / width, 4), "h": round(h / height, 4), "sure": round(face[14], 2)}
 
 
 hero = read(job["hero"], (width, height))
-found = find(hero)
-star = max(found, key=lambda f: f[2] * f[3] * f[14]) if found else None
+star = biggest(find(hero))
 own = looks(hero, star) if star else None
 right = None
 if job.get("dressed"):
     dressed = read(job["dressed"], (width, height))
-    right = [clothes(dressed, f) for f in sorted(find(dressed), key=lambda f: f[2] * f[3] * f[14])[-1:]]
+    face = biggest(find(dressed))
+    right = [clothes(dressed, face)] if face else None
 
 
 def about(image, face):
@@ -129,29 +134,64 @@ def same_place(before, image):
 def in_arms(new, faces):
     if not faces:
         return 1
-    x, y, w, h = max(faces, key=lambda f: f[2] * f[3] * f[14])[:4]
+    x, y, w, h = biggest(faces)[:4]
     high, wide = new.shape
     part = new[int((y + 1.1 * h) / height * high):int((y + 2.9 * h) / height * high), max(0, int((x - 0.6 * w) / width * wide)):int((x + 1.6 * w) / width * wide)]
     return part.mean() if part.size else 1
 
 
+def soft(image, much):
+    return cv2.GaussianBlur(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), (0, 0), much).astype(np.int16)
+
+
 # Where the last picture differs from the first, and for every moment which of the two it is closer to.
 there = None
 if job.get("last"):
-    soft = lambda image: cv2.GaussianBlur(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), (0, 0), 2).astype(np.int16)  # noqa: E731
     ending = read(job["last"], (width, height))
-    begin, end = soft(frames[0]), soft(ending)
+    begin, end = soft(frames[0], 2), soft(ending, 2)
     new = np.abs(end - begin).sum(axis=2) > 60
     if new.mean() > 0.004 and in_arms(new, find(ending)) > 0.1:
         def there(image):  # noqa: F811
-            now = soft(image)
+            now = soft(image, 2)
             to_begin, to_end = (float(np.abs(now - other).sum(axis=2)[new].mean()) for other in (begin, end))
             return round(to_begin / max(1e-6, to_begin + to_end), 3)
 
+
+# What the character holds is known by its colours: those that are in front of the chest now and were not before. They are looked for in
+# everything around the character that is not the place itself, so it may be lowered, or held at the side with one arm.
+def holding(without):
+    first, earlier = biggest(find(frames[0])), biggest(find(without))
+    new, old = (colours(image, face, *CHEST) if face else None for image, face in ((frames[0], first), (without, earlier)))
+    if new is None or old is None:
+        return None
+    new = np.clip(new - old, 0, None)
+    if new.sum() < 0.2:
+        return None
+    new *= 255 / new.max()
+    place = soft(hero, 1)
+
+    # In faces: 1 is as much as the face is large.
+    def amount(image, face):
+        x, y, w, h = (v * 256 / height for v in face[:4])
+        area = (slice(max(0, int(y + 1.1 * h)), max(0, int(y + 2.95 * h))), slice(max(0, int(x - 1.3 * w)), max(0, int(x + 2.3 * w))))
+        lab = cv2.cvtColor(cv2.resize(image, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
+        known = cv2.calcBackProject([lab], [1, 2], new, [90, 190, 90, 190], 1)[area]
+        return float(known[np.abs(soft(image, 1) - place).sum(axis=2)[area] > 45].sum()) / 255 / (w * h)
+
+    whole = amount(frames[0], first)
+    # Nobody could tell when it is small, or when the clothes have nearly the same colours.
+    return (lambda image, face: round(amount(image, face) / whole, 3)) if whole > max(0.25, 1.4 * amount(without, earlier)) else None
+
+
+kept = holding(read(job["without"], (width, height))) if job.get("without") else None
+
 out = []
 for image, tiny, before in zip(frames, small, [small[0], *small]):
-    seen = {"faces": [about(image, f) for f in find(image)], "place": same_place(small[0], tiny), "step": same_place(before, tiny), "moves": moves(before, tiny)}
+    faces = find(image)
+    seen = {"faces": [about(image, f) for f in faces], "place": same_place(small[0], tiny), "step": same_place(before, tiny), "moves": moves(before, tiny)}
     if there:
         seen["there"] = there(image)
+    if kept and faces:
+        seen["kept"] = kept(image, biggest(faces))
     out.append(seen)
 print(json.dumps({"hero": box(star) if star else None, "frames": out}))
