@@ -1,37 +1,15 @@
 // Stage 2, the screenwriter. Writes one whole sentence for every scene, and checks that together they tell the director's plan.
 // Gets the plan and the number of scenes. Gives for every scene its line, what the line does for the story, and how it is said.
+import { FIRST, jobsFor, SHAPES, shapeOf, tellJobs } from './direction.js';
 import { exampleFor } from './examples.js';
 import { planRules, readStory } from './director.js';
 import { alike, content, fault, howMany, list, plain, shared } from './words.js';
 
-// What a line has to do for the story, by its place: the last ones always are the lowest point, the turn and the ending.
-export function jobsFor(count) {
-  if (count < 2) return ['hook'].slice(0, count);
-  const middle = [[], ['obstacle'], ['obstacle', 'turn'], ['want', 'obstacle', 'turn']][count - 2]
-    ?? ['want', 'obstacle', ...Array.from({ length: count - 5 }, (_, i) => ((count - 5 - i) % 2 ? 'worse' : 'try')), 'turn'];
-  return ['hook', ...middle, 'ending'];
-}
-export const JOBS = {
-  hook: 'the hook', want: 'what they want', obstacle: 'what stops them', try: 'a try to solve it', worse: 'how it gets worse', turn: 'the turn', ending: 'the ending',
-};
-const tellJobs = (count) => {
-  const jobs = jobsFor(count);
-  const tries = jobs.map((job, i) => (['try', 'worse'].includes(job) ? i + 1 : 0)).filter(Boolean);
-  const at = (job) => jobs.indexOf(job) + 1;
-  return [
-    'Line 1 is the hook.',
-    at('want') && `Line ${at('want')} says what they want.`,
-    at('obstacle') && `Line ${at('obstacle')} says what stops them.`,
-    tries.length === 1 ? `Line ${tries[0]} is a try that makes it worse.` : tries.length > 1 && `Lines ${tries[0]} to ${tries.at(-1)} are tries, and each one makes it worse.`,
-    at('turn') && `Line ${at('turn')} is the turn.`,
-    count > 1 && `Line ${count} is the ending.`,
-  ].filter(Boolean).join(' ');
-};
-
-// brief: see writerBrief in modes.js.
-export function storyPrompt({ idea, count, firstPerson, quick, brief }) {
-  const { what, remembers, seconds, least, most, silent, voice, wishes } = brief;
-  const example = exampleFor({ remembers, firstPerson, quick });
+// brief: see writerBrief in modes.js, with how this kind of video is directed. shape: how the story is built, see direction.js.
+export function storyPrompt({ idea, count, firstPerson, brief, shape: id = 'plan' }) {
+  const { what, remembers, least, most, silent, voice, wishes, direction } = brief;
+  const shape = SHAPES[id];
+  const example = exampleFor({ shape: id, remembers, firstPerson });
   const system = `You are the creative director and the screenwriter of short vertical ${what}. People scroll on after one second, unless the first line makes them need to know what happens next. You think up one small story and write ${silent ? 'what happens in every scene' : 'what the narrator says'}. Somebody else makes the pictures later.
 
 ${wishes.length ? `What this video needs. This counts more than your own ideas, but the idea counts more than this:\n${wishes.join('\n')}\n\n` : ''}A finished example for another idea.
@@ -40,18 +18,18 @@ Idea: ${example.idea}
 
 ${example.answer}
 
-Why it works: somebody wants one small thing, and we know it from the start. Every line happens because of the line before it, so you could put "so" or "but" between them, and never "and then". Their own try makes it worse. The turn uses something that was already there. The last line could not have been guessed.
+Why it works: ${shape.works} Every line happens because of the line before it, so you could put "so" or "but" between them, and never "and then". The last line could not have been guessed.
 
-${planRules({ firstPerson })}
+${planRules({ firstPerson, shape })}
 
 The lines:
-- ${tellJobs(count)}
-- Every line is one whole sentence of ${least} to ${most} words, the way somebody tells it to a friend. Never a fragment, a title or a list.
+- ${tellJobs(count, shape)}
+${(direction?.lines ?? []).map((l) => `- ${l}\n`).join('')}- Every line is one whole sentence of ${least} to ${most} words, the way somebody tells it to a friend. Never a fragment, a title or a list.
 - The hook starts in the middle of the strangest moment, so that people ask "why?". It never greets, never introduces anybody and never asks the viewer something.
 - Every line happens because of the line before it.
 - Say who does what, with exact things, names and numbers. Never say what somebody feels, and never use big empty words such as "chaos", "magical", "suddenly" or "little did they know".
 - The last line shows what is different now. It is no lesson and no question.
-- ${silent ? 'Nobody speaks in this video, so the line says what we see happen.' : `In front of every line stands, in square brackets, how the narrator says it, in one to three words. It follows the story and is never the same twice in a row.${voice ? ` How the narrator sounds: ${voice}` : ''}`}
+- ${silent ? 'Nobody speaks in this video, so the line says what we see happen.' : `In front of every line stands, in square brackets, how the narrator says it, in one to three words. It follows the story and is never the same twice in a row.${direction?.say ? ` The narrator tells it ${direction.say}.` : ''}${voice ? ` How the narrator sounds: ${voice}` : ''}`}
 - No famous people, and no characters, brands or places from existing films, shows or games.
 
 Write a new story for the user's idea, built the same way, but with none of the people, things or events of the example. Answer in exactly the form of the example, and with nothing else.`;
@@ -59,14 +37,14 @@ Write a new story for the user's idea, built the same way, but with none of the 
 }
 
 const tidy = (line) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
-// Gives { title, who, others, want, …, lines: [{ job, text, say }] }, or null when there is no story in the answer.
-export function readScript(answer, count) {
+// Gives { shape, title, who, others, want, …, lines: [{ job, text, say }] }, or null when there is no story in the answer.
+export function readScript(answer, count, shape = 'plan') {
   const lines = [...answer.matchAll(/^[ \t>*#-]*\d+[.):][ \t*]*(?:\[([^\]\n]*)\]|\(([^)\n]*)\))?[ \t*]*(.+)$/gm)]
     .map(([, cue, other, text]) => ({ say: tidy(cue ?? other ?? '').toLowerCase().slice(0, 60), text: tidy(text).replace(/^"([^"]*)"$/, '$1') }))
     .filter((l) => l.text).slice(0, count);
   if (lines.length < Math.ceil(count * 0.6)) return null;
-  const jobs = jobsFor(lines.length);
-  return { ...readStory(answer.slice(0, answer.search(/^[ \t>*#-]*1[.):]/m))), lines: lines.map((l, i) => ({ job: jobs[i], ...l })) };
+  const jobs = jobsFor(lines.length, SHAPES[shape]);
+  return { ...readStory(answer.slice(0, answer.search(/^[ \t>*#-]*1[.):]/m)), shape), lines: lines.map((l, i) => ({ job: jobs[i], ...l })) };
 }
 
 const WEAK = /^(once upon|meet |this is |today\b|hey\b|hi\b|hello\b|welcome|imagine\b|have you ever|did you know|in a (world|land)|there (was|once|lived)|one (day|morning|evening|night)\b|let me |here is |here's )/i;
@@ -106,8 +84,8 @@ export default {
     // Whoever only hears the lines has to get the whole plan.
     if (story && texts.length > 3) {
       const enough = (part) => Math.min(2, Math.floor(content(part).size / 3)) || 1; // one word in common can be chance
-      const hidden = [['want', 'what they want'], ['obstacle', 'what stops them'], ['ending', 'how it ends']].filter(([part]) => story[part] && shared(story[part], all).length < enough(story[part]));
-      for (const [part, what] of hidden) found.push(fault(`Nobody who hears the lines learns ${what}: "${story[part]}" Say it in line ${lines.findIndex((l) => l.job === part) + 1 || 1}.`));
+      const hidden = Object.entries(shapeOf(story).heard).filter(([part]) => story[part] && shared(story[part], all).length < enough(story[part]));
+      for (const [part, what] of hidden) found.push(fault(`Nobody who hears the lines learns ${what}: "${story[part]}" Say it in line ${lines.findIndex((l) => l.job === (FIRST[part] ?? part)) + 1 || 1}.`));
       const name = story.who?.name;
       if (firstPerson ? !/\b(i|we|my|me|us|our)\b/i.test(all) : name && !shared(name, texts.slice(0, 3).join(' ')).length) found.push(fault(firstPerson ? 'The lines do not sound like somebody who was there. Tell it as "I" or "we".' : `The first three lines do not say who it is about. Use the name ${name}.`));
     }
@@ -121,29 +99,27 @@ export default {
 };
 
 // ---------- Fresh eyes: somebody who has not seen the plan hears only the lines ----------
-export const listenerPrompt = (lines) => ({
+// story: how it is built decides what somebody has to get, see direction.js.
+export const listenerPrompt = (lines, story) => ({
   max_tokens: 220,
   system: `You scroll through short videos on your phone. You have never heard of this one, and you only hear what the narrator says. Answer from these lines alone. When the lines do not say it, write "not said".
 
 Answer in exactly this form, with a few words each:
-Who: who is it about?
-Want: what do they want?
-Problem: what stops them?
-Change: what is different at the end?
+${shapeOf(story).ask.map(([, name, question]) => `${name}: ${question}`).join('\n')}
 Bored: the numbers of the lines where you would scroll on, or "none".`,
   user: lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n'),
 });
 const UNKNOWN = /^(["'(]*)(not (said|clear|stated|mentioned|known|given)|unclear|unknown|nothing|n\/a|none|-|\?)/i;
-export function readListener(answer, lines) {
+export function readListener(answer, lines, story) {
   const get = (name) => answer.match(new RegExp(`^[ \\t>*#-]*${name}[ \\t*]*:[ \\t*]*(.+)$`, 'im'))?.[1].replace(/\*+/g, '').trim() ?? '';
-  const heard = { who: get('Who'), want: get('Want'), problem: get('Problem'), change: get('Change') };
+  const heard = Object.fromEntries(shapeOf(story).ask.map(([key, name]) => [key, get(name)]));
   if (Object.values(heard).filter(Boolean).length < 3) return null; // it did not answer, so it proves nothing
   const bored = [...new Set((get('Bored').match(/\d+/g) ?? []).map(Number))].filter((n) => n > 0 && n <= lines.length);
   return { ...heard, bored };
 }
-export function checkListener(heard, lines) {
+export function checkListener(heard, lines, story) {
   if (!heard || lines.length < 4) return [];
-  const missing = [['who', 'who the story is about'], ['want', 'what they want'], ['problem', 'what stops them'], ['change', 'what is different at the end']].filter(([key]) => !heard[key] || UNKNOWN.test(heard[key])).map(([, what]) => what);
+  const missing = shapeOf(story).ask.filter(([key]) => !heard[key] || UNKNOWN.test(heard[key])).map(([, , , what]) => what);
   return [
     ...(missing.length ? [fault(`Somebody who heard only the lines could not say ${list(missing)}. Make that clear in the lines.`)] : []),
     ...(heard.bored.length > lines.length / 3 ? [fault(`Somebody who heard only the lines wanted to scroll on at ${numbers(heard.bored.map((n) => n - 1))}. Let something new happen there.`, { at: heard.bored[0] - 1 })] : []),

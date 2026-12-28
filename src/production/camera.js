@@ -42,13 +42,35 @@ export const moving = ({ camera }, firstPerson) => (firstPerson ? (camera === 's
 
 const together = (a, b) => a && b && a.place === b.place && a.who.join() === b.who.join();
 const OTHER = { wide: 'medium', medium: 'close', close: 'medium' };
-// Puts right what a small model often gets wrong, so that nobody has to ask it again.
-export function direct(scenes) {
+const CLOSER = ['wide', 'medium', 'close'];
+// Through somebody's own eyes nothing runs along, but a head can walk a step closer.
+const INSTEAD = { follow: 'push in', 'pull back': 'still' };
+const COUNTS = ['hook', 'turn', 'ending', 'answer', 'gift', 'price', 'worse', 'bigger', 'best']; // where a movement says the most
+// Puts right what a small model often gets wrong, so that nobody has to ask it again. direction: how this kind of video is filmed, see
+// direction.js. Without one, only what is wrong in every video is put right.
+export function direct(scenes, direction = null) {
+  const moves = (s) => s.camera !== 'still';
+  if (direction) {
+    const { moves: may, most, first, last } = direction;
+    for (const s of scenes) if (!may.includes(s.camera)) s.camera = may.includes(INSTEAD[s.camera]) ? INSTEAD[s.camera] : 'still';
+    // The first picture has to be read in half a second.
+    if (scenes.length && CLOSER.indexOf(scenes[0].size) < CLOSER.indexOf(first)) scenes[0].size = first;
+    if (scenes.length > 2 && last) {
+      const end = scenes.at(-1);
+      if (last === 'still') end.camera = 'still';
+      else if (!moves(end)) Object.assign(end, { camera: last, why: 'to leave them alone with what is different now' });
+    }
+    // Where everything moves, no movement says anything. The ones that say the least stand still.
+    const weight = (s) => (s === scenes.at(-1) ? 2 : COUNTS.includes(s.job) ? 1 : 0);
+    const moving = scenes.filter(moves).sort((a, b) => weight(a) - weight(b) || scenes.indexOf(b) - scenes.indexOf(a));
+    const many = Math.max(1, Math.round(scenes.length * most));
+    for (const s of moving.slice(0, Math.max(0, moving.length - many))) s.camera = 'still';
+  }
   scenes.forEach((s, i) => {
     const [before, one] = [scenes[i - 1], scenes[i - 2]];
     if (together(before, s) && before.size === s.size) s.size = OTHER[s.size];
     if (before && one && before.size === s.size && one.size === s.size) s.size = s.size === 'medium' ? (s.who.length > 1 ? 'wide' : 'close') : 'medium';
-    if (before?.place === s.place && s.camera !== 'still' && OPPOSITE[s.camera] === before.camera) s.camera = 'still';
+    if (before?.place === s.place && moves(s) && OPPOSITE[s.camera] === before.camera) s.camera = 'still';
     if (s.camera === 'follow' && !s.who.length) s.camera = 'still';
   });
   return scenes;
@@ -59,9 +81,9 @@ export default {
   name: 'Cinematography director',
   gets: 'the storyboard',
   gives: 'how close every scene is, how the camera moves, and why',
-  input: (project) => ({ scenes: project.scenes.map((s) => s.plan).filter(Boolean) }),
+  input: (project, brief) => ({ scenes: project.scenes.map((s) => s.plan).filter(Boolean), direction: brief?.direction ?? null }),
   output: (project) => (project.scenes.length && project.scenes.every((s) => s.plan) ? project.scenes.map(({ plan: { size, camera, why } }) => ({ size, camera, why })) : null),
-  check({ scenes }, shots) {
+  check({ scenes, direction = null }, shots) {
     const found = [];
     shots.forEach(({ size, camera, why }, i) => {
       if (!SIZES[size]) found.push(fault(`Scene ${i + 1} does not say how close it is.`, { at: i }));
@@ -70,6 +92,8 @@ export default {
       if (i > 1 && shots[i - 1].size === size && shots[i - 2].size === size) found.push(fault(`Scenes ${i - 1} to ${i + 1} are all equally close. Change one of them.`, { at: i }));
       if (shots[i - 1] && OPPOSITE[camera] === shots[i - 1].camera && scenes[i - 1]?.place === scenes[i]?.place) found.push(fault(`The camera goes one way in scene ${i} and straight back in scene ${i + 1}.`, { at: i }));
     });
+    const odd = direction ? shots.map((s, i) => (direction.moves.includes(s.camera) ? -1 : i)).filter((i) => i >= 0) : [];
+    if (odd.length) found.push(fault(`In this kind of video the camera does not do "${shots[odd[0]].camera}", as in scene ${list(odd.map((i) => String(i + 1)))}. Choose one of: ${direction.moves.join(', ')}.`, { at: odd[0] }));
     if (shots.length > 5 && shots.every((s) => s.camera !== 'still')) found.push(fault('The camera moves in every scene, so no movement means anything. Let it stand still in most of them.'));
     return found;
   },

@@ -186,9 +186,10 @@ function writers(id, onStop) {
   ].filter(Boolean);
 }
 
-// job: { id, idea, count, options, episode, brief, people, script, learned, careful }. learned and careful: what earlier videos taught
-// about stories and about scenes, see learn.js and record.js. Gives the story, who wrote it, what it cost, and what is still wrong with it.
-export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false } = {}) {
+// job: { id, idea, count, options, episode, brief, people, script, shape, learned, careful }. shape: how the story is built, see
+// production/direction.js. learned and careful: what earlier videos taught about stories and about scenes, see learn.js and record.js.
+// Gives the story, who wrote it, what it cost, and what is still wrong with it.
+export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, shape, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))) };
@@ -199,8 +200,8 @@ export async function writeShots({ id, idea, count, options, episode, brief, peo
   const by = (writer) => (prompt, read, look, tries = writer.tries) => write(prompt, read, look, { ...writer, tries });
   for (const [n, writer] of all.entries()) {
     try {
-      const story = isPlanned(options, brief)
-        ? await planVideo({ idea, count, options, brief, people, learned, careful }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped })
+      const story = brief?.direction
+        ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(onStop), stopped })
         : !isShort(options)
         ? await writePictures({ idea, count, options, brief, people, uses, opening, learned: [...learned, ...careful] }, writer)
         : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
@@ -236,10 +237,6 @@ async function write(prompt, read, look, { ask: tell, tries = 2, more = () => tr
   if (!best) throw Object.assign(new Error(UNREADABLE), { unreadable: true });
   return best;
 }
-
-// A video that somebody started in a mode, with a story of its own: its stages are in src/production. Videos from before the modes, the
-// town, the scene editor and gaming nostalgia have their own way.
-export const isPlanned = (options, brief) => options.kind === 'memory' && !!brief && !LOOKS[options.look].stage;
 
 // Hears the lines of a story without knowing the plan. Always the free writer, whoever wrote them, so it costs nothing.
 const listener = (onStop) => {

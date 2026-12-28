@@ -68,7 +68,10 @@ const STORM = [
 ];
 const story = (count, line = (i) => STORM[i][0]) => ({
   script: ['Title: The storm', 'Who: the old man = a thin man of eighty in a yellow coat with a white beard', 'Want: to light the old lighthouse one last time', 'Obstacle: the waves throw his boat back onto the rocks',
-    'Worse: he burns his oars to stay warm and drifts away', 'Turn: the fishermen follow the fire on his boat', 'Ending: the lighthouse is still dark, but nobody was lost that night', 'Feeling: relieved', '',
+    'Worse: he burns his oars to stay warm and drifts away', 'Turn: the fishermen follow the fire on his boat', 'Ending: the lighthouse is still dark, but nobody was lost that night', 'Feeling: relieved',
+    // The same story, for when it is asked for in another way.
+    'Question: why the old man rows into the storm that everybody else runs from', 'Search: he looks for a way past the rocks to the dark lighthouse', 'Answer: the fishermen are still out there, and they follow his fire home',
+    'Always: the old man lights the old lighthouse in every storm', 'Last: he wants to light it just once more', 'Cost: he burns his oars to stay warm, and drifts away', 'Gift: the fishermen see his fire and follow it home', '',
     ...Array.from({ length: count }, (_, i) => `${i + 1}. [${['calm', 'tense', 'soft'][i % 3]}] ${line(i)}`)].join('\n'),
   board: JSON.stringify({
     year: null, places: [{ name: 'the sea', looks: 'a grey sea with high waves, black rocks and one dark lighthouse in cold light' }], others: [],

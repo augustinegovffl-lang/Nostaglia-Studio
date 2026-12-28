@@ -11,8 +11,10 @@ const { createServer } = await import('../server.js');
 const { STAGES, inspect } = await import('../src/production/index.js');
 const { exampleFor } = await import('../src/production/examples.js');
 const { default: director, readPerson } = await import('../src/production/director.js');
-const { default: screenwriter, jobsFor, readScript, readListener, checkListener } = await import('../src/production/screenwriter.js');
-const { default: planner, cleanPlan, pictureOf, readBoard } = await import('../src/production/planner.js');
+const { default: screenwriter, checkListener, listenerPrompt, readListener, readScript, storyPrompt } = await import('../src/production/screenwriter.js');
+const { default: planner, boardPrompt, cleanPlan, pictureOf, readBoard } = await import('../src/production/planner.js');
+const { directionFor, DIRECTIONS, JOBS, jobsFor, shapeFor, SHAPES } = await import('../src/production/direction.js');
+const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
 const { default: consistency } = await import('../src/production/consistency.js');
 const { default: camera, cleanMove, cleanSize, direct } = await import('../src/production/camera.js');
 const { default: animation, motionOf } = await import('../src/production/animation.js');
@@ -45,20 +47,94 @@ test('there are ten stages, and each says what goes in and what comes out', () =
 });
 
 test('the finished examples pass the checks that new stories have to pass', () => {
-  for (const how of [{ quick: true }, {}, { remembers: true, firstPerson: true }]) {
+  const mine = ['always', 'dare'];
+  for (const [how, firstPerson] of [...Object.keys(SHAPES).map((shape) => [{ shape }, mine.includes(shape)]), [{ shape: 'plan', remembers: true, firstPerson: true }, true]]) {
     const { idea, answer } = exampleFor(how);
-    const story = readScript(answer, 8);
-    const firstPerson = !!how.firstPerson;
+    const story = readScript(answer, 8, how.shape);
     assert.equal(told(director.check({ idea, firstPerson }, story)), '', idea);
     assert.equal(told(screenwriter.check({ story, count: 8, ...limits, firstPerson }, story.lines)), '', idea);
+    assert.ok(Object.keys(SHAPES[how.shape].parts).every((part) => story[part]), how.shape);
   }
 });
 
-test('every line has its own job, and the last ones are always the lowest point, the turn and the ending', () => {
+test('in a plan that goes wrong the last lines are always the lowest point, the turn and the ending', () => {
   assert.deepEqual(jobsFor(1), ['hook']);
   assert.deepEqual(jobsFor(4), ['hook', 'obstacle', 'turn', 'ending']);
   assert.deepEqual(jobsFor(8), ['hook', 'want', 'obstacle', 'worse', 'try', 'worse', 'turn', 'ending']);
   for (let n = 6; n < 20; n += 1) assert.deepEqual([jobsFor(n).length, ...jobsFor(n).slice(-3)], [n, 'worse', 'turn', 'ending']);
+});
+
+test('every way to build a story has room for any number of lines, and each of them has a job', () => {
+  for (const [id, shape] of Object.entries(SHAPES)) {
+    for (let n = 1; n < 25; n += 1) {
+      const jobs = jobsFor(n, shape);
+      assert.equal(jobs.length, n, `${id} ${n}`);
+      assert.ok(jobs.every((j) => JOBS[j]), `${id} ${n}`);
+      assert.deepEqual([jobs[0], n > 1 && jobs.at(-1)], ['hook', n > 1 && 'ending'], `${id} ${n}`);
+    }
+    assert.ok(Object.keys(shape.heard).every((part) => shape.parts[part]), id);
+  }
+});
+
+test('every kind of video has its own ways to tell, its own camera, voice and cuts', () => {
+  const own = ['cartoon', 'cinematic', 'pov'].map((base) => directionFor({ base }));
+  for (const what of ['shapes', 'lines', 'say', 'film', 'moves', 'edit']) assert.equal(new Set(own.map((d) => JSON.stringify(d[what]))).size, 3, what);
+  assert.deepEqual(directionFor({ base: 'custom', firstPerson: true }).shapes, DIRECTIONS.pov.shapes, 'a free video through somebody\'s eyes is told like a memory');
+  assert.equal(directionFor({ base: 'custom', quick: true }).edit, DIRECTIONS.cartoon.edit);
+  // What is directed somewhere else gets nothing from here.
+  const start = (mode, more) => directionOf(startIn({ mode, ...more }));
+  assert.deepEqual([start('town'), start('gaming'), start('scenes'), start('cartoon', { options: { kind: 'star' } })], [null, null, null, null]);
+  assert.equal(start('cinematic'), DIRECTIONS.cinematic);
+  assert.equal(directionOf({ options: { kind: 'memory', look: 'film' } }), null, 'nor a video from before the modes');
+});
+
+test('the idea decides how a story is built, and two in a row are not built alike', () => {
+  const [cartoon, cinematic, pov] = ['cartoon', 'cinematic', 'pov'].map((base) => directionFor({ base }));
+  assert.equal(shapeFor('A penguin has his first day as a lifeguard', cartoon), 'three');
+  assert.equal(shapeFor('A duck thinks that a statue is the king', cartoon), 'mistake');
+  assert.equal(shapeFor('An old lighthouse keeper turns on the light one last time', cinematic), 'last');
+  assert.equal(shapeFor('Why the piano plays at night', cinematic), 'question');
+  assert.equal(shapeFor('Every summer at my grandmother\'s lake', pov), 'always');
+  assert.equal(shapeFor('My cousin dared me to climb the water tower', pov), 'dare');
+  // Nothing in the idea asks for one of them, so the one that was not used for longest is next.
+  const idea = 'A snail and a pancake';
+  assert.deepEqual([[], ['plan'], ['mistake', 'plan'], ['three', 'mistake', 'plan'], ['plan', 'three', 'mistake', 'plan']].map((used) => shapeFor(idea, cartoon, { used })), ['plan', 'mistake', 'three', 'plan', 'mistake']);
+  // Whoever asks for a new story gets another one, also when the idea fits only the old one.
+  assert.notEqual(shapeFor('A penguin has his first day as a lifeguard', cartoon, { not: 'three' }), 'three');
+});
+
+test('the writer and the storyboard artist hear only what counts for this kind of video', () => {
+  const asked = (mode, shape) => {
+    const { options, setup } = startIn({ mode });
+    const brief = writerBrief(setup, { ...options, narrator: false });
+    const story = readScript(exampleFor({ shape }).answer, 8, shape);
+    return { brief, write: storyPrompt({ idea: 'x', count: 8, firstPerson: options.firstPerson, brief, shape }).system, plan: boardPrompt({ story, brief, firstPerson: options.firstPerson, style: 'x' }).system, listen: listenerPrompt(story.lines, story).system };
+  };
+  const [cartoon, cinematic, pov] = [asked('cartoon', 'mistake'), asked('cinematic', 'last'), asked('pov', 'dare')];
+  assert.match(cartoon.write, /Lines 4 to 5 are what they do because they believe it[\s\S]*never explain a joke[\s\S]*with a straight face/);
+  assert.match(cinematic.write, /Line 2 says why this is the last time[\s\S]*One object goes through the whole story/);
+  assert.match(pov.write, /says why nobody had done it before[\s\S]*"I" and "we"/);
+  assert.doesNotMatch(cinematic.write, /explain a joke|Obstacle/);
+  assert.match(cartoon.plan, /stands still for a joke/);
+  assert.match(pov.plan, /height of a child/);
+  assert.doesNotMatch(pov.plan, /"follow"/);
+  assert.match(cinematic.plan, /"pull back"[\s\S]*moves slowly and only for a reason/);
+  assert.match(cartoon.listen, /Mistake: what do they get wrong\?/);
+  assert.ok(cinematic.brief.most < pov.brief.most, 'a film needs fewer words than a memory');
+});
+
+test('the camera of a cartoon stands still for the joke, a film ends by leaving somebody alone, and a head never flies', () => {
+  const scenes = (camera) => jobsFor(8).map((job, i) => plan({ job, size: ['wide', 'medium', 'close'][i % 3], place: `place ${i}`, camera, why: 'to see it' }));
+  const moving = (list) => list.filter((s) => s.camera !== 'still').length;
+  const cartoon = direct(scenes('push in'), DIRECTIONS.cartoon);
+  assert.deepEqual([moving(cartoon), cartoon[0].size, cartoon.at(-1).camera], [3, 'medium', 'still']);
+  assert.ok(cartoon.filter((s) => s.camera !== 'still').every((s) => ['hook', 'worse', 'turn'].includes(s.job)), 'where it says the most');
+  const film = direct(scenes('still'), DIRECTIONS.cinematic);
+  assert.deepEqual([film[0].size, film.at(-1).camera], ['wide', 'pull back']);
+  assert.deepEqual(new Set(direct(scenes('follow'), DIRECTIONS.pov).map((s) => s.camera)), new Set(['push in', 'still']));
+  for (const [kind, list] of [['cartoon', cartoon], ['cinematic', film]]) assert.equal(told(camera.check({ scenes: list, direction: DIRECTIONS[kind] }, list)), '', kind);
+  assert.match(told(camera.check({ scenes: [plan({ camera: 'follow', why: 'to run with him' })], direction: DIRECTIONS.pov }, [plan({ camera: 'follow', why: 'to run with him' })])), /the camera does not do "follow", as in scene 1/);
+  assert.deepEqual(direct(scenes('push in')).map((s) => s.camera), Array(8).fill('push in'), 'without a direction only mistakes are put right');
 });
 
 test('a video without a plot is caught before anything is made', () => {
@@ -74,13 +150,13 @@ test('a video without a plot is caught before anything is made', () => {
 });
 
 test('a hook that greets, a list without cause and a hidden plan are caught too', () => {
-  const story = readScript(exampleFor({}).answer, 8);
-  const lines = ['Meet Ada, who lives in a small town.', 'Ada has a shop with many old radios.', 'Ada has a cat with very white fur.', 'Ada has a kettle in the back room.', 'Ada has a window with green paint.', 'Ada has a bicycle from her uncle.', 'Ada has a garden with yellow flowers.', 'Ada has a friend called Tom Miller.'].map((text) => ({ text, say: 'calm' }));
+  const story = readScript(exampleFor({ shape: 'question' }).answer, 8, 'question');
+  const lines = ['Meet Ada, who lives in a small town.', 'Ada has a shop with many old radios.', 'Ada has a cat with very white fur.', 'Ada has a kettle in the back room.', 'Ada has a window with green paint.', 'Ada has a bicycle from her uncle.', 'Ada has a garden with yellow flowers.', 'Ada has a friend from the next street.'].map((text) => ({ text, say: 'calm' }));
   const found = told(screenwriter.check({ story, count: 8, ...limits }, lines));
   assert.match(found, /Line 1 makes nobody curious/);
   assert.match(found, /begin with "ada"/);
   assert.match(found, /stand next to each other like a list/);
-  assert.match(found, /learns what stops them/);
+  assert.match(found, /learns what is behind it/);
   assert.match(found, /sounds the same three times in a row/);
 });
 
@@ -103,7 +179,7 @@ test('a character is read from every way that a small model writes one', () => {
 });
 
 test('a storyboard with a broken bracket keeps its other scenes', () => {
-  const story = readScript(exampleFor({ quick: true }).answer, 8);
+  const story = readScript(exampleFor({}).answer, 8);
   const scene = (n) => `{"line": ${n}, "place": "the hill", "who": ["Otto the snail", "a stranger"], "things": [{"what": "a cup", "where": "on his shell"}], "start": "Otto sits on the hill.", "action": "Otto looks up.", "end": "Otto leans forward.", "size": "close-up", "camera": "slow zoom in", "why": "to see him"}`;
   const answer = `{"year": null, "places": [{"name": "the hill", "looks": "a green hill"}], "others": [], "scenes": [${[1, 2, 3, 4].map(scene).join(',')}, {"line": 5, "place": , ${[6, 7, 8].map(scene).join(',')}`;
   const board = readBoard({ places: objectsOf(answer, 'places', 'others'), others: [], scenes: objectsOf(answer, 'scenes') }, story);
@@ -203,6 +279,7 @@ test('a planned video keeps its story, and every scene knows how it starts and e
   assert.equal(asked.length, 3, 'the story, somebody who listens, and the storyboard');
   assert.doesNotMatch(asked[1], /finish line, just once/, 'whoever listens never sees the plan');
   assert.deepEqual(p.scenes.map((s) => s.title), ['The hook', 'What stops them', 'The turn', 'The ending']);
+  assert.equal(p.story.shape, 'plan');
   const [first, , , last] = p.scenes;
   assert.deepEqual([first.plan.start, first.plan.who, first.plan.place], ['Otto sits alone at the bottom of the empty hill.', ['Otto'], 'the finish line']);
   assert.match(last.visual, /^Otto with the gold cup on his shell is one step before the line\. Only Otto is in the picture/);
@@ -223,11 +300,25 @@ test('a planned video keeps its story, and every scene knows how it starts and e
   assert.deepEqual(after.scenes.map((s) => !!after.shots[s.id].picture), [true, false, true, true]);
 });
 
+test('the next video of the same kind is built in another way, and so is a new story for the same idea', async () => {
+  tools.setAnswer(JSON.stringify(SNAIL));
+  const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+  assert.equal(p.story.shape, 'mistake');
+  assert.ok(p.story.truth && p.story.belief && !p.story.want);
+  tools.asked();
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'write' });
+  for (;;) { const run = (await call('GET', '/api/status')).runs.find((r) => r.projectId === p.id && ['queued', 'running'].includes(r.status)); if (!run) break; await new Promise((r) => setTimeout(r, 25)); }
+  assert.equal((await call('GET', `/api/projects/${p.id}`)).story.shape, 'three');
+  assert.match(tools.asked()[0], /- Task: what the main character has to do three times/);
+  const film = await made({ idea: 'A snail wants to win a race', mode: 'cinematic', setup: { seconds: 20 }, options: { voice: '' }, then: 'write' });
+  assert.equal(film.p.story.shape, 'question', 'another kind of video has its own ways');
+});
+
 test('a story without a plot stops before the pictures, and the page says why', async () => {
   tools.setAnswer(JSON.stringify({ ...SNAIL, plan: { ...SNAIL.plan, Want: 'fun', Ending: 'yes' } }));
   const from = comfy.log.length;
   const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'video' });
-  assert.match(p.notice, /no real plot yet, so nothing was made from it: "Want" is missing/);
+  assert.match(p.notice, /no real plot yet, so nothing was made from it: "\w+" is missing/);
   assert.equal(p.scenes.length, 4, 'it can still be read and changed');
   assert.equal(comfy.log.length, from);
 });

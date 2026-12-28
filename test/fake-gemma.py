@@ -34,7 +34,9 @@ def answer(prompt, text):
         lines = re.findall(r'"line":"([^"]*)"', text)
         return "\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
     if "You scroll through short videos" in prompt:  # somebody who only hears the lines
-        return "Who: two sisters\nWant: to build a fort\nProblem: the rain\nChange: the fort stands\nBored: none"
+        asked = re.findall(r"^([A-Z][a-z]+): ", prompt.split("with a few words each:")[1], re.M)
+        said = {"Who": "two sisters", "Want": "to build a fort", "Problem": "the rain", "Change": "the fort stands", "Bored": "none"}
+        return "\n".join(f"{name}: {said.get(name, 'they build a fort')}" for name in asked)
     # The two questions of a planned video, see src/production.
     question = re.search(r"Write the (plan, and then|storyboard with) exactly (\d+)", prompt)
     made = question and read(text)
@@ -60,6 +62,11 @@ def plan(made, prompt):
         "Worse": "the roof falls on the lamp and the lamp goes out", "Turn": "somebody holds the roof up with a broom",
         "Ending": f"{shots[-1].get('line') or shots[-1]['picture']} at last", "Feeling": "warm", **made.get("plan", {}),
     }
+    # A story that is built in another way asks for other parts. They get the same texts, in the same order.
+    texts = [text for name, text in parts.items() if name not in ("Title", "Feeling")]
+    asked = re.findall(r"^- ([A-Z][a-z]+): ", prompt.split("The plan is one line for each part")[1].split("The lines:")[0], re.M)
+    for i, name in enumerate(n for n in asked if n not in ("Title", "Who", "Also", "Feeling")):
+        parts.setdefault(name, texts[min(i, len(texts) - 1)])
     people = [f"Who: {who[0]}", *[f"Also: {w}" for w in who[1:]]]
     lines = [f"{i + 1}. [{s.get('say') or ['calm', 'quick', 'soft'][i % 3]}] {s.get('line') or s['picture']}" for i, s in enumerate(shots)]
     return "\n".join([f"Title: {parts.pop('Title')}", *people, *[f"{k}: {v}" for k, v in parts.items()], "", *lines])

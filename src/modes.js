@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { copyAssets } from './assets.js';
+import { directionFor } from './production/direction.js';
 import { sizeForNew } from './sizes.js';
 import { LOOKS } from './storyboard.js';
 import { dataDir, newId, readJson, writeJson } from './storage.js';
@@ -265,16 +266,20 @@ export function planShots({ seconds }, { kind, pace }) {
 // ---------- What the writer is told ----------
 const words = (seconds) => Math.max(3, Math.floor(seconds * 2.2));
 // One whole sentence that a voice can say in the time of one scene. A quick video follows the voice, so there it may fill the scene.
-const sentenceIn = (seconds, pace) => (pace === 'quick' ? { least: Math.max(4, Math.round(seconds * 1.9)), most: Math.max(6, Math.round(seconds * 3)) } : { least: Math.max(4, Math.round(seconds * 1.2)), most: Math.max(6, Math.floor(seconds * 2.3)) });
+const sentenceIn = (seconds, pace, talk) => (pace === 'quick' ? { least: Math.max(4, Math.round(seconds * 1.9)), most: Math.max(6, Math.round(seconds * 3)) } : { least: Math.max(4, Math.round(seconds * 1.2)), most: Math.max(6, Math.floor(seconds * (talk ?? 2.3))) });
+// How this kind of video is directed, for a video with a story of its own. Null for all others: the town, a hero of gaming nostalgia, a
+// picture that somebody turned into a video, the scene editor, and videos from before the modes. They are directed somewhere else.
+export const directionOf = ({ options, setup }) => (options.kind === IDEA && setup && !LOOKS[options.look].stage ? directionFor({ base: setup.base, firstPerson: options.firstPerson, quick: options.pace === 'quick' }) : null);
 export const isSilent = (options) => !options.voice && !options.captions && !options.narrator;
 export function writerBrief(setup, options, assets = []) {
   const { what, remembers = false } = MODES[setup.base] || MODES.custom;
   const { each } = planShots(setup, options);
+  const direction = directionOf({ options, setup });
   const cast = assets.filter((a) => a.kind === 'character');
   const wishes = [
     ['The characters', setup.characters], ['The style', setup.animation], ['The places', setup.places], ['The camera', setup.camera], ['The story', setup.story],
   ].filter(([, text]) => text).map(([name, text]) => `- ${name}: ${text}`);
   if (options.narrator && setup.narration) wishes.push(`- How the narrator sounds: ${setup.narration}`);
   if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this every time they are seen: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
-  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, ...sentenceIn(each || 5, options.pace), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
+  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, direction, ...sentenceIn(each || 5, options.pace, direction?.talk), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
 }

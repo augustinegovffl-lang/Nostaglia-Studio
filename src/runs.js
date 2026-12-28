@@ -24,7 +24,8 @@ import { causeOf, hardFaults, stepsOf } from './repair.js';
 import { TRIES } from './tries.js';
 import { clipProblems, filmProblems, measure } from './checks.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
-import { isSilent, planShots, writerBrief } from './modes.js';
+import { directionOf, isSilent, planShots, writerBrief } from './modes.js';
+import { JOBS, shapeFor } from './production/direction.js';
 import { COMPARED, wayOf } from './ways.js';
 import { FILM, fitPicture, joinFilm, lastFrame, referenceSheet, skyOf } from './film.js';
 import { heroOf, nameIn, usedIn } from './library.js';
@@ -520,7 +521,7 @@ async function write(run) {
   const mine = hero && ownScenes(idea);
   try {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
-      id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }),
+      id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project),
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
@@ -601,14 +602,22 @@ async function write(run) {
   if (short) run.then = null;
 }
 
+// How the story of a video is built. Two videos of one kind in a row are not built alike, and somebody who asks for a new story gets one
+// that is built in another way, see production/direction.js.
+function newShape(project) {
+  const direction = directionOf(project);
+  if (!direction) return undefined;
+  const others = store.listProjects().slice(0, 40).filter((p) => p.id !== project.id).map((p) => store.getProject(p.id));
+  return shapeFor(project.idea, direction, { used: others.filter((p) => p?.story && p.setup?.base === project.setup.base).map((p) => p.story.shape ?? 'plan'), not: project.story ? project.story.shape ?? 'plan' : null });
+}
+
 // The length and movement that the settings ask for, and no words in a video without any. When only a few scenes move, it is those in
 // which the story turns.
-const MOVING = ['hook', 'worse', 'turn'];
 function paceShots(scenes, setup, options) {
   const { each } = planShots(setup, options);
   return scenes.map((s, i) => ({
     ...s, durationSec: each, narration: isSilent(options) ? '' : s.narration,
-    still: options.movement === 'none' || (options.movement === 'few' && (s.plan ? !MOVING.includes(s.plan.job) : i % 3 !== 0)),
+    still: options.movement === 'none' || (options.movement === 'few' && (s.plan ? !JOBS[s.plan.job]?.moves : i % 3 !== 0)),
   }));
 }
 

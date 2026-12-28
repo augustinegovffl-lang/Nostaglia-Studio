@@ -19,30 +19,31 @@ export function cleanPlan(raw) {
 }
 
 // What the writer has to say about a scene.
-const sceneRules = ({ seconds, firstPerson }) => `- "place": the name of one of the places.
+const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- "place": the name of one of the places.
 - "who": the names of everybody who is seen, written exactly as in the list, two at most.${firstPerson ? ' The viewer is "I", is never seen and is never in this list.' : ''} Empty when nobody is seen.
 - "things": every object that the scene needs, three at most, each with "what" it is and "where" it is.
 - "start": what the picture shows before anything moves: who is where, doing what, with which face. One or two sentences. Everything that moves later is already there to see.
 - "action": the one movement that shows what the line says, in one sentence. One person or thing does one thing that fits into ${seconds} seconds. Only say what does happen.
 - "end": one sentence about what looks different when the movement is over.
 - "size": "wide", "medium" or "close".
-- "camera": ${Object.keys(MOVES).map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
+- "camera": ${moves.map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
 - "why": why the scene is this close or why the camera moves, in a few words.
 - "feeling": what the face shows, in one or two words.
 - "sound": what we hear from the action, in a few words. No speech and no music.`;
 
 // brief: see writerBrief in modes.js. story: from the screenwriter, with its lines. careful: what went wrong in earlier videos, see record.js.
 export function boardPrompt({ story, brief, firstPerson, style, careful = [] }) {
-  const { what, seconds, remembers, wishes } = brief;
+  const { what, seconds, remembers, wishes, direction } = brief;
   const known = [story.who, ...story.others].filter(Boolean);
+  const backs = !direction || direction.moves.includes('pull back');
   const system = `You are the storyboard artist and the director of photography of short vertical ${what}. The story is finished. For every numbered line you plan one scene of about ${seconds} seconds. A picture model draws how the scene starts, and then a video model moves that picture. Both see one scene at a time and remember nothing.
 
 ${wishes.length ? `What this video needs:\n${wishes.join('\n')}\n\n` : ''}"places": where it happens, one or two for most stories and never more than three. Each has a short "name" such as "the finish line", and "looks": what it is, its colours, two or three things that stand in it, and where the light comes from.
 "others": anybody else who is seen and is not in the list of characters, each with a "name" and with "looks". Leave it empty when there is nobody.
 
 "scenes": exactly one for every line, in the same order.
-${sceneRules({ seconds, firstPerson })}
-
+${sceneRules({ seconds, firstPerson, moves: direction?.moves })}
+${direction?.film.length ? `\nHow this kind of video is filmed:\n${direction.film.map((f) => `- ${f}`).join('\n')}\n` : ''}
 What makes it one film:
 - A scene starts where the scene before it ended. Whoever fell still lies there, what broke stays broken, and what somebody carries stays with them until they put it down.
 - The first scene already shows the strangest thing of the story, large and in plain view.
@@ -52,7 +53,7 @@ ${careful.map((c) => `- ${c}\n`).join('')}${firstPerson ? `- Everything is seen 
 
 Answer with JSON only, in exactly this form, with every scene on one line:
 {"year": ${remembers ? 1996 : null}, "places": [{"name": "the finish line", "looks": "a grassy hill with a white line across the path, two wooden posts and low orange evening light from the left"}], "others": [], "scenes": [
-{"line": 1, "place": "the finish line", "who": ["Otto"], "things": [{"what": "a folded white ribbon", "where": "on the grass behind Otto"}], "start": "Otto sits alone at the bottom of the empty hill and looks up with wide hopeful eyes.", "action": "Otto stretches his neck towards the top of the hill.", "end": "Otto leans forward, ready to go.", "size": "close", "camera": "pull back", "why": "to show that nobody else is left", "feeling": "hopeful", "sound": "soft wind"}]}`;
+{"line": 1, "place": "the finish line", "who": ["Otto"], "things": [{"what": "a folded white ribbon", "where": "on the grass behind Otto"}], "start": "Otto sits alone at the bottom of the empty hill and looks up with wide hopeful eyes.", "action": "Otto stretches his neck towards the top of the hill.", "end": "Otto leans forward, ready to go.", "size": "close", "camera": ${backs ? '"pull back", "why": "to show that nobody else is left"' : '"push in", "why": "to see how much he hopes"'}, "feeling": "hopeful", "sound": "soft wind"}]}`;
   const user = `The characters:\n${known.map((c) => `- ${c.name}: ${c.looks}`).join('\n') || '- nobody yet'}\n\nThe ${story.lines.length} lines:\n${story.lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}\n\nWrite the storyboard with exactly ${story.lines.length} scenes.`;
   return { system, user };
 }
@@ -62,13 +63,13 @@ Answer with JSON only, in exactly this form, with every scene on one line:
 //   known     everybody and every place in the story: { people, places }, each with a name and looks
 //   wrong     what is wrong with it, in whole sentences
 export function againPrompt({ plans, i, known, wrong, brief, firstPerson, style }) {
-  const { what, seconds } = brief;
+  const { what, seconds, direction } = brief;
   const now = plans[i];
   const { job, tells, say, ...plan } = now;
   const [before, after] = [plans[i - 1], plans[i + 1]];
   const system = `You are the storyboard artist and the director of photography of short vertical ${what}. One finished scene of about ${seconds} seconds came out wrong, and you plan it again. A picture model draws how the scene starts, and then a video model moves that picture. Both see only this scene.
 
-${sceneRules({ seconds, firstPerson })}
+${sceneRules({ seconds, firstPerson, moves: direction?.moves })}
 
 - It still shows what its line says, with the same people in the same place, unless they are what is wrong.
 - It has to be easier to draw and to film than before: fewer things, one clear movement, nobody hidden behind somebody else.
