@@ -659,13 +659,14 @@ export async function createEpisode(
       if (!c) throw new Error(`There is nothing called "${rides}" to ride on in shot ${index + 1}.`);
       const p = c.path.at(k);
       const turn = c.turnAt(p);
-      const [sx, sy, sz] = c.car.seat;
-      const x = seat ? -sx : sx;
+      const roof = seat === 'roof'; // at the very back, and looking back
+      const [sx, sy, sz] = roof ? c.car.roof : c.car.seat;
+      const x = seat && !roof ? -sx : sx;
       return {
         x: p.x + x * Math.cos(turn) + sz * Math.sin(turn),
-        y: c.y + sy - 1.3 + c.car.body.position.y,
+        y: c.y + sy - (roof ? 0 : 1.3) + c.car.body.position.y,
         z: p.z - x * Math.sin(turn) + sz * Math.cos(turn),
-        heading: turn,
+        heading: turn + (roof ? Math.PI : 0),
         moving: false,
         d: 0,
       };
@@ -732,6 +733,21 @@ export async function createEpisode(
       });
       actors.set(id, actor);
     }
+    // An animal on somebody's head goes wherever the head goes: { stick: { to: 'kevin', up: 0.98, until: 'grabbed' } }.
+    for (const a of actors.values())
+      if (a.spec.stick) {
+        const { to, up = 0.98, turn: twist = 0, until } = a.spec.stick;
+        const clock = clockFor(a.spec);
+        const off = clock.when(until, 999) - clock.ahead;
+        updates.push((k) => {
+          if (k >= off) return;
+          const { root: bird } = rig(a);
+          const under = actors.get(to);
+          bird.position.set(0, up, 0).applyMatrix4(rig(under).J.head.matrixWorld);
+          bird.rotation.set(0, under.spot(k).turn + twist * RAD, 0);
+          bird.updateMatrixWorld(true);
+        });
+      }
     // People and animals that turn up out of thin air (appear), or are gone all of a sudden (gone).
     for (const a of actors.values())
       if (a.spec.appear !== undefined || a.spec.gone !== undefined) {
@@ -835,7 +851,7 @@ export async function createEpisode(
           if (stick) {
             const actor = actors.get(stick.to);
             const land = hop ? hop.start + hop.seconds : 0;
-            if (k >= land) {
+            if (k >= land || !hop) {
               const bone = rig(actor).J[stick.bone || 'head'];
               const fit = (stick.fit && actor.person?.S.head) || 1; // a hat is as large as the head it is on
               const d = k - land;

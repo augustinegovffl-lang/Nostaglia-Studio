@@ -1,6 +1,6 @@
 // Things people carry, sit on, eat, throw or trip over. thing('sandwich') always gives the same sandwich, standing upright on y = 0.
 import * as THREE from 'three';
-import { Batch, add, ball, clamp, dice, drift, group, hash, mix, paint, pick, place, ring, sign, smooth, tube } from './kit.js';
+import { Batch, add, ball, clamp, dice, drift, group, hash, mix, paint, pick, place, ring, sign, smooth, spring, tube } from './kit.js';
 import { Face, feeling, talking } from './faces.js';
 import { bar, lock, round } from './people.js';
 import { PROPS, PROP_GRIP } from './props.js';
@@ -323,6 +323,17 @@ const make = {
     b.geo('leather', '#4a2c1a', new THREE.TorusGeometry(0.16, 0.04, 8, 14, Math.PI), [0, 0.78, 0]);
     b.build(g);
   },
+  // Packed and ready, with a label that says where it wants to go.
+  suitcase(g, { tint = '#e2542f', text = 'HOME' }) {
+    const b = new Batch();
+    b.box('leather', tint, [1.5, 1.06, 0.42], [0, 0.55, 0], { bevel: 0.09 });
+    for (const x of [-0.46, 0.46]) b.box('leather', '#8f2f1a', [0.14, 1.09, 0.45], [x, 0.55, 0], { bevel: 0.03 });
+    b.geo('leather', '#3b2418', new THREE.TorusGeometry(0.2, 0.055, 8, 14, Math.PI), [0, 1.08, 0]);
+    for (const x of [-0.46, 0.46]) b.box('metal', '#e8c45a', [0.18, 0.1, 0.05], [x, 0.96, 0.23]);
+    b.box('plain', '#fff6e2', [0.62, 0.38, 0.02], [0, 0.5, 0.22], { bevel: 0.02 });
+    b.build(g);
+    sign(g, text, [0.54, 0.26], [0, 0.5, 0.236], { ink: '#23262e', pad: 0.02 });
+  },
   chair(g, o) {
     const b = new Batch();
     const c = o.colour || '#c4803c';
@@ -442,8 +453,9 @@ const make = {
         });
       };
   },
-  // The most important switch in town. post: on a stand instead of in a hand. onAt: when somebody pushes it.
-  switch(g, { post = false, onAt, text, goneAt }) {
+  // The most important switch in town. post: on a stand instead of in a hand. onAt: when somebody pushes it. note: a board below it.
+  // goneAt: when somebody takes it away. left: how much time is left, on the display that is behind it.
+  switch(g, { post = false, onAt, text, note, left, goneAt }) {
     const stand = group(g, 0, 0, 0);
     const plate = group(g, 0, 0, 0);
     let b = new Batch();
@@ -470,6 +482,17 @@ const make = {
       [0, y + (post ? 0.88 : 0.55), post ? -0.02 : 0.09],
       { ink: '#23262e', pad: 0.02 },
     );
+    // What everybody should know about it, on a board below.
+    if (post && note) {
+      add(stand, round(1.5, 0.46, 0.06, 0.03, 2), paint('#c8261f'), [0, 0.74, 0.12]);
+      sign(stand, note, [1.36, 0.34], [0, 0.74, 0.16], { ink: '#ffffff', pad: 0.03 });
+    }
+    if (post && left) {
+      // Just behind the front of the plate, so nothing of it shows as long as the switch is there.
+      add(stand, round(0.92, 0.94, 0.1, 0.03, 2), paint('#170d10'), [0, y + 0.1, 0.02]);
+      sign(stand, left, [0.86, 0.42], [0, y + 0.2, 0.073], { ink: '#ff5a45', pad: 0, lit: 1.7 });
+      sign(stand, 'LEFT', [0.5, 0.16], [0, y - 0.16, 0.073], { ink: '#ff5a45', pad: 0, lit: 1.3 });
+    }
     lever.rotation.x = 0.42;
     if (onAt !== undefined || goneAt !== undefined)
       g.userData.live = (t, k) => {
@@ -480,9 +503,12 @@ const make = {
   // The moon, with a face. It hangs in the sky (radius 1, so give it a size). onAt: when it is switched on. talkAt, hushAt: when it speaks.
   // hat: the colour of a woolly hat. flag: who has bought it. pole: where its flag stands: [x, y, lean, size].
   // bob: how much it floats up and down (0 when somebody sits on it).
+  // worn: somebody is the moon. Then it has no face of its own, only theirs. popAt: when it is suddenly there, around their belly.
   moon(
-    g,
+    whole,
     {
+      worn = false,
+      popAt,
       onAt = -9,
       talkAt = 99,
       hushAt = 99,
@@ -497,6 +523,7 @@ const make = {
       bob = 0.03,
     },
   ) {
+    const g = popAt === undefined ? whole : group(whole);
     const skin = new THREE.MeshStandardMaterial({ color: '#8f8a78', emissive: '#ffefc2', emissiveIntensity: 0, roughness: 1, fog: false });
     const spot = new THREE.MeshStandardMaterial({ color: '#7d7866', emissive: '#e3cf98', emissiveIntensity: 0, roughness: 1, fog: false });
     const still = { cast: false, receive: false };
@@ -537,21 +564,28 @@ const make = {
         sign(pole, flag, [0.94, 0.36], [0.51, 1.2, s * 0.018], look).material.fog = false;
       }
     }
-    const face = new Face({ eyes: 'big', eyeSize: [54, 86], gap: 92, brow: '#6b5f45', mouthWide: 92 }, 512);
-    face.material.fog = false;
-    const reach = 1.5;
-    add(
-      g,
-      new THREE.SphereGeometry(1.012, 32, 24, Math.PI / 2 - reach / 2, reach, Math.PI / 2 - reach / 2, reach),
-      face.material,
-      [0, 0, 0],
-      still,
-    ).userData.face = true;
-    g.userData.live = (t, k) => {
+    const face = worn ? null : new Face({ eyes: 'big', eyeSize: [54, 86], gap: 92, brow: '#6b5f45', mouthWide: 92 }, 512);
+    if (face) {
+      face.material.fog = false;
+      const reach = 1.5;
+      add(
+        g,
+        new THREE.SphereGeometry(1.012, 32, 24, Math.PI / 2 - reach / 2, reach, Math.PI / 2 - reach / 2, reach),
+        face.material,
+        [0, 0, 0],
+        still,
+      ).userData.face = true;
+    }
+    whole.userData.live = (t, k) => {
       const d = k - onAt;
       const on = d <= 0 ? 0 : d < 0.22 ? (Math.sin(d * 60) > 0 ? 1.5 : 0.25) : 1;
       skin.emissiveIntensity = 0.95 * on;
       spot.emissiveIntensity = 0.8 * on;
+      if (popAt !== undefined) {
+        g.visible = k > popAt;
+        g.scale.setScalar(Math.max(0.01, spring(k - popAt, 19, 8)));
+      }
+      if (!face) return;
       const f = { ...feeling(k >= wakeAt ? wake : feel) };
       if (asleep) f.lid = mix(1, f.lid, smooth((k - wakeAt) / 0.28));
       if (gaze) {
@@ -567,7 +601,7 @@ const make = {
         f.round = Math.max(f.round, m.round);
       }
       face.show(f);
-      g.position.y = (g.userData.base ??= g.position.y) + bob * g.scale.y * Math.sin(t * 1.1);
+      whole.position.y = (whole.userData.base ??= whole.position.y) + bob * whole.scale.y * Math.sin(t * 1.1);
     };
   },
   // The front of a house with a door that really opens. openAt, shutAt: when. tint: the door. The hall behind it is lit.

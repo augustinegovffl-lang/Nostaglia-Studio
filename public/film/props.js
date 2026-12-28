@@ -273,6 +273,15 @@ export const PROPS = {
     b.build(g);
   },
   // Words on a cloth. posts: on two poles in the ground, otherwise it hangs from something. dropAt: when it unrolls.
+  // For a bride: a wreath of flowers and white cloth behind the head.
+  veil(g) {
+    const b = new Batch();
+    b.geo('fabric', '#ffffff', round(1.66, 0.2, 1.58, 0.09), [0, 0.98, -0.02]);
+    b.geo('fabric', '#fdfbff', round(1.72, 2.5, 0.14, 0.06), [0, -0.2, -0.86], { tilt: 0.1 });
+    for (const s of [-1, 1]) b.geo('fabric', '#fdfbff', round(0.1, 1.7, 0.8, 0.05), [s * 0.86, 0.15, -0.5]);
+    for (let i = 0; i < 7; i += 1) b.geo('fabric', i % 2 ? '#ff9db8' : '#ffffff', ball(0.15, 10), [-0.72 + i * 0.24, 1.08, 0.72 - Math.abs(i - 3) * 0.05]);
+    b.build(g);
+  },
   banner(g, { text = 'SALE', wide: w = 7, high: h = 1.7, back = '#5a2d94', ink = '#ffe08a', posts = false, dropAt }) {
     const cloth = group(g, 0, posts ? h + 2.5 : 0, 0);
     const b = new Batch();

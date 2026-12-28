@@ -497,6 +497,80 @@ const every = (list, text) =>
     .sort((a, b) => a.m.index - b.m.index)
     .map((x) => x.name);
 
+// ---------- Somebody is the moon ----------
+// "If you forget, you become the moon. That's my dad. He forgot." And at the end: "I was one second late. It's very quiet up here."
+// up: who hangs over the town in every line. lit: whether they are switched on. turns: the lines in which somebody goes up, and who
+// comes down for it. Nothing comes back for a story without such a rule.
+const IS_THE_MOON = /\b(?:be|becomes?|became|turn(?:s|ed)? into|is|are|am|was|[a-z]+'(?:re|m|s)) (?:now )?the moon\b/i;
+const IF = /\b(if|when|unless|whoever|every time)\b/i;
+const LATE = /\b(late|forgot|forget|missed|too slow)\b/i;
+const MOON_ON = /\b(?:switch|turn|put)(?:ed|es|s)? (?:on the moon|the moon on)\b/i;
+const LEFT = ['9:00', '8:12', '7:05', '6:20', '5:14', '4:31', '3:02', '2:16', '1:20', '0:41', '0:09', '0:01'];
+const unquoted = (text) => text.replace(/[“”]/g, '"').replace(/"[^"]*"?/g, ' ');
+const personIn = (text) =>
+  first(
+    [...REGULARS, ...OTHERS],
+    text.replace(/\b(somebody|someone|anybody|whoever|(every time|when|if) you|you)\b/gi, ' '),
+  )?.name;
+function moonFolk(scenes) {
+  const lines = scenes.map((scene) => String(scene.narration || ''));
+  const claims = lines.map((line, i) => {
+    // "Because if I'm late, I'm the moon." can be two pictures, and it is still only what would happen.
+    const text = i && /,$/.test(lines[i - 1].trim()) ? `${lines[i - 1]} ${line}` : line;
+    const m = IS_THE_MOON.exec(unquoted(text));
+    if (!m) return null;
+    const said = `${unquoted(text).slice(0, m.index).split(/[.!?]/).at(-1)}${m[0]}`;
+    const who = personIn(said);
+    if (!who && !/\b(you|he|she|they|somebody|someone|whoever)\b/i.test(said)) return null; // "Where is the moon?"
+    return { who: IF.test(said) || !who ? null : who, dreamt: who, rule: IF.test(said) || /\byou\b/i.test(said) };
+  });
+  const start = claims.findIndex(Boolean);
+  if (start < 0) return null;
+  // Whoever the story names right after the rule is the one it happened to.
+  const named = claims[start].who || lines.slice(start + 1, start + 5).map((text) => personIn(unquoted(text))).find((id) => id && id !== 'kevin');
+  if (!named) return null;
+  const up = lines.map((_, i) => (start < 5 || i >= start ? named : null));
+  const turns = new Map([[start, { who: named }]]);
+  const dreams = new Map(); // what would happen: nobody goes up in this line, we only see it
+  lines.forEach((text, i) => {
+    if (i <= start) return;
+    if (claims[i]?.rule && claims[i].dreamt && claims[i].dreamt !== up[i]) dreams.set(i, { who: claims[i].dreamt });
+    const told = unquoted(text);
+    const claimed = claims[i]?.who;
+    const next = /\bup here\b/i.test(told) ? 'kevin' : claimed;
+    if (!next || next === up[i]) return;
+    // "I was one second late." is where it happens, even when we only hear about it a line later.
+    const from = [i, i - 1, i - 2, i - 3].find((n) => n > start && LATE.test(unquoted(lines[n])) && !IF.test(lines[n])) ?? i;
+    turns.set(from, { who: next, falls: up[from] });
+    up.fill(next, from);
+  });
+  // Until somebody has pressed the switch tonight, the moon is dark.
+  let on = true;
+  const lit = lines.map((text, i) => {
+    const told = unquoted(text);
+    if (turns.get(i)?.falls || /\b(push|press|flip|hit)\w* (it|the (switch|button|lever))\b/i.test(told)) on = true;
+    else if (/\bturn\b(?! (on|off|the))/i.test(told) && i > start) on = false;
+    return on;
+  });
+  // Who took the switch, on whose head it sits, and how much time is left. This only shows in scenes that were made for their line.
+  const shows = scenes.map((scene) => scene.shows);
+  const clock = shows.indexOf('clock');
+  const end = shows.indexOf('push');
+  const state = { bare: false, rides: false, packed: false };
+  const trail = shows.map((show, i) => {
+    if (show === 'push') state.bare = false;
+    if (show === 'lost') state.rides = true;
+    if (show === 'got-it') state.rides = false;
+    if (/\b(suitcase|briefcase)\b/i.test(unquoted(lines[i]))) state.packed = true;
+    if (turns.get(i)?.falls) state.packed = false;
+    const part = clock >= 0 && end > clock && i < end ? (i - clock) / (end - clock) : 0;
+    const now = { ...state, left: state.bare || show === 'theft' ? LEFT[Math.max(0, Math.min(LEFT.length - 1, Math.floor(part * LEFT.length)))] : undefined };
+    if (show === 'theft') Object.assign(state, { bare: true, rides: i > end && end >= 0 }); // the second time we know where to look
+    return now;
+  });
+  return { up, lit, turns, dreams, start, trail };
+}
+
 // A moment in a plan, by the number of the word in the line: "sky#1", "sky#1.end".
 export function wordTime(words, i, end = false) {
   const n = Math.min(words.length - 1, Math.max(0, i));
@@ -541,6 +615,7 @@ export function readStory({ scenes = [], cast = {} }) {
   const whole = scenes.map((scene) => scene.narration || '').join(' ');
   const byName = /\bkevin\b/i.test(whole); // Kevin is "Kevin" in this story, and not "I"
   const beings = [...BEASTS, ...ALIVE.filter(([, any]) => new RegExp(`${any.source} ${DEEDS}\\b`, 'i').test(whole))];
+  const sky = moonFolk(scenes);
   const facts = scenes.map((scene, i) => {
     const kept = scene.aside ? structuredClone(memory) : null; // a secret that somebody tells is a story of its own
     const text = String(scene.narration || '')
@@ -735,7 +810,64 @@ export function readStory({ scenes = [], cast = {} }) {
       toy: inStock(told),
       stock: /\bbab(y|ies)\b/i.test(told.split(' ').slice(0, 3).join(' ')) ? 'baby' : null, // the only thing in the storeroom that can go to jail
     };
-    for (const [kind, sign, fits] of moonTalks ? [] : DEALS) {
+    // Somebody hangs over the town: who it is, and what they and the ones below have to do with each other in this line.
+    const up = sky?.up[i];
+    if (up) {
+      const at = (sign) => words.findIndex((w) => sign.test(plain(w)));
+      const change = sky.turns.get(i);
+      const on = MOON_ON.exec(told);
+      const mine = /\b(my|his|her|[a-z]+'s) turn\b/i.exec(told);
+      // Below them is whoever talks to them, or whoever the line names: "My dad had a suitcase" is only about him.
+      const by =
+        (quotes.length || !scene.shows
+          ? [speaker, listener, star, ...mentions]
+          : every([...REGULARS, ...OTHERS], told.replace(/\bmy\b/gi, ' '))
+        ).find((id) => isPerson(id) && id !== up) || null;
+      // Whoever has to press the switch tonight is also the one who runs after it.
+      const theirs = mine && !/^my/i.test(mine[0]) ? personIn(mine[0].replace(/'s turn/i, '')) : null;
+      if (memory.above !== up) Object.assign(memory, { above: up, runner: null });
+      memory.runner = up !== 'kevin' ? 'kevin' : theirs || memory.runner || 'mike';
+      const parcel = /\b(sends?|sent|throws?|threw|brings?|brought|hands?|handed)\b.*\bup\b/i.exec(told);
+      const about = parcel || [speaker, listener, star, ...mentions].includes(up) || /\b(the moon|up here|looked up)\b/i.test(told);
+      const dream = sky.dreams.get(i);
+      const person = (id) => isPerson(id) && id !== memory.runner && id !== up;
+      // These four are always read from the words, so that they fit the story when lines around them are changed.
+      const read = ['become', 'moon-on', 'turn', 'aloft'].includes(scene.shows);
+      if (scene.shows && !read)
+        moment = {
+          kind: scene.shows,
+          of: up,
+          who: mentions.find((id) => isPerson(id) && id !== 'kevin') || up,
+          by: memory.runner,
+          to: [speaker, ...mentions].find(person) || memory.asked || 'dave',
+          at: 0,
+        };
+      if (scene.shows) memory.asked = [speaker, ...mentions].find(person) || memory.asked;
+      // Nobody chases what sits on their own head.
+      if (scene.shows && sky.trail[i].rides) {
+        memory.chase = { by: memory.runner, of: null };
+        for (let n = beasts.length - 1; n >= 0; n -= 1) if (beasts[n].kind === 'pigeon') beasts.splice(n, 1);
+      }
+      if (moment) {
+        // everything it needs is there already
+      } else if (dream) moment = { kind: 'become', of: dream.who, dream: true, at: Math.max(0, at(/^(is|am|\w+'(m|re|s))$/)), to: Math.max(0, at(/^moon$/)) };
+      else if (change) moment = { kind: 'become', of: change.who, falls: change.falls, at: Math.max(0, at(change.falls ? LATE : /^(be\w*|turn\w*|is|are|was|\w+'(re|m|s))$/)), to: Math.max(0, at(/^moon$/)) };
+      else if (on) moment = { kind: 'moon-on', of: up, by: personIn(told.slice(0, on.index)) || (up === 'grandma' ? 'mom' : 'grandma'), at: where(on) };
+      else if (mine && i > sky.start) moment = { kind: 'turn', of: up, by: /^my/i.test(mine[0]) ? 'kevin' : personIn(mine[0].replace(/'s turn/i, '')) || by || 'kevin', at: where(mine) };
+      else if (about || scene.shows === 'aloft')
+        moment = {
+          kind: 'aloft',
+          of: up,
+          by,
+          at: parcel ? where(parcel) : Math.max(0, quotes[0]?.from ?? at(/^(up|moon)$/)),
+          brings: parcel ? item || 'pizza' : undefined,
+        };
+      if (moment) {
+        Object.assign(moment, sky.trail[i], { lit: sky.lit[i], made: !!scene.shows, rides: (sky.trail[i].rides && memory.runner) || null });
+        star = moment.kind === 'aloft' ? speaker || (star === up || !by ? up : by) : moment.by || moment.of;
+      }
+    }
+    for (const [kind, sign, fits] of moonTalks || moment ? [] : DEALS) {
       const m = !quotes.length && sign.exec(told);
       const more = m && fits(m, about);
       if (!more) continue;
@@ -1025,6 +1157,7 @@ export function readStory({ scenes = [], cast = {} }) {
       loot: loot || null,
       ride: wheels,
       rider: ride,
+      rides: (sky?.trail[i]?.rides && memory.runner) || null, // on whose head the pigeon sits
       crowd,
       place,
       light,

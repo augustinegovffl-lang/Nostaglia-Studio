@@ -6,7 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { READY } from './ready-stories.js';
+import { READY, readyScenes } from './ready-stories.js';
 import { claudeFor, claudeWrites } from './claude.js';
 import { nameIn } from './library.js';
 import { isScenes, sceneWriterPrompt } from './direct.js';
@@ -191,7 +191,7 @@ function writers(id, onStop) {
 export async function writeShots({ id, idea, count, options, episode, brief, people, uses, opening, script, learned = [], careful = [] }, { onStop = () => {}, stopped = () => false } = {}) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
-  if (film && readyLines(idea, count)) return linesOnly(readyLines(idea, count));
+  if (film && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))) };
   let costUsd = 0;
   let failed = null;
   // Somebody's own script only needs pictures, which the free writer thinks up.

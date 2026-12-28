@@ -110,6 +110,7 @@ export function clockOf({ from, to, words = [] }) {
     const move = (moves.match(/[+-]\s*[\d.]+/g) || []).reduce((n, m) => n + Number(m.replace(/\s/g, '')), 0); // "sky+0.4-0.1" is fine too
     if (name === 'start') return move;
     if (name === 'end') return to - from + move;
+    if (/^-?[\d.]+$/.test(name)) return Number(name) + move; // "0.62+0.1", from a moment that is a number itself
     const w = find(name, Number(count) || 1);
     if (!w) throw new Error(`"${name}" is not said in this shot (${words.map((x) => x.text).join(' ')}).`);
     return (end ? w.end : w.start) - from + move;

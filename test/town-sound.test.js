@@ -11,7 +11,7 @@ const { cuesOf, decode, library, loudness, mixEpisode } = await import('../src/m
 const { guessEpisode, settingsOf } = await import('../src/episode.js');
 const { directTown } = await import('../src/town-director.js');
 const { checkRules } = await import('../src/rules.js');
-const { READY } = await import('../src/ready-stories.js');
+const { READY, readyScenes } = await import('../src/ready-stories.js');
 const { hussStory } = await import('../src/huss.js');
 const { names } = await import('../scripts/town/names.mjs');
 const root = path.join(import.meta.dirname, '..');
@@ -75,7 +75,7 @@ test('a whole story gets its sounds at the right moments, and is as loud as it s
 test('no story has a sound that comes after its shot, however fast it is told', () => {
   const stories = [
     hussStory(),
-    ...Object.values(READY).map((lines) => ({ title: 't', cast: {}, scenes: lines.map((narration) => ({ narration })) })),
+    ...Object.keys(READY).map((title) => ({ title, cast: {}, scenes: readyScenes(title) })),
   ];
   for (const wordsAMinute of [150, 210, 260])
     for (const story of stories) {

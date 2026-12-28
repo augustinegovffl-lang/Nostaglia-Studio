@@ -20,6 +20,7 @@ Every move works for every person, at any speed, in any place. Options go into `
 | Eating and drinking | `eat drink` (`seated`, `seat`), `sky-snack` |
 | Getting arrested | `hands-up cuffing cuffed led-away leading write` |
 | Throwing money | `rain-money` (`rate`), `toss-money`; the notes are the effect `bills` |
+| Hanging in the air | `dangle`: arms and legs hang down and swing a little, for somebody who is the moon. `hit` and `height` pull them up there from the ground |
 | Slow motion | `slow-no` |
 | Changing into something else | `transform` (`pop`: when): shake, crouch, pop. Swap the person at that moment with `gone` and `appear`. |
 | Crowds | any move in a `crowds` list, a little different for everybody |
@@ -58,7 +59,7 @@ A moustache covers the mouth, so its ends say the same thing: they go up with a 
 
 ## Things
 
-Held or on the ground: `ticket cereal spoon clipboard tickets pen cardboard placard stopsign phone cash bill moneybag cane cup soup sandwich pizza umbrella balloon bag newspaper megaphone pineapple cabbage ball briefcase cuffs`. Bigger: `cloud snail speedsign chair table sofa washing`. With a moment: `cake` (`squashAt`), `switch` (`post`, `onAt`, `goneAt`, `text`), `moon` (`onAt`, `talkAt`, `hushAt`, `feel`, `wakeAt`, `gaze`), `doorway` (`openAt`, `shutAt`, `number`, `tint`), `brickwall` (`hitAt`, `holes`, `sudden`). Signs take `text`.
+Held or on the ground: `ticket cereal spoon clipboard tickets pen cardboard placard stopsign phone cash bill moneybag cane cup soup sandwich pizza umbrella balloon bag newspaper megaphone pineapple cabbage ball briefcase cuffs`. Bigger: `cloud snail speedsign chair table sofa washing`. With a moment: `cake` (`squashAt`), `switch` (`post`, `onAt`, `goneAt`, `text`, `note`: a red board below it, `left`: the time on the display behind it, which shows once the switch is gone), `moon` (`onAt`, `talkAt`, `hushAt`, `feel`, `wakeAt`, `gaze`; `worn: true` for a moon around somebody's belly, `popAt`: when it is suddenly there), `doorway` (`openAt`, `shutAt`, `number`, `tint`), `brickwall` (`hitAt`, `holes`, `sudden`). Signs take `text`.
 
 ### The storeroom
 
@@ -75,6 +76,8 @@ A new thing takes three steps: build it in `stock.js` with its feet at zero, add
 ### Other things
 
 For buying and selling: `soda crisps hotdog pricetag` (`text`), `forsale` (`text`, `price`), `crate`, `banner` (`text`, `wide`, `high`, `back`, `ink`, `posts`, `dropAt`: when it falls down over the old sign), `microphone loudspeaker`. For secrets: `nightlight` (a duck, `power`), `blanket`, `mop` (`dressed: true` gives it a face), `foam` (`stick` it to a head), `washbrush` (`flat`), `canoe` (`tag`, `stand: true` puts it on its end) and `paddle`, `photocamera`.
+
+For stories about leaving and about weddings: `suitcase` (`text`: where it wants to go) and `veil`.
 
 `photo` and `photos` (a fan) show a real picture from this same film: `of` is the `name` of a shot, `taken` the moment (0 to 1), `crop` a part of it `[left, top, width]`. The engine draws that shot first and prints it. `moon` also takes `hat`, `flag` (who owns it), `pole` and `bob: 0` when somebody sits on it.
 
