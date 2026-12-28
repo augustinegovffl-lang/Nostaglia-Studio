@@ -101,8 +101,8 @@ class Reader:
         self.text = getattr(model, "language_model", model)
         self.core = self.text.model
         self.size = self.core.args.hidden_size
-        self.window = self.core.args.sliding_window
-        self.every = self.core.args.sliding_window_pattern
+        self.window = getattr(self.core.args, "sliding_window", 1024)
+        self.every = getattr(self.core.args, "sliding_window_pattern", 6)
         self.kept = [KVCache() for _ in self.core.layers]
 
     def read(self, parts):
@@ -110,7 +110,8 @@ class Reader:
         rows, blocks = [], []
         for n, part in enumerate(parts):
             if isinstance(part, list):
-                rows.append(self.core.embed_tokens(mx.array(part)[None])[0] * self.size ** 0.5)
+                words = self.core.embed_tokens(mx.array(part)[None])[0]
+                rows.append(words * mx.array(self.size ** 0.5, mx.bfloat16).astype(words.dtype))
                 blocks += [-1] * len(part)
             else:
                 rows.append(part)
