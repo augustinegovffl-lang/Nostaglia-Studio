@@ -72,6 +72,21 @@ export function say(project, scene, { state, mistakes = [], choices = {}, note =
   return project;
 }
 
+// The whole video, approved by somebody. It needs a yes to every scene, and all of those scenes in exactly this file. Saving a video never
+// needs this: until then it is a draft.
+export function approve(project, file) {
+  const film = (project.exports ?? []).find((x) => x.film);
+  if (film?.file !== file) throw fail(409, 'There is a newer version of this video. Watch that one first.');
+  if (film.preview) throw fail(409, 'This is a quick preview. Make the full video first.');
+  const states = project.scenes.map((s) => stateOf(project, s).state);
+  const [wrong, open] = [states.filter((s) => s === 'wrong').length, states.filter((s) => ['open', 'again'].includes(s)).length];
+  if (wrong) throw fail(409, `${wrong === 1 ? 'One scene still needs' : `${wrong} scenes still need`} fixing.`);
+  if (open) throw fail(409, `${open === 1 ? 'One scene is' : `${open} scenes are`} not looked at yet.`);
+  if (film.key !== filmKey(project)) throw fail(409, 'This video doesn\'t have all the scenes that you kept. Update it first.');
+  project.approved = { file, at: now() };
+  return project;
+}
+
 // The scene as it is now, to compare with once it was made again: its words too, because they are changed to put the mistake right.
 export const beforeOf = (project, scene) => ({ ...filesNow(project, scene), speech: isFilm(project.options) ? null : currentSpeech(project, scene) ?? null, scene: structuredClone(scene) });
 const CHANGED = ['visual', 'motion', 'plan', 'say', 'edit', 'notes', 'follows', 'still', 'durationSec', 'prompt', 'refs', 'seed', 'stage', 'start', 'direct'];
@@ -246,7 +261,7 @@ export function describeReview(project) {
   const count = (state) => scenes.filter((s) => s.made && s.state === state).length;
   return {
     scenes, counts: { all: scenes.length, made: scenes.filter((s) => s.made).length, kept: count('kept'), wrong: toFix(project).length, again: count('again'), open: count('open') },
-    ...(isStage(project.options) ? {} : { note: true }), films: describeFilms(project),
+    ...(isStage(project.options) ? {} : { note: true }), films: describeFilms(project), approved: project.approved ?? null,
   };
 }
 // The finished videos, the newest first: what was measured in each, what is different in it, and whether it can come back.

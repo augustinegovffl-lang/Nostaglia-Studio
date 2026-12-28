@@ -396,8 +396,9 @@ async function fix(run) {
 }
 // How long that takes, in seconds. NaN before the first picture and the first clip on this Mac.
 function fixSeconds(project) {
-  const parts = isFilm(project.options) ? partsOf(project) : {};
-  return toFix(project).reduce((n, scene) => {
+  const noted = toFix(project);
+  const parts = noted.length && isFilm(project.options) ? partsOf(project) : {};
+  return noted.reduce((n, scene) => {
     const said = project.review[scene.id];
     const steps = said.steps ?? [...stepsFor(said)];
     if (isFilm(project.options)) return n + (parts[scene.id]?.frames ?? 0) * usual('film');

@@ -16,6 +16,7 @@ import { queueList } from './queue-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
+import { reviewPanel } from './review-page.js';
 
 let project = null;
 let chosen = null; // ids of the profiles for the new video, once the person chooses them; until then the text decides
@@ -681,7 +682,7 @@ async function flushSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
   const { id, title, scenes, options, cast, lines, setup } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options, cast, lines, setup } });
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, options, cast, lines, setup } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -694,15 +695,44 @@ async function flushSave() {
   }
 }
 
+// The work on a video can change a scene while somebody types in it. So only what somebody changed here is sent, and everything that they
+// did not change is taken from the app.
+let known = new Map(); // scene id -> what the app has for it, each part as text
+let stale = false; // the cards show something from before
+const SHOWN = ['title', 'narration', 'visual', 'motion', 'still', 'stage', 'notes', 'durationSec'];
+const know = (all) => { known = new Map(all.map((s) => [s.id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))])); };
+const partsOf = (...all) => new Set(all.flatMap(Object.keys));
+function changesOf(scene) {
+  const old = known.get(scene.id);
+  if (!old) return scene;
+  return Object.fromEntries([['id', scene.id], ...[...partsOf(old, scene)].filter((k) => JSON.stringify(scene[k]) !== old[k]).map((k) => [k, scene[k] ?? null])]);
+}
+const isBox = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function takeScenes(all) {
+  for (const s of all) {
+    const [mine, old] = [project.scenes.find((x) => x.id === s.id), known.get(s.id)];
+    if (!mine || !old) continue;
+    for (const k of partsOf(mine, s)) {
+      const [here, there] = [JSON.stringify(mine[k]), JSON.stringify(s[k])];
+      if (here === there || here !== old[k]) continue; // the same, or changed by hand
+      if (isBox(mine[k]) && isBox(s[k])) { // the cards hold on to this one
+        for (const x of Object.keys(mine[k])) delete mine[k][x];
+        Object.assign(mine[k], s[k]);
+      } else if (s[k] === undefined) delete mine[k];
+      else mine[k] = s[k];
+      if (SHOWN.includes(k)) stale = true;
+    }
+  }
+  know(all);
+}
+const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName);
+
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, review: reviewed } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
-  // Making the pictures first gives scenes their own start.
-  let moved = false;
-  if (!saveTimer) for (const s of saved.scenes || []) { const mine = project.scenes.find((x) => x.id === s.id); if (mine) { mine.follows = s.follows; mine.mine = s.mine; if (mine.motion !== s.motion) { mine.motion = s.motion; moved = true; } if (s.direct) { mine.start = s.start; Object.assign(mine.direct, s.direct); } } }
-  if (moved) renderShots(); // a change that was typed at a clip is in its description now
+  if (saved.scenes) takeScenes(saved.scenes);
   refresh();
   references.saved({ ...saved, scenes: saved.scenes ?? project.scenes });
 }
@@ -713,11 +743,14 @@ function render() {
   $('#ideas').hidden = !!project;
   $('#project').hidden = !project;
   cards = new Map();
+  if (review.isOpen()) review.close();
   if (!project) {
     newLibrary.reload().catch(() => {});
     document.body.dataset.setup = settings ? 'yes' : 'no';
     return showForm();
   }
+  know(project.scenes);
+  stale = false;
   document.body.dataset.setup = project.setup ? 'yes' : 'no';
   if (['nostalgia', 'scenes'].includes(project.options.kind)) library.reload().catch(() => {});
   project.cast ??= {};
@@ -820,10 +853,13 @@ function refresh() {
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
   $('#delete').disabled = busy;
+  if (stale && !isTyping()) { stale = false; renderShots(); }
   for (const update of cards.values()) update();
   if (isScenes()) scenes.refresh();
   renderMusic();
   $('#tests').replaceChildren(...(project.exports || []).filter((x) => !x.film).slice(0, 1).map((x) => el('a', { href: x.url, target: '_blank', textContent: 'Open the last card test' })));
+  showChecked();
+  review.refresh();
 }
 
 // A film in one take has its own panel, with the one button that counts. Everything else about it is folded away below, and opens by
@@ -861,6 +897,13 @@ function refreshActions(busy) {
   $('#make-pictures').value = 'pictures';
   $('#make-pictures').hidden = !pictures || !!video;
   $('#make-pictures').disabled = busy || !engine?.ready;
+  // A new picture takes a minute and a new clip much longer, so the pictures are what to look at first.
+  const { counts } = project.review ?? {};
+  const toCheck = !video && !threeD && !pictures && counts?.made > 0 && !(counts.kept === counts.made);
+  $('#check-pictures').hidden = !toCheck;
+  $('#check-pictures').classList.toggle('primary', toCheck);
+  $('#make').classList.toggle('primary', !toCheck);
+  if (toCheck) $('#todo').textContent = `Your pictures are ready. Check them now, because a new picture takes a minute and a new clip much longer.${counts.kept ? ` You kept ${counts.kept} of ${counts.made}.` : ''}`;
   renderFilm(video);
 }
 
@@ -963,6 +1006,8 @@ function renderFilm(video, full) {
   if (earlier) $('#film').before($('#take'));
   else if (project.oneTake) $('#film').after($('#take'));
   const { preview: small } = video;
+  const canCheck = !isOwn() && !project.inOneTake && !earlier;
+  checked = null;
   // Pause where something is wrong and say it. The scene on screen is the one that changes.
   const starts = (video.starts || []).filter((s) => project.scenes.some((x) => x.id === s.id));
   const film = el('video', { src: video.url, poster: project.shots?.[project.scenes[0]?.id]?.picture || '', controls: true, playsInline: true, preload: 'metadata' });
@@ -987,6 +1032,8 @@ function renderFilm(video, full) {
       ] : []),
       video.voice?.credits ? aboutCredits(video.voice) : null,
       el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
+      ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
+      ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
@@ -999,6 +1046,7 @@ function renderFilm(video, full) {
     ]),
   ];
   $('#film').replaceChildren(...(earlier ? [el('details', {}, [el('summary', { textContent: 'Your earlier video' }), el('div', { class: 'film' }, all)])] : all));
+  showChecked();
 }
 
 function renderMusic() {
@@ -1036,6 +1084,33 @@ const startWork = safely(async (body) => {
 const references = referencePage($('#masters'), {
   project: () => project, api, base, safely, take, flush: () => flushSave(), changed, pickFile, startWork: (body) => startWork(body), run: () => myRun(), canMake: () => !!engine?.ready,
 });
+const review = reviewPanel($('#review'), {
+  project: () => project, run: () => myRun(), newest: () => (project.exports || []).find((x) => x.film), api, base, safely, take, flush: () => flushSave(), pickFile,
+  startWork: (body) => startWork(body), canMake: () => canMake(), openVoices: () => openVoices(), openScene: (id) => showCard(id),
+  closed: async (again) => {
+    if (!again) return refresh();
+    await openProject(project.id);
+    review.open('all');
+  },
+});
+// The box of one scene further down, opened to change it by hand.
+function showCard(id) {
+  const card = $('#shots').children[project.scenes.findIndex((s) => s.id === id)];
+  review.close();
+  const more = card?.querySelector('details');
+  if (more) more.open = true;
+  card?.scrollIntoView({ block: 'center' });
+}
+$('#check-pictures').addEventListener('click', () => review.open());
+// What somebody said about the scenes so far, right at the finished video.
+let checked = null;
+function showChecked() {
+  const { counts, approved } = project.review ?? {};
+  if (!checked || !counts) return;
+  if (approved && approved.file === (project.exports || []).find((x) => x.film)?.file) { checked.textContent = 'You approved this video.'; return; }
+  const said = [counts.kept && `you kept ${counts.kept}`, counts.wrong && `${counts.wrong} ${counts.wrong === 1 ? 'needs' : 'need'} fixing`, counts.again && `${counts.again} ${counts.again === 1 ? 'was' : 'were'} made again and can be compared`].filter(Boolean).join(', ');
+  checked.textContent = said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.';
+}
 const oneTake = takePanel($('#take'), {
   project: () => project, run: () => myRun(), versions: (busy) => versionPicker(project.scenes[0], 'picture', project.shots[project.scenes[0].id]?.pictures || [], busy),
   api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,

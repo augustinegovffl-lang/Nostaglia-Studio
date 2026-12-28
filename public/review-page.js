@@ -1,0 +1,347 @@
+// Checking a video scene by scene: look at it, keep it or say what is wrong, have only that scene made again, compare the two, and bring
+// an earlier video back. There is always one next thing to do. What is behind it is in src/review.js.
+import { el } from './dom.js';
+import { MISTAKES, STATES } from './review-words.js';
+
+const AFTER = { picture: 'A new picture is made, and then it moves again', clip: 'Only the movement is made again', voice: 'Only the line is said again', cut: 'Only the editing changes' };
+const minutes = (n) => (n < 2 ? 'about a minute' : `about ${n} minutes`);
+const scenesOf = (n) => (n === 1 ? '1 scene' : `${n} scenes`);
+const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const long = (seconds) => `${Math.round(seconds)} seconds`;
+
+// Plays one scene once: its part of the finished video, with the voice and the words on screen, or its own clip while the video doesn't
+// have it yet. Pressing it plays or stops it.
+function scenePlayer() {
+  const video = el('video', { playsInline: true, preload: 'auto' });
+  const still = el('img', { alt: '' });
+  const sign = el('span', { class: 'play-sign', 'aria-hidden': 'true' });
+  const box = el('button', { type: 'button', class: 'player', onclick: () => (video.paused ? play() : video.pause()) }, [video, still, sign]);
+  let part = null; // { from, to } in the video on screen
+  const end = () => part?.to ?? video.duration;
+  const over = () => video.currentTime >= end() - 0.06;
+  const show = () => { box.classList.toggle('playing', !video.paused); box.setAttribute('aria-label', video.paused ? 'Play this scene' : 'Stop'); };
+  const play = () => { if (over()) video.currentTime = part?.from ?? 0; video.play().catch(() => {}); }; // the browser may want a click first
+  for (const event of ['play', 'pause']) video.addEventListener(event, show);
+  video.addEventListener('timeupdate', () => { if (part && !video.paused && over()) video.pause(); });
+  // Until the video is at this scene, a picture of the scene is there instead of the last thing that was played.
+  video.addEventListener('seeked', () => { if (!part || video.currentTime >= part.from - 0.1) box.classList.remove('waiting'); });
+  return {
+    box,
+    show({ film, clip, picture, moments }, { start = true } = {}) {
+      const url = film?.url ?? clip;
+      [video.hidden, still.hidden, sign.hidden] = [!url, !!url, !url];
+      box.disabled = !url;
+      if (!url) { video.pause(); if (picture) still.src = picture; return; }
+      part = film ? { from: film.from, to: film.to } : null;
+      box.style.backgroundImage = moments || picture ? `url("${moments ?? picture}")` : '';
+      box.style.backgroundSize = moments ? '800% 100%' : 'cover';
+      box.classList.add('waiting');
+      const go = () => { video.currentTime = part?.from ?? 0; if (start) play(); };
+      if (video.dataset.src === url) go();
+      else {
+        video.dataset.src = url;
+        video.src = url;
+        video.addEventListener('loadedmetadata', go, { once: true });
+        if (start) video.play().catch(() => {}); // asked for in the same moment as the press, or Safari keeps it silent
+      }
+      show();
+    },
+    jump(seconds) { video.pause(); video.currentTime = Math.min(end() - 0.05, (part?.from ?? 0) + seconds); },
+    stop() { video.pause(); },
+  };
+}
+
+//   project()       the open video, with review from describeReview
+//   run()           the work on it, if there is any
+//   newest()        its newest finished video, or undefined
+//   say(body)       keeps what somebody said, and shows it
+//   open(id)        the box of a scene further down, to change it by hand
+export function reviewPanel(box, { project, run, newest, api, base, safely, take, flush, startWork, canMake, openVoices, pickFile, openScene, closed }) {
+  const player = scenePlayer();
+  let at = null; // the id of the scene that is open, 'all' for the whole video, or null when the review is closed
+  let writing = null; // { id, mistakes, choices, note } while somebody says what is wrong
+  let shown = '';
+  let playing = ''; // what the player shows
+  let compared = null; // the file of the earlier video that is beside this one
+  let stages = null;
+  let looked = ''; // the video whose clips were sent to be measured
+  const now = el('p', { class: 'hint', role: 'status' });
+  const data = () => project().review;
+  const busy = () => ['queued', 'running'].includes(run()?.status);
+  const position = (id) => data().scenes.findIndex((s) => s.id === id);
+
+  const post = async (path, body) => { await flush(); take(await api(`${base()}/${path}`, { method: 'POST', body })); };
+  const send = safely((body) => post('review', body));
+  // The next one that nobody has looked at, first after this one and then from the start. When there is none, one that was made again.
+  function nextAfter(id) {
+    const { scenes } = data();
+    const order = [...scenes.slice(position(id) + 1), ...scenes.slice(0, position(id) + 1)].filter((s) => s.id !== id);
+    return (order.find((s) => s.made && s.state === 'open') ?? order.find((s) => s.state === 'again'))?.id ?? null;
+  }
+  const go = (id) => { at = id; writing = null; compared = null; draw(); };
+  // The next scene starts to play in the same moment, because Safari only plays with sound right after a press.
+  const judge = (scene, body) => { const next = nextAfter(scene.id); if (next) go(next); send({ sceneId: scene.id, ...body }); };
+
+  // ---------- The strip of all scenes ----------
+  const MARKS = { kept: '\u2713', wrong: '!', again: '\u21bb', open: '' };
+  const strip = () => el('div', { class: 'marks', role: 'group', 'aria-label': 'All scenes' }, [
+    newest() ? el('button', { type: 'button', class: `mark whole${at === 'all' ? ' on' : ''}`, 'aria-pressed': at === 'all', onclick: () => go('all') }, [el('span', { class: 'n', textContent: 'Whole video' })]) : null,
+    ...data().scenes.map((s, i) => el('button', {
+      type: 'button', class: `mark ${s.state}${at === s.id ? ' on' : ''}`, disabled: !s.made && s.state !== 'wrong', 'aria-pressed': at === s.id,
+      'aria-label': `Scene ${i + 1}, ${s.made ? STATES[s.state].toLowerCase() : 'not made yet'}`, onclick: () => go(s.id),
+    }, [
+      s.picture ? el('img', { src: s.picture, alt: '', loading: 'lazy' }) : s.moments ? el('i', { class: 'first', style: `background-image:url("${s.moments}")` }) : el('i', { class: 'first' }),
+      el('span', { class: 'n', textContent: String(i + 1) }), MARKS[s.state] ? el('b', { textContent: MARKS[s.state], 'aria-hidden': 'true' }) : null,
+    ])),
+  ]);
+
+  // ---------- What comes next, for all scenes together ----------
+  function next() {
+    const { counts, minutes: takes } = data();
+    const film = newest();
+    const things = film ? 'scenes' : 'pictures';
+    const button = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, disabled: !canMake(), ...props });
+    if (busy()) return [el('p', { textContent: counts.wrong ? 'Your notes are being worked in. You can go on looking at the other scenes.' : 'The app is working on this video. You can go on looking.' }), now];
+    if (counts.wrong) {
+      const all = !counts.open && !counts.again;
+      return [
+        el('p', { textContent: `${counts.wrong === 1 ? 'One scene needs' : `${counts.wrong} ${things} need`} fixing.${all ? '' : ' Look at the others first, or fix it right away.'} Everything else stays as it is.` }),
+        button(`Fix ${counts.wrong === 1 ? 'it' : `these ${counts.wrong}`}${takes ? `, ${minutes(takes)}` : ''}`, () => startWork({ kind: 'fix' }), { class: all ? 'primary' : '' }),
+      ];
+    }
+    if (counts.again) return [el('p', { textContent: `${scenesOf(counts.again)} ${counts.again === 1 ? 'was' : 'were'} made again. Compare, and choose the better one.` })];
+    if (counts.open) return [el('p', { textContent: `Look at each ${film ? 'scene' : 'picture'} and keep it, or say what is wrong. ${counts.open} of ${counts.made} to go.` })];
+    if (!film) return [el('p', { textContent: `You kept all ${counts.made} pictures.` }), button('Make my video', () => startWork({ kind: 'video' }), { class: 'primary' })];
+    if (film.key !== project().filmKey) return [el('p', { textContent: 'You kept every scene. The finished video doesn\'t have all of them yet.' }), button('Update my video', () => startWork({ kind: film.preview ? 'preview' : 'video' }), { class: 'primary' })];
+    if (film.preview) return [el('p', { textContent: 'You kept every scene of the preview.' }), button('Make the full video', () => startWork({ kind: 'video' }), { class: 'primary' })];
+    const save = (props) => el('a', { href: film.url, download: `${project().title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}.mp4`, textContent: 'Save to Downloads', ...props });
+    if (data().approved?.file === film.file) return [el('p', { class: 'fine', textContent: `\u2713 You approved this video on ${when(data().approved.at)}.` }), save({ class: 'button primary' })];
+    return [el('p', { textContent: 'You kept every scene. Watch the whole video once more. Is it good?' }), el('button', { type: 'button', class: 'primary', textContent: 'Approve this video', onclick: () => { if (at !== 'all') go('all'); send({ approve: film.file }); } })];
+  }
+
+  // ---------- One scene ----------
+  const moments = (s) => (s.moments ? el('div', { class: 'eight', role: 'group', 'aria-label': 'Eight moments of this clip' }, Array.from({ length: 8 }, (_, n) => el('button', {
+    type: 'button', 'aria-label': `Moment ${n + 1} of 8`, style: `background-image:url("${s.moments}");background-position:${(n / 7) * 100}% 0`, onclick: () => player.jump(((n + 0.5) / 8) * s.seconds),
+  }))) : null);
+  const like = (s) => (s.like.length ? [
+    el('h3', { textContent: 'It should look like this' }),
+    el('div', { class: 'thumbs named' }, s.like.map((l) => el('figure', {}, [
+      el('a', { href: l.url, target: '_blank' }, [el('img', { src: l.url, alt: l.name })]), el('figcaption', { textContent: l.name }),
+      l.written ? el('button', { type: 'button', class: 'text', textContent: 'Draw another', disabled: busy() || !canMake(), onclick: () => redraw(l) }) : null,
+      l.id ? el('button', { type: 'button', class: 'text', textContent: 'Use my own', disabled: busy(), onclick: () => pickFile('image/*', async (file) => { await flush(); take(await api(`${base()}/assets/${l.id}/picture`, { method: 'POST', raw: file, type: file.type })); }) }) : null,
+    ]))),
+  ] : []);
+  const redraw = (l) => { if (confirm(`Draw another picture of ${l.name}? Every scene with ${l.kind === 'place' ? 'this place' : l.name} that you did not keep is made again the next time you update the video.`)) startWork({ kind: 'sheet', sceneId: l.id }); };
+  const listed = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', { class: 'plain-list' }, all.map((textContent) => el('li', { textContent })))] : []);
+  const about = (s) => [
+    ...listed('Look for yourself, because the app can\'t see this', s.close),
+    el('h3', { textContent: 'Measured by the app' }),
+    s.measured === null ? el('p', { class: 'hint', textContent: 'Being measured now.' })
+      : s.measured.length ? el('ul', { class: 'plain-list found' }, s.measured.map((textContent) => el('li', { textContent })))
+        : el('p', { class: 'hint', textContent: s.clip ? 'Nothing is too dark, frozen, flashing or jumping. That doesn\'t mean the scene is good.' : 'A picture can\'t be measured. Only you can say if it is right.' }),
+    ...like(s),
+  ];
+  const noted = (s) => [...(s.mistakes ?? []).map((id) => { const { label, choices } = MISTAKES[id]; const more = choices?.[s.choices?.[id]]; return more ? `${label}: ${more.toLowerCase()}` : label; }), s.note && `\u201c${s.note}\u201d`].filter(Boolean).join('. ');
+
+  function buttons(s) {
+    const open = (textContent = 'Something is wrong', props = {}) => el('button', { type: 'button', textContent, onclick: () => { writing = { id: s.id, mistakes: s.state === 'wrong' ? [...(s.mistakes ?? [])] : [], choices: { ...s.choices }, note: s.state === 'wrong' ? s.note ?? '' : '' }; draw(); }, ...props });
+    if (s.state === 'wrong') return [
+      el('p', { class: 'said' }, [el('strong', { textContent: s.working ? 'Being fixed: ' : 'You noted: ' }), noted(s)]),
+      s.working ? null : el('div', { class: 'row' }, [open('Change the note'), el('button', { type: 'button', class: 'quiet', textContent: 'It is fine after all', onclick: () => send({ sceneId: s.id, state: 'open' }) })]),
+    ];
+    if (s.state === 'again') return [
+      s.mistakes || s.note ? el('p', { class: 'said' }, [el('strong', { textContent: 'You had noted: ' }), noted(s)]) : null,
+      el('div', { class: 'row' }, [
+        el('button', { type: 'button', class: 'primary', textContent: 'Keep the new one', onclick: () => judge(s, { state: 'kept' }) }),
+        el('button', { type: 'button', textContent: 'Take the old one back', onclick: () => judge(s, { state: 'kept', old: true }) }),
+        open('Still wrong'),
+      ]),
+    ];
+    if (s.state === 'kept') return [
+      el('p', { class: 'said kept', textContent: '\u2713 You kept this one. It stays as it is, whatever else you change.' }),
+      el('div', { class: 'row' }, [open(), el('button', { type: 'button', class: 'quiet', textContent: 'Open it again', onclick: () => send({ sceneId: s.id, state: 'open' }) })]),
+    ];
+    return [
+      s.changed ? el('p', { class: 'said', textContent: s.clip ? 'You kept this one, but it looks different now. Look at it once more.' : 'You kept this one, but it is different now.' }) : null,
+      el('div', { class: 'row' }, [el('button', { type: 'button', class: 'primary', textContent: s.clip || !newest() ? `Keep this ${s.clip ? 'scene' : 'picture'}` : 'Keep this scene', onclick: () => judge(s, { state: 'kept' }) }), open()]),
+    ];
+  }
+
+  // Saying what is wrong: one press for each mistake, and own words when that isn't enough.
+  function form(s) {
+    const w = writing;
+    const free = project().spare || !String(project().options.voice).startsWith('eleven:');
+    const chip = (id) => el('button', { type: 'button', class: `chip${w.mistakes.includes(id) ? ' on' : ''}`, 'aria-pressed': w.mistakes.includes(id), textContent: MISTAKES[id].label, onclick: () => {
+      w.mistakes = w.mistakes.includes(id) ? w.mistakes.filter((x) => x !== id) : [...w.mistakes, id];
+      const [first] = Object.keys(MISTAKES[id].choices ?? {});
+      if (first) w.choices[id] ??= first;
+      draw();
+    } });
+    const more = (id) => (id === 'voice' && free
+      ? el('p', { class: 'hint' }, ['A free voice always sounds the same. ', el('button', { type: 'button', class: 'text', textContent: 'Connect ElevenLabs', onclick: openVoices }), ' to have it say the line in another way.'])
+      : el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${MISTAKES[id].label}:` }), ...Object.entries(MISTAKES[id].choices).map(([value, textContent]) => el('button', { type: 'button', class: `chip${w.choices[id] === value ? ' on' : ''}`, 'aria-pressed': w.choices[id] === value, textContent, onclick: () => { w.choices[id] = value; draw(); } }))]));
+    const steps = w.mistakes.map((id) => MISTAKES[id].again);
+    const what = steps.includes('picture') && s.clip ? AFTER.picture : steps.includes('picture') ? 'A new picture is made' : steps.includes('clip') ? AFTER.clip : steps.includes('voice') ? AFTER.voice : steps.includes('cut') ? AFTER.cut : '';
+    const done = el('button', { type: 'button', class: 'primary', textContent: 'Note it', disabled: !w.mistakes.length && !w.note.trim(), onclick: () => { const { id, ...said } = w; judge(s, { state: 'wrong', ...said }); writing = null; } });
+    return [
+      el('p', {}, [el('strong', { textContent: 'What is wrong?' })]),
+      el('div', { class: 'row chips' }, s.can.map(chip)),
+      ...w.mistakes.filter((id) => MISTAKES[id].choices).map(more),
+      data().note ? el('textarea', { rows: 2, maxLength: 300, value: w.note, placeholder: 'In your own words, if you like: he has two tails', 'aria-label': 'What is wrong, in your own words', oninput: (e) => { w.note = e.target.value; done.disabled = !w.mistakes.length && !w.note.trim(); } })
+        : el('p', { class: 'hint' }, ['The director films it another way. ', el('button', { type: 'button', class: 'text', textContent: 'Choose the place, the people and the camera yourself', onclick: () => openScene(s.id) })]),
+      el('div', { class: 'row' }, [done, el('button', { type: 'button', class: 'quiet', textContent: 'Cancel', onclick: () => { writing = null; draw(); } })]),
+      what ? el('p', { class: 'hint', textContent: `${what}. ${s.state === 'open' || !newest() ? 'Nothing starts until you press "Fix".' : ''}`.trim() }) : null,
+    ];
+  }
+
+  // Before and after, side by side. When only the voice is different, that is what is played.
+  function versions(s) {
+    const heard = s.before.voice && s.voice && s.before.voice !== s.voice;
+    const same = s.before.clip === s.clip && s.before.picture === s.picture;
+    const one = (label, v) => el('figure', {}, [
+      v.clip ? el('video', { src: v.clip, poster: v.picture ?? '', controls: true, loop: true, playsInline: true, muted: true, autoplay: true, preload: 'metadata' }) : v.picture ? el('img', { src: v.picture, alt: label }) : el('div', { class: 'blank', textContent: 'Not made yet' }),
+      el('figcaption', { textContent: label }), heard && !same ? el('audio', { src: v.voice, controls: true, preload: 'metadata' }) : null,
+    ]);
+    if (!same) return el('div', { class: 'versions-beside' }, [one('Before', s.before), one('Now', s)]);
+    return null;
+  }
+  const voicesOf = (s) => (s.before?.voice && s.voice && s.before.voice !== s.voice ? el('div', { class: 'heard' }, [['Before', s.before.voice], ['Now', s.voice]].map(([label, src]) => el('label', {}, [label, el('audio', { src, controls: true, preload: 'metadata' })]))) : null);
+
+  function scene(s) {
+    const i = position(s.id);
+    const { title, narration } = project().scenes[i];
+    const beside = s.state === 'again' && s.before ? versions(s) : null;
+    const wants = beside ? '' : JSON.stringify([s.id, s.film, s.clip, s.picture]);
+    if (beside) player.stop();
+    else if (wants !== playing) player.show(s, { start: !!playing || at !== null });
+    playing = wants;
+    return el('div', { class: `pane${beside ? ' two' : ''}` }, [
+      beside ?? el('div', { class: 'screen' }, [player.box]),
+      el('div', {}, [
+        el('h2', { textContent: `Scene ${i + 1} of ${project().scenes.length}${title && !/^(Shot|Scene|Line) \d+$/.test(title) ? `, ${title}` : ''}` }),
+        narration ? el('p', { class: 'line', textContent: `\u201c${narration}\u201d` }) : null,
+        ...(writing?.id === s.id ? form(s) : buttons(s)).filter(Boolean),
+        !beside && s.state === 'again' ? voicesOf(s) ?? el('p', { class: 'hint', textContent: 'Its picture and clip are the same. The change is in the finished video, which plays here.' }) : null,
+        beside ? null : moments(s), !beside && !s.film && s.clip ? el('p', { class: 'hint', textContent: 'This is the clip alone. The voice and the words come with the finished video.' }) : null,
+        ...about(s),
+      ]),
+    ]);
+  }
+
+  // ---------- The whole video ----------
+  function whole() {
+    player.stop();
+    playing = 'all';
+    const film = newest();
+    const { films } = data();
+    const [mine, ...others] = [films.find((f) => f.file === film.file), ...films.filter((f) => f.file !== film.file)];
+    const other = others.find((f) => f.file === compared);
+    const video = (f, label) => el('figure', {}, [el('video', { src: f.url, controls: true, playsInline: true, preload: 'metadata' }), label ? el('figcaption', { textContent: label }) : null]);
+    const both = el('div', { class: 'versions-beside' }, other ? [video(other, `Before, ${when(other.createdAt)}`), video(mine, 'Now')] : []);
+    const together = () => { const all = [...both.querySelectorAll('video')]; const start = all.some((v) => v.paused); all.forEach((v, n) => { v.muted = n === 0; if (start) v.play().catch(() => {}); else v.pause(); }); };
+    return el('div', { class: `pane${other ? ' two' : ''}` }, [
+      other ? both : el('div', { class: 'screen' }, [video(mine)]),
+      el('div', {}, [
+        el('h2', { textContent: 'The whole video' }),
+        other ? el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Play both together', onclick: together }), el('button', { type: 'button', class: 'quiet', textContent: 'Only the new one', onclick: () => { compared = null; draw(); } })]) : null,
+        el('h3', { textContent: 'Measured by the app' }),
+        mine.found === null ? el('p', { class: 'hint', textContent: 'This video was made before the app could measure it.' })
+          : mine.found.length ? el('ul', { class: 'plain-list found' }, mine.found.map((textContent) => el('li', { textContent })))
+            : el('p', { class: 'hint', textContent: `${long(mine.seconds)}, ${mine.seen.cuts} cuts where they belong, as loud as other videos. Nothing is too dark, frozen or flashing.` }),
+        el('p', { class: 'hint', textContent: 'If the story holds you, if it is funny or sad where it should be, and if the characters look right, only you can say.' }),
+        ...(others.length ? [
+          el('h3', { textContent: 'Earlier versions of this video' }),
+          el('ul', { class: 'story earlier' }, others.map((f) => el('li', {}, [
+            el('div', {}, [el('strong', { textContent: when(f.createdAt) }), el('span', { class: 'hint', textContent: `${long(f.seconds)}${f.preview ? ', quick preview' : ''}` })]),
+            f.changed.length ? el('p', { textContent: `${f.changed.join('. ')}.` }) : null,
+            el('div', { class: 'row tight' }, [
+              f.file === compared ? null : el('button', { type: 'button', class: 'text', textContent: 'Compare with now', onclick: () => { compared = f.file; draw(); box.scrollIntoView({ block: 'start' }); } }),
+              f.gone ? el('span', { class: 'hint', textContent: `Can only be watched. ${f.gone}` }) : el('button', { type: 'button', class: 'text', textContent: 'Bring this one back', disabled: busy(), onclick: () => bringBack(f) }),
+            ]),
+          ]))),
+        ] : []),
+        project().story ? steps() : null,
+        Object.values(data().counts).length && data().counts.kept ? el('p', { class: 'hint' }, [el('button', { type: 'button', class: 'text', textContent: 'Open all scenes again', onclick: () => { if (confirm('Open every scene that you kept? They can change again after that.')) send({ all: 'open' }); } })]) : null,
+      ]),
+    ]);
+  }
+  const bringBack = safely(async (f) => {
+    if (!confirm(`Bring back the video from ${when(f.createdAt)}? Its words, settings and scenes come back too. The one you have now stays in this list.`)) return;
+    await flush();
+    await api(`${base()}/back`, { method: 'POST', body: { file: f.file } });
+    compared = null;
+    await closed(true);
+  });
+  // What each of the ten steps behind a planned video found.
+  function steps() {
+    const list = el('ol', { class: 'steps' });
+    const fill = () => list.replaceChildren(...(stages ?? []).map((s) => el('li', { class: s.problems.length ? 'found' : '' }, [
+      el('strong', { textContent: s.name }), el('span', { class: 'hint', textContent: ` ${s.ready ? `gives ${s.gives}` : 'has not worked on this video'}` }),
+      ...(s.problems.length ? [el('ul', { class: 'plain-list' }, s.problems.map((p) => el('li', {}, [p.at === null || !data().scenes[p.at] ? p.text : el('button', { type: 'button', class: 'text', textContent: p.text, onclick: () => go(data().scenes[p.at].id) })])))] : s.ready ? [el('span', { class: 'fine', textContent: ' \u2713 nothing found' })] : []),
+    ])));
+    fill();
+    return el('details', { open: !!stages, ontoggle: safely(async (e) => {
+      if (!e.target.open) { stages = null; return; }
+      if (stages) return;
+      ({ stages } = await api(`${base()}/stages`));
+      fill();
+    }) }, [el('summary', { textContent: 'The ten steps behind this video, and what they found' }), list]);
+  }
+
+  // ---------- Putting it together ----------
+  function draw() {
+    const s = at === 'all' ? null : data().scenes.find((x) => x.id === at) ?? data().scenes[0];
+    if (at !== 'all') at = s.id;
+    const { counts } = data();
+    const focus = box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA';
+    const caret = focus && document.activeElement.selectionStart;
+    box.replaceChildren(
+      el('div', { class: 'between' }, [
+        el('h2', { textContent: newest() ? 'Check it scene by scene' : 'Check the pictures one by one' }),
+        el('span', { class: 'hint counts', textContent: [`${counts.kept} kept`, counts.wrong && `${counts.wrong} to fix`, counts.again && `${counts.again} to compare`, counts.open && `${counts.open} not looked at yet`].filter(Boolean).join(', ') }),
+        el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => close() }),
+      ]),
+      strip(), el('div', { class: 'between next' }, next()), busy() ? null : now, at === 'all' ? whole() : scene(s),
+    );
+    if (focus) { const field = box.querySelector('textarea'); field?.focus(); field?.setSelectionRange(caret, caret); }
+    box.querySelector('.mark.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function close() {
+    player.stop();
+    at = null;
+    playing = '';
+    box.hidden = true;
+    document.body.classList.remove('reviewing');
+    closed(false);
+  }
+
+  return {
+    // id: a scene, 'all', or nothing for the first one that nobody has looked at.
+    open(id = null) {
+      const { scenes } = data();
+      at = id ?? (scenes.find((s) => s.made && s.state === 'open') ?? scenes.find((s) => s.state === 'again') ?? scenes.find((s) => s.made))?.id ?? 'all';
+      box.hidden = false;
+      document.body.classList.add('reviewing');
+      draw();
+      box.scrollIntoView({ block: 'start' });
+      this.refresh();
+    },
+    close,
+    isOpen: () => at !== null,
+    refresh() {
+      if (at === null) return;
+      const p = project();
+      if (!p?.review) return close();
+      const r = run();
+      now.textContent = busy() ? [r.step, r.secondsLeft && `${minutes(Math.max(1, Math.round(r.secondsLeft / 60)))} left`].filter(Boolean).join(', ').replace(/\.*$/, '.') : r?.status === 'failed' && r.kind !== 'write' ? `It stopped: ${r.error} Press the button to go on.` : '';
+      now.hidden = !now.textContent;
+      // Clips from before the app could measure them are measured once.
+      const missing = p.review.scenes.filter((s) => s.measured === null).map((s) => s.id).join();
+      if (missing && looked !== p.id + missing) { looked = p.id + missing; api(`${base()}/review/look`, { method: 'POST', body: {} }).then((saved) => { if (project()?.id === saved.id) take(saved); }).catch((err) => console.error(err)); }
+      const state = JSON.stringify([p.id, p.review, busy(), canMake(), newest()?.url, p.filmKey, p.scenes.map((s) => [s.title, s.narration])]);
+      if (state === shown) return;
+      shown = state;
+      draw();
+    },
+  };
+}

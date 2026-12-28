@@ -21,7 +21,7 @@ import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, sta
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
 import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, openLine, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
-import { describeReview, describeStages, keepSeen, lookThrough, say } from './src/review.js';
+import { approve, describeReview, describeStages, keepSeen, lookThrough, say } from './src/review.js';
 import { openAgain } from './src/shot-files.js';
 import { bringBack, neededFiles } from './src/versions.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
@@ -493,6 +493,7 @@ async function handle(req, res) {
         const body = await readBody(req);
         const project = needProject(b);
         if (body.all === 'open') delete project.review;
+        else if (body.approve) approve(project, String(body.approve));
         else say(project, needScene(project, body.sceneId), body);
         return send(res, 200, view(store.saveProject(project)));
       }
