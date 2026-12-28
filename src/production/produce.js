@@ -3,7 +3,7 @@
 // cinematography director, the animation director and the continuity supervisor turn its lines into scenes. Whatever a check finds goes
 // back to the writer in plain words.
 import { jsonIn, objectsOf } from '../answers.js';
-import { cleanYear, LOOKS, sanitizeScenes, yearIn } from '../storyboard.js';
+import { cleanYear, sanitizeScenes, styleWords, yearIn } from '../storyboard.js';
 import { animation, camera, consistency, continuity, director, planner, screenwriter } from './index.js';
 import { aboutPrompt, OFF } from './director.js';
 import { motionOf } from './animation.js';
@@ -92,7 +92,7 @@ async function planScenes({ options, brief, story, careful, year }, { ask, spare
       ...animation.check({ seconds: plans.map(() => brief.seconds) }, plans), ...continuity.check({ lines }, plans),
     ];
   };
-  const style = LOOKS[look].writer ?? LOOKS[look].prompt.replace(/[.\s]+$/, '');
+  const style = styleWords(look);
   const prompt = { ...boardPrompt({ story, brief, firstPerson, style, careful, year }), max_tokens: 800 + lines.length * 260 };
   for (const writer of [ask, spare].filter(Boolean)) {
     try {
@@ -153,7 +153,7 @@ export async function planAgain({ project, scene, wrong, brief, keeps = false },
     ...planner.check({ lines }, list), ...consistency.check({ scenes: list }, [...known.people, ...known.places]), ...camera.check({ scenes: list, direction: brief.direction }, list),
     ...animation.check({ seconds }, list), ...continuity.check({ lines }, list),
   ].filter((p) => p.at === i || p.at === i + 1);
-  const style = LOOKS[look].writer ?? LOOKS[look].prompt.replace(/[.\s]+$/, '');
+  const style = styleWords(look);
   const { story: plan } = await ask({ ...againPrompt({ plans, i, known, wrong, brief: { ...brief, seconds: scene.durationSec }, firstPerson, style }) }, (answer) => {
     const read = readAgain(jsonIn(answer), { plans, i, known });
     if (!read) return null;

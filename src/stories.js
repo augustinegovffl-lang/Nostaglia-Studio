@@ -1,6 +1,6 @@
 // "In this town" stories: a town with one strange rule, told fast and funny by a kid.
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 
 export const RULES = [
   'everyone has to dance before opening a door',
@@ -188,7 +188,7 @@ Rules for "picture":
 - One or two sentences: what the star is doing, their expression, who else is there, and the place. Make the joke visible.
 - Write STAR for the star, every time, and never describe how the star looks. The picture model copies that from the user's picture.
 - The star is in almost every picture. The picture model remembers nothing between shots, so describe the place and everybody else in full every time.
-- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt} Do not describe any other style.
+- The style is: ${styleWords(look)}. Do not describe any other style.
 - No readable words in the picture. No famous people, and no characters from existing games, shows, films or brands besides the star.
 
 Rules for "motion": one short sentence with the one movement in this shot and its sound. The star does what the line says.
@@ -209,7 +209,7 @@ Rules for "picture":
 - One or two sentences: who is there, what they are doing, their expression, and the place. Make the joke visible.
 - The picture model remembers nothing between shots, so repeat how a character looks every time, in the same words. Give every character their own hair, skin colour and clothes.
 - When the narrator kid is in the picture, write the word NARRATOR instead of describing them. Leave the narrator out of most pictures.
-- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.
+- The style is: ${styleWords(look)}. Do not describe any other style.
 ${OWN}
 - No readable words in the picture.
 

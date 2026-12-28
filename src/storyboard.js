@@ -82,6 +82,9 @@ export const LOOKS = {
   toys: { label: 'Blocky 3D world', drawn: true, stage: true },
   cubes: { label: 'Cube 3D world', drawn: true, stage: true },
 };
+
+// How a writer is told the style. No full stop at the end, the sentence around it has one.
+export const styleWords = (look) => (LOOKS[look].writer ?? LOOKS[look].prompt).replace(/[.\s]+$/, '');
 export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;

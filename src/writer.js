@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
-import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
 import { readyPlan, readyWriter } from './production/ready.js';
 import { READY, readyScenes } from './ready-stories.js';
@@ -38,7 +38,7 @@ Rules for "picture":
 - Describe every period object by how it looks, because the picture model draws modern ones otherwise: "a bulky tube television with a small curved screen", not "a TV". Avoid vague words like "${remembers ? 'nostalgic' : 'beautiful'}".
 - No readable words, logos or brand names. No famous people. Use original characters and designs, never ones from existing films, shows or games.
 ${firstPerson ? "- Everything is seen through the viewer's own eyes. In each shot, either the viewer's two hands hold or touch one named object in the lower middle of the picture, or leave the viewer's hands out completely. Never mention the viewer's legs or feet. Never show the viewer's face or body from outside." : '- The camera watches the scene from close by, like a film.'}
-${LOOKS[look].drawn ? `- The style is ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.` : ''}
+${LOOKS[look].drawn ? `- The style is ${styleWords(look)}. Do not describe any other style.` : ''}
 
 Rules for "motion":
 - One or two sentences with one small, simple movement that fits in ${seconds} seconds, then the natural sounds. No speech and no cuts.

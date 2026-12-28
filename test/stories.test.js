@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { picturePrompt, sanitizeOptions } from '../src/storyboard.js';
+import { LOOKS, picturePrompt, sanitizeOptions } from '../src/storyboard.js';
 import { matchShots, parseLines, parseShots, tellApart, writeStory } from '../src/writer.js';
 import { captionPieces } from '../src/film.js';
 import { linesPrompt, ruleOf, storyPrompt, storyTemplate } from '../src/stories.js';
@@ -36,6 +36,15 @@ test('every person in the huss story is in its cast', async () => {
   const people = scenes.flatMap((s) => s.stage.actors.map((a) => a.who));
   assert.deepEqual([...new Set(people)].filter((who) => !cast[who]), []);
   assert.equal(scenes[0].stage.moment, 'crash');
+});
+
+test('the style is one whole sentence in every look', () => {
+  for (const kind of ['star', 'story']) {
+    for (const look of Object.keys(LOOKS).filter((l) => LOOKS[l].prompt)) {
+      const { system } = storyPrompt({ lines: ['A line.'], look, kind });
+      assert.match(system, /The style is: [^\n]*[^.\s]\. Do not describe any other style\./, `${kind}, ${look}`);
+    }
+  }
 });
 
 test('3D shots from the AI writer are checked', () => {
