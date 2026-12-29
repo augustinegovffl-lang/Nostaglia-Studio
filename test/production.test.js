@@ -760,7 +760,8 @@ test('a street at night is not painted in the light of a late afternoon', async 
   assert.match(at('A red bicycle leans against a wall. The place is the yard.', 'the yard: a small yard at night, with one lamp above the door.'), /Photorealistic, 35mm lens/);
   assert.match(at('Two hands hold a bowl in the light of a candle.', ''), /Photorealistic, 35mm lens/);
   assert.match(at('Two hands hold a bowl in the light of a candle.', '', {}), /warm late afternoon light/, 'without a plan everything stays as it was');
-  for (const words of ['Every Sunday a snowman in a raincoat sits there', 'the fireman and a hen']) assert.match(lookWords('film', words), /late afternoon/, words);
+  for (const words of ['Every Sunday a snowman in a raincoat sits there', 'the fireman and a hen', 'a pale light blue wall and a yellow light wooden table']) assert.match(lookWords('film', words), /late afternoon/, words);
+  for (const words of ['bare shelves and pale daylight from a shop window', 'a tent of blankets in warm yellow light']) assert.doesNotMatch(lookWords('film', words), /late afternoon/, words);
   for (const [look, words] of [['film3d', 'a lighthouse on a stormy night'], ['clay', 'a cosy bedroom at night'], ['camcorder', 'a hall in the morning']]) assert.doesNotMatch(lookWords(look, words, { empty: true }), / light[,.:]/, look);
   const street = { kind: 'place', name: 'our street', description: 'a quiet street of small houses on a warm summer night' };
   assert.doesNotMatch(sheetPrompt(street, o), /late afternoon/);

@@ -93,7 +93,7 @@ export const LOOKS = {
 export const styleWords = (look) => (LOOKS[look].writer ?? LOOKS[look].prompt).replace(/[.\s]+$/, '');
 // How the picture model is told the style. The light in it is meant for pictures that don't have their own: a street at night in "warm late
 // afternoon light" is neither. words: everything else that is said about the picture. empty: nobody is in it.
-const LIT = /\b(nights?|midnight|evening|dusk|twilight|dawn|sun(?!day)\w*|morning|noon|midday|moon\w*|stars|candle\w*|lamps?|lanterns?|neon|fluorescent|fire(light|place|works)?|torch\w*|flashlights?|headlights?|storm\w*|rain(y|ing|drops)?|snow(y|ing|fall|flakes)?|fog\w*|mist\w*|overcast|(grey|pale|cold|blue|golden) light|light from)\b/i;
+const LIT = /\b(nights?|midnight|evening|dusk|twilight|dawn|sun(?!day)\w*|morning|noon|midday|moon\w*|stars|candle\w*|lamps?|lanterns?|neon|fluorescent|fire(light|place|works)?|torch\w*|flashlights?|headlights?|storm\w*|rain(y|ing|drops)?|snow(y|ing|fall|flakes)?|fog\w*|mist\w*|overcast|(grey|pale|cold|blue|golden|yellow|orange|pink|red|green) light(?! (blue|green|grey|brown|yellow|pink|wood\w*)\b)|(day)?light from)\b/i;
 const ITS_LIGHT = /, (warm late afternoon|soft bright|soft studio|natural room) light/;
 // side: light from one side gives a picture its depth. In pairs painted with the real picture AI, a flat white wall got evening sun and the
 // shadow of the man in front of it. sheet: the clean picture of somebody, which every scene copies, so it has no light of its own.

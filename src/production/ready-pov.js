@@ -242,7 +242,7 @@ Feeling: dry, then excited, then very warm
       sleeve: 'bare',
       year: 1994,
       places: [
-        { name: 'our living room', looks: 'a small dark living room at night with a brown carpet and flowered curtains, lit only by the blue light of an old television with a thick wooden case' },
+        { name: 'our living room', looks: 'a small dark living room at night with a brown carpet and flowered curtains. One single old television with a thick wooden case stands at the back wall in the middle, and its blue light is the only light' },
         { name: 'our street at night', looks: 'a quiet street of small wooden houses with front porches and big old trees on a warm summer night, with dark windows and a deep blue sky full of stars' },
         { name: 'our kitchen in 1994', looks: 'a small kitchen with yellow cupboards and a white freezer at night, lit by one candle on the counter' },
       ],
@@ -316,7 +316,7 @@ Feeling: like a secret, then quiet, and then very warm
     board: {
       year: 1993,
       places: [
-        { name: 'our living room', looks: 'a cosy living room on a grey rainy afternoon, with a big fort of colourful checked and striped blankets over wooden chairs in the middle, a brown carpet, and raindrops on the window behind it' },
+        { name: 'our living room', looks: 'a living room on a grey rainy afternoon with a brown carpet and raindrops on the window. In the middle stands a big blanket fort like a tent: colourful checked blankets hang over wooden chairs to the floor, with warm yellow light in its open entrance' },
         { name: 'inside the fort', looks: 'the inside of a low tent of colourful checked and striped blankets over wooden chairs, with two pillows and a stack of comics on a brown carpet, in warm yellow light' },
         { name: 'the apartment', looks: 'a small quiet living room in the evening, with a grey sofa, a floor lamp with warm light beside it and raindrops on a tall dark window' },
       ],
