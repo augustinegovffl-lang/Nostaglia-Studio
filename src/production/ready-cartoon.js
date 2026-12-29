@@ -546,7 +546,7 @@ Feeling: brave and funny, and then warm
     count: 8,
     story: `Title: Just to Check It
 Who: Norbert = a small round penguin with a black back, a white belly, a short orange beak, big round eyes, short orange feet, a red cap and a silver whistle on a red string around his neck
-Also: the boy = a small boy with wet brown hair, round blue swimming goggles and a yellow duck swim ring around his belly
+Also: the boy = a small boy with wet brown hair, round blue swimming goggles, a white swim shirt, blue swimming trunks and a yellow duck swim ring around his belly
 Want: Norbert wants to be a good lifeguard on his first day, and a good lifeguard never leaves his chair
 Obstacle: Right beside his chair stands a big yellow slide, and nobody told him about it
 Worse: He goes down once to check it, and by noon he has checked it forty-one times

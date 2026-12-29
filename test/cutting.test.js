@@ -245,6 +245,14 @@ test('a film has as many pictures a second as its clips', { timeout: 240000 }, a
   near(much.moves / same.moves, 1, 0.1);
 });
 
+test('a picture that all but stands still is one that stands still', async () => {
+  // One dot of 57,600 blinks by a single shade. FFmpeg writes such a small difference as 1.7e-05.
+  ff('-f', 'lavfi', '-i', "color=gray:s=180x320:r=24:d=1.5,format=yuv420p,geq=lum='120+eq(X\\,90)*eq(Y\\,160)*mod(N\\,2)':cb=128:cr=128", '-c:v', 'libx264', '-qp', '0', '-preset', 'ultrafast', at('hardly.mp4'));
+  const seen = await measure(at('hardly.mp4'));
+  assert.ok(seen.moves < 0.001, `${seen.moves}`);
+  assert.deepEqual(seen.frozen, [{ from: 0, to: 1.5 }]);
+});
+
 // Two sharp clicks in a wind that is hardly heard, as in the clips of the video model.
 const clicking = () => {
   clip('wind.mp4', '0x607080', 3, 0.02);

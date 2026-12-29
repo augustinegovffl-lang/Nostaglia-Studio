@@ -26,7 +26,8 @@ const { eyesAt, facingAt, FAR, goingAt, highAt, phaseAt, thingAt, toGround, toGr
 const { blankScene, cleanScene, farOf, placeNew, planOf, usualActs } = await import('../public/composite/plan.js');
 const { narratorPython } = await import('../src/local.js');
 const { decode, RATE } = await import('../src/mix.js');
-if (eyes.status === 0) { fs.mkdirSync(path.dirname(narratorPython()), { recursive: true }); fs.symlinkSync(eyes.stdout.trim(), narratorPython()); }
+// Not a link: a Python in an environment of its own would not find its packages then.
+if (eyes.status === 0) { fs.mkdirSync(path.dirname(narratorPython()), { recursive: true }); fs.writeFileSync(narratorPython(), `#!/bin/sh\nexec '${eyes.stdout.trim()}' "$@"\n`, { mode: 0o755 }); }
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
