@@ -3,7 +3,7 @@
 //   POST /api/projects/<id>/composite/<what>   a change in one, what is below
 import * as store from '../storage.js';
 import { needProfile } from '../library.js';
-import { bringAsset, bringVersionBack, createComposite, isComposite, keepFront, usualAsset } from './film.js';
+import { bringAsset, bringVersionBack, createComposite, isComposite, paintFront, usualAsset } from './film.js';
 import { facingAt } from '../../public/composite/moves.js';
 import { cleanScene, placeNew, usualActs } from '../../public/composite/plan.js';
 import { sanitizeScenes } from '../storyboard.js';
@@ -83,12 +83,10 @@ export function changeComposite(id, what, body) {
   const more = CHANGES[what](project, body);
   return { project: store.saveProject(project), more };
 }
-// What stands in front is painted on the page and arrives as a picture.
-export function addFront(id, sceneId, bytes, { far, name }) {
+// What stands in front: the page sends what somebody has painted over, as a picture, and gets back what that is. Only when they are done, it puts
+// it into the scene itself, together with everything else that it saves.
+export async function whatStandsInFront(id, sceneId, bytes, { marks, old }) {
   const project = store.getProject(id);
-  const scene = sceneIn(project, sceneId);
-  const file = keepFront(project, bytes);
-  const n = `f${scene.composite.front.length + 1}${Math.random().toString(36).slice(2, 5)}`;
-  scene.composite = cleanScene({ ...scene.composite, front: [...scene.composite.front, { id: n, file, far: Number(far) || 2, name }] });
-  return { project: store.saveProject(project), more: { added: n } };
+  if (!isComposite(project.options)) throw fail('Only scenes of your own files can be changed like this.');
+  return paintFront(project, sceneIn(project, sceneId), { old, [marks === 'away' ? 'away' : 'keep']: bytes });
 }

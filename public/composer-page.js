@@ -1,9 +1,10 @@
 // Where scenes are put together from somebody's own files: a background, and characters, vehicles and objects in front of it. What is on screen is
 // the scene itself, drawn the same way as the finished video, so everything can be seen and played before anything is made. Everybody can be
 // dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
+import { brushWindow } from './brush.js';
 import { checkPlan } from './composite/check.js';
-import { CAMERAS, clamp, eyesAt, focal, seenAt, thingAt, toPictureFrom } from './composite/moves.js';
-import { cleanScene, planOf, widthOf } from './composite/plan.js';
+import { CAMERAS, clamp, eyesAt, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
+import { cleanScene, farOf, planOf, widthOf } from './composite/plan.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, paintOver } from './shelf-page.js';
 
@@ -127,7 +128,7 @@ export function composerPage(box, hooks) {
     return opening;
   }
   const sizeNow = () => { const w = Math.round(clamp((screen.clientWidth || 360) * Math.min(2, window.devicePixelRatio || 1), 240, WIDTH) / 2) * 2; return { width: w, height: Math.round((w * HEIGHT) / WIDTH / 2) * 2 }; };
-  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset]), plan.front.map((f) => [f.id, f.url, f.far])]);
+  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset]), plan.front.map((f) => [f.id, f.url])]);
   // Brings the preview up to date. New files are loaded first, and until then the picture from before stays.
   function look() {
     if (!project() || !scene()) return Promise.resolve();
@@ -208,6 +209,14 @@ export function composerPage(box, hooks) {
       l.style.top = `${clamp(s.view.horizon) * 100}%`;
       out.push(l);
     }
+    // What stands in front of others has a line on the ground: whoever has their feet above it goes behind it.
+    if (openPart === 'front' && !playing) for (const f of s.front) {
+      const far = farHere(f);
+      const l = el('div', { class: 'horizon-line front-line' }, [el('span', { textContent: `${f.name}: whoever stands above this line goes behind it` })]);
+      l.dataset.hold = `front ${f.id}`;
+      l.style.top = `${clamp(toPicture(s.view, { side: 0, far }, aspect).y, 0.02, 0.985) * 100}%`;
+      out.push(l);
+    }
     if (x && engine && laid && !playing) {
       const at = thingAt(x, t);
       if (x.keys.length > 1) {
@@ -253,6 +262,7 @@ export function composerPage(box, hooks) {
     const spot = e.target.dataset?.spot;
     const id = `drag ${Date.now()}`;
     if (hold === 'horizon') drag = { kind: 'horizon', id, from: y, horizon: c().view.horizon };
+    else if (hold?.startsWith('front ')) drag = { kind: 'front', id, piece: hold.slice(6), off: e.target.closest('.front-line').offsetTop / marks.clientHeight - y };
     else if (hold === 'size') { const b = engine.boxOf(chosen, t); const foot = engine.footAt(chosen, t); drag = { kind: 'size', id, foot: foot.y, top: b[1], tall: thingAt(thing(), t).tall, off: b[1] - y }; }
     else {
       if (spot !== undefined) go(thing().keys[Number(spot)].t);
@@ -268,6 +278,7 @@ export function composerPage(box, hooks) {
   screen.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const [x, y] = at(e);
+    if (drag.kind === 'front') { edit((s) => { const f = s.front.find((p) => p.id === drag.piece); if (f) f.far = two(toGround(s.view, 0.5, y + drag.off, aspect).far); }, drag.id); return; }
     if (drag.kind === 'horizon') { edit((s) => { s.view.horizon = clamp(drag.horizon + y - drag.from, 0, 0.95); }, drag.id); return; }
     if (drag.kind === 'size') {
       const tall = clamp((drag.tall * (drag.foot - (y + drag.off))) / Math.max(0.01, drag.foot - drag.top), 0.02, 40);
@@ -516,6 +527,51 @@ export function composerPage(box, hooks) {
     ].filter(Boolean);
   }
 
+  // ---------- What of the place stands in front ----------
+  const farHere = (f) => { const back = kit(c().background.asset); return farOf(f, c(), [back?.width || WIDTH, back?.height || HEIGHT], aspect); };
+  // One rough line over a fence or a tree, and the app finds its edge. The scene only changes when somebody is done with it.
+  const paintFront = (piece = null) => safely(async () => {
+    await hooks.flush();
+    const s = scene();
+    const address = `${hooks.base()}/composite/front?scene=${s.id}`;
+    const urlOf = (f) => f && (f.url ?? `/files/${project().id}/media/${f.file}`);
+    let now = piece;
+    const before = [];
+    const told = () => ({ now: urlOf(now), steps: before.length });
+    await brushWindow({
+      title: 'What stands in front?', says: 'Paint one rough line over a fence, a tree or a wall that should hide whoever goes behind it. The app finds the exact edge by itself.',
+      before: planOf(project(), s.composite).background.url, now: urlOf(now), words: { keep: 'This stands in front', away: 'This is behind' },
+      send: async (what, picture) => { const next = await api(`${address}&marks=${what}${now ? `&old=${now.file}` : ''}`, { method: 'POST', raw: picture, type: 'image/png' }); before.push(now); now = next; return told(); },
+      back: async () => { now = before.pop() ?? piece; return told(); },
+    });
+    if (!now || now === piece || scene() !== s) return;
+    const { file, box, foot } = now;
+    edit((d) => {
+      const old = piece && d.front.find((f) => f.id === piece.id);
+      if (old) Object.assign(old, { file, box, foot });
+      else { let n = 1; while (d.front.some((f) => f.id === `f${n}`)) n += 1; d.front.push({ id: `f${n}`, file, box, foot, name: n > 1 ? `In front ${n}` : 'In front' }); }
+    });
+    fresh();
+  });
+  function frontParts() {
+    const s = c();
+    const change = (f, fn, hold) => edit((d) => { const one = d.front.find((x) => x.id === f.id); if (one) fn(one, d); }, hold);
+    return [
+      el('p', { class: 'hint', textContent: 'A fence, a tree or a wall in this picture can hide whoever goes behind it.' }),
+      ...s.front.map((f) => el('div', { class: 'front-piece' }, [
+        el('div', { class: 'row' }, [
+          el('span', { class: 'tiny see-through' }, [el('img', { src: `/files/${project().id}/media/${f.file}`, alt: '' })]),
+          el('input', { value: f.name, maxLength: 60, 'aria-label': 'What it is', onchange: (e) => { change(f, (x) => { x.name = e.target.value; }); fresh(); } }),
+          button('Correct it', paintFront(f)),
+          button('Take it out', () => { edit((d) => { d.front = d.front.filter((x) => x.id !== f.id); }); fresh(); }, { class: 'quiet danger' }),
+        ]),
+        slider('How far away it stands', Math.min(40, farHere(f)), [0.5, 40, 0.05], (v, hold) => change(f, (x) => { x.far = v; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}`, hold: `far of ${f.id}` }),
+        f.far === undefined ? el('p', { class: 'hint', textContent: 'The app took the spot where it touches the ground. If that can\'t be seen, drag its line in the picture.' }) : button('Take the spot where it touches the ground', () => { change(f, (x) => { delete x.far; }); fresh(); }, { class: 'quiet' }),
+      ])),
+      el('div', { class: 'row' }, [button(s.front.length ? 'Something else stands in front too' : 'Paint over what stands in front', paintFront(), { class: s.front.length ? '' : 'primary' })]),
+    ];
+  }
+
   // ---------- The place, the light, the camera, the words ----------
   function drawParts() {
     const s = c();
@@ -540,6 +596,7 @@ export function composerPage(box, hooks) {
           choice('It plays', Object.entries(LOOPS), s.background.loop ?? back.loop ?? 'once', (v) => edit((d) => { d.background.loop = v; })),
         ] : []),
       ]),
+      ...(back && !back.made ? [fold('front', 'What stands in front', s.front.length ? s.front.map((f) => f.name).join(', ') : 'Nothing', frontParts)] : []),
       fold('light', 'Light and shadow', wayOf(light.side), () => [
         el('div', { class: 'row' }, [button('Let the app find the light', () => { if (!engine) return; edit((d) => { Object.assign(d.light, lightIn(d.view)); }); fresh(); }, { class: 'primary' }), el('span', { class: 'hint', textContent: 'It looks at your background. You can change it below.' })]),
         slider('The sun stands', light.side, [-180, 180, 1], setLight('side'), { as: wayOf }),

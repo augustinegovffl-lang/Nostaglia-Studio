@@ -23,6 +23,13 @@ export function toGround(view, x, y, aspect) {
   const far = clamp((focal(view) * view.eye) / down, NEAR, FAR);
   return { side: ((x - 0.5) * aspect * far) / focal(view), far };
 }
+// Which part of the background is seen, [x, y, w, h] in parts of the whole picture. zoom: 1 shows as much as fits. x, y: where the middle is.
+export function cropOf({ zoom = 1, x = 0.5, y = 0.5 }, [w, h], aspect) {
+  const wide = w / h > aspect;
+  const [cw, ch] = wide ? [(h * aspect) / w, 1] : [1, w / aspect / h];
+  const [pw, ph] = [cw / Math.max(1, zoom), ch / Math.max(1, zoom)];
+  return [clamp(x - pw / 2, 0, 1 - pw), clamp(y - ph / 2, 0, 1 - ph), pw, ph];
+}
 // The same while the viewer has moved or turned: e is what eyesAt() gives.
 const turned = ({ yaw = 0, pitch = 0, roll = 0 }, [x, y, z], back = false) => {
   const [a, b, c] = [-yaw * RAD, pitch * RAD, -roll * RAD];

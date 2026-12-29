@@ -14,13 +14,18 @@ const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
 process.env.NOSTALGIA_SCENES = '180x320x12x1';
+// What stands in front is cut out of the background, which needs a Python with OpenCV.
+process.env.NOSTALGIA_LOCAL_DIR = path.join(dir, 'local');
+const eyes = spawnSync('python3', ['-c', 'import cv2, numpy, sys; print(sys.executable)'], { encoding: 'utf8' });
 const { createServer } = await import('../server.js');
 const { stillAt } = await import('../src/composite/film.js');
 const { getProject } = await import('../src/storage.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { guessHorizon, guessLight, readPlace } = await import('../public/composite/light.js');
 const { eyesAt, facingAt, FAR, goingAt, highAt, phaseAt, thingAt, toGround, toGroundFrom, toPicture, toPictureFrom } = await import('../public/composite/moves.js');
-const { blankScene, cleanScene, placeNew, planOf, usualActs } = await import('../public/composite/plan.js');
+const { blankScene, cleanScene, farOf, placeNew, planOf, usualActs } = await import('../public/composite/plan.js');
+const { narratorPython } = await import('../src/local.js');
+if (eyes.status === 0) { fs.mkdirSync(path.dirname(narratorPython()), { recursive: true }); fs.symlinkSync(eyes.stdout.trim(), narratorPython()); }
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -262,6 +267,64 @@ test('a 3D figure stands in the same light as a flat picture, and hides what is 
   const [bright, flat] = [0.2126 * shirt[0] + 0.7152 * shirt[1] + 0.0722 * shirt[2], behind(cx, cy)];
   assert.ok(flat[0] > 1.7 * flat[1], `the red of the post ${flat}`);
   assert.ok(bright > 20 && bright < 150, `neither black nor glowing: ${bright}`);
+});
+
+test('how far away something of the background stands', () => {
+  const scene = { ...blankScene(), view: VIEW, background: { asset: 'a', zoom: 1, x: 0.5, y: 0.5 } };
+  const f = { box: [0.2, 0.5, 0.4, 0.3], foot: { x: 0.4, y: 0.8 } };
+  near(farOf(f, scene, [1080, 1920]), toGround(VIEW, 0.4, 0.8, ASPECT).far, 1e-9, 'where its foot touches the ground');
+  // A wide picture is cut at both sides, a zoomed one everywhere, and then the same foot is elsewhere on the ground.
+  near(farOf(f, scene, [3840, 1920]), toGround(VIEW, 0.5, 0.8, ASPECT).far, 1e-9);
+  const closer = { ...scene, background: { ...scene.background, zoom: 2 } };
+  assert.ok(farOf({ ...f, foot: { x: 0.4, y: 0.6 } }, closer, [1080, 1920]) < farOf({ ...f, foot: { x: 0.4, y: 0.6 } }, scene, [1080, 1920]));
+  near(farOf({ ...f, foot: { x: 0.4, y: 0.8 } }, closer, [1080, 1920]), toGround(VIEW, 0.5, 1, ASPECT).far, 1e-9, 'below the picture');
+  assert.equal(farOf({ box: [0, 0, 1, 0.3], foot: { x: 0.5, y: 0.3 } }, scene, [1080, 1920]), 2, 'a branch that hangs down is near');
+  assert.equal(farOf({ ...f, far: 7 }, scene, [1080, 1920]), 7, 'what somebody has said counts');
+  // What is saved of it, and what isn't.
+  const { front } = cleanScene({ front: [{ id: 'f1', file: 'front-ab.png', name: ' Fence ', box: [0.1, 0.2, 0.3, 9], foot: { x: 0.5, y: 'low' }, more: 1 }, { id: 'f1', file: 'front-cd.png' }, { id: 'f2', file: 'original.png' }] });
+  assert.deepEqual(front, [{ id: 'f1', file: 'front-ab.png', name: 'Fence', box: [0.1, 0.2, 0.3, 1], foot: { x: 0.5, y: 1 } }]);
+});
+
+test('a wall of the background hides whoever goes behind it, and only behind it', { skip: !BROWSER ? 'no browser here that draws' : eyes.status !== 0 ? 'needs a Python with OpenCV' : false }, async () => {
+  const [w, h] = [270, 480];
+  // The same place with a yellow wall in it, whose foot is at 80 of 100. It has bricks, as nothing in a photo is of one colour.
+  const wall = (x, y) => (x >= 170 && x < 390 && y >= 520 && y < 768 ? [220 - ((x >> 4) % 2) * 14, 190 - ((y >> 4) % 2) * 14, 40, 255] : null);
+  const yard = await bring([painted('yard.png', 540, 960, (x, y) => wall(x, y) ?? (y < 432 ? [110 + (y >> 5), 150, 210, 255] : [70 + ((x * 7 + y * 13) % 9), 110 + ((x * 5 + y * 3) % 9), 60, 255]))], { type: 'place', name: 'Yard' });
+  const made = (await call('POST', '/api/composites', { title: 'Behind', uses: [stick], background: yard, seconds: 2 })).body;
+  const scene = made.scenes[0].id;
+  // Somebody paints one rough line over the wall.
+  const line = fs.readFileSync(painted('line.png', 540, 960, (x, y) => (Math.abs(y - 640) < 22 && x > 200 && x < 360 ? [0, 255, 0, 255] : [0, 0, 0, 0])));
+  const front = await call('POST', `/api/projects/${made.id}/composite/front?scene=${scene}&marks=keep`, line, 'image/png');
+  assert.equal(front.status, 200, front.body.error);
+  [170 / 540, 520 / 960, 220 / 540, 248 / 960].forEach((v, i) => near(front.body.box[i], v, 0.012, 'where the wall is'));
+  near(front.body.foot.y, 0.8, 0.006, 'its foot');
+  assert.equal((await fetch(base + front.body.url)).status, 200);
+  assert.deepEqual(getProject(made.id).scenes[0].composite.front, [], 'nothing in the scene has changed yet');
+  const c = structuredClone(made.scenes[0].composite);
+  Object.assign(c, { view: VIEW, camera: { kind: 'still' }, light: { ...c.light, much: 0, haze: 0, grain: 0, shadow: 0 }, front: [{ id: 'f1', name: 'Wall', ...front.body }] });
+  const far = toGround(VIEW, 0.5, 0.8, ASPECT).far;
+  Object.assign(c.things[0], { tall: 1.7, keys: [{ t: 0, side: 0, far: far * 1.5 }] });
+  assert.equal((await call('PUT', `/api/projects/${made.id}`, { part: true, scenes: [{ id: scene, composite: c }] })).status, 200);
+  let n = 0;
+  const draw = async (more = {}) => { const p = getProject(made.id); Object.assign(p.scenes[0].composite, more); return pixelsOf(await stillAt(p, 0, path.join(dir, `wall-${n += 1}.png`), { width: w, height: h }), w, h); };
+  const [red, yellow] = [([r, g]) => r > 1.6 * g, ([r, g, b]) => g > 2.2 * b && r > 1.02 * g];
+  const [x, low, high] = [w / 2, 0.62 * h, 0.48 * h];
+  const behind = await draw();
+  assert.ok(yellow(behind(x, low)), `the wall hides the lower part: ${behind(x, low)}`);
+  assert.ok(red(behind(x, high)), `and the upper part looks over it: ${behind(x, high)}`);
+  const before = await draw({ things: [{ ...c.things[0], keys: [{ t: 0, side: 0, far: far * 0.8 }] }] });
+  assert.ok(red(before(x, low)), `in front of the wall nothing is hidden: ${before(x, low)}`);
+  // With nobody there, the place looks as it did without a wall that was cut out.
+  const [plain, cut] = [await draw({ things: [], front: [] }), await draw({ things: [] })];
+  for (const [px, py] of [[20, 40], [x, low], [0.32 * w - 3, low], [0.32 * w + 3, low], [x, 0.8 * h - 3], [x, 0.8 * h + 4], [250, 440]]) plain(px, py).forEach((v, i) => near(cut(px, py)[i], v, 6, `at ${px} ${py}`));
+  // Two steps to the side: the wall moves against the hill behind it, and doesn't stay there a second time.
+  const step = { camera: { kind: 'own', much: 1, keys: [{ t: 0, x: 0.8, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }] }, things: [] };
+  const [twice, once] = [await draw({ ...step, front: [] }), await draw(step)];
+  const where = (picture) => { const all = []; for (let px = 0; px < w; px += 1) if (yellow(picture(px, 0.56 * h))) all.push(px); return [all[0], all.at(-1), all.length]; };
+  const shift = toPicture(VIEW, { side: 0, far }, ASPECT).x - toPicture(VIEW, { side: 0.8, far }, ASPECT).x;
+  const [from, to] = where(once);
+  near(from, (170 / 540 + shift) * w, 3, `the left edge, ${where(twice)}`);
+  near(to, (390 / 540 + shift) * w, 3, 'the right edge');
 });
 
 test('the finished video, and going back to an earlier one', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {

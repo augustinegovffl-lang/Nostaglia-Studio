@@ -378,7 +378,8 @@ def drawn_line(grey, now):
     # Only where the background is lighter than the line can be seen where it ends.
     clear = outer > np.maximum(dark, 0.02) + 0.1
     lined = clear & (dark < 0.36) & (inner > dark + 0.14)
-    if clear.sum() < 40 or lined.sum() < 0.45 * clear.sum():
+    # Dark grass around a fence looks like a dark line at a few places. Around a drawing it can be seen along a good part of it.
+    if clear.sum() < max(40, 0.15 * len(line)) or lined.sum() < 0.45 * clear.sum():
         return 0
     half = (dark + outer)[lined] / 2
     under = (line[lined][:, within] < half[:, None])[:, ::-1]

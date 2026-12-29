@@ -283,6 +283,7 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 - **Flat pictures** can breathe, sway, tremble, hop, lean, turn around and disappear, and wheels roll. One picture can't move its arms or legs: for that it needs several pictures, a film with transparency, or a 3D file with a skeleton.
 - **3D files** play their own movements, or one of seven that the app works out for any skeleton: stands, walks, waves, reaches, sits, sits at a steering wheel, kneels. Head, eyes, blinking, feelings and fingers move when the file has them.
 - **Light and ground:** the app reads the colour, the direction and the horizon out of the background and lights everybody the same way, with shadows, a contact shadow under the feet, haze, blur far away and reflections on wet ground. All of it can be changed.
+- **In front of somebody:** paint one rough line over a fence, a tree or a wall in the background, and whoever goes behind it is hidden by it. The app takes its distance from where it touches the ground, and fills the background behind it, so nothing is seen twice when the viewer moves.
 - **The camera** walks, looks around and goes closer, also through a flat picture, because the ground lies in the right perspective.
 - **Everything stays separate.** The background and every character can be changed at any time. Every clip is kept as a version, and going back to one also brings back how the scene was built. **Save the layers** writes the characters with transparency and the background alone, for another program.
 

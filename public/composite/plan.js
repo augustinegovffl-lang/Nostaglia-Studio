@@ -2,7 +2,7 @@
 //
 // A scene: { seconds, background, view, light, camera, things, front }, see engine.js for what each of them does. The files behind it are in the
 // kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
-import { CAMERAS, clamp, highAt, toGround } from './moves.js';
+import { CAMERAS, clamp, cropOf, highAt, toGround } from './moves.js';
 
 export const MOST_SECONDS = 60;
 export const VIEW = { horizon: 0.42, eye: 1.6, fov: 55 };
@@ -70,8 +70,20 @@ export function cleanScene(s) {
     camera: only({ kind: one(c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined),
       keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
     things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own),
-    front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? { id: f.id, file: f.file, name: text(f.name, 60) || 'In front', far: number(f.far, 0.35, 80, 2) } : null)).filter(own),
+    // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
+    // touches the ground (foot), both in parts of the whole background. far: only when somebody has said it, otherwise its foot does.
+    front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? only({ id: f.id, file: f.file, name: text(f.name, 60) || 'In front', box: [0, 1, 2, 3].map((i) => number(f.box?.[i], 0, 1, i > 1 ? 1 : 0)), foot: { x: number(f.foot?.x, 0, 1, 0.5), y: number(f.foot?.y, 0, 1, 1) }, far: number(f.far, 0.35, 80, undefined) }) : null)).filter(own),
   };
+}
+
+// How far away a part of the background stands: where its lowest point touches the ground. What goes on below the picture is at least as near as
+// the lowest ground that is seen, and what hangs down from above, such as a branch, is near too.
+export function farOf(f, { background, view }, size, aspect = 9 / 16) {
+  if (f.far !== undefined) return f.far;
+  const [x, y, w, h] = cropOf(background, size, aspect);
+  const low = (f.foot.y - y) / h;
+  if (low < view.horizon + 0.01 && f.box[1] <= y + 0.01) return 2;
+  return toGround(view, (f.foot.x - x) / w, Math.min(1, low), aspect).far;
 }
 
 // The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
@@ -85,7 +97,7 @@ export function planOf(video, scene) {
     seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, things,
     assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
     background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once' } : { url: show(back).urls.original }) },
-    front: (scene.front ?? []).map((f) => ({ ...f, url: `/files/${video.id}/media/${f.file}` })),
+    front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),
   };
 }
 

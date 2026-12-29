@@ -7,9 +7,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
+import { cutByMarks } from '../cut-out.js';
 import { drawClip } from '../draw.js';
 import { FILM, videoCodec } from '../film.js';
-import { readClip } from '../imports.js';
+import { measurePicture, readClip } from '../imports.js';
 import { needProfile } from '../library.js';
 import { addVersion, mediaDir, mediaOf } from '../shot-files.js';
 import { copyAsset, kitDir } from '../shelf.js';
@@ -133,19 +134,30 @@ export function bringVersionBack(project, scene, file) {
 }
 
 // ---------- What stands in front ----------
-// A part of the background that somebody has painted over, white on black, as large as the background itself.
-export function keepFront(project, bytes) {
+// Somebody has painted roughly over something in the background, such as a fence. Gives a picture of only that, as large as the background:
+// { file, box, foot }, see farOf in plan.js. old: the file that came out until now. Nothing in the scene changes before the page says so.
+export async function paintFront(project, scene, { old = null, keep = null, away = null }) {
+  const back = project.kit?.[scene.composite.background.asset];
+  if (!back) throw fail('Choose a place first.');
+  if (back.made) throw fail('This works in front of a picture. A film moves, so the app can\'t tell yet where it is in every moment.');
+  const dir = mediaDir(project.id);
+  fs.mkdirSync(dir, { recursive: true });
+  if (old && !(FRONT.test(old) && fs.existsSync(path.join(dir, old)))) throw fail('That is not there any more. Begin once more.', 404);
+  const cut = await cutByMarks(path.join(kitDir(projectDir(project.id), back.id), back.shown ?? back.original[0].file), dir, { old, keep, away });
   const file = `front-${newId().slice(0, 8)}.png`;
-  fs.mkdirSync(mediaDir(project.id), { recursive: true });
-  fs.writeFileSync(path.join(mediaDir(project.id), file), bytes);
-  return file;
+  fs.renameSync(path.join(dir, cut.file), path.join(dir, file));
+  const { box, foot } = await measurePicture(path.join(dir, file));
+  return { file, box, foot: { x: foot.x, y: foot.y } };
 }
-// Files that no scene and no version of one needs any more.
+const FRONT = /^front-[\w-]+\.png$/;
+// Files that no scene and no version of one needs any more. What somebody is painting right now is younger than a day.
 export function dropUnusedKit(project) {
   const used = new Set();
-  const see = (c) => { for (const id of [c?.background?.asset, ...(c?.things ?? []).map((t) => t.asset)]) if (id) used.add(id); };
+  const see = (c) => { for (const id of [c?.background?.asset, ...(c?.things ?? []).map((t) => t.asset), ...(c?.front ?? []).map((f) => f.file)]) if (id) used.add(id); };
   for (const s of project.scenes) see(s.composite);
   for (const m of Object.values(project.media ?? {})) for (const v of m.clips) see(v.settings);
+  const dir = mediaDir(project.id);
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (FRONT.test(f) && !used.has(f) && Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > 24 * 3600000) fs.rmSync(path.join(dir, f), { force: true });
   for (const id of Object.keys(project.kit ?? {})) if (!used.has(id)) { fs.rmSync(kitDir(projectDir(project.id), id), { recursive: true, force: true }); delete project.kit[id]; }
 }
 export { isComposite };

@@ -48,7 +48,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
-import { addFront, changeComposite, newComposite } from './src/composite/routes.js';
+import { changeComposite, newComposite, whatStandsInFront } from './src/composite/routes.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
@@ -596,9 +596,11 @@ async function handle(req, res) {
       }
       if (b && c === 'composite' && d && m === 'POST') {
         needProject(b);
-        const front = d === 'front' && String(req.headers['content-type']).startsWith('image/');
-        const body = front ? await readBytes(req, MAX_UPLOAD) : await readBody(req);
-        const { project, more } = front ? addFront(b, url.searchParams.get('scene'), body, { far: url.searchParams.get('far'), name: url.searchParams.get('name') }) : changeComposite(b, d, body);
+        if (d === 'front') {
+          const made = await whatStandsInFront(b, url.searchParams.get('scene'), await readBytes(req, MAX_UPLOAD), { marks: url.searchParams.get('marks'), old: url.searchParams.get('old') });
+          return send(res, 200, { ...made, url: `/files/${b}/media/${made.file}` });
+        }
+        const { project, more } = changeComposite(b, d, await readBody(req));
         return send(res, 200, { ...view(project), ...more });
       }
       // The timed plan of a video in the film look, so the page can draw its shots.

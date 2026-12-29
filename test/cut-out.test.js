@@ -180,6 +180,21 @@ test('in front of a hill somebody paints one rough line, and the dark outline an
   for (const [x, y] of [[170, 380], [140, 400], [265, 300]]) assert.deepEqual([...after.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)], [...pixels.subarray((y * W + x) * 4, (y * W + x) * 4 + 4)]);
 });
 
+test('something without a dark line around it gets none, also in dark grass', { skip }, async () => {
+  // A plank without any outline. Dark spots of the grass beside it could be taken for one.
+  const inside = (x, y) => Math.min(30 - Math.abs(x - 180), 170 - Math.abs(y - 270));
+  const grass = (x, y) => { const n = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1; return [20 + 60 * n * n, 24 + 50 * n * n, 14 + 20 * n * n]; };
+  const pixels = Buffer.alloc(W * H * 3);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const k = much(inside(x, y)); pixels.set(grass(x, y).map((v, i) => Math.round(v + ([118, 74, 52][i] + (x % 7) * 2 - v) * k)), (y * W + x) * 3); }
+  const one = await bring(save('plank.png', [pixels]), 'prop');
+  const { asset, error } = await paint(one, 'keep', [[[180, 130], [180, 410]]], 26);
+  assert.ok(asset?.cut, error);
+  const got = await shown(asset);
+  let [bad, size] = [0, 0];
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { size += much(inside(x, y)); if (Math.abs(got[(y * W + x) * 4 + 3] / 255 - much(inside(x, y))) > 0.6) bad += 1; }
+  assert.ok(bad / size < 0.05, `${(100 * bad) / size} % wrong`);
+});
+
 test('what the Mac finds by itself is used when the background is not plain', { skip }, async () => {
   // This stands for the small program of the Mac: it gets an upright picture and writes a mask.
   const program = at('finder');

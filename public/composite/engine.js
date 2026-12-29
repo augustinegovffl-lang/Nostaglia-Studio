@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
-import { clamp, eyesAt, facingAt, FAR, focal, phaseAt, RAD, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
+import { clamp, cropOf, eyesAt, facingAt, FAR, focal, phaseAt, RAD, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -35,7 +35,7 @@ const PLACE = `
 const placeMaterial = (shared, more = {}) =>
   new THREE.ShaderMaterial({
     side: THREE.DoubleSide, depthWrite: false, depthTest: false,
-    uniforms: { ...shared, piece: { value: null }, isPiece: { value: false } },
+    uniforms: { ...shared, piece: { value: null }, pieceBox: { value: V4(0, 0, 1, 1) }, isPiece: { value: false } },
     vertexShader: `
       uniform mat4 base;
       varying vec4 seenAt;
@@ -44,14 +44,17 @@ const placeMaterial = (shared, more = {}) =>
     fragmentShader: `
       precision highp float;
       ${COLOUR}${PLACE}
-      uniform sampler2D piece;
+      uniform sampler2D piece; // what stands in front, by itself, and where in the background it is
+      uniform vec4 pieceBox;
       uniform bool isPiece;
       void main() {
         vec2 uv = placeUv();
-        vec3 c = toLight(texture2D(place, uv).rgb);
-        float a = isPiece ? texture2D(piece, uv).r : 1.;
-        if (a < .003) discard;
-        gl_FragColor = vec4(c * a, a);
+        if (!isPiece) { gl_FragColor = vec4(toLight(texture2D(place, uv).rgb), 1.); return; }
+        vec2 q = (uv - pieceBox.xy) / pieceBox.zw;
+        if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) discard;
+        vec4 p = texture2D(piece, q);
+        if (p.a < .003) discard;
+        gl_FragColor = vec4(toLight(p.rgb / p.a) * p.a, p.a);
       }
     `,
     ...more,
@@ -216,6 +219,32 @@ function cutOut(image, [x, y, w, h], most) {
   return canvas;
 }
 
+// What stands in front is also painted on the background behind it. As soon as the viewer moves, it would be seen twice, so there the background goes
+// on as it is around it. holes: [{ image, at: [x, y, w, h] in points of the picture }]. It gets smaller and smaller copies of the picture without
+// the holes, and every hole is filled from the largest one that has something there.
+function fillBehind(picture, holes) {
+  const { width: w, height: h } = picture;
+  const levels = [canvasOf(w, h)];
+  const pen = levels[0].getContext('2d');
+  pen.drawImage(picture, 0, 0);
+  pen.globalCompositeOperation = 'destination-out';
+  const r = Math.max(2, Math.max(w, h) / 500);
+  for (const { image, at: [x, y, bw, bh] } of holes) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) pen.drawImage(image, x + dx * r, y + dy * r, bw, bh);
+  while (Math.max(levels.at(-1).width, levels.at(-1).height) > 2) {
+    const last = levels.at(-1);
+    const next = canvasOf(last.width / 2, last.height / 2);
+    next.getContext('2d').drawImage(last, 0, 0, next.width, next.height);
+    levels.push(next);
+  }
+  for (let i = levels.length - 2; i >= 0; i -= 1) {
+    const under = levels[i].getContext('2d');
+    under.globalCompositeOperation = 'destination-over';
+    under.imageSmoothingQuality = 'high';
+    under.drawImage(levels[i + 1], 0, 0, levels[i].width, levels[i].height);
+  }
+  return levels[0];
+}
+
 // ---------- The scene ----------
 // see: whether the page of the person shows it. Then it is drawn once a moment and not many times.
 export async function createComposition(canvas, { width, height, clear = false }) {
@@ -270,7 +299,8 @@ export async function createComposition(canvas, { width, height, clear = false }
   let back = { key: null, picture: null, frames: null, texture: null, at: -1, facts: null };
   const loaded = new Map(); // asset id -> { texture, points, box, frames, at, alpha }
   const cards = new Map(); // thing id -> its four uses
-  const pieces = new Map(); // id of a part of the background that stands in front -> { mesh, url }
+  const pieces = new Map(); // id of a part of the background that stands in front -> { mesh, texture, image, at, url }
+  let clean = { key: null, texture: null }; // the background without them
 
   // ---------- Loading ----------
   async function layBackground(b, view) {
@@ -298,7 +328,6 @@ export async function createComposition(canvas, { width, height, clear = false }
       back.texture?.dispose();
       back.frames?.close();
       back = next;
-      shared.place.value = back.texture;
     }
     crop(b);
     const facts = JSON.stringify([back.key, shared.crop.value.toArray()]);
@@ -389,15 +418,34 @@ export async function createComposition(canvas, { width, height, clear = false }
     for (const x of list) {
       if (!pieces.has(x.id)) {
         const picture = await loadPicture(x.url);
-        const texture = textureOf(cutOut(picture, [0, 0, picture.width, picture.height], 2048));
+        const [W, H] = [picture.width, picture.height];
+        const [left, top] = [Math.max(0, Math.floor(x.box[0] * W) - 2), Math.max(0, Math.floor(x.box[1] * H) - 2)];
+        const part = [left, top, Math.min(W, Math.ceil((x.box[0] + x.box[2]) * W) + 2) - left, Math.min(H, Math.ceil((x.box[1] + x.box[3]) * H) + 2) - top];
+        const image = cutOut(picture, part, most);
+        picture.close?.();
+        const texture = textureOf(image, { premultiply: true });
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), placeMaterial(shared, { transparent: true, depthTest: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
         mesh.material.uniforms.piece.value = texture;
+        mesh.material.uniforms.pieceBox.value.set(part[0] / W, part[1] / H, part[2] / W, part[3] / H);
         mesh.material.uniforms.isPiece.value = true;
         mesh.frustumCulled = false;
         scene.add(mesh);
-        pieces.set(x.id, { mesh, texture, url: x.url });
+        pieces.set(x.id, { mesh, texture, image, at: [part[0] / W, part[1] / H, part[2] / W, part[3] / H], url: x.url });
       }
-      const { mesh } = pieces.get(x.id);
+    }
+    const key = list.length ? JSON.stringify([back.key, list.map((x) => x.url)]) : null;
+    if (key !== clean.key) {
+      clean.texture?.dispose();
+      const { width: w, height: h } = back.picture;
+      clean = { key, texture: key && textureOf(fillBehind(back.picture, list.map((x) => pieces.get(x.id)).map(({ image, at: [x, y, bw, bh] }) => ({ image, at: [x * w, y * h, bw * w, bh * h] }))), { wrap: THREE.MirroredRepeatWrapping }) };
+    }
+    shared.place.value = clean.texture ?? back.texture;
+    placePieces(list);
+  }
+  function placePieces(list) {
+    for (const x of list) {
+      const { mesh } = pieces.get(x.id) ?? {};
+      if (!mesh) continue;
       mesh.scale.set(x.far * 6 + 20, x.far * 6 + 20, 1);
       mesh.userData.far = x.far;
     }
@@ -422,6 +470,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   function set(next) {
     plan = next;
     crop(next.background);
+    placePieces(next.front ?? []);
   }
 
   // ---------- One moment ----------
@@ -653,6 +702,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     for (const had of loaded.values()) drop(had);
     loaded.clear();
     for (const p of pieces.values()) { p.texture.dispose(); p.mesh.material.dispose(); }
+    clean.texture?.dispose();
     back.texture?.dispose();
     back.frames?.close();
     figures?.close();
@@ -674,11 +724,4 @@ export async function createComposition(canvas, { width, height, clear = false }
   };
 }
 
-// Which part of the background is seen, [x, y, w, h] in parts of the whole picture. zoom: 1 shows as much as fits. x, y: where the middle is.
-export function cropOf({ zoom = 1, x = 0.5, y = 0.5 }, [w, h], aspect) {
-  const wide = w / h > aspect;
-  const [cw, ch] = wide ? [(h * aspect) / w, 1] : [1, w / aspect / h];
-  const [pw, ph] = [cw / Math.max(1, zoom), ch / Math.max(1, zoom)];
-  return [clamp(x - pw / 2, 0, 1 - pw), clamp(y - ph / 2, 0, 1 - ph), pw, ph];
-}
 export { focal };
