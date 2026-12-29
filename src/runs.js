@@ -70,9 +70,9 @@ let left = []; // what was not finished when the app closed
 let closing = false;
 
 // What is still to be done of a run. A change that is already worked in must not be made twice.
-function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, tries, done, instruction, rest }) {
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, tries, done, instruction, rest }) {
   if (rest !== undefined) return rest && { projectId, ...rest };
-  return { projectId, kind, sceneId, then, count, again, match, ask, compare, instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
+  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
 function keepLine() {
   if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping).map(stillToDo).filter(Boolean)]);
@@ -114,8 +114,9 @@ export function putFirst(projectId) {
 
 // tries: how many versions to make of every missing picture. again: the file of a picture or clip to make once more,
 // from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
-// compare: that one scene in every way there is, see src/ways.js.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false }) {
+// compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
+// follow by itself.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
@@ -137,7 +138,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (again !== null && !recipeOf(project, kind, sceneId, again)) throw Object.assign(new Error('How that one was made was not saved.'), { status: 404 });
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = {
-    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
+    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
     instruction: String(instruction).trim().slice(0, 500), workingOn: null, stopping: false, kill: null,
   };
   left = left.filter((job) => job.projectId !== projectId);
@@ -1351,6 +1352,7 @@ async function trySizes(run) {
 // run.sceneId is the part to film. 'join' only puts what is there together again, 'finish' makes the finished video of it, and 'smooth'
 // gives clips from before an update their smooth movement and their recorded sound. 'aims' paints the pictures that the rest of the parts
 // end on, and 'aim-' with the name of a part paints that one once more.
+const goesOn = (run, project) => !run.only && project.oneTake?.goOn === true; // whether the rest follows by itself
 async function filmTake(run) {
   const look = () => store.getProject(run.projectId);
   const soFar = async () => {
@@ -1390,7 +1392,7 @@ async function filmTake(run) {
     run.workingOn = { sceneId: id, what: 'clip' };
     tell('Getting the pictures ready');
     estimateTake(run, id, false);
-    if (look().oneTake?.goOn && await paintRest()) { run.sceneId = 'aims'; return; }
+    if (goesOn(run, look()) && await paintRest()) { run.sceneId = 'aims'; return; }
     const clean = await filmPart({
       ...painting(id), id, film: filmer(run, id),
       keep: (version) => change(run, (p) => addTake(p, id, version)),
@@ -1403,7 +1405,7 @@ async function filmTake(run) {
     if (clean && !next) run.sceneId = 'finish';
     else {
       await soFar();
-      if (!clean || !look().oneTake.goOn) return;
+      if (!clean || !goesOn(run, look())) return;
       run.sceneId = next.id;
     }
     keepLine();
@@ -1480,7 +1482,7 @@ function estimateTake(run, id, painted = true) {
   const project = store.getProject(run.projectId);
   const parts = partsOfTake(project);
   const at = parts.findIndex((p) => p.id === id);
-  const todo = project.oneTake?.goOn ? parts.filter((p, i) => i === at || (i > at && !p.version)) : [parts[at]];
+  const todo = goesOn(run, project) ? parts.filter((p, i) => i === at || (i > at && !p.version)) : [parts[at]];
   run.total = run.done + todo.length;
   const clip = 5 * usualClip(bestSize(run)) + AFTER_CLIP;
   const pictures = todo.filter((p, i) => (p.ends ? !p.aim.version : p.brings && !(painted && i === 0))).length;

@@ -216,8 +216,12 @@ test('only a person says that a test is better, and a new size is only used afte
   assert.equal(body.tests[2].waits, null);
   // Made again, both parts are filmed anew, and it stands next to what they saw last time.
   const was = fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'tests', 'gaming-after.mp4'));
+  // "Film the rest by itself" is ticked in that video. The test still makes its own two parts and nothing else.
+  const film = (await call('GET', '/api/tests')).body.tests[1].project;
+  assert.equal((await call('PUT', `/api/projects/${film}/take`, { goOn: true })).status, 200);
   assert.equal((await call('POST', '/api/tests', { what: 'start', only: 'gaming' })).status, 200);
   const again = (await until((now) => !now.running, 'the second round')).tests[1];
+  assert.deepEqual(['parts', 'aims'].map((k) => Object.keys(store.getProject(film).oneTake[k])), [['near', 'wow'], ['near', 'wow']]);
   assert.deepEqual([again.error, again.again, again.verdict, again.before, again.tries, again.earlier], [null, true, null, '/files/tests/gaming-last.mp4', [1, 1], false]);
   assert.ok(was.equals(Buffer.from(await (await fetch(base + again.before)).arrayBuffer())));
   // A test from before an update that films it in another way is out of date, so it is offered again without anybody saying that it is bad.

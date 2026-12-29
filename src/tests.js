@@ -143,7 +143,7 @@ async function makeGaming() {
   for (let part; (part = await missing());) {
     if (filmed.includes(part.id)) throw new Error('One part could not be filmed.');
     filmed.push(part.id);
-    await work(id, { kind: 'take', sceneId: part.id });
+    await work(id, { kind: 'take', sceneId: part.id, only: true });
     save('gaming', { anew: (saved().gaming.anew || []).filter((p) => p !== part.id) });
     // The next part would only go on with what is wrong, so a person decides first.
     const { note } = describeTake(look()).parts.find((p) => p.id === part.id);
