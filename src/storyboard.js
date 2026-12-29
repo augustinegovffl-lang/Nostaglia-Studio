@@ -10,7 +10,7 @@ import { nameIn } from './library.js';
 import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
 import { WAYS } from './ways.js';
 import { kindOf } from './living.js';
-import { cleanPlan } from './production/planner.js';
+import { BARE, cleanPlan } from './production/planner.js';
 import { carriesCan, DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
@@ -27,7 +27,7 @@ export const LIMITS = {
 
 export const LOOKS = {
   film: {
-    label: 'Realistic film', writer: 'a photorealistic film shot on 35mm, in the light of the hour in which it happens',
+    label: 'Realistic film', side: true, writer: 'a photorealistic film shot on 35mm, in the light of the hour in which it happens',
     prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.',
   },
   camcorder: { label: '90s home video', prompt: 'Looks like a frame from a 1990s family camcorder tape: soft focus, slightly washed colours, gentle video noise, natural room light.' },
@@ -44,14 +44,14 @@ export const LOOKS = {
   },
   // Styles for the star of a picture. Each one is clearly made, never a photo.
   clay: {
-    label: 'Clay', drawn: true, writer: 'stop-motion clay figures on small handmade sets',
+    label: 'Clay', drawn: true, solid: true, writer: 'stop-motion clay figures on small handmade sets',
     prompt: 'Original stop-motion clay animation: chunky modelling clay figures with visible fingerprints, round eyes, small handmade sets, soft studio light.',
     place: 'Original stop-motion clay animation: a small handmade set of modelling clay with visible fingerprints, soft studio light.',
   },
   film3d: {
-    label: '3D animated film', drawn: true, writer: 'a colourful 3D animated family film',
-    prompt: 'Original 3D animated family film: stylised characters with big expressive eyes and simple rounded shapes, soft bright light, rich colours.',
-    place: 'Original 3D animated family film: simple rounded shapes, soft bright light, rich colours.',
+    label: '3D animated film', drawn: true, solid: true, side: true, writer: 'a colourful 3D animated family film',
+    prompt: 'Original 3D animated film for the cinema: stylised characters with big expressive eyes and simple rounded shapes, and a fine, real texture on every surface, soft bright light, rich colours.',
+    place: 'Original 3D animated film for the cinema: simple rounded shapes, and a fine, real texture on every surface, soft bright light, rich colours.',
   },
   anime: {
     label: 'Anime', drawn: true, writer: 'hand-drawn Japanese-style animation',
@@ -63,7 +63,7 @@ export const LOOKS = {
     prompt: 'Original comic book art: thick ink outlines, flat bold colours, halftone dots, dramatic angles, one single full picture without panels or speech bubbles.',
   },
   puppet: {
-    label: 'Puppets', drawn: true, writer: 'felt hand puppets on a small stage set',
+    label: 'Puppets', drawn: true, solid: true, writer: 'felt hand puppets on a small stage set',
     prompt: 'Original felt and fleece hand puppets with yarn hair, button noses and wide mouths, stitched clothes, a small handmade stage set, soft studio light.',
     place: 'Original puppet stage: a small handmade set of felt, fleece and yarn with visible stitches, soft studio light.',
   },
@@ -76,7 +76,10 @@ export const LOOKS = {
     prompt: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges, simple characters.',
     place: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges.',
   },
-  real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
+  real: {
+    label: 'Real life', side: true, writer: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video',
+    prompt: 'A real photograph, like a frame from a feature film: sharp and full of fine, natural detail, real, used surfaces and true-to-life colours.',
+  },
   // Only for Cinematic Gaming Nostalgia. Its wording is in src/nostalgia.js.
   blend: { label: 'Cartoon hero in the real world', prompt: '' },
   // Filmed in 3D by the app itself, by a director that reads the story (src/town-director.js) and the film engine in public/film.
@@ -92,10 +95,18 @@ export const styleWords = (look) => (LOOKS[look].writer ?? LOOKS[look].prompt).r
 // afternoon light" is neither. words: everything else that is said about the picture. empty: nobody is in it.
 const LIT = /\b(nights?|midnight|evening|dusk|twilight|dawn|sun(?!day)\w*|morning|noon|midday|moon\w*|stars|candle\w*|lamps?|lanterns?|neon|fluorescent|fire(light|place|works)?|torch\w*|flashlights?|headlights?|storm\w*|rain(y|ing|drops)?|snow(y|ing|fall|flakes)?|fog\w*|mist\w*|overcast|(grey|pale|cold|blue|golden) light|light from)\b/i;
 const ITS_LIGHT = /, (warm late afternoon|soft bright|soft studio|natural room) light/;
-export const lookWords = (look, words = '', empty = false) => ((all) => (LIT.test(words) ? all.replace(ITS_LIGHT, '') : all))((empty && LOOKS[look].place) || LOOKS[look].prompt);
+// side: light from one side gives a picture its depth. In pairs painted with the real picture AI, a flat white wall got evening sun and the
+// shadow of the man in front of it. sheet: the clean picture of somebody, which every scene copies, so it has no light of its own.
+const FROM_ONE_SIDE = ' The light comes from one side and rolls softly over everything it touches, and the shadows are long and soft.';
+export function lookWords(look, words = '', { empty = false, sheet = false } = {}) {
+  const all = (empty && LOOKS[look].place) || LOOKS[look].prompt;
+  return (LIT.test(words) ? all.replace(ITS_LIGHT, '') : all) + (LOOKS[look].side && !sheet ? FROM_ONE_SIDE : '');
+}
 export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;
+// Made of clay, felt or a computer's shapes, and not of lines on paper.
+const isSolid = (o) => LOOKS[o.look].solid === true;
 // Told fast, with a high voice, whooshes and a tune, like the town shorts.
 export const isShort = (options) => !['memory', 'nostalgia', 'scenes', 'composite'].includes(options.kind);
 // Put together from files that somebody brought along, see src/composite/film.js.
@@ -300,11 +311,11 @@ const SOMEBODYS = /(?:\b(?:his|her|their|its)|(?<!viewer)['’]s) (?:\p{L}+ ){0,
 const HANDS_OVER = /(?<!\b(?:my|the|own|left|right|other|one|two|both|small|open|bare) )\bhands? (?=(?:me|him|her|us|them|it|over|out|back|an?|the|my|his|their|your|our)\b)/gi;
 const SOMEBODY = /\b(he|she|they|who|wife|husband|son|(grand)?parents?|mum|friends?|neighbou?rs?|strangers?|somebody|someone|everybody|everyone)\b/i;
 const ONE_OF = /\bone of (my|the viewer['’]s)(?: \p{L}+)? hands\b/giu;
-function ownHands(visual, who = []) {
+export function ownHands(visual, who = []) {
   const mine = [];
   for (const part of visual.replace(/\b(Mrs?|Ms|Dr)\./g, '$1').split(/(?<=[.!?;])\s+/)) {
     const text = part.replace(SOMEBODYS, ' ').replace(HANDS_OVER, ' ').replace(ONE_OF, '$1 hand').replace(/\bhuman (?=hand)/gi, '');
-    for (const { 0: word, index } of text.matchAll(/\bhands?\b/gi)) {
+    for (const { 0: word, index } of text.matchAll(/\b(?:hand|fist)s?\b/gi)) {
       const before = text.slice(0, index);
       const [, own] = /\b(?:my|viewer['’]s) ((?:\p{L}+ |\p{L}+-\p{L}+ |, ){0,4})$/iu.exec(before) ?? [];
       const others = kindOf(before) || SOMEBODY.test(before) || who.some((n) => before.toLowerCase().includes(n.replace(/\./g, '').toLowerCase()));
@@ -313,16 +324,23 @@ function ownHands(visual, who = []) {
     }
   }
   if (!mine.length) return 0;
-  const both = mine.some((m) => /^\S* hands\b/.test(m) || /^(other|second) /.test(m) || /\bin the other\b(?! \p{L})/u.test(m)) || (mine.some((m) => m.startsWith('left ')) && mine.some((m) => m.startsWith('right ')));
+  const both = mine.some((m) => /^\S* (?:hand|fist)s\b/.test(m) || /^(other|second) /.test(m) || /\bin the other\b(?! \p{L})/u.test(m)) || (mine.some((m) => m.startsWith('left ')) && mine.some((m) => m.startsWith('right ')));
   return both ? 2 : 1;
 }
-function pointOfView(options, visual, who) {
+// sleeve: what the viewer wears in this story, see sleeveOf in production/planner.js. Without a plan it is only some sleeve.
+function pointOfView(options, visual, who, sleeve) {
   if (!options.firstPerson) return '';
   // Half-seen hands come out misshapen, so they are shown clearly or not named at all. After "the viewer's legs are never seen", two knees
   // stood in the picture.
   const count = ownHands(visual, who);
+  if (count && sleeve) {
+    const worn = sleeve === BARE ? (count === 1 ? 'a bare forearm' : 'bare forearms') : `${sleeve} at ${count === 1 ? 'the' : 'each'} wrist`;
+    const [come, are] = count === 1 ? ['hand comes', 'a real, photographed hand'] : ['two hands come', 'real, photographed hands'];
+    return `First-person view through the viewer's own eyes, at eye level. The viewer's own ${come} into the picture from below, in sharp focus${isDrawn(options) ? `, in the same ${isSolid(options) ? '' : 'drawn '}style as everything else, with ${worn}`
+      : `: ${are} with smooth, natural skin, faint pores, small soft folds over the knuckles and short, clean nails, with ${worn}`}.`;
+  }
   const [are, how] = count === 1 ? ['hand is', 'with a sleeve at the wrist'] : ['hands are', 'with five fingers each and sleeves at the wrists'];
-  const hands = count && `The viewer's own ${are} in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : `natural and complete, ${how}`}.`;
+  const hands = count && `The viewer's own ${are} in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? `in the same ${isSolid(options) ? '' : 'drawn '}style as everything else` : `natural and complete, ${how}`}.`;
   return ["First-person view through the viewer's own eyes, at eye level.", hands].filter(Boolean).join(' ');
 }
 
@@ -356,8 +374,8 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  const style = lookWords(options.look, scene.plan ? `${reference} ${visual}` : '', scene.plan?.who.length === 0);
-  return [reference, pointOfView(options, visual, scene.plan?.who), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
+  const style = lookWords(options.look, scene.plan ? `${reference} ${visual}` : '', { empty: scene.plan?.who.length === 0 });
+  return [reference, pointOfView(options, visual, scene.plan?.who, scene.plan?.sleeve), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 
@@ -383,7 +401,8 @@ export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneCl
   // A scene with nobody in it does not hear of faces and hands, because a video model shows what it reads.
   `Animate the starting image exactly as it appears. Everything keeps the same ${scene.plan?.who.length === 0 && !/\bhands?\b/i.test(scene.visual) ? '' : 'faces, hands, '}colours, shapes and size from the first frame to the last.`,
   'One continuous shot, no cuts, no scene change.',
-  isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
+  // "Clay" or "stop-motion" would make the video model skip pictures, as such films do.
+  isDrawn(options) ? isSolid(options) ? 'Lively, smooth 3D cartoon animation. Everything keeps the look and the materials of the starting image.' : 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
   // A scene that was planned already says how the camera moves.
   options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera || /\bthe camera\b/i.test(scene.motion) ? '' : 'Slow, steady camera.',
   options.camera && `Camera: ${options.camera}`,
@@ -397,6 +416,7 @@ export const pictureKey = (scene, o, star, uses = [], place = null) => fingerpri
   scene.visual, o.people, o.look, o.firstPerson, o.sameLook, ...(star ? [star] : []),
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
   ...(o.style ? [{ style: o.style }] : []),
+  ...(o.firstPerson && scene.plan?.sleeve ? [{ sleeve: scene.plan.sleeve }] : []),
   ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(place ? [{ place }] : [])] : []),
 );
 // next: the picture that the clip ends on, in one long take.

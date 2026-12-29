@@ -23,6 +23,7 @@ Feeling: warm and funny, and then it catches you
 5. [older, soft] At his wedding, I asked him why he liked it so much.
 6. [quiet, with a smile] "I hated it," he said. "But you were scared of the ball."`,
     board: {
+      sleeve: 'bare',
       year: 1993,
       places: [
         { name: 'our driveway', looks: 'a concrete driveway in front of a wide white garage door with grey ball marks on it, with a green hedge on the left and golden evening sun from the right' },
@@ -59,14 +60,14 @@ Feeling: warm and funny, and then it catches you
           size: 'wide', camera: 'still', why: 'from where I stood, I had just won the World Cup', feeling: 'happy', sound: 'a child that laughs',
         },
         {
-          line: 5, place: 'the wedding', who: ['my grown-up brother'], today: true,
+          line: 5, place: 'the wedding', who: ['my grown-up brother'], today: true, sleeve: 'the white cuff of a shirt under a dark suit jacket',
           things: [{ what: BALL, where: 'on the white tablecloth, right in front of my grown-up brother' }],
           start: `My grown-up brother sits at the long wedding table under the warm light bulbs. ${BALL[0].toUpperCase()}${BALL.slice(1)} lies on the white tablecloth in front of him, and he looks down at it and smiles.`,
           action: 'My grown-up brother lays one hand on the old ball.', end: 'My grown-up brother looks up at me.',
           size: 'medium', camera: 'push in', why: 'closer, because I ask him something', feeling: 'thoughtful', sound: 'many quiet voices',
         },
         {
-          line: 6, place: 'the wedding', who: ['my grown-up brother'], today: true,
+          line: 6, place: 'the wedding', who: ['my grown-up brother'], today: true, sleeve: 'the white cuff of a shirt under a dark suit jacket',
           things: [{ what: BALL, where: 'under both hands of my grown-up brother, on the white tablecloth' }],
           start: `My grown-up brother looks right at me with wet eyes and a small grin. Both of his hands lie on ${BALL} on the white tablecloth between us.`,
           action: 'My grown-up brother rolls the old ball over the table to me.', end: 'The ball stops against my hand.',
@@ -125,7 +126,7 @@ Feeling: warm and light, and then it catches you
           size: 'wide', camera: 'still', why: 'the chair has to be seen, because it says how tall I am', feeling: 'happy', sound: 'a chair that creaks',
         },
         {
-          line: 4, place: 'our kitchen', who: [],
+          line: 4, place: 'our kitchen', who: [], sleeve: 'the cuff of a grey knitted sweater',
           things: [{ what: 'a short yellow pencil', where: 'in an open kitchen drawer, among a ball of string and old keys' }],
           start: 'An open kitchen drawer is right in front of me. A short yellow pencil lies in it among a ball of string and old keys, and my grown-up hand rests on the edge of the drawer.',
           action: 'My hand slowly pushes the drawer shut.', end: 'The drawer is closed, and my hand lies on it.',
