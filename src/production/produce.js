@@ -12,7 +12,6 @@ import { direct } from './camera.js';
 import { carryOn } from './continuity.js';
 import { againPrompt, boardPrompt, endToday, pictureOf, readAgain, readBoard } from './planner.js';
 import { JOBS, looksBack } from './direction.js';
-import { betterEnding } from './ending.js';
 import { bestOf, checkListener, listenerPrompt, readListener, readScript, storyPrompt } from './screenwriter.js';
 import { fault, list, onlyPictured, sentence } from './words.js';
 
@@ -62,22 +61,6 @@ async function waysFor({ idea, brief, options: { firstPerson } }, { ask, listen,
 }
 const LONG = 40; // words
 
-// The same for the last line: a good writer needs no other ones, and a story that somebody took stays word for word.
-async function endWell(best, job, tools) {
-  const { ask, listen, drafts = 1, stopped = () => false, onStep } = tools;
-  if (drafts < 2 || !listen) return best;
-  onStep?.('Looking for a better last line');
-  try {
-    const story = await betterEnding(best.story, job, { ask, listen });
-    const last = story.lines.length - 1;
-    return story === best.story ? best : { ...best, story, found: best.found.filter((f) => !(f.lines?.length === 1 && f.lines[0] === last)) };
-  } catch (err) {
-    if (stopped()) throw err;
-    console.error(`No other last line: ${err.message}`);
-    return best;
-  }
-}
-
 // The storyboard as the model wrote it. One slip in a long answer doesn't cost the other scenes.
 const boardIn = (answer) => jsonIn(answer) ?? {
   year: answer.match(/"year"\s*:\s*(\d{4})/)?.[1], places: objectsOf(answer, 'places', 'others'), others: objectsOf(answer, 'others', 'scenes'), scenes: objectsOf(answer, 'scenes'),
@@ -124,7 +107,7 @@ export async function planVideo(job, tools) {
   const ways = job.told ? [] : await waysFor(job, tools);
   let n = -1; // Every draft tells the idea in another way, as far as there are good ones.
   const write = (wish) => { n += 1; return writeStory({ people: [], shape: 'plan', ...job, learned: [...(job.learned ?? []), wish].filter(Boolean), way: ways[n % ways.length] }, tools); };
-  const { story, found, others: rest = [] } = job.told ? { story: structuredClone(job.told), found: [] } : await endWell(await bestOf(write, tools), job, tools);
+  const { story, found, others: rest = [] } = job.told ? { story: structuredClone(job.told), found: [] } : await bestOf(write, tools);
   const drafts = job.told ? undefined : [structuredClone(story), ...rest];
   tools.onStep?.('Planning the scenes');
   // Somebody's own words about their character count more than what the writer made of them.
