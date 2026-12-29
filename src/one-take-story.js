@@ -125,7 +125,7 @@ const PARTS = {
     walks: true, ends: 'enlarged',
     title: () => 'You walk up',
     text: ({ whom, vehicle, sits }) => (sits ? `You walk up to ${whom}, who sits all alone in the ${vehicle} and looks down.` : `You walk up to ${whom}, who stands there all alone and looks down.`),
-    camera: ({ him, his }) => `The camera dollies forward at eye level, straight toward ${him}, slowly and at the same pace from the first moment to the last, until ${his} head and shoulders fill the picture.`,
+    camera: ({ him }) => `The camera dollies forward at eye level, straight toward ${him}, slowly and at the same pace from the first moment to the last, until it is right in front of ${him}.`,
     motion: ({ He, his, vehicle, sits }) => `${He} ${sits ? `sits at the wheel of the parked ${vehicle.toLowerCase()}` : 'stands on the same spot'} with ${his} head a little lowered and looks down, lost in thought. ${He} breathes slowly and blinks now and then, and ${his} shoulders sink a little.`,
   },
   wow: {
@@ -139,8 +139,9 @@ const PARTS = {
     busy: true, brings: true, holds: true, ends: 'thing',
     title: () => 'The can',
     text: ({ name }) => `You hold out the can. ${name} takes it and hugs it.`,
-    motion: ({ He, his, can }) => `${He} leans forward and reaches down with both arms, below the bottom edge of the picture. ${He} straightens up again with a ${can} in both arms and pulls it against ${his} chest. ${capital(his)} shoulders drop, ${his} eyes close for a moment and a small smile begins.`,
-    back: ({ He, his, him, can }) => `${He} hugs the ${can}, closes ${his} eyes for a moment and smiles a little. Then the smile fades. ${He} leans forward and lowers the jerrycan in front of ${him} with both arms, until it is below the bottom edge of the picture. ${He} lets go of it, straightens up again with empty hands and looks straight into the lens with wide eyes.`,
+    // Whoever sits in a car gets it over its side, because the bottom edge of the picture is out of reach there.
+    motion: ({ He, his, can, sits, side }) => `${He} ${sits ? `leans out over the ${side} and reaches down in front of it with both arms` : 'leans forward and reaches down with both arms, below the bottom edge of the picture'}. ${He} straightens up again with a ${can} in both arms and pulls it ${sits ? `over the ${side} and ` : ''}against ${his} chest. ${capital(his)} shoulders drop, ${his} eyes close for a moment and a small smile begins.`,
+    back: ({ He, his, him, can, sits, side }) => `${He} hugs the ${can}, closes ${his} eyes for a moment and smiles a little. Then the smile fades. ${He} ${sits ? `leans out over the ${side} and lets the jerrycan down in front of it with both arms, until it is out of the picture` : `leans forward and lowers the jerrycan in front of ${him} with both arms, until it is below the bottom edge of the picture`}. ${He} lets go of it, ${sits ? 'sits back' : 'straightens up'} again with empty hands and looks straight into the lens with wide eyes.`,
   },
   glad: {
     holds: true, ends: 'look',
@@ -204,7 +205,8 @@ function about(project, brings) {
   const first = project.scenes[0]?.visual ?? '';
   const cast = castOf(project);
   const vehicle = vehicleIn(first, project.uses);
-  return { ...cast, name: cast.name ?? 'Your hero', whom: cast.name ?? 'your hero', He: capital(cast.he), vehicle, sits: !!vehicle && sitsIn(first), brings, can: jerrycan(project), face: null, first };
+  const side = vehicle && (doors(vehicle) ? 'closed door' : `side of the ${vehicle.toLowerCase()}`);
+  return { ...cast, name: cast.name ?? 'Your hero', whom: cast.name ?? 'your hero', He: capital(cast.he), vehicle, side, sits: !!vehicle && sitsIn(first), brings, can: jerrycan(project), face: null, first };
 }
 export function storyOf(project, { brings = false, way = 'near' } = {}) {
   const me = about(project, brings);

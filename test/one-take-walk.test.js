@@ -71,9 +71,13 @@ test('the camera walks up to somebody who stays where he is, and the video model
       assert.equal(/its door closed/.test(words), project === hill, 'the door');
     }
   }
-  assert.match(wordsFor(hill, 'near', { brings: true }), /The camera dollies forward .* until his head and shoulders fill the picture\. He sits at the wheel of the parked old truck/);
+  assert.match(wordsFor(hill, 'near', { brings: true }), /The camera dollies forward .* until it is right in front of him\. He sits at the wheel of the parked old truck/);
   assert.match(wordsFor(outside, 'wave', { brings: true }), /dollies backward .* until he is seen from head to feet/);
-  assert.match(wordsFor(hill, 'gets', { brings: true, back: true }), /lets go of it/);
+  // Behind a door the bottom edge of the picture is out of reach.
+  for (const back of [false, true]) {
+    assert.match(wordsFor(hill, 'gets', { brings: true, back }), /leans out over the closed door and (reaches down in front of it|lets the jerrycan down)/);
+    assert.match(wordsFor(outside, 'gets', { brings: true, back }), /below the bottom edge of the picture/);
+  }
   // Without a picture to end on, the camera had better stay.
   assert.match(wordsFor(hill, 'glad', { brings: true, free: true }), /camera standing completely still/);
   // Without a can there is no handover, and nobody holds one.
