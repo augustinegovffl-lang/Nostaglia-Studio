@@ -301,7 +301,8 @@ test('two pieces become one film without a jump, also when the second one came o
   assert.equal(all.length, 193 * 3);
   const light = Array.from({ length: 193 }, (_, i) => all[i * 3]);
   const steps = light.slice(1).map((v, i) => v - light[i]);
-  assert.ok(Math.max(...steps.map(Math.abs)) <= 2, `no jump: ${steps}`);
+  // Two steps of brightness in the film are 2.3 here, which FFmpeg 9 rounds up to 3. Eight pictures too many or too few would be 5.
+  assert.ok(Math.max(...steps.map(Math.abs)) <= 3, `no jump: ${steps}`);
   assert.ok(Math.abs((light[192] - light[0]) - 192 / 2 * 1.164) < 5, `as bright as it should be: ${light[0]} to ${light[192]}`);
 });
 
