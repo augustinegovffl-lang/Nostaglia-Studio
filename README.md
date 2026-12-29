@@ -266,6 +266,28 @@ For any character and any place. **Open the scene editor** starts with one empty
 - **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832 and enlarged to 1080x1920. **Tests** finds out whether your Mac can film them sharper.
 - **Photos of real people** are only zoomed. The face finder also finds faces of made-up characters, so you can say that nobody in a picture is real.
 
+## Your own characters and things
+
+For files that you have made or are allowed to use. Nothing is redrawn and no AI makes anything up: what you bring in is what stands in the scene. Everything happens on your Mac and costs nothing.
+
+**My characters and things** is the library, with characters, vehicles, objects and environments.
+
+- **What it reads:** PNG and WebP with transparency, JPG and HEIC, GIF, sprite sheets, numbered pictures, WebM and MOV with transparency (ProRes 4444, HEVC with alpha, PNG, Animation), ordinary films, and 3D files (GLB, and GLTF with its parts). A 3D file that is packed with Draco, Meshopt or KTX2 is refused, with a sentence about how to save it without.
+- **Your files are never changed.** The original is kept byte for byte with its checksum, write-protected, and can be saved again. Whatever you set stands beside it. Deleting only puts things aside, until you say "for good".
+- **Pictures with a background:** **Cut it out** works out the exact edge when the background is one colour, soft light, a green screen or painted squares. Otherwise the Mac says what stands out (macOS 14 or newer, with Apple's command line tools), or you paint one rough line over it. Films in front of one colour work too. Every step can be taken back.
+- **Reference pictures** that a character already has can be used in scenes with one click, and a file can become a reference picture for the AI.
+
+**Animate my own files** opens the scene builder: the scene on the left, moving, and what is in it on the right.
+
+- **Drag somebody and they stand there.** Further up is further away, and the size follows from how tall they really are. Give them a second spot and they go there, with a pace that starts and stops like a body, and with steps that match the way.
+- **Flat pictures** can breathe, sway, tremble, hop, lean, turn around and disappear, and wheels roll. One picture can't move its arms or legs: for that it needs several pictures, a film with transparency, or a 3D file with a skeleton.
+- **3D files** play their own movements, or one of seven that the app works out for any skeleton: stands, walks, waves, reaches, sits, sits at a steering wheel, kneels. Head, eyes, blinking, feelings and fingers move when the file has them.
+- **Light and ground:** the app reads the colour, the direction and the horizon out of the background and lights everybody the same way, with shadows, a contact shadow under the feet, haze, blur far away and reflections on wet ground. All of it can be changed.
+- **The camera** walks, looks around and goes closer, also through a flat picture, because the ground lies in the right perspective.
+- **Everything stays separate.** The background and every character can be changed at any time. Every clip is kept as a version, and going back to one also brings back how the scene was built. **Save the layers** writes the characters with transparency and the background alone, for another program.
+
+A video keeps its own copy of the files it uses, so the library can change without touching it. What was tried only with plain test shapes, and what needs the real Mac: 3D files of real programs, the Mac's own way of finding what stands out, and full size (1080x1920, 48 pictures a second) at the speed of its graphics chip.
+
 ## How things move
 
 The page **Move** has the ways to animate a picture, a library of movements, a test, and a table of what every installed model can and can't do.
@@ -410,6 +432,10 @@ src/answers.js       Reads what a writer answered
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
+src/shelf.js         The library of somebody's own files: trays, originals, what is set beside them, copies for a video
+src/imports.js       What kind of file it is, and the working copy that the page can draw: pictures one after another in one file
+src/cut-out.js       Takes the background away (scripts/cut_out.py, and scripts/cut_out.swift for what the Mac finds by itself)
+src/composite/       Scenes that are put together from own files: their clips, layers and versions, and what the page asks for
 src/motions.js       Movements: reading them out of a video, the library, comparing a clip with one
 src/guide.js         How a movement is shown to the video AI, and what is shown and what only told
 src/motion-test.js   The same eight seconds in three ways, side by side
@@ -467,6 +493,10 @@ public/              The page (HTML, CSS, plain JS, no build step)
   taste-part.js      "Your taste" in the Autopilot's window
   pilot-parts.js     What these pages have in common
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
+  shelf-page.js      The library's window, and brush.js for painting over a picture
+  composer-page.js   The scene builder. composite/: the engine that draws a scene, the same one for the page and for the clips
+                     (plan.js: what a scene is, moves.js: where everybody is when, light.js, check.js: what looks wrong)
+  figures/           3D files: which bone is what, the seven movements, hands, eyes, feelings
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
@@ -515,6 +545,11 @@ test/                node:test tests
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
 | GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |
 | GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
+| GET / POST | `/api/library` | Characters, vehicles, things and places. PUT `/api/library/:id` changes `{ name, type, tall }`, DELETE puts it aside, `/api/library/aside/:id` brings it back |
+| POST / PUT | `/api/library/trays/:id` | Own files: POST `/api/library/trays`, then every file as it is with `?name=`, then PUT `{ profile }` or `{ type }` to read them all |
+| PUT / DELETE | `/api/library/:id/files/:file` | What is said about a file: `{ foot, grid, fps, loop, wheels }`. `/cut` takes the background away, `/check` compares the original with its checksum, `/reference` also gives it to the AI |
+| POST | `/api/composites` | A video of own files: `{ title, uses: [{ profile, asset }], background, seconds }` |
+| POST | `/api/projects/:id/composite/:what` | `things`, `background`, `front`, `fresh`, `swap`, `scene` or `back`. Making it is `{ kind: 'clip', sceneId }`, `video` or `layers` at `/api/projects/:id/runs` |
 | GET | `/api/move` | The ways to animate, the movements, the test and what every model can do |
 | POST | `/api/move/motions?name=` | Read a movement out of a reference video. `/api/move/motions/:id` reads (GET), renames or cuts (PUT `{ name, part }`) and deletes one |
 | POST | `/api/move/addon` | `{ id }`: fetch one free file for following a movement, only after somebody pressed the button that names its size |

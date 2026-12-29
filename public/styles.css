@@ -767,6 +767,11 @@ dialog.card.brush p { margin: 0; }
 .brush-tool[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .brush-size { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
 .brush-size input { width: 130px; }
+.shelf-refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 0.5rem; margin: 0.6rem 0; }
+.shelf-refs button { padding: 0.25rem; aspect-ratio: 1; border-color: var(--line); overflow: hidden; }
+.shelf-refs button:hover { border-color: var(--accent); }
+.shelf-refs img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.shelf-earlier { width: 64px; height: 64px; object-fit: contain; min-height: 0; }
 .shelf-files { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
 .shelf-files button { display: grid; gap: 0.2rem; width: 74px; padding: 0.25rem; white-space: normal; align-content: start; }
 .shelf-files button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

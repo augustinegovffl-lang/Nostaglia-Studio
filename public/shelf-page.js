@@ -207,6 +207,27 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
     }
   }
 
+  // The pictures that the AI copies from are here already. One click makes a file for scenes out of one, and the picture itself stays as it is.
+  const useReference = (p, { url }, n) => safely(async () => {
+    const got = await fetch(url);
+    if (!got.ok) throw new Error('That picture could not be read.');
+    await bring([new File([await got.blob()], `${p.name}${n ? ` ${n + 1}` : ''}.png`, { type: 'image/png' })], { profile: p.id });
+  });
+  function references(p, none) {
+    if (!p.pictures.length && !p.earlier?.length) return [];
+    const earlier = p.earlier ?? [];
+    const row = p.pictures.length ? [
+      el('p', { class: 'hint', textContent: `The AI copies ${p.name} from ${p.pictures.length === 1 ? 'this picture' : 'these pictures'}. Click on one to use it in your scenes too. The app can cut it out there, and the picture itself stays as it is.` }),
+      el('div', { class: 'shelf-refs' }, p.pictures.map((picture, i) => el('button', { type: 'button', title: 'Use it in my scenes', disabled: !!busy, onclick: useReference(p, picture, i) }, [el('img', { src: picture.url, alt: `Picture ${i + 1} of ${p.name}`, loading: 'lazy' })]))),
+    ] : [];
+    const before = earlier.length ? [el('details', {}, [el('summary', { textContent: `Before cropping, or removed (${earlier.length})` }), ...earlier.map((e) => el('div', { class: 'row' }, [
+      el('img', { src: e.url, alt: '', class: 'shelf-earlier', loading: 'lazy' }),
+      el('button', { type: 'button', textContent: e.now && p.pictures.some((x) => x.file === e.now) ? 'Use this one again' : 'Bring back', onclick: () => change(() => api(`/api/library/${p.id}/earlier/${e.file}`, { method: 'POST', body: {} }))() }),
+      el('button', { type: 'button', class: 'danger', textContent: 'Delete for good', onclick: () => { if (confirm('Delete this picture for good? This can\'t be undone.')) change(() => api(`/api/library/${p.id}/earlier/${e.file}`, { method: 'DELETE', body: {} }))(); } }),
+    ]))])] : [];
+    return none ? [...row, ...before] : [el('details', {}, [el('summary', { textContent: `Reference pictures for the AI (${p.pictures.length})` }), ...row, ...before])];
+  }
+
   // The app can't draw a 3D file by itself, so the page makes the small picture of it, once.
   let drawing = false;
   async function drawThumbs() {
@@ -463,10 +484,10 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
     const checked = el('span', { class: 'hint' });
     side.replaceChildren(
       name,
-      ...(large ? [large] : [el('p', { class: 'hint', textContent: 'No file for scenes yet, only reference pictures for the AI. Drop a picture here.' })]),
+      ...(large ? [large] : [el('h3', { textContent: p.pictures.length ? 'Which picture should stand in your scenes?' : 'No file for scenes yet' }), ...references(p, true)]),
       el('div', { class: 'shelf-files' }, [
         ...files.map((a) => el('button', { type: 'button', class: a === wanted ? 'on' : '', title: `${a.name}, ${whatItIs(a)}`, 'aria-pressed': String(a === wanted), onclick: () => { open = { id: p.id, asset: a.id }; marking = null; drawSide(); } }, [thumb(a), el('small', { textContent: a.name })])),
-        el('button', { type: 'button', class: 'more', disabled: !!busy, onclick: () => { to = { profile: p.id }; input.click(); } }, busy?.profile === p.id ? [el('progress'), el('small', { class: 'arriving-text', textContent: busy.text })] : [el('b', { textContent: '+' }), el('small', { textContent: 'Another pose or movement' })]),
+        el('button', { type: 'button', class: 'more', disabled: !!busy, onclick: () => { to = { profile: p.id }; input.click(); } }, busy?.profile === p.id ? [el('progress'), el('small', { class: 'arriving-text', textContent: busy.text })] : [el('b', { textContent: '+' }), el('small', { textContent: files.length ? 'Another pose or movement' : 'Another file' })]),
       ]),
       ...(wanted ? cutParts(p, wanted) : []),
       ...(wanted ? [
@@ -490,6 +511,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
           ]),
         ]),
       ].filter(Boolean) : []),
+      ...(wanted ? references(p, false) : []),
       ...(old.length ? [el('details', {}, [el('summary', { textContent: `Files put aside (${old.length})` }), ...old.map((a) => el('div', { class: 'row' }, [
         el('span', { textContent: a.name }),
         el('button', { type: 'button', textContent: 'Bring back', onclick: () => change(() => api(`/api/library/${p.id}/files/${a.id}/back`, { method: 'POST', body: {} }))() }),

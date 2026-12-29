@@ -176,7 +176,7 @@ function reviewOf(project) {
 }
 
 // Somebody or something from the library, with the addresses of its pictures and files.
-const showProfile = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
+const showProfile = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.earlier && { earlier: p.earlier.map((e) => ({ ...e, url: `/files/${p.id}/earlier/${e.file}` })) }), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
@@ -472,6 +472,8 @@ async function handle(req, res) {
         return send(res, 201, show(library.addPicture(b, file, instead)));
       }
       if (b && c === 'pictures' && d && m === 'DELETE') return send(res, 200, show(library.removePicture(b, d)));
+      if (b && c === 'earlier' && d && m === 'POST') return send(res, 200, show(library.bringPictureBack(b, d)));
+      if (b && c === 'earlier' && d && m === 'DELETE') return send(res, 200, show(library.throwPictureAway(b, d)));
       throw new HttpError(404, 'unknown endpoint');
     }
 
@@ -941,7 +943,7 @@ async function handle(req, res) {
     if (id === 'motion-test' && !file && /^[\w.-]+\.(mp4|png)$/.test(folder || '')) return serveFile(req, res, shownIn(folder), store.dataDir());
     if (id === 'motions' && !file && /^[\w-]+\.mp4$/.test(folder || '')) return serveFile(req, res, motionVideo(folder.slice(0, -4)), store.dataDir());
     if (id === 'tests' && !file && /^[\w.-]+\.mp4$/.test(folder || '')) return serveFile(req, res, path.join(testsDir(), folder), store.dataDir());
-    if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
+    if (['library', 'earlier'].includes(folder) && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(folder === 'earlier' ? library.earlierDir(id) : library.profileDir(id), file), store.dataDir());
     // What somebody brought along: /files/<who>/shelf/<which>/<file>, and a video's own copy of it under kit.
     if (['shelf', 'kit'].includes(folder) && store.isValidId(id) && /^[\w-]+$/.test(file || '') && /^[\w.-]+$/.test(parts[4] || '') && !parts[4].startsWith('.')) {
       const from = folder === 'shelf' ? shelf.assetDir(id, file) : shelf.kitDir(store.projectDir(id), file);

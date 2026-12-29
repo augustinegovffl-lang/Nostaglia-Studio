@@ -68,6 +68,16 @@ export function updateProfile(id, { name, description, drawn, size, game, type }
 export function checkRoom(id) {
   if (needProfile(id).pictures.length >= MAX_PICTURES) throw fail(`A profile can have ${MAX_PICTURES} pictures. Remove one first.`);
 }
+// Pictures that somebody gave are never thrown away by cropping, replacing or removing them. They go aside and can come back.
+// now: the picture that stands in its place, such as the cropped one.
+export const earlierDir = (id) => path.join(profileDir(id), 'earlier');
+const setAside = (profile, file, now) => {
+  const from = path.join(profileDir(profile.id), file);
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(earlierDir(profile.id), { recursive: true });
+  fs.renameSync(from, path.join(earlierDir(profile.id), file));
+  (profile.earlier ??= []).push({ file, ...(now && { now }) });
+};
 // instead: the picture whose place the new one takes, such as the uncropped one.
 export function addPicture(id, file, instead) {
   const profile = needProfile(id);
@@ -75,19 +85,42 @@ export function addPicture(id, file, instead) {
   if (at < 0) profile.pictures.push(file);
   else {
     profile.pictures[at] = file;
-    fs.rmSync(path.join(profileDir(id), instead), { force: true });
+    setAside(profile, instead, file);
   }
-  store.writeJson(fileOf(id), profile);
-  return profile;
+  return saveProfile(profile);
 }
 
 export function removePicture(id, file) {
   const profile = needProfile(id);
   if (!profile.pictures.includes(file)) throw fail('That picture does not exist any more.', 404);
   profile.pictures = profile.pictures.filter((f) => f !== file);
-  store.writeJson(fileOf(id), profile);
-  fs.rmSync(path.join(profileDir(id), file), { force: true });
-  return profile;
+  setAside(profile, file);
+  return saveProfile(profile);
+}
+const needEarlier = (profile, file) => {
+  const one = profile.earlier?.find((e) => e.file === file);
+  if (!one) throw fail('That picture does not exist any more.', 404);
+  return one;
+};
+const without = (profile, file) => { profile.earlier = profile.earlier.filter((e) => e.file !== file); if (!profile.earlier.length) delete profile.earlier; };
+// An uncropped picture takes its place back, and the cropped one goes aside. One that was removed comes back at the end.
+export function bringPictureBack(id, file) {
+  const profile = needProfile(id);
+  const { now } = needEarlier(profile, file);
+  const at = profile.pictures.indexOf(now);
+  if (at < 0) checkRoom(id);
+  without(profile, file);
+  fs.renameSync(path.join(earlierDir(id), file), path.join(profileDir(id), file));
+  if (at < 0) profile.pictures.push(file);
+  else { profile.pictures[at] = file; setAside(profile, now, file); }
+  return saveProfile(profile);
+}
+export function throwPictureAway(id, file) {
+  const profile = needProfile(id);
+  needEarlier(profile, file);
+  without(profile, file);
+  fs.rmSync(path.join(earlierDir(id), file), { force: true });
+  return saveProfile(profile);
 }
 
 // Profiles that somebody prepared, in one file: { profiles: [{ type, name, description, game, pictures: [base64, ...] }] }.
