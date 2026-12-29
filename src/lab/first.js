@@ -105,6 +105,8 @@ export const FIRST = {
   // What the voice of a plan is asked to say, in letters: three scenes, and the first of them twice more. Each letter is one credit.
   letters: PLAN.story.split('\n\n')[1].split('\n').slice(0, 3).join('').length + OPENINGS.join('').length + 2 * '[dry, a little sad] '.length,
 };
+// What this story is called, or null for every other one.
+export const storyName = (idea) => (plain(idea ?? '') === plain(PLAN.idea) ? /^Title: (.+)$/m.exec(PLAN.story)[1] : null);
 // The other ways to begin this story, or null for every other one. first: the line that it begins with now.
 const ALL = [/^1\. \[[^\]]*\] (.+)$/m.exec(PLAN.story)[1], ...OPENINGS];
 export const openingsFor = ({ idea, first = ALL[0] }) => (plain(idea ?? '') === plain(PLAN.idea) && ALL.includes(first) ? ALL.filter((text) => text !== first) : null);

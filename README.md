@@ -89,7 +89,7 @@ file that a video platform gave out, and says nothing without one.
 
 **Check it scene by scene** plays every scene and lets you keep it or say what is wrong with it. Nothing counts as good because it was made: only you can keep a scene, and a kept scene stays as it is, whatever changes around it.
 
-- **What the app measures:** darkness, frozen or flashing pictures, jumps, colours that change, length, size and loudness. It says so in plain words, and says what only eyes can judge: who should be there, where things are, how the scene ends.
+- **What the app measures:** darkness, frozen or flashing pictures, jumps, colours that change, length, size and loudness, and with three free tools also faces, things and steps, see [Measuring instead of guessing](#measuring-instead-of-guessing). It says so in plain words, and says what only eyes can judge: who should be there, where things are, how the scene ends.
 - **When something is wrong,** press what it is, or write it. The app looks for the likely reason first and makes only that part again: the clean picture of a character, the plan of the scene, its picture, its clip, one line of the voice, or the cut. After three tries it stops and asks you (`src/repair.js`, `src/tries.js`).
 - **Before and after** play next to each other, and you take the better one. Earlier videos can be compared and brought back whole.
 - **Gemma's hints.** The free writer can also see a little, and the installed files already hold what it needs. When a video is finished and nobody has started anything else for a minute, it goes through the scenes by itself, and it makes room as soon as you start something. It looks at three moments of every clip and says who and what is in them. The app compares that with the plan of the scene, so Gemma never hears what should be there. Whoever it sees is asked for once more, alone, because it makes up small animals in dark pictures. The head of a person who is there alone is cut out and laid next to the one from the clean picture. What most moments agree on is shown as a hint, and the scene gets a question mark. It keeps, rejects and repairs nothing, and the app counts how often it was right from what you say about the same scenes (`src/eyes.js`). Tried on one moment of 39 scenes from three older videos, with the same model in another packing, it noticed all 18 scenes with somebody twice or a stranger in them, with 3 false alarms in 18 good ones, and 10 of 15 missing things, with 1 false alarm in 24. It noticed 5 of 7 changed faces, with no false alarm in 15. It can't judge hands and legs.
@@ -139,9 +139,26 @@ When a video is finished, **Let the app check all of it** (or the Autopilot, by 
 - **Would anybody watch it to the end?** Before Gemma may say that, it takes a test on this Mac, once, as soon as its opinion is needed: three short questions about each of 27 stories that somebody knows. Seventeen are finished stories of the app, eight are only lists of pictures without a plot, and two are older videos that the person who watched them didn't like. When it can tell them apart, a story that it would not watch to the end is called too weak, however beautiful the pictures are, unless you say that you like it. When it can't, nothing rests on its opinion. A story that you call good or bad in the report of a video joins the test and counts as much as three of the others, so the limit moves to where you draw it. "What it learned" shows how the test went (`src/inspect/worth.js`, `exam.js`).
 - The points say how well a video is made. They never say how many people will watch it.
 
-Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. In a painted video, hands, legs, sliding feet and how somebody walks are not checked by anything yet, and the report says so.
+Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. Hands, and whether they really hold what they touch, are not checked by anything in a painted video, and the report says so. Faces, steps and sliding feet can be measured, see below.
 
 **In This Town** is drawn out of a 3D scene, so there the page measures it while it draws: whether a foot slides, somebody floats or sinks in, two people stand in each other, somebody freezes, or words lie on a face. Of 35 such faults that were put into finished scenes on purpose it found all 35, with no false alarm in 139 scenes without one. The faults were large enough to be seen; smaller ones are not mentioned. When the Autopilot repairs such a scene, the director of the town tries another idea, and it is measured again.
+
+### Measuring instead of guessing
+
+Gemma is one opinion. So before it is asked, the app measures in every scene whatever can be measured (`src/sight/`, `scripts/sight/`). The colours of clothes need nothing for that. For the rest there are three free tools of others, each with one button under **Autopilot**, **What it can check**. A tool is fetched only after that press, from one pinned version whose sum is checked, and it runs only on this Mac, in the OpenCV that the app has anyway. Without a tool, the report says that nobody looked at it. What was measured shows up in the review, in the report and its points, and in what the Autopilot repairs. It is a hint as well: it keeps nothing and rejects nothing.
+
+Every tool was counted before it came in, on 29 December 2026, on another computer:
+
+| What | Tool | Found | Wrong alarms | Counted on |
+| --- | --- | --- | --- | --- |
+| Somebody else in one scene of a video | Faces, 63 MB (SFace, DINOv2) | 91 of 100, or 72 of 100 while there are no other scenes to compare with | 2 of 100, or 0 | 2,000 made-up videos of five characters: a clean picture, three to six right scenes, up to two with somebody of a similar kind |
+| A face that turns into another one in a clip | Faces | 312 of 320 | 1 of 26 | Clips into which another face was put halfway, and the same clips without it. The wrong one has a cut in it |
+| Clothes in another colour | none | 365 of 365 | 1 of 106 | The same clothes in another colour, and in another light. A shirt that only loses its pattern is not noticed |
+| Something planned is missing | Things, 618 MB (OWLv2) | 11 of 12 | 0 of 20 | The scenes of two older videos. Gemma found 8 of them, with 1 wrong alarm |
+| Feet that slide | Steps, 331 MB (YOLOX, RTMW) | 82 of 100 at 0.4 body heights a second, 96 at 0.6, 59 at 0.3 | 1 of 58 | 70 clips of people who walk in real films, of which 58 could be followed, and the same ones with a slide put in |
+| Legs that don't take turns | Steps | 17 of 18 | 0 of 23 | Those that are seen from the side, and the same ones with both legs made to move as one |
+
+A face that is only a little off, Gemma notices better, so there both look. Two tools that find hands were tried as well. They find a hand, but don't notice one finger too many. So hands, strange poses and what a hand really holds stay with you. On new videos all of this will be a little worse than here.
 
 ## The AI Lab
 
@@ -370,6 +387,9 @@ src/mactest/         The test of this Mac. stations.js: what is tried. second.js
                      index.js: runs it, stops it, goes on. report.js: the file and the text. proof.js: what is proven about each part, and by what
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
+src/sight/           What is measured in the scenes: what the numbers mean, and the three free tools that are fetched after a press
+scripts/sight/       The programs that measure: faces and clothes, things, steps
+src/bring.js         Fetches one free file, checks its sum, and goes on where it stopped
 src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints
 src/tests.js         The three short tests
 src/sizes.js         How sharp this Mac can film
@@ -470,6 +490,7 @@ test/                node:test tests
 | POST | `/api/script/openings` | Other first lines for it, by the free writer |
 | GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
 | GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
+| GET / POST | `/api/autopilot/sight` | What the app can check, and the three free tools for it. `{ what: 'get', tool: 'faces' \| 'things' \| 'body' }` fetches one, `{ what: 'stop' }` stops that |
 | PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
 | GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |

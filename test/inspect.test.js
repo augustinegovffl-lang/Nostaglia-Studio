@@ -46,7 +46,7 @@ test('every one of the 32 checks gets an answer, and what nobody looked at is ne
   const all = findingsIn(video(), { story: STORY });
   assert.equal(Object.keys(all).length, 32);
   const open = Object.values(all).filter((f) => f.state === 'open').map((f) => f.id);
-  assert.deepEqual(open.sort(), Object.keys(CHECKS).filter((id) => CHECKS[id].by === 'person').sort(), 'only what a person has to look at is open');
+  assert.deepEqual(open.sort(), Object.keys(CHECKS).filter((id) => ['person', 'tool'].includes(CHECKS[id].by)).sort(), 'only what a person has to look at is open, as long as no tool is here');
   assert.ok(Object.values(all).filter((f) => f.state === 'open').every((f) => f.how && f.sure === null));
   assert.deepEqual(Object.values(all).filter((f) => f.state === 'found'), []);
   // Without the helpers, the model and the plan it says that nobody looked, and never that all is well.
@@ -155,8 +155,10 @@ test('the town is measured in its own 3D scene, and only what is large and long 
   assert.ok(['feet', 'hands', 'twice', 'gone'].every((id) => all[id].by === 'ruler'));
   assert.equal(all.covers.items[0].as, 'move', 'the director of the town can only be asked for another idea');
   // Two scenes of three have faults.
-  const body = (x, f = findingsIn(x)) => scoreOf(x, f).parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === 'body');
-  assert.deepEqual([body(e).points, body(e).of], [2.7, 8]);
+  const part = (x, id, f = findingsIn(x)) => scoreOf(x, f).parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === id);
+  const body = (x) => part(x, 'body');
+  assert.deepEqual([part(e, 'steps').points, part(e, 'steps').of], [1, 3], 'somebody slides in one of them, and somebody jumps in another');
+  assert.deepEqual([body(e).points, body(e).of], [3.3, 5]);
   // Without any, everything that the 3D scene can tell is checked.
   const good = inTown();
   const { hook, ...fine } = findingsIn(good);

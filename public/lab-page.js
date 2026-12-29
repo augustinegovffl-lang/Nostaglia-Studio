@@ -74,11 +74,15 @@ export function labWindow(box, { api, open, pilot, at = null }) {
     ].filter(Boolean);
   });
 
+  const lines = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', {}, all.map((e) => el('li', {}, [
+    el('div', {}, [el('strong', { textContent: e.title }), hint([when(e.at), e.state === 'done' ? (e.mine === null ? 'Ready. Which one is best?' : e.mine === NONE ? 'You saw no difference' : `You chose ${e.minesLetter}${e.picked ? (e.pickedLetter === e.minesLetter ? ', and so did the app' : `, the app chose ${e.pickedLetter}`) : ''}`) : e.job?.error ?? STATE[e.state] ?? e.state].filter(Boolean).join(' \u00b7 '))]),
+    button(e.state === 'done' && e.mine === null ? 'Watch and choose' : 'Open', show(e.id), { class: e.state === 'done' && e.mine === null ? 'primary' : '' }),
+  ])))] : []);
+  // Whatever is not over yet stands above everything else: what waits for a choice, and what is being made.
+  const isOpen = (e) => (e.state === 'done' ? e.mine === null : e.state !== 'stopped');
+  const waiting = part({ class: 'lab-list' }, (all) => lines(all.some((e) => e.state === 'done') ? 'Your choice is wanted' : 'Not finished yet', all));
   const list = part({ class: 'lab-list' }, (all, agreement, trust) => [
-    ...(all.length ? [el('h3', { textContent: 'Experiments' }), el('ul', {}, all.map((e) => el('li', {}, [
-      el('div', {}, [el('strong', { textContent: e.title }), hint([when(e.at), e.state === 'done' ? (e.mine === null ? 'Ready. Which one is best?' : e.mine === NONE ? 'You saw no difference' : `You chose ${e.minesLetter}${e.picked ? (e.pickedLetter === e.minesLetter ? ', and so did the app' : `, the app chose ${e.pickedLetter}`) : ''}`) : e.job?.error ?? STATE[e.state] ?? e.state].filter(Boolean).join(' \u00b7 '))]),
-      button(e.state === 'done' && e.mine === null ? 'Watch and choose' : 'Open', show(e.id), { class: e.state === 'done' && e.mine === null ? 'primary' : '' }),
-    ])))] : []),
+    ...lines('Experiments', all),
     agreement.of ? hint(`You and the app chose the same version in ${agreement.same} of ${many(agreement.of, 'experiment')}.${trust.length ? ` Its reasons count as much as they were right: ${trust.slice(0, 4).map((t) => `${t.aspect.toLowerCase()} ${t.same ?? ''}${t.same !== undefined ? ` of ${t.of}` : ''}`.trim()).join(', ')}.` : ''}`) : null,
   ]);
   // One press is enough for the first one: its story and its three first lines came with the app, see src/lab/first.js.
@@ -114,7 +118,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
         versions.length ? el('ul', { class: 'plain-list' }, versions.map((v) => el('li', { textContent: `${v.letter}: ${v.label}${v.error ? `. Did not work: ${v.error}` : v.url ? '. Finished' : ''}` }))) : null];
     }
     const words = el('input', { type: 'text', maxLength: 500, placeholder: 'Why? One word is enough', 'aria-label': 'Why', value: now.note ?? '' });
-    const pick = (id) => act(async () => { x = await put(now.id, { choose: id, words: words.value }); data = await api('/api/lab'); });
+    const pick = (id) => act(async () => { x = await put(now.id, { choose: id, words: words.value }); data = await api('/api/lab'); box.scrollTop = 0; });
     const weak = (v) => (v.weak?.length ? el('ul', { class: 'plain-list' }, v.weak.slice(0, 4).map((w) => el('li', { class: 'wrong', textContent: `${w.name}${w.at?.length ? `, scene ${[...new Set(w.at)].join(', ')}` : ''}: ${w.text}` }))) : hint('Nothing wrong was found.'));
     const films = el('div', { class: `lab-versions v${versions.length}` }, versions.map((v) => el('article', { class: now.mine === v.id ? 'mine' : '' }, [
       el('div', { class: 'between' }, [el('h4', { textContent: `Version ${v.letter}` }), el('span', {}, [now.mine === v.id ? badge('Your choice') : null, told && now.picked === v.id ? badge('The app\'s choice', 'open') : null].filter(Boolean))]),
@@ -126,42 +130,57 @@ export function labWindow(box, { api, open, pilot, at = null }) {
         v.taken ? hint('It is one of your videos') : button('Put it into my videos', act(async () => { x = await put(now.id, { keep: v.id }); }), { class: 'text' }),
       ])] : []),
     ].filter(Boolean))));
-    const verdict = !told ? [
+    // Before the choice only the films, afterwards first of all what came out of it.
+    const answer = !told ? [] : [
+      el('p', { class: 'lead', role: 'status', textContent: !now.picked ? `${now.mine && now.mine !== NONE ? `You chose ${now.minesLetter}. ` : ''}The app sees no clear winner.` : now.mine === null ? `The app would take ${now.pickedLetter}.` : now.mine === NONE ? `You saw no difference. The app would take ${now.pickedLetter}.` : now.mine === now.picked ? `You and the app chose the same one: ${now.pickedLetter}.` : `You chose ${now.minesLetter}, the app would take ${now.pickedLetter}. Yours counts, and its reasons count a little less from now on.` }),
+      now.reasons?.length ? el('ul', { class: 'plain-list' }, now.reasons.map((r) => el('li', { textContent: now.picked ? `${r.for ? 'For it' : 'Against it'}: ${r.text}` : r.text }))) : null,
+      now.note ? el('p', { class: 'said', textContent: `You wrote: \u201c${now.note}\u201d` }) : null,
+      now.mine === null ? el('div', { class: 'row' }, versions.filter((v) => v.url).map((v) => button(`${v.letter} is best`, pick(v.id)))) : null,
+    ];
+    const below = !told ? [
       el('div', { class: 'row' }, [button('Play all together', () => together(films)), button('I see no difference', pick(NONE)), words]),
       hint('The app has chosen too. You see its choice after yours, so that it doesn\'t influence you.'), button('Show it without choosing', act(async () => { x = await put(now.id, { show: true }); }), { class: 'text' }),
     ] : [
-      el('p', { class: 'lead', textContent: !now.picked ? 'The app sees no clear winner.' : now.mine === null ? `The app would take ${now.pickedLetter}.` : now.mine === NONE ? `You saw no difference. The app would take ${now.pickedLetter}.` : now.mine === now.picked ? `You and the app chose the same one: ${now.pickedLetter}.` : `You chose ${now.minesLetter}, the app would take ${now.pickedLetter}. Yours counts, and its reasons count a little less from now on.` }),
-      now.reasons?.length ? el('ul', { class: 'plain-list' }, now.reasons.map((r) => el('li', { textContent: `${r.for ? 'For it' : 'Against it'}: ${r.text}` }))) : null,
-      now.note ? el('p', { class: 'said', textContent: `You wrote: \u201c${now.note}\u201d` }) : null,
+      el('div', { class: 'row' }, [button('Play all together', () => together(films)), now.mine === null ? null : button('Choose again', act(async () => { x = await put(now.id, { choose: null }); }), { class: 'quiet' })].filter(Boolean)),
       now.votes?.length ? el('details', {}, [el('summary', { textContent: 'Every comparison' }), el('table', {}, [
         el('thead', {}, [el('tr', {}, ['What', 'Compared', 'Better', 'Why'].map((textContent) => el('th', { textContent })))]),
         el('tbody', {}, now.votes.map((v) => el('tr', {}, [v.aspect, `${v.first} and ${v.second}`, v.chose ?? 'a draw', v.why ?? ''].map((textContent) => el('td', { textContent }))))),
       ])]) : null,
-      el('div', { class: 'row' }, [button('Play all together', () => together(films)), now.mine === null ? null : button('Choose again', act(async () => { x = await put(now.id, { choose: null }); }), { class: 'quiet' })].filter(Boolean)),
-      now.mine === null ? el('div', { class: 'row' }, versions.filter((v) => v.url).map((v) => button(`${v.letter} is best`, pick(v.id)))) : null,
       hint('Points and reasons are the opinion of the app. They say nothing about how many people would watch it.'),
       copier(async () => (await api(`/api/autopilot/letter?experiment=${now.id}`)).text),
     ];
-    return [...head, films, ...verdict.filter(Boolean)];
+    return [...head, ...answer, films, ...below].filter(Boolean);
   });
 
   // ---------- All of it ----------
+  const unfold = el('summary', { textContent: 'Or compare something else' });
+  const other = el('details', { class: 'lab-other', open: true }, [unfold, fresh.node]);
+  let folded = null;
   function draw() {
     if (!data) return;
     one.show(shown ? x : null);
     // A part with nothing in it stays away, or there would be an empty frame.
-    for (const p of [start, fresh, list]) p.node.hidden = !!shown || !p.node.hasChildNodes();
+    for (const p of [start, waiting, fresh, list]) p.node.hidden = !!shown || !p.node.hasChildNodes();
+    other.hidden = !!shown;
     if (shown) return;
-    start.show(data.experiments.length ? null : data.first, plan());
+    const first = data.experiments.length ? null : data.first;
+    // When there is one thing to do here, everything else is folded away. That is decided once, or it would close under somebody who is writing.
+    if (folded === null) {
+      folded = !!first || data.experiments.some((e) => e.state === 'done' && e.mine === null);
+      [other.open, unfold.hidden] = [!folded, !folded];
+    }
+    start.show(first, plan());
     fresh.show({ with: form.with, mode: form.mode, base: form.base, variable: form.variable, many: form.many, voice: form.voice, look: form.look }, variables, data.kinds, videos ?? [], data.most, data.seconds, plan(), data.claude);
-    list.show(data.experiments.map(({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job }) => ({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job: job && { error: job.error } })), data.agreement, data.trust);
+    const all = data.experiments.map(({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job }) => ({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job: job && { error: job.error } }));
+    waiting.show(all.filter(isOpen));
+    list.show(all.filter((e) => !isOpen(e)), data.agreement, data.trust);
   }
   async function look() {
     if (busy) return;
     if (shown) { const now = await api(`/api/lab/${shown}`); if (shown === now.id) x = now; } else data = await api('/api/lab');
     draw();
   }
-  box.replaceChildren(el('div', { class: 'between' }, [el('h2', { textContent: 'AI Lab' }), button('Close', () => box.close(), { class: 'quiet' })]), hint('The same video, with exactly one thing different. Nothing is posted anywhere.'), failed, start.node, one.node, fresh.node, list.node);
+  box.replaceChildren(el('div', { class: 'between' }, [el('h2', { textContent: 'AI Lab' }), button('Close', () => box.close(), { class: 'quiet' })]), hint('The same video, with exactly one thing different. Nothing is posted anywhere.'), failed, start.node, waiting.node, one.node, other, list.node);
   if (!box.open) box.showModal();
   (async () => {
     data = await api('/api/lab');

@@ -8,8 +8,8 @@ const points = (n) => (Math.round(n * 10) / 10).toString();
 const howSure = (sure) => (sure === null || sure === undefined ? '' : sure >= 0.8 ? 'quite sure' : sure >= 0.6 ? 'fairly sure' : 'only a hint');
 
 // report: see describeInspection() in src/inspect/index.js. asked: [{ id, name }] that somebody can judge. say(body): sends what they say and
-// gives the new report. busy: whether this video is being worked on.
-export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null } = {}) {
+// gives the new report. tools(): shows the free tools that could check more.
+export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null, tools = null } = {}) {
   const found = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'found').map((f) => ({ ...f, by: g.by }))).sort((a, b) => b.stops - a.stops || (b.sure ?? 0) - (a.sure ?? 0));
   const fine = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'fine'));
   const open = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'open'));
@@ -41,12 +41,13 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
     ]))) : hint('That is no proof that it is good. Have a look at what nobody could check below.'),
     found.length && !mend ? hint('None of this can be put right by making a scene again. It has to change in the story, the voice or the settings.') : null,
     el('details', {}, [
-      el('summary', { textContent: `What was checked and seems fine (${fine.length})` }),
+      el('summary', { textContent: `What was looked for and not found (${fine.length})` }),
       el('p', { textContent: fine.map((f) => f.name).join(', ') || 'Nothing.' }),
     ]),
     el('details', {}, [
       el('summary', { textContent: `What nobody could check (${open.length})` }),
       el('ul', { class: 'plain-list' }, open.map((f) => el('li', {}, [el('strong', { textContent: f.name }), f.how ? `: ${f.how}` : '']))),
+      open.some((f) => f.tool) ? (tools ? button('See the free tools', tools) : hint('The free tools are in the Autopilot, under "What it can check".')) : null,
     ]),
     el('details', {}, [
       el('summary', { textContent: 'How the points came about' }),

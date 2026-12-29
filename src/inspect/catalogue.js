@@ -5,10 +5,14 @@
 //            'plan'     compared in the plan and in the words, not in the picture
 //            'person'   nothing on this Mac can tell it reliably, which was tried. It stays open until somebody has looked. Only the town
 //                       is measured in its own 3D scene, see stage.js, and then it says 'ruler'
+//            'tool'     one of the three free tools can measure it, see src/sight/tools.js. Until somebody has fetched that one it is the same as
+//                       'person', and afterwards it says 'ruler'
 //   part     which of the nine parts of the 100 points it belongs to, see score.js
 //   stops    a video that has this does not pass, whatever its points are
 //   mistake  what it is noted as when it is made again, see public/review-words.js
 //   role     who on the team has to put it right, see src/autopilot/team.js
+import { COUNTED as TOOLS_COUNTED } from '../sight/index.js';
+
 export const CHECKS = {
   twice: { name: 'Somebody is there twice', by: 'eyes', part: 'character', stops: true, mistake: 'twice', role: 'characters' },
   stranger: { name: 'Somebody nobody planned', by: 'eyes', part: 'character', stops: true, mistake: 'twice', role: 'characters' },
@@ -21,10 +25,10 @@ export const CHECKS = {
   floating: { name: 'Things that float', by: 'person', part: 'animation', mistake: 'move', role: 'animation' },
   gone: { name: 'Something planned is not there', by: 'eyes', part: 'character', mistake: 'twice', role: 'continuity' },
   owner: { name: 'The wrong one has a thing', by: 'plan', part: 'story', mistake: 'twice', role: 'continuity' },
-  walking: { name: 'Unnatural walking', by: 'person', part: 'animation', mistake: 'move', role: 'animation' },
-  feet: { name: 'Feet that slide', by: 'person', part: 'animation', mistake: 'move', role: 'animation' },
+  walking: { name: 'Unnatural walking', by: 'tool', part: 'animation', mistake: 'move', role: 'animation' },
+  feet: { name: 'Feet that slide', by: 'tool', part: 'animation', mistake: 'move', role: 'animation' },
   touch: { name: 'Hands and things that do not really touch', by: 'person', part: 'animation', stops: true, mistake: 'move', role: 'animation' },
-  morph: { name: 'Somebody turns into somebody else', by: 'person', part: 'character', stops: true, mistake: 'look', role: 'characters' },
+  morph: { name: 'Somebody turns into somebody else', by: 'tool', part: 'character', stops: true, mistake: 'look', role: 'characters' },
   place: { name: 'The place changes', by: 'person', part: 'look', mistake: 'place', role: 'storyboard' },
   light: { name: 'The light jumps', by: 'ruler', part: 'look', mistake: 'place', role: 'camera' },
   jump: { name: 'The picture jumps or melts away', by: 'ruler', part: 'editing', mistake: 'move', role: 'editor' },
@@ -44,8 +48,16 @@ export const CHECKS = {
   ending: { name: 'An ending that does not satisfy', by: 'eyes', part: 'story', mistake: null, role: 'writer' },
 };
 
-// What Gemma's hints are called here, see hintsFrom in src/eyes.js.
-export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', look: 'clothes', thing: 'gone', gone: 'gone' };
+// What the hints of Gemma and of the tools are called here, see hintsIn in src/eyes.js.
+export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', look: 'clothes', thing: 'gone', gone: 'gone', changes: 'morph', feet: 'feet', walk: 'walking' };
+// Which tool looks for what, and what its answers are called in src/sight/index.js. only: what an answer without a fault still doesn't tell, and
+// how sure it can be at most because of that.
+export const MEASURED = {
+  face: { tool: 'faces', what: 'face' }, morph: { tool: 'faces', what: 'changes' }, gone: { tool: 'things', what: 'thing' },
+  clothes: { tool: null, what: 'clothes', only: 'Only their colours were compared.', most: 0.7 },
+  feet: { tool: 'body', what: 'feet', only: 'Small slides are not noticed.', most: 0.8 },
+  walking: { tool: 'body', what: 'walk', only: 'Only whether the legs take turns. Other strange steps are for you to see.', most: 0.6 },
+};
 
 // How often a check was right on scenes that somebody had looked at before: of those with the fault it found "found" of "bad", and of
 // those without it it still said something in "wrong" of "good". Counted with known.js on 39 scenes of three finished videos of December
@@ -70,7 +82,8 @@ export const JUDGED = { hook: null, story: null, ending: null, feeling: null };
 // ones that Gemma had written (10 of 13). story: finished stories next to damaged ones and to stories of Gemma, and Gemma's own in the order of
 // Claude (46 pairs, 7 of them without a choice). idea: ones that came with the app next to dull ones of Gemma. No person has judged these yet.
 export const CHOSE = { opening: { right: 27, of: 30 }, story: { right: 35, of: 39 }, idea: { right: 12, of: 12 } };
-export const countedFor = (id, { one = false } = {}) => { const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null); };
+// by: what a tool measured it with, a name in COUNTED of src/sight/index.js. Then its own numbers count and not those of Gemma.
+export const countedFor = (id, { one = false, by = null } = {}) => { if (by) return TOOLS_COUNTED[by] ?? null; const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null); };
 // How sure an answer of a counted check is, from 0 to 1, for an even mix of good and bad scenes. One more of each is added, so that a small
 // number of scenes never makes it certain.
 export function sureOf(id, state, how) {

@@ -9,6 +9,8 @@ import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVe
 import { describeTest, startTest, stopTest, testInShort, testRuns } from '../mactest/index.js';
 import { reportText } from '../mactest/report.js';
 import { list } from '../production/words.js';
+import { describeSight } from '../sight/table.js';
+import { bringTool, stopBringing } from '../sight/tools.js';
 import * as store from '../storage.js';
 import { LOOKS } from '../storyboard.js';
 import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
@@ -95,6 +97,13 @@ export async function autopilotRoute(m, [a, b], query, read) {
     else if (what === 'start' || what === 'again') startTest({ fresh: what === 'again' });
     else throw fail('unknown change');
     return describeTest();
+  }
+  // What the app can notice about movement, faces and things, and the three free tools for it, see src/sight. One is fetched only after a press.
+  if (a === 'sight' && m === 'GET') return describeSight();
+  if (a === 'sight' && m === 'POST') {
+    const { what, tool } = await read();
+    if (what === 'stop') await stopBringing(); else if (what === 'get') bringTool(String(tool)); else throw fail('unknown change');
+    return describeSight();
   }
   if (a === 'letter' && m === 'GET') return { text: await letter({ experiment: query.get('experiment') }) };
   if (a === 'inspections' && b && m === 'GET') return describeInspection(isThere() ? inspectionOf(b) : null) ?? (() => { throw fail('This report is not there any more.', 404); })();

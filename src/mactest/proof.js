@@ -6,7 +6,7 @@ import fs from 'node:fs';
 
 export const COUNTED_ON = 'December 29, 2026';
 // tests: the files in test/, or [file, which of its tests]. pretend: a whole run with stand-ins. real: with the real models, but not on this Mac. station: the part of
-// the test of this Mac that shows it, and shows: what it wrote down there that says the most. partly: which column shows that it works only in part.
+// the test of this Mac that shows it, and shows: what it wrote down there that says the most (only: nothing else there says anything about it). partly: which column shows that it works only in part.
 // Null means that nobody has shown it that way.
 export const PARTS = [
   { id: 'video', name: 'Autonomous job execution', tests: ['autopilot-engine', 'autopilot-server', 'autopilot-stories', 'autopilot-watch', 'making'], station: 'video', shows: 'The video is finished',
@@ -25,20 +25,25 @@ export const PARTS = [
   { id: 'stop', name: 'Emergency stop', tests: [['autopilot-engine', /emergency stop/], ['autopilot-server', /emergency stop/]], station: 'stop', shows: 'Everything ends at once', pretend: 'In the middle of filming every program was gone in less than a second, and nothing began again by itself.', real: null },
   { id: 'room', name: 'Resource management', tests: [['autopilot-engine', /limits of this Mac|stays awake|in the way|take longer/], ['engine', /behind/]], station: 'room', shows: 'The memory was enough', pretend: 'It waits when the disk is too full, on battery and when the memory is short. Nothing stayed in the memory afterwards.', real: null },
   { id: 'town', name: 'In This Town without an open page', tests: ['drawer', 'autopilot-town'], station: 'town', shows: 'The town is drawn without an open page', pretend: null, real: 'A browser without a window drew 8.4 seconds of the town with captions while no page was open.' },
-  { id: 'move', name: 'Movement: walking, feet, hands', tests: [], station: null, built: false, pretend: null, real: null },
+  { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
+    pretend: null, real: 'With three free tools: 91 of 100 scenes with somebody else (2 of 100 false alarms), 11 of 12 missing things (none of 20), 93 of 114 feet that slide (1 of 58). Hands with one finger too many: no tool notices them.' },
 ];
 
 const titles = (file) => { try { return [...fs.readFileSync(new URL(`../../test/${file}.test.js`, import.meta.url), 'utf8').matchAll(/^test\('(.*?)', /gm)].map((m) => m[1]); } catch { return []; } };
 const count = (tests) => tests.reduce((n, t) => { const [file, which = /./] = [t].flat(); return n + titles(file).filter((title) => which.test(title)).length; }, 0);
 let counted = null; // the files don't change while the app is open
 // What the test of this Mac says about it. When something did not work, that comes first.
-function onThisMac(station, shows) {
+function onThisMac(station, shows, only) {
   if (!station || ['waiting', 'working'].includes(station.state)) return null;
+  if (only) {
+    const note = station.notes.find((n) => n.name === shows);
+    return note ? { state: note.ok === null ? 'left' : note.ok ? 'ok' : 'bad', says: note.says } : null;
+  }
   const said = station.notes.find((n) => n.ok === false) ?? station.notes.find((n) => n.name === shows) ?? station.notes[0];
   return { state: station.state, says: station.error ? `It broke off: ${station.error}` : !said ? '' : said.ok ? `${said.name}. ${said.says}`.trim() : said.says };
 }
 // stations: what the test of this Mac has found out, see describeTest().
 export function describeProof(stations) {
   counted ??= Object.fromEntries(PARTS.map((p) => [p.id, count(p.tests)]));
-  return { on: COUNTED_ON, rows: PARTS.map(({ id, name, station, shows, built = true, pretend, real, partly = null }) => ({ id, name, built, partly, tests: counted[id], pretend, real, here: onThisMac(stations.find((s) => s.id === station), shows), can: !!station })) };
+  return { on: COUNTED_ON, rows: PARTS.map(({ id, name, station, shows, only = false, built = true, pretend, real, partly = null }) => ({ id, name, built, partly, tests: counted[id], pretend, real, here: onThisMac(stations.find((s) => s.id === station), shows, only), can: !!station })) };
 }
