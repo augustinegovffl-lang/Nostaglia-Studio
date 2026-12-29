@@ -85,6 +85,12 @@ export function looksOf(project, { seated = false } = {}) {
 
 // ---------- Where ----------
 const LIGHT = { red: 'under a deep red sunset sky', golden: 'in warm, golden evening light', dusk: 'in blue dusk light', misty: 'on a misty morning' };
+// The same for the picture model, which likes to turn an evening into an afternoon when it paints a picture again.
+const KEEPS = {
+  red: 'It is a late evening under a deep red sunset sky: the clouds burn in crimson and orange, and everything below lies in dark red-orange light with deep shadows',
+  golden: 'It is a late afternoon with a low sun: everything lies in warm, golden light with long shadows',
+  dusk: 'It is dusk: everything lies in dim, blue light', misty: 'It is a misty morning: everything lies in soft, pale light',
+};
 const placeIn = (text) => (/\b(hill|hills|hillside|slope|mountain)\b/i.test(text) ? 'on a quiet hillside' : 'in a quiet place outdoors');
 
 // How somebody leaves a vehicle.
@@ -283,11 +289,13 @@ export function aimPrompt(project, id, { brings = false, hero = false } = {}) {
   const looks = looksOf(project, { seated: sits });
   const [car, door] = [vehicle?.toLowerCase() ?? null, !!vehicle && sits && doors(vehicle)];
   const drawn = heroOf(project)?.drawn;
+  const light = `${KEEPS[project.options.light] ?? 'The light is a special one'}, exactly as bright or dark as in image 1.`;
   const rest = `Everything else in image 1 stays exactly the same: ${car ? `the ${car}${door ? ' with its closed door, its windscreen and its seats' : ''}, ` : ''}the ground, the grass, the hills, the sky, the light, the strong colours and the camera. There is one character${brings && PARTS[id].holds ? ' and one can' : ''} in the picture.`;
   const clean = `A clean, sharp picture. ${NO_TEXT}`;
   const stays = `${sits ? 'sits' : 'stands'} on the same spot`;
   if (id === 'near') return [
     'Image 1 is a frame of a film, enlarged and therefore soft. Paint the same frame again, sharp and full of fine detail.',
+    light,
     `${capital(who)} in it ${hero ? `is exactly the character from image 2, with the same face, hair, headwear, clothes and body shape${looks ? `: ${looks}` : ''}` : `keeps the same face, hair, headwear and clothes${looks ? `: ${looks}` : ''}`}.`,
     `${He} ${sits ? `sits in the ${car}${door ? ' behind its closed door' : ''}, ` : 'stands '}on the same spot as in image 1, as large as there and turned the same way, with ${his} arms where they are in image 1. ${He} is tired and lonely: ${his} head is a little lowered and ${his} eyes look down.`,
     `${He} stays ${drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}.`,
@@ -295,6 +303,7 @@ export function aimPrompt(project, id, { brings = false, hero = false } = {}) {
   ].join(' ');
   if (PARTS[id].ends === 'look') return [
     `Image 1 is a frame of a film. Change only one thing in it: the look on the face of ${who}.`,
+    light,
     id === 'wow' ? `${He} lifts ${his} eyes and looks straight into the camera. ${capital(his)} eyes are wide open, ${his} eyebrows are raised high and ${his} lips are a little apart. ${He} sees something wonderful and can't believe it.`
       : `${He} looks straight into the camera and smiles with ${his} whole face, with raised cheeks and shining eyes.`,
     `${capital(his)} head, hair, headwear, everything ${he} wears${brings && id === 'glad' ? `, the big can in ${his} arms` : `, ${his} arms`}, ${his} size and the spot where ${he} ${sits ? 'sits' : 'stands'} stay exactly the same.`,
@@ -302,11 +311,13 @@ export function aimPrompt(project, id, { brings = false, hero = false } = {}) {
   ].join(' ');
   if (id === 'gets') return [
     `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest${door ? `, above the door of the ${car}` : ''}, and hugs it. The can is as wide as ${his} whole chest, with its handle on top, and made of real painted metal.`,
+    light,
     `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} ${stays}.`,
     rest, `Leave out the background of image 2. ${clean}`,
   ].join(' ');
   return [
     `Image 1 is a frame of a film. Change only one thing in it: ${who} is happy now. ${He} looks straight into the camera with a wide, warm smile${brings ? `, holds the big metal can from image 2 in one arm in front of ${his} chest and waves with ${his} other hand` : ` and waves with one hand`}, raised high beside ${his} head.`,
+    light,
     `${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} ${stays}.`,
     rest, `${brings ? 'Leave out the background of image 2. ' : ''}${clean}`,
   ].join(' ');

@@ -14,13 +14,13 @@ const MODEL = path.join(here, 'models', 'rife-4.25.onnx');
 
 // Returns { moving, repeated, drawn, uneven, closer }: how many pictures should show something new, how many of them come too early or too
 // late, how many were drawn, how uneven the movement was and is, and how much closer everything has come, see the script. target, a clip
-// without sound, is only written when some were drawn. times: how many times as many pictures a second it gets. Null when nothing here can
-// do it.
-export async function smoothClip(clip, target, { times = 1 } = {}) {
+// without sound, is only written when some were drawn. times: how many times as many pictures a second it gets. walks: the camera walks in
+// it, and does so at an even pace afterwards. Null when nothing here can do it.
+export async function smoothClip(clip, target, { times = 1, walks = false } = {}) {
   if (!fs.existsSync(narratorPython())) return null;
   const look = async (model) => {
     const { width, height, fps } = await probe(clip);
-    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify({ clip, target, times, width, height, fps, model, ffmpeg: FFMPEG() }))).trim().split('\n').pop());
+    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify({ clip, target, times, walks, width, height, fps, model, ffmpeg: FFMPEG() }))).trim().split('\n').pop());
   };
   try {
     return await look(MODEL);

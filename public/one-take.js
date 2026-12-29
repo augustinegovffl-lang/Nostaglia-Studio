@@ -54,20 +54,23 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
     const paint = (props = main) => button(`Paint ${pictures(t.unpainted)}`, 'aims', props);
     const painting = t.paintMinutes ? capital(minutes(t.paintMinutes)) : 'A few minutes';
     const time = `${t.minutes ? capital(minutes(t.minutes)) : 'A few minutes'}. The app watches every clip, and films it again when a stranger walks in, the place jumps or the clothes are wrong. That can take up to three times as long.`;
+    // While they are painted, one after the other arrives below.
+    const now = run()?.kind === 'take' && ['queued', 'running'].includes(run().status) ? run().sceneId : null;
+    const arriving = /^aim/.test(now);
     if (!last && t.unpainted) return [
-      el('h2', { textContent: t.unpainted < t.parts.length ? 'Some pictures are still missing' : 'See your film before it is filmed' }),
-      el('p', { textContent: t.unpainted < t.parts.length ? 'Each picture is painted out of the one before. So when one is new, those after it are painted again too.'
+      el('h2', { textContent: arriving ? 'The app paints your film' : t.unpainted < t.parts.length ? 'Some pictures are still missing' : 'See your film before it is filmed' }),
+      el('p', { textContent: arriving ? 'One picture after the other arrives below, each painted out of the one before. Nothing is filmed yet.'
+        : t.unpainted < t.parts.length ? 'Each picture is painted out of the one before. So when one is new, those after it are painted again too.'
         : `You walk up to ${t.name ?? 'your hero'}, and it all happens in one take. First the app paints the picture that each part ends on, out of this one. You look at them, and only then something is filmed.` }),
-      el('div', { class: 'row' }, [paint()]),
+      arriving ? null : el('div', { class: 'row' }, [paint()]),
       status,
-      el('p', { class: 'hint', textContent: `${painting}. Nothing is filmed yet.` }),
-      ...choose(able),
+      ...(arriving ? [] : [el('p', { class: 'hint', textContent: `${painting}. Nothing is filmed yet.` }), ...choose(able)]),
     ];
     if (!last) return [
-      el('h2', { textContent: t.way === 'near' ? 'Do you like the pictures?' : 'Film it in one take' }),
-      el('p', { textContent: t.way === 'near' ? `The film goes through them from top to bottom, without a cut.${t.hand ? ' Your hand with the can is laid on top at the end, so it isn\'t in them.' : ''} If one isn't right, press "Paint it again" next to it.`
+      el('h2', { textContent: now && !arriving ? 'The first 5 seconds are being filmed' : t.way === 'near' ? 'Do you like the pictures?' : 'Film it in one take' }),
+      el('p', { textContent: now && !arriving ? 'The camera walks from this picture to the first one below.' : t.way === 'near' ? `The film goes through them from top to bottom, without a cut.${t.hand ? ' Your hand with the can is laid on top at the end, so it isn\'t in them.' : ''} If one isn't right, press "Paint it again" next to it.`
         : `The whole film grows out of this one picture, five seconds at a time. So there is one place, one ${t.name ?? 'hero'} and no cut.${t.hand ? ' Your hand is laid on top at the end, so the AI can\'t change it.' : ''}` }),
-      el('div', { class: 'row' }, [button(t.way === 'near' ? 'Good, film the first 5 seconds' : 'Film the first 5 seconds', coming.id, main)]),
+      now && !arriving ? null : el('div', { class: 'row' }, [button(t.way === 'near' ? 'Good, film the first 5 seconds' : 'Film the first 5 seconds', coming.id, main)]),
       status,
       el('p', { class: 'hint', textContent: `${time} Then you look at it and decide.` }),
       ...(t.way === 'near' ? [] : choose(able)),
@@ -115,13 +118,13 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
     };
     const { aim } = part;
     return el('li', { class: filming ? 'filming' : part.clip ? 'filmed' : '' }, [
-      el('div', {}, [el('strong', { textContent: part.title }), el('span', { class: 'hint', textContent: filming ? `${filming === 'picture' ? 'Painting' : 'Filming'} now` : part.clip ? 'Filmed' : part.id === t.next && !t.unpainted ? 'Next' : aim ? 'Painted' : '' })]),
+      el('div', {}, [el('strong', { textContent: part.title }), el('span', { class: 'hint', textContent: filming ? `${filming === 'picture' ? 'Painting' : 'Filming'} now` : part.clip ? 'Filmed' : part.id === t.next && !t.unpainted ? 'Next' : aim ? (aim.missed ? 'Not right yet' : 'Painted') : '' })]),
       aim ? el('a', { class: 'aim', href: aim.url, target: '_blank', rel: 'noopener' }, [el('img', { src: aim.url, alt: `The picture that "${part.title}" ends on`, loading: 'lazy' })]) : null,
       ...(open ? words(part) : [
         el('p', { textContent: part.text }),
         part.old ? el('p', { class: 'warn', textContent: 'These words are newer than the clip. Film this part again to see them.' })
           : aim?.newer ? el('p', { class: 'warn', textContent: 'This picture is newer than the clip. Film this part again to see it.' }) : null,
-        aim?.plain ? el('p', { class: 'hint', textContent: `${aim.missed ? 'No painting came out right here, so the clip ends the way the AI likes.' : 'No painting came out right here, so this is the first picture from close by.'} You can try it again.` }) : null,
+        aim?.plain ? el('p', { class: 'hint', textContent: `No painting came out right here, ${aim.missed ? 'so the clip ends the way the AI likes' : 'so this is the first picture from close by, a little softer'}. You can try it again.` }) : null,
         el('div', { class: 'row tight' }, [
           again ? quiet('Film again', () => film(part.id)) : null,
           part.paints && aim ? quiet('Paint it again', () => film(`aim-${part.id}`)) : null,

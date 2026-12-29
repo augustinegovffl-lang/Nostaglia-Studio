@@ -2,12 +2,14 @@
 pictures a second and shows each of them twice, or it moves a lot in one picture and hardly in the next. This measures how everything moves
 from picture to picture, chooses the pictures that would come in even steps, and draws the others anew in between, with RIFE, a small model
 for exactly that. The chosen ones stay as they are, also the first and the last. On request it draws even more, so that the smooth clip has
-twice as many pictures a second.
+twice as many pictures a second, or so that the camera walks at an even pace.
 
 Reads JSON on stdin:
     clip, width, height, fps   the clip
     target  where the smooth one goes, without any loss and without sound. It is only written when something had to be drawn
     times   how many times as many pictures a second it gets, 1 by default
+    walks   true when the camera walks up to something or away from it. The video model hardly moves at first and rushes at the end, so
+            the clip is slowed down there and hurried on elsewhere, until it looks like somebody who walks. It stays as long as it is
     model   RIFE, or null to only count
     ffmpeg  what reads and writes the clips
 and prints JSON:
@@ -15,7 +17,8 @@ and prints JSON:
     repeated  how many of those come too early or too late, for example because they only repeat the one before
     drawn     how many were drawn
     uneven    how much the steps differ before and after that: 0 when all are alike, 2 when every second one is missing
-    closer    how much larger everything has become since the first picture, six times a second: 1 for no change, 2 for twice as large
+    closer    how much larger everything has become since the first picture of the smooth clip, six times a second: 1 for no change, 2 for
+              twice as large
 """
 import json
 import subprocess
@@ -154,12 +157,55 @@ even = steps.copy()
 for a, b in pairs:
     even[a:b] = steps[a:b].mean(axis=0)
 
-# For every picture that is drawn, counted in pictures of the smooth clip, the two that it belongs between, and how far on it is.
 TIMES = job.get("times") or 1
+LONG = (COUNT - 1) * TIMES + 1
 gone = {n for a, b in pairs for n in range(a + 1, b)}
 rest = [n for n in range(COUNT) if n not in gone]
-between = {k: (a, b, (k / TIMES - a) / (b - a)) for a, b in zip(rest, rest[1:]) for k in range(a * TIMES + 1, b * TIMES)}
-LONG = (COUNT - 1) * TIMES + 1
+
+# ---------- The pace of somebody who walks ----------
+# How much closer everything is in every picture, once the steps are even.
+near = np.exp(np.concatenate([[0], np.cumsum([zooms(s) for s in even])])) if COUNT > 1 else np.ones(1)
+# How much slower and faster than it was filmed any moment may become.
+SLOWEST, FASTEST = 0.35, 2.4
+
+
+def mean(values, wide):
+    wide = int(wide) // 2 * 2 + 1
+    return np.convolve(np.pad(values, wide // 2, mode="edge"), np.ones(wide) / wide, mode="valid")
+
+
+def walked():
+    """When every picture of the smooth clip was filmed, in pictures of the clip."""
+    as_it_was = np.arange(LONG) / TIMES
+    far = 1 / mean(near, job["fps"] / 4)
+    way = far[-1] - far[0]
+    if not job.get("walks") or abs(np.log(far[-1] / far[0])) < np.log(1.25):
+        return as_it_was
+    # Somebody who walks sets out, keeps the same pace, and comes to a stop.
+    along = np.linspace(0, 1, LONG)
+    pace = np.minimum(1, np.minimum(along / 0.2, (1 - along) / 0.3)) + 0.02
+    wanted = np.concatenate([[0], np.cumsum((pace[1:] + pace[:-1]) / 2)])
+    done = np.maximum.accumulate((far - far[0]) / way) + np.arange(COUNT) * 1e-4
+    when = np.interp(wanted / wanted[-1], (done - done[0]) / (done[-1] - done[0]), np.arange(COUNT))
+    speed = np.diff(when) * TIMES
+    # The whole clip has to fit in again, within what is allowed.
+    low, high = 0.01, 100
+    for _ in range(60):
+        middle = (low * high) ** 0.5
+        low, high = (middle, high) if np.clip(speed * middle, SLOWEST, FASTEST).mean() < 1 else (low, middle)
+    speed = mean(np.clip(speed * low, SLOWEST, FASTEST), job["fps"] * TIMES / 3)
+    when = np.concatenate([[0], np.cumsum(speed)])
+    return when * (COUNT - 1) / when[-1]
+
+
+filmed = walked()
+# For every picture that is drawn, counted in pictures of the smooth clip, the two that it belongs between, and how far on it is.
+between = {}
+for k, n in enumerate(filmed):
+    b = int(np.searchsorted(rest, n - 1e-6))
+    a, b = rest[max(0, b - 1)], rest[b]
+    if a < n - 0.03 and n < b - 0.03:
+        between[k] = (a, b, (n - a) / (b - a))
 
 
 # How much of what there is to see in a picture, such as eyes and edges, on a small copy.
@@ -184,7 +230,7 @@ def is_ghost(image, before, after):
 
 
 made = {}
-if between and job["model"] and (pairs or TIMES > 1):
+if between and job["model"]:
     # RIFE works in steps of 64 pixels, so the edges are continued for as long as it takes.
     high, wide = -HEIGHT % 64, -WIDTH % 64
     shape = (HEIGHT + high, WIDTH + wide)
@@ -212,12 +258,12 @@ if between and job["model"] and (pairs or TIMES > 1):
 if made:
     write = subprocess.Popen([*quiet, "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(job["fps"] * TIMES), "-i", "-",
                               "-c:v", "ffv1", "-pix_fmt", "bgr0", job["target"]], stdin=subprocess.PIPE)
-    for k in range(LONG):
-        write.stdin.write((made[k] if k in made else frames[k // TIMES]).tobytes())
+    for k, n in enumerate(filmed):
+        write.stdin.write((made[k] if k in made else frames[min(COUNT - 1, int(n + (0.5 if job.get("walks") else 1e-6)))]).tobytes())
     write.stdin.close()
     if write.wait():
         sys.exit("the smooth clip could not be written")
 
-closer = np.exp(np.concatenate([[0], np.cumsum([zooms(s) for s in steps])])) if COUNT > 1 else [1]
+closer = np.interp(filmed[::TIMES] if made else np.arange(COUNT), np.arange(COUNT), near)
 print(json.dumps({"moving": int(moving.sum()), "repeated": repeated, "drawn": len(made), "uneven": [round(unevenness(steps), 2), round(unevenness(even), 2)],
                   "closer": [round(float(v), 3) for v in closer[::max(1, round(job["fps"] / 6))]]}))

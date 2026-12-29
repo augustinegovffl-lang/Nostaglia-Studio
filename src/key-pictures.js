@@ -11,7 +11,7 @@ import { heroOf } from './library.js';
 import { mediaDir } from './media.js';
 import { aimPrompt, castOf } from './one-take-story.js';
 import { canAlone, prepareRefs, wholeOf } from './parts.js';
-import { keepHead, keepPlace, matchLight } from './pixels.js';
+import { colourLike, keepHead, keepPlace } from './pixels.js';
 import { fingerprint } from './storyboard.js';
 import { TRIES } from './tries.js';
 import { FFMPEG, run } from './video.js';
@@ -28,11 +28,13 @@ export const compare = (project, frame, file, hero, more) => watchClip({ picture
 // Whether the painted hero has the film's face, and the head from the film on the painted body, if it fits.
 export const sameFace = ({ frames }) => { const [a, b] = frames.map((f) => peopleIn(f)[0]?.other ?? 0); return b < asBefore(a); };
 export const putBack = (project, file, frame, { frames }) => keepHead(at(project, file), at(project, frame), at(project, file), peopleIn(frames[0])[0], PICTURE);
+const samePlace = (seen) => (seen.frames[1].place ?? 1) >= 0.8;
 // Somebody in the same spot and the same place, in the clothes that the hero should wear, and nobody else.
 export function looksRight(seen) {
   const [before, now] = seen.frames.map((f) => peopleIn(f));
-  if (now.length > Math.max(1, before.length) || (seen.frames[1].place ?? 1) < 0.8) return false;
-  if (!before.length || !now.length) return !seen.hero;
+  if (now.length > Math.max(1, before.length) || !samePlace(seen)) return false;
+  // Not every face is one that the finder knows. Only one that was there before must not be missing.
+  if (!before.length || !now.length) return !before.length;
   const [a, b] = [before[0], now[0]];
   const moved = Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
   return moved < 0.12 && b.h / a.h > 0.7 && b.h / a.h < 1.4 && (b.wears ?? 0) < 1;
@@ -88,19 +90,17 @@ async function heroPicture(project, seated) {
 // The picture that a part goes through at its end.
 //   part    the part, see storyOf. ends: 'enlarged', 'look', 'thing' or 'first'
 //   from    what it goes on from: the first picture of the film, without the viewer's hand, or the picture of the part before
-//   first   the first picture of the film, to compare the hero with
 //   brings  whether the viewer has a can for the hero
 // Returns { file, base, made }: file is null when none came out right. Then base, on which it was to be painted, is what the next picture
 // goes on from, and the clip has to end without one. Seen from close by, base itself will do: it is right, only not as sharp.
-export async function paintAim({ project, part, from, first, brings, paint, tell, seed }) {
+export async function paintAim({ project, part, from, brings, paint, tell, seed }) {
   const who = castOf(project).name ?? 'your hero';
-  const hero = at(project, first);
   const enlarged = part.ends === 'enlarged';
   const face = await faceIn(project, from);
   // Without a face, such as an animal's, it is only as much closer as looks right for nearly everybody.
   const spot = face ?? { x: 0.35, y: 0.32, w: 0.3, h: CLOSE.face / 1.5 };
   const zoom = enlarged ? near(CLOSE.face / spot.h, CLOSE.least, CLOSE.most) : part.ends === 'look' ? CREEP : 1;
-  const base = await closer(project, from, { face: spot, zoom, ...(enlarged ? CLOSE : { x: spot.x + spot.w / 2, y: spot.y + spot.h / 2 }) });
+  const base = await closer(project, from, { face: spot, zoom, x: enlarged ? CLOSE.x : spot.x + spot.w / 2, y: enlarged ? CLOSE.y : spot.y + spot.h / 2 });
 
   const [can, own] = [brings && part.holds && part.ends !== 'look' ? await canPicture(project) : null, enlarged ? await heroPicture(project, part.seated) : null];
   const refs = [base, ...(can ? [can] : []), ...(own ? [own] : [])];
@@ -111,30 +111,42 @@ export async function paintAim({ project, part, from, first, brings, paint, tell
     const made = await paint(n ? `Painting ${what} once more, because the last picture was not right` : `Painting ${what}`, { prompt, from: refs, seed: seed + n, ...PICTURE }, raw);
     tell('Looking at the picture');
     const file = raw.replace('-raw', '');
-    if (await settle({ project, part, raw, file, base, hero, holds: !!can })) return { file, base, made };
+    if (await settle({ project, part, raw, file, base, holds: !!can })) return { file, base, made };
   }
   return { file: enlarged ? base : null, base, made: null };
 }
 
 // Keeps from a painted picture only what should be new in it, and says whether that came out right.
-async function settle({ project, part, raw, file, base, hero, holds }) {
+async function settle({ project, part, raw, file, base, holds }) {
   const [painted, below, target] = [raw, base, file].map((f) => at(project, f));
-  // From close by, everything is painted anew, because everything has to get sharp. Only the light is the one from before.
-  if (part.ends === 'enlarged' || part.ends === 'look') await matchLight(painted, below, target, PICTURE);
-  else await keepPlace(painted, below, target, { size: PICTURE });
+  // The model likes to turn a red evening into a bright day, so the light and the colours come from the picture before. Seen from another
+  // spot, those of one thing would land on another.
+  const view = canWatch() ? await compare(project, base, raw, below) : null;
+  if (view && !samePlace(view)) return false;
+  // From close by, everything is painted anew, because everything has to get sharp. Nothing large is new there, so the light can come from
+  // nearer. Later only the hero and the can are new.
+  await colourLike(painted, below, target, PICTURE, part.ends === 'enlarged' ? 0.12 : 0.25);
+  if (part.ends === 'thing' || part.ends === 'first') {
+    if ((await keepPlace(target, below, target, { size: PICTURE })).share > 0.6) return false; // hardly anything is still the place
+  }
   if (!canWatch()) return true;
-  const seen = await compare(project, base, file, hero, { ...(holds && { dressed: below, chest: false, last: target }) });
+  const seen = await compare(project, base, file, below, { ...(holds && { dressed: below, chest: false, last: target }) });
   if (!seen) return true;
   if (!looksRight(seen)) return false;
   if (part.ends === 'look') {
-    if (seen.frames[1].moves < SAME_LOOK || !sameFace(seen)) return false;
+    if (seen.frames[1].moves < SAME_LOOK || !similar(seen)) return false;
     // Nothing but the head is new. On a body that was painted again as well, the can or the sleeves would change a little.
     const [now] = peopleIn(seen.frames[1]);
     if (now) await keepHead(below, target, target, now, PICTURE);
     return true;
   }
   if (holds && seen.frames[1].there === undefined) return false;
-  return sameFace(seen) || (part.ends === 'thing' && await putBack(project, file, base, seen));
+  // A small face says little about how it looks from close by. Whoever looks at the picture sees that better.
+  if (part.ends !== 'thing') return part.ends === 'enlarged' || similar(seen);
+  return sameFace(seen) || putBack(project, file, base, seen);
 }
 // When the most that changes in a picture is less than this, in levels, the look on the face is still the one from before.
 const SAME_LOOK = 9;
+// A new look alone takes the face up to 1.25 away from the one before, and somebody looks at every picture before anything is filmed. So
+// only what is clearly somebody else is painted again.
+const similar = ({ frames }) => (peopleIn(frames[1])[0]?.other ?? 0) < 1.5;

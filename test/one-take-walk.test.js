@@ -13,6 +13,8 @@ const tools = fakeTools(dir, '{}');
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { aimPrompt, looksOf, storyOf, wordsFor } = await import('../src/one-take-story.js');
+const { inWords, judgeClip } = await import('../src/clip-check.js');
+const { looksRight, paintAim } = await import('../src/key-pictures.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -97,6 +99,119 @@ test('nobody who sits behind a door is painted with legs', () => {
     assert.equal(/one can in the picture/.test(inside), ['gets', 'glad', 'wave'].includes(id));
   }
   for (const id of ['near', 'wow', 'glad', 'wave']) assert.doesNotMatch(aimPrompt(hill, id), /image 2|\bcan\b(?!'t)/, id);
+});
+
+// ---------- Watching a clip ----------
+test('while the camera walks the place may change, but it has to arrive, and a door may not vanish in between', () => {
+  const face = { x: 0.4, y: 0.3, w: 0.2, h: 0.18, sure: 0.9, skin: 0.2, other: 0.6 };
+  const wrong = (change, part) => judgeClip({ hero: face, frames: Array.from({ length: 30 }, (_, i) => ({ faces: [face], place: 1, step: 1, ...change(i) })) }, part).problems;
+  const walks = (i) => ({ place: 1 - i * 0.02, step: 0.8, end: i > 27 ? 0.95 : 0.4 });
+  assert.deepEqual(wrong(walks, { walks: true }), []);
+  assert.deepEqual(wrong(walks, {}).map((p) => p.what), ['jump']);
+  assert.deepEqual(wrong((i) => ({ ...walks(i), step: i === 12 ? 0.4 : 0.9 }), { walks: true }), [{ what: 'jump', weight: 90, at: 2 }]);
+  const [lost] = wrong(() => ({ end: 0.5 }), { walks: true });
+  assert.deepEqual(lost, { what: 'misses', weight: 50, at: 4.8 });
+  assert.equal(inWords(lost, 'Gus'), 'it does not end the way it should');
+  const [door] = wrong((i) => ({ patch: i > 8 && i < 19 ? 12 : 1 }));
+  assert.deepEqual(door, { what: 'scene', weight: 5, at: 1.5 });
+  assert.equal(inWords(door, 'Gus'), 'something around Gus may look different for a while at 1.5 seconds');
+});
+
+const able = spawnSync('python3', ['-c', 'import cv2; assert int(cv2.__version__.split(".")[0]) >= 5']).status === 0;
+// What the script says about pictures. ends: the last of them, when nothing else is given.
+const look = (files, more = {}) => JSON.parse(spawnSync('python3', [path.join(import.meta.dirname, '..', 'scripts', 'look_at_clip.py')], { encoding: 'utf8', maxBuffer: 2 ** 24, input: JSON.stringify({ model: path.join(import.meta.dirname, '..', 'models', 'face_detection_yunet_2023mar.onnx'), hero: files[0], frames: files, ends: files.at(-1), second: 6, ...more }) }).stdout.trim().split('\n').pop()).frames;
+test('a part of the picture that turns into something else for a second is found, and a camera that creeps closer is not', { skip: !able && 'this computer has no OpenCV 5' }, () => {
+  const [place, hurt] = [path.join(dir, 'place.png'), path.join(dir, 'hurt.png')];
+  ff('-f', 'lavfi', '-i', 'color=0x506070:s=576x1024', '-vf', "geq=lum='110+60*sin(X/23)*cos(Y/31)+30*sin(X/7+Y/11)':cb='120+20*sin(Y/90)':cr=140", '-frames:v', '1', place);
+  ff('-i', place, '-vf', "drawbox=60:700:300:200:0x204020:fill", '-frames:v', '1', hurt);
+  const list = (n) => Array.from({ length: n }, (_, i) => i);
+  const frames = (hurts) => list(12).map((i) => {
+    const file = path.join(dir, `f-${hurts}-${i}.png`);
+    const wide = Math.round((576 * (1 + 0.07 * (i / 11))) / 2) * 2;
+    ff('-i', hurts && i > 1 && i < 10 ? hurt : place, '-vf', `scale=${wide}:-2,crop=576:1024`, '-frames:v', '1', file);
+    return file;
+  });
+  const [good, bad] = [look(frames(false)), look(frames(true))];
+  assert.deepEqual(good.map((f) => f.patch), list(12).map(() => 0));
+  assert.ok(bad.slice(2, 10).every((f) => f.patch > 8) && bad[0].patch === 0 && bad[11].patch === 0, String(bad.map((f) => f.patch)));
+  assert.ok(good.at(-1).end > 0.95 && good[0].end > 0.8);
+  assert.equal(look(frames(true), { walks: true })[5].patch, undefined);
+});
+
+// A face as the finder knows it, drawn with OpenCV: the colours of the skin and the cap, and how light the picture is.
+const FACE = `
+import cv2, json, sys
+import numpy as np
+for name, skin, cap, light in json.loads(sys.argv[1]):
+    y, x = np.mgrid[0:1024, 0:576]
+    base = 120 + 60 * np.sin(x / 23) * np.cos(y / 31) + 30 * np.sin(x / 7 + y / 11) + x / 12
+    im = np.clip(np.dstack([base * 0.7, base * 0.8, base]), 0, 255).astype(np.uint8)
+    dark = lambda k: tuple(int(v * k) for v in skin)
+    cv2.ellipse(im, (288, 760), (200, 200), 0, 180, 360, (60, 120, 60), -1)
+    cv2.rectangle(im, (250, 520), (326, 620), dark(0.85), -1)
+    cv2.ellipse(im, (288, 420), (105, 140), 0, 0, 360, skin, -1)
+    cv2.ellipse(im, (288, 330), (112, 75), 0, 180, 360, cap, -1)
+    for at in (246, 330):
+        cv2.ellipse(im, (at, 405), (19, 11), 0, 0, 360, (245, 245, 245), -1)
+        cv2.circle(im, (at, 405), 9, (40, 40, 60), -1)
+        cv2.ellipse(im, (at, 380), (26, 8), 0, 180, 360, (30, 40, 60), 6)
+    cv2.line(im, (288, 410), (280, 455), dark(0.75), 5)
+    cv2.line(im, (280, 455), (298, 458), dark(0.7), 5)
+    cv2.ellipse(im, (288, 497), (36, 13), 0, 0, 360, (70, 70, 170), -1)
+    im = cv2.GaussianBlur(im, (0, 0), 3).astype(float) * light
+    cv2.imwrite(name, np.clip(im, 0, 255).astype(np.uint8))
+`;
+const faces = (...all) => { const r = spawnSync('python3', ['-c', FACE, JSON.stringify(all.map(([name, ...rest]) => [path.join(dir, `${name}.png`), ...rest]))], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return all.map(([name]) => path.join(dir, `${name}.png`)); };
+
+test('the hero may also look as in the picture that the clip goes to, but not like somebody else', { skip: !able && 'this computer has no OpenCV 5' }, () => {
+  const [hero, close, stranger] = faces(['hero', [140, 175, 225], [160, 60, 40], 1], ['close', [120, 140, 235], [150, 70, 60], 1], ['stranger', [120, 175, 150], [60, 160, 40], 1]);
+  const far = (more) => look([hero, close, stranger], { hero, ends: undefined, ...more }).map((f) => f.faces[0].other);
+  const [first, painted, other] = far();
+  assert.ok(first < 0.1 && painted > 0.7 && other > 1, String([first, painted, other]));
+  const [again, now, still] = far({ ends: close });
+  assert.ok(again < 0.1 && now < 0.1 && still === other, String([again, now, still]));
+});
+
+test('of a painted picture only what is clearly wrong is turned down', () => {
+  const face = { x: 0.4, y: 0.3, w: 0.2, h: 0.18, sure: 0.9, skin: 0.2, other: 0.6 };
+  const right = (before, now, place = 0.95) => looksRight({ hero: face, frames: [{ faces: before, place: 1 }, { faces: now, place }] });
+  assert.ok(right([face], [face]));
+  assert.ok(right([], []) && right([], [face]), 'the finder does not know every face');
+  assert.ok(!right([face], []), 'but a face that was there has to stay');
+  assert.ok(!right([face], [face], 0.4), 'another place');
+  assert.ok(!right([face], [{ ...face, x: 0.6 }]), 'another spot');
+  assert.ok(!right([face], [face, { ...face, x: 0.05 }]), 'somebody else as well');
+  assert.ok(!right([face], [{ ...face, wears: 1.3 }]), 'other clothes');
+});
+
+test('a painting from another spot is painted again, and the light of the evening comes back into one that is right', { skip: !able && 'this computer has no OpenCV 5' }, async () => {
+  const python = path.join(process.env.NOSTALGIA_LOCAL_DIR, 'voice', 'venv', 'bin', 'python');
+  fs.mkdirSync(path.dirname(python), { recursive: true });
+  fs.writeFileSync(python, '#!/bin/sh\nexec python3 "$@"\n', { mode: 0o755 });
+  const project = { ...hill, id: 'painting' };
+  const folder = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', project.id, 'media');
+  fs.mkdirSync(folder, { recursive: true });
+  const [evening] = faces(['evening', [100, 130, 190], [120, 50, 40], 0.6]);
+  ff('-i', evening, '-vf', 'scale=1008:1792', '-frames:v', '1', path.join(folder, 'first.png'));
+  const asked = [];
+  const paint = async (says, { from, seed }, raw) => {
+    asked.push({ says, seed });
+    // At first it is seen from the other side, and then as it should be, only that it is day.
+    ff('-i', path.join(folder, from[0]), '-vf', `${asked.length === 1 ? 'hflip,' : ''}eq=gamma=1.7:saturation=0.6`, '-frames:v', '1', path.join(folder, raw));
+    return { seed };
+  };
+  try {
+    const seen = await paintAim({ project, part: { id: 'near', ends: 'enlarged', seated: true }, from: 'first.png', brings: false, paint, tell: () => {}, seed: 7 });
+    assert.deepEqual(asked.map((a) => a.seed), [7, 8]);
+    assert.match(asked[1].says, /once more, because the last picture was not right/);
+    assert.equal(seen.made.seed, 8);
+    const [then, now, day] = [seen.base, seen.file, seen.file.replace('aim-', 'aim-raw-')].map((f) => colourAt(path.join(folder, f), 0, 120, 1500));
+    assert.ok(day.some((v, i) => v - then[i] > 25), `${day} ${then}`);
+    assert.ok(now.every((v, i) => Math.abs(v - then[i]) < 10), `${now} ${then}`);
+  } finally {
+    // The other tests film without anything that looks at the clips.
+    fs.rmSync(python);
+  }
 });
 
 // ---------- Painting and filming ----------

@@ -185,7 +185,7 @@ summary { cursor: pointer; }
 .story .row.tight { gap: 0.9rem; flex-wrap: wrap; font-size: 0.87rem; }
 .story .row.tight:empty { display: none; }
 .story li::after { content: ''; display: block; clear: both; }
-.story .aim { float: left; width: 5.5rem; margin: 0.3rem 0.9rem 0.3rem 0; }
+.story .aim { float: left; width: 8rem; margin: 0.3rem 0.9rem 0.3rem 0; }
 .story .aim img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; }
 #rest:not(.card) > summary { display: none; }
 #rest.card { margin-top: 1rem; }
