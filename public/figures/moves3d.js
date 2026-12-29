@@ -31,7 +31,7 @@ function curve(points, x) {
 const FOOT = [[0, 16], [0.09, 1], [0.34, -1], [0.5, -16], [0.62, -40], [0.74, -36], [0.88, 2], [0.95, 14]];
 
 // body: the parts of the figure (see figure3d.js), in the pose of the file. Everything is said as seen from the figure: x to its left, y up, z ahead.
-export function movesFor({ body, hands: palms, close, placeOf, spinOf, spin, still, stand }) {
+export function movesFor({ body, hands: palms, close, wide, placeOf, spinOf, spin, still, stand }) {
   const home = stand.position.clone();
   const all = [body.hips, ...body.chest, body.neck, body.head, ...SIDES.flatMap((s) => ['upper', 'fore', 'hand', 'thigh', 'shin', 'foot', 'toe'].map((part) => body[s][part])), ...SIDES.flatMap((s) => palms[s]?.bones ?? [])].filter(Boolean);
   const usual = all.map((n) => [n, n.quaternion.clone()]);
@@ -49,6 +49,14 @@ export function movesFor({ body, hands: palms, close, placeOf, spinOf, spin, sti
   const leg = (legOf('left') + legOf('right')) / 2;
   for (const s of SIDES) limbs[s].ball = Math.min(Math.max(limbs[s].ball, 0.1 * leg), 0.35 * leg);
   const upright = (placeOf(body.left.thigh).y + placeOf(body.right.thigh).y) / 2;
+
+  // How far an arm has to hang away from the body so that it isn't inside of it, as an angle, and how far to the side a waving hand is beside the head.
+  const arm = (armOf('left') + armOf('right')) / 2;
+  const [shoulder, aside] = [(placeOf(body.left.upper).y + placeOf(body.right.upper).y) / 2, (placeOf(body.left.upper).x - placeOf(body.right.upper).x) / 2];
+  let away = 0;
+  for (let down = 0.55; down <= 1.1; down += 0.1) away = Math.max(away, Math.atan2(wide(shoulder - (down + 0.05) * arm, shoulder - (down - 0.05) * arm) + 0.09 * arm - aside, down * arm));
+  away = Math.min(away, 0.95);
+  const beside = Math.min(0.78, Math.max(0.42, (wide(shoulder + 0.35 * arm, shoulder + arm) + 0.12 * arm - aside) / arm + 0.15));
 
   // Points a limb somewhere, from the way it lies now.
   const wayOf = ({ node, way }) => way.clone().applyQuaternion(spinOf(node).multiply(still.get(node).spin.clone().invert()));
@@ -99,7 +107,8 @@ export function movesFor({ body, hands: palms, close, placeOf, spinOf, spin, sti
 
   const ground = (s) => limbs[s].ankle.y;
   const flat = (s) => ({ x: limbs[s].ankle.x, y: ground(s), z: 0, pitch: 0 });
-  const hanging = (s, more = 0) => ({ to: V(OUT[s] * 0.15, -0.972, 0.08 + more), pole: V(OUT[s] * 0.35, 0, -1) });
+  const out = Math.max(0.153, away);
+  const hanging = (s, more = 0) => ({ to: V(OUT[s] * 0.984 * Math.sin(out), -0.984 * Math.cos(out), 0.08 + more), pole: V(OUT[s] * 0.35, 0, -1) });
   const mix = (a, b, x) => ({ to: a.to.clone().lerp(b.to, x), pole: a.pole.clone().lerp(b.pole, x), palm: lerp(a.palm ?? 0, b.palm ?? 0, x), grip: lerp(a.grip ?? 0.2, b.grip ?? 0.2, x) });
   const mixFeet = (a, b, x, up = 0) => Object.fromEntries(SIDES.map((s) => [s, { x: lerp(a[s].x, b[s].x, x), y: lerp(a[s].y, b[s].y, x) + (s === 'left' ? up : 0), z: lerp(a[s].z, b[s].z, x), pitch: lerp(a[s].pitch, b[s].pitch, x), toes: lerp(a[s].toes ?? 0, b[s].toes ?? 0, x) }]));
   const both = (make) => ({ left: make('left'), right: make('right') });
@@ -139,8 +148,8 @@ export function movesFor({ body, hands: palms, close, placeOf, spinOf, spin, sti
       const [now, long] = [s === 'left' ? step : -step, armOf(s)];
       const swing = (2 - 19 * now) * RAD;
       const bend = swing + (15 - 7 * now) * RAD;
-      const part = (angle, out) => V(OUT[s] * Math.sin(out), -Math.cos(angle) * Math.cos(out), Math.sin(angle) * Math.cos(out));
-      return { to: part(swing, 0.15).multiplyScalar(one.upper.long / long).addScaledVector(part(bend, 0.03), one.fore.long / long), pole: V(OUT[s] * 0.25, 0, -1) };
+      const part = (angle, side) => V(OUT[s] * Math.sin(side), -Math.cos(angle) * Math.cos(side), Math.sin(angle) * Math.cos(side));
+      return { to: part(swing, out).multiplyScalar(one.upper.long / long).addScaledVector(part(bend, Math.max(0.03, away)), one.fore.long / long), pole: V(OUT[s] * 0.25, 0, -1) };
     });
     return {
       hip: { x: 0.018 * side * leg, y: leg * (0.975 + 0.017 * Math.cos((p - 0.3) * 2 * TURN)) + (ground('left') + ground('right')) / 2, z: 0 },
@@ -166,7 +175,7 @@ export function movesFor({ body, hands: palms, close, placeOf, spinOf, spin, sti
     Walks: walking,
     'Waves goodbye': (t, loop) => changed(t, loop ? 1 : Math.min(smooth(t / 0.7), smooth((3.2 - t) / 0.7)), {
       chest: tilt(0, 2, 2), head: tilt(0, 0, 2.5),
-      hands: { right: { to: V(-0.42 + 0.15 * Math.sin((t / 0.8) * TURN), 0.62, 0.28), pole: V(-1, -0.8, 0.05), palm: 80, grip: 0.04 } },
+      hands: { right: { to: V(-beside + 0.15 * Math.sin((t / 0.8) * TURN), Math.min(0.62, Math.sqrt(Math.max(0.09, 0.8 - (beside + 0.1) ** 2))), 0.28), pole: V(-1, -0.8, 0.05), palm: 80, grip: 0.04 } },
     }),
     'Reaches forward': (t, loop) => changed(t, once(t, loop, 1), { hip: { z: 0.02 * leg }, chest: tilt(9, 7, 0), head: tilt(6, 0, 0), hands: { right: { to: V(0.04, -0.22, 0.87), pole: V(-0.5, -1, -0.1), palm: 75, grip: 0.12 } } }),
     Sits: (t, loop) => changed(t, once(t, loop, 1.4), { ...seat(), chest: tilt(-3 - breath(t) * 0.6, 0, 0), hands: both((s) => ({ to: V(-OUT[s] * 0.02, -0.65, 0.5), pole: V(OUT[s], 0, -0.6), palm: OUT[s] * 75, grip: 0.15 })) }),

@@ -28,8 +28,8 @@ async function fetched(url) {
 // by themselves. Gives { object, size, info, set, toward, here, hold, dispose }:
 //   object   a THREE.Group. Move it, turn it and scale it. Its feet are at y = 0, and 1 is one metre, as the file says
 //   size     { x, y, z } in the pose that it has in the file
-//   info     { clips: [{ name, seconds, pace, made }], bones, head, eyes, expressions, feelings, can, arm, metres, wheels, credit, missing }
-//            pace: metres in a second. Moved forward as fast as that, its feet don't slide. made: a movement of the app, not of the file.
+//   info     { clips: [{ name, label, seconds, pace, made }], bones, head, eyes, expressions, feelings, can, arm, metres, wheels, credit, missing }
+//            label: its name as somebody would say it. pace: metres in a second. Moved forward as fast as that, its feet don't slide. made: a movement of the app, not of the file.
 //            arm: how far it can reach from its shoulder, in metres. metres: how long one unit of the file most likely is, 1 for nearly all, 0.01 for a
 //            body that would be 180 metres tall. The figure stays as the file says, scale the object with it
 //   set      see below
@@ -175,14 +175,14 @@ function build(gltf, json, lost) {
   }
 
   // ---------- The movements in the file ----------
-  const clips = clipsOf(json).map(({ name, seconds }, i) => {
+  const clips = clipsOf(json).map(({ name, label, seconds }, i) => {
     const tracks = gltf.animations[i].tracks.map((track) => {
       const { nodeName, propertyName } = THREE.PropertyBinding.parseTrackName(track.name);
       const node = THREE.PropertyBinding.findNode(root, nodeName);
       const values = new Float32Array(track.getValueSize());
       return node && { node, what: propertyName, values, reader: track.createInterpolant(values) };
     }).filter(Boolean);
-    return { name, seconds: seconds || gltf.animations[i].duration, tracks };
+    return { name, label, seconds: seconds || gltf.animations[i].duration, tracks };
   });
   const quat = new THREE.Quaternion();
   const vec = new THREE.Vector3();
@@ -205,7 +205,7 @@ function build(gltf, json, lost) {
   // A movement that walks away from its place stays there, because the scene decides where somebody goes. And where the feet go under the floor,
   // or hang above it, everything is lifted or lowered.
   for (const clip of clips) {
-    const from = clip.tracks.find(({ node, what }) => what === 'position' && (node === body.hips || !joints.length || !node.parent?.isBone))?.node ?? body.hips;
+    const from = body.hips ?? clip.tracks.find(({ node, what }) => what === 'position' && (!joints.length || !node.parent?.isBone))?.node;
     const at = (t) => { back(); play(clip, t); return from ? placeOf(from) : new THREE.Vector3(); };
     const gone = at(clip.seconds).sub(at(0)).setY(0);
     clip.gone = gone.length() > 0.12 * tall ? gone : null;
@@ -288,10 +288,36 @@ function build(gltf, json, lost) {
   }
 
   // ---------- The movements that the app knows by itself ----------
-  const taught = isBody(json, found) ? movesFor({ body, hands, close, placeOf, spinOf, spin, still, stand }) : null;
+  // How wide the body is between two heights, without its arms: a round belly or a big head must not have an arm in it.
+  function outline() {
+    back();
+    object.updateMatrixWorld(true);
+    const arms = new Set();
+    for (const s of ['left', 'right']) (body[s].collar ?? body[s].upper)?.traverse((o) => arms.add(o));
+    const steps = new Float32Array(60);
+    const v = new THREE.Vector3();
+    for (const mesh of meshes) {
+      const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+      if (arms.has(mesh)) continue;
+      for (let i = 0; i < position.count; i += Math.max(1, Math.floor(position.count / 6000))) {
+        if (mesh.isSkinnedMesh) {
+          let most = 0;
+          for (let k = 1; k < 4; k += 1) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, most)) most = k;
+          if (arms.has(mesh.skeleton.bones[skinIndex.getComponent(i, most)])) continue;
+        }
+        mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+        const step = clamp(Math.floor((v.y / tall) * 60), 0, 59);
+        steps[step] = Math.max(steps[step], Math.abs(v.x));
+      }
+    }
+    // Large boxes have points only at their corners, so a gap is as wide as what is above and below it.
+    for (let i = 1; i < 59; i += 1) if (!steps[i]) { let k = i; while (k < 59 && !steps[k]) k += 1; steps[i] = Math.min(steps[i - 1], steps[k] || steps[i - 1]); }
+    return (low, high) => { let most = 0; for (let i = clamp(Math.floor((low / tall) * 60), 0, 59); i <= clamp(Math.floor((high / tall) * 60), 0, 59); i += 1) most = Math.max(most, steps[i]); return most; };
+  }
+  const taught = isBody(json, found) ? movesFor({ body, hands, close, wide: outline(), placeOf, spinOf, spin, still, stand }) : null;
   if (taught) { back(); taught.show('Stands', 0); for (const { node } of rest) hanging.set(node, spinOf(node.parent)); back(); }
   const own = new Map(clips.map((c) => [c.name, c]));
-  const made = taught ? Object.entries(MOVES).map(([name, { seconds, pace = 0 }]) => ({ name, seconds, pace: pace * taught.leg, made: true })) : [];
+  const made = taught ? Object.entries(MOVES).map(([name, { seconds, pace = 0 }]) => ({ name, label: name, seconds, pace: pace * taught.leg, made: true })) : [];
   const nameOf = (clip) => (typeof clip === 'number' ? clips[clip]?.name : clip);
   const local = (t, seconds, loop) => (seconds <= 0 ? 0 : loop ? ((t % seconds) + seconds) % seconds : clamp(t, 0, seconds));
   function show(name, t, { loop = true, travel = false }, much = 1, only = null) {
@@ -362,7 +388,7 @@ function build(gltf, json, lost) {
 
   set(0);
   const info = {
-    clips: [...clips.map(({ name, seconds, pace }) => ({ name, seconds, pace })), ...made],
+    clips: [...clips.map(({ name, label, seconds, pace }) => ({ name, label, seconds, pace })), ...made],
     bones: bonesOf(json), head: found.head === undefined ? null : names[found.head], eyes: [found.left.eye, found.right.eye].filter((i) => i !== undefined).map((i) => names[i]),
     expressions: shapes, feelings: Object.keys(feelings), wheels: found.wheels.map((i) => names[i]), credit: creditOf(json),
     can: { look: !!body.head, eyes: eyes.length > 0 || !!gaze, blink: !!blink, mouth: !!mouth || !!body.jaw, feelings: Object.keys(feelings).length > 0, move: clips.length > 0 || made.length > 0, reach: !!taught && Object.keys(hands).length > 0, grip: Object.values(hands).some((h) => h.fingers.length), roll: wheels.length > 0 },

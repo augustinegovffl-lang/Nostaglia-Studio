@@ -57,6 +57,10 @@ test('the app says what is in a file, without a browser', () => {
   for (const faces of [90, 180, -90]) near(readFigure(robot({ faces, twisted: true }).glb()).size.x, 1.76, 0.001, `width at ${faces}`);
   // Made in centimetres.
   assert.equal(readFigure(robot({ big: 100 }).glb()).metres, 0.01);
+  // Names of movements as somebody would say them.
+  const called = readFigure(robot().glb((json) => { json.animations.forEach((clip, i) => { clip.name = ['Armature|walk_cycle|BaseLayer', 'Armature|mixamo.com|Layer0', 'mixamo.com', 'SittingIdle'][i]; }); })).clips;
+  assert.deepEqual(called.map((c) => c.label), ['Walk cycle', 'Movement 2', 'Movement 3', 'Sitting idle']);
+  assert.equal(called[0].name, 'Armature|walk_cycle|BaseLayer');
   // What isn't in there is said, and what the app can do about it.
   const plain = readFigure(robot({ clips: false, face: false, eyes: false }).glb());
   assert.ok(plain.moves.includes('Walks') && plain.can.move && !plain.can.blink);
@@ -257,6 +261,37 @@ test('it sits, kneels, waves and reaches as somebody does, and goes there from s
   assert.ok(bent[0].z - bent[1].z > 0.2 && Math.abs(bent[0].y - bent[1].y) < 0.12);
   // A file with other movements keeps its own names, the app adds its own.
   assert.deepEqual(figure.info.clips.map((c) => c.made), Array(7).fill(true));
+});
+
+test('the arms stay out of a round belly, and a waving hand out of a big head', async () => {
+  const [slim, round] = [await load(robot({ clips: false }).glb()), await load(robot({ clips: false, twisted: true, belly: 0.3, skull: 0.24 }).glb())];
+  const hand = (figure, t, state) => { figure.set(t, state); return place(figure, R('Hand')); };
+  assert.ok(Math.abs(hand(slim, 0, {}).x) < 0.31, 'somebody slim lets them hang');
+  assert.ok(Math.abs(hand(round, 0, {}).x) > 0.32, `${hand(round, 0, {}).x}`);
+  for (const t of [0, 0.3, 0.8]) assert.ok(Math.abs(hand(round, t, { clip: 'Walks' }).x) > 0.31, `walks at ${t}`);
+  for (const t of [0, 0.2, 0.4, 0.6]) assert.ok(Math.abs(hand(round, t, { clip: 'Waves goodbye' }).x) > 0.25, `waves at ${t}`);
+});
+
+test('a skeleton under a part that is turned and small, as many programs save it', async () => {
+  // Lying on its back and counted in centimetres, with one part above it that puts both right.
+  const file = robot({ clips: false, big: 100, twisted: true }).glb((json) => {
+    const quarter = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2);
+    const hips = json.nodes[json.skins[0].joints[0]];
+    hips.translation = V(...hips.translation).applyQuaternion(quarter).toArray();
+    hips.rotation = quarter.clone().multiply(new THREE.Quaternion(...hips.rotation)).toArray();
+    json.nodes.push({ name: 'Armature', rotation: quarter.clone().invert().toArray(), scale: [0.01, 0.01, 0.01], children: [json.skins[0].joints[0]] });
+    json.scenes[0].nodes[0] = json.nodes.length - 1;
+  });
+  const [figure, plain] = [await load(file), await load(robot({ clips: false }).glb())];
+  near(figure.size.y, 1.82, 0.001, 'height'); near(readFigure(file).size.y, 1.82, 0.001, 'height on the server');
+  assert.equal(figure.info.metres, 1);
+  for (const [t, state] of [[0, {}], [0.4, { clip: 'Walks' }], [1, { clip: 'Sits' }], [0, { reach: { left: { to: [0.1, 1.4, 0.3] } }, look: { yaw: 30 } }]]) {
+    figure.set(t, state); plain.set(t, state);
+    for (const name of [L('Hand'), R('Foot'), 'mixamorig:Head', L('Eye')]) at(place(figure, name), place(plain, name), 0.004, `${name} ${JSON.stringify(state)}`);
+  }
+  const thing = new THREE.Object3D();
+  figure.hold(thing, 'left', { hangs: true }); figure.set(0, {});
+  near(thing.getWorldScale(V()).x, 1, 1e-6, 'what it holds keeps its size');
 });
 
 test('a hand comes to a point, closes, and holds a thing', async () => {

@@ -280,9 +280,15 @@ export function aheadOf(json, roles = rolesOf(json)) {
 export const metresFor = (tall, body) => (!body || (tall > 0.3 && tall < 5) ? 1 : [0.01, 0.0254, 0.001, 0.3048, 100].find((m) => tall * m > 0.8 && tall * m < 2.6) ?? 1);
 
 // ---------- Its movements and its face ----------
+// "Armature|walk_cycle|BaseLayer" is a walk cycle. A name that only says which program made it is no name.
+function labelOf(name, i) {
+  const said = name.split('|').map((part) => part.trim()).filter((part) => part && !/^(armature|rig|root|scene|animation|anim|mixamo\.com|(base ?)?layer ?\d*|take ?\d*)$/i.test(part)).at(-1);
+  const words = said?.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : `Movement ${i + 1}`;
+}
 export function clipsOf(json) {
   return named(json.animations, 'Movement').map((name, i) => ({
-    name, seconds: Math.max(0, ...list(json.animations[i].samplers).map((s) => json.accessors?.[s.input]?.max?.[0] ?? 0)),
+    name, label: labelOf(name, i), seconds: Math.max(0, ...list(json.animations[i].samplers).map((s) => json.accessors?.[s.input]?.max?.[0] ?? 0)),
   }));
 }
 // The shapes that a face (or anything else) can take, for every mesh: [['smile', 'blink'], …]
