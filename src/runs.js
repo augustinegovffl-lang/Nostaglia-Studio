@@ -328,7 +328,7 @@ function change(run, edit) {
 async function perform(run) {
   const compare = ['picture', 'clip'].includes(run.kind) && !run.compare && !run.ask ? toCompare(run) : null;
   try {
-    await work(run);
+    return await work(run);
   } finally {
     compare?.();
   }
@@ -355,8 +355,8 @@ function toCompare({ projectId, sceneId }) {
 async function work(run) {
   if (run.kind === 'own') return dress(run);
   if (run.kind === 'write') {
-    await write(run);
-    if (!run.then) return;
+    const wrote = await write(run);
+    if (!run.then) return wrote;
     run.kind = run.then;
     keepLine();
   }
@@ -722,6 +722,8 @@ async function write(run) {
   });
   // A template or half a story is only a starting point, so don't spend an hour turning it into a video.
   if (short) run.then = null;
+  // For the Autopilot, which has it written again then: what is wrong with it.
+  return { short, faults: (written.found ?? []).filter((f) => f.short).map((f) => f.text), why: short ? reason : null };
 }
 
 // How the story of a video is built. Two videos of one kind in a row are not built alike, and somebody who asks for a new story gets one

@@ -146,7 +146,7 @@ async function workOn(job) {
       } catch (err) {
         if (!(err instanceof Back) || me.halt) throw err;
         note(`Back to "${kind.steps.find((s) => s.id === err.step).name}": ${err.wish}`, { job: job.id });
-        sendBack(jobOf(job.id), err.step, err.wish);
+        sendBack(jobOf(job.id), err.step, err.wish, 'step');
       }
     }
     edit('jobs', job.id, { state: 'done', ended: now(), step: null, note: null });
@@ -246,7 +246,8 @@ function handsOf(me, step) {
     check,
     // How often a step was done again, because a person or a later step wanted that, and what should be different.
     turns: (name = step.id) => turnsOf(me.id, name),
-    wishes: (name = step.id) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name).map((w) => w.text),
+    // by: 'person' or 'step', when only one of the two counts.
+    wishes: (name = step.id, by = null) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name && (!by || w.by === by)).map((w) => w.text),
     limits: () => limitsNow(),
     cost: ({ dollars = 0, credits = 0 }) => { me.cost = { dollars: (me.cost?.dollars ?? 0) + dollars, credits: (me.cost?.credits ?? 0) + credits }; },
     // Has a video worked on. Somebody else may still be busy with it.
@@ -329,17 +330,17 @@ export function answer(id, { yes, words = '', pick = null }) {
   if (job.state !== 'asking' || !step?.asks) throw fail('This job doesn\'t wait for an answer.', 409);
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
   if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick }, ended: now() });
-  else sendBack(job, step.back ?? step.id, said);
+  else sendBack(job, step.back ?? step.id, said, 'person');
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
 const turnsOf = (id, name) => jobOf(id)?.wants.turns?.[name] ?? 0;
 // Everything from this step on is done again.
-function sendBack(job, name, wish) {
+function sendBack(job, name, wish, by) {
   const { steps } = kinds[job.kind];
   const from = steps.findIndex((s) => s.id === name);
   together(() => {
-    const wants = { ...job.wants, turns: { ...job.wants.turns, [name]: turnsOf(job.id, name) + 1 }, wishes: [...(job.wants.wishes ?? []), ...(wish ? [{ step: name, text: wish }] : [])] };
+    const wants = { ...job.wants, turns: { ...job.wants.turns, [name]: turnsOf(job.id, name) + 1 }, wishes: [...(job.wants.wishes ?? []), ...(wish ? [{ step: name, text: wish, by }] : [])] };
     edit('jobs', job.id, { wants });
     for (const step of steps.slice(from)) if (stepOf(job.id, step.id)) setStep(job.id, step.id, { state: 'waiting', gave: null, tries: 0, error: null, ended: null });
   });

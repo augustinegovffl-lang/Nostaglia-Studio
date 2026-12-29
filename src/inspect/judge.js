@@ -18,6 +18,7 @@ const SCROLLS = 'You scroll through short videos on your phone, and you swipe aw
 export const WHOLE = {
   opening: `${SCROLLS} Two videos begin with these words. Which one do you go on watching?`,
   story: `${SCROLLS} You hear the words of two videos. Which one do you watch to the end?`,
+  idea: `${SCROLLS} Two videos are about these things. Which one do you want to see?`,
 };
 
 // What was said, sentence by sentence, or scene by scene when it is known when they begin.
