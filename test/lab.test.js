@@ -224,8 +224,12 @@ test('by itself it tries out the weakest part of a video that nobody has tried a
   const { saveProject } = await import('../src/storage.js');
   saveProject({ ...project, from: 'autopilot' });
   const report = { findings: {}, score: { parts: [{ id: 'editing', points: 4, of: 10 }, { id: 'sound', points: 4, of: 5 }, { id: 'voice', points: 0, of: 0 }] } };
-  add('inspections', { id: 'i1', at: new Date().toISOString(), project: project.id, file: 'x', mode: 'cartoon', title: 'x', by_rules: 1, seconds: 1, report, percent: 55, band: 'weak', critical: 0 });
+  add('inspections', { id: 'i1', at: new Date().toISOString(), project: project.id, file: 'x', mode: 'cartoon', title: 'x', by_rules: 1, seconds: 1, report, percent: null, band: 'open', critical: 0 });
   assert.deepEqual(await nextExperiment(), { base: project.id, variable: 'pace', many: 2 });
+  // After the same thing twice in a row it is the turn of the next weak part.
+  for (const n of [1, 2]) add('experiments', { id: `e${n}`, at: new Date(Date.now() + n * 1000).toISOString(), title: 'x', wants: {}, variable: 'pace', state: 'done' });
+  assert.equal((await nextExperiment()).variable, 'sound');
+  change("DELETE FROM experiments WHERE id IN ('e1', 'e2')");
 });
 
 test('only versions that nobody chose can be deleted, only by a press, and what was learned from them stays', async () => {

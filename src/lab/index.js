@@ -366,13 +366,16 @@ const TRY = { hook: 'hook', editing: 'pace', animation: 'camera', sound: 'sound'
 export async function nextExperiment() {
   if (!isThere()) return null;
   const tried = new Set(all('SELECT wants FROM experiments').map((x) => x.wants?.base).filter(Boolean));
-  for (const row of all('SELECT * FROM inspections WHERE experiment IS NULL AND percent IS NOT NULL ORDER BY at DESC LIMIT 6')) {
+  const [last, before] = all('SELECT variable FROM experiments ORDER BY at DESC LIMIT 2').map((x) => x.variable);
+  const enough = last === before ? last : null; // the same thing twice in a row, so another one gets its turn when it can
+  for (const row of all('SELECT * FROM inspections WHERE experiment IS NULL ORDER BY at DESC LIMIT 6')) {
     const project = store.getProject(row.project);
     if (!project || tried.has(project.id) || project.from !== 'autopilot' || (isStage(project.options) && !pageIsOpen())) continue;
     const weak = weakStory(row).some((f) => f.id === 'hook') ? 'hook' : null;
     const parts = row.report.score.parts.filter((p) => p.of > 0 && TRY[p.id]).sort((a, b) => a.points / a.of - b.points / b.of).map((p) => TRY[p.id]);
     const more = await around(project, modeIn(project));
-    const variable = [weak, ...parts].filter(Boolean).find((v) => !whyNotVary(v, project, more));
+    const can = [weak, ...parts].filter((v) => v && !whyNotVary(v, project, more));
+    const variable = can.find((v) => v !== enough) ?? can[0];
     if (variable) return { base: project.id, variable, many: 2 };
   }
   return null;
