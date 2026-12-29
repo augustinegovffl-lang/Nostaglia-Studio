@@ -601,6 +601,7 @@ test('through the viewer\'s own eyes, a thing is not painted twice because it is
   const at = (start, more = {}, o = { firstPerson: true }) => pictureOf(plan({ who: [], start, ...more }), o);
   assert.match(at('The old red phone stands on the small dark table, right in front of me at the height of my eyes. A clock hangs above it.'), /^The old red phone stands on the small dark table\. A clock hangs above it\./);
   assert.match(at('A lamp glows.', { things: [{ what: 'a brown dog', where: 'on the carpet, right in front of me' }] }), /A brown dog on the carpet\. /);
+  assert.match(at('I look out. Right in front of me, two big black shoes stand on the carpet.'), /^I look out\. Two big black shoes stand on the carpet\./);
   assert.match(at('The old red phone stands right in front of me, and my small hand reaches for it.'), /right in front of me, and my small hand/);
   assert.match(at('Dad kneels right in front of me.', { who: ['Dad'] }), /kneels right in front of me/);
 });
@@ -636,8 +637,8 @@ test('a closer scene copies from a closer part of the place', async () => {
   for (const [what, where] of [['a round wall clock', 'on the wall'], ['a small brass bell', 'in my hand beside the door'], ['a white plate', 'in front of the door'], ['an old red phone', 'on the wall']]) assert.equal(detail(what, where).files.length, 1, what);
   assert.equal(detail('a round brass bell', 'beside the door', { size: 'medium' }).files.length, 1, 'from further away the house is seen as well');
   // Through the viewer's own eyes: with their hands in it, the scene is closer than the picture of the place.
-  const mine = (visual, firstPerson = true) => referencesFor({ ...hall, options: { look: 'film', firstPerson } }, { visual: `${visual} The place is the hall.`, plan: { size: 'medium', things: [], who: [] } }).near;
-  assert.deepEqual(mine('A red cord is wound around one finger of my small hand.'), [true]);
+  const mine = (visual, firstPerson = true, size = 'medium') => referencesFor({ ...hall, options: { look: 'film', firstPerson } }, { visual: `${visual} The place is the hall.`, plan: { size, things: [], who: [] } }).near;
+  for (const size of ['medium', 'close']) assert.deepEqual(mine('A red cord is wound around one finger of my small hand.', true, size), [true]);
   assert.deepEqual(mine('The old red phone stands on its table.'), [false]);
   assert.deepEqual(mine('A red cord is wound around one finger of my small hand.', false), [false]);
   // A red picture with a green middle that reaches a little below the half: the closer part is green all over.

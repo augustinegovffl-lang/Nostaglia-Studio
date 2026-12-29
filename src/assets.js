@@ -243,8 +243,8 @@ export function referencesFor(project, scene, other, limit = 2) {
   const style = styleOf(project);
   // Whoever is only in a photograph on the wall is copied small, and nobody stands there.
   const framed = (a) => onlyPictured(a.name, scene.visual);
-  const near = (size === 'medium' && (cast.some((a) => !framed(a)) || (project.options.firstPerson && ownHands(scene.visual, who) > 0)))
-    || (['medium', 'close'].includes(size) && things.some((t) => places.some((p) => standsIn(t.what, p))));
+  const near = (size === 'medium' && cast.some((a) => !framed(a)))
+    || (['medium', 'close'].includes(size) && ((project.options.firstPerson && ownHands(scene.visual, who) > 0) || things.some((t) => places.some((p) => standsIn(t.what, p)))));
   const count = (a, n) => (COUNT[howManyAre(a.name, a.description)] ? `exactly ${COUNT[howManyAre(a.name, a.description)]} of them` : `as many as in image ${n}`);
   const wanted = [
     ...cast.filter((a) => a.file || a.made).map((a) => ({

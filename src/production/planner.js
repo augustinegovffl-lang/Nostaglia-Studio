@@ -241,10 +241,11 @@ function byItself({ start, things }) {
 // Through the viewer's own eyes everything is in front of them. Told so, the picture AI painted a phone at the very front, and once more on
 // its table at the back. Where a hand reaches for it, or somebody stands there, the words are right.
 const BEFORE_ME = /,? (?:right |directly |just )?in front of me(?: at (?:the height of my eyes|eye level))?(?=[ ,.;]|$)/gi;
+const FIRST_BEFORE_ME = /(^|[.!?]\s+)(?:right |directly |just )?in front of me(?: at (?:the height of my eyes|eye level))?,?\s+(\p{L})/giu;
 const MY_HAND = /\bmy\b[^.]*\b(hands?|fingers?|fists?|palms?|feet|foot|arms?|knees?)\b/i;
 const seenByMe = (plan) => {
   if (plan.who.length || MY_HAND.test(plan.start)) return plan;
-  const clean = (text) => text.replace(BEFORE_ME, '');
+  const clean = (text) => text.replace(FIRST_BEFORE_ME, (_, before, letter) => before + letter.toUpperCase()).replace(BEFORE_ME, '');
   return { ...plan, start: clean(plan.start), things: plan.things.map((t) => ({ ...t, where: clean(t.where) })) };
 };
 
