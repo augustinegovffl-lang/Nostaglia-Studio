@@ -125,7 +125,7 @@ export function putFirst(projectId) {
 // tries: how many versions to make of every missing picture. again: the file of a picture or clip to make once more,
 // from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
 // compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
-// follow by itself.
+// follow by itself. With 'look': only the pictures, before they are filmed.
 export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, auto = null, limits = null }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
@@ -138,7 +138,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   }
   if (kind === 'take') checkTake(project, sceneId);
   if (kind === 'look' && !canLook()) throw Object.assign(new Error('The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
-  if (kind === 'look' && !unseen(project).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
+  if (kind === 'look' && !unseen(project, { pictures: only === true }).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
   if (kind === 'sheet' && !isDrawnHere(needAsset(project, sceneId))) throw Object.assign(new Error('This is your own picture, so the app doesn\'t draw it.'), { status: 400 });
   if (!isFilm(project.options)) {
@@ -643,7 +643,7 @@ async function write(run) {
   try {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
       id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
-      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
+      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...(project.wishes ?? []), ...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { if (!run.stopping) run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
@@ -1590,7 +1590,7 @@ async function drawShot(run, sceneId) {
 // this Mac's memory is not large enough for all of them.
 async function lookCloser(run) {
   const project = store.getProject(run.projectId);
-  const scenes = unseen(project).slice(0, run.count || undefined);
+  const scenes = unseen(project, { pictures: run.only }).slice(0, run.count || undefined);
   run.total = scenes.length;
   run.step = 'Waking up Gemma';
   const left = () => { run.secondsLeft = Number.isFinite(usual('look')) ? (run.total - run.done) * usual('look') : null; run.estimatedAt = Date.now(); };

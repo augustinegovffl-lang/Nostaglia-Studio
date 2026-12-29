@@ -43,6 +43,9 @@ export const CHECKS = {
   ending: { name: 'An ending that does not satisfy', by: 'eyes', part: 'story', mistake: null, role: 'writer' },
 };
 
+// What Gemma's hints are called here, see hintsFrom in src/eyes.js.
+export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', look: 'clothes', thing: 'gone', gone: 'gone' };
+
 // How often a check was right on scenes that somebody had looked at before: of those with the fault it found "found" of "bad", and of
 // those without it it still said something in "wrong" of "good". Counted with known.js on 39 scenes of three finished videos of December
 // 2026, with what the real Gemma 3 12B of this Mac answered about three moments of each. "face" was counted earlier, on other pictures.
@@ -54,11 +57,14 @@ export const COUNTED = {
   clothes: { found: 2, bad: 7, wrong: 0, good: 19 },
   face: { found: 5, bad: 7, wrong: 0, good: 15 },
 };
-export const countedFor = (id) => COUNTED[['twice', 'stranger'].includes(id) ? 'who' : id] ?? null;
+// The same for one single picture instead of three moments of a clip, which is how a scene is looked at before it is filmed. It finds about
+// as much, and it is wrong more often.
+export const COUNTED_ONE = { who: { found: 20, bad: 22, wrong: 4, good: 24 }, gone: { found: 12, bad: 17, wrong: 1, good: 36 } };
+export const countedFor = (id, { one = false } = {}) => { const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null); };
 // How sure an answer of a counted check is, from 0 to 1, for an even mix of good and bad scenes. One more of each is added, so that a small
 // number of scenes never makes it certain.
-export function sureOf(id, state) {
-  const c = countedFor(id);
+export function sureOf(id, state, how) {
+  const c = countedFor(id, how);
   if (!c) return null;
   const [hit, slip] = [(c.found + 1) / (c.bad + 2), (c.wrong + 1) / (c.good + 2)];
   return Math.round((state === 'found' ? hit / (hit + slip) : (1 - slip) / (1 - slip + 1 - hit)) * 100) / 100;

@@ -69,7 +69,7 @@ export function plannedFor(project, film) {
       const shown = isStill(project, s) ? picture : clip ?? picture;
       return {
         id: s.id, n: project.scenes.indexOf(s) + 1, from: at.get(s.id), to: scenes[i + 1] ? at.get(scenes[i + 1].id) : film.durationSec, line: s.narration.trim(), still: isStill(project, s), plan: s.plan ?? null,
-        file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
+        file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, ...(shown !== picture && picture?.eyes && { began: picture.eyes }), spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
       };
     }),
   };

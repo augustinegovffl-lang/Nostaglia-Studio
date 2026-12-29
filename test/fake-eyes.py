@@ -13,6 +13,10 @@ def size(picture):
 job = json.load(sys.stdin)
 with open(sys.argv[1]) as f:
     known = json.load(f)
+# "then" in the answers: what it sees the next times that it looks, one list of scenes for each time.
+if known.get("then"):
+    with open(sys.argv[1], "w") as f:
+        json.dump({**known, "scenes": known["then"][0], "then": known["then"][1:]}, f)
 with open(sys.argv[1] + ".job", "a") as f:
     f.write(json.dumps({**job, "there": [size(p) for look in job["looks"] for p in look["pictures"]]}) + "\n")
 for look in job["looks"]:

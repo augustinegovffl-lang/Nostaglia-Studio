@@ -13,14 +13,24 @@ const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length 
 // [part, id, points, name, look(e, f, story, rules)]. look gives { share, sure, why } or null when nobody has looked.
 //   e: gather.js   f: findings.js   story: judge.js
 const clean = (f, sure, text) => (f.state === 'open' ? null : { share: f.state === 'fine' ? 1 : 0, sure: f.sure ?? sure, why: f.state === 'fine' ? text : f.items[0]?.text });
+// What the rules for scripts say about the words that were heard, see src/story. No fault in the words is no proof that a story is good, so
+// this counts little, and it says so.
+const byRules = (e, part, text) => {
+  const p = e.script?.parts.find((x) => x.id === part);
+  if (!p?.of) return null;
+  const bad = p.evidence.filter((x) => x.good === false);
+  return { share: p.points / p.of, sure: p.sure, why: bad.length ? bad.map((x) => x.text).slice(0, 2).join(' ') : text };
+};
 const CRITERIA = [
-  ['hook', 'words', 5, 'The first line', (e, f, story) => (story?.curious ? { share: story.curious.points / story.curious.of, sure: 0.4, why: `Gemma would stay for this line instead of ${story.curious.points} of ${story.curious.of} others, from dull to strong.` } : null)],
-  ['hook', 'start', 3, 'It starts right away', (e, f, story, r) => { const { word } = e.opening; return word === null ? null : { share: word <= r.first ? 1 : share(1 - (word - r.first) / 2), sure: 0.95, why: `The first word comes after ${round(word)} seconds.` }; }],
-  ['hook', 'change', 3, 'Something happens at once', (e, f, story, r) => { const { change } = e.opening; return change === null ? null : { share: change <= r.change ? 1 : share(1 - (change - r.change) / 3), sure: 0.8, why: change >= e.seen.seconds ? 'Nothing new is seen in the whole video.' : `Something new is seen after ${round(change)} seconds.` }; }],
+  ['hook', 'words', 4, 'The first line', (e, f, story) => (story?.curious ? { share: story.curious.points / story.curious.of, sure: 0.4, why: `Gemma would stay for this line instead of ${story.curious.points} of ${story.curious.of} others, from dull to strong.` } : null)],
+  ['hook', 'script', 3, 'What an opening needs', (e) => byRules(e, 'hook', 'The rules for first lines find no fault in it. That does not prove that anybody stays.')],
+  ['hook', 'start', 2, 'It starts right away', (e, f, story, r) => { const { word } = e.opening; return word === null ? null : { share: word <= r.first ? 1 : share(1 - (word - r.first) / 2), sure: 0.95, why: `The first word comes after ${round(word)} seconds.` }; }],
+  ['hook', 'change', 2, 'Something happens at once', (e, f, story, r) => { const { change } = e.opening; return change === null ? null : { share: change <= r.change ? 1 : share(1 - (change - r.change) / 3), sure: 0.8, why: change >= e.seen.seconds ? 'Nothing new is seen in the whole video.' : `Something new is seen after ${round(change)} seconds.` }; }],
   ['hook', 'person', 4, 'It makes you curious', (e) => said(e, 'hook')],
-  ['story', 'clear', 6, 'It can be followed', (e, f, story) => (story?.listener ? { share: 1 - story.listener.missing.length / story.listener.of, sure: 0.6, why: story.listener.missing.length ? `Whoever only hears it can't say ${story.listener.missing.join(' or ')}.` : 'Whoever only hears it knows what it is about.' } : null)],
-  ['story', 'bored', 2, 'Nobody wants to scroll on', (e, f, story) => (story?.listener ? { share: share(1 - story.listener.bored.length / Math.max(1, story.heard.length) * 2), sure: 0.4, why: story.listener.bored.length ? `Gemma got bored at ${story.listener.bored.length} of ${story.heard.length} lines.` : 'Gemma got bored at no line.' } : null)],
+  ['story', 'clear', 5, 'It can be followed', (e, f, story) => (story?.listener ? { share: 1 - story.listener.missing.length / story.listener.of, sure: 0.6, why: story.listener.missing.length ? `Whoever only hears it can't say ${story.listener.missing.join(' or ')}.` : 'Whoever only hears it knows what it is about.' } : null)],
+  ['story', 'bored', 1, 'Nobody wants to scroll on', (e, f, story) => (story?.listener ? { share: share(1 - story.listener.bored.length / Math.max(1, story.heard.length) * 2), sure: 0.4, why: story.listener.bored.length ? `Gemma got bored at ${story.listener.bored.length} of ${story.heard.length} lines.` : 'Gemma got bored at no line.' } : null)],
   ['story', 'ending', 3, 'It ends well', (e, f, story) => (story?.ending ? { share: story.ending.yes ? 1 : 0, sure: 0.4, why: `Gemma says: ${story.ending.why}.` } : null)],
+  ['story', 'script', 2, 'It is built like a story', (e) => byRules(e, 'story', 'The lines follow from each other, and the end uses what was there before. Whether it is a good story, words alone can\'t show.')],
   ['story', 'plan', 1, 'Everything in it fits together', (e, f) => clean(f.owner, 0.5, 'Nothing changes hands without a reason in the plan.')],
   ['story', 'person', 3, 'You like the story', (e) => said(e, 'story')],
   ['animation', 'alive', 4, 'Things really move', (e, f, story, r) => (f.zoom.state === 'open' ? null : { share: share(1 - Math.max(0, f.zoom.share - r.still) * 1.4), sure: 0.95, why: f.zoom.share ? `${Math.round(f.zoom.share * 100)} of 100 seconds are a still picture that is only zoomed.` : 'No part of it is only a still picture.' })],
@@ -46,12 +56,13 @@ const CRITERIA = [
     const usual = middle(long);
     return { share: inside(usual, r.shot), sure: 0.9, why: `One picture stays for about ${round(usual)} seconds. ${round(r.shot[0])} to ${round(r.shot[1])} are usual for this kind.` };
   }],
-  ['editing', 'talk', 3, 'It is told at the right pace', (e, f, story, r) => {
+  ['editing', 'talk', 2, 'It is told at the right pace', (e, f, story, r) => {
     if (!r.words || (e.words ?? []).length < 6) return null;
     const spoken = e.words.reduce((n, w, i) => n + Math.min(0.7, (e.words[i + 1]?.start ?? w.end) - w.start), 0);
     const pace = e.words.length / spoken;
     return { share: inside(pace, r.words), sure: 0.9, why: `${round(pace)} words a second. ${r.words[0]} to ${r.words[1]} are usual for this kind.` };
   }],
+  ['editing', 'script', 1, 'Short and long lines take turns', (e) => byRules(e, 'pacing', 'No line is too long, and something new comes in all the time.')],
   ['editing', 'breaks', 3, 'No picture jumps', (e, f) => (f.jump.state === 'open' ? null : { share: f.jump.state === 'fine' ? 1 : share(1 - f.jump.items.length / 3), sure: f.jump.sure, why: f.jump.items[0]?.text ?? 'It only changes where it should.' })],
   ['sound', 'mix', 3, 'It is mixed well', (e, f) => (f.mute.state === 'found' ? { share: 0, sure: f.mute.sure, why: f.mute.items[0].text } : f.mix.state === 'open' ? null : { share: f.mix.state === 'fine' ? 1 : share(1 - f.mix.items.length / 2), sure: f.mix.sure, why: f.mix.items[0]?.text ?? 'As loud as other videos, and nothing breaks up.' })],
   ['sound', 'person', 2, 'You like the sound', (e) => said(e, 'sound')],

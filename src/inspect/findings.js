@@ -4,8 +4,12 @@
 //   fine    it was looked at, and nothing was found
 //   open    nobody has looked, or nothing on this Mac can tell it. That is never the same as fine
 // and how sure that is, from 0 to 1. What a person said about a scene counts more than anything that is measured here.
+//
+// A moment also says what helps to put it right, see src/autopilot/mend.js:
+//   since   'start' when the picture that the scene begins with is wrong already, 'later' when it goes wrong while it moves
+//   wants   what a person would press for it in the review, see public/review-words.js
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
-import { CHECKS, sureOf } from './catalogue.js';
+import { CHECKS, SEEN_AS, sureOf } from './catalogue.js';
 import { rulesFor } from './rules.js';
 
 const round = (n, by = 10) => Math.round(n * by) / by;
@@ -71,17 +75,15 @@ export function findingsIn(e, { story = null } = {}) {
 
   // ---------- What Gemma saw in the scenes ----------
   const looked = scenes.filter((s) => s.eyes);
-  const eyes = (id, kinds) => {
+  // When its first picture was looked at before filming, that tells best whether the fault was there from the start.
+  const since = (s, h) => { const then = s.began ? (s.began.hints.some((b) => SEEN_AS[b.what] === SEEN_AS[h.what]) ? 'start' : 'later') : h.since; return then ? { since: then } : {}; };
+  const eyes = (id) => {
     if (!looked.length) return open(e.oneTake || e.town ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
-    const items = looked.flatMap((s) => s.eyes.hints.filter((h) => kinds.includes(h.what)).map((h) => ({ text: h.text, at: round(s.from, 100), scene: s.id, n: s.n })));
+    const items = looked.flatMap((s) => s.eyes.hints.filter((h) => SEEN_AS[h.what] === id).map((h) => ({ text: h.text, at: round(s.from, 100), scene: s.id, n: s.n, ...since(s, h) })));
     const of = looked.length < scenes.length ? `Gemma looked at ${looked.length} of ${scenes.length} scenes.` : null;
     return items.length ? { ...found(items, sureOf(id, 'found')), ...(of && { how: of }) } : fine(sureOf(id, 'fine'), of);
   };
-  answers.twice = eyes('twice', ['twice']);
-  answers.stranger = eyes('stranger', ['stranger']);
-  answers.face = eyes('face', ['face']);
-  answers.clothes = eyes('clothes', ['look']);
-  answers.gone = eyes('gone', ['thing', 'gone']);
+  for (const id of ['twice', 'stranger', 'face', 'clothes', 'gone']) answers[id] = eyes(id);
 
   // ---------- The plan ----------
   answers.owner = e.plan === undefined || e.plan === null ? open('There is no plan of who holds what for this video.')
@@ -101,7 +103,7 @@ export function findingsIn(e, { story = null } = {}) {
   // And half a second in the dark before a light goes on is a joke and no fault.
   const dark = seen.dark.filter((p) => p.to > 0.4);
   const black = dark.filter((p) => p.to - p.from > 0.8 && !toldDark(p));
-  answers.black = black.length ? found(black.map((p) => item(p.from, `Hardly anything can be seen from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to, long: p.to - p.from })), 0.95)
+  answers.black = black.length ? found(black.map((p) => item(p.from, `Hardly anything can be seen from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to, long: p.to - p.from, since: p.from - (sceneAt(p.from)?.from ?? 0) < 0.4 ? 'start' : 'later' })), 0.95)
     : fine(0.97, dark.length ? `It is dark for a moment at ${dark.map((p) => time(p.from)).join(' and ')} seconds.` : null);
   const flashes = seen.flashes.filter((at) => !near(seen.cuts, at, 0.15) && !near(e.changes ?? [], at, 0.4));
   answers.flash = flashes.length ? found(flashes.map((at) => item(at, `It flashes at ${time(at)} seconds.`)), 0.8) : fine(0.9);
@@ -110,9 +112,9 @@ export function findingsIn(e, { story = null } = {}) {
   const melts = (e.changes ?? []).filter((at) => (e.oneTake || !e.cutsKnown || !near(e.cuts ?? [], at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))));
   const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture melts into a different one${e.oneTake ? ', although this film is one long take' : ', without a cut'}.`));
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
-  const drifts = scenes.filter((s) => s.seen && !s.still && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.'));
+  const drifts = scenes.filter((s) => s.seen && !s.still && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
   const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
-    && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`));
+    && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`, { since: 'start' }));
   answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : fine(0.8)) : open('This needs the single scenes of the video.');
 
   // ---------- Words on the screen ----------
@@ -121,6 +123,14 @@ export function findingsIn(e, { story = null } = {}) {
   const spokenMoments = (e.moments ?? []).filter((m) => heard.some((w) => w.start <= m.at && w.end + 0.2 >= m.at)).length;
   const missingWords = e.captions && speech && spokenMoments > 5 && shown < spokenMoments * 0.4;
   const tall = middle(lines.map((l) => l.tall));
+  // One entry for every scene with such moments, or one for the whole video when nobody knows its scenes. most: how large a part of the
+  // words of a scene it has to be.
+  const inEach = (bad, text, more, most = 0) => {
+    const [all, wrong] = [new Map(), new Map()];
+    for (const l of lines) { const id = sceneAt(l.at)?.id ?? null; all.set(id, (all.get(id) ?? 0) + 1); }
+    for (const b of bad) { const id = sceneAt(b.at)?.id ?? null; wrong.set(id, [...(wrong.get(id) ?? []), b.at]); }
+    return [...wrong].filter(([id, times]) => times.length >= (all.get(id) ?? 0) * most).map(([, times]) => item(times[0], text(times), more));
+  };
   if (!e.moments) answers.small = answers.covers = open('The part that finds words on the screen is not installed.');
   else if (!shown) {
     answers.small = e.captions ? { ...open('There should be words on the screen, but the app could not find them. Look whether you can read them.') } : fine(0.6, 'There are no words on the screen.');
@@ -129,7 +139,7 @@ export function findingsIn(e, { story = null } = {}) {
     const hard = [];
     if (tall < 0.013) hard.push(item(null, `The letters are only ${round(tall * 100)}% of the picture tall, which is small on a phone.`));
     const low = lines.filter((l) => l.y + l.h > 0.84);
-    if (low.length > lines.length / 4) hard.push(item(low[0].at, 'The words are so low that the buttons of YouTube, Instagram or TikTok would cover them.'));
+    if (low.length > lines.length / 4) hard.push(...inEach(low, () => 'The words are so low that the buttons of YouTube, Instagram or TikTok would cover them.', { wants: 'higher' }, 0.25));
     if (missingWords) hard.push(item(null, 'Many words are heard without being on the screen, or they can hardly be told from the picture.'));
     answers.small = hard.length ? found(hard, 0.7) : fine(0.7);
     const over = [];
@@ -140,8 +150,8 @@ export function findingsIn(e, { story = null } = {}) {
     // The face finder only knows faces of people. Animals and most drawn figures have none for it, but whoever a scene is about stands in the
     // middle of the picture.
     const inside = lines.filter((l) => l.y + l.h / 2 > 0.3 && l.y + l.h / 2 < 0.62);
-    if (over.length > 1) answers.covers = found([item(over[0], `The words stand on somebody's face, for example at ${time(over[0])} seconds.`)], 0.85);
-    else if (inside.length > lines.length / 3) answers.covers = found([item(inside[0].at, `The words stand in the middle of the picture in ${Math.round((new Set(inside.map((l) => l.at)).size / shown) * 100)} of 100 moments, right where faces and bodies are.`)], 0.7);
+    if (over.length > 1) answers.covers = found(inEach(over.map((at) => ({ at })), ([at]) => `The words stand on somebody's face, for example at ${time(at)} seconds.`, { wants: 'higher' }), 0.85);
+    else if (inside.length > lines.length / 3) answers.covers = { ...found(inEach(inside, ([at]) => `The words stand in the middle of the picture at ${time(at)} seconds, right where faces and bodies are.`, { wants: 'higher' }, 0.33), 0.7), how: `That is so in ${Math.round((new Set(inside.map((l) => l.at)).size / shown) * 100)} of 100 moments with words.` };
     else answers.covers = fine(0.7);
   }
 
@@ -179,7 +189,7 @@ export function findingsIn(e, { story = null } = {}) {
         k += many;
         if (!mine.length) continue;
         if (mine[0].start < s.from - 0.3) late.push(item(s.from, `The words of scene ${s.n} begin ${time(s.from - mine[0].start)} seconds before its picture.`));
-        if (mine.at(-1).end > s.to + 0.5 && !e.town) late.push(item(s.from, `The words of scene ${s.n} go on ${time(mine.at(-1).end - s.to)} seconds into the next one.`));
+        if (mine.at(-1).end > s.to + 0.5 && !e.town) late.push(item(s.from, `The words of scene ${s.n} go on ${time(mine.at(-1).end - s.to)} seconds into the next one.`, { wants: 'longer' }));
       }
       answers.timing = late.length ? found(late, 0.75) : fine(0.75);
     }
@@ -206,12 +216,18 @@ export function findingsIn(e, { story = null } = {}) {
     ...(facts.word !== null && facts.word > rules.first ? [item(0, `The first word comes only after ${time(facts.word)} seconds.`)] : []),
     ...(facts.change !== null && facts.change > rules.change ? [item(0, `Nothing new is seen in the first ${time(facts.change)} seconds.`)] : []),
     ...(story?.curious?.yes === false ? [item(0, `Gemma would not stay after the first line: ${story.curious.why}`)] : []),
+    ...(e.script?.findings ?? []).filter((x) => x.part === 'hook' && x.serious).map((x) => item(0, x.text, { fix: x.fix })),
   ];
-  answers.hook = slow.length ? found(slow, story?.curious?.yes === false ? 0.4 : 0.7) : story?.curious ? fine(0.35, 'Gemma would stay after the first line. Whether real viewers would, nobody can know before it is shown.') : open('Only when it begins was measured. Whether it makes anybody curious was not judged.');
-  if (!story?.listener) answers.story = answers.ending = open(story?.why ?? 'Nobody has judged the story yet.');
-  else {
+  const counted = (facts.word !== null && facts.word > rules.first) || (facts.change !== null && facts.change > rules.change);
+  answers.hook = slow.length ? found(slow, counted ? 0.7 : 0.45) : story?.curious ? fine(0.35, 'Gemma would stay after the first line. Whether real viewers would, nobody can know before it is shown.') : open('Only when it begins was measured. Whether it makes anybody curious was not judged.');
+  // Far too many or too few words, or the same lines twice. That is counted, and no picture makes up for it.
+  const cant = e.script?.stop ? [item(null, e.script.why)] : [];
+  if (!story?.listener) {
+    answers.story = cant.length ? found(cant, 0.8) : open(story?.why ?? 'Nobody has judged the story yet.');
+    answers.ending = open(story?.why ?? 'Nobody has judged the story yet.');
+  } else {
     const { missing, bored } = story.listener;
-    answers.story = missing.length ? found(missing.map((what) => item(null, `Somebody who only heard the words could not say ${what}.`)), 0.6) : fine(0.6, bored.length ? `Gemma got bored at ${bored.length === 1 ? 'one line' : `${bored.length} lines`}.` : null);
+    answers.story = missing.length || cant.length ? found([...cant, ...missing.map((what) => item(null, `Somebody who only heard the words could not say ${what}.`))], cant.length ? 0.8 : 0.6) : fine(0.6, bored.length ? `Gemma got bored at ${bored.length === 1 ? 'one line' : `${bored.length} lines`}.` : null);
     answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : story.ending.yes ? fine(0.4) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], 0.4);
   }
 

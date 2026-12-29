@@ -42,8 +42,8 @@ const jobOf = (id) => one('SELECT * FROM jobs WHERE id = ?', id);
 const stepOf = (job, name) => one('SELECT * FROM steps WHERE job = ? AND name = ?', job, name);
 const needJob = (id) => jobOf(String(id)) ?? (() => { throw fail('This job is not there any more.', 404); })();
 const setStep = (job, name, values) => {
-  const names = Object.keys(values);
-  change(`INSERT INTO steps (job, name, ${names.join(', ')}) VALUES (?, ?, ${names.map(() => '?').join(', ')}) ON CONFLICT (job, name) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`).join(', ')}`, job, name, ...Object.values(values));
+  if (stepOf(job, name)) change(`UPDATE steps SET ${Object.keys(values).map((n) => `${n} = ?`).join(', ')} WHERE job = ? AND name = ?`, ...Object.values(values), job, name);
+  else add('steps', { job, name, state: 'waiting', ...values });
 };
 
 // Whatever is on its way when the app starts was cut off. A job that has cut the app off again and again is not started once more.

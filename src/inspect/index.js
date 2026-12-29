@@ -11,16 +11,19 @@ import { howFar, opinionOf, saidAbout } from '../autopilot/feedback.js';
 import { canLook, isForEyes, unseen } from '../eyes.js';
 import { writerModelDir } from '../local.js';
 import * as store from '../storage.js';
+import { checkScript, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
 import { findingsIn, opening } from './findings.js';
 import { canInspect, fileOf, lookAtFile, plannedFor } from './gather.js';
-import { judgeStory } from './judge.js';
+import { heardLines, judgeStory } from './judge.js';
 import { PARTS, rulesFor } from './rules.js';
 import { asYou, BANDS, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
-export const RULES = 1; // goes up whenever a rule or a number changes, so that old points are never laid next to new ones as if they were the same
+// Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
+const OWN_RULES = 2;
+export const RULES = OWN_RULES * 1e8 + Number(SCRIPT_RULES.replace(/\D/g, ''));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
 // The finished video that is looked at: the one with this name, or the newest that is no quick preview.
@@ -33,8 +36,9 @@ export const limitsOf = () => ({ ...USUAL_LIMITS, ...setting('limits', {}) });
 export const weightsOf = (mode) => setting('weights', {})[mode] ?? null;
 
 // hands: what the engine gives to a step, see engine.js: { run(projectId, job), think(title, work, more), say(text), check(), note(text) }.
-// Gives the id of the inspection.
-export async function inspectVideo(projectId, hands, { file = null, job = null, experiment = null } = {}) {
+// Gives the id of the inspection. like: the inspection of the same video before some scenes were made again. When the same words are said, its
+// story is not judged a second time, so that only what was changed can make a difference.
+export async function inspectVideo(projectId, hands, { file = null, job = null, experiment = null, like = null } = {}) {
   const began = Date.now();
   const took = {};
   const time = async (name, work) => { const from = Date.now(); const made = await work(); took[name] = Math.round((Date.now() - from) / 100) / 10; return made; };
@@ -53,7 +57,9 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const project = look();
   const talked = (e.words ?? []).length >= 4;
   const wanted = { story: project.story ?? null, test: !!project.later?.length, feeling: project.story?.feeling ?? null };
-  const story = !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
+  const before = like && inspectionOf(like)?.report;
+  const lines = ({ scenes }) => scenes.map((s) => s.line).join('\n');
+  const story = before?.story?.listener && lines(before.evidence) === lines(e) ? before.story : !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
     : !writerModelDir() ? { why: 'Gemma is not on this Mac, so nobody judged the story.' }
       : await time('story', () => hands.think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy }))));
   hands.check();
@@ -61,6 +67,9 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   add('inspections', { id, at: now(), job, project: projectId, experiment, file: name, mode: e.mode, title: planned.title, by_rules: RULES, seconds: (Date.now() - began) / 1000, report: { evidence: e, story, took }, band: 'open', critical: 0 });
   return workOut(id).id;
 }
+
+// What the rules for scripts say about the words that can really be heard in the video, or null when hardly anybody speaks.
+export const scriptIn = (e) => ((e.words ?? []).length >= 4 ? checkScript({ mode: e.mode, lines: heardLines(e), seconds: e.seen.seconds }) : null);
 
 export const inspectionOf = (id) => one('SELECT * FROM inspections WHERE id = ?', id);
 export const newestFor = (project, file) => one('SELECT * FROM inspections WHERE project = ? AND file = ? ORDER BY at DESC', project, file);
@@ -75,7 +84,7 @@ export function workOut(id) {
     // A scene that was made again since then is another one, so what is said about it now is not about this video.
     for (const s of evidence.scenes) { const is = now.get(s.id); if (is && is.file === s.file) s.review = is.review; }
   }
-  const e = { ...evidence, opinion: opinionOf(row.project, row.file) };
+  const e = { ...evidence, opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
   const findings = findingsIn(e, { story });
   const score = scoreOf(e, findings, { story, weights: weightsOf(row.mode), limits: limitsOf() });
   edit('inspections', id, { report: { evidence, story, took, findings, score }, earned: score.points, possible: score.of, percent: score.percent, band: score.band, critical: score.stops.length });

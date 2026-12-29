@@ -16,6 +16,7 @@ const { heardLines, judgeStory, prefers, sameFeeling, yesOrNo } = await import('
 const { asYou, howFarOff, scoreOf } = await import('../src/inspect/score.js');
 const { PARTS } = await import('../src/inspect/rules.js');
 const { eyesOf, lookBack, recorded } = await import('../src/inspect/known.js');
+const { scriptIn } = await import('../src/inspect/index.js');
 const { narratorPython } = await import('../src/local.js');
 
 // Words that are heard one after the other from a second on.
@@ -33,6 +34,7 @@ function video(change = {}) {
     mode: 'cartoon', title: 'The piano', oneTake: false, town: false, captions: true, speaks: true, speaker: { name: 'Jade', free: false }, warnings: [], plan: [], melts: false, scenes: [0, 1, 2].map(scene), ...change,
   };
   e.opening = opening(e);
+  e.script = scriptIn(e);
   return e;
 }
 const STORY = { heard: LINES, curious: { points: 3, of: 4, yes: true, why: '' }, listener: { answers: {}, of: 4, missing: [], bored: [] }, ending: { yes: true, why: 'something is different at the end' }, feeling: { wanted: 'warm', left: 'warmth', same: true } };
