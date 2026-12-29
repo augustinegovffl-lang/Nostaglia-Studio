@@ -14,6 +14,7 @@ import * as store from '../storage.js';
 import { checkScript, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
+import { wouldWatch } from './exam.js';
 import { findingsIn, opening } from './findings.js';
 import { canInspect, fileOf, lookAtFile, plannedFor } from './gather.js';
 import { heardLines, judgeStory } from './judge.js';
@@ -22,7 +23,7 @@ import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
-const OWN_RULES = 2;
+const OWN_RULES = 5;
 export const RULES = OWN_RULES * 1e8 + Number(SCRIPT_RULES.replace(/\D/g, ''));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -51,7 +52,7 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
     cuts: planned.cuts, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
   }), { alone: false }));
-  const e = { ...measured, ...planned, file: name };
+  const e = { ...measured, ...planned, file: name, whole: !look().later?.length };
   e.opening = opening(e);
 
   const project = look();
@@ -61,7 +62,7 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const lines = ({ scenes }) => scenes.map((s) => s.line).join('\n');
   const story = before?.story?.listener && lines(before.evidence) === lines(e) ? before.story : !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
     : !writerModelDir() ? { why: 'Gemma is not on this Mac, so nobody judged the story.' }
-      : await time('story', () => hands.think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy }))));
+      : await time('story', () => hands.think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy, watch: (lines) => wouldWatch(free.ask, lines, { check: letBy, say: (step) => { run.step = step; } }) }))));
   hands.check();
   const id = newId();
   add('inspections', { id, at: now(), job, project: projectId, experiment, file: name, mode: e.mode, title: planned.title, by_rules: RULES, seconds: (Date.now() - began) / 1000, report: { evidence: e, story, took }, band: 'open', critical: 0 });
@@ -112,7 +113,7 @@ export function describeInspection(row, { whole = true } = {}) {
   return {
     ...brief, seconds: Math.round(row.seconds), took, long: evidence.seen.seconds, criteria: score.parts.map((p) => ({ id: p.id, name: p.name, most: p.most, points: p.points, of: p.of, sure: p.sure, all: p.criteria })), open: score.open,
     groups: Object.entries(GROUPS).map(([by, name]) => ({
-      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = countedFor(f.id); return { ...KEEP(f), counted: c && { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } }; }),
+      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = f.by === 'eyes' && countedFor(f.id); return { ...KEEP(f), counted: c ? { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } : null }; }),
     })),
     heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
   };

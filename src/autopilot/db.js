@@ -37,9 +37,12 @@ const STEPS_UP = [`
   CREATE TABLE comparisons (id INTEGER PRIMARY KEY, at TEXT NOT NULL, experiment TEXT NOT NULL, aspect TEXT NOT NULL, by_whom TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, chose TEXT, sure REAL, why TEXT) STRICT;
   CREATE TABLE feedback (id INTEGER PRIMARY KEY, at TEXT NOT NULL, project TEXT, file TEXT, scene TEXT, experiment TEXT, mode TEXT, kind TEXT NOT NULL, value REAL, words TEXT, about TEXT, score REAL) STRICT;
   CREATE TABLE usage (id INTEGER PRIMARY KEY, at TEXT NOT NULL, job TEXT, step TEXT NOT NULL, seconds REAL NOT NULL, memory REAL, swap REAL, disk REAL, credits REAL NOT NULL DEFAULT 0, dollars REAL NOT NULL DEFAULT 0) STRICT;
+`, `
+  CREATE TABLE likeness (id INTEGER PRIMARY KEY, at TEXT NOT NULL, project TEXT NOT NULL, file TEXT NOT NULL, mode TEXT NOT NULL, title TEXT, traits TEXT NOT NULL, off INTEGER NOT NULL DEFAULT 0, UNIQUE (project, file)) STRICT;
+  CREATE TABLE taste (id INTEGER PRIMARY KEY, at TEXT NOT NULL, mode TEXT NOT NULL, aspect TEXT NOT NULL, choice TEXT NOT NULL, UNIQUE (mode, aspect)) STRICT;
 `];
 // What is kept as text and is really something with parts.
-const PARTS = new Set(['wants', 'result', 'gave', 'more', 'report', 'before', 'after', 'story', 'reasons', 'change', 'weak', 'about']);
+const PARTS = new Set(['wants', 'result', 'gave', 'more', 'report', 'before', 'after', 'story', 'reasons', 'change', 'weak', 'about', 'traits']);
 
 // Node has it since version 22. Before that the app works as always, only without the Autopilot.
 const sqlite = () => process.getBuiltinModule?.('node:sqlite') ?? null;
@@ -127,6 +130,19 @@ export function setting(name, usual = null) {
   return row ? JSON.parse(row.value) : usual;
 }
 export const setSetting = (name, value) => { change('INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value', name, JSON.stringify(value)); return value; };
+
+// The memory of the copy of the app that the test of this Mac works with, see src/mactest. It is only read.
+function inside(from, read) {
+  const lite = sqlite();
+  if (!lite || !fs.existsSync(from)) return null;
+  const db = new (lite.Database ?? lite.DatabaseSync)(from, { readOnly: true });
+  try { return read(db); } finally { db.close(); }
+}
+export const settingIn = (from, name) => inside(from, (db) => { const row = db.prepare('SELECT value FROM settings WHERE name = ?').get(name); return row ? JSON.parse(row.value) : null; });
+// What a step of a job gave.
+export const gaveIn = (from, job, step) => inside(from, (db) => { const row = db.prepare('SELECT gave FROM steps WHERE job = ? AND name = ?').get(job, step); return row?.gave ? JSON.parse(row.gave) : null; });
+// Whether nothing in it is torn, as SQLite itself checks it.
+export const isWhole = (from) => inside(from, (db) => Object.values(db.prepare('PRAGMA integrity_check').get())[0] === 'ok');
 
 // ---------- What happened ----------
 // level: 'info', 'good', 'warn' or 'bad'. text: one sentence for the page.

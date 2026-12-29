@@ -13,6 +13,10 @@ export function el(tag, props = {}, children = []) {
   return node;
 }
 
+// Whether the app can draw 3D films by itself, in a browser without a window, see src/drawer.js. Then no page has to stay open for them.
+export const draws = { alone: false };
+export const staysOpen = (text) => (draws.alone ? '' : text);
+
 // A list to choose from, with a label. groups: { name: [[value, text], ...] }; the group without a name comes first.
 export function pick(label, groups, value, use) {
   const option = ([id, text]) => el('option', { value: id, textContent: text, selected: String(id) === String(value ?? '') });

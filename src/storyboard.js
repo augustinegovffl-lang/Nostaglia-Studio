@@ -7,6 +7,7 @@ import { newId } from './storage.js';
 import { nameIn } from './library.js';
 import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
 import { WAYS } from './ways.js';
+import { kindOf } from './living.js';
 import { cleanPlan } from './production/planner.js';
 import { carriesCan, DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
@@ -85,6 +86,11 @@ export const LOOKS = {
 
 // How a writer is told the style. No full stop at the end, the sentence around it has one.
 export const styleWords = (look) => (LOOKS[look].writer ?? LOOKS[look].prompt).replace(/[.\s]+$/, '');
+// How the picture model is told the style. The light in it is meant for pictures that don't have their own: a street at night in "warm late
+// afternoon light" is neither. words: everything else that is said about the picture. empty: nobody is in it.
+const LIT = /\b(nights?|midnight|evening|dusk|twilight|dawn|sun(?!day)\w*|morning|noon|midday|moon\w*|stars|candle\w*|lamps?|lanterns?|neon|fluorescent|fire(light|place|works)?|torch\w*|flashlights?|headlights?|storm\w*|rain(y|ing|drops)?|snow(y|ing|fall|flakes)?|fog\w*|mist\w*|overcast|(grey|pale|cold|blue|golden) light|light from)\b/i;
+const ITS_LIGHT = /, (warm late afternoon|soft bright|soft studio|natural room) light/;
+export const lookWords = (look, words = '', empty = false) => ((all) => (LIT.test(words) ? all.replace(ITS_LIGHT, '') : all))((empty && LOOKS[look].place) || LOOKS[look].prompt);
 export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;
@@ -280,14 +286,35 @@ export function yearIn(text) {
   return n < 30 ? null : cleanYear(first + ({ early: 2, late: 8 }[when?.toLowerCase()] ?? 5));
 }
 
-// "In his hand" and "my grandfather's hands" are somebody else's. Only "my hands" or "two hands" are those of the viewer.
-const NOT_MINE = /(?:\b(?:his|her|their|its)|(?<!viewer)['’]s) (?:\p{L}+ ){0,2}hands?\b|\bin hand\b|-hands?\b|\bhand(?:-| side)/giu;
-function pointOfView(options, visual) {
+// How many of the viewer's own hands a scene shows. "In his hand" and "my grandfather's hands" are somebody else's, and so are those in "Ben
+// holds up one hand". The viewer's are "my hands", and hands in a sentence that has nobody else before them: "Two hands unwrap a chocolate bar."
+const SOMEBODYS = /(?:\b(?:his|her|their|its)|(?<!viewer)['’]s) (?:\p{L}+ ){0,2}hands?\b|\bin hand\b|-hands?\b|\bhand(?:-| (?:side|mirror|towel|puppet|brush|cart|bell|saw|pump)\b)/giu;
+const HANDS_OVER = /(?<!\b(?:my|the|own|left|right|other|one|two|both|small|open|bare) )\bhands? (?=(?:me|him|her|us|them|it|over|out|back|an?|the|my|his|their|your|our)\b)/gi;
+const SOMEBODY = /\b(he|she|they|who|wife|husband|son|(grand)?parents?|mum|friends?|neighbou?rs?|strangers?|somebody|someone|everybody|everyone)\b/i;
+const ONE_OF = /\bone of (my|the viewer['’]s)(?: \p{L}+)? hands\b/giu;
+function ownHands(visual, who = []) {
+  const mine = [];
+  for (const part of visual.replace(/\b(Mrs?|Ms|Dr)\./g, '$1').split(/(?<=[.!?;])\s+/)) {
+    const text = part.replace(SOMEBODYS, ' ').replace(HANDS_OVER, ' ').replace(ONE_OF, '$1 hand').replace(/\bhuman (?=hand)/gi, '');
+    for (const { 0: word, index } of text.matchAll(/\bhands?\b/gi)) {
+      const before = text.slice(0, index);
+      const [, own] = /\b(?:my|viewer['’]s) ((?:\p{L}+ |\p{L}+-\p{L}+ |, ){0,4})$/iu.exec(before) ?? [];
+      const others = kindOf(before) || SOMEBODY.test(before) || who.some((n) => before.toLowerCase().includes(n.replace(/\./g, '').toLowerCase()));
+      const me = /\bI\b((?!.*\bI\b).*)$/.exec(before);
+      if (own !== undefined ? !kindOf(own) && !SOMEBODY.test(own) : me ? !/\b(who|he|she|they)\b/.test(me[1]) : !others) mine.push(`${/\b(left|right|other|second)(?: \p{L}+)? $/iu.exec(before)?.[1] ?? ''} ${word}${text.slice(index + word.length)}`.toLowerCase());
+    }
+  }
+  if (!mine.length) return 0;
+  const both = mine.some((m) => /^\S* hands\b/.test(m) || /^(other|second) /.test(m) || /\bin the other\b(?! \p{L})/u.test(m)) || (mine.some((m) => m.startsWith('left ')) && mine.some((m) => m.startsWith('right ')));
+  return both ? 2 : 1;
+}
+function pointOfView(options, visual, who) {
   if (!options.firstPerson) return '';
   // Half-seen hands come out misshapen, so they are shown clearly or not named at all. After "the viewer's legs are never seen", two knees
   // stood in the picture.
-  const hands = /\bhands?\b/i.test(visual.replace(NOT_MINE, ' '))
-    && `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`;
+  const count = ownHands(visual, who);
+  const [are, how] = count === 1 ? ['hand is', 'with a sleeve at the wrist'] : ['hands are', 'with five fingers each and sleeves at the wrists'];
+  const hands = count && `The viewer's own ${are} in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : `natural and complete, ${how}`}.`;
   return ["First-person view through the viewer's own eyes, at eye level.", hands].filter(Boolean).join(' ');
 }
 
@@ -321,9 +348,8 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  const look = LOOKS[options.look];
-  const style = (scene.plan?.who.length === 0 && look.place) || look.prompt;
-  return [reference, pointOfView(options, visual), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
+  const style = lookWords(options.look, scene.plan ? `${reference} ${visual}` : '', scene.plan?.who.length === 0);
+  return [reference, pointOfView(options, visual, scene.plan?.who), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 

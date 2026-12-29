@@ -17,7 +17,7 @@ export function when(at) {
 // Copies a text that has to be fetched first. A page may only copy right when somebody presses, and for that Safari takes a promise of the text.
 // Where nothing may be copied, the text is shown, so that somebody can do it by hand.
 export function copier(load, text = 'Copy it for Claude') {
-  const says = hint('Times, faults, what you chose and what is said in the video, to paste into the chat with Claude. No key and no picture is in it.');
+  const says = hint('Times, faults and choices, to paste into the chat with Claude. No key and no picture is in it.');
   const box = el('div', { class: 'copier' });
   const press = button(text, async () => {
     press.disabled = true;
@@ -38,6 +38,13 @@ export function copier(load, text = 'Copy it for Claude') {
   box.append(press, says);
   return box;
 }
+// The stories that were written with this one and not chosen, folded away. take(n): somebody would rather have that one.
+// says: what stands on the fold, for other ones than those.
+export const saysEarlier = (n) => (n === 1 ? 'The story before this one is still here. Read it' : `The ${n} stories before this one are still here. Read them`);
+export const otherStories = (others, take, { onRead = () => {}, busy = false, card = false, says = '' } = {}) => el('details', { class: `other-stories${card ? ' card' : ''}`, ontoggle: onRead }, [
+  el('summary', { textContent: says || (others.length === 1 ? 'It wrote another story too. Read it' : `It wrote ${others.length} other stories too. Read them`) }),
+  ...others.map(({ n, title, lines }) => el('div', { class: 'other-story' }, [title ? el('strong', { textContent: title }) : null, el('ol', {}, lines.map((line) => el('li', { textContent: line }))), button('Take this one', () => take(n), { disabled: busy })])),
+]);
 export const badge = (text, kind = '') => el('span', { class: `badge ${kind}`, textContent: text });
 
 // A part of a page that is only drawn again when something in it has changed. So no button goes away under somebody's finger, and nothing
@@ -49,12 +56,18 @@ export function part(props, draw) {
 }
 
 // Which voice speaks: the one of somebody's own ElevenLabs plan that fits this kind of video, or the free one of this Mac. The page always says
-// which one it is and what it takes, before anybody presses anything. plan: { ready, left, names }. versions: how many have to be spoken.
+// which one it is and what it takes, before anybody presses anything. plan: { ready, left, names, silent }, see planVoice in
+// src/autopilot/index.js. versions: how many have to be spoken.
 const CREDITS = 18; // for a second of a video, with the directions for the voice
 export const STAYS_OPEN = 'Leave this page open meanwhile, because it draws the town.';
 export const creditsFor = (seconds, versions = 1) => Math.ceil((seconds * versions * CREDITS) / 50) * 50;
-export const voiceWords = (plan, mode, on, credits) => (!plan.ready ? 'The free voice of this Mac speaks. For a better one, connect ElevenLabs under "Voices".' : on ? `${plan.names[mode]} from your ElevenLabs plan speaks. That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.` : 'The free voice of this Mac speaks. It uses no credits.');
-export const voiceChips = (plan, mode, on, set) => (plan.ready ? el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Who speaks' }, [[true, `Voice: ${plan.names[mode]}`], [false, 'Free voice']].map(([value, text]) => button(text, () => set(value), { class: 'chip', 'aria-pressed': String(on === value) }))) : null);
+const planTakes = (plan, credits) => `That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.`;
+export const voiceWords = (plan, mode, on, credits) => (plan.silent.includes(mode) ? 'Nobody speaks in it, only the words are on the screen. That is how you saved the settings for this kind of video.'
+  : !plan.ready ? 'The free voice of this Mac speaks. For a better one, connect ElevenLabs under "Voices".' : on && plan.names[mode] ? `${plan.names[mode]} from your ElevenLabs plan speaks. ${planTakes(plan, credits)}` : 'The free voice of this Mac speaks. It uses no credits.');
+// The same for the versions of a finished video. says: who has to say something new, see saysAgain in src/lab/index.js.
+export const newWords = (plan, id, on, { name, credits }) => (id === 'voice' ? (on ? `The other voices come from your ElevenLabs plan. ${planTakes(plan, credits)}` : 'Only the free voices of this Mac are compared. They use no credits.')
+  : on ? `${name} from your ElevenLabs plan says what is new. ${planTakes(plan, credits)}` : 'The free voice of this Mac speaks in every version, because two voices would be a second difference. It uses no credits.');
+export const voiceChips = (plan, mode, on, set) => (plan.ready && plan.names[mode] ? el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Who speaks' }, [[true, `Voice: ${plan.names[mode]}`], [false, 'Free voice']].map(([value, text]) => button(text, () => set(value), { class: 'chip', 'aria-pressed': String(on === value) }))) : null);
 
 // The steps of a job as one thin line, with the name of the one that is worked on.
 export function track(steps, at) {

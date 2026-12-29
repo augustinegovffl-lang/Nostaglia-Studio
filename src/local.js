@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { endAll, familyIn, programs } from './ends.js';
 import { dataDir } from './storage.js';
 import { ffmpegCaps } from './video.js';
 
@@ -72,6 +73,7 @@ export async function ensureComfy(checkStopped = () => {}) {
     if (!fs.existsSync(path.join(comfyDir(), 'main.py'))) throw new Error('ComfyUI is not installed on this Mac.');
     fs.mkdirSync(dataDir(), { recursive: true });
     addNode();
+    await endOrphans(); // two picture models at once would be too much for the memory
     const log = fs.openSync(LOG(), 'w');
     // Same options as the local kit: this Mac only, and no downloads or online services.
     const started = spawn(
@@ -81,7 +83,8 @@ export async function ensureComfy(checkStopped = () => {}) {
     );
     fs.closeSync(log);
     child = started;
-    const gone = () => { if (child === started) child = null; };
+    if (started.pid) fs.writeFileSync(PID(), String(started.pid));
+    const gone = () => { if (child === started) { child = null; fs.rmSync(PID(), { force: true }); } };
     started.on('exit', gone);
     started.on('error', gone);
   }
@@ -99,10 +102,28 @@ export async function stopComfy() {
   const running = child;
   if (!running) return;
   const exited = new Promise((r) => running.once('exit', r));
+  // The picture model runs in a program that ComfyUI starts itself. On its own it would go on for a minute, with all its memory.
+  const started = familyIn(await programs(), running.pid);
   running.kill('SIGTERM');
   const timer = setTimeout(() => running.kill('SIGKILL'), 5000);
   await exited;
   clearTimeout(timer);
+  endAll(started);
+}
+
+// The picture model runs in a program that ComfyUI starts. When ComfyUI falls over, that one goes on alone for a while.
+const isOrphan = (p) => p.parent === 1 && p.command.includes(`${comfyDir()}${path.sep}`);
+const endOrphans = async () => endAll((await programs()).filter(isOrphan).map((p) => p.pid));
+// An app that was ended hard leaves its AI engine behind, with all the memory of the video model, and nobody owns it any more, so nobody could
+// ever make room. The app writes down which one it started, and ends it when it is opened the next time.
+const PID = () => path.join(dataDir(), 'comfyui.pid');
+export const leftBehind = () => fs.existsSync(PID());
+export async function endLeftovers() {
+  const pid = Number(fs.readFileSync(PID(), 'utf8'));
+  const all = await programs();
+  if (pid > 1 && all.some((p) => p.pid === pid && /\bmain\.py\b.*--offline/.test(p.command))) endAll([pid, ...familyIn(all, pid)]);
+  await endOrphans();
+  fs.rmSync(PID(), { force: true });
 }
 
 export function localEnv() {
@@ -150,6 +171,7 @@ setInterval(workClock, 5000).unref();
 // Long jobs stop if the Mac falls asleep, so hold it awake while work is running. who: the queue, or the Autopilot between two of its jobs.
 let awake = null;
 const needed = new Set();
+export const staysAwake = () => needed.size > 0;
 export function keepAwake(on, who = 'queue') {
   if (on) needed.add(who);
   else needed.delete(who);

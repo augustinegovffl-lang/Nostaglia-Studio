@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
+import { fakeEleven, KEY } from './fake-eleven.js';
 
 const dir = sandbox();
 process.env.NOSTALGIA_PILOT_MS = '20';
@@ -25,10 +26,14 @@ const { quiet } = await import('../src/autopilot/engine.js');
 const { pretend } = await import('../src/autopilot/guard.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
 const { chooseVersion, describeExperiment, describeLab, keepVersion, nextExperiment, showChoice, startExperiment, variablesFor } = await import('../src/lab/index.js');
+const { putRestBack } = await import('../src/beginning.js');
 const { decide, pairsOf, trustIn, votesOf } = await import('../src/lab/compare.js');
 const { copyOf } = await import('../src/lab/copies.js');
-const { choicesFor, differences, VARIABLES, voicesInOrder } = await import('../src/lab/variables.js');
+const { choicesFor, differences, VARIABLES, voicesInOrder, whyNotVary } = await import('../src/lab/variables.js');
 const { howMany } = await import('../src/production/words.js');
+const { changeKey } = await import('../src/elevenlabs.js');
+const { runFor } = await import('../src/runs.js');
+const { voiceFor } = await import('../src/voices.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 test.after(() => comfy.close());
 const over = async (job) => { for (;;) { const j = one('SELECT * FROM jobs WHERE id = ?', job); if (['done', 'failed', 'stopped', 'paused', 'asking'].includes(j.state)) { await quiet(); return j; } await new Promise((r) => { setTimeout(r, 20); }); } };
@@ -105,6 +110,60 @@ test('a finished video of somebody is never touched, and its copy films only wha
   assert.ok(listProjects().length > 3);
 });
 
+test('of a long finished video only the beginning is compared, unless its end is what is different', async () => {
+  const whole = copyOf(getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project), { title: 'A whole video' });
+  putRestBack(whole);
+  const { id: base } = saveProject({ ...whole, from: null, exports: [{ film: true, file: 'video-1.mp4', durationSec: 31 }] });
+  const takes = Object.fromEntries((await variablesFor({ project: getProject(base), many: 2 })).map((v) => [v.id, v.takes]));
+  assert.deepEqual([takes.camera.part, takes.camera.seconds < 13, takes.ending.part, takes.ending.seconds], [true, true, false, 31]);
+  comfy.log.length = 0;
+  const { id, job } = await startExperiment({ variable: 'camera', base, many: 2 });
+  const j = await over(job);
+  assert.equal(j.state, 'done', j.error);
+  const [x, y] = all('SELECT * FROM versions WHERE experiment = ? ORDER BY letter', id).map((v) => getProject(v.project));
+  assert.deepEqual([x.scenes.length, y.scenes.length, y.scenes.length + y.later.length], [2, 2, LINES.length]);
+  assert.deepEqual(jobs(), ['clip', 'clip'], 'only the clips of version B, and none for the rest of the video');
+  assert.notEqual(y.later[0].plan.camera, x.later[0].plan.camera, 'the rest would go on in the same way');
+  assert.equal(getProject(base).scenes.length, LINES.length, 'the video itself is whole');
+});
+
+test('every version has the same voice, also when the one of a plan may not be asked or falls out in the middle', async () => {
+  const eleven = await fakeEleven(dir);
+  await changeKey({ key: KEY });
+  const { id: base } = copyOf(getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project), { title: 'Spoken by Jade', change: { options: { voice: voiceFor('cartoon') } } });
+  await runFor(base, { kind: 'video' });
+  const made = async (wants) => {
+    const { id, job } = await startExperiment({ base, many: 2, ...wants });
+    const { state, error } = await over(job);
+    const rows = all('SELECT * FROM versions WHERE experiment = ? ORDER BY letter', id);
+    return { state, error, errors: rows.map((v) => v.error), said: rows.map((v) => { const p = getProject(v.project); return p.scenes.map((s) => p.media[s.id].speech?.by ?? 'free').join(' '); }), told: all('SELECT text FROM events WHERE job = ?', job).map((n) => n.text).join(' ') };
+  };
+  const [JADE, FREE] = [['eleven eleven', 'eleven eleven'], ['free free', 'free free']];
+  assert.equal(getProject(base).scenes.every((s) => getProject(base).media[s.id].speech.by === 'eleven'), true);
+  // Nothing new has to be said for another cut, so she goes on speaking. Another first line would cost something.
+  eleven.asked.length = 0;
+  const [cut, line] = [await made({ variable: 'pace' }), await made({ variable: 'hook' })];
+  assert.deepEqual([cut.state, cut.said, line.state, line.said, eleven.asked.length], ['done', JADE, 'done', FREE, 0], cut.error ?? line.error);
+  assert.match(line.told, /Every version is spoken by a free voice, because the Autopilot only uses what is free/);
+  // The page says before what she would take, and only where something new is said.
+  const says = Object.fromEntries((await variablesFor({ project: getProject(base), many: 2 })).map((v) => [v.id, v.says]));
+  assert.deepEqual([says.hook, says.pace, says.camera, says.voice.name], [{ name: 'Jade', credits: 100 }, null, null, 'Jade']);
+  const paid = await made({ variable: 'hook', voice: true });
+  assert.deepEqual([paid.state, paid.said, eleven.asked.length], ['done', JADE, 1], 'only the other first line is asked for');
+  assert.ok(eleven.asked[0].text.length <= says.hook.credits, eleven.asked[0].text);
+  // Her credits are used up in the middle of the next one.
+  eleven.plan.refuse = 'quota_exceeded';
+  const fell = await made({ variable: 'hook', voice: true });
+  assert.deepEqual([fell.state, fell.said], ['done', FREE], fell.error);
+  assert.match(fell.told, /Every version is spoken by a free voice now, because/);
+  // Where the voice is what is compared, a version with another one than it says would be wrong.
+  const other = await made({ variable: 'voice', voice: true });
+  assert.equal(other.state, 'failed');
+  assert.deepEqual(other.errors.map((e) => /Another voice had to step in/.test(e)), [false, true]);
+  await changeKey({ key: '' });
+  eleven.close();
+});
+
 test('one version that can not be made does not cost the others', async () => {
   const a = one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project;
   const { id, job } = await startExperiment({ variable: 'style', base: a, many: 3 });
@@ -124,6 +183,14 @@ test('voices are tried in a good order: the one that speaks now first, and the o
   assert.deepEqual(voicesInOrder([narrator, heart, bella], narrator, 'town'), [narrator, heart, bella]);
   assert.deepEqual(voicesInOrder([narrator, heart], narrator, 'cartoon'), [narrator, heart], 'the one that speaks now is always version A');
   assert.deepEqual(voicesInOrder([narrator], undefined, 'cinematic'), [narrator]);
+});
+
+test('what can not be compared is said before anything begins', () => {
+  const base = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
+  assert.equal(whyNotVary('style', base, { looks: ['cartoon', 'clay', 'anime'], acts: true }), null);
+  assert.match(whyNotVary('style', base, { looks: [base.options.look], acts: true }), /nothing to compare/);
+  // The newer gaming film has no scenes that could be changed one by one.
+  assert.ok(Object.keys(VARIABLES).every((id) => /in one piece/.test(whyNotVary(id, { ...base, meeting: { on: true } }, { acts: true }))));
 });
 
 test('every change is exactly one difference', async () => {
@@ -154,7 +221,7 @@ test('another ending for a finished video: only its last line is different, and 
   const whole = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
   delete whole.later;
   saveProject(whole);
-  tools.setAnswer(JSON.stringify({ ...JSON.parse(SNAIL), endings: ['So he took the finish line home as a scarf.', 'And the ribbon is still his.', whole.scenes.at(-1).narration] }));
+  tools.setAnswer(JSON.stringify({ ...JSON.parse(SNAIL), endings: [whole.scenes.at(-1).narration, `${whole.scenes.at(-2).narration} So he took the finish line home as a scarf.`, whole.scenes[0].narration, 'And the ribbon is still his.'] }));
   const from = comfy.log.length;
   const { id, job } = await startExperiment({ base: whole.id, variable: 'ending', many: 3 });
   const j = await over(job);

@@ -4,7 +4,7 @@
 //   compareScripts([{ id, mode, lines, … }])   what is different between versions, and which one is stronger
 // The points say how much of the craft is there. They never say how many people will watch: nobody has watched it yet.
 import { alike, content, howMany, plain, shared } from '../production/words.js';
-import { isNarration, QUESTIONS } from './opening.js';
+import { isNarration, QUESTIONS, realOpenings } from './opening.js';
 import { cleanLines, KINDS, kindOf, VERSION, WHOLE } from './rules.js';
 
 export { KINDS, MOST, VERSION } from './rules.js';
@@ -12,6 +12,7 @@ export { openingPrompt, readOpenings, SHAPES } from './opening.js';
 export { checkTitle } from './title.js';
 export { cutList } from './cuts.js';
 export { aboveUsual, readRetention, whatWorked } from './results.js';
+export { likedTraits, TRAITS, traitsOf } from './traits.js';
 
 const round = (n, by = 10) => Math.round(n * by) / by;
 const say = (text, about) => (typeof text === 'function' ? text(about) : text);
@@ -163,16 +164,19 @@ export const outOf = (check) => check.parts.reduce((n, p) => n + p.of, 0);
 export const forWriter = (check) => check.findings.map((f) => ({ text: `${f.text}${f.line === null ? '' : ` (line ${f.line + 1})`} ${f.fix}`, short: false }));
 
 // ---------- Which opening ----------
-// The one that the story has now is among them, so a new one has to be better than that.
+// The one that the story has now is among them, so a new one has to be at least two points better than that. What is no other first line for this story is left
+// out, see realOpenings, so there can be fewer than were given.
 export function rankOpenings({ lines: given, ...script }, openings) {
   const lines = cleanLines(given);
-  const all = [{ text: lines[0]?.text ?? '', now: true }, ...openings.map((text) => ({ text, now: false }))];
+  const all = [{ text: lines[0]?.text ?? '', now: true }, ...realOpenings({ mode: script.mode, lines: lines.map((l) => l.text) }, openings).map((text) => ({ text, now: false }))];
   const ranked = all.map((o) => {
     const { parts, findings } = checkScript({ ...script, lines: [{ ...lines[0], text: o.text }, ...lines.slice(1)] });
     const hook = parts.find((p) => p.id === 'hook');
     return { ...o, points: hook?.points ?? 0, of: hook?.of ?? 0, missing: findings.filter((f) => f.part === 'hook').map((f) => f.text) };
   });
-  return ranked.sort((a, b) => b.points - a.points || b.now - a.now);
+  // One point is an impression. Tried with the real Gemma, it once put a line that isn't true above a good one, so it takes two.
+  const counts = (o) => o.points + (o.now ? 1.5 : 0);
+  return ranked.sort((a, b) => counts(b) - counts(a));
 }
 
 // ---------- Versions next to each other ----------

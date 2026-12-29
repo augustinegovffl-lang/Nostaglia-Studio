@@ -8,10 +8,11 @@
 // "In this town" has its own director, cast and episode settings (src/town-*.js), so it has no setup.
 import fs from 'node:fs';
 import path from 'node:path';
+import { scenesIn } from '../public/understand.js';
 import { copyAssets } from './assets.js';
 import { directionFor } from './production/direction.js';
 import { sizeForNew } from './sizes.js';
-import { LOOKS } from './storyboard.js';
+import { isFilm, LOOKS } from './storyboard.js';
 import { dataDir, newId, readJson, writeJson } from './storage.js';
 import { NARRATOR } from './voice.js';
 import { voiceFor } from './voices.js';
@@ -54,8 +55,8 @@ export const MODES = {
     what: 'nostalgia videos',
     remembers: true,
     ask: 'What do you remember?',
-    example: 'Building a blanket fort with my sister on a rainy Saturday, with torches and a stack of comics',
-    options: { look: 'film', firstPerson: true, movement: 'all', pace: 'calm', voice: '', captions: true },
+    example: 'Building a blanket fort with my sister on a rainy Saturday, with flashlights and a stack of comics',
+    options: { look: 'film', firstPerson: true, movement: 'all', pace: 'calm', voice: FIRST, captions: true },
     setup: {
       characters: '', animation: '', places: '', camera: 'Calm and close, at eye level.',
       story: 'A first line that makes people stop scrolling, a turn near the end, and a quiet last line.',
@@ -70,7 +71,7 @@ export const MODES = {
     looks: DRAWN,
     what: 'funny cartoon videos',
     ask: 'What happens?',
-    example: 'A nervous penguin has his first day as a lifeguard, and nobody told him about the slide',
+    example: 'A cartoon about a nervous penguin on his first day as a lifeguard, and nobody told him about the slide',
     options: { look: 'cartoon', firstPerson: false, movement: 'all', pace: 'quick', voice: FIRST, pitch: 1.4, captions: true },
     setup: {
       characters: 'One or two original characters with simple shapes that are easy to recognise.',
@@ -88,7 +89,7 @@ export const MODES = {
     looks: AI,
     what: 'cinematic films',
     ask: 'What is your film about?',
-    example: 'An old lighthouse keeper turns on the light one last time, while a storm rolls in',
+    example: 'A cinematic short about an old lighthouse keeper who turns on the light one last time, while a storm rolls in',
     options: { look: 'real', firstPerson: false, movement: 'all', pace: 'calm', voice: FIRST, captions: true },
     setup: {
       characters: '', animation: '',
@@ -258,8 +259,7 @@ export const looksFor = (mode, kind) => (kind === PICTURE ? [...mode.looks, ...O
 // How many shots fit, and how long each of them is.
 export function planShots({ seconds }, { kind, pace }) {
   if (kind === PICTURE) return { count: Math.max(5, Math.min(40, Math.round(seconds / 1.5))), each: null };
-  // Long enough for one whole sentence and for something to happen. Three seconds were not: they left room for six words.
-  const count = Math.max(1, Math.min(40, Math.ceil(seconds / (pace === 'quick' ? 4 : 5))));
+  const count = scenesIn(seconds, pace);
   return { count, each: Math.max(1, Math.round((seconds / count) * 10) / 10) };
 }
 
@@ -270,16 +270,20 @@ const sentenceIn = (seconds, pace, talk) => (pace === 'quick' ? { least: Math.ma
 // How this kind of video is directed, for a video with a story of its own. Null for all others: the town, a hero of gaming nostalgia, a
 // picture that somebody turned into a video, the scene editor, and videos from before the modes. They are directed somewhere else.
 export const directionOf = ({ options, setup }) => (options.kind === IDEA && setup && !LOOKS[options.look].stage ? directionFor({ base: setup.base, firstPerson: options.firstPerson, quick: options.pace === 'quick' }) : null);
+// Which videos begin with a quick preview, to judge the story by. In the town it is a small version of the whole film. Every other video
+// that is directed here shows its painted pictures, with the voice, the sounds and the words, before anything is filmed.
+export const hasPreview = (project) => isFilm(project.options) || !!directionOf(project);
 export const isSilent = (options) => !options.voice && !options.captions && !options.narrator;
 export function writerBrief(setup, options, assets = []) {
   const { what, remembers = false } = MODES[setup.base] || MODES.custom;
   const { each } = planShots(setup, options);
   const direction = directionOf({ options, setup });
   const cast = assets.filter((a) => a.kind === 'character');
-  const wishes = [
-    ['The characters', setup.characters], ['The style', setup.animation], ['The places', setup.places], ['The camera', setup.camera], ['The story', setup.story],
-  ].filter(([, text]) => text).map(([name, text]) => `- ${name}: ${text}`);
-  if (options.narrator && setup.narration) wishes.push(`- How the narrator sounds: ${setup.narration}`);
-  if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this every time they are seen: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
-  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, direction, ...sentenceIn(each || 5, options.pace, direction?.talk), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
+  const parts = [['The characters', 'characters'], ['The style', 'animation'], ['The places', 'places'], ['The camera', 'camera'], ['The story', 'story']].filter(([, key]) => setup[key]);
+  const inWords = ([name, key]) => `- ${name}: ${setup[key]}`;
+  const names = cast.length ? [`- Use these characters, and write their names exactly like this every time they are seen: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`] : [];
+  const wishes = [...parts.map(inWords), ...(options.narrator && setup.narration ? [`- How the narrator sounds: ${setup.narration}`] : []), ...names];
+  // Of these, what somebody wrote themselves about what happens. The rest every video of this kind has in common.
+  const own = [...parts.filter(([, key]) => ['characters', 'places', 'story'].includes(key) && setup[key] !== MODES[setup.base]?.setup[key]).map(inWords), ...names];
+  return { mode: setup.base, what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, own, direction, ...sentenceIn(each || 5, options.pace, direction?.talk), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
 }

@@ -5,7 +5,7 @@
 //
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
 import { restAuto, runFor, activeRun, listRuns, takeTurn } from '../runs.js';
-import { pageIsOpen } from '../draw.js';
+import { canDraw } from '../draw.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
 import { TRIES } from '../tries.js';
@@ -15,18 +15,21 @@ import { limitsFor, macNow, madeToday, settings, whyWait } from './guard.js';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const every = () => Number(process.env.NOSTALGIA_PILOT_MS ?? 15000);
 const WAITS = [1, 5, 15]; // minutes after the first, second and every later error
+const LAST = 60; // minutes that what is being made may still go on after the Autopilot was told to rest
 // The town is drawn by the page of the app. A video that lost it isn't tried again and again, it waits, and other work goes on.
-const NO_PAGE = 'Goes on when this page is open, because the page draws the town';
+const NO_PAGE = 'Goes on when this page is open, because the page draws the town'; // while the app can't draw it by itself, see drawer.js
 const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 
 // ---------- Kinds of jobs ----------
 // { name, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
 //   says   what stands on the page while it does this           does   the work. What it gives is kept, and later steps can read it
-//   asks   a question for the person, in Copilot mode only      back   the step it goes back to after a no
+//   asks   a question for the person, in Copilot mode only. It may do some work first, so that there is something to look at
+//   back   the step it goes back to after a no, or a function that says which: back(gave), with what the earlier steps gave
 //   skip   whether this job doesn't need the step
 const kinds = {};
 export const register = (kind, about) => { kinds[kind] = about; };
-let thinksUp = async () => null; // gives the next job when nothing waits: { kind, title, wants }, the id of one that it has added, or null
+// Gives the next job when nothing waits: { kind, title, wants }, the id of one that it has added, { lacks } with what this Mac needs for it, or null.
+let thinksUp = async () => null;
 export const whenIdle = (think) => { thinksUp = think; };
 
 // ---------- The state of the engine ----------
@@ -37,7 +40,7 @@ class Back extends Error { constructor(step, wish) { super(wish); Object.assign(
 let doing = null; // { id, step, halt, run }: the job that is being worked on
 let busy = false;
 let timer = null;
-let waiting = null; // { what, text }: why nothing happens although something could
+let waiting = null; // { what, text, awake }: why nothing happens although something could. awake: it goes on by itself after a while
 let closing = false;
 
 export const isOn = () => setting('on', false) === true;
@@ -106,9 +109,17 @@ async function turn() {
     if (!closing) note(`The Autopilot ran into something: ${err.message}`, { level: 'bad' });
   } finally {
     busy = false;
-    keepAwake(false, 'autopilot');
+    keepAwake(goesOn(), 'autopilot');
     if (!closing && isThere() && !emergency()) soon(every());
   }
+}
+// Whether it goes on by itself in a while: it tries again after an error, the memory gets free, or its hours begin. Until then the Mac doesn't
+// fall asleep, or one small error in the night would be the end of it.
+function goesOn() {
+  if (closing || !isThere() || emergency()) return false;
+  if (waiting?.awake) return true;
+  const mine = isOn() && settings().mode !== 'manual';
+  return all("SELECT origin FROM jobs WHERE state = 'waiting' AND later > ? AND coalesce(note, '') <> ?", now(), NO_PAGE).some((job) => mine || job.origin === 'person');
 }
 // The next job that may be worked on, or null. What a person started themselves is made before what the Autopilot thought up, and also when
 // the Autopilot is off or has made enough for today.
@@ -116,10 +127,11 @@ async function nextJob() {
   waiting = null;
   if (!isThere() || emergency()) return null;
   const mine = isOn() && settings().mode !== 'manual';
-  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => (job.origin === 'person' || mine) && (job.note !== NO_PAGE || pageIsOpen()));
+  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => (job.origin === 'person' || mine) && (job.note !== NO_PAGE || canDraw()));
   if (!ready.length && !mine) return null;
-  const why = whyWait(settings(), await macNow());
-  if (why) { waiting = why; return null; }
+  const mac = await macNow();
+  const why = whyWait(settings(), mac);
+  if (why) { waiting = { ...why, awake: ['memory', 'hours'].includes(why.what) && mac.plugged !== false }; return null; }
   if (ready.length) {
     const begun = ready.find((job) => job.began) ?? ready[0];
     return begun;
@@ -129,6 +141,7 @@ async function nextJob() {
   const { daily } = settings();
   if (madeToday() >= daily) { waiting = { what: 'day', text: `${daily === 1 ? 'The one piece' : `All ${daily} pieces`} for today ${daily === 1 ? 'is' : 'are'} made. It goes on after midnight.` }; return null; }
   const next = await thinksUp(settings());
+  if (next?.lacks) { waiting = { what: 'tools', text: next.lacks }; return null; }
   return next ? jobOf(typeof next === 'string' ? next : addJob({ ...next, origin: 'pilot' })) : null;
 }
 
@@ -188,7 +201,8 @@ function leave(me, err) {
 // While something is being made, the limits are still looked at. What is reached then ends the work after the clip that is being made.
 function watchOver(me, began, before) {
   const look = async () => {
-    if (me.halt) return;
+    // Whatever is being made may still be finished, but not for ever.
+    if (me.halt) { if (workClock() - me.since > LAST * minute()) rests(me, me.halt, { atOnce: true }); return; }
     const { minutes: most, ...rest } = settings();
     const minutes = Math.min(most, jobOf(me.id)?.wants.minutes ?? most); // somebody may allow less for one job
     const why = whyWait(rest, await macNow(), { busy: true });
@@ -200,6 +214,7 @@ function watchOver(me, began, before) {
   return watch;
 }
 function rests(me, halt, { atOnce = false } = {}) {
+  me.since ??= workClock();
   if (!me.halt || atOnce) me.halt = halt;
   me.kill?.();
   restAuto({ atOnce });
@@ -240,7 +255,7 @@ function handsOf(me, step) {
     } catch (err) {
       if (me.halt) throw me.halt;
       if (err.stopped) throw new Halt('paused', 'You stopped it in the list of videos that are being made.');
-      if (err.page) { note(`"${jobOf(me.id).title}" waits, because no page of the app is open that draws the town.`, { job: me.id, level: 'warn' }); throw new Halt('waiting', NO_PAGE, { minutes: 1 }); }
+      if (err.page) { note(`"${jobOf(me.id).title}" waits, because the town can only be drawn here while a page of the app is open.`, { job: me.id, level: 'warn' }); throw new Halt('waiting', NO_PAGE, { minutes: 1 }); }
       throw err;
     }
   };
@@ -258,7 +273,10 @@ function handsOf(me, step) {
     // How often a step was done again, because a person or a later step wanted that, and what should be different.
     turns: (name = step.id) => turnsOf(me.id, name),
     // by: 'person' or 'step', when only one of the two counts.
-    wishes: (name = step.id, by = null) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name && (!by || w.by === by)).map((w) => w.text),
+    wishes: (name = step.id, by = null) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name && w.text && (!by || w.by === by)).map((w) => w.text),
+    // The no of a person that this step is done again for: { text, scenes }, or null. Once it was heard it doesn't count a second time.
+    sentBack: () => (jobOf(me.id).wants.wishes ?? []).findLast((w) => w.step === step.id && w.by === 'person' && !w.heard) ?? null,
+    heard() { const { wants } = jobOf(me.id); edit('jobs', me.id, { wants: { ...wants, wishes: (wants.wishes ?? []).map((w) => (w.step === step.id ? { ...w, heard: true } : w)) } }); },
     // Has a video worked on. Somebody else may still be busy with it.
     async run(projectId, job) {
       while (activeRun(projectId)) { check(); await new Promise((r) => { setTimeout(r, Math.min(400, every())); }); }
@@ -268,6 +286,8 @@ function handsOf(me, step) {
     // Has one of the AI models think, or something else that needs the whole Mac, outside of a video.
     think: (title, work, more) => { check(); return orHalt(takeTurn({ title, auto: me.id, limits: limits(), ...more }, work)); },
     // Goes back to an earlier step, with a reason for it. No step is done more often than anything else that this Mac makes, see tries.js.
+    // Whether this job may ask a paid service: 'claude' or 'voice'.
+    may: (service) => limitsFor(jobOf(me.id)?.wants).but.includes(service),
     canGoBack: (name) => turnsOf(me.id, name) + 1 < TRIES,
     back(name, wish) { throw new Back(name, wish); },
     pause: (text) => { throw new Halt('paused', text); },
@@ -290,6 +310,8 @@ export function turnOn(on) {
   if (on) {
     note('The Autopilot was started.');
     change("UPDATE jobs SET state = 'waiting', note = NULL WHERE state = 'paused' AND note = ?", HALTED);
+    // Somebody was so quick that the emergency stop is still ending the work. That one goes on as well, once it has ended.
+    if (doing?.halt?.text === HALTED) doing.halt = new Halt('waiting', 'Goes on where it was');
     soon();
   } else {
     note('The Autopilot was stopped. It finishes the clip that is being made, and then it rests.');
@@ -332,25 +354,30 @@ export function jobFirst(id) {
   edit('jobs', job.id, { place: one('SELECT min(place) - 1 AS place FROM jobs').place, later: null });
   soon();
 }
-// The answer to what a job asks. words: what should be different, after a no.
-export function answer(id, { yes, words = '', pick = null }) {
+// The answer to what a job asks. words: what should be different, after a no. scenes: which ones that is about, or none for all of them.
+// pick: what somebody would rather have, the text of another idea with a yes, or the number of another story with a no.
+// read: whether they looked at the others before they said yes.
+export function answer(id, { yes, words = '', pick = null, read = false, scenes = [] }) {
   const job = needJob(id);
   const step = kinds[job.kind]?.steps.find((s) => s.id === job.step);
   if (job.state !== 'asking' || !step?.asks) throw fail('This job doesn\'t wait for an answer.', 409);
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
-  if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick }, ended: now() });
-  else sendBack(job, step.back ?? step.id, said, 'person');
-  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
+  if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick, ...(read && { read: true }) }, ended: now() });
+  else {
+    const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
+    sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }) });
+  }
+  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
 const turnsOf = (id, name) => jobOf(id)?.wants.turns?.[name] ?? 0;
 // Everything from this step on is done again.
-function sendBack(job, name, wish, by) {
+function sendBack(job, name, wish, by, more = null) {
   const { steps } = kinds[job.kind];
   const from = steps.findIndex((s) => s.id === name);
   together(() => {
-    const wants = { ...job.wants, turns: { ...job.wants.turns, [name]: turnsOf(job.id, name) + 1 }, wishes: [...(job.wants.wishes ?? []), ...(wish ? [{ step: name, text: wish, by }] : [])] };
+    const wants = { ...job.wants, turns: { ...job.wants.turns, [name]: turnsOf(job.id, name) + 1 }, wishes: [...(job.wants.wishes ?? []), ...(wish || more ? [{ step: name, text: wish, by, ...more }] : [])] };
     edit('jobs', job.id, { wants });
     for (const step of steps.slice(from)) if (stepOf(job.id, step.id)) setStep(job.id, step.id, { state: 'waiting', gave: null, tries: 0, error: null, ended: null });
   });

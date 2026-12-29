@@ -12,6 +12,7 @@ const db = await import('../src/autopilot/db.js');
 const engine = await import('../src/autopilot/engine.js');
 const guard = await import('../src/autopilot/guard.js');
 const alone = await import('../src/alone.js');
+const { staysAwake } = await import('../src/local.js');
 const { canPerform } = await import('../src/elevenlabs.js');
 const { claudeWrites } = await import('../src/claude.js');
 
@@ -138,6 +139,40 @@ test('the limits of this Mac stop the work before the next step, and it goes on 
   does = {};
 });
 
+test('the Mac stays awake as long as the work goes on by itself, and may sleep when it needs a person, a plug or the next day', async () => {
+  const is = (awake) => until(() => staysAwake() === awake && !engine.describeEngine().working);
+  const says = (what) => until(() => engine.describeEngine().waiting?.what === what);
+  await is(false);
+  // One small error in the night: it waits a while, and then it tries again.
+  process.env.NOSTALGIA_PILOT_MINUTE_MS = '100000';
+  let fails = 1;
+  does = { film: () => { if (fails-- > 0) throw new Error('the engine fell over'); return { ok: true }; } };
+  const id = engine.addJob({ kind: 'piece', title: 'At night' });
+  await until(() => /Tries again/.test(job(id).note ?? ''));
+  await is(true);
+  process.env.NOSTALGIA_PILOT_MINUTE_MS = '20';
+  db.edit('jobs', id, { later: null });
+  await stateIs(id, 'done');
+  await is(false);
+  // Something waits until the memory is free, or for the hour that somebody set. On battery it may sleep.
+  const waits = async (pretended, settings, what, awake) => { guard.pretend({ ...mac, ...pretended }); guard.changeSettings(settings); await says(what); await is(awake); };
+  guard.pretend({ ...mac, pressure: 'full' });
+  const next = engine.addJob({ kind: 'piece', title: 'Later' });
+  await waits({ pressure: 'full' }, {}, 'memory', true);
+  await waits({ plugged: false }, {}, 'power', false);
+  await waits({ free: guard.GB }, {}, 'disk', false);
+  const hour = (n) => `${String((new Date().getHours() + n) % 24).padStart(2, '0')}:00`;
+  await waits({}, { hours: { from: hour(2), to: hour(4) } }, 'hours', true);
+  assert.equal(engine.describeEngine().waiting.awake, true);
+  await waits({ plugged: false }, { plugged: false }, 'hours', false);
+  guard.pretend(mac);
+  guard.changeSettings({ hours: null, plugged: true });
+  await stateIs(next, 'done');
+  await is(false);
+  log.splice(0);
+  does = {};
+});
+
 test('what stands in the way is said in one sentence', () => {
   const set = guard.settings();
   const at = new Date(2026, 11, 29, 9, 30);
@@ -151,6 +186,7 @@ test('what stands in the way is said in one sentence', () => {
   assert.equal(why({ hours: { from: '22:00', to: '08:00' } }, {}), 'hours');
   assert.equal(why({ hours: { from: '22:00', to: '08:00' } }, {}, { at: new Date(2026, 11, 29, 2, 0) }), null);
   assert.equal(why({ hours: { from: '09:00', to: '17:00' } }, {}), null);
+  assert.equal(guard.whyWait({ ...guard.USUAL, hours: { from: '00:30', to: '12:00' } }, mac, { at: new Date(2026, 11, 29, 14, 0) }).text, 'It works from 12:30 AM to 12 PM.');
   assert.equal(why({}, { free: null, plugged: null, pressure: null }), null); // a computer that doesn't say it
   assert.deepEqual([guard.pressureIn('1\n'), guard.pressureIn('4\n'), guard.pressureIn('')], ['normal', 'full', null]);
   assert.deepEqual(guard.powerIn("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t90%; discharging; 6:32 remaining"), { plugged: false, charge: 90 });
@@ -234,6 +270,21 @@ test('the emergency stop ends everything at once, survives closing the app, and 
   for (const id of [now, later, extra]) await stateIs(id, 'done');
   assert.equal(engine.emergency(), null);
   assert.equal(step(now, 'idea').gave.idea, 'a door');
+  log.length = 0;
+});
+
+test('whoever starts it again while the emergency stop is still ending the work finds that work going on', async () => {
+  let started = 0;
+  // It takes a moment until everything has ended, like a program that has to be closed.
+  does = { film: (me) => new Promise((resolve, reject) => { started += 1; const look = setInterval(() => { try { me.check(); } catch (err) { clearInterval(look); setTimeout(() => reject(err), 40); } }, 2); }) };
+  const id = engine.addJob({ kind: 'piece', title: 'Quick' });
+  await until(() => started);
+  await engine.stopEverything();
+  assert.equal(job(id).state, 'working');
+  does = {};
+  engine.turnOn(true);
+  await stateIs(id, 'done');
+  engine.turnOn(false);
   log.length = 0;
 });
 

@@ -7,7 +7,9 @@ Reads as JSON on stdin: {model, looks: [{id, pictures: [path, ...], asks: [{id, 
 The pictures of one look are read once, and every question about them is answered on its own, without knowing the other answers.
     each  a second question about everybody that the answer lists as "who", with {who} in it. In dark pictures the model makes somebody
           up now and then, to have more than one in its list, and says so when it is asked for that one alone
-Prints one line of JSON for every answer as soon as it is there: {look, ask, answer, sure: {who: answer}, seconds}
+Prints one line of JSON for every answer as soon as it is there: {look, ask, answer, more, sure: {who: answer}, seconds}
+    more  how much likelier the answer begins with yes than with no, as a logarithm, or null when that can't be said. Its word is only
+          whatever is a little likelier, and it says yes easily, so this number tells more
 """
 import glob
 import json
@@ -148,6 +150,15 @@ def main():
     words = lambda text: tokenizer.encode(text, add_special_tokens=False)
     eyes, reader = Eyes(eye_weights(job["model"])), Reader(model)
     ends = {tokenizer.eos_token_id, *words("<end_of_turn>")}
+    yes, no = ([words(word)[0] for word in both] for both in (("Yes", "yes"), ("No", "no")))
+
+    def more_yes(likely):
+        try:
+            said = likely.astype(mx.float32)
+            return round((mx.max(said[mx.array(yes)]) - mx.max(said[mx.array(no)])).item(), 2)
+        except Exception:  # then its word has to do
+            return None
+
     for look in job["looks"]:
         began = time.time()
         reader.forget(0)
@@ -159,6 +170,7 @@ def main():
 
         def answer(text, most):
             likely = reader.read([words(f"{text}<end_of_turn>\n<start_of_turn>model\n")])
+            more = more_yes(likely)
             said = []
             for _ in range(most):
                 word = int(mx.argmax(likely))
@@ -167,12 +179,12 @@ def main():
                 said.append(word)
                 likely = reader.read([[word]])
             reader.forget(seen)
-            return tokenizer.decode(said).strip()
+            return tokenizer.decode(said).strip(), more
 
         for ask in look["asks"]:
-            said = answer(ask["text"], ask.get("most", 80))
-            sure = {who: answer(ask["each"].replace("{who}", one), 4) for who, one in listed(said).items()} if "each" in ask else {}
-            print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": said, "sure": sure, "seconds": round(time.time() - began, 1)}), flush=True)
+            said, more = answer(ask["text"], ask.get("most", 80))
+            sure = {who: answer(ask["each"].replace("{who}", one), 4)[0] for who, one in listed(said).items()} if "each" in ask else {}
+            print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": said, "more": more, "sure": sure, "seconds": round(time.time() - began, 1)}), flush=True)
             began = time.time()
 
 

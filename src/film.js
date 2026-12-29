@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { SOON, atMost, lateBy } from './ends.js';
 import { pythonPath } from './local.js';
 import { sizeOf } from './pixels.js';
 import { writeTune, writeNoise } from './sounds.js';
@@ -36,9 +37,10 @@ const ffprobe = () => {
   return ffmpeg.includes('/') ? path.join(path.dirname(ffmpeg), 'ffprobe') : 'ffprobe';
 };
 
-export function output(cmd, args, input, onChild = () => {}) {
+// What a program answers. None of those that are asked this way needs as long as that, so whatever does is ended.
+export function output(cmd, args, input, onChild = () => {}, { timeoutMs = 30 * 60000 } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = atMost(spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] }), timeoutMs);
     onChild(child);
     let out = '';
     let err = '';
@@ -46,13 +48,13 @@ export function output(cmd, args, input, onChild = () => {}) {
     child.stderr.on('data', (d) => (err = (err + d).slice(-2000)));
     child.stdin.on('error', () => {});
     child.on('error', reject);
-    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').pop() || `exit ${code}`))));
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(child.late ? lateBy(path.basename(cmd), timeoutMs) : err.trim().split('\n').pop() || `exit ${code}`))));
     child.stdin.end(input);
   });
 }
 
 export async function probe(file) {
-  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json', file]));
+  const info = JSON.parse(await output(ffprobe(), ['-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json', file], undefined, undefined, { timeoutMs: 60000 }));
   const film = (info.streams || []).find((s) => s.codec_type === 'video');
   const [pictures, seconds] = (film?.avg_frame_rate ?? '0/0').split('/').map(Number);
   return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: !!film, width: film?.width, height: film?.height, fps: pictures / seconds || null };
@@ -60,7 +62,7 @@ export async function probe(file) {
 
 // How loud a file is, in LUFS. Null without any sound. from: what else FFmpeg needs to know to read it.
 export const loudnessOf = (file, { from = [], cwd } = {}) => new Promise((resolve) => {
-  const child = spawn(FFMPEG(), ['-hide_banner', '-nostats', ...from, '-i', file, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = atMost(spawn(FFMPEG(), ['-hide_banner', '-nostats', ...from, '-i', file, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { cwd, stdio: ['ignore', 'ignore', 'pipe'] }), 10 * 60000);
   let said = '';
   child.stderr.setEncoding('utf8').on('data', (d) => { said = (said + d).slice(-4000); });
   child.on('error', () => resolve(null));
@@ -150,7 +152,7 @@ export const layOver = (picture, target, { file = CAN_ALONE, x, y, width }) => r
 // The box around somebody on a plain background, whose colour is that of the upper corners.
 export async function boxOf(file) {
   const [w, h] = [168, 312];
-  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${w}:${h}:flags=area,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${w}:${h}:flags=area,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer', ...SOON });
   const at = (x, y) => [0, 1, 2].map((c) => stdout[(y * w + x) * 3 + c]);
   const plain = [at(2, 2), at(w - 3, 2)];
   const other = (x, y) => Math.min(...plain.map((p) => at(x, y).reduce((sum, v, c) => sum + Math.abs(v - p[c]), 0))) > 60;
@@ -173,7 +175,7 @@ export const cleanWhole = (source, target) => convertPicture(source, target, "sc
 
 // The average red, green and blue of a picture, 0 to 255.
 export async function meanColour(file) {
-  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'scale=32:32:flags=area,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', 'scale=32:32:flags=area,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer', ...SOON });
   return [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < stdout.length; i += 3) sum += stdout[i]; return sum / (stdout.length / 3); });
 }
 

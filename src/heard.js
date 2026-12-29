@@ -33,20 +33,25 @@ const whose = (...texts) => texts.map((text) => Object.keys(WHO).filter((k) => W
 // first line that fits counts, so the special ones stand before the usual ones. Of several recordings, every scene takes another one.
 const LIST = [
   [GLASS, BREAKS, 'glass-1 glass-3 glass-2'], [DISHES, BREAKS, 'glass-2'], [GLASS, SLIDES, 'slide-glass'],
-  [DISHES, `${TOUCHES}|stack\\w*|puts?|sets?|placed?`, 'dishes'], [`${GLASS}|toast`, TOUCHES, 'clink'], [METAL, `${BREAKS}|${TOUCHES}|falls?`, 'metal-smash'],
+  [DISHES, `${TOUCHES}|stack\\w*|puts?|sets?|placed?`, 'dishes'], [`${GLASS}|toast`, TOUCHES, 'clink'], ['chains?', TOUCHES, 'keys'], [METAL, `${BREAKS}|${TOUCHES}|falls?`, 'metal-smash'],
   ['thunder\\w*|lightning', 'thunder'],
   ['heavy|heavily|hard|storm\\w*|pouring|lash\\w*|hammer\\w*|pound\\w*', 'rain|raining|downpour|rainstorm', 'rain-heavy'], ['rain|rains|raining|rainfall|raindrops?|drizzl\\w*', 'rain-soft'],
   ['leaves|leaf|foliage', STEPS, 'steps-leaves'], ['leaves|leaf|trees?|foliage|branches', 'rustl\\w*|swish\\w*|wind|breeze', 'leaves'],
-  ['strong|howl\\w*|storm\\w*|roar\\w*|loud|heavy', 'winds?|gusts?', 'wind'], ['winds?|breeze|gusts?', 'wind-soft'],
-  ['laps?|lapping', 'water-lap'], ['water|waves?|boat|hull', 'slosh\\w*', 'water-lap'], ['waves?|surf|the sea|ocean', 'waves'], ['brook|creek|babbl\\w*|streams?|river', 'stream'],
+  ['strong|howl\\w*|storm\\w*|roar\\w*|loud|heavy', 'winds?|gusts?', 'wind'], ['winds?|breeze|gusts?', 'wind-soft'], ['storms?|gales?|blizzards?|hurricanes?', 'wind'],
+  ['laps?|lapping', 'water-lap'], ['water|waves?|boat|hull', 'slosh\\w*|slaps?|slapping', 'water-lap'], ['waves?|surf|the sea|ocean', 'waves'], ['brook|creek|babbl\\w*|streams?|river', 'stream'],
   ['toilets?|flush(?:es|ing)?', 'toilet'], ['drips?|dripping|drops? of water|water ?drops?', 'drip'], ['taps?|faucets?|sinks?', 'water|runs?|running', 'tap'], ['pours?|pouring', 'pour'],
   ['big|heavy|loud|huge|jumps?|falls?', 'splash\\w*', 'splash-1 splash-3'], ['splash\\w*|plops?', 'splash-2'],
   ['doors?|gates?|hinges?|lids?|cupboards?', 'creak\\w*|squeak\\w*|groan\\w*', 'creak-door'], ['creak\\w*', 'creak-wood'], ['drawers?', 'drawer'],
+  // When the words count the knocks, exactly so many are heard, because a story can depend on it.
+  ['(?:one|a single|single) knock|knocks? once', 'knock-one'], ['two knocks|knocks? (?:twice|two times)', 'knock-two'], ['three knocks|knocks? three times', 'knock-three'],
   ['doors?|gates?', 'slam\\w*|bangs?|shuts?|closes?', 'door-slam'], ['knocks?|knocking', 'knock'], ['doors?|locks?', 'opens?|opening|unlock\\w*|clicks?', 'door-open'],
   ['snow', STEPS, 'steps-snow'], ['stairs|staircase', STEPS, 'steps-stairs'], ['stone|streets?|concrete|pavement|sidewalk|asphalt|tiles?|hallway|corridor', STEPS, 'steps-street'],
   ['dirt|gravel|path|track|ground|sand|grass', STEPS, 'steps-dirt'], ['(?:foot)?steps|footfalls?', 'steps-wood'],
   ['fireworks?|firecrackers?', 'fireworks'], ['camp ?fires?|fireplace|flames?|fire', 'fire'], ['ticks?|ticking|tick-?tock', 'clock'],
-  ['church|chapel|tolls?|tolling', 'bells?|tolls?|tolling', 'church-bell'], ['school|hand', 'bells?', 'hand-bell'], ['doorbell|bells?|dings?|chimes?', 'ding'], ['(?:tele)?phones?', 'phone'],
+  ['church|chapel|tolls?|tolling', 'bells?|tolls?|tolling', 'church-bell'], ['school|hand|alarm|fire', 'bells?', 'hand-bell'], ['doorbell|bells?|dings?|chimes?', 'ding'],
+  // Whoever lifts the receiver stops the ringing, and a phone of today does not ring like one with a dial, unless somebody says so.
+  ['(?:tele)?phones?|receivers?|handsets?', 'clicks?|clicking|lifts?|lifted|picked up|picks up|hangs? up|hung up', 'switch'], ['mobiles?|mobile phones?|cell ?phones?|smart ?phones?', 'buzz\\w*|vibrat\\w*|pings?|pinging', 'ding'], ['(?:tele|cell|smart)?phones?', 'phone'],
+  ['belts?|buckles?|latch\\w*|buttons?|pens?', 'clicks?|clicking|snaps?|snapping', 'switch'], ['rubber|toys?', 'squeak\\w*|squeal\\w*', 'squeak-2 squeak-1'],
   ['typewriters?', 'typewriter'], ['typing|types|keyboard', 'typing'], ['camera|shutter', 'camera'],
   ['paper|pages?|letters?|cardboard|envelopes?|cloth|fabric', 'rips?|ripping|tears|tearing', 'rip-1 rip-2'], ['paper|pages?|newspapers?|crumpl\\w*|wrapp\\w*', 'paper'],
   ['scribbl\\w*|pencils?|writing|chalk', 'pencil-1 pencil-2'], ['keys', 'keys'], ['zips?|zippers?|unzip\\w*|zipping', 'zipper'], ['scrub\\w*|brush(?:es|ing)?', 'scrub'], ['scrap(?:es?|ing)|dragging|drags?', 'scrape'],
@@ -73,7 +78,7 @@ const split = (names) => (names ?? '').split(' ').filter(Boolean);
 export const USED = [...new Set(LIST.flatMap(({ names }) => (typeof names === 'string' ? [names] : Object.values(names)).flatMap(split)))];
 
 // What belongs to one moment that everybody sees. In a clip it only plays when the clip lets hear where that moment is, see hitIn.
-const SEEN = new Set(('glass-1 glass-2 glass-3 slide-glass dishes clink metal-smash splash-1 splash-2 splash-3 door-slam door-open drawer knock camera rip-1 rip-2 zipper crunch-1 crunch-2 crunch-3 '
+const SEEN = new Set(('glass-1 glass-2 glass-3 slide-glass dishes clink metal-smash splash-1 splash-2 splash-3 door-slam door-open drawer knock knock-one knock-two knock-three camera rip-1 rip-2 zipper crunch-1 crunch-2 crunch-3 '
   + 'hammer coins cash-register balloon-pop pop slap bonk-1 bonk-3 thud-1 thud-2 whoosh-2 whoosh-3 slime switch claps').split(' '));
 const AFTER = new Set('sigh sigh-man sigh-woman laugh-man laugh-woman laugh-kid kids-laugh gasp-man gasp-girl crowd-gasp crowd-cheer applause cough cough-woman'.split(' ')); // an answer to the line, so it comes after it
 
@@ -81,6 +86,9 @@ const NOTHING = /^\W*(an? |the )?((complete|total|dead|sudden|deep|perfect|almos
 const FAR = /\b(far|distant|distance|faint|faintly|muffled|outside|next door)\b/i;
 const SOFT = /\b(soft|softly|gentle|gently|quiet|quietly|small|slight|light|lightly|tiny|low|slow)\b/i;
 const HARD = /\b(loud|loudly|huge|big|heavy|hard|sharp|sudden)\b/i;
+// Nobody sees where it comes from, so it needs no moment in the clip, and it answers the line: "Nothing. And then, two knocks."
+const HIDDEN = /\b(behind|through|from inside) (the|a|an|my|our|his|her|their) (\w+ )?(wall|door|ceiling|floor)\b|\bnext door\b/i;
+const TWICE = /\b(twice|two times|two (rings|barks|dings|chimes))\b/i;
 const HOW = /\b(an?|the|his|her|its|their|of|on|in|at|to|from|that|which|is|are|it|he|she|they|very|sounds?|noise|far|away|distant|distance|faint\w*|muffled|outside|soft\w*|gent\w*|quiet\w*|small|slight\w*|light\w*|loud\w*|low|slow\w*|big|sudden\w*|again|once|twice|still)\b/gi;
 
 // What the plan of a scene says about what is heard in it: { names, does, who, looks }, the words for the sound, what happens, who is there
@@ -110,7 +118,7 @@ export function recordingsFor(sounds) {
     const line = LIST.find(({ thing, sound }) => sound.test(part) && (!thing || thing.test(part) || thing.test(about)));
     const names = split(typeof line?.names === 'object' ? line.names[whose(part, does, who)] ?? line.names.any : line?.names).filter((n) => known()[n]);
     if (names.length) {
-      if (!play.some((p) => p.names[0] === names[0])) play.push({ names, louder: FAR.test(part) ? -8 : SOFT.test(part) ? -4 : HARD.test(part) ? 2 : 0 });
+      if (!play.some((p) => p.names[0] === names[0])) play.push({ names, louder: FAR.test(part) ? -8 : SOFT.test(part) ? -4 : HARD.test(part) ? 2 : 0, ...(TWICE.test(part) && !names[0].startsWith('knock-') && { twice: true }), ...(HIDDEN.test(part) && { hidden: true }) });
     } else if (!NOISE.test(part) && !NOTHING.test(part) && part.replace(HOW, ' ').trim()) left = true;
   });
   return { play: play.slice(0, 2), silent: false, all: !left && play.length < 3 };
@@ -138,7 +146,9 @@ export function behind(looks) {
   const first = (words) => words.exec(text)?.index ?? Infinity;
   const place = PLACES.reduce((best, p) => (first(p[0]) < first(best[0]) ? p : best));
   if (first(INSIDE) <= first(place[0])) return [...wet, ...people];
-  const heard = wet.length ? [] : place[NIGHT.test(text) ? 2 : 1].split(' ');
+  // Nothing chirps on a dock in the open sea.
+  const [, day, night] = place[0].test('dock') && /\b(sea|ocean)\b/i.test(text) ? PLACES[0] : place;
+  const heard = wet.length ? [] : (NIGHT.test(text) ? night : day).split(' ');
   return [...wet, ...people, ...heard].slice(0, 2).filter((n) => known()[n]);
 }
 
@@ -173,6 +183,7 @@ export async function hitIn(file, { from = 0, seconds = Infinity } = {}) {
 // Steps on small stones, dry leaves or a street are sharp, and behind a voice that sounds like crackling. A clock, a typewriter and a fire
 // tick and crackle by nature, and keys, paper or a zipper do so for a moment. So what is above that many Hz gets quieter.
 const SHARP = { clock: 1800, typewriter: 1800, fire: 2500, frying: 2500 };
+const THROUGH = 1500; // a wall lets only the deep part of a sound through
 const softOf = (name, spoken = false) => SHARP[name] ?? (name.startsWith('steps-') ? 1600 : spoken && known()[name].kind !== 'loop' && !SEEN.has(name) ? 3500 : null);
 
 // How loud the loudest 0.4 seconds of a recording are, or all of one that goes on and on, in LUFS, and how high its highest peak is, in dB.
@@ -214,8 +225,8 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
   const [loops, hits] = [[], []];
   const scenes = [];
   const level = voice ?? -10;
-  const gain = async (name, how, louder, spoken) => {
-    const { loud, peak } = await loudOf(name, softOf(name, !!spoken));
+  const gain = async (name, how, louder, spoken, soft = softOf(name, !!spoken)) => {
+    const { loud, peak } = await loudOf(name, soft);
     return Math.round((level + louder + (voice !== null && !spoken ? ALONE : 0) + Math.min(-BELOW[how] - loud, PEAK[how] - peak)) * 10) / 10;
   };
   // The same sound in two scenes, one after the other, goes on and doesn't start again.
@@ -231,7 +242,7 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
     const { play, silent, all } = recordingsFor(shot.sounds);
     const { start, seconds, from, voiceAt } = cuts[i];
     const spoken = shot.spoken ?? 0;
-    const chosen = play.map(({ names, louder }) => { const name = names[i % names.length]; return { name, louder, seen: SEEN.has(name), ...known()[name] }; });
+    const chosen = play.map(({ names, louder, twice, hidden }) => { const name = names[i % names.length]; return { name, louder, twice, hidden, seen: SEEN.has(name) && !hidden, ...known()[name] }; });
     const heard = [];
     let own = !all && !shot.hush;
     // What everybody sees plays at the moment that the clip lets hear, or not at all: at a wrong one it would be worse than quiet. Of two
@@ -241,16 +252,23 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
     for (const c of chosen) {
       if (c.kind === 'loop') { await go(c.name, 'loop', c.louder, i); heard.push(c.name); continue; }
       if (c.seen && moment === null && !shot.still) { own = !shot.hush; continue; }
-      const answers = AFTER.has(c.name) && spoken && seconds - voiceAt - spoken > 0.5;
+      const answers = (AFTER.has(c.name) || c.hidden) && spoken && seconds - voiceAt - spoken > 0.5;
       // When it begins, counted from the start of the scene.
       const begins = c.seen && moment !== null ? moment - (c === big ? c.hit : c.seconds) : answers ? voiceAt + spoken + 0.05 : Math.min(0.15, seconds / 4);
       // What breaks may ring into the next scene. Everything else ends with its own.
       const lasts = c.seen && c !== big && moment !== null ? c.seconds : Math.min(c.seconds, seconds - begins + (c.seen ? 0.8 : 0.2));
-      const soft = softOf(c.name, spoken > 0);
-      hits.push({ name: c.name, at: round(start + begins + c.hit), gain: await gain(c.name, c.seen ? 'seen' : 'hit', c.louder, spoken), lasts: round(lasts), pan: 0, ...(soft && { soft }) });
+      const soft = c.hidden ? THROUGH : softOf(c.name, spoken > 0);
+      const hit = { name: c.name, at: round(start + begins + c.hit), gain: await gain(c.name, c.seen ? 'seen' : 'hit', c.louder, spoken, soft), lasts: round(lasts), pan: 0, ...(soft && { soft }) };
+      // "A phone that rings twice" rings a second time before the scene is over.
+      const again = Math.min(c.seconds * 0.6, (seconds - begins) / 2);
+      if (c.twice && !c.seen && again > 0.4) hits.push({ ...hit, lasts: round(Math.min(lasts, again + 0.1)) }, { ...hit, at: round(hit.at + again), lasts: round(Math.min(c.seconds, seconds - begins - again + 0.2)) });
+      else hits.push(hit);
       heard.push(c.name);
     }
-    if (!silent) for (const name of behind(shot.sounds.looks)) if (!heard.includes(name)) { await go(name, 'behind', 0, i); heard.push(name); }
+    // No bird and no cricket sings while it pours or thunders.
+    const storm = chosen.some((c) => /^(rain|thunder|wind$)/.test(c.name));
+    const around = behind(shot.sounds.looks).filter((name) => !heard.includes(name) && !(storm && ['birds', 'crickets'].includes(name)));
+    if (!silent) for (const name of around) { await go(name, 'behind', 0, i); heard.push(name); }
     // Without any of it the scene would be dead silent, and nobody asked for that.
     if (!heard.length && !silent && !spoken) own = !shot.hush;
     scenes.push({ own, play: heard });

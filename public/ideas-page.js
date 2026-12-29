@@ -12,6 +12,20 @@ export const IDEAS = [
   { file: 'cat', name: 'Cat\'s first day', mode: 'cartoon', idea: 'A claymation short about a nervous cat on his first day as a delivery driver' },
 ];
 
+// What "Give me an idea" shows: ideas with a finished story, each of them once and in no order, and every time another kind of video.
+// finished: [{ mode, idea }]. The function it gives takes the kind that somebody chose by hand, or nothing. It returns null when all were shown.
+export function ideaTurns(finished, random = Math.random) {
+  const mix = (list) => list.map((one) => [random(), one]).sort(([a], [b]) => a - b).map(([, one]) => one);
+  const kinds = mix([...new Set(finished.map((f) => f.mode))]);
+  const left = Object.fromEntries(kinds.map((kind) => [kind, mix(finished.filter((f) => f.mode === kind))]));
+  return (wanted) => {
+    const kind = wanted || kinds.find((k) => left[k].length);
+    if (!left[kind]?.length) return null;
+    kinds.push(...kinds.splice(kinds.indexOf(kind), 1)); // to the end of the line
+    return left[kind].shift().idea;
+  };
+}
+
 // modes(): the kinds of video, for their names. use(idea): somebody chose one.
 export function ideaWall(box, { modes, use }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');

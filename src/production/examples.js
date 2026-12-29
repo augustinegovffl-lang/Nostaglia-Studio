@@ -12,7 +12,7 @@ Turn: the crowd chases its cup, so the broom man thinks that the race is still o
 Ending: Otto crosses the line first, backwards, and the winner calls it a tie
 Feeling: surprised, happy for him
 
-1. [curious] Nobody had told Otto that the race ended four hours ago.
+1. [curious] Nobody has told Otto that the race ended four hours ago.
 2. [warm] Otto is a snail who wants to finish one race, just once.
 3. [worried] But the broom man is already rolling up the finish line.
 4. [daring] So he does what no snail has done, and lets go.

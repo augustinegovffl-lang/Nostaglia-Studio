@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
+import { SOON } from './ends.js';
 import { COLOUR_TAGS, EXACT, FILM, NEWER, quiet, toned, videoCodec } from './film.js';
 import { stepsOf } from './take-sound.js';
 import { FFMPEG, run } from './video.js';
@@ -94,7 +95,7 @@ export async function turnAround(clip) {
 export async function lightOff(picture, clip) {
   const [size, most] = [{ w: 54, h: 96 }, 12];
   const [there, here] = await Promise.all([picture, clip].map(async (file) => (await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file,
-    '-vf', `scale=${size.w}:${size.h}:flags=area+accurate_rnd+full_chroma_int,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer', maxBuffer: 2 ** 24 })).stdout));
+    '-vf', `scale=${size.w}:${size.h}:flags=area+accurate_rnd+full_chroma_int,format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer', maxBuffer: 2 ** 24 })).stdout));
   return [0, 1, 2].map((c) => {
     const off = [];
     for (let i = c; i < there.length; i += 3) off.push(there[i] - here[i]);

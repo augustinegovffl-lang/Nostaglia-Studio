@@ -1,7 +1,7 @@
 // The first scene of a gaming nostalgia video, seen through the viewer's own eyes: a rough 3D film for the movement, five painted pictures
 // for the look, both together as a first look in motion, somebody who says yes to them, and then the film. There is always only one thing to
 // press next. The work itself is in src/encounter/film.js.
-import { el } from './dom.js';
+import { el, staysOpen } from './dom.js';
 
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
 const minutes = (n) => (n < 1.5 ? 'about a minute' : `about ${Math.round(n)} minutes`);
@@ -130,7 +130,7 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
     const rough = m.rough && hint('The rough 3D film shows how you move and what happens. It is not how it will look.');
 
     if (paints && m.rough && !m.missing && !painting) return {
-      top: [head('Your five pictures are painted'), say('Now the app lays them onto the moving 3D film, so that you can see them in motion. Keep this page open.'), ...pictures()], beside: [rough],
+      top: [head('Your five pictures are painted'), say(`Now the app lays them onto the moving 3D film, so that you can see them in motion.${staysOpen(' Keep this page open.')}`), ...pictures()], beside: [rough],
     };
     if (paints) return m.rough
       ? { top: [head('The app paints five moments of it'), say('They show how everything will really look. Nothing is filmed yet.'), ...pictures()], beside: [rough] }
@@ -142,7 +142,7 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
         all && say(`You walk through the hills with empty hands and glance at your shoes. You look up, and there is ${name} in the ${m.vehicle}. You slow down, stop and quietly say "${m.line}"`),
         row(button(all ? 'Paint the 5 pictures' : m.missing === 1 ? 'Paint the missing picture' : `Paint the ${m.missing} missing pictures`, 'paint', main)),
         status,
-        hint(`${m.minutes.paint ? capital(minutes(m.minutes.paint)) : 'A few minutes'}. ${m.rough ? '' : 'The app first draws a rough 3D film for the movement, so keep this page open. '}Nothing is filmed yet.`),
+        hint(`${m.minutes.paint ? capital(minutes(m.minutes.paint)) : 'A few minutes'}. ${m.rough ? '' : `The app first draws a rough 3D film for the movement${staysOpen(', so keep this page open')}. `}Nothing is filmed yet.`),
         ...pictures(),
       ],
       beside: [rough],

@@ -25,6 +25,7 @@ const { badness, mend, noteFor, toMend } = await import('../src/autopilot/mend.j
 await import('../src/autopilot/jobs.js');
 const { pretend } = await import('../src/autopilot/guard.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
+const { toFix } = await import('../src/review.js');
 const { runFor } = await import('../src/runs.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 const server = createServer().listen(0, '127.0.0.1');
@@ -103,6 +104,7 @@ test('what helps for a fault follows from the fault, and nothing is tried that c
   assert.deepEqual(noteFor(project, one, [f('covers', { wants: 'higher' })]), { mistakes: ['words'], choices: { words: 'higher' }, from: null, film: false });
   assert.equal(noteFor(project, { ...one, edit: { words: 'higher' } }, [f('covers', { wants: 'higher' })]), null, 'they are higher already');
   assert.equal(noteFor(project, one, [f('small')]), null, 'the letters stay as small as they are');
+  assert.deepEqual(noteFor(project, one, [f('timing', { wants: 'shorter' })]), { mistakes: ['cut'], choices: { cut: 'shorter' }, from: null, film: false }, 'a pause that is too long');
   for (const id of ['hook', 'story', 'ending', 'robot', 'said', 'mix', 'light']) assert.equal(noteFor(project, one, [f(id)]), null, id);
   assert.equal(noteFor(project, { ...one, still: true }, [f('zoom')]).film, true, 'a still picture is filmed');
   assert.ok(badness([f('twice', { stops: true, sure: 0.6 })]) > badness([f('zoom'), f('light'), f('flash')]), 'one critical fault is worse than three small ones');
@@ -110,7 +112,7 @@ test('what helps for a fault follows from the fault, and nothing is tried that c
 
 // Hands without an engine, and eyes that say what the test wants. What is made in between is real.
 const hands = (more = {}) => {
-  const h = { kept: null, told: [], keep(part) { h.kept = structuredClone(part); return h.kept; }, note: (text) => h.told.push(text), check() {}, run: (id, what) => runFor(id, { ...what, auto: 'test' }), ...more };
+  const h = { kept: null, told: [], keep(part) { h.kept = structuredClone(part); return h.kept; }, note: (text) => h.told.push(text), check() {}, may: () => false, run: (id, what) => runFor(id, { ...what, auto: 'test' }), ...more };
   return h;
 };
 const saw = (list) => { let n = 0; return Object.assign(async () => { const faults = list[Math.min(n, list.length - 1)]; n += 1; return { id: null, file: 'x', percent: 50, stops: 0, faults: structuredClone(faults) }; }, { times: () => n }); };
@@ -184,4 +186,20 @@ test('what a person decides meanwhile counts, and what they noted is made again 
   const next = await mend(project.id, hands(), { see: saw([{ [two]: [twice] }]) });
   assert.equal(next.rounds, 1);
   assert.deepEqual([getProject(project.id).review[two].state, getProject(project.id).review[two].by], ['again', undefined]);
+});
+
+test('a repair that may spend nothing never puts a free voice in the place of one that takes credits', async () => {
+  const project = await make('A Fifth Race', 8);
+  const [one] = project.scenes.map((s) => s.id);
+  // It is spoken by a voice from ElevenLabs, and somebody did not like how the first line is said.
+  saveProject({ ...project, options: { ...project.options, voice: 'eleven:abc' } });
+  assert.equal((await call('POST', `/api/projects/${project.id}/review`, { sceneId: one, state: 'wrong', mistakes: ['voice'] })).status, 200);
+  const h = hands();
+  assert.equal((await mend(project.id, h, { see: saw([{}]) })).rounds, 0);
+  assert.match(h.told.join(' '), /about the voice in scene 1\. Saying it again takes credits/);
+  const now = getProject(project.id);
+  assert.deepEqual([now.review[one].state, now.spare, now.exports.length], ['wrong', undefined, 1]);
+  assert.deepEqual([toFix(now), toFix(now, { free: true })].map((list) => list.map((s) => s.id)), [[one], []]);
+  // The voice of the Mac costs nothing, so it says a line again whenever somebody wants that.
+  assert.equal(toFix({ ...now, options: { ...now.options, voice: 'af_heart' } }, { free: true }).length, 1);
 });

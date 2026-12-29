@@ -1,15 +1,17 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { badge, button, copier, creditsFor, gb, hint, long, many, meters, part, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
+import { macTest, testCard } from './mac-test-page.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
+import { tastePart } from './taste-part.js';
 
-const TABS = { now: 'Now', videos: 'Videos', learned: 'What it learned', settings: 'Settings' };
+const TABS = { now: 'Now', videos: 'Videos', learned: 'What it learned', taste: 'Your taste', test: 'Test this Mac', settings: 'Settings' };
 const WHO = { person: 'You asked for it', pilot: 'Its own idea' };
 const STATE = { waiting: 'Waits for its turn', paused: 'Paused', failed: 'Did not work', asking: 'Waits for you' };
-const BAND = { top: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
+const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
 // api(url, body, method): asks the server. open(project): shows a video in the app. lab(experiment): opens the AI Lab.
@@ -31,13 +33,13 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const go = (project) => { box.close(); open(project); };
 
   // ---------- The top: what it does right now, and the two switches ----------
-  const top = part({ class: 'pilot-top' }, ({ on, emergency, working, waiting, mode, title, stopping }) => {
-    const [text, kind] = emergency ? ['Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [waiting.text, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
+  const top = part({ class: 'pilot-top' }, ({ on, emergency, working, waiting, mode, title, stopping, testing }) => {
+    const [text, kind] = testing ? ['This Mac is being tested', ''] : emergency ? ['Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [`${waiting.text}${waiting.what === 'hours' && waiting.awake ? ' This Mac stays awake until then.' : ''}`, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
     return [
       el('h2', { textContent: 'Nostalgia Autopilot' }), el('span', { class: `badge ${kind}`, role: 'status', textContent: text }),
       el('span', { class: 'gap' }),
-      mode === 'manual' ? null : on ? button('Stop after this clip', act('/on', { on: false })) : button(emergency ? 'Start again' : 'Start the Autopilot', act('/on', { on: true }), { class: 'primary' }),
-      button('Emergency stop', act('/emergency', {}, 'POST'), { class: 'danger', disabled: !!emergency, title: 'Ends everything of the Autopilot right now, also a clip that is half finished. What is made stays.' }),
+      mode === 'manual' ? null : on ? button(working ? 'Stop after this clip' : 'Stop the Autopilot', act('/on', { on: false })) : button(emergency ? 'Start again' : 'Start the Autopilot', act('/on', { on: true }), { class: 'primary' }),
+      button('Emergency stop', act('/emergency', {}, 'POST'), { class: 'danger', disabled: !!emergency && !testing, title: 'Ends everything of the Autopilot right now, also a clip that is half finished. What is made stays.' }),
       button('Close', () => box.close(), { class: 'quiet' }),
     ];
   });
@@ -45,37 +47,67 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     el('input', { type: 'radio', name: 'pilot-mode', checked: m.id === mode, disabled: m.locked, onchange: act('/settings', { mode: m.id }) }),
     el('span', {}, [el('strong', { textContent: `${m.name}${m.locked ? ' \u{1F512}' : ''}` }), el('small', { textContent: m.about })]),
   ])));
-  const tabs = part({ class: 'pilot-tabs', role: 'tablist' }, (at, waits) => Object.entries(TABS).map(([id, name]) => button(`${name}${id === 'now' && waits ? ` (${waits})` : ''}`, () => { tab = id; shown = null; draw(); }, { role: 'tab', 'aria-selected': String(id === at), class: id === at ? 'on' : '' })));
+  const tabs = part({ class: 'pilot-tabs', role: 'tablist' }, (at, waits) => Object.entries(TABS).map(([id, name]) => button(`${name}${id === 'now' && waits ? ` (${waits})` : ''}`, () => { goTo(id); }, { role: 'tab', 'aria-selected': String(id === at), class: id === at ? 'on' : '' })));
 
   // ---------- Now: what waits for a person ----------
-  const answers = (job, yesText, noText, more = {}) => {
+  const yes = (job, text, more = {}) => el('div', { class: 'row' }, [button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: true, ...more.with?.() })), { class: 'primary big' }), ...(more.also ?? [])]);
+  const no = (job, text, more = {}) => {
     const words = el('input', { type: 'text', maxLength: 500, placeholder: 'What should be different?', 'aria-label': 'What should be different?' });
-    return el('div', {}, [
-      el('div', { class: 'row' }, [button(yesText, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: true, ...more.with?.() })), { class: 'primary big' }), ...(more.also ?? [])]),
-      el('div', { class: 'row no' }, [words, button(noText, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value })))]),
-    ]);
+    return el('div', { class: 'row no' }, [words, button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value, ...more.with?.() })))]);
   };
+  const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
-    'idea-ok': (job, { idea, ideas }) => {
+    // why: what speaks for the first one. finished: those whose story is written already.
+    'idea-ok': (job, { idea, ideas, why = '', finished = [] }) => {
       let pick = idea;
+      const does = () => (finished.includes(pick) ? 'Take this story' : 'Write this story');
+      const box = answers(job, does(), 'Think up other ones', { with: () => ({ pick }) });
+      const choose = (text) => { pick = text; box.querySelector('.primary').textContent = does(); };
       return [
         el('h3', { textContent: 'Which idea shall it make?' }),
-        el('div', { class: 'pick-idea', role: 'radiogroup' }, ideas.map((text) => el('label', {}, [el('input', { type: 'radio', name: `idea-${job.id}`, checked: text === idea, onchange: () => { pick = text; } }), el('span', { textContent: text })]))),
-        hint('The first one is the one that Gemma would rather watch.'), answers(job, 'Write this story', 'Think up other ones', { with: () => ({ pick }) }),
+        el('div', { class: 'pick-idea', role: 'radiogroup' }, ideas.map((text) => el('label', {}, [el('input', { type: 'radio', name: `idea-${job.id}`, checked: text === idea, onchange: () => choose(text) }), el('span', { textContent: text })]))),
+        why ? hint(`The first one: ${why.replace(/^It/, 'it')}`) : null, box,
       ];
     },
-    'story-ok': (job, { lines, script }) => [
-      el('h3', { textContent: `Is this story good? "${job.title}"` }),
-      el('ol', { class: 'story-lines' }, lines.map((l) => el('li', { class: l.later ? 'later' : '' }, [el('p', { textContent: l.says || 'Nobody speaks' }), hint(l.shows)]))),
-      lines.some((l) => l.later) ? hint('Only the bright lines are made now. The rest stays written, for when you want the whole video.') : null,
-      script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
-      answers(job, 'Paint the pictures', 'Write it again'),
-    ],
-    'pictures-ok': (job, { pictures, text }) => [
-      el('h3', { textContent: `Shall these pictures be filmed? "${job.title}"` }),
-      pictures?.length ? el('div', { class: 'ask-pictures' }, pictures.map((p) => el('figure', {}, [p.url ? el('img', { src: p.url, alt: `Scene ${p.n}` }) : el('div', { class: 'blank', textContent: `Scene ${p.n}` }), el('figcaption', { class: p.hints.length ? 'warn' : '', textContent: p.hints.join(' ') || p.says })]))) : hint(text),
-      answers(job, 'Film them', 'Paint them again', { also: [button('Open the review', () => go(job.project))] }),
-    ],
+    'story-ok': (job, { lines, others = [], earlier = [], script, paints, text }) => {
+      let read = false; // whether somebody looked at the other stories before they say yes to this one
+      const takes = (n) => act(`/jobs/${job.id}`, { what: 'answer', yes: false, pick: n })();
+      return [
+        el('h3', { textContent: `Is this story good? "${job.title}"` }),
+        el('ol', { class: 'story-lines' }, lines.map((l) => el('li', { class: l.later ? 'later' : '' }, [el('p', { textContent: l.says || 'Nobody speaks' }), hint(l.shows)]))),
+        lines.some((l) => l.later) ? hint('Only the bright lines are made now. The rest stays written, for when you want the whole video.') : null,
+        script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
+        hint(text), yes(job, paints ? 'Paint the pictures' : 'Show me a preview', { with: () => ({ read }) }),
+        others.length ? otherStories(others, takes, { onRead: () => { read = true; } }) : null,
+        earlier.length ? otherStories(earlier, takes, { says: saysEarlier(earlier.length) }) : null,
+        no(job, 'Write it again'),
+      ];
+    },
+    'pictures-ok': (job, { pictures = [], preview, text }) => {
+      const title = el('h3', { textContent: `${preview ? 'Is this a good video?' : 'Shall these pictures be filmed?'} "${job.title}"` });
+      const review = button('Open the review', () => go(job.project));
+      const film = preview ? el('video', { controls: true, playsInline: true, ...(pictures[0]?.url ? { src: preview, poster: pictures[0].url, preload: 'none' } : { src: `${preview}#t=0.4`, preload: 'metadata' }) }) : null;
+      // In the town nothing is painted, so there it is the story that can be another one.
+      if (!pictures.length) return [title, el('div', { class: film ? 'ask-film' : '' }, [film, el('div', {}, [hint(text), answers(job, film ? 'Draw it in full size' : 'Go on', 'Write it again', { also: [review] })])].filter(Boolean))];
+      // Whichever pictures are wrong are chosen with a tap. When none is, it is about all of them.
+      const wrong = new Set();
+      const again = () => (wrong.size ? `Paint ${wrong.size === 1 ? 'this one' : `these ${wrong.size}`} again` : pictures.length === 1 ? 'Paint it again' : 'Paint all of them again');
+      const sayNo = no(job, again(), { with: () => ({ scenes: [...wrong] }) });
+      const choose = (p) => (e) => {
+        if (e.target.checked) wrong.add(p.id); else wrong.delete(p.id);
+        sayNo.querySelector('button').textContent = again();
+      };
+      return [title, el('div', { class: film ? 'ask-film' : '' }, [film, el('div', {}, [
+        hint(text), yes(job, 'Film it'),
+        hint('Is a picture wrong? Tap on it, write what should be different, and it is painted again.'),
+        el('div', { class: 'ask-pictures' }, pictures.map((p) => el('label', {}, [
+          el('input', { type: 'checkbox', 'aria-label': `The picture of scene ${p.n} is wrong`, onchange: choose(p) }),
+          p.url ? el('img', { src: p.url, alt: `Scene ${p.n}` }) : el('span', { class: 'blank', textContent: `Scene ${p.n}` }),
+          el('span', { class: p.hints.length ? 'warn' : '', textContent: p.hints.join(' ') || p.says }),
+        ]))),
+        sayNo,
+      ])].filter(Boolean))];
+    },
   };
   let unfolded = false; // whether somebody wants to see everything that waits, and not only the first thing
   const needs = part({ class: 'needs' }, (list, asking) => {
@@ -134,13 +166,13 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'What kind of video' }, kinds.map((k) => button(k.name, () => { kind = k.id; draw(); }, { class: 'chip', 'aria-pressed': String(k.id === now.kind) }))),
     own, voiceChips(plan, now.kind, now.speaks, (on) => { speaks = on; draw(); }),
     el('div', { class: 'row' }, [
-      button('Make it', async () => { const idea = own.value; await act('/jobs', { mode: kind, idea, voice: plan.ready && speaks }, 'POST')(); if (failed.hidden) own.value = ''; }, { class: 'primary' }),
+      button('Make it', async () => { const idea = own.value; await act('/jobs', { mode: kind, idea, voice: plan.ready && speaks }, 'POST')(); if (failed.hidden) own.value = ''; }, now.bright ? { class: 'primary' } : {}),
       hint(`${seconds} seconds long. It is written, painted, filmed, checked and repaired by itself.${copilot ? ' On the way it asks for your OK.' : ''} ${voiceWords(plan, now.kind, now.speaks, creditsFor(seconds))}${kinds.find((k) => k.id === now.kind)?.page ? ` ${STAYS_OPEN}` : ''}`),
     ]),
   ].filter(Boolean));
 
   // ---------- Now: the side ----------
-  const side = part({ class: 'pilot-side' }, (mac, budget, made, daily, mode, allowed, credits) => [
+  const side = part({ class: 'pilot-side' }, (mac, budget, made, daily, mode, allowed, credits, busy, plugged) => [
     el('h3', { textContent: 'Today' }),
     hint(mode === 'manual' ? 'In Manual mode it makes only what you ask for.' : `${made} of at most ${many(daily, 'piece')} made.`),
     el('h3', { textContent: 'This Mac' }),
@@ -149,6 +181,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       ...(mac.disk ? [{ name: 'Disk', share: Math.min(1, 1 - mac.free / mac.disk), text: `${gb(mac.free)} free` }] : []),
     ], { label: 'This Mac' }),
     hint([mac.pressure === 'full' ? 'The memory is full.' : mac.pressure === 'tight' ? 'The memory is nearly full.' : '', mac.plugged === false ? `On battery${mac.charge ? `, ${mac.charge}%` : ''}.` : mac.plugged ? 'Plugged in.' : '', mac.biggest ? `The most it needed lately: ${gb(mac.biggest)}.` : ''].filter(Boolean).join(' ')),
+    busy || mode !== 'manual' ? hint(`While it works, this Mac stays awake by itself. Leave it ${plugged ? 'plugged in and ' : ''}open. The screen may go dark.`) : null,
     el('h3', { textContent: 'Money this month' }),
     hint(budget.most ? `${dollars(budget.dollars)} of at most ${dollars(budget.most)}.` : `${dollars(budget.dollars)}. Nothing that costs money is allowed.`),
     budget.credits ? hint(`${budget.credits.toLocaleString('en-US')} credits of your ElevenLabs plan.`) : null,
@@ -222,7 +255,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const move = (by) => async () => { const d = new Date(`${learned.report.day}T12:00:00`); d.setDate(d.getDate() + by); day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; try { learned.report = await api(`/api/autopilot/report?day=${day}`); draw(); } catch (err) { say(err); } };
   function learnedTab() {
     if (!learned) return [hint('Counting...')];
-    const { report, advice, faults, helped, won, agreement, far, lab: tests, team, judged, videos: of, sentBack } = learned;
+    const { report, advice, faults, helped, won, agreement, far, lab: tests, stories, team, judged, videos: of, sentBack, test } = learned;
     const today = report.day === new Date().toLocaleDateString('en-CA');
     const isBack = Object.values(sentBack).reduce((n, x) => n + x, 0);
     const use = (a) => async () => { try { const { report: _, ...rest } = await api('/api/autopilot/advice', { method: 'PUT', body: { mode: a.mode, change: a.change } }); learned = { ...learned, ...rest, used: [...(learned.used ?? []), `${a.mode} ${a.id}`] }; draw(); } catch (err) { say(err); } };
@@ -247,6 +280,10 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         agreement.of ? `Your thumb and its points went the same way for ${agreement.same} of ${agreement.of}.` : 'It can\'t say yet how often it is right about your videos.',
         far.enough ? `You usually give ${Math.abs(far.off)} points ${far.off < 0 ? 'less' : 'more'} than it does. With that in mind it is still about ${far.usually} points off.` : null,
         tests.agreement.of ? `In the AI Lab you chose the same version ${tests.agreement.same} of ${tests.agreement.of} times.` : null,
+        stories?.of ? `Of the stories that it wrote, you made the one that it had chosen ${stories.same} of ${stories.of} times.` : null,
+        !test ? 'Before its opinion about a story counts, Gemma takes a test on this Mac with 27 stories that are known. That happens by itself.'
+          : !test.tells ? `Gemma took a test on this Mac with ${test.bad + test.good + test.yours.of} stories, and could not tell the good ones from the dull ones. So its opinion about whole stories is not used.`
+          : `Gemma took a test on this Mac with ${test.bad + test.good} stories that are known. It noticed ${test.found} of ${test.bad} dull ones, and was wrong about ${test.wrong} of ${test.good} good ones. ${test.yours.of ? `It also read ${many(test.yours.of, 'story', 'stories')} that you judged, and got ${test.yours.same} right. ` : ''}${test.counts ? 'So a new story that it would not watch to the end is written again before anything is painted.' : 'That is not good enough, so its opinion about whole stories is not used.'}${test.yours.of ? '' : ' When you say in the report of a video that its story is good or bad, that story joins the test.'}`,
         ...tests.disagreements.slice(0, 3).map((d) => `"${d.title}": you chose ${d.yours}, the app chose ${d.its}.${d.note ? ` You wrote: "${d.note}"` : ''}`),
       ].filter(Boolean).map((textContent) => el('li', { textContent }))),
       el('details', {}, [
@@ -286,34 +323,43 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     ];
   });
 
+  const testing = macTest({ api });
+  const card = testCard(() => goTo('test'));
+  const taste = tastePart(api, { open: go });
+  const goTo = (id) => { tab = id; shown = null; draw(); if (id === 'test') testing.look(data?.mac); if (id === 'taste') taste.load(); body.scrollTop = 0; };
   const points = pointsPart({ api, changed: () => { videos = null; learned = null; } });
 
   // ---------- All of it ----------
-  const nowTab = el('div', { class: 'pilot-now' }, [el('div', {}, [needs.node, work.node, queue.node, make.node]), el('div', {}, [side.node, log.node])]);
+  const nowTab = el('div', { class: 'pilot-now' }, [el('div', {}, [needs.node, card.node, work.node, queue.node, make.node]), el('div', {}, [side.node, log.node])]);
   const page = part({ class: 'pilot-page' }, (at) => ({ videos: videosTab, learned: learnedTab }[at]?.() ?? null));
-  const body = el('div', { class: 'pilot-body' }, [failed, nowTab, page.node, settings.node, points.node]);
+  const body = el('div', { class: 'pilot-body' }, [failed, nowTab, page.node, taste.node, testing.node, settings.node, points.node]);
   const roughly = (s) => (s ? long(s) : null); // so that the page is not drawn again every two seconds
   function draw() {
     if (!data) return;
     if (!data.can) { box.replaceChildren(el('div', { class: 'between' }, [el('h2', { textContent: 'Nostalgia Autopilot' }), button('Close', () => box.close(), { class: 'quiet' })]), el('p', { textContent: data.why })); return; }
     const { jobs, working, settings: s, done } = data;
     const now = jobs.find((j) => j.id === working?.id);
-    top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping });
+    top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping, testing: data.test?.state === 'running' && !data.test.waits });
     modes.show(data.modes, s.mode);
     tabs.show(tab, data.needs.length);
     nowTab.hidden = tab !== 'now';
+    testing.node.hidden = tab !== 'test';
+    taste.node.hidden = tab !== 'taste';
     settings.node.hidden = tab !== 'settings';
     points.node.hidden = tab !== 'settings';
     page.node.hidden = !['videos', 'learned'].includes(tab);
     if (tab === 'now') {
       needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })));
+      const asks = !!data.needs.length;
+      card.show(data.test, !asks);
       work.show(now ? { ...now, left: roughly(now.left), worked: 0 } : null, working?.run ? { ...working.run, secondsLeft: roughly(working.run.secondsLeft) } : null);
       queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && j.id !== working?.id).map(({ id, title, state, note, left }) => ({ id, title, state, note, left: roughly(left) })));
-      kind ??= data.kinds[0].id; make.show(data.kinds, s.long ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks });
+      kind ??= data.kinds[0].id; make.show(data.kinds, s.long ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks, bright: (s.mode === 'manual' || data.on) && !asks && card.node.hidden });
       const round = (n) => (n ? Math.round(n / 2 ** 30) * 2 ** 30 : n);
-      side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode, s.voice, creditsFor(s.long ? s.seconds : 8));
+      side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode, s.voice, creditsFor(s.long ? s.seconds : 8), !!working, s.plugged);
       log.show(data.events, problems, allEvents);
-    } else if (tab === 'settings') { settings.show(s, data.kinds, data.budget); settings.node.hidden = false; } else {
+    } else if (['test', 'taste'].includes(tab)) return;
+    else if (tab === 'settings') { settings.show(s, data.kinds, data.budget); settings.node.hidden = false; } else {
       const fresh = done.map((d) => d.id).join();
       if (fresh !== doneBefore) { doneBefore = fresh; videos = null; learned = null; room = null; }
       if (tab === 'videos' && !videos && !shown) load('/api/autopilot/videos', async (v) => { videos = v; room = await api('/api/autopilot/room'); });
@@ -330,7 +376,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     draw();
   }
   const take = (now) => { data = now; draw(); };
-  const look = async () => take(await api('/api/autopilot'));
+  const look = async () => { take(await api('/api/autopilot')); if (tab === 'test') await testing.look(data.mac); };
 
   box.replaceChildren(top.node, modes.node, tabs.node, body);
   if (!box.open) box.showModal();

@@ -30,9 +30,9 @@ function video({ title = `Video ${n += 1}`, idea = title, mode = 'cartoon', perc
 
 test('a thumb, a number, words and a press for each part are kept for one finished video, and can be taken back', () => {
   const v = video({ percent: 82 });
-  assert.deepEqual(saidAbout(v.id, v.file), { liked: null, rating: null, words: '', parts: {} });
+  assert.deepEqual(saidAbout(v.id, v.file), { liked: null, rating: null, words: '', parts: {}, heard: [] });
   tell(v.get(), { file: v.file, liked: true, rating: 7, words: '  The snail   is great. ', parts: { hook: true, voice: false } });
-  assert.deepEqual(saidAbout(v.id, v.file), { liked: true, rating: 7, words: 'The snail is great.', parts: { hook: true, voice: false } });
+  assert.deepEqual(saidAbout(v.id, v.file), { liked: true, rating: 7, words: 'The snail is great.', parts: { hook: true, voice: false }, heard: [] });
   assert.deepEqual(opinionOf(v.id, v.file), { hook: 1, voice: 0 });
   // The next story learns from it, and so does the page of the video.
   assert.deepEqual([v.get().verdict.liked, v.get().verdict.why], [true, 'The snail is great.']);

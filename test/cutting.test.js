@@ -339,3 +339,14 @@ test('a video that lost its sound is noticed, whether somebody speaks in it or n
     assert.ok(found.includes('mute'), `${path.basename(file)}, ${speaks ? 'with' : 'without'} a voice: ${found}`);
   }
 });
+
+test('one flash in a film of the town is a photo that is taken, and only a picture that flickers is a fault', () => {
+  const seen = (flashes) => ({ dark: [], frozen: [], jumps: [], cuts: [3], flashes, seconds: 9, sound: { loudness: -14, peak: -2, silent: [] } });
+  const flash = (flashes, drawn) => filmProblems(seen(flashes), { drawn }).filter((p) => p.what === 'flash').length;
+  assert.deepEqual([flash([4.2], true), flash([2, 4.2, 6.4], true), flash([4.1, 4.3, 4.5], true)], [0, 0, 3]);
+  assert.deepEqual([flash([4.2], false), flash([3.05], false)], [1, 0], 'everywhere else one is wrong already, unless it is a cut');
+  // A strong flash looks like a sudden cut too, and is told once, as what it is. A photo in the town is neither.
+  const strong = { ...seen([4.2]), cuts: [3, 4.2, 4.3], jumps: [4.2, 4.3] };
+  assert.deepEqual([false, true].map((drawn) => filmProblems(strong, { drawn }).map((p) => p.what)), [['flash'], []]);
+  assert.deepEqual(filmProblems({ ...seen([]), cuts: [3, 4.2], jumps: [4.2] }, {}).map((p) => p.what), ['jump']);
+});

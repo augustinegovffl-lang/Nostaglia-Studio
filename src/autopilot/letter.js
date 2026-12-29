@@ -1,11 +1,12 @@
 // What happened on this Mac, as one text to paste into the chat with Claude. So nobody has to describe a fault in their own words or look for
-// a number. Only what the app wrote down itself is in it: times, faults, who chose what, the words that are spoken in a video, and what somebody
-// said about it. No key, no picture, and no name of a folder.
+// a number. Only what the app wrote down itself is in it: times, faults, and who chose what. No key, no picture, and no name of a folder.
 // As on the page, it doesn't say what the app would choose before a person has chosen.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { describeDrawer } from '../drawer.js';
+import { result as examResult } from '../inspect/exam.js';
 import { describeInspection, inspectionOf } from '../inspect/index.js';
 import { describeExperiment } from '../lab/index.js';
 import { writerModelDir } from '../local.js';
@@ -13,10 +14,11 @@ import { entries } from '../record.js';
 import { listRuns } from '../runs.js';
 import * as store from '../storage.js';
 import { nameOf as voiceName, voiceNow } from '../voices.js';
-import { all, canRemember, isThere } from './db.js';
+import { all, canRemember, isThere, one } from './db.js';
 import { describeEngine, nameOfKind, stepsOf } from './engine.js';
 import { GB, macNow, MODES, settings, spentThisMonth } from './guard.js';
 import { nameOf } from './learning.js';
+import { tasteLines } from './taste.js';
 
 const MOST = 16000; // letters, so that it fits into one message
 const mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1)} min`);
@@ -28,12 +30,20 @@ export function versionIn(text) {
   const [, commit, day] = /^([0-9a-f]{7,40}) (\d{4}-\d{2}-\d{2})\s*$/.exec(text) ?? [];
   return commit ? `${commit} of ${day}` : 'not known';
 }
-const version = () => { try { return versionIn(fs.readFileSync(new URL('../version.txt', import.meta.url), 'utf8')); } catch { return 'not known'; } };
+export const version = () => { try { return versionIn(fs.readFileSync(new URL('../version.txt', import.meta.url), 'utf8')); } catch { return 'not known'; } };
 const systemName = () => new Promise((resolve) => {
   if (process.platform !== 'darwin') { resolve(`${os.type()} ${os.release()}`); return; }
   execFile('/usr/bin/sw_vers', ['-productVersion'], { timeout: 4000 }, (err, out) => resolve(`macOS ${err ? os.release() : out.trim()}`));
 });
 
+const numbers = (list) => Object.entries(list).map(([id, n]) => `${id} ${n}`).join(', ');
+// How Gemma did in its test with known stories, and the limits that came out of it. With them somebody can tell from far away whether it judges well here.
+const testOf = () => { const t = canRemember() && isThere() && examResult(); return t ? ` In its test with known stories it noticed ${t.counted.found} of ${t.counted.bad} bad ones and was wrong about ${t.counted.wrong} of ${t.counted.good} good ones${t.answers.some((a) => a.times) ? `, with ${t.answers.filter((a) => a.times && a.right).length} of ${t.answers.filter((a) => a.times).length} that were judged here right, each counted ${t.answers.find((a) => a.times).times} times` : ''} (limits: ${numbers(Object.fromEntries(Object.entries(t.rules).map(([id, r]) => [id, r.limit]))) || 'none'}).` : ''; };
+// Whether In This Town can be drawn here while no page is open, and by which browser.
+const drawing = () => {
+  const tried = describeDrawer().filter((w) => w.at);
+  return tried.length ? `The town without an open page: ${tried.map((w) => `${w.name} ${w.drew ? `can, ${w.drew.each} pictures a second in ${w.drew.width}x${w.drew.height}` : w.ok ? 'was opened, and has not finished a scene yet' : `can't (${w.why})`}`).join('; ')}.` : '';
+};
 async function aboutHere() {
   const mac = await macNow();
   const pilot = () => {
@@ -46,8 +56,9 @@ async function aboutHere() {
   return [
     `Nostalgia Studio, what happened on this Mac. ${when(Date.now())}, version ${version()}.`,
     `${os.cpus()[0]?.model.trim() ?? os.arch()}, ${Math.round(mac.total / GB)} GB, ${await systemName()}, Node ${process.versions.node}. Memory: ${(mac.used / GB).toFixed(1)} GB in use${mac.pressure ? ` (${mac.pressure})` : ''}${mac.swap ? `, ${(mac.swap / GB).toFixed(1)} GB swapped out` : ''}. Disk: ${Math.floor(mac.free / GB)} GB free.${mac.plugged === false ? ' On battery.' : ''}`,
-    `${canRemember() ? pilot() : 'The Autopilot needs a newer version of Node.'} ${writerModelDir() ? 'Gemma is there.' : 'Gemma is not there.'}`,
+    `${canRemember() ? pilot() : 'The Autopilot needs a newer version of Node.'} ${writerModelDir() ? `Gemma is there.${testOf()}` : 'Gemma is not there.'}`,
     took.length ? `Usual times here: ${took.join(', ')}.` : 'Nothing was painted or filmed here yet.',
+    drawing(),
   ];
 }
 
@@ -106,9 +117,14 @@ function experimentPart(id, told) {
     ...jobs.flatMap(stepsIn),
   ];
 }
+// What Gemma thought of the story before anything was painted, with the numbers behind it.
+function asViewer(job) {
+  const worth = one("SELECT gave FROM steps WHERE job = ? AND name = 'story'", job.id)?.gave?.worth;
+  return worth ? [`  Gemma as a viewer: ${worth.yes ? 'it would watch the story to the end' : `it would swipe on, because ${worth.why}`} (${worth.points} of 1, ${numbers(worth.sure)}).${worth.of > 1 ? ` The best of ${worth.of} stories.` : ''}`] : [];
+}
 const jobPart = (job, told) => [
   `${nameOfKind(job.kind).toUpperCase()} "${job.title}"${job.wants?.mode ? `, ${nameOf(job.wants.mode)}` : ''}, ${when(job.ended ?? job.made)}, ${job.state}, ${mins(job.worked)} of work`,
-  ...wordsIn(job.project), ...stepsIn(job), ...(job.result?.inspection ? reportOf(inspectionOf(job.result.inspection), told) : []), ...mendedIn(job.project), ...saidOf(job.project),
+  ...wordsIn(job.project), ...asViewer(job), ...stepsIn(job), ...(job.result?.inspection ? reportOf(inspectionOf(job.result.inspection), told) : []), ...mendedIn(job.project), ...saidOf(job.project),
 ];
 // The rest of the app, also what somebody made by hand: how long this Mac needs for one of each kind, and what did not work.
 function byHand() {
@@ -159,6 +175,7 @@ export async function letter({ experiment = null } = {}) {
     await aboutHere(),
     ...[...new Set([...first, ...tests])].map((id) => safely('AN EXPERIMENT', () => experimentPart(id, told))),
     safely('THE WHOLE APP', byHand),
+    safely('YOUR TASTE', () => ['WHAT YOU LIKE, as the app has counted it', ...tasteLines()]),
     ...jobs.map((job) => safely(`"${job.title}"`, () => jobPart(job, told))),
     ['WHAT WENT WRONG, the newest first', ...know("SELECT at, level, text, more FROM events WHERE level IN ('warn', 'bad') ORDER BY id DESC LIMIT 15").map(eventLine)],
     safely('THE LOG OF THE APP', () => logOf('THE LOG OF THE APP, its end', 'app.log', 12)),

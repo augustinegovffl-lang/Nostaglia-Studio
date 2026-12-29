@@ -1,7 +1,7 @@
 // Stage 4, the character and environment consistency manager. Keeps one description of everybody and every place, and one clean
 // picture of each that all scenes copy from. They are kept with the added pictures and characters, see assets.js, marked "written".
 // Gets the characters and places of the story. Gives their descriptions and reference pictures.
-import { alike, fault, howMany, list, shared } from './words.js';
+import { alike, fault, howMany, isCrowd, list, shared } from './words.js';
 
 const COLOURS = /\b(black|white|gr[ae]y|silver|gold(en)?|red|orange|yellow|green|blue|purple|violet|pink|brown|beige|tan|cream|turquoise|teal|navy|maroon|copper|blond(e)?|ginger|dark|pale|striped|spotted|plaid|checked)\b/i;
 const named = (text, name) => ` ${text.toLowerCase()} `.includes(name.toLowerCase());
@@ -20,8 +20,8 @@ export default {
     const found = [];
     const people = all.filter((a) => a.kind === 'character');
     const places = all.filter((a) => a.kind === 'place');
-    // Somebody's own picture says more than words.
-    for (const p of people.filter((a) => !a.own)) {
+    // Somebody's own picture says more than words, and nobody looks at everybody in a crowd.
+    for (const p of people.filter((a) => !a.own && !isCrowd(a.name, a.looks))) {
       if (howMany(p.looks) < 5 || !COLOURS.test(p.looks)) found.push(fault(`${p.name} is not described well enough to look the same twice: "${p.looks}" Name their size, their colours and one mark or piece of clothing.`));
     }
     for (const p of places) if (howMany(p.looks) < 6) found.push(fault(`The place "${p.name}" needs more than "${p.looks}". Say what stands there, its colours and where the light comes from.`));

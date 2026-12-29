@@ -3,43 +3,87 @@
 // its own work. These are opinions of a small model, so they count as judged and not as measured, and how sure they are is said.
 //
 // Whatever it reads first it likes more, so everything that is compared is asked in both orders. And it says yes to most questions, so it is
-// never asked whether something is good, but which of two it would rather go on with.
+// never asked whether something is good, but which of two it would rather go on with. Whatever it reads last it goes on with: after the lines
+// of a story it writes more of them. So every question stands behind what it is about, once more.
 import { linesOf } from '../own.js';
 import { shapeOf } from '../production/direction.js';
-import { listenerPrompt, readListener } from '../production/screenwriter.js';
+import { listenerPrompt, pairPrompt, readListener } from '../production/screenwriter.js';
+import { nextToEachOther } from './findings.js';
 import { ladderFor } from './rules.js';
 
 const YES = /\byes\b/i;
 const NO = /\bno\b/i;
 export const yesOrNo = (answer) => { const text = String(answer ?? '').trim(); const [y, n] = [text.search(YES), text.search(NO)]; return y < 0 && n < 0 ? null : n < 0 || (y >= 0 && y < n); };
-const which = (answer) => /\b(?:video\s*)?([12])\b/i.exec(String(answer ?? ''))?.[1] ?? null;
 const SCROLLS = 'You scroll through short videos on your phone, and you swipe away as soon as something is boring.';
-// What it is asked about two texts, here and in the AI Lab.
+// What it is asked about two sentences, here and in the AI Lab.
 export const WHOLE = {
   opening: `${SCROLLS} Two videos begin with these words. Which one do you go on watching?`,
-  story: `${SCROLLS} You hear the words of two videos. Which one do you watch to the end?`,
   idea: `${SCROLLS} Two videos are about these things. Which one do you want to see?`,
 };
 
-// What was said, sentence by sentence, or scene by scene when it is known when they begin.
+// What was said, sentence by sentence, or scene by scene when it is known when they begin. A line of the script that was heard nearly word for word is
+// taken as it is written, because then the rest are slips of the listener ("a littleittle nudge") and would make a good story sound like nonsense.
+const NEARLY = 0.7;
 export function heardLines(e) {
   if (!e.words?.length) return [];
   if (!e.scenes?.length) return linesOf(e.words).map((l) => l.text);
-  return e.scenes.map((s) => e.words.filter((w) => w.start >= s.from - 0.25 && w.start < s.to - 0.25).map((w) => w.text).join(' ')).filter(Boolean);
+  return e.scenes.map((s) => {
+    const words = e.words.filter((w) => w.start >= s.from - 0.25 && w.start < s.to - 0.25);
+    const pairs = s.line && words.length ? nextToEachOther(s.line, words) : [];
+    return pairs.length && pairs.filter((p) => p.right).length / pairs.length >= NEARLY ? s.line : words.map((w) => w.text).join(' ');
+  }).filter(Boolean);
 }
 
-// Which of two texts it would rather go on with, asked in both orders: 'a', 'b', or null when it only likes whatever comes first.
-export async function prefers(ask, system, a, b, { name = 'Video', most = 4 } = {}) {
-  const one = async (first, second) => which(await ask({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}`, max_tokens: most, temp: 0 }));
-  const [x, y] = [await one(a, b), await one(b, a)];
-  if (x === '1' && y === '2') return 'a';
-  if (x === '2' && y === '1') return 'b';
+// How likely it is that the answer begins with each of these words, as logarithms, or null from a writer that can't say it. Such a writer is asked
+// for that only once, and for the word after that. See which in scripts/write_shots.py.
+const onlyWords = new WeakSet();
+export async function sureOf(ask, question, words) {
+  if (onlyWords.has(ask)) return null;
+  const said = await ask({ ...question, which: words, max_tokens: 1 });
+  if (Array.isArray(said) && said.length === words.length && said.every(Number.isFinite)) return said;
+  onlyWords.add(ask);
   return null;
 }
 
+// Which of two it would rather go on with: 'a', 'b', or null when it makes no difference to it. Asked in both orders, because it nearly always
+// names whatever it reads first. How likely each answer is tells more than the word: with both orders added up it was right about 41 of 46 pairs of
+// whole stories, by its word alone about 20. The word of a writer that can't say how sure it is counts when it is the same in both orders.
+// ab, ba: the same question in both orders. names: what it calls the first and the second one.
+const LEAST = 1; // how much surer it has to be of one of them
+async function chooses(ask, ab, ba, names, most) {
+  const first = await sureOf(ask, ab, names);
+  const second = first && await sureOf(ask, ba, names);
+  if (second) {
+    const more = first[0] - first[1] - (second[0] - second[1]);
+    return Math.abs(more) < LEAST ? null : more > 0 ? 'a' : 'b';
+  }
+  const word = async (question) => names.indexOf(new RegExp(`\\b(${names.join('|')})\\b`).exec(String(await ask({ ...question, which: undefined, max_tokens: most }) ?? ''))?.[1]);
+  const [x, y] = [await word(ab), await word(ba)];
+  return x === 0 && y === 1 ? 'a' : x === 1 && y === 0 ? 'b' : null;
+}
+// Two first lines, two ideas, or whatever else is said in a sentence.
+export function prefers(ask, system, a, b, { name = 'Video', most = 4 } = {}) {
+  const asks = /[^.?!]+\?\s*$/.exec(system)?.[0].trim() ?? 'Which one is it?';
+  const question = (first, second) => ({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}\n\n${asks} Answer with one number, 1 or 2.`, temp: 0 });
+  return chooses(ask, question(a, b), question(b, a), ['1', '2'], most);
+}
+// Two whole stories, as lists of lines. With the very words that the writer's own drafts are chosen with, because those were counted.
+export function prefersStory(ask, a, b) {
+  const [x, y] = [a, b].map((lines) => ({ lines: lines.map((text) => ({ text })) }));
+  return chooses(ask, pairPrompt(x, y), pairPrompt(y, x), ['A', 'B'], 4);
+}
+
+// A question for yes or no: { yes, sure }. yes: null when it says neither. sure: how much more likely yes is than no, or null when it can't say that.
+async function yesNo(ask, question) {
+  const said = await sureOf(ask, question, ['Yes', 'yes', 'No', 'no']);
+  const sure = said && Math.round((Math.max(said[0], said[1]) - Math.max(said[2], said[3])) * 100) / 100;
+  return said ? { yes: sure > 0, sure } : { yes: yesOrNo(await ask({ ...question, max_tokens: 4 })), sure: null };
+}
+
 // ask(prompt): the answer of the free writer as text. test: a few seconds of a longer story, which has no end yet. feeling: the feeling that
-// it should leave behind, in one word. only: some of the questions, for whoever counts how good the answers are.
-export async function judgeStory(e, ask, { story = null, test = false, feeling = null, check = () => {}, only = ['curious', 'listener', 'ending', 'feeling'] } = {}) {
+// it should leave behind, in one word. watch(lines): whether anybody would watch it to the end, see exam.js. only: some of the questions, for
+// whoever counts how good the answers are.
+export async function judgeStory(e, ask, { story = null, test = false, feeling = null, watch = null, check = () => {}, only = ['curious', 'listener', 'ending', 'feeling'] } = {}) {
   const lines = heardLines(e);
   if (!lines.length) return { why: 'Nobody says anything in it, so there was no story to hear.' };
   const said = { heard: lines };
@@ -65,18 +109,21 @@ export async function judgeStory(e, ask, { story = null, test = false, feeling =
     const unknown = /^(["'(]*)(not (said|clear|stated|mentioned|known|given)|unclear|unknown|nothing|n\/a|none|-|\?)/i;
     said.listener = { answers: heard, of: counts.length, missing: counts.filter(([key]) => !heard[key] || unknown.test(heard[key])).map(([, , , what]) => what), bored: heard.bored };
   } else if (only.includes('listener')) said.why = 'Gemma did not answer the questions about the story.';
+  // Of a whole story only. A few seconds of one are a list of pictures for everybody.
+  if (watch && !test && lines.length > 3) said.worth = await watch(lines);
 
   if (only.includes('ending') && !test && lines.length > 2) {
     check();
-    const all = lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
-    const ends = yesOrNo(await ask({ system: 'You hear a short story. Is something different at the end than it was at the beginning, because of what happened in between? Answer with one word, yes or no.', user: all, max_tokens: 4, temp: 0 }));
-    const stops = yesOrNo(await ask({ system: 'You hear a short story. Does it just stop in the middle, so that the end is missing? Answer with one word, yes or no.', user: all, max_tokens: 4, temp: 0 }));
+    const about = (question) => yesNo(ask, { system: `You hear a short story. ${question} Answer with one word, yes or no.`, user: `The story:\n${lines.map((l) => `- ${l}`).join('\n')}\n\n${question} Answer with one word, yes or no.`, temp: 0 });
+    const ends = await about('Is something different at the end than it was at the beginning, because of what happened in between?');
+    const stops = await about('Does it just stop in the middle, so that the end is missing?');
     // Only when both answers say the same it counts.
-    if (ends !== null && stops !== null && ends !== stops) said.ending = { yes: ends, why: ends ? 'something is different at the end' : 'it just stops, and nothing has changed' };
+    if (ends.yes !== null && stops.yes !== null && ends.yes !== stops.yes) said.ending = { yes: ends.yes, why: ends.yes ? 'something is different at the end' : 'it just stops, and nothing has changed' };
+    if (ends.sure !== null && stops.sure !== null) said.sure = { ends: ends.sure, stops: stops.sure }; // for whoever counts how good these answers are
   }
   if (feeling && only.includes('feeling')) {
     check();
-    const left = String(await ask({ system: 'You hear a short story. Which feeling does it leave behind in you? Answer with one word.', user: lines.join('\n'), max_tokens: 6, temp: 0 })).toLowerCase().match(/[a-z]+/)?.[0] ?? null;
+    const left = String(await ask({ system: 'You hear a short story. Which feeling does it leave behind in you? Answer with one word.', user: `The story:\n${lines.join('\n')}\n\nWhich feeling does it leave behind in you? Answer with one word.`, max_tokens: 6, temp: 0 })).toLowerCase().match(/[a-z]+/)?.[0] ?? null;
     said.feeling = left && { wanted: feeling, left, same: sameFeeling(left, feeling) };
   }
   return said;

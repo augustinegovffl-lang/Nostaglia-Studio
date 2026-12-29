@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { SOON } from './ends.js';
 import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, loudnessOf, NEWER, ONLY_WORLD, output, probe, quiet, seenPart, standing, underVoice, videoCodec } from './film.js';
 import { narratorPython, pythonPath } from './local.js';
 import { recordingsIn } from './heard.js';
@@ -59,7 +60,7 @@ export function whiteOf(pixels, size) {
 const SMALL = { width: 96, height: 168 };
 async function whiteIn(file, at) {
   const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', ...(at ? ['-ss', fixed(at)] : []), '-i', file,
-    '-vf', `scale=${SMALL.width}:${SMALL.height}:flags=area,format=yuv444p`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+    '-vf', `scale=${SMALL.width}:${SMALL.height}:flags=area,format=yuv444p`, '-frames:v', '1', '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer' });
   return whiteOf(stdout, SMALL.width * SMALL.height);
 }
 // What has to be added to the tint of every scene, so that white is the same everywhere in the same place. Never much: a picture that is
@@ -118,6 +119,7 @@ const worldOf = (own, { loud, peak, soft }) => {
   return [`volume=${(first + (own === null ? 0 : Math.min(0, loud - own))).toFixed(1)}dB`, soft && `lowpass=f=${soft}:poles=1,lowpass=f=${soft}:poles=1`,
     `alimiter=limit=${(10 ** (CLIP / 20)).toFixed(3)}:attack=1:release=40:level=false`, first && `volume=${-first}dB`].filter(Boolean).join(',');
 };
+const HOLD = 0.79; // nothing in a finished film is louder. Packing the sound adds up to 1.5 dB to a sharp clink, which has to stay below full
 const FLOWS = { cut: 0.3, blink: 0.2, melt: 0.6 }; // how long a scene is still heard after the next one has begun
 
 // shots, in their order: { file, still, seconds, voice, spoken, words, parts, rest, text, place, camera, nudge, show, stands, loud }
@@ -268,7 +270,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
       const loud = await loudnessOf(path.join(workDir, mixed));
       const [wants, most] = withMusic || shots.some((s) => s.voice) ? [LIKE_OTHERS, 24] : [ONLY_WORLD, 0];
       const gain = loud === null || loud < -65 ? 0 : Math.max(-20, Math.min(most, wants - loud));
-      await run(FFMPEG(), [...quiet, ...parts, '-i', mixed, '-filter_complex', `[1:a]volume=${gain.toFixed(2)}dB[said];[0:a:1]anull${ends}[world];[said][world]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.84:attack=3:release=60:level=false[a]`,
+      await run(FFMPEG(), [...quiet, ...parts, '-i', mixed, '-filter_complex', `[1:a]volume=${gain.toFixed(2)}dB[said];[0:a:1]anull${ends}[world];[said][world]amix=inputs=2:normalize=0:duration=first,alimiter=limit=${HOLD}:attack=3:release=60:level=false[a]`,
         '-map', '0:v', '-map', '[a]', ...FINISH, '-ar', '48000', '-t', fixed(total), file], { cwd: workDir, timeoutMs: 600000 });
       if (most || music || recorded) return;
       const heardIn = await loudnessOf(file);

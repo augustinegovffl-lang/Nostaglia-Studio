@@ -15,9 +15,10 @@ import { kindOf, kindsIn } from './living.js';
 import { localEnv, narratorPython, pythonPath, writerModelDir } from './local.js';
 import { findFaces } from './look.js';
 import { currentClip, currentPicture, isStill, mediaDir } from './media.js';
+import { hasPreview } from './modes.js';
 import { inOneTake } from './one-take.js';
 import { MANY } from './production/planner.js';
-import { list, sentence, wordsIn } from './production/words.js';
+import { howManyAre, list, sentence, wordsIn } from './production/words.js';
 import { isStage } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
@@ -57,6 +58,10 @@ export function readLiving(answer, sure = {}) {
     .filter((b) => b.who && !NOBODY.test(b.who) && !PAINTED.test(b.looks) && !/\b(tiny)\b/.test(b.size) && readYes(sure[b.who.toLowerCase().replace(/^(an?|the) /, '')] ?? '') !== false).map((b) => ({ kind: kindOf(b.who), ...b }));
 }
 export const readYes = (answer) => (/^\W*yes\b/i.test(answer) ? true : /^\W*no\b/i.test(answer) ? false : null);
+// It says yes easily, so its word is only whatever is a little likelier. How much likelier yes was than no (more, a logarithm, see
+// scripts/look_closely.py) tells more. These are the limits: below them it counts as a no. 0 is what its word says.
+export const LIMITS = { thing: 0, face: 0 };
+const saysYes = (what, answer, more) => (Number.isFinite(more) ? more > LIMITS[what] : readYes(answer ?? '') ?? undefined);
 
 // Who should be there against who was seen. people: [{ name, looks }] from the plan.
 // Gives [{ what: 'twice' | 'stranger' | 'gone', kind, where, text }], and nothing when it is as planned.
@@ -102,13 +107,30 @@ export function worn(text) {
   }
   return found;
 }
-export function dressedWrong(person, seen) {
-  const kind = kindOf(person.looks) ?? kindOf(person.name);
-  const one = seen.find((b) => b.kind === kind) ?? (seen.length === 1 ? seen[0] : null);
-  if (!one) return null;
+const wrongOn = (person, one) => {
   const [should, is] = [worn(person.looks), worn(one.looks)];
-  const wrong = Object.keys(should).filter((part) => is[part] && !is[part].some((c) => should[part].includes(c)));
-  return wrong.length ? { what: 'look', text: `It sees ${person.name} like this: ${sentence(one.looks)}` } : null;
+  return Object.keys(should).filter((part) => is[part] && !is[part].some((c) => should[part].includes(c)));
+};
+const kindIs = (person) => kindOf(person.looks) ?? kindOf(person.name);
+// Who of those that it sees is who. Two men in one picture are told apart by what they wear, or the captain would be compared with the
+// fisherman beside him. people: everybody who should be there. Gives the one it takes for this person, or null.
+export function whichIs(person, seen, people = [person]) {
+  const kind = kindIs(person);
+  const [who, there] = [people.filter((p) => kindIs(p) === kind), seen.filter((b) => b.kind === kind)];
+  if (!there.length) return seen.length === 1 ? seen[0] : null;
+  let best = null;
+  const pair = (n, taken, wrong) => {
+    if (best && wrong >= best.wrong) return;
+    if (n === who.length) { best = { wrong, taken }; return; }
+    for (const b of there) if (!taken.includes(b)) pair(n + 1, [...taken, b], wrong + wrongOn(who[n], b).length);
+    if (taken.filter((b) => !b).length < who.length - there.length) pair(n + 1, [...taken, null], wrong); // somebody is not in the picture
+  };
+  pair(0, [], 0);
+  return best.taken[who.indexOf(person)] ?? null;
+}
+export function dressedWrong(person, seen, people) {
+  const one = whichIs(person, seen, people);
+  return one && wrongOn(person, one).length ? { what: 'look', text: `It sees ${person.name} like this: ${sentence(one.looks)}` } : null;
 }
 
 // ---------- Looking at the scenes of a video ----------
@@ -120,12 +142,18 @@ const AT = [0.15, 0.5, 0.85]; // the moments of a clip that it sees
 export const canLook = () => !!writerModelDir() && fs.existsSync(pythonPath());
 // Nobody can be there twice in what the page draws itself, and a film in one take has a checker of its own.
 export const isForEyes = (project) => project.scenes.length > 0 && !isStage(project.options) && !inOneTake(project);
-const shown = (project, scene) => (isStill(project, scene) ? currentPicture(project, scene) : currentClip(project, scene));
+// What there is of a scene to look at: { version, still }. After a quick preview that is the painted picture, so somebody who is there twice is
+// noticed before the long work of filming.
+function shown(project, scene) {
+  const clip = isStill(project, scene) ? null : currentClip(project, scene);
+  const painted = !clip && (isStill(project, scene) || hasPreview(project));
+  return { version: clip ?? (painted ? currentPicture(project, scene) : null), still: painted };
+}
 // The scenes on screen that it has not seen yet, and what it is asked about them: [{ scene, file, still, seconds, planned, asks, model }].
 // model: the clean picture of a person who is there alone, whose face can be compared.
 // pictures: the pictures that the scenes begin with, before anything is filmed. One picture says less than three moments of a clip: counted
 // on 24 good pictures it saw somebody too many in 4, but it found 20 of 22 wrong ones, and a new picture takes much less time than a clip.
-export const unseen = (project, { pictures = false } = {}) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, still: pictures || isStill(project, scene), version: pictures ? currentPicture(project, scene) : shown(project, scene) }))
+export const unseen = (project, { pictures = false } = {}) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, ...(pictures ? { still: true, version: currentPicture(project, scene) } : shown(project, scene)) }))
   .filter(({ version }) => version && !version.eyes).map(({ scene, still, version }) => {
     const planned = plannedIn(project, scene);
     const asks = [...(planned.people ? [{ id: 'living', ...ASKS.living }] : []), ...planned.things.map((t, k) => ({ id: `thing ${k}`, text: ASKS.thing.text(t), most: ASKS.thing.most }))];
@@ -139,12 +167,14 @@ export const unseen = (project, { pictures = false } = {}) => (isForEyes(project
 function plannedIn(project, { plan, visual }) {
   if (!plan) return { people: MANY.test(visual) || !kindsIn(visual).length ? null : kindsIn(visual).map(({ word }) => ({ name: `the ${word.toLowerCase()}`, looks: word })), things: [], loose: true };
   const looks = (name) => (project.assets ?? []).find((a) => a.kind === 'character' && a.name.toLowerCase() === name.toLowerCase())?.description ?? '';
-  return { people: MANY.test([plan.start, ...plan.things.map((t) => t.what)].join(' ')) ? null : plan.who.map((name) => ({ name, looks: looks(name) })), things: plan.things.map((t) => t.what).slice(0, 2) };
+  const crowded = MANY.test([plan.start, ...plan.things.map((t) => t.what)].join(' ')) || plan.who.some((name) => howManyAre(name, looks(name)));
+  return { people: crowded ? null : plan.who.map((name) => ({ name, looks: looks(name) })), things: plan.things.map((t) => t.what).slice(0, 2) };
 }
 
 // What seems odd in a scene, when it says so for most of the moments: [{ what, text }]. moments: [{ living, sure, things }], its answers in
-// its own words. face: what it said about the face of somebody who is there alone, next to the one that they should have.
-export function hintsFrom({ people, things, loose = false }, moments, face = '') {
+// its own words, and more: how sure it was about each of the things. face: what it said about the face of somebody who is there alone, next to
+// the one that they should have, and faceMore: how sure it was about that.
+export function hintsFrom({ people, things, loose = false }, moments, face = '', faceMore = null) {
   const most = (all) => { const said = all.filter((x) => x !== undefined); return (test) => said.length > 0 && said.filter(test).length > said.length / 2; };
   const seen = moments.map((m) => (people ? readLiving(m.living ?? '', m.sure) ?? undefined : undefined));
   const wrong = seen.map((s) => s && whoIsWrong(people, s));
@@ -157,13 +187,13 @@ export function hintsFrom({ people, things, loose = false }, moments, face = '')
   const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(wrong)((there) => there?.some(same(w)))).map((w) => ({ ...w, ...since(wrong, (there) => there?.some(same(w))) }));
   if (!hints.length && people && !loose) {
     for (const person of people) {
-      const dressed = seen.map((s) => s && dressedWrong(person, s));
+      const dressed = seen.map((s) => s && dressedWrong(person, s, people));
       if (most(dressed)((d) => d?.what === 'look')) hints.push({ ...dressed.find(Boolean), ...since(dressed, (d) => d?.what === 'look') });
     }
-    if (!hints.length && readYes(face) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });
+    if (!hints.length && saysYes('face', face, faceMore) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });
   }
   things.forEach((thing, n) => {
-    const there = moments.map((m) => readYes(m.things?.[n] ?? '') ?? undefined);
+    const there = moments.map((m) => saysYes('thing', m.things?.[n], m.more?.[n]));
     if (most(there)((yes) => yes === false)) hints.push({ what: 'thing', text: `It can't find ${thing}.`, ...since(there, (yes) => yes === false) });
   });
   return hints;
@@ -171,14 +201,14 @@ export function hintsFrom({ people, things, loose = false }, moments, face = '')
 
 // Shows it the scenes, as unseen gives them, one after the other, and says what it thinks of each as soon as it is through with that scene.
 //   onScene(scene)          it begins with this one
-//   found(scene, file, eyes)   { at, moments, hints }
+//   found(scene, file, eyes)   { at, moments, hints, more }. more: how sure it was, { things: [[of each moment]], face }, to count better limits from later
 export async function lookThroughScenes(project, scenes, { onChild, check, onScene, found }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-eyes-'));
   try {
     const looks = [];
     for (const [n, { file, still, seconds, asks }] of scenes.entries()) {
       const at = still ? [0] : AT;
-      Object.assign(scenes[n], { moments: at.map(() => ({ things: [] })), left: at.length * asks.length });
+      Object.assign(scenes[n], { moments: at.map(() => ({ things: [], more: [] })), left: at.length * asks.length });
       for (const [k, share] of at.entries()) {
         check();
         const picture = path.join(dir, `${n}-${k}.png`);
@@ -192,15 +222,21 @@ export async function lookThroughScenes(project, scenes, { onChild, check, onSce
     let current = null;
     const begins = (n) => { if (n !== current && scenes[n]) { current = n; onScene(scenes[n].scene); } };
     begins(0);
-    await answersTo({ model: writerModelDir(), looks }, onChild, ({ look, ask, answer, sure }) => {
+    await answersTo({ model: writerModelDir(), looks }, onChild, ({ look, ask, answer, sure, more = null }) => {
       const [n, k] = look.split(' ').map(Number);
       begins(n);
       const s = scenes[n];
-      if (ask === 'face') s.face = answer;
+      if (ask === 'face') Object.assign(s, { face: answer, faceMore: more });
       else if (ask === 'living') Object.assign(s.moments[k], { living: answer, sure });
-      else s.moments[k].things[Number(ask.split(' ')[1])] = answer;
+      else {
+        s.moments[k].things[Number(ask.split(' ')[1])] = answer;
+        s.moments[k].more[Number(ask.split(' ')[1])] = more;
+      }
       s.left -= 1;
-      if (!s.left) found(s.scene, s.file, { at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face) });
+      if (!s.left) found(s.scene, s.file, {
+        at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face, s.faceMore),
+        ...(s.planned.things.length || s.face ? { more: { things: s.planned.things.map((_, i) => s.moments.map((m) => m.more[i] ?? null)), face: s.faceMore ?? null } } : {}),
+      });
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -263,14 +299,21 @@ function answersTo(job, onChild, onAnswer) {
   });
 }
 
+// For whoever has pictures of their own, without a video: looks: [{ id, pictures: [files], asks: [{ id, text, most }] }]. Gives every answer.
+export async function askEyes(looks, onChild = () => {}) {
+  const answers = [];
+  await answersTo({ model: writerModelDir(), looks }, onChild, (a) => answers.push(a));
+  return answers;
+}
+
 // ---------- How often it was right ----------
 // What it said about a scene, against what somebody said who looked at it: { of: the file, twice, look }, each 'right', 'false' (it saw a
 // mistake that isn't there), 'missed' or 'clean'. Null for a scene that it never saw.
 export function wasRight(project, scene, { state, mistakes = [], old = false }) {
-  const { eyes, file } = shown(project, scene) ?? {};
+  const { eyes, file } = shown(project, scene).version ?? {};
   if (!eyes || old || !['kept', 'wrong'].includes(state)) return null;
   const said = (id) => eyes.hints.some((h) => NOTED[h.what] === id);
   return { of: file, ...Object.fromEntries([...new Set(Object.values(NOTED))].map((id) => [id, mistakes.includes(id) ? (said(id) ? 'right' : 'missed') : said(id) ? 'false' : 'clean'])) };
 }
 // Its hints for a scene as the page shows them: null while it has not seen the scene, or [{ id: how it is noted, text }].
-export const hintsOf = (project, scene) => shown(project, scene)?.eyes?.hints.map(({ what, text }) => ({ id: NOTED[what], text })) ?? null;
+export const hintsOf = (project, scene) => shown(project, scene).version?.eyes?.hints.map(({ what, text }) => ({ id: NOTED[what], text })) ?? null;

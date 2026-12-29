@@ -1,0 +1,83 @@
+// A program that hangs is ended, and a voice that fails does not leave a video without its words when nobody is there to notice.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { sandbox } from './helpers.js';
+import { fakeComfy, fakeTools, shotsAnswer } from './fake-ai.js';
+
+const dir = sandbox();
+process.env.NOSTALGIA_PILOT_MS = '20';
+process.env.NOSTALGIA_PILOT_MINUTE_MS = '10';
+const tools = fakeTools(dir, shotsAnswer(2));
+const comfy = await fakeComfy(dir);
+test.after(() => comfy.close());
+const { output } = await import('../src/film.js');
+const { run } = await import('../src/video.js');
+const { measure } = await import('../src/checks.js');
+const { decode } = await import('../src/mix.js');
+const store = await import('../src/storage.js');
+const { generateStoryboard, sanitizeOptions } = await import('../src/storyboard.js');
+const { currentSpeech } = await import('../src/media.js');
+const { listRuns, runFor, startRun } = await import('../src/runs.js');
+const { findingsIn } = await import('../src/inspect/findings.js');
+const { lookAtFile, plannedFor } = await import('../src/inspect/gather.js');
+
+const until = async (what) => { const end = Date.now() + 240000; while (!what()) { assert.ok(Date.now() < end, `it stands still: ${JSON.stringify(listRuns())}`); await new Promise((r) => { setTimeout(r, 10); }); } };
+const stuck = path.join(dir, 'stuck');
+fs.writeFileSync(stuck, `#!/bin/sh\necho $$ > "${dir}/stuck.pid"\ntrap '' TERM\nprintf half\nwhile :; do sleep 0.05; done\n`, { mode: 0o755 });
+const gone = () => { try { process.kill(Number(fs.readFileSync(path.join(dir, 'stuck.pid'), 'utf8')), 0); return false; } catch { return true; } };
+
+test('a program that hangs is ended, also when it does not hear the friendly signal', async () => {
+  for (const ask of [() => output(stuck, [], '', undefined, { timeoutMs: 400 }), () => run(stuck, [], { timeoutMs: 400 })]) {
+    const began = Date.now();
+    await assert.rejects(ask, /stuck was not done after 0 seconds, so it was ended\./);
+    assert.ok(Date.now() - began < 20000);
+    await until(gone);
+  }
+});
+test('what a program said before it was ended is never taken for the whole', async () => {
+  const usual = process.env.FFMPEG_PATH;
+  const fast = globalThis.setTimeout;
+  process.env.FFMPEG_PATH = stuck;
+  globalThis.setTimeout = (work, ms, ...rest) => fast(work, ms > 60000 ? 300 : ms, ...rest); // nobody waits for minutes here
+  try {
+    await assert.rejects(() => decode(path.join(dir, 'some.wav')), /Reading a sound was not done after 5 minutes/);
+    await assert.rejects(() => measure(path.join(dir, 'some.mp4')));
+  } finally {
+    globalThis.setTimeout = fast;
+    if (usual === undefined) delete process.env.FFMPEG_PATH; else process.env.FFMPEG_PATH = usual;
+  }
+});
+
+const story = () => store.saveProject({ id: store.newId(), title: 'Two scenes', idea: 'fort', options: sanitizeOptions({ movement: 'none', voice: 'Samantha' }), scenes: generateStoryboard('fort', 2).map((s, i) => ({ ...s, narration: `This is line ${i + 1}.` })) });
+const made = async (project) => { startRun(project.id, { kind: 'video' }); await until(() => listRuns().find((r) => r.projectId === project.id)?.status !== 'running' && listRuns().find((r) => r.projectId === project.id)?.status !== 'queued'); return [store.getProject(project.id), listRuns().find((r) => r.projectId === project.id)]; };
+
+test('a voice that fails once is asked again', async () => {
+  tools.hoarse(1);
+  const [p, r] = await made(story());
+  assert.equal(r.status, 'done', r.error);
+  assert.ok(p.scenes.every((s) => currentSpeech(p, s)));
+  assert.equal(p.exports[0].unspoken, undefined);
+  assert.ok(!p.exports[0].warnings.some((w) => /voice did not work/.test(w)));
+});
+test('when it fails again, somebody who sits in front of it gets the video and reads what is missing', async () => {
+  tools.hoarse(2);
+  const [p, r] = await made(story());
+  assert.equal(r.status, 'done', r.error);
+  assert.ok(p.exports[0].warnings.some((w) => /voice did not work/.test(w)));
+  assert.deepEqual(p.exports[0].unspoken, p.scenes.map((s) => s.id));
+  const { mute } = findingsIn({ ...plannedFor(p, p.exports[0]), ...await lookAtFile(path.join(store.projectDir(p.id), 'exports', p.exports[0].file)) });
+  assert.equal(mute.state, 'found');
+  assert.deepEqual(mute.items.map(({ n, text }) => [n, text]), [[1, 'Nobody says the words of scene 1, because the voice did not work.'], [2, 'Nobody says the words of scene 2, because the voice did not work.']]);
+});
+test('at night the step has failed instead, so it is tried again later, and only the voice is still missing', async () => {
+  tools.hoarse(2);
+  const project = story();
+  await assert.rejects(() => runFor(project.id, { kind: 'video', auto: true }), /The voice did not work\. /);
+  assert.equal(store.getProject(project.id).exports?.length ?? 0, 0);
+  await runFor(project.id, { kind: 'video', auto: true });
+  const p = store.getProject(project.id);
+  assert.ok(p.scenes.every((s) => currentSpeech(p, s)));
+  assert.equal(p.exports[0].unspoken, undefined);
+});

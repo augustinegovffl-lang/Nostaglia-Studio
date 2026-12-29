@@ -3,7 +3,7 @@
 import { el } from './dom.js';
 import { badge, button, hint, long, many, meters, upper } from './pilot-parts.js';
 
-const KIND = { top: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
+const KIND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const points = (n) => (Math.round(n * 10) / 10).toString();
 const howSure = (sure) => (sure === null || sure === undefined ? '' : sure >= 0.8 ? 'quite sure' : sure >= 0.6 ? 'fairly sure' : 'only a hint');
 
@@ -74,16 +74,21 @@ export function yourWord(said, asked, say) {
   };
   const press = (label, on, body, title = '') => button(label, () => send(body), { class: `chip${on ? ' yes' : ''}`, 'aria-pressed': String(on), title });
   const words = el('input', { type: 'text', maxLength: 600, placeholder: 'What should be different next time?', 'aria-label': 'Your own words' });
+  const is = (id, good) => press(good ? 'Good' : 'Bad', said.parts[id] === good, { parts: { [id]: said.parts[id] === good && !said.heard?.includes(id) ? null : good } }, `${asked.find((a) => a.id === id).name}: ${good ? 'good' : 'bad'}`);
+  const parts = (list) => el('div', { class: 'parts-asked' }, list.map(({ id, name }) => el('div', { class: 'between' }, [el('span', { textContent: name }), el('span', { class: 'row tight' }, [is(id, true), is(id, false)])])));
+  let unfolded = false;
   function draw() {
     if (document.activeElement !== words) words.value = said.words ?? '';
-    box.replaceChildren(
+    box.replaceChildren(...[
       el('h3', { textContent: 'What do you think?' }),
       el('div', { class: 'row' }, [press('\u{1F44D} Good', said.liked === true, { liked: said.liked === true ? null : true }), press('\u{1F44E} Not good', said.liked === false, { liked: said.liked === false ? null : false })]),
       el('div', { class: 'row numbers', role: 'group', 'aria-label': 'From 1 to 10' }, Array.from({ length: 10 }, (_, i) => press(String(i + 1), said.rating === i + 1, { rating: said.rating === i + 1 ? null : i + 1 }))),
-      el('div', { class: 'parts-asked' }, asked.map(({ id, name }) => el('div', { class: 'between' }, [el('span', { textContent: name }), el('span', { class: 'row tight' }, [press('Good', said.parts[id] === true, { parts: { [id]: said.parts[id] === true ? null : true } }, `${name}: good`), press('Bad', said.parts[id] === false, { parts: { [id]: said.parts[id] === false ? null : false } }, `${name}: bad`)])]))),
+      parts(asked.filter((a) => !a.more || a.id in said.parts)),
+      asked.some((a) => a.more && !(a.id in said.parts)) ? el('details', { open: unfolded, ontoggle: (e) => { unfolded = e.target.open; } }, [el('summary', { textContent: 'Say more: the camera, the light, the characters and others' }), parts(asked.filter((a) => a.more && !(a.id in said.parts)))]) : null,
       el('div', { class: 'row' }, [words, button('Save my words', () => send({ words: words.value }))]),
-      failed, hint('This counts more than anything the app works out itself: it goes into the points, and the next stories are planned with it.'),
-    );
+      said.heard?.length ? hint(`From your words the app took: ${said.heard.map((id) => `${asked.find((a) => a.id === id)?.name ?? id}: ${said.parts[id] ? 'good' : 'bad'}`).join(', ')}. Press the other button above if that is wrong.`) : null,
+      failed, hint('This counts more than anything the app works out itself: it goes into the points, into your taste, and the next videos are made with it.'),
+    ].filter(Boolean));
   }
   draw();
   return box;
@@ -104,10 +109,10 @@ export function reportWindow(box, { title, load, act, say }) {
   let was = '';
   const body = el('div');
   const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
-  const go = (what) => async () => { failed.hidden = true; try { show(await act(what)); } catch (err) { failed.textContent = err.message; failed.hidden = false; } };
+  const go = (what, more) => async () => { failed.hidden = true; try { show(await act(what, more)); } catch (err) { failed.textContent = err.message; failed.hidden = false; } };
   function show(now) {
-    const { report, job, can, mend, later, long: may } = now;
-    const state = JSON.stringify([report?.id, report?.said, report?.percent, job?.id, job?.state, job?.note, job?.at, can]);
+    const { report, job, can, mend, later, long: may, speaks } = now;
+    const state = JSON.stringify([report?.id, report?.said, report?.percent, job?.id, job?.state, job?.note, job?.at, can, speaks]);
     if (state === was) return;
     was = state;
     const working = job && ['working', 'waiting'].includes(job.state);
@@ -117,8 +122,9 @@ export function reportWindow(box, { title, load, act, say }) {
       can && !report && !working ? el('div', { class: 'row' }, [button('Check this video', go('inspect'), { class: 'primary big' }), hint('32 checks. Nothing in the video is changed, and it costs nothing.')]) : null,
       report && !working ? el('div', { class: 'row' }, [
         mend ? button(`Repair ${many(mend, 'scene')}`, go('repair'), { class: 'primary' }) : null, button('Check it again', go('inspect')),
-        later && may ? button('Make the whole video', go('whole')) : null,
+        ...(!later || !may ? [] : speaks ? [button(`Make the whole video, spoken by ${speaks.name}`, go('whole', { voice: true })), button('Make it with the free voice', go('whole', { voice: false }))] : [button('Make the whole video', go('whole'))]),
       ].filter(Boolean)) : null,
+      report && !working && later && may && speaks ? hint(`${speaks.name} takes about ${speaks.credits} of the credits that your ElevenLabs plan includes, and no money. With the free voice, that one says the whole video.`) : null,
       report && !working && mend ? hint('A repair makes only the faulty scenes again, at most three times each. Scenes that you kept are never touched, and the version from before stays.') : null,
       later && !may ? hint(`This is a test with the beginning of the story. ${many(later, 'scene')} more ${later === 1 ? 'is' : 'are'} written, and longer videos are switched off in the Autopilot.`) : null,
       report ? reportView(now, { say: async (what) => { const next = await say(what); was = ''; show(next); return next.report.said; } }) : null,

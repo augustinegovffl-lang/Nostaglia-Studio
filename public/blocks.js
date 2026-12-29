@@ -101,11 +101,22 @@ async function openStudio(job) {
   }
   if (job.episode) {
     const { canvas, episode } = await openEpisode(job.episode, job);
-    return { canvas, draw: (i, now) => episode.draw(now.first + i, now), close: () => episode.close() };
+    return { canvas, measure: (now) => measured(episode, now), draw: (i, now) => episode.draw(now.first + i, now), close: () => episode.close() };
   }
   const canvas = newCanvas();
   const stage = createStage(canvas, { theme: job.look, width: job.width, height: job.height });
   return { canvas, begin: (now) => stage.show(now.stage, now.cast, now.seconds), draw: (i, now) => stage.draw(i / now.fps), close: () => stage.close() };
+}
+// The town knows where every foot, every head and every word is, so nobody has to guess that from the finished picture. Without it the video
+// is made all the same, and its report says that nobody measured this.
+async function measured(episode, { first, frames, fps }) {
+  try {
+    const { measurePart } = await import('./film/check.js');
+    return measurePart(episode, { from: first / fps, to: (first + frames) / fps });
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
 }
 const studioKey = (job) => (job.encounter ? `${job.encounterKey} ${job.width}` : job.episode ? `${job.episodeKey} ${job.width}` : job.look);
 
@@ -129,6 +140,8 @@ export async function drawWhile(busy, api) {
       } catch (err) {
         if (err.fromServer) continue; // stopped, or another page took over
         console.error(err);
+        big?.close(); // whatever is wrong with it, the next shot gets a new one
+        big = null;
         await api(`/api/draw/${job.id}/failed?page=${page}`, { method: 'POST', body: { message: err.message } });
       }
     }
@@ -138,14 +151,17 @@ export async function drawWhile(busy, api) {
   }
 }
 
-async function drawShot({ canvas, begin, draw }, job, api) {
+async function drawShot({ canvas, begin, measure, draw }, job, api) {
   await begin?.(job);
+  const facts = await measure?.(job);
+  if (facts) await api(`/api/draw/${job.id}/measured?page=${page}`, { method: 'POST', body: facts });
   const type = job.png ? 'image/png' : 'image/jpeg';
   let sending = null;
   for (let from = 0; from < job.frames; from += BATCH) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
       draw(i, job);
+      if (canvas.getContext('webgl2')?.isContextLost()) throw new Error('the graphics chip has let go of it'); // it would be black
       pictures.push(await new Promise((resolve, reject) => {
         canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), type, 0.95);
       }));

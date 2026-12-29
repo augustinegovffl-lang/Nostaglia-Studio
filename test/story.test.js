@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import { sandbox } from './helpers.js';
 import { fakeTools } from './fake-ai.js';
 
-const tools = fakeTools(sandbox(), '1. In this town, whoever naps becomes a pigeon.\n2. "In this town, naps are a crime."\n3. Hey guys, welcome to my town.');
-const { aboveUsual, checkScript, checkTitle, compareScripts, cutList, KINDS, openingPrompt, rankOpenings, readRetention, whatWorked } = await import('../src/story/index.js');
+const tools = fakeTools(sandbox(), '1. In this town, a goose is the price of a lie. So nobody lies.\n2. "In this town, lying summons geese."\n3. Hey guys, welcome to my town.\n4. My grandma tells everybody exactly how they look.');
+const { aboveUsual, checkScript, checkTitle, compareScripts, cutList, KINDS, likedTraits, openingPrompt, rankOpenings, readOpenings, readRetention, TRAITS, traitsOf, whatWorked } = await import('../src/story/index.js');
 const { MOST } = await import('../src/story/rules.js');
 const { READY } = await import('../src/ready-stories.js');
 const { packCuts, packHooks, packRetention, packTitle } = await import('../src/pack.js');
@@ -62,10 +62,12 @@ test('a meeting with a hero has no narrator, and who speaks too early is only kn
 
 test('every kind of video has its own opening', () => {
   const lines = ['In this town, naps are illegal.', 'My uncle lost his bed.'];
-  const asked = Object.keys(KINDS).filter((m) => m !== 'scenes').map((mode) => openingPrompt({ mode, lines }).system);
+  const asked = Object.keys(KINDS).filter((m) => m !== 'scenes').map((mode) => openingPrompt({ mode, lines }).user);
   assert.equal(new Set(asked).size, asked.length);
   assert.match(asked[0], /begins with "In this town,"/);
-  assert.match(openingPrompt({ mode: 'gaming', lines }).system, /Never a narrator/);
+  assert.match(asked[0], /takes the place of "In this town, naps are illegal\.", and right behind it comes "My uncle lost his bed\."/);
+  assert.doesNotMatch(openingPrompt({ mode: 'town', lines: lines.slice(0, 1) }).user, /undefined|behind it|After it/);
+  assert.match(openingPrompt({ mode: 'gaming', lines }).user, /Never a narrator/);
 });
 
 test('a new opening has to be better than the one that is there', () => {
@@ -73,6 +75,54 @@ test('a new opening has to be better than the one that is there', () => {
   assert.equal(ranked[0].now, true);
   assert.equal(ranked.at(-1).text, 'Hey guys, welcome to my town.');
   assert.ok(ranked.at(-1).missing.length);
+});
+
+test('what the real Gemma answered: only real other first lines are left', () => {
+  const others = (mode, lines, answer) => rankOpenings({ mode, lines, seconds: mode === 'town' ? 70 : 25 }, readOpenings(answer)).filter((o) => !o.now).map((o) => o.text);
+  // Asked in the first way, it wrote one line about another rule and then the whole story again.
+  assert.deepEqual(others('town', goose, ['In this town, spitting is against the law, and everyone does it.', ...goose.slice(1)].map((l, i) => `${i + 1}. ${l}`).join('\n')), []);
+  assert.deepEqual(others('town', goose, `1. In this town, falsehood brings a goose. So nobody lies.
+2. In this town, a goose is the price of a lie, so nobody lies.
+3. In this town, a goose is the price of a lie.
+4. In this town, visitors never expect the geese.`).sort(), ['In this town, a goose is the price of a lie.', 'In this town, falsehood brings a goose.', 'In this town, visitors never expect the geese.']);
+  const cat = ['A glass shop hired a cat.', "Biscuit got three vases and one rule: don't push them.", 'At the first house, he lasted four seconds.', 'The second one wore a seat belt. He still pushed it.',
+    'So for the last one, he sat on his own paws.', 'Then he pushed it with his nose.', 'But Mrs. Plum clapped, because behind her sat forty cats.', 'Now she orders ten vases a day, so the shop hired another cat.'];
+  // A piece of line 2, and two lines that give the ending away.
+  assert.deepEqual(others('cartoon', cat, `1. Three vases and one rule: don't push them.
+2. One push led to forty furry faces.
+3. Mrs. Plum needed a lot of vases.
+4. Biscuit should have listened better.`), ['Biscuit should have listened better.']);
+  // The marks around what somebody says stay whole when line 2 is cut off.
+  const jeep = ["I haven't been on this hill since I was ten.", 'The little red jeep stood right where I had left it.', 'Bill looked up.'];
+  assert.deepEqual(others('gaming', jeep, `1. "It's...him." ${jeep[1]}\n2. "Still here?" ${jeep[1]}\n3. "Jeep..." ${jeep[1]}`).sort(), ["It's...him.", 'Jeep...', 'Still here?']);
+  // A sentence keeps its own last words, and a story of one line can be asked about as well.
+  assert.deepEqual(others('custom', ['The lamp was on.', 'Dad left.'], '1. The lamp was on because Dad left.'), ['The lamp was on because Dad left.']);
+  assert.deepEqual(others('custom', ['The lamp was on.'], '1. Somebody left the lamp on.'), ['Somebody left the lamp on.']);
+});
+
+test('one point more does not put a new first line above the one that is there', () => {
+  const seagull = ["For thirty years, the same seagull stole Henry's sandwich.", 'She came every evening, right when he turned on the light.', 'He made two sandwiches.', 'The bench was empty.', 'He packed his suitcase.', 'The sea was quiet.'];
+  const ranked = rankOpenings({ mode: 'cinematic', lines: seagull, seconds: 30 }, ['The suitcase felt unusually heavy.', 'The light always meant dinner.']);
+  assert.ok(ranked.some((o) => !o.now && o.points === ranked[0].points + 1), JSON.stringify(ranked));
+  assert.equal(ranked[0].now, true);
+});
+
+test('how a story is built can be counted, and what somebody likes is learned only from their own words', () => {
+  assert.deepEqual(traitsOf({ mode: 'town', lines: goose, seconds: 70 }), { opening: 'something simply happens', pace: 'calm', length: 'short lines', talk: 'the characters talk', end: 'with something from the beginning', last: 'very short' });
+  assert.deepEqual(traitsOf({ mode: 'gaming', lines: ['Wait... Gus?', 'You are still here.'], seconds: 8 }), { opening: 'a question', length: 'short lines' }, 'nobody narrates there, and it is only an opening');
+  assert.equal(traitsOf({ mode: 'town', lines: [], seconds: 8 }), null);
+  // Four with short lines that somebody likes, and four with long ones that they don't.
+  const short = ['A cat got a job.', 'It was a bad idea.', 'The vase fell.', 'Nobody clapped.'];
+  const long = ['A cat got a job in the very old glass shop at the corner.', 'It was a bad idea because the shop had only one very tall shelf.', 'The first vase fell down before anybody could say good morning to him.', 'Nobody clapped when the owner came back from the station that evening.'];
+  const judged = (lines, liked, weight = 1) => ({ liked, weight, traits: traitsOf({ mode: 'cartoon', lines, seconds: 12 }) });
+  const all = [...Array(4).fill(judged(short, true)), ...Array(4).fill(judged(long, false))];
+  const length = (list) => likedTraits(list).find((t) => t.id === 'length');
+  assert.deepEqual([length(all).best, length(all).wish, length(all).says], ['short lines', 'Most lines have six words or fewer.', 'You liked 4 of 4 stories that have short lines, and 0 of 4 that have long lines.']);
+  assert.ok(likedTraits(all.slice(1)).every((t) => t.best === null && t.wish === null), 'three are too few');
+  assert.equal(length(all.map((v) => ({ ...v, weight: 0.5 }))).best, null, 'four hints say less than four verdicts');
+  assert.deepEqual(likedTraits(all.map((v) => ({ ...v, liked: null }))), [], 'nobody said anything, so nothing is learned');
+  assert.deepEqual(likedTraits(JSON.parse(JSON.stringify(all))), likedTraits(all), 'it can be kept in a file');
+  for (const t of Object.values(TRAITS)) assert.deepEqual(Object.keys(t.said), Object.keys(t.wish));
 });
 
 test('two versions are only a fair test when one thing is different', () => {

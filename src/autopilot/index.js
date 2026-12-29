@@ -5,20 +5,23 @@ import path from 'node:path';
 import { claudeStatus } from '../claude.js';
 import { pageAsks } from '../draw.js';
 import { canPerform, elevenStatus } from '../elevenlabs.js';
+import { describeExam } from '../inspect/exam.js';
 import { limitsOf, RULES } from '../inspect/index.js';
 import { BANDS } from '../inspect/score.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { list } from '../production/words.js';
 import * as store from '../storage.js';
-import { voiceOf } from '../voices.js';
+import { isEleven, nameOf as voiceName } from '../voices.js';
+import { earlierOf } from '../earlier.js';
+import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
 import { agreement, howFar } from './feedback.js';
-import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth } from './guard.js';
+import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
-import { advice, finished, helped, history, nameOf, recurring, won } from './learning.js';
-import { nextVideo } from './making.js';
+import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
+import { nextVideo, painted, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
 import { sentBack, TEAM } from './team.js';
 
@@ -33,7 +36,10 @@ export async function whatNext(now) {
       try { return (await startExperiment(next, { origin: 'pilot' })).job; } catch (err) { if (!err.status) throw err; note(`No experiment right now: ${err.message}`); }
     }
   }
-  return nextVideo(now);
+  const makes = [];
+  let lacks = null;
+  for (const mode of now.makes) { const why = await whyNotHere(mode); if (why) lacks ??= why; else makes.push(mode); }
+  return makes.length ? nextVideo({ ...now, makes }) : { lacks };
 }
 engine.whenIdle(whatNext);
 
@@ -83,15 +89,24 @@ export function describeJob(job) {
   };
 }
 // Everything that somebody needs to answer, so that they don't have to look for it.
+// What can be seen in a scene, for somebody who reads a story: what is there and what happens. All the words of the picture model are much longer.
+const seenIn = ({ plan, visual }) => (plan?.start ? [plan.start, plan.action].filter(Boolean).join(' ') : visual) ?? '';
 function asksOf(job) {
   if (job.state !== 'asking') return null;
   const gave = (name) => one('SELECT gave FROM steps WHERE job = ? AND name = ?', job.id, name)?.gave ?? {};
   const project = job.project && store.getProject(job.project);
   const asks = { step: job.step, text: job.note };
-  if (job.step === 'idea-ok') return { ...asks, idea: gave('ideas').idea, ideas: (gave('ideas').ideas ?? []).slice(0, 6).map(({ text }) => text) };
+  if (job.step === 'idea-ok') {
+    const { idea, ideas = [], why } = gave('ideas');
+    const five = ideas.slice(0, 5);
+    return { ...asks, idea, why, ideas: five.map(({ text }) => text), finished: five.filter((i) => i.finished).map(({ text }) => text) };
+  }
   if (!project) return asks;
-  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: s.visual ?? '', later: i >= project.scenes.length })), script: gave('story').script ?? null };
-  if (job.step === 'pictures-ok') return { ...asks, pictures: project.scenes.map((s, i) => { const p = currentPicture(project, s); return { n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; }) };
+  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project) };
+  if (job.step === 'pictures-ok') {
+    const pictures = project.scenes.map((s, i) => { const p = currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; });
+    return { ...asks, preview: previewOf(project)?.url ?? null, pictures: pictures.some((p) => p.url) ? pictures : [] }; // the town has none
+  }
   return asks;
 }
 
@@ -122,8 +137,13 @@ async function macSoon() {
   if (Date.now() - mac.at > 4000) mac = { at: Date.now(), now: await macNow() };
   return mac.now;
 }
-// Whether there is a voice of somebody's own ElevenLabs plan, how many credits it has left, and which voice fits each kind of video.
-export const planVoice = () => { const ready = canPerform(); return { ready, left: ready ? elevenStatus().credits?.left ?? null : null, names: ready ? Object.fromEntries(Object.keys(CAN_MAKE).map((id) => [id, voiceOf(id).name])) : {} }; };
+// Whether there is a voice of somebody's own ElevenLabs plan, and how many credits it has left. names: which one speaks in a new video of every
+// kind, or null when somebody chose a free one or none at all in their own settings for it. silent: the kinds in which nobody speaks.
+export function planVoice() {
+  const ready = canPerform();
+  const voices = Object.keys(CAN_MAKE).map((id) => [id, settingsIn({ mode: id }).options.voice]);
+  return { ready, left: ready ? elevenStatus().credits?.left ?? null : null, names: Object.fromEntries(voices.map(([id, v]) => [id, ready && isEleven(v) ? voiceName(v) : null])), silent: voices.filter(([, v]) => !v).map(([id]) => id) };
+}
 const lookOf = (id) => { const row = one('SELECT percent, band FROM inspections WHERE id = ?', id); return { percent: row?.percent ?? null, band: BANDS[row?.band]?.name ?? null }; };
 const LIVE = "('working', 'asking', 'waiting', 'paused', 'failed')";
 export async function describeAutopilot() {
@@ -140,7 +160,7 @@ export async function describeAutopilot() {
     can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
     done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, ...(j.result?.inspection ? lookOf(j.result.inspection) : { percent: null, band: null }) })) : [],
     events: there ? all('SELECT e.id, e.at, e.level, e.text, e.job, j.title FROM events e LEFT JOIN jobs j ON j.id = e.job ORDER BY e.id DESC LIMIT 80') : [],
-    mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: CAN_MAKE[id].page === true })),
+    mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id) })),
     budget: { dollars: spent.dollars, most: now.claude ? now.dollars : 0, credits: Math.round(spent.credits), plan: eleven.credits, claude: { ready: claude.hasKey, each: claude.usualUsd, most: claude.mostUsd }, voice: planVoice(), onlyHere: claude.onlyHere },
   };
 }
@@ -160,7 +180,7 @@ export function describeVideos() {
     const film = project.exports.find((x) => x.file === v.file);
     const row = v.inspection ? one('SELECT band, by_rules FROM inspections WHERE id = ?', v.inspection) : null;
     const picture = project.scenes?.[0] && currentPicture(project, project.scenes[0])?.file;
-    return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, url: film.url, picture: urlOf(v.project, picture), seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
+    return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, vary: !project.meeting, url: film.url, picture: urlOf(v.project, picture), seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
   });
   return { videos, history: history(RULES).map((h) => ({ ...h, modeName: nameOf(h.mode) })), good: limitsOf().small, changed: beforeAndAfter() };
 }
@@ -182,7 +202,7 @@ export function describeLearned() {
   return {
     advice: Object.keys(CAN_MAKE).flatMap((mode) => advice(mode).map((a) => ({ ...a, mode, modeName: nameOf(mode) }))),
     faults: recurring(), helped: helped().slice(0, 8), won: won().slice(0, 8), judged: few.filter((v) => v.liked !== null || v.rating !== null).length, videos: few.length,
-    agreement: agreement(), far: howFar(), lab: { agreement: lab.agreement, trust: lab.trust, disagreements: lab.disagreements }, sentBack: sentBack(),
+    agreement: agreement(), far: howFar(), lab: { agreement: lab.agreement, trust: lab.trust, disagreements: lab.disagreements }, stories: sameStories(), test: describeExam(), sentBack: sentBack(),
     team: TEAM.map(({ id, name, gets, gives, model }) => ({ id, name, gets, gives, model })),
   };
 }

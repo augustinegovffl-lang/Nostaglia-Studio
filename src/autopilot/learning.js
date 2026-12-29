@@ -87,6 +87,16 @@ export function helped({ mode = null } = {}) {
 }
 const STEPS = { words: 'planning the scene in other words', picture: 'painting the picture again', clip: 'filming the scene again', sheet: 'drawing a clean picture of the character first', voice: 'recording the voice again', cut: 'cutting it again' };
 
+// ---------- Which story somebody would make ----------
+// Of the few stories that are written for one video, Gemma chooses one. How often a person who read them all made the same one: { of, same }.
+// Not when they went back to a story that they had sent back before, see src/earlier.js.
+export function sameStories() {
+  if (!isThere()) return { of: 0, same: 0 };
+  const took = all('SELECT id, wants FROM jobs').filter(({ wants }) => (wants?.wishes ?? []).some((w) => w.step === 'story' && w.by === 'person' && w.pick < 100)).map((j) => j.id);
+  const same = all("SELECT job, gave FROM steps WHERE name = 'story-ok' AND state = 'done'").filter(({ job, gave }) => gave?.read && !took.includes(job)).length;
+  return { of: took.length + same, same };
+}
+
 // ---------- What experiments showed ----------
 // For every thing that was varied: how often each choice won, by the person where they chose, and otherwise by the app, which counts half.
 export function won({ mode = null } = {}) {

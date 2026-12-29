@@ -9,6 +9,7 @@ import { narratorModel, narratorPython } from './local.js';
 import { FFMPEG, run } from './video.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'narrator.py');
+const SAYING = 120000; // one line takes a second or two
 const SOUNDS = path.join(path.dirname(SCRIPT), 'sounds');
 export const soundFile = (name) => path.join(SOUNDS, `${name}.wav`);
 const SAY = () => process.env.SAY_PATH || 'say';
@@ -67,7 +68,7 @@ export async function speakLines(lines, { voice, pitch, story, rate = 1, workDir
     } else {
       for (const j of said) {
         const speed = story ? ['-r', String(Math.round((j.pitch > 1 ? WORDS_PER_MINUTE / j.pitch : 198) * j.speed * rate))] : [];
-        await output(SAY(), ['-v', voice, ...speed, '-o', j.out, '-f', '-'], j.text, onChild);
+        await output(SAY(), ['-v', voice, ...speed, '-o', j.out, '-f', '-'], j.text, onChild, { timeoutMs: SAYING });
       }
     }
     const made = [];

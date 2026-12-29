@@ -24,7 +24,7 @@ import { isNarrated } from './narration.js';
 import { risksOf } from './production/animation.js';
 import { framing, moving, MOVES } from './production/camera.js';
 import { inspect } from './production/index.js';
-import { bare, list, sentence } from './production/words.js';
+import { areSeveral, list, onceEach, sentence } from './production/words.js';
 import { causeOf, heardIn, isStuck, stepsOf } from './repair.js';
 import { eyesSoFar, said as writeDown } from './record.js';
 import { castOf } from './scene-maker.js';
@@ -33,6 +33,7 @@ import { pulseOf } from './takes.js';
 import { episodeView, lineNow } from './town-episode.js';
 import { filesNow, madeOf, sameFiles, whatChanged, whyGone } from './versions.js';
 import { FFMPEG, run } from './video.js';
+import { isEleven, voiceNow } from './voices.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const now = () => new Date().toISOString();
@@ -48,11 +49,14 @@ export function stateOf(project, scene) {
   return { state: said?.state ?? 'open', made, files };
 }
 // The scenes that the app makes again when somebody presses "Fix". One that used up its tries waits for a person instead.
-export const toFix = (project) => project.scenes.filter((s) => project.review?.[s.id]?.state === 'wrong' && !isStuck(project.review[s.id]));
+// free: nothing may be spent. Then a line of a voice that takes credits waits as well: only a free voice could say it once more, and that
+// one would speak in the whole video from then on.
+export const toFix = (project, { free = false } = {}) => project.scenes.filter((s) => project.review?.[s.id]?.state === 'wrong' && !isStuck(project.review[s.id])
+  && !(free && project.review[s.id].mistakes?.includes('voice') && isEleven(voiceNow(project))));
 
 // What can be wrong with a scene of this video, as far as the app can put it right.
 export const canBeWrong = (project, scene) => mistakesFor({
-  film: isFilm(project.options), stage: isStage(project.options), captions: project.options.captions && hasWords(scene),
+  film: isFilm(project.options), stage: isStage(project.options), captions: project.options.captions && hasWords(scene), moves: isFilm(project.options) || !!currentClip(project, scene),
   talks: !!project.options.voice && !isNarrated(project.options) && hasWords(scene) && !project.media?.[scene.id]?.recording,
   heard: !!directionOf(project)?.edit && scene.edit?.sound !== 'off' && (soundOf(project, scene)?.play.length > 0 || (!isHushed(project, scene) && !isStill(project, scene) && currentClip(project, scene)?.seen?.sound !== null)),
 });
@@ -198,7 +202,6 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
   const next = { visual: scene.visual, motion: scene.motion, plan: scene.plan && structuredClone(scene.plan), edit: { ...scene.edit }, ...again };
   const { plan } = next;
   const who = plan?.who ?? [];
-  const all = list(who.map((w, i) => (i ? `one ${bare(w)}` : bare(w))));
   if (!said.edited && steps.has('picture')) {
     if (has('frame') && plan) {
       const size = NEARER[choices.frame]?.[plan.size] ?? SIZES.find((s) => s !== plan.size);
@@ -206,7 +209,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
       next.visual = next.visual.includes(was) ? next.visual.replace(was, is) : withSentence(next.visual, is);
       plan.size = size;
     } else if (has('frame')) next.visual = withSentence(next.visual, choices.frame === 'further' ? 'Seen from further away, with more of the place around.' : 'Seen from closer, so that what matters is large.');
-    if (has('twice') && who.length) next.visual = withSentence(next.visual, `There is exactly one ${all} in the picture.`);
+    if (has('twice') && who.length) next.visual = withSentence(next.visual, onceEach(who, 'in the picture'));
     if (has('twice')) for (const t of plan?.things ?? []) next.visual = withSentence(next.visual, sentence(`${t.what} ${t.where}`));
     if (has('place') && plan?.place) next.visual = withSentence(next.visual, `The place is ${plan.place}, with exactly its own things, colours and light.`);
     if (note && !again) next.visual = await change(next.visual, note, 'picture');
@@ -214,8 +217,8 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
     if (scene.follows && project.options.kind !== 'nostalgia') next.follows = false;
   } else if (!said.edited && steps.has('clip')) {
     // The picture is right, so the clip only has to stay with it.
-    if (has('twice') && who.length) next.motion = withSentence(next.motion, `Only ${list(who)} ${who.length > 1 ? 'are' : 'is'} in the picture, from the first moment to the last.`);
-    if (has('look') && who.length) next.motion = withSentence(next.motion, `${list(who)} ${who.length > 1 ? 'keep' : 'keeps'} exactly the same face, colours and clothes from the first moment to the last.`);
+    if (has('twice') && who.length) next.motion = withSentence(next.motion, `Only ${list(who)} ${areSeveral(who) ? 'are' : 'is'} in the picture, from the first moment to the last.`);
+    if (has('look') && who.length) next.motion = withSentence(next.motion, `${list(who)} ${areSeveral(who) ? 'keep' : 'keeps'} exactly the same face, colours and clothes from the first moment to the last.`);
     if (has('place')) next.motion = withSentence(next.motion, 'The place and the light stay exactly the same from the first moment to the last.');
     if (has('frame') && plan && plan.camera !== 'still') [next.motion, plan.camera] = [next.motion.replace(moving(plan, project.options.firstPerson), MOVES.still), 'still'];
     if (note && !again) next.motion = await change(next.motion, note, 'movement');
@@ -234,7 +237,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
 }
 // What is wrong, for the writer who plans the scene again.
 const WRONG = {
-  twice: (plan) => `The picture model drew somebody twice or left somebody out. There should be exactly ${plan.who.length ? `one ${list(plan.who.map((w, i) => (i ? `one ${bare(w)}` : bare(w))))}` : 'nobody'}.`,
+  twice: (plan) => `The picture model drew somebody twice or left somebody out. ${plan.who.length ? `It should be like this: ${onceEach(plan.who)}` : 'Nobody should be there.'}`,
   look: (plan) => `${list(plan.who) || 'Somebody'} came out with another look. Show them from closer and from the front.`,
   place: (plan) => `The place did not look like ${plan.place || 'it should'}. Name two things that stand there.`,
   frame: (_, choice) => `It is ${choice === 'further' ? 'too close' : 'too far away'}.`,
@@ -288,12 +291,13 @@ function lookClosely(project, scene, i) {
   const { plan } = scene;
   if (!plan) return [];
   const before = project.scenes[i - 1]?.plan;
+  const moves = !!clipOf(project, scene); // a painted picture shows only how the scene begins
   return [
-    plan.who.length ? `There is exactly one ${list(plan.who.map((n, k) => (k ? `one ${bare(n)}` : bare(n))))}, and nobody else.` : 'Nobody is in it.',
+    plan.who.length ? `${onceEach(plan.who).replace(/\.$/, '')}, and nobody else.` : 'Nobody is in it.',
     ...plan.things.slice(0, 2).map((t) => `${sentence(t.what).replace(/\.$/, '')}: ${t.where}.`),
-    plan.end && `At the end: ${plan.end.replace(/[.]*$/, '.')}`,
+    moves && plan.end && `At the end: ${plan.end.replace(/[.]*$/, '.')}`,
     before && before.place === plan.place && before.end && `It goes on from: ${before.end.replace(/[.]*$/, '.')}`,
-    ...risksOf(plan.action).slice(0, 1).map((why) => `Look twice, because ${why}.`),
+    ...(moves ? risksOf(plan.action) : []).slice(0, 1).map((why) => `Look twice, because ${why}.`),
   ].filter(Boolean);
 }
 // The pictures that a scene should look like: its star or its hero, its other characters and its place.
@@ -316,7 +320,7 @@ export function describeReview(project) {
   const film = (project.exports ?? []).find((x) => x.film);
   const made = film && madeOf(project, film.file);
   const begins = film?.starts ?? film?.begins ?? [];
-  const nothingChanged = film && !made && film.key === filmKey(project);
+  const nothingChanged = film && !made && film.key === filmKey(project, { preview: film.preview });
   // Where a scene is in the finished video, as long as it is still the same one there.
   const inFilm = (scene, files) => {
     const n = begins.findIndex((b) => b.id === scene.id);

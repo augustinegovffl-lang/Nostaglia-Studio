@@ -4,7 +4,10 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claudeStatus } from '../claude.js';
+import { TEST_SECONDS } from '../beginning.js';
+import { claudeStatus, claudeWrites } from '../claude.js';
+import { drawsAlone } from '../drawer.js';
+import { engineStatus } from '../local.js';
 import { swapUsed, usedMemory } from '../memory.js';
 import { dataDir } from '../storage.js';
 import { isThere, one, setting, setSetting } from './db.js';
@@ -32,7 +35,6 @@ export const USUAL = {
 };
 const MOST = { daily: 10, retries: 5, minutes: 720, keepFree: 500, dollars: 45 };
 const LEAST = { daily: 1, retries: 0, minutes: 10, keepFree: 5, dollars: 0 };
-export const TEST_SECONDS = 8;
 const LONGEST = 75;
 
 export const settings = () => ({ ...USUAL, ...setting('settings', {}) });
@@ -68,9 +70,20 @@ export function changeSettings(change) {
   setSetting('settings', next);
   return next;
 }
-// The kinds of video that it can make without a person. page: its pictures are drawn by the open page of the app. look: the style of a new one
+// The kinds of video that it can make without a person. page: its pictures are drawn by a page and not painted, see draw.js. look: the style of a new one
 // when nobody chose another. The others have a usual one of their own, see modes.js.
 export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true, look: 'town' } };
+// Whether somebody has to leave the page open for it. Once the app has shown that it can draw by itself, nobody has to.
+export const needsPage = (mode) => CAN_MAKE[mode]?.page === true && drawsAlone() !== 'yes';
+
+// What this Mac needs for such a video and doesn't have, in one sentence, or null. written: its story is there already, so nobody writes one.
+// This is said before anything begins, or somebody would wait for an hour and then read that a story did not hold up.
+export async function whyNotHere(mode, { written = false, wants = {} } = {}) {
+  const { missing, writer } = await engineStatus();
+  const lacks = CAN_MAKE[mode]?.page ? missing.filter((what) => what === 'FFmpeg') : [...missing];
+  if (!written && !writer && !(claudeWrites() && limitsFor(wants).but.includes('claude'))) lacks.push('the AI writer (Gemma 3)');
+  return lacks.length ? `This can't be made yet. Missing on this Mac: ${lacks.join(', ')}.` : null;
+}
 
 // ---------- This Mac ----------
 const ask = (command, args) => new Promise((resolve) => { execFile(command, args, { timeout: 5000 }, (err, out) => resolve(err ? '' : out)); });
@@ -93,6 +106,8 @@ export async function macNow() {
 
 // ---------- What stands in the way ----------
 const minutesOf = (time) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
+// "11 PM" for "23:00".
+const clock = (time) => { const [h, m] = [Math.floor(minutesOf(time) / 60), minutesOf(time) % 60]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; };
 // "22:00 to 08:00" goes past midnight.
 export function isWithin({ from, to }, at) {
   const now = at.getHours() * 60 + at.getMinutes();
@@ -104,7 +119,7 @@ export function isWithin({ from, to }, at) {
 export function whyWait({ keepFree, plugged, hours }, mac, { at = new Date(), busy = false } = {}) {
   if (mac.free != null && mac.free < keepFree * GB) return { what: 'disk', text: `Only ${Math.floor(mac.free / GB)} GB are free on this Mac, and ${keepFree} GB should always stay free. Make some room, or change that number.`, minutes: 5 };
   if (plugged && mac.plugged === false) return { what: 'power', text: 'It goes on when the Mac is plugged in.', minutes: 1 };
-  if (hours && !isWithin(hours, at)) return { what: 'hours', text: `It works from ${hours.from} to ${hours.to}.`, minutes: 1 };
+  if (hours && !isWithin(hours, at)) return { what: 'hours', text: `It works from ${clock(hours.from)} to ${clock(hours.to)}.`, minutes: 1 };
   if (!busy && mac.pressure === 'full') return { what: 'memory', text: 'The memory of this Mac is full right now, so it waits until other apps need less.', minutes: 2 };
   return null;
 }

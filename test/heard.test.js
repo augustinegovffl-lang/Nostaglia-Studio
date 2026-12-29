@@ -33,6 +33,11 @@ test('what writers ask for becomes a recording', () => {
     'soft sigh': 'sigh', 'lapping water': 'water-lap', 'dripping water': 'drip', 'rustling leaf': 'leaves', 'soft scraping': 'scrape', 'glass that clinks softly': 'clink', 'a clock that ticks': 'clock', 'one pair of hands that claps': 'claps',
     'glass that shatters on the floor': 'glass-1', 'a phone rings in the distance': 'phone', 'steps on dry leaves': 'steps-leaves', 'the engine coughs to life': 'engine-start', 'a man coughs': 'cough', 'nothing but the wind': 'wind-soft', 'thunder': 'thunder',
   })) assert.deepEqual([names(text), heard(text).all], [[wanted], true], text);
+  // What stories of the app asked for and got wrong: a boat that got a slap in the face, and a phone that rang when it was picked up.
+  for (const [text, wanted] of Object.entries({
+    'water that slaps against a wooden boat': 'water-lap', 'a slap in the face': 'slap', 'a storm over the open sea': 'wind', 'an alarm bell that rings in the bank': 'hand-bell', 'an old doorbell that rings': 'ding', 'a seat belt that clicks': 'switch',
+    'an old phone that rings twice': 'phone', 'a phone receiver that clicks': 'switch', 'a mobile phone that buzzes': 'ding', 'a mobile phone that rings like an old phone': 'phone', 'small rubber tires that squeak': 'squeak-2', 'an iron chain that rattles': 'keys',
+  })) assert.deepEqual([names(text), heard(text).all], [[wanted], true], text);
   // Two sounds, and a word that is about the thing before it.
   assert.deepEqual(names('glass that slides over cloth, and then shatters'), ['slide-glass', 'glass-1']);
   assert.deepEqual(names('a small engine, and glass that breaks far away'), ['engine', 'glass-1']);
@@ -74,6 +79,7 @@ test('silence is silence, a hum is not missed, and what nobody recorded stays wi
 
 test('a place outside has its own quiet background, and a room has none', () => {
   assert.deepEqual(behind('the old dock. a small wooden dock on a grey lake'), ['water-lap', 'birds']);
+  assert.deepEqual(behind('the dock. a small wooden dock at the foot of a lighthouse at night, with a calm dark sea all around it'), ['waves'], 'nothing chirps in the open sea');
   assert.deepEqual(behind('the hill. a grassy hill at night, under the stars'), ['crickets']);
   assert.deepEqual(behind('the street. a wet street with closed shops, one lamp in the night'), ['street', 'crickets']);
   assert.deepEqual(behind('the beach at dawn'), ['waves']);
@@ -137,6 +143,34 @@ test('ticks, steps, knocks and paper never come out as high as the voice', async
   const peaks = said.map((_, i) => 20 * Math.log10(x.subarray(i * 6 * RATE, (i + 1) * 6 * RATE).reduce((most, v) => Math.max(most, Math.abs(v)), 1e-6)));
   // The peaks of a voice as loud as this are at about -1.
   for (const [i, peak] of peaks.entries()) assert.ok(peak < (i < 3 ? -13 : -4) && peak > -32, `${said[i]}: ${peak.toFixed(1)} dB`);
+});
+
+test('a phone that rings twice rings twice, and stops before the scene is over', async () => {
+  const each = [{ start: 0, seconds: 4.4, from: 0, voiceAt: 0.15 }, { start: 4.4, seconds: 3, from: 0, voiceAt: 0.15 }, { start: 7.4, seconds: 0.9, from: 0, voiceAt: 0.1 }];
+  const { hits, scenes } = await recordingsIn(['an old phone that rings twice', 'an old phone that rings', 'an old phone that rings twice'].map((s) => scene(s, { still: true })), each, { voice: -14 });
+  assert.deepEqual(scenes.map((s) => s.play[0]), ['phone', 'phone', 'phone']);
+  const [first, second, next, short] = hits;
+  assert.equal(hits.length, 4, 'there is no time for two in the last one');
+  assert.ok(second.at - first.at > 1.5 && second.at - first.at < 3, `${first.at} ${second.at}`);
+  assert.ok(second.at + second.lasts <= 4.4 + 0.5 && next.at > 4.4 && short.at > 7.4, JSON.stringify(hits));
+  assert.equal(first.gain, second.gain);
+});
+
+test('knocks are counted, and what comes from behind a wall answers the line', async () => {
+  const asked = (names) => recordingsFor({ names }).play[0];
+  assert.deepEqual(['one knock on a wall', 'two knocks on wood', 'somebody who knocks three times', 'a knock on the door', 'a boy who knocks twice'].map((s) => asked(s).names[0]), ['knock-one', 'knock-two', 'knock-three', 'knock', 'knock-two']);
+  assert.equal(asked('a boy who knocks twice').twice, undefined, 'the recording has both of them already');
+  const each = [0, 5].map((start) => ({ start, seconds: 5, from: 0, voiceAt: 0.3 }));
+  const { hits, scenes } = await recordingsIn(['two knocks on a wall', 'two knocks from behind the wall'].map((s) => scene(s, { still: true, spoken: 2 })), each, { voice: -14 });
+  assert.deepEqual(scenes.map((s) => s.play[0]), ['knock-two', 'knock-two']);
+  assert.ok(hits[0].at < 0.5 && !hits[0].soft, 'somebody is seen knocking');
+  assert.ok(hits[1].at > 7.3 && hits[1].at < 7.6 && hits[1].soft < 2000, `after the line, and muffled: ${JSON.stringify(hits[1])}`);
+});
+
+test('no bird sings while it thunders or pours', async () => {
+  const garden = (names) => { const s = scene(names, { still: true, spoken: 2 }); return { ...s, sounds: { ...s.sounds, looks: 'the garden. a green garden in the morning' } }; };
+  const { scenes } = await recordingsIn([garden('birds in a garden'), garden('thunder that rolls'), garden('heavy rain'), garden('a soft wind')], [0, 3, 6, 9].map((start) => ({ start, seconds: 3, from: 0, voiceAt: 0.3 })), { voice: -14 });
+  assert.deepEqual(scenes.map((s) => s.play), [['birds'], ['thunder'], ['rain-heavy'], ['wind-soft', 'birds']]);
 });
 
 test('a clock ticks in one spot, and the wind is all around', async () => {

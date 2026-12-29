@@ -4,21 +4,23 @@
 // Whether a scene is good can't be measured. Who is in it, whether they look right and whether the movement makes sense is for somebody
 // to look at, and nothing here ever counts as a yes.
 import { spawn } from 'node:child_process';
+import { atMost, lateBy } from './ends.js';
 import { LIKE_OTHERS, ONLY_WORLD, probe } from './film.js';
 import { FFMPEG } from './video.js';
 
 const WIDE = 180; // the pictures are looked at this small
 const CUT = 10; // how different two neighbours are at a cut. Movement stays below 6, every cut in the finished videos was above 15.
 const DARK = { all: 42, brightest: 62 }; // from 0 to 255. A good night scene has 49 and 77, one in which nobody saw anything had 35 and 48.
+const LONG = 15 * 60000; // nothing here takes that long, so whatever does hangs
 const round = (n, by = 100) => Math.round(n * by) / by;
 
 const say = (args) => new Promise((resolve, reject) => {
-  const child = spawn(FFMPEG(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = atMost(spawn(FFMPEG(), args, { stdio: ['ignore', 'pipe', 'pipe'] }), LONG);
   let [out, err] = ['', ''];
   child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
   child.stderr.setEncoding('utf8').on('data', (d) => (err += d));
   child.on('error', reject);
-  child.on('close', (code) => (code ? reject(new Error(err.trim().split('\n').pop() || 'the video could not be read')) : resolve({ out, err })));
+  child.on('close', (code) => (code !== 0 ? reject(new Error(child.late ? lateBy('Looking at it', LONG) : err.trim().split('\n').pop() || 'the video could not be read')) : resolve({ out, err })));
 });
 
 // One line for every picture: when, how different from the one before, how light, which colour.
@@ -95,16 +97,20 @@ export async function measure(file, { cuts = [] } = {}) {
 }
 
 // ---------- What is wrong with it ----------
+// A strong flash looks like a sudden cut to FFmpeg. After a cut the new picture stays, after a flash the old one is back.
+const noFlash = (seen) => seen.jumps.filter((at) => !seen.flashes.some((f) => Math.abs(f - at) < 0.15));
+// Light that comes and goes three times within a second. That is no camera and no lightning any more, and it hurts to look at.
+export const flickers = (flashes) => flashes.filter((at) => flashes.filter((b) => Math.abs(b - at) <= 1).length > 2);
 // What a measured clip has that nobody asked for: [{ what, ... }], in words with inWords() of public/review-words.js.
 //   seconds   how long it should be
 //   moves     whether something is supposed to move
-//   drawn     a clip that the page drew. It may cut inside, and nothing in it runs away.
+//   drawn     a clip that the page drew. It may cut inside, nothing in it runs away, and it flashes once when a photo is taken.
 export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } = {}) {
   const found = [
     ...seen.dark.map((p) => ({ what: 'dark', ...p })),
     ...seen.frozen.filter(() => moves).map((p) => ({ what: 'frozen', ...p })),
-    ...(drawn ? [] : seen.jumps.map((at) => ({ what: 'jump', at }))),
-    ...seen.flashes.map((at) => ({ what: 'flash', at })),
+    ...(drawn ? [] : noFlash(seen).map((at) => ({ what: 'jump', at }))),
+    ...(drawn ? flickers(seen.flashes) : seen.flashes).map((at) => ({ what: 'flash', at })),
   ];
   if (moves && !seen.frozen.length && seen.moves < 0.35) found.push({ what: 'still' });
   if (!drawn && (seen.drift.colour > 5 || Math.abs(seen.drift.light) > 25)) found.push({ what: 'colours' });
@@ -112,13 +118,15 @@ export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } 
   return found;
 }
 // The same for a finished video. cuts: when its scenes start. size and seconds: what it should be. speaks: whether somebody talks all the
-// time. alone: whether only the wind, the steps and the waves are heard, without a voice and without music.
-export function filmProblems(seen, { size = null, seconds = 0, speaks = true, alone = false } = {}) {
+// time. alone: whether only the wind, the steps and the waves are heard, without a voice and without music. drawn: whether the page drew it.
+// There a photo is taken with one bright flash, and only a picture that flickers is wrong.
+export function filmProblems(seen, { size = null, seconds = 0, speaks = true, alone = false, drawn = false } = {}) {
   const { sound } = seen;
+  const bright = seen.flashes.filter((at) => !seen.cuts.some((c) => Math.abs(c - at) < 0.15 && !seen.jumps.includes(c))); // at a planned cut the light may change
   const found = [
     // A video may come up out of the dark in a moment.
     ...seen.dark.filter((p) => p.to > 0.4).map((p) => ({ what: 'dark', ...p })), ...seen.frozen.map((p) => ({ what: 'frozen', ...p })),
-    ...seen.jumps.map((at) => ({ what: 'jump', at })), ...seen.flashes.filter((at) => !seen.cuts.some((c) => Math.abs(c - at) < 0.15)).map((at) => ({ what: 'flash', at })),
+    ...noFlash(seen).map((at) => ({ what: 'jump', at })), ...(drawn ? flickers(bright) : bright).map((at) => ({ what: 'flash', at })),
   ];
   if (size && (seen.width !== size.width || seen.height !== size.height)) found.push({ what: 'small', width: seen.width, height: seen.height, size: `${size.width}x${size.height}` });
   if (seconds && Math.abs(seen.seconds - seconds) > 0.5) found.push({ what: 'short', is: seen.seconds, should: seconds });
