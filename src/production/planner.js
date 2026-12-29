@@ -175,10 +175,10 @@ export function readBoard(answer, story, { firstPerson = false } = {}) {
 }
 
 // A memory ends today. Where its last scene is still in a place from back then, that one would be copied into it. So what stands in the
-// scene makes a place of its own.
+// scene makes a place of its own. A place that only scenes of today have seen is one of today already.
 export function endToday(board) {
   const last = board.plans.at(-1);
-  if (board.plans.length < 3 || !board.plans.slice(0, -1).some((p) => p.place === last.place)) return board;
+  if (board.plans.length < 3 || !board.plans.slice(0, -1).some((p) => p.place === last.place && !p.today)) return board;
   const looks = text([last.things.map((t) => `${t.what} ${t.where}`).join(', '), !last.who.length && last.start.replace(/[.\s]+$/, '')].filter(Boolean).join('. '), 300);
   if (howMany(looks) < 6) return board;
   const name = 'the place today';
@@ -219,7 +219,7 @@ export default {
   check({ lines, places = [], people = [], back = false }, plans) {
     const found = [];
     const last = plans.at(-1);
-    if (back && plans.length > 2 && last.place && plans.slice(0, -1).some((p) => p.place === last.place)) found.push(fault(`Line ${plans.length} is about today, but its scene is still in "${last.place}" from back then. Give it a place of its own, where the viewer is now.`, { at: plans.length - 1 }));
+    if (back && plans.length > 2 && last.place && plans.slice(0, -1).some((p) => p.place === last.place && !p.today)) found.push(fault(`Line ${plans.length} is about today, but its scene is still in "${last.place}" from back then. Give it a place of its own, where the viewer is now.`, { at: plans.length - 1 }));
     // People stay for somebody and not for a room, and an ending is what has become of somebody.
     if (people.length && plans.length > 2) {
       if (!plans[0].who.length) found.push(fault(`Nobody is in the first scene. Show ${people[0]} at once, in the strangest moment of the story.`, { at: 0 }));

@@ -7,7 +7,7 @@
 import path from 'node:path';
 import { all, isThere, now, one, setSetting, setting } from '../autopilot/db.js';
 import { writerModelDir } from '../local.js';
-import { READY_PLANS } from '../production/ready.js';
+import { FIRST_PLANS } from '../production/ready.js';
 import { readScript } from '../production/screenwriter.js';
 import { alike } from '../production/words.js';
 import { judgedSure } from './catalogue.js';
@@ -17,7 +17,7 @@ import { SURE } from './score.js';
 import { askAbout, count, learnFrom, worthOf } from './worth.js';
 
 const EXAM = 1; // goes up when its stories or its questions change
-export const knownStories = () => [...READY_PLANS.map((p, n) => ({ id: `${p.mode} finished ${n + 1}`, mode: p.mode, good: true, lines: readScript(p.story, p.count, p.shape).lines.map((l) => l.text) })), ...BAD_STORIES];
+export const knownStories = () => [...FIRST_PLANS.map((p, n) => ({ id: `${p.mode} finished ${n + 1}`, mode: p.mode, good: true, lines: readScript(p.story, p.count, p.shape).lines.map((l) => l.text) })), ...BAD_STORIES];
 const writer = () => path.basename(writerModelDir() ?? 'none');
 // The stories of finished videos that somebody has judged here, in the words that are heard in them. Nothing is a better measure for this person,
 // so one of them counts as much as three of the others. Not a test of a few seconds, because nobody can say of that whether it has a plot.

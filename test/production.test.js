@@ -958,14 +958,15 @@ test('a line that is too long or stiff is written again alone, and the rest of t
 });
 
 test('a story can be about the idea in other words, and one about something else is written again', async () => {
+  // "By accident" tells it as a mistake, whatever was told before. As a plan, the snail would be the one from the example.
   const write = async (about) => {
     tools.setAnswer(JSON.stringify({ ...SNAIL, about }));
     tools.asked();
-    const { p } = await made({ idea: 'An old cinema closes its doors', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+    const { p } = await made({ idea: 'An old cinema opens its doors by accident', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
     const asked = tools.asked();
-    return [p.story.found, p.story.about, asked.filter((q) => /Asked for: An old cinema closes its doors\n\nThe story: The Last Runner\n1\. /.test(q)).length, asked.filter((q) => /Write the plan, and then/.test(q)).length];
+    return [p.story.found, p.story.about, asked.filter((q) => /Asked for: An old cinema opens its doors by accident\n\nThe story: The Last Runner\n1\. /.test(q)).length, asked.filter((q) => /Write the plan, and then/.test(q)).length];
   };
-  assert.deepEqual(await write('Yes.'), [[], 'An old cinema closes its doors', 3, 3]);
+  assert.deepEqual(await write('Yes.'), [[], 'An old cinema opens its doors by accident', 3, 3]);
   const [found, about, , plans] = await write('No.');
   assert.deepEqual([found.map((f) => /not about the idea any more/.test(f.text ?? f)), about, plans], [[true], undefined, 6]);
 });
