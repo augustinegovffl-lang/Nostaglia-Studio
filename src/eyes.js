@@ -107,13 +107,30 @@ export function worn(text) {
   }
   return found;
 }
-export function dressedWrong(person, seen) {
-  const kind = kindOf(person.looks) ?? kindOf(person.name);
-  const one = seen.find((b) => b.kind === kind) ?? (seen.length === 1 ? seen[0] : null);
-  if (!one) return null;
+const wrongOn = (person, one) => {
   const [should, is] = [worn(person.looks), worn(one.looks)];
-  const wrong = Object.keys(should).filter((part) => is[part] && !is[part].some((c) => should[part].includes(c)));
-  return wrong.length ? { what: 'look', text: `It sees ${person.name} like this: ${sentence(one.looks)}` } : null;
+  return Object.keys(should).filter((part) => is[part] && !is[part].some((c) => should[part].includes(c)));
+};
+const kindIs = (person) => kindOf(person.looks) ?? kindOf(person.name);
+// Who of those that it sees is who. Two men in one picture are told apart by what they wear, or the captain would be compared with the
+// fisherman beside him. people: everybody who should be there. Gives the one it takes for this person, or null.
+export function whichIs(person, seen, people = [person]) {
+  const kind = kindIs(person);
+  const [who, there] = [people.filter((p) => kindIs(p) === kind), seen.filter((b) => b.kind === kind)];
+  if (!there.length) return seen.length === 1 ? seen[0] : null;
+  let best = null;
+  const pair = (n, taken, wrong) => {
+    if (best && wrong >= best.wrong) return;
+    if (n === who.length) { best = { wrong, taken }; return; }
+    for (const b of there) if (!taken.includes(b)) pair(n + 1, [...taken, b], wrong + wrongOn(who[n], b).length);
+    if (taken.filter((b) => !b).length < who.length - there.length) pair(n + 1, [...taken, null], wrong); // somebody is not in the picture
+  };
+  pair(0, [], 0);
+  return best.taken[who.indexOf(person)] ?? null;
+}
+export function dressedWrong(person, seen, people) {
+  const one = whichIs(person, seen, people);
+  return one && wrongOn(person, one).length ? { what: 'look', text: `It sees ${person.name} like this: ${sentence(one.looks)}` } : null;
 }
 
 // ---------- Looking at the scenes of a video ----------
@@ -170,7 +187,7 @@ export function hintsFrom({ people, things, loose = false }, moments, face = '',
   const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(wrong)((there) => there?.some(same(w)))).map((w) => ({ ...w, ...since(wrong, (there) => there?.some(same(w))) }));
   if (!hints.length && people && !loose) {
     for (const person of people) {
-      const dressed = seen.map((s) => s && dressedWrong(person, s));
+      const dressed = seen.map((s) => s && dressedWrong(person, s, people));
       if (most(dressed)((d) => d?.what === 'look')) hints.push({ ...dressed.find(Boolean), ...since(dressed, (d) => d?.what === 'look') });
     }
     if (!hints.length && saysYes('face', face, faceMore) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });

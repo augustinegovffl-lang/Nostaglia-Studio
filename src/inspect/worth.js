@@ -2,6 +2,10 @@
 // different from story to story, and that can be laid next to stories that somebody knows: seventeen finished ones, and ones in which nobody wants
 // anything and nothing follows from anything. Between the two lies a limit. It was found with stories, so every story is judged with the limit that
 // the other ones give when it is counted how often this is right.
+//
+// These three are the best of ten questions that the real Gemma answered about 66 stories on 29 December 2026: with them it finds 9 of 10 bad ones and
+// calls none of 17 good ones bad. The tenth is the first moon video, a story with a plot whose jokes don't work. That is beyond this judge: it
+// tells a list of pictures from a story, and hardly a weak story from a good one. "Does one thing lead to the next?" told nothing, it said yes to all.
 import { sureOf } from './judge.js';
 
 const SCROLLS = 'You scroll through short videos on your phone, and you swipe away as soon as something is boring. You hear the words of one video.';
@@ -11,9 +15,9 @@ export const QUESTIONS = {
     ask: 'Is it only a list of things that can be seen, without a story?', good: 'no', why: 'it is only a list of things that can be seen',
     wish: 'The last one was only a list of things that can be seen. Somebody has to want one thing, and what they do about it has to go wrong.',
   },
-  because: {
-    ask: 'Does one thing lead to the next in it?', good: 'yes', why: 'one thing doesn\'t lead to the next',
-    wish: 'In the last one the things only stood next to each other. Every line has to happen because of the line before it.',
+  friend: {
+    ask: 'Would you show this video to a friend?', good: 'yes', why: 'it would not show it to a friend',
+    wish: 'Nobody would have shown the last one to a friend. One thing in it has to be so odd, so funny or so touching that somebody wants to tell it to others.',
   },
   watch: {
     ask: 'Would you watch this video to the end?', good: 'yes', why: 'it would swipe on',

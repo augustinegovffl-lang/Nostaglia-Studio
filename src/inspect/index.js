@@ -23,7 +23,7 @@ import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
-const OWN_RULES = 4;
+const OWN_RULES = 5;
 export const RULES = OWN_RULES * 1e8 + Number(SCRIPT_RULES.replace(/\D/g, ''));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 

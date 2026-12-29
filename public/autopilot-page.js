@@ -1,7 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
@@ -77,7 +77,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
         hint(text), yes(job, paints ? 'Paint the pictures' : 'Show me a preview', { with: () => ({ read }) }),
         others.length ? otherStories(others, takes, { onRead: () => { read = true; } }) : null,
-        earlier.length ? otherStories(earlier, takes, { says: earlier.length === 1 ? 'The one that you sent back is still here. Read it' : `The ${earlier.length} that you sent back are still here. Read them` }) : null,
+        earlier.length ? otherStories(earlier, takes, { says: saysEarlier(earlier.length) }) : null,
         no(job, 'Write it again'),
       ];
     },

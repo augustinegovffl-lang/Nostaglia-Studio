@@ -19,9 +19,10 @@ import * as budget from './src/budget.js';
 import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, needAsset, removeAsset, setOwnPicture } from './src/assets.js';
 import { cleanSetup, deletePreset, hasPreview, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
-import { engineStatus, stopComfy } from './src/local.js';
+import { endLeftovers, engineStatus, leftBehind, stopComfy } from './src/local.js';
 import { activeRun, carryOn, chooseWay, closeLine, filmMinutes, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, meetingMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
 import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } from './src/tests.js';
+import { earlierOf } from './src/earlier.js';
 import { othersOf, readyIdeas } from './src/writer.js';
 import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
 import { byHand } from './src/repair.js';
@@ -162,7 +163,7 @@ const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
   const meeting = describeMeeting(project);
-  return { ...project, drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -864,9 +865,13 @@ async function shutDown() {
   process.exit(0);
 }
 
-export function createServer() {
+// What was begun before the app was closed goes on, and what a crash left behind is ended first.
+async function goOn() {
+  if (leftBehind()) await endLeftovers().catch(console.error);
   openLine();
   begin();
+}
+export function createServer() {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       const status = err.status || (/not found|already running|no scenes|required/i.test(err.message) ? 400 : 500);
@@ -875,6 +880,8 @@ export function createServer() {
       else res.end();
     });
   });
+  // A second copy that is opened by mistake finds the door taken. It must not touch anything of the first one before it knows that.
+  server.once('listening', goOn);
   // A connection to the page is usually closed after five quiet seconds. When the computer is so busy that this happens late, a press on a
   // button meets a door that is just closing, and fails. Nobody else talks to this app, so its door stays open.
   server.keepAliveTimeout = 600000;

@@ -3,6 +3,7 @@
 // into a clip here.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { atMost } from './ends.js';
 import { newId } from './storage.js';
 import { FILM, videoCodec } from './film.js';
 import { FFMPEG } from './video.js';
@@ -11,6 +12,8 @@ const WAIT_MS = 20000; // how long the page's question stays open when there is 
 const HANDOVER_MS = 8000; // another page may take over a shot after this much silence
 const FILM_HANDOVER_MS = 90000; // building the whole town for the film look takes a while
 const GIVE_UP_MS = () => Number(process.env.NOSTALGIA_DRAW_WAIT_MS) || 5 * 60 * 1000;
+
+const SAVING = () => Number(process.env.NOSTALGIA_SAVE_MS) || 60000; // more than FFmpeg ever needs for the pictures that it was given
 
 let job = null;
 let waiting = []; // pages asking for work
@@ -73,6 +76,11 @@ function offer(page) {
   ffmpeg.on('close', (code) => {
     if (mine.ffmpeg !== ffmpeg) return;
     if (code === 0 && mine.got === mine.frames) mine.resolve();
+    else if (ffmpeg.late && !mine.again) {
+      // It hung, which happens once in a few thousand times. The shot is drawn once more.
+      Object.assign(mine, { again: true, got: 0, page: null, ffmpeg: null, seen: Date.now() });
+      for (const wake of waiting.splice(0)) wake();
+    }
     else mine.reject(new Error(err.trim().split('\n').pop() || 'FFmpeg could not save the drawn shot.'));
   });
   job.ffmpeg = ffmpeg;
@@ -108,7 +116,9 @@ export async function takeFrames({ id, page, from, count, bytes }) {
   const { ffmpeg, frames, got } = job;
   if (!ffmpeg.stdin.write(bytes)) {
     await new Promise((resolve) => {
+      const stuck = setTimeout(() => { ffmpeg.late = true; ffmpeg.kill('SIGKILL'); }, SAVING());
       const done = () => {
+        clearTimeout(stuck);
         ffmpeg.stdin.off('drain', done);
         ffmpeg.off('close', done);
         resolve();
@@ -117,7 +127,7 @@ export async function takeFrames({ id, page, from, count, bytes }) {
       ffmpeg.on('close', done);
     });
   }
-  if (got === frames) ffmpeg.stdin.end();
+  if (got === frames) atMost(ffmpeg, SAVING()).stdin.end();
 }
 
 // What the page found out about the positions in the 3D scene, see measurePart in public/film/check.js. Only what is needed is kept.

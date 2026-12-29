@@ -29,6 +29,7 @@ import { episodeSettings, lineCount } from '../town-episode.js';
 import { TRIES } from '../tries.js';
 import { isEleven, kindOf, nameOf, voiceFor } from '../voices.js';
 import { othersOf, withWriter } from '../writer.js';
+import { EARLIER, keepStory } from '../earlier.js';
 import { writerModelDir } from '../local.js';
 import { CHECKS } from '../inspect/catalogue.js';
 import { wouldWatch } from '../inspect/exam.js';
@@ -150,11 +151,6 @@ function takeBack(p, copy) {
   for (const name of Object.keys(p)) if (!STAYS.includes(name) && !(name in copy)) delete p[name];
   Object.assign(p, copy);
 }
-// A story that a person sent back stays beside the new one, the newest first, so that nothing is lost when the new one is worse.
-const EARLIER = 100; // the number of the first of them, behind those that were written together
-const linesOf = (p) => [...p.scenes, ...(p.later ?? [])].map((s) => s.narration ?? '').filter(Boolean);
-export const earlierOf = ({ before = [] }) => before.map((copy, i) => ({ n: EARLIER + i, earlier: true, title: copy.title, lines: linesOf(copy) }));
-const sameStory = (a, b) => linesOf(a).join('\n') === linesOf(b).join('\n');
 
 // ---------- The steps ----------
 export const research = {
@@ -234,20 +230,17 @@ export const story = {
       return wrote;
     };
     let my = me.kept ?? { round: 0, told: [], done: false };
-    // Somebody read the other stories as well and took one of them. A person decides, so it is not judged again, and its first line stays.
+    // Somebody read the other stories as well and took one of them, or one that they had sent back before. A person decides, so it is not judged
+    // again, and its first line stays. The one that they send back stays beside the new one.
     const sent = me.sentBack();
     const liked = Number(sent?.pick ?? NaN);
-    const { drafts, before = [] } = store.getProject(id);
-    if (!my.done && (drafts?.all[liked] || before[liked - EARLIER])) {
-      // One from before changes places with the one that is there.
-      if (liked >= EARLIER) change(id, (p) => { const now = without(p); takeBack(p, before[liked - EARLIER]); p.before = before.map((copy, i) => (i === liked - EARLIER ? now : copy)); });
-      else {
-        change(id, (p) => { delete p.later; });
-        await writes({ draft: liked });
-      }
+    const has = store.getProject(id);
+    if (!my.done && (has.drafts?.all[liked] || has.before?.[liked - EARLIER])) {
+      if (liked < EARLIER) change(id, (p) => { delete p.later; });
+      await writes({ draft: liked });
       me.heard();
       my = me.keep({ ...my, done: true, taken: true, opening: { tried: [], took: null } });
-    } else if (!me.kept && sent && linesOf(store.getProject(id)).length) change(id, (p) => { p.before = [without(p), ...before.filter((copy) => !sameStory(copy, p))].slice(0, 3); });
+    } else if (!me.kept && sent) change(id, keepStory);
     const tried = () => store.getProject(id).tried ?? [];
     // As far as Gemma can tell nobody would watch any of them. So it is the best of them, and a person sees what was said about it.
     const takeBest = () => {

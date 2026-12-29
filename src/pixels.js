@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { SOON, atMost } from './ends.js';
 
 const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
 const [W, H] = [672, 1248];
@@ -13,16 +14,16 @@ const HELD_CAN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 
 // Every pixel, as bytes.
 async function read(file, { width = W, height = H, filter = '', alpha = false } = {}) {
-  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${width}:${height}:flags=area,${filter}format=${alpha ? 'rgba' : 'rgb24'}`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer', maxBuffer: 2 ** 26 });
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${width}:${height}:flags=area,${filter}format=${alpha ? 'rgba' : 'rgb24'}`, '-frames:v', '1', '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer', maxBuffer: 2 ** 26 });
   return stdout;
 }
 const write = (pixels, target, { width = W, height = H, alpha = false } = {}) => new Promise((resolve, reject) => {
-  const child = spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', alpha ? 'rgba' : 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], { stdio: ['pipe', 'ignore', 'pipe'] });
+  const child = atMost(spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', alpha ? 'rgba' : 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], { stdio: ['pipe', 'ignore', 'pipe'] }), 120000);
   let said = '';
   child.stderr.on('data', (d) => { said += d; });
   child.stdin.on('error', () => {}); // the exit code says it
   child.on('error', reject);
-  child.on('close', (code) => (code ? reject(new Error(`The picture could not be saved. ${said.slice(-300)}`)) : resolve()));
+  child.on('close', (code) => (code !== 0 ? reject(new Error(`The picture could not be saved. ${said.slice(-300)}`)) : resolve()));
   child.stdin.end(pixels);
 });
 
@@ -937,7 +938,7 @@ export async function cutHeld(picture, target, want) {
   const y = Math.round(want.top * H - box.top * h);
   try {
     // Room for it on every side, and then the frame out of that.
-    await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', cut, '-vf', `format=rgba,scale=${w}:${h}:flags=lanczos,pad=${w + 4 * W}:${h + 4 * H}:${2 * W}:${2 * H}:color=black@0,crop=${W}:${H}:${2 * W - x}:${2 * H - y}`, '-frames:v', '1', target]);
+    await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', cut, '-vf', `format=rgba,scale=${w}:${h}:flags=lanczos,pad=${w + 4 * W}:${h + 4 * H}:${2 * W}:${2 * H}:color=black@0,crop=${W}:${H}:${2 * W - x}:${2 * H - y}`, '-frames:v', '1', target], SOON);
   } finally {
     fs.rmSync(cut, { force: true });
   }

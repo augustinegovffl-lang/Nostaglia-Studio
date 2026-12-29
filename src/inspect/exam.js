@@ -16,7 +16,7 @@ import { BAD_STORIES } from './known-stories.js';
 import { SURE } from './score.js';
 import { askAbout, count, learnFrom, worthOf } from './worth.js';
 
-const EXAM = 1; // goes up when its stories or its questions change
+const EXAM = 2; // goes up when its stories or its questions change
 export const knownStories = () => [...FIRST_PLANS.map((p, n) => ({ id: `${p.mode} finished ${n + 1}`, mode: p.mode, good: true, lines: readScript(p.story, p.count, p.shape).lines.map((l) => l.text) })), ...BAD_STORIES];
 const writer = () => path.basename(writerModelDir() ?? 'none');
 // The stories of finished videos that somebody has judged here, in the words that are heard in them. Nothing is a better measure for this person,

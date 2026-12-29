@@ -22,7 +22,7 @@ const knows = (wrong = 0, asked = []) => {
     const first = /^The video:\n- (.+)$/m.exec(user)[1];
     const n = lines.get(first) ?? 1;
     const dull = bad.has(first) !== n < wrong;
-    const yes = /only a list/.test(user) ? (dull ? 3 : -1) : /lead to the next/.test(user) ? (dull ? 1 : 5) : 6;
+    const yes = /only a list/.test(user) ? (dull ? 3 : -1) : /to a friend/.test(user) ? (dull ? 1 : 5) : 6;
     return [yes + (n % 5) / 5, -20, 0, -20];
   };
 };
@@ -39,10 +39,10 @@ test('a question that tells good stories from bad ones gives a limit between the
   const mixed = [...all(true, [[3, 0], [4, 0], [5, 0], [6, 0]]), ...all(false, [[-1, 0], [0, 0], [-2, 0]])];
   const limitWith = (times) => learnFrom([...mixed, { good: false, sure: { list: 3.5, watch: 0 }, times }], ['list']);
   assert.deepEqual([limitWith(1).counted.bad, limitWith(3).counted.bad, limitWith(1).rules.list.limit < limitWith(3).rules.list.limit], [4, 6, true]);
-  const marks = { rules: { list: { limit: 2, half: 2 }, because: { limit: 3, half: 1 } } };
-  assert.deepEqual(worthOf({ list: 5, because: 3.5 }, marks), { yes: true, points: 0.88, sure: { list: 5, because: 3.5 } });
-  const no = worthOf({ list: 1, because: -4 }, marks);
-  assert.deepEqual([no.yes, no.points, no.why, no.wish], [false, 0.13, QUESTIONS.because.why, QUESTIONS.because.wish]);
+  const marks = { rules: { list: { limit: 2, half: 2 }, friend: { limit: 3, half: 1 } } };
+  assert.deepEqual(worthOf({ list: 5, friend: 3.5 }, marks), { yes: true, points: 0.88, sure: { list: 5, friend: 3.5 } });
+  const no = worthOf({ list: 1, friend: -4 }, marks);
+  assert.deepEqual([no.yes, no.points, no.why, no.wish], [false, 0.13, QUESTIONS.friend.why, QUESTIONS.friend.wish]);
   assert.equal(worthOf({ list: 1 }, { rules: {} }), null);
 });
 
@@ -50,8 +50,23 @@ test('the story stands before the question, and whoever can not say how sure it 
   const { system, user } = questionFor('list', ['One.', 'Two.']);
   assert.match(system, /^You scroll through short videos/);
   assert.equal(user, 'The video:\n- One.\n- Two.\n\nIs it only a list of things that can be seen, without a story? Answer with one word, yes or no.');
-  assert.deepEqual(await askAbout(async () => [-3, -0.5, -9, -2.5], ['One.']), { list: -2, because: 2, watch: 2 }, 'always so that more is better');
+  assert.deepEqual(await askAbout(async () => [-3, -0.5, -9, -2.5], ['One.']), { list: -2, friend: 2, watch: 2 }, 'always so that more is better');
   assert.equal(await askAbout(async ({ which }) => (which ? null : 'Yes'), ['One.']), null);
+});
+
+// What the real Gemma 3 12B (4-bit, the same files as on the Mac) answered on 29 December 2026 about the 27 stories of its test, in their order.
+const REAL = [
+  [5.8, 19.3, 13.8], [7.8, 16.2, 8.5], [13.4, 20.7, 17.2], [14.5, 18.7, 15.9], [7.1, 20.2, 17.6], [12.9, 18.3, 13.1], [8.1, 22.1, 19.9], [12.2, 22.7, 22.6], [10.5, 21.1, 21.9],
+  [12.6, 23.7, 24.5], [14.1, 24.7, 22.6], [13.3, 23.2, 20.5], [15.7, 23.7, 21.7], [11.8, 22, 20.6], [13.7, 21.8, 20.6], [9, 20.9, 17.3], [13.4, 23.1, 21.1], // the finished ones
+  [-13.4, -13.5, -16.5], [-12.1, 12.6, -10.5], [-13.1, -16.7, -19], [-12.4, -16.2, -17.5], [-11.8, -14.2, -19], [-11, -12.8, -17.1], [-3.1, -0.7, -13.8], [-9.6, -12.6, -13.8], // without a plot
+  [-7.2, 11.5, -8.6], [15.3, 21.3, 18.3], // two that a person did not like: a list of pictures, and a story whose jokes don't work
+];
+test('with the answers of the real Gemma it finds every list of pictures and calls no finished story bad, but it can\'t tell a weak story from a good one', () => {
+  const stories = knownStories().map((s, n) => ({ ...s, sure: Object.fromEntries(Object.keys(QUESTIONS).map((id, i) => [id, REAL[n][i]])) }));
+  const { rules, counted, right } = learnFrom(stories);
+  assert.deepEqual([Object.keys(rules), counted], [['list', 'friend', 'watch'], { found: 9, bad: 10, wrong: 0, good: 17 }]);
+  assert.deepEqual(stories.filter((_, n) => !right[n]).map((s) => s.id), ['town judged bad 1']);
+  assert.ok(Object.values(rules).every(({ limit }) => limit > -3 && limit < 16), JSON.stringify(rules));
 });
 
 test('Gemma takes its test once on every Mac, and its opinion counts as much as it was right in it', async () => {
@@ -68,7 +83,7 @@ test('Gemma takes its test once on every Mac, and its opinion counts as much as 
   const marks = await takeExam(knows(0, asked), { say: (text) => said.push(text) });
   assert.deepEqual([asked.length, said.length, said[0], said[11]], [82, 28, 'Gemma takes a test first, story 1 of 27. That happens only once', said[10]]);
   assert.equal(setting('exam-half'), null);
-  assert.deepEqual([Object.keys(marks.rules), marks.counted], [['list', 'because'], { found: 10, bad: 10, wrong: 0, good: 17 }]);
+  assert.deepEqual([Object.keys(marks.rules), marks.counted], [['list', 'friend'], { found: 10, bad: 10, wrong: 0, good: 17 }]);
   const asks = [];
   const flat = await wouldWatch(knows(0, asks), stories.find((s) => !s.good).lines);
   assert.deepEqual([asks.length, flat.yes, flat.why, flat.trust > 0.9], [2, false, 'it is only a list of things that can be seen', true]);
