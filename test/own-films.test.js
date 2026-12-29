@@ -4,10 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fakeEleven, KEY } from './fake-eleven.js';
 import { noBrowser, ownLibrary } from './own-library.js';
 
 const IDEAS = ['Moss sits on my roof at night with a red lantern. When I climb up, Moss moves over for me.', 'Moss stands in an empty cinema with a coat that is far too big. When I sit down, Moss gives it to me.', 'A cat sits in an old lift and does not want to come out before I sing.'];
-const { tools, comfy, call, ok, over, add } = await ownLibrary(test, {
+const { dir, tools, comfy, call, ok, over, add } = await ownLibrary(test, {
   title: 'The lantern', same: 'A flat roof with a low wall and a red lantern, at night.', ideas: IDEAS, likes: ['lantern'],
   shots: [
     { title: 'On the roof', picture: 'Moss sits on the low wall of a flat roof with a red lantern beside it, about 4 metres away. The dark sky is behind Moss.', motion: 'Moss looks up. Wind over the roof.', direct: { face: 'sad', then: 'surprised', eyes: 'meets', body: 'turns', camera: 'walk', hands: 'none' }, line: 'I saw your light from down there.' },
@@ -60,7 +61,9 @@ const kindOfWay = (project) => (project.animated ? project.animated.way ?? proje
 
 test('Copilot shows the meeting and its pictures first, and a no brings another one', { skip: noBrowser }, async () => {
   await settings({ mode: 'copilot', madeUp: true });
-  const id = await start({ way: 'hybrid', star: who.moss });
+  const eleven = await fakeEleven(dir);
+  await ok('PUT', '/api/voices', { key: KEY });
+  const id = await start({ way: 'hybrid', star: who.moss, voice: true });
   let job = await over(id);
   assert.equal(job.step, 'idea-ok');
   const first = await asked(id);
@@ -77,14 +80,15 @@ test('Copilot shows the meeting and its pictures first, and a no brings another 
   const scenes = await asked(id);
   assert.equal(scenes.lines.length, 2);
   assert.match(scenes.lines[0].shows, /^You |^Moss /);
+  assert.match(scenes.text, / Darian from your ElevenLabs plan speaks it\. That takes about \d+ of the credits it includes, and no money\.$/);
   assert.equal(getProject(job.project).idea, pick.replace(/ It happens here: Hill\.$/, ''));
   // Somebody wants something else, in their own words. The same video is used again.
   job = await answer(id, { yes: false, words: 'Moss kneels beside my old lamp. "You kept it?"' });
   assert.equal(job.step, 'story-ok');
   const p = getProject(job.project);
   assert.deepEqual([p.put.meeting, p.put.other, p.scenes[0].narration], ['kneels', who.lamp, 'You kept it?']);
-  // Nothing was made by a model until now. Then the first and the last picture of every clip are drawn, and shown.
-  assert.equal(comfy.log.length, 0);
+  // Nothing was made by a model until now, and nobody has spoken. Then the first and the last picture of every clip are drawn, and shown.
+  assert.deepEqual([comfy.log.length, eleven.asked.length], [0, 0]);
   job = await answer(id, { yes: true });
   assert.equal(job.step, 'pictures-ok');
   const pictures = await asked(id);
@@ -101,6 +105,10 @@ test('Copilot shows the meeting and its pictures first, and a no brings another 
   assert.ok(filmed.every((f) => !/\bMoss\b.*\bBill\b/.test(f.prompt)));
   assert.ok(project.scenes.every((s) => currentClip(project, s)));
   assert.deepEqual(needProfile(who.moss).pictures, [], 'the library is not touched by this');
+  assert.equal(eleven.asked.length, 1, 'the words are paid for once, and only those that somebody said yes to');
+  assert.match(eleven.asked[0].text, /You kept it\?/);
+  await ok('PUT', '/api/voices', { key: '' });
+  eleven.close();
 });
 
 test('the AI thinks up a story with somebody who has only one file, paints it after that and films it', { skip: noBrowser }, async () => {

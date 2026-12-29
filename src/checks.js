@@ -29,7 +29,8 @@ function framesIn(text) {
   for (const line of text.split('\n')) {
     const time = line.match(/pts_time:([\d.]+)/);
     if (time) { frames.push({ at: Number(time[1]) }); continue; }
-    const [, key, value] = line.match(/^lavfi\.(?:signalstats|scd)\.(\w+)=([-\d.]+)/) ?? [];
+    // A picture in which one single dot is a little lighter differs by 1.73611e-05, and not by 1.7.
+    const [, key, value] = line.match(/^lavfi\.(?:signalstats|scd)\.(\w+)=(-?[\d.]+(?:e[-+]?\d+)?)/) ?? [];
     if (key) frames.at(-1)[{ score: 'jump', YAVG: 'light', YHIGH: 'bright', UAVG: 'u', VAVG: 'v', YDIF: 'moves' }[key] ?? key] = Number(value);
   }
   return frames;

@@ -194,6 +194,15 @@ test('one film: words, soft changes, a held picture and even sound', { timeout: 
   assert.ok(made.cuts[3].voiceAt > 0.8 && await loudnessOf(early) < -24);
 });
 
+// FFmpeg writes a very small number as 1.73611e-05. Read as 1.7, a film that stands still seems to move whenever a single dot of it becomes a little lighter.
+test('a film that stands still is noticed, also when one dot in it flickers', async () => {
+  const [w, h, many] = [180, 320, 72];
+  const pictures = Buffer.alloc(((w * h * 3) / 2) * many, 128);
+  for (let i = 0; i < many; i += 1) { const from = i * ((w * h * 3) / 2); pictures.fill(90, from, from + w * h); if (i % 8 > 3) pictures[from + w * 100 + 60] = 91; }
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${w}x${h}`, '-r', '24', '-i', '-', '-c:v', 'libx264', '-qp', '0', at('dot.mp4')], { input: pictures });
+  assert.deepEqual((await measure(at('dot.mp4'))).frozen, [{ from: 0, to: 3 }]);
+});
+
 // Cut out by whole pixels, a slow move is one pixel now and two then, and that looks as if the film was stuttering.
 // One soft light, whose middle can be found to a fraction of a pixel, and how far it goes from each picture to the next, to the right and
 // down. rate: how many pictures a second come out of the filters.

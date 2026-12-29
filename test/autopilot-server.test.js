@@ -214,7 +214,7 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   // Whoever saved settings of their own for a kind of video, with another voice or with none, reads that and not who would fit.
   saveUsual('cinematic', { options: { voice: 'Samantha' } });
   saveUsual('pov', { options: { voice: '' } });
-  assert.deepEqual([(await pilot()).budget.voice.names, (await call('GET', '/lab')).voice.silent], [{ cartoon: 'Jade', cinematic: null, pov: null, town: 'Warren' }, ['pov']]);
+  assert.deepEqual([(await pilot()).budget.voice.names, (await call('GET', '/lab')).voice.silent], [{ cartoon: 'Jade', cinematic: null, pov: null, scenes: 'Darian', town: 'Warren' }, ['pov']]);
   for (const mode of ['cinematic', 'pov']) saveUsual(mode, null);
   const voiceIn = async (query) => (await call('GET', `/lab/variables?mode=cartoon${query}`)).variables.find((v) => v.id === 'voice').not;
   assert.match(await voiceIn(''), /only one voice/);
