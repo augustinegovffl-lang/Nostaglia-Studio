@@ -21,8 +21,10 @@ const { getProject, listProjects } = await import('../src/storage.js');
 const { all, one } = await import('../src/autopilot/db.js');
 const { addJob, answer, describeEngine, quiet, turnOn } = await import('../src/autopilot/engine.js');
 const { changeSettings, pretend, settings, whyNotHere } = await import('../src/autopilot/guard.js');
-const { ownIdeas, rankIdeas, readIdeas } = await import('../src/autopilot/ideas.js');
-const { nextVideo, onlyBeginning, putRestBack, whyNotStory } = await import('../src/autopilot/making.js');
+const { ideasPrompt, ownIdeas, OWN_IDEAS, rankIdeas, readIdeas, whyNotIdea } = await import('../src/autopilot/ideas.js');
+const { draw, SPARKS } = await import('../src/autopilot/sparks.js');
+const { kindOf } = await import('../src/living.js');
+const { newLines, nextVideo, onlyBeginning, putRestBack, whyNotStory } = await import('../src/autopilot/making.js');
 const { describeTeam, TEAM } = await import('../src/autopilot/team.js');
 await import('../src/autopilot/index.js'); // says what comes next when nothing waits
 const { inspectionOf } = await import('../src/inspect/index.js');
@@ -50,6 +52,35 @@ test('ideas that can not be filmed, were made before or belong to somebody else 
   const [one1] = ownIdeas('pov');
   assert.ok(!ownIdeas('pov', [one1.text]).some((i) => i.text === one1.text));
   assert.ok(ownIdeas('town').every((i) => /^In this town, /.test(i.text)));
+  assert.deepEqual([ownIdeas('pov', OWN_IDEAS.pov).length, ownIdeas('pov', OWN_IDEAS.pov, { again: false }).length], [5, 0], 'after all of them it starts over, when there is nothing else');
+  // Two of them always take part, however many the writer had.
+  const many = await rankIdeas([...Array.from({ length: 6 }, (_, i) => ({ text: `Idea ${i}`, points: 3, by: 'gemma' })), ...ownIdeas('cartoon', [], { count: 2 })], async () => '1');
+  assert.deepEqual([many.length, many.filter((i) => i.of).length, many.filter((i) => i.of && i.by === 'app').length], [8, 5, 2]);
+  for (const [mode, own] of Object.entries(OWN_IDEAS)) assert.deepEqual(own.filter((t) => whyNotIdea(t, { mode, known: own.filter((o) => o !== t) })), [], `nothing in the app's own list for ${mode} would be left out`);
+});
+
+test('the app draws a few words for every new idea, and the writer is asked behind them', () => {
+  for (const mode of ['cartoon', 'cinematic', 'pov', 'town']) {
+    const given = draw(mode, 6);
+    assert.equal(new Set(given).size, 6, mode);
+    const { system, user } = ideasPrompt(mode, { given });
+    assert.ok(given.every((g) => user.includes(g)) && !given.some((g) => system.includes(g)));
+    // The real Gemma goes on with whatever it reads last. After a list it would write more of the list.
+    assert.match(user, /6\. [^\n]+\n\nNow write one sentence for each of these, numbered from 1 to 6, and nothing else\.$/);
+    assert.match(ideasPrompt(mode, { wish: 'animals in the 90s' }).user, /asked for this: animals in the 90s\n\nNow write 6 sentences/);
+  }
+  assert.deepEqual(SPARKS.cartoon.one.filter((hero) => !kindOf(hero)), [], 'the eyes of the app know every hero');
+  assert.deepEqual(draw('pov', 2, { random: () => 0 }), ['my grandmother, a jar of buttons', 'my grandfather, a torch']);
+  // Whatever an earlier video was about does not come again, as long as there is enough else.
+  const known = SPARKS.cartoon.one.slice(0, -6).map((hero) => `Nobody had told ${hero} that the shop was closed.`);
+  assert.deepEqual(new Set(draw('cartoon', 6, { known })), new Set(SPARKS.cartoon.one.slice(-6)));
+  assert.equal(draw('cartoon', 6, { known: SPARKS.cartoon.one }).length, 6);
+});
+
+test('lines that the story has already are no other first or last lines', () => {
+  const story = ['A glass shop hired a cat.', 'Biscuit got three vases and one rule: don\'t push them.', 'At the first house, he lasted four seconds.'];
+  assert.deepEqual(newLines(['He really loved pushing vases. Biscuit got three vases and one rule: don\'t push them.', 'biscuit got three vases and one rule: don\'t push them', 'At the first house, he lasted four seconds. Now the shop sells rugs.', 'Now the shop sells rugs.', 'A glass shop hired a cat.'], story),
+    ['He really loved pushing vases.', 'Now the shop sells rugs.']);
 });
 
 let made;

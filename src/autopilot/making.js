@@ -14,7 +14,7 @@ import { copyAssets } from '../assets.js';
 import { pageIsOpen } from '../draw.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { lengthFor } from '../production/editor.js';
-import { howMany, list } from '../production/words.js';
+import { alike, howMany, list, plain } from '../production/words.js';
 import * as store from '../storage.js';
 import { isFilm, isQuick, isStage, sanitizeOptions } from '../storyboard.js';
 import { checkScript, forWriter, KINDS, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
@@ -30,6 +30,7 @@ import { BANDS } from '../inspect/score.js';
 import { register } from './engine.js';
 import { CAN_MAKE, TEST_SECONDS } from './guard.js';
 import { ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
+import { draw } from './sparks.js';
 import { REPAIR } from './jobs.js';
 import { advice, knownIdeas, nextMode, recall, wishesFor } from './learning.js';
 import { mend, seePictures } from './mend.js';
@@ -85,6 +86,16 @@ export function whyNotStory(project, wrote = {}) {
 // The writer itself fell over, or it is gone. That says nothing about the story, so it is tried again after a while, like every other error.
 const FELL = /^the AI writer (stopped|\(Gemma 3\) was not found)/;
 
+// What Gemma wrote as other first or last lines, without the lines that the story has already. It likes to repeat them, also right behind or
+// before its own.
+export const newLines = (texts, story) => {
+  const old = story.map((l) => l.trim()).filter(Boolean);
+  const cut = (text) => old.reduce((t, line) => {
+    const [all, one] = [t.toLowerCase(), line.toLowerCase()];
+    return t.length <= line.length ? t : all.endsWith(` ${one}`) ? t.slice(0, -line.length).trim() : all.startsWith(`${one} `) ? t.slice(line.length).trim() : t;
+  }, text.trim());
+  return [...new Set(texts.map(cut))].filter((t) => t && !old.some((line) => plain(line) === plain(t) || alike(line, t) >= 0.8));
+};
 // Other first lines, when the one of the story does little of what a first line has to do. The rest of the story stays as it is.
 // Gives { tried, took } or null when there was nothing to win.
 async function betterOpening(me, project) {
@@ -92,7 +103,7 @@ async function betterOpening(me, project) {
   const [now] = rankOpenings(script, []);
   if (!writerModelDir() || !now.of || now.points >= now.of * 0.7) return null;
   return me.think('Trying other first lines', (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
-    const others = readOpenings(await free.ask(openingPrompt(script)), 5);
+    const others = newLines(readOpenings(await free.ask(openingPrompt(script))), script.lines.map((l) => l.text ?? l)).slice(0, 5);
     letBy();
     const ranked = rankOpenings(script, others);
     const [top] = ranked;
@@ -154,12 +165,14 @@ export const ideas = {
     let left = [];
     if (!ranked.length) {
       const all = [...known, ...used];
-      const own = () => ownIdeas(mode, all, { from: known.length + me.turns() });
+      const own = (more) => ownIdeas(mode, all, { from: known.length + me.turns(), ...more });
       ({ ranked, left } = !writerModelDir() ? { ranked: own(), left: [] } : await me.think(`Thinking up ideas for ${MODES[mode].name}`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
-        const { good, bad } = readIdeas(await free.ask(ideasPrompt(mode, { wish: [wish, ...mine].filter(Boolean).join('. ') })), { mode, known: all });
+        // When nobody has asked for something special, the app draws a few words, and the writer thinks up what goes wrong with them.
+        const asked = [wish, ...mine].filter(Boolean).join('. ');
+        const { good, bad } = readIdeas(await free.ask(ideasPrompt(mode, { wish: asked, given: asked ? null : draw(mode, 6, { known: all }) })), { mode, known: all });
         letBy();
-        // One that came with the app takes part as well, so there is always something good to compare with.
-        const some = good.length >= 3 ? good : [...good, ...own().slice(0, 3)];
+        // Two that came with the app take part as well, so there is always something good to compare with. But not when somebody asked for something.
+        const some = good.length >= 3 ? [...good, ...(asked ? [] : own({ count: 2, again: false }))] : [...good, ...own({ count: 3 })];
         return { ranked: await rankIdeas(some, free.ask, { check: letBy }), left: bad };
       })));
     }
