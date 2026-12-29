@@ -89,8 +89,8 @@ test('of three stories that nobody would watch the best is taken, and the third 
   assert.equal(about(asked), 9, 'the test is not taken again');
   // Whoever helps from far away sees how well it judges here, and what it thought of this story.
   const text = await letter();
-  assert.match(text, /In its test with known stories it noticed 10 of 10 bad ones and was wrong about 0 of 17 good ones \(limits: list 0, because 0, watch 0\)\./);
-  assert.match(text, /Gemma as a viewer: it would swipe on, because it is only a list of things that can be seen \(0 of 1, list -2\.3, because -2\.3, watch -2\.3\)\. The best of 3 stories\./);
+  assert.match(text, /In its test with known stories it noticed 10 of 10 bad ones and was wrong about 0 of 17 good ones \(limits: list 0, friend 0, watch 0\)\./);
+  assert.match(text, /Gemma as a viewer: it would swipe on, because it is only a list of things that can be seen \(0 of 1, list -2\.3, friend -2\.3, watch -2\.3\)\. The best of 3 stories\./);
 });
 
 test('the idea of a person stays, and they read what Gemma thinks of the story', async () => {
