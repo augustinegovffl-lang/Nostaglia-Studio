@@ -55,6 +55,34 @@ The example of the nervous delivery cat on the start page brings a finished stor
 
 **Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
 
+## Checking a script before anything is filmed
+
+"Check a script" at the top looks at the words of a story before the Mac spends hours on it. It is free, needs no AI model and works
+without Claude. It gives at most 15 of the 100 points of a finished video, because words alone show no more: 6 for the opening, 4 for the
+story and 5 for the pace. Every kind of video has its own rules, in `src/story/`. "Think up other first lines" asks the free writer.
+
+What it can and can't do, measured on seven good town stories that were damaged on purpose (`test/story.test.js` keeps the main cases):
+
+| Damage | Noticed |
+| --- | --- |
+| A greeting as the opening | 7 of 7 |
+| A rule that is explained away | 7 of 7 |
+| All lines equally long | 7 of 7 |
+| Half of the story is missing | 7 of 7 |
+| The ending of another story | 4 of 7 |
+| Lines in the wrong order | 4 of 7 |
+| Lines from other stories in between | 3 of 7 |
+
+So full points mean that no fault was found, and not that the story is good. Whether it is funny, only a person can say.
+
+The idea comes from the [YouTube agent skill](https://github.com/Jakeschincariol/youtube-agent-skill) by Jake Schincariol (MIT). Four of its
+eleven skills are in `.claude/skills/`, word for word, and `yt-nostalgia` says how they are used here. The app can ask their Python tools
+itself (`src/pack.js`), as a second opinion that isn't counted: they were made for advice on camera. From the Terminal:
+`node scripts/check_script.js --mode town --seconds 70 story.txt`
+
+Nobody has watched these videos online yet, so there are no numbers about viewers. `readRetention` in `src/story/results.js` only reads a
+file that a video platform gave out, and says nothing without one.
+
 ## Checking a video scene by scene
 
 **Check it scene by scene** plays every scene and lets you keep it or say what is wrong with it. Nothing counts as good because it was made: only you can keep a scene, and a kept scene stays as it is, whatever changes around it.
@@ -256,6 +284,8 @@ src/repair.js        The likely reason of a mistake, and where to begin again
 src/tries.js         How often the app tries by itself: three times
 src/checks.js        Measures clips and finished videos
 src/versions.js      What belongs to every finished video, so that it can come back
+src/story/           Checks a script before anything is filmed: opening, story, pace, title, cuts, versions side by side
+src/pack.js          Asks the original Python tools of the YouTube agent skill, as a second opinion
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
 src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints
@@ -345,6 +375,8 @@ test/                node:test tests
 | POST | `/api/projects/:id/review` | `{ sceneId, state, mistakes, choices, note }`: keep a scene, or say what is wrong with it. `{ approve: file }` for the whole video |
 | POST | `/api/projects/:id/back` | `{ file }`: bring an earlier video back, with its words and settings |
 | GET | `/api/projects/:id/stages` | What each of the ten stages gives, and what it found |
+| POST | `/api/script` | What the words of a script show: `{ mode, text, seconds, title, cover }` |
+| POST | `/api/script/openings` | Other first lines for it, by the free writer |
 | GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
 | GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |
 | PUT | `/api/tests/:id` | `{ verdict, note }`: what you think of a test |
@@ -361,4 +393,4 @@ Write requests must send `Content-Type: application/json`, or the file's own `im
 
 ## Credits
 
-All characters, places and things are our own designs, and the project isn't connected to Roblox. The soft light of Film town averages many drawings of every picture, an idea from [krisuuu2/code-animation-skill](https://github.com/krisuuu2/code-animation-skill) (MIT). The shot recipes, acting notes and checks were inspired by [nurdamiron/claude-skill-blender-3d-shorts](https://github.com/nurdamiron/claude-skill-blender-3d-shorts), [Haseeburrahmann/3d-animator-skill](https://github.com/Haseeburrahmann/3d-animator-skill) and [manfye/blender-film-making](https://github.com/manfye/blender-film-making) (all MIT). The sound effects are free CC0 recordings from Freesound; `town/sounds/library.json` names every maker.
+All characters, places and things are our own designs, and the project isn't connected to Roblox. The soft light of Film town averages many drawings of every picture, an idea from [krisuuu2/code-animation-skill](https://github.com/krisuuu2/code-animation-skill) (MIT). The shot recipes, acting notes and checks were inspired by [nurdamiron/claude-skill-blender-3d-shorts](https://github.com/nurdamiron/claude-skill-blender-3d-shorts), [Haseeburrahmann/3d-animator-skill](https://github.com/Haseeburrahmann/3d-animator-skill) and [manfye/blender-film-making](https://github.com/manfye/blender-film-making) (all MIT). Four skills with their Python tools come from [Jakeschincariol/youtube-agent-skill](https://github.com/Jakeschincariol/youtube-agent-skill) (MIT), each with its license next to it. The sound effects are free CC0 recordings from Freesound; `town/sounds/library.json` names every maker.

@@ -469,3 +469,11 @@ dialog.compare { width: min(1080px, 96vw); }
   .pane, .pane.two { grid-template-columns: minmax(0, 1fr); }
   .pane .screen, .versions-beside { position: static; max-width: 340px; }
 }
+
+/* Check a script */
+#script textarea { width: 100%; }
+#script .seconds { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+#script .seconds input { width: 5rem; }
+#script .badge { margin-right: 0.4rem; }
+#script .badge.part { background: var(--blank); color: var(--muted); }
+#script li { margin: 0.35rem 0; }
