@@ -52,11 +52,13 @@ const mean = (list) => list.reduce((n, v) => n + v, 0) / Math.max(1, list.length
 
 // Everything that was measured. cuts: when the picture is supposed to change, in seconds.
 export async function measure(file, { cuts = [] } = {}) {
-  const { seconds, video, audio, width, height } = await probe(file);
+  const { seconds, video, audio, width, height, fps } = await probe(file);
   if (!video) throw new Error('there is no picture in this file');
+  // With twice as many pictures a second, only half as much moves from one to the next. So of those, every other one is looked at.
+  const some = fps > 36 ? `fps=${Math.round(fps) / 2},` : '';
   const { out, err } = await say([
     '-hide_banner', '-nostats', '-i', file,
-    '-map', '0:v:0', '-vf', `scale=${WIDE}:-2,scdet=t=100,signalstats,metadata=mode=print:file=-`, '-f', 'null', '-',
+    '-map', '0:v:0', '-vf', `${some}scale=${WIDE}:-2,scdet=t=100,signalstats,metadata=mode=print:file=-`, '-f', 'null', '-',
     ...(audio ? ['-map', '0:a:0', '-af', 'silencedetect=noise=-42dB:d=1,ebur128=peak=true:framelog=quiet', '-f', 'null', '-'] : []),
   ]);
   const frames = framesIn(out);

@@ -12,21 +12,24 @@ import { recordingsIn } from './heard.js';
 import { findFaces } from './look.js';
 import { layRecordings } from './recorded.js';
 import { cutOf, spreadWords, wordsOnScreen } from './production/editor.js';
+import { filmRate } from './smooth.js';
 import { writeTune } from './sounds.js';
 import { FFMPEG, run } from './video.js';
 
 const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { width: W, height: H, fps: FPS } = FILM;
+const { width: W, height: H } = FILM;
 const fixed = (n) => n.toFixed(3);
 const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 
 // ---------- Movement ----------
 // How a picture moves that nobody filmed. The camera already moves a little when a scene begins and still does when it ends, so one scene
 // flows into the next; only in the last one it comes to rest. The amount grows with the time, so it is never hurried. focus: the point
-// that stays where it is, from 0 to 1.
-export function moveOf(camera, frames, { last = false, focus = { x: 0.5, y: 0.42 }, everyFrame = false } = {}) {
-  const seconds = frames / FPS;
-  const p = `(on/${Math.max(1, frames - 1)})`;
+// that stays where it is, from 0 to 1. everyFrame: over a clip instead of a single picture.
+// What is seen of the picture goes along by fractions of a pixel. Cut out by whole ones, a slow move jumps by one pixel now and by two
+// then, and the film seems to stutter.
+export function moveOf(camera, frames, { last = false, focus = { x: 0.5, y: 0.42 }, everyFrame = false, fps = FILM.fps } = {}) {
+  const seconds = frames / fps;
+  const p = `((on-1)/${Math.max(1, frames - 1)})`;
   const e = last ? `(${p}*(2-${p}))` : `(0.5*${p}+0.5*${p}*${p}*(3-2*${p}))`;
   const near = Math.min(0.16, 0.03 * seconds);
   const across = Math.min(0.9, 0.2 * seconds);
@@ -40,9 +43,11 @@ export function moveOf(camera, frames, { last = false, focus = { x: 0.5, y: 0.42
     'pan left': ['1.14', back, fy], 'pan right': ['1.14', there, fy], follow: ['1.14', there, fy],
     'tilt up': ['1.14', fx, back], 'tilt down': ['1.14', fx, there],
   }[camera] ?? [`1+${Math.min(0.045, 0.009 * seconds).toFixed(4)}*${e}`, fx, fy]; // a picture that stands quite still looks like a mistake
-  // At double size, because the picture can only be moved by whole pixels.
-  return `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W * 2}:${H * 2},`
-    + `zoompan=z='${zoom}':x='(iw-iw/zoom)*${x}':y='(ih-ih/zoom)*${y}':d=${everyFrame ? 1 : frames}:s=${W}x${H}:fps=${FPS}`;
+  const [w, h] = [`W/(${zoom})`, `H/(${zoom})`];
+  const [left, top] = [`(W-${w})*${x}`, `(H-${h})*${y}`];
+  const corners = [[left, top], [`${left}+${w}`, top], [left, `${top}+${h}`], [`${left}+${w}`, `${top}+${h}`]];
+  return `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},format=yuv420p,${everyFrame ? '' : `fps=${fps},loop=-1:1,setpts=N,`}`
+    + `perspective=${corners.flatMap(([a, b], i) => [`x${i}='${a}'`, `y${i}='${b}'`]).join(':')}:interpolation=cubic:sense=source:eval=frame`;
 }
 
 // ---------- Colours ----------
@@ -132,6 +137,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
     const codec = await videoCodec('final');
     const files = await Promise.all(shots.map(async (s) => (s.still ? { seconds: s.seconds, audio: false } : await probe(s.file))));
     const own = files.map((f, i) => f.audio && !shots[i].hush); // whether the clip's own sound is in the film
+    const fps = shots.every((s) => s.still) ? FILM.fps * 2 : filmRate(files.map((f) => f.fps));
     const cuts = cutOf(shots.map((s, i) => ({ ...s, clip: files[i].seconds })), edit, { quick });
     const total = cuts.reduce((n, c) => n + c.seconds, 0);
 
@@ -185,7 +191,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
     for (const [i, shot] of shots.entries()) {
       onStep(i);
       const { seconds, from, voiceAt, held, into } = cuts[i];
-      const frames = Math.round(seconds * FPS);
+      const frames = Math.round(seconds * fps);
       const next = cuts[i + 1]?.into;
       const last = i === shots.length - 1;
       const inputs = ['-i', shot.file];
@@ -193,9 +199,9 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
 
       // ---------- The picture ----------
       const face = faces[i].length ? faces[i].reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a)) : null;
-      const move = { last: last && edit.close > 0, ...(face && { focus: { x: face.x + face.w / 2, y: face.y + face.h / 2 } }) };
+      const move = { last: last && edit.close > 0, fps, ...(face && { focus: { x: face.x + face.w / 2, y: face.y + face.h / 2 } }) };
       const look = [
-        shot.still ? moveOf(shot.camera, frames, move) : `fps=${FPS},trim=start=${fixed(from)},setpts=PTS-STARTPTS,tpad=stop=-1:stop_mode=clone`,
+        shot.still ? moveOf(shot.camera, frames, move) : `fps=${fps},trim=start=${fixed(from)},setpts=PTS-STARTPTS,tpad=stop=-1:stop_mode=clone`,
         // Where the voice needs longer than the clip, its last picture stays. A slow move over the whole scene keeps that from looking frozen.
         !shot.still && (held > 0.15 ? moveOf('still', frames, { ...move, everyFrame: true }) : `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}`),
         'setsar=1', tints[i] && `format=yuv420p,lutyuv=u='clip(val+${fixed(tints[i].u)},0,255)':v='clip(val+${fixed(tints[i].v)},0,255)'`,
@@ -208,15 +214,15 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
         filters.push(`${picture},split[seen][kept]`, `[kept]trim=start_frame=${frames - 1},format=rgb24[end]`);
         picture = '[seen]null';
       }
-      if (into === 'melt') picture += `[new];[${add('-loop', '1', '-framerate', String(FPS), '-t', '0.5', '-i', `end-${i - 1}.png`)}:v]format=rgba,fade=t=out:d=0.5:alpha=1[old];[new][old]overlay=eof_action=pass`;
+      if (into === 'melt') picture += `[new];[${add('-loop', '1', '-framerate', String(fps), '-t', '0.5', '-i', `end-${i - 1}.png`)}:v]format=rgba,fade=t=out:d=0.5:alpha=1[old];[new][old]overlay=eof_action=pass`;
       written.filter((w) => w.shot === i).forEach((w, n) => {
-        const [first, over] = [w.start, w.end].map((t) => Math.round(t * FPS));
-        const long = (over - first) / FPS;
-        const at = add('-loop', '1', '-framerate', String(FPS), '-t', fixed(long), '-i', w.out);
+        const [first, over] = [w.start, w.end].map((t) => Math.round(t * fps));
+        const long = (over - first) / fps;
+        const at = add('-loop', '1', '-framerate', String(fps), '-t', fixed(long), '-i', w.out);
         const { x, y, width, height } = w.box;
         // Large words jump up a little when they are said. Small ones come and go softly.
         const comes = w.how === 'beat' ? `scale=w='iw*min(1,0.8+2.4*t)':h='ih*min(1,0.8+2.4*t)':eval=frame` : `fade=t=in:d=0.1:alpha=1,fade=t=out:st=${fixed(Math.max(0, long - 0.1))}:d=0.1:alpha=1`;
-        picture += `[p${n}];[${at}:v]format=rgba,${comes},setpts=PTS+${first}/${FPS}/TB[w${n}];[p${n}][w${n}]overlay=x='${x}+(${width}-w)/2':y='${y}+(${height}-h)/2':enable='gte(t,${fixed(first / FPS - 0.01)})*lt(t,${fixed(over / FPS - 0.01)})'`;
+        picture += `[p${n}];[${at}:v]format=rgba,${comes},setpts=PTS+${first}/${fps}/TB[w${n}];[p${n}][w${n}]overlay=x='${x}+(${width}-w)/2':y='${y}+(${height}-h)/2':enable='gte(t,${fixed(first / fps - 0.01)})*lt(t,${fixed(over / fps - 0.01)})'`;
       });
       const fades = [
         into === 'blink' && 'fade=t=in:d=0.16', next === 'blink' && `fade=t=out:st=${fixed(seconds - 0.12)}:d=0.12`,
@@ -244,7 +250,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
         mix.push('[voice]');
       }
       filters.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first[a]`);
-      await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', ...codec, ...COLOUR_TAGS, '-r', String(FPS), '-c:a', 'pcm_s16le', `part-${i}.mkv`,
+      await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', ...codec, ...COLOUR_TAGS, '-r', String(fps), '-c:a', 'pcm_s16le', `part-${i}.mkv`,
         ...(next === 'melt' ? ['-map', '[end]', '-frames:v', '1', `end-${i}.png`] : [])], { cwd: workDir, timeoutMs: 600000 });
     }
 

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXACT, output, probe, quiet, videoCodec } from './film.js';
+import { EXACT, FILM, output, probe, quiet, videoCodec } from './film.js';
 import { narratorPython } from './local.js';
 import { FFMPEG, run } from './video.js';
 
@@ -32,11 +32,15 @@ export async function smoothClip(clip, target, { times = 1 } = {}) {
   }
 }
 
+// How many pictures a second a film gets: twice as many as the video model makes, as soon as one of its clips has them. A video from
+// before that stays as it was. rates: how many every clip has, or null for a painted picture.
+export const filmRate = (rates) => (rates.some((r) => r > FILM.fps * 1.5) ? FILM.fps * 2 : FILM.fps);
+
 // The same for a clip that is used the way it is, with its sound. The colours stay in the system of the video model, see NEWER in film.js.
-export async function smoothInPlace(clip) {
+export async function smoothInPlace(clip, { times = 1 } = {}) {
   const [even, done] = [`${clip}.mkv`, `${clip}.smooth.mp4`];
   try {
-    const found = await smoothClip(clip, even);
+    const found = await smoothClip(clip, even, { times });
     if (!found?.drawn) return found;
     await run(FFMPEG(), [...quiet, '-i', even, '-i', clip, '-map', '0:v', '-map', '1:a?', '-vf', `scale=out_color_matrix=bt601:out_range=tv:${EXACT},format=yuv420p`, ...await videoCodec('master'), '-c:a', 'copy', '-movflags', '+faststart', done], { timeoutMs: 600000 });
     fs.renameSync(done, clip);

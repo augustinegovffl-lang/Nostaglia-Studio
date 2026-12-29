@@ -88,6 +88,18 @@ test('steps that are large and small by turns get even too, and on request there
   assert.ok(found.closer.length >= 11 && found.closer.every((z) => Math.abs(z - 1) < 0.02), JSON.stringify(found.closer));
 });
 
+test('a clip that is used the way it is can get twice as many pictures too, and keeps its sound and its length', { skip: !able && 'this computer has no OpenCV 5' }, async () => {
+  const clip = rolls('more', 12);
+  const from = places(clip);
+  await smoothInPlace(clip, { times: 2 });
+  const { audio, fps, seconds } = await probe(clip);
+  assert.deepEqual([audio, fps, Math.round(seconds)], [true, 48, 2]);
+  const to = places(clip);
+  assert.equal(to.length, from.length * 2 - 1);
+  const steps = to.slice(1, -3).map((x, i) => x - to[i]);
+  assert.ok(steps.every((s) => s > 0.3 && s < 2.2), `half as far with every picture: ${steps.map((s) => s.toFixed(1))}`);
+});
+
 test('how much closer everything comes is measured, whatever else moves', { skip: !able && 'this computer has no OpenCV 5' }, async () => {
   const wall = path.join(dir, 'wall.png');
   ff('-f', 'lavfi', '-i', `color=0x808080:s=${W * 4}x${H * 4}`, '-vf', 'noise=alls=100:allf=u:all_seed=5,gblur=sigma=9,eq=contrast=12', '-frames:v', '1', wall);

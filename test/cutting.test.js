@@ -13,7 +13,7 @@ fakeTools(dir, '{}');
 const { cutOf, SHORTEST, spreadWords, wordsOnScreen } = await import('../src/production/editor.js');
 const { DIRECTIONS } = await import('../src/production/direction.js');
 const { cutFilm, evenWhites, heightFor, moveOf, whiteOf } = await import('../src/cutting.js');
-const { loudnessOf } = await import('../src/film.js');
+const { loudnessOf, probe } = await import('../src/film.js');
 const { filmProblems, measure } = await import('../src/checks.js');
 const { decode, RATE } = await import('../src/mix.js');
 const rules = (mode) => DIRECTIONS[mode].edit;
@@ -123,11 +123,13 @@ test('white is the same in all scenes of one place, and nothing changes much', (
 });
 
 test('the camera moves the way the storyboard says', () => {
-  assert.match(moveOf('push in', 96), /z='1\+0\.12/);
-  assert.match(moveOf('pull back', 96), /z='1\.1200-/);
+  assert.match(moveOf('push in', 96), /W\/\(1\+0\.12/);
+  assert.match(moveOf('pull back', 96), /W\/\(1\.1200-/);
   assert.notEqual(moveOf('pan left', 96), moveOf('pan right', 96));
-  assert.match(moveOf('still', 96), /z='1\+0\.03/); // never quite still
-  assert.match(moveOf('push in', 96, { focus: { x: 0.3, y: 0.2 } }), /\*0\.300':y='\(ih-ih\/zoom\)\*0\.200/);
+  assert.match(moveOf('still', 96), /W\/\(1\+0\.03/); // never quite still
+  assert.match(moveOf('push in', 96, { focus: { x: 0.3, y: 0.2 } }), /x0='\(W-W\/[^']+\*0\.300':y0='\(H-H\/[^']+\*0\.200'/);
+  // As far in the same time, however many pictures there are for it.
+  assert.equal(moveOf('push in', 192, { fps: 48 }).match(/1\+0\.\d+/)[0], moveOf('push in', 96).match(/1\+0\.\d+/)[0]);
 });
 
 // ---------- A real film ----------
@@ -190,6 +192,42 @@ test('one film: words, soft changes, a held picture and even sound', { timeout: 
   const early = at('early.wav');
   ff('-ss', String(made.starts[3] + 0.3), '-t', '0.5', '-i', target, '-vn', early);
   assert.ok(made.cuts[3].voiceAt > 0.8 && await loudnessOf(early) < -24);
+});
+
+// Cut out by whole pixels, a slow move is one pixel now and two then, and that looks as if the film was stuttering.
+test('the camera glides over a painted picture', { timeout: 60000 }, () => {
+  // One soft light, whose middle can be found to a fraction of a pixel.
+  ff('-f', 'lavfi', '-i', "nullsrc=s=1080x1920,format=gray,geq=lum='16+200*exp(-((X-400)*(X-400)+(Y-900)*(Y-900))/1800)'", '-frames:v', '1', at('light.png'));
+  const [wide, high, many] = [400, 200, 40];
+  const seen = execFileSync('ffmpeg', ['-v', 'error', '-i', at('light.png'), '-vf', `${moveOf('pan right', 96, { fps: 48 })},trim=end_frame=${many},crop=${wide}:${high}:200:813,format=gray`, '-r', '48', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+  assert.equal(seen.length, wide * high * many);
+  const middles = Array.from({ length: many }, (_, n) => {
+    let [sum, all] = [0, 0];
+    for (let i = 0; i < wide * high; i += 1) { const v = Math.max(0, seen[n * wide * high + i] - 24); sum += v * (i % wide); all += v; }
+    return sum / all;
+  });
+  const steps = middles.slice(1).map((m, i) => middles[i] - m);
+  assert.ok(steps.every((s) => s > 0.2 && s < 1), `every picture is a little further: ${steps.map((s) => s.toFixed(2))}`);
+  steps.slice(1).forEach((s, i) => assert.ok(Math.abs(s - steps[i]) < 0.06, `${steps[i]} and then ${s}`));
+});
+
+test('a film has as many pictures a second as its clips', { timeout: 60000 }, async () => {
+  const film = async (name, ...files) => {
+    const target = at(`${name}.mp4`);
+    await cutFilm({ edit: rules('cartoon'), captions: false, workDir: at(name), target, shots: files.map((f) => ({ file: at(f), still: f.endsWith('.png'), seconds: 1, text: '', camera: 'push in' })) });
+    return Math.round((await probe(target)).fps);
+  };
+  const short = (name, rate) => ff('-f', 'lavfi', '-i', `testsrc2=s=224x416:r=${rate}:d=1`, '-c:v', 'libx264', '-preset', 'ultrafast', at(name));
+  short('usual.mp4', 24);
+  short('twice.mp4', 48);
+  ff('-i', at('usual.mp4'), '-frames:v', '1', at('painted.png'));
+  assert.equal(await film('before', 'usual.mp4', 'painted.png'), 24, 'a video from before that stays as it was');
+  assert.equal(await film('mixed', 'usual.mp4', 'twice.mp4'), 48);
+  assert.equal(await film('all-painted', 'painted.png'), 48);
+  // What is measured doesn't depend on it.
+  ff('-i', at('twice.mp4'), '-vf', 'fps=24', '-c:v', 'libx264', '-preset', 'ultrafast', at('half.mp4'));
+  const [much, same] = [await measure(at('twice.mp4')), await measure(at('half.mp4'))];
+  near(much.moves / same.moves, 1, 0.1);
 });
 
 // The video model makes the sound of the clips, and made louder it crackles.
