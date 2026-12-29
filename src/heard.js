@@ -20,6 +20,14 @@ const SLIDES = 'slides?|sliding|scrap\\w*|drags?|dragging|pushe?s?|pushed|pushin
 const STEPS = '(?:foot)?steps?|footfalls?|walks?|walking|feet';
 const LAUGHS = 'laugh\\w*|giggl\\w*|chuckl\\w*';
 const CARS = 'cars?|vans?|trucks?|jeeps?|engines?|motors?';
+// Whose voice it is. A man must never sigh with the voice of a woman, so "any" is only there where nobody can tell.
+const WHO = {
+  child: any('child|kid|boy|girl|toddler|baby|son|daughter'),
+  woman: any('wom[ae]n|lady|ladies|mother|mom|mum|grandma\\w*|grandmother|granny|aunt|queen|wife|witch|she|her|hers'),
+  man: any('m[ae]n|father|dad|grandpa\\w*|grandfather|uncle|king|husband|guy|wizard|he|his|him'),
+};
+// The words for the sound count first, then what happens in the scene, then who is in it. What names two of them says nothing.
+const whose = (...texts) => texts.map((text) => Object.keys(WHO).filter((k) => WHO[k].test(text))).find((found) => found.length === 1)?.[0] ?? 'any';
 // [the word for the sound, the recordings], or [the thing that sounds, the word for its sound, the recordings]. In one part of a sentence the
 // first line that fits counts, so the special ones stand before the usual ones. Of several recordings, every scene takes another one.
 const LIST = [
@@ -42,11 +50,13 @@ const LIST = [
   ['paper|pages?|letters?|cardboard|envelopes?|cloth|fabric', 'rips?|ripping|tears|tearing', 'rip-1 rip-2'], ['paper|pages?|newspapers?|crumpl\\w*|wrapp\\w*', 'paper'],
   ['scribbl\\w*|pencils?|writing|chalk', 'pencil-1 pencil-2'], ['keys', 'keys'], ['zips?|zippers?|unzip\\w*|zipping', 'zipper'], ['scrub\\w*|brush(?:es|ing)?', 'scrub'], ['scrap(?:es?|ing)|dragging|drags?', 'scrape'],
   ['sizzl\\w*|frying|fries', 'frying'], ['gulps?|gulping|swallow\\w*|slurp\\w*|drinks|drinking|sips?', 'gulp'], ['crunch\\w*|chew\\w*|munch\\w*|bites?|biting', 'crunch-1 crunch-2 crunch-3'],
-  ['crowds?|audience|people|everybody|hall', 'clap\\w*', 'applause'], ['applau\\w*|ovation', 'applause'], ['claps?|clapping', 'claps'], ['cheers?|cheering', 'crowd-cheer'], ['gasps?', 'crowd-gasp'],
-  ['children|kids', LAUGHS, 'kids-laugh'], ['child|kid|girl|boy|baby', LAUGHS, 'laugh-kid'], ['woman|lady|she|mother|grandma\\w*', LAUGHS, 'laugh-woman'], ['man|he|father|grandpa\\w*|guy', LAUGHS, 'laugh-man'],
+  ['crowds?|audience|people|everybody|hall', 'clap\\w*', 'applause'], ['applau\\w*|ovation', 'applause'], ['claps?|clapping', 'claps'], ['cheers?|cheering', 'crowd-cheer'],
+  ['crowds?|audience|people|everybody|everyone|children|kids', 'gasps?', 'crowd-gasp'], ['gasps?|gasping', { man: 'gasp-man', child: 'gasp-girl' }],
+  ['children|kids', LAUGHS, 'kids-laugh'], [LAUGHS, { child: 'laugh-kid', woman: 'laugh-woman', man: 'laugh-man' }],
   ['children|kids', 'play\\w*|shout\\w*|voices|noise', 'kids-play'], ['baby|infant|newborn', 'cr(?:y|ies|ying)|wail\\w*|scream\\w*', 'baby'],
   ['murmur\\w*|chatter\\w*|conversations?|crowds?|(?:many|distant|quiet|humming|muffled|people\'s) voices', 'murmur'],
-  [CARS, 'starts?|starting|roars? to life|coughs? to life', 'engine-start'], ['screams?|screaming', 'scream-2 scream-1'], ['sighs?|sighing', 'sigh'], ['snor(?:e|es|ing)', 'snore'], ['coughs?|coughing', 'cough'], ['breath\\w*|panting|pants', 'breath'],
+  [CARS, 'starts?|starting|roars? to life|coughs? to life', 'engine-start'], ['screams?|screaming', { man: 'scream-2 scream-1' }], ['sighs?|sighing', { man: 'sigh-man', woman: 'sigh-woman', any: 'sigh' }],
+  ['snor(?:e|es|ing)', 'snore'], ['coughs?|coughing', { man: 'cough', woman: 'cough-woman' }], ['breath\\w*|panting|pants', 'breath'],
   ['sea ?gulls?|gulls?', 'gulls'], ['roosters?|cockerels?', 'rooster'], ['ducks?|quack\\w*', 'duck'], ['goose|geese', 'goose'], ['pigeons?|doves?|coos?|cooing', 'pigeon'],
   ['birds?|birdsong|chirp\\w*|sparrows?|robins?', 'birds'], ['crickets?|cicadas?|grasshoppers?', 'crickets'], ['frogs?|croak\\w*|toads?', 'frog'], ['whinn\\w*|neigh\\w*', 'whinny'], ['moos?|mooing', 'cow'],
   ['bark(?:s|ing)?|woof', 'dog'], ['cats?|kittens?', 'hiss\\w*|spits?', 'cat-hiss'], ['purr\\w*', 'purr'], ['meow\\w*|miaow\\w*|mew\\w*', 'cat'],
@@ -56,14 +66,15 @@ const LIST = [
   ['vacuum\\w*', 'vacuum'], ['sewing', 'sewing'], ['hammers?|hammering', 'hammer'], ['saws|sawing', 'saw'], ['coins?|pennies', 'coins'], ['cash register|the till', 'cash-register'],
   ['balloons?|bubble\\w*|(?:bubble ?)?gum', 'pops?|popping|bursts?', 'balloon-pop'], ['pops?|popping', 'pop'], ['slaps?|slapping|smacks?', 'slap'], ['pans?|pots?|skillets?', `${TOUCHES}|hits?|bangs?`, 'bonk-3 bonk-1'],
   ['thuds?|thumps?|thumping|thudding', 'thud-1 thud-2'], ['whoosh\\w*|swoosh\\w*|swish\\w*', 'whoosh-3 whoosh-2'], ['squelch\\w*|squish\\w*', 'slime'], ['switch\\w*|lamps?|lights?', 'clicks?|clicking|flips?|switch\\w*', 'switch'],
-].map((line) => ({ thing: line.length > 2 ? any(line[0]) : null, sound: any(line.at(-2)), names: line.at(-1).split(' ') }));
+].map((line) => ({ thing: line.length > 2 ? any(line[0]) : null, sound: any(line.at(-2)), names: line.at(-1) }));
+const split = (names) => (names ?? '').split(' ').filter(Boolean);
 
-export const USED = [...new Set(LIST.flatMap((l) => l.names))];
+export const USED = [...new Set(LIST.flatMap(({ names }) => (typeof names === 'string' ? [names] : Object.values(names)).flatMap(split)))];
 
 // What belongs to one moment that everybody sees. In a clip it only plays when the clip lets hear where that moment is, see hitIn.
 const SEEN = new Set(('glass-1 glass-2 glass-3 slide-glass dishes clink metal-smash splash-1 splash-2 splash-3 door-slam door-open drawer knock camera rip-1 rip-2 zipper crunch-1 crunch-2 crunch-3 '
   + 'hammer coins cash-register balloon-pop pop slap bonk-1 bonk-3 thud-1 thud-2 whoosh-2 whoosh-3 slime switch claps').split(' '));
-const AFTER = new Set('sigh laugh-man laugh-woman laugh-kid kids-laugh crowd-gasp crowd-cheer applause cough'.split(' ')); // an answer to the line, so it comes after it
+const AFTER = new Set('sigh sigh-man sigh-woman laugh-man laugh-woman laugh-kid kids-laugh gasp-man gasp-girl crowd-gasp crowd-cheer applause cough cough-woman'.split(' ')); // an answer to the line, so it comes after it
 
 const NOTHING = /^\W*(an? |the )?((complete|total|dead|sudden|deep|perfect|almost|awkward|long) )*((silen(ce|t)|nothing|none|no sounds?|stillness)\b(?! (but|except))|quiet\W*$)/i;
 const FAR = /\b(far|distant|distance|faint|faintly|muffled|outside|next door)\b/i;
@@ -71,9 +82,20 @@ const SOFT = /\b(soft|softly|gentle|gently|quiet|quietly|small|slight|light|ligh
 const HARD = /\b(loud|loudly|huge|big|heavy|hard|sharp|sudden)\b/i;
 const HOW = /\b(an?|the|his|her|its|their|of|on|in|at|to|from|that|which|is|are|it|he|she|they|very|sounds?|noise|far|away|distant|distance|faint\w*|muffled|outside|soft\w*|gent\w*|quiet\w*|small|slight\w*|light\w*|loud\w*|low|slow\w*|big|sudden\w*|again|once|twice|still)\b/gi;
 
-// What the plan of a scene wants to be heard, as recordings. does: what happens in the scene, for a word such as "pop" that doesn't say
-// what pops. Gives { play: [{ names, louder }], silent, all }, with all: whether nothing is left for the sound of the clip.
-export function recordingsFor(text, does = '') {
+// What the plan of a scene says about what is heard in it: { names, does, who, looks }, the words for the sound, what happens, who is there
+// and how the place looks. Null for a scene that nobody planned, or that the person changed so much that its plan isn't true any more.
+export function soundsIn(project, { plan, mine }) {
+  if (!plan || mine) return null;
+  const { sound, action, things = [], who = [], place } = plan;
+  const looks = (kind, name) => (project.assets ?? []).find((a) => a.kind === kind && a.name.toLowerCase() === name?.toLowerCase())?.description;
+  const all = (list) => list.filter(Boolean).join('. ');
+  return { names: sound, does: all([action, ...things.map((t) => t.what)]), who: all(who.flatMap((name) => [name, looks('character', name)])), looks: all([place, looks('place', place)]) };
+}
+
+// The recordings for that. does is for a word such as "pop" that doesn't say what pops, and who for "a sigh".
+// Gives { play: [{ names, louder }], silent, all }, with all: whether nothing is left for the sound of the clip.
+export function recordingsFor(sounds) {
+  const { names: text, does = '', who = '' } = sounds ?? {};
   const said = String(text ?? '').trim();
   if (NOTHING.test(said)) return { play: [], silent: true, all: true };
   // "A car horn, far away" is one part, because the second half only says how it sounds.
@@ -84,9 +106,9 @@ export function recordingsFor(text, does = '') {
   parts.forEach((part, i) => {
     const alone = part.replace(HOW, ' ').trim().split(/\s+/).length < 2; // "and then shatters" is about the thing before it
     const about = alone ? [parts.slice(0, i).join(' '), does].join(' ') : '';
-    const line = LIST.find(({ thing, sound, names }) => sound.test(part) && (!thing || thing.test(part) || thing.test(about)) && names.some((n) => known()[n]));
-    if (line) {
-      const names = line.names.filter((n) => known()[n]);
+    const line = LIST.find(({ thing, sound }) => sound.test(part) && (!thing || thing.test(part) || thing.test(about)));
+    const names = split(typeof line?.names === 'object' ? line.names[whose(part, does, who)] ?? line.names.any : line?.names).filter((n) => known()[n]);
+    if (names.length) {
       if (!play.some((p) => p.names[0] === names[0])) play.push({ names, louder: FAR.test(part) ? -8 : SOFT.test(part) ? -4 : HARD.test(part) ? 2 : 0 });
     } else if (!NOISE.test(part) && !NOTHING.test(part) && part.replace(HOW, ' ').trim()) left = true;
   });
@@ -164,14 +186,15 @@ async function loudOf(name, { file, kind }) {
   return measured.get(name);
 }
 
+// What sounds from all around, and not from one spot.
+const AROUND = new Set('rain-heavy rain-soft wind wind-soft leaves waves water-lap stream birds crickets gulls street kids-play murmur'.split(' '));
 // Below the voice, in dB: what everybody sees happening, other sounds, what goes on and on, and what is only behind it all.
 const BELOW = { seen: 5, hit: 8, loop: 14, behind: 19 };
 const ALONE = 4; // so much louder where nobody speaks
 const round = (v) => Math.round(v * 1000) / 1000;
 
 // The recordings of a whole film. shots: its scenes as cutFilm gets them, each with "sounds" when a plan says what is heard in it:
-// { names, does, looks }, the words for the sound, what happens and how the place looks, and "silent" when its clip has no sound. cuts:
-// from cutOf. voice: how loud the voice is, in LUFS, or null when nobody speaks in the whole film.
+// see soundsIn, and "silent" when its clip has no sound. cuts: from cutOf. voice: how loud the voice is, in LUFS, or null when nobody speaks in the whole film.
 // Gives { loops, hits, scenes }: the lists for layRecordings in recorded.js, and for every scene { own, play }: whether the clip's own
 // sound stays, and which recordings are heard.
 export async function recordingsIn(shots, cuts, { voice = null } = {}) {
@@ -185,12 +208,11 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
     const g = await gain(name, below, shots[i].spoken);
     const before = loops.find((l) => l.name === name && Math.abs(l.to - start) < 0.01);
     if (before) Object.assign(before, { to: round(start + seconds), gain: Math.min(before.gain, g) });
-    else loops.push({ name, gain: g, from: start, to: round(start + seconds) });
+    else loops.push({ name, gain: g, at: start, to: round(start + seconds), wide: AROUND.has(name) });
   };
   for (const [i, shot] of shots.entries()) {
-    const { names: wanted, does = '', looks = '' } = shot.sounds ?? {};
     if (!shot.sounds || shot.hush === 'all') { scenes.push({ own: !shot.hush, play: [] }); continue; }
-    const { play, silent, all } = recordingsFor(wanted, does);
+    const { play, silent, all } = recordingsFor(shot.sounds);
     const { start, seconds, from, voiceAt } = cuts[i];
     const spoken = shot.spoken ?? 0;
     const chosen = play.map(({ names, louder }) => { const name = names[i % names.length]; return { name, louder, seen: SEEN.has(name), ...known()[name] }; });
@@ -211,7 +233,7 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
       hits.push({ name: c.name, at: round(start + begins + c.hit), gain: await gain(c.name, (c.seen ? BELOW.seen : BELOW.hit) - c.louder, spoken), lasts: round(lasts), pan: 0 });
       heard.push(c.name);
     }
-    if (!silent) for (const name of behind(looks)) if (!heard.includes(name)) { await go(name, BELOW.behind, i); heard.push(name); }
+    if (!silent) for (const name of behind(shot.sounds.looks)) if (!heard.includes(name)) { await go(name, BELOW.behind, i); heard.push(name); }
     // Without any of it the scene would be dead silent, and nobody asked for that.
     if (!heard.length && !silent && !spoken) own = !shot.hush;
     scenes.push({ own, play: heard });

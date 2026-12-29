@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, NEWER, ONLY_WORLD, output, probe, quiet, underVoice, videoCodec } from './film.js';
+import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, loudnessOf, NEWER, ONLY_WORLD, output, probe, quiet, underVoice, videoCodec } from './film.js';
 import { narratorPython, pythonPath } from './local.js';
 import { recordingsIn } from './heard.js';
 import { findFaces } from './look.js';
@@ -108,14 +108,6 @@ async function facesIn(shots, workDir) {
 }
 
 // ---------- Sound ----------
-// How loud a file is, in LUFS. Null without any sound.
-export const loudnessOf = (file) => new Promise((resolve) => {
-  const child = spawn(FFMPEG(), ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let said = '';
-  child.stderr.setEncoding('utf8').on('data', (d) => { said = (said + d).slice(-4000); });
-  child.on('error', () => resolve(null));
-  child.on('close', () => { const i = said.match(/I:\s+(-?[\d.]+) LUFS(?![\s\S]*I:\s+-?[\d.]+ LUFS)/)?.[1]; resolve(i ? Number(i) : null); });
-});
 // The wind, steps and waves of the clips under a voice, and where nobody speaks: how loud at most, in LUFS, and how high their highest
 // peaks. The clips come in very different loudness. Theirs is the sound of the video model, which clicks and hisses, so it is only ever
 // made quieter.

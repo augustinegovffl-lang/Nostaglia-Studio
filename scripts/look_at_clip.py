@@ -90,9 +90,21 @@ def clothes(image, face):
     return [colours(image, face, *p) if p and face[1] + (p[1] + p[3]) / 2 * face[3] < height else None for p in parts]
 
 
+# The finder was made for photos. The face of a cartoon character is often only found in a smaller picture, so when there is none, it looks
+# at smaller ones too.
+SMALLER = [cv2.FaceDetectorYN.create(job["model"], "", (round(width * k), round(height * k)), SURE) for k in (0.94, 0.65)]
+
+
 def find(image):
     faces = finder.detect(image)[1]
-    return [] if faces is None else [[float(v) for v in f] for f in faces]
+    if faces is not None:
+        return [[float(v) for v in f] for f in faces]
+    for small in SMALLER:
+        w, h = small.getInputSize()
+        faces = small.detect(cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA))[1]
+        if faces is not None:
+            return [[float(v) * width / w for v in f[:14]] + [float(f[14])] for f in faces]
+    return []
 
 
 def biggest(faces):

@@ -8,11 +8,13 @@ import { execFileSync } from 'node:child_process';
 import { sandbox } from './helpers.js';
 
 const dir = sandbox();
-const { behind, hitIn, inWords, recordingsFor, recordingsIn, USED } = await import('../src/heard.js');
-const { library, SOUNDS } = await import('../src/mix.js');
+const { behind, hitIn, inWords, recordingsFor, recordingsIn, soundsIn, USED } = await import('../src/heard.js');
+const { decode, library, RATE, SOUNDS } = await import('../src/mix.js');
+const { layRecordings } = await import('../src/recorded.js');
 const { withoutNoise } = await import('../src/production/words.js');
 const at = (name) => path.join(dir, name);
-const names = (text, does) => recordingsFor(text, does).play.map((p) => p.names[0]);
+const heard = (names, does, who) => recordingsFor({ names, does, who });
+const names = (...said) => heard(...said).play.map((p) => p.names[0]);
 
 test('every recording that can be asked for is there, was given away by its maker, and says what it is', () => {
   const all = library();
@@ -30,21 +32,42 @@ test('what writers ask for becomes a recording', () => {
     'splash': 'splash-2', 'gentle creak': 'creak-wood', 'footsteps on wood': 'steps-wood', 'brush on wood': 'scrub', 'quiet breathing': 'breath', 'humming voices': 'murmur', 'gentle rain': 'rain-soft', 'soft wind': 'wind-soft',
     'soft sigh': 'sigh', 'lapping water': 'water-lap', 'dripping water': 'drip', 'rustling leaf': 'leaves', 'soft scraping': 'scrape', 'glass that clinks softly': 'clink', 'a clock that ticks': 'clock', 'one pair of hands that claps': 'claps',
     'glass that shatters on the floor': 'glass-1', 'a phone rings in the distance': 'phone', 'steps on dry leaves': 'steps-leaves', 'the engine coughs to life': 'engine-start', 'a man coughs': 'cough', 'nothing but the wind': 'wind-soft', 'thunder': 'thunder',
-  })) assert.deepEqual([names(text), recordingsFor(text).all], [[wanted], true], text);
+  })) assert.deepEqual([names(text), heard(text).all], [[wanted], true], text);
   // Two sounds, and a word that is about the thing before it.
   assert.deepEqual(names('glass that slides over cloth, and then shatters'), ['slide-glass', 'glass-1']);
   assert.deepEqual(names('a small engine, and glass that breaks far away'), ['engine', 'glass-1']);
   // What pops is said by what happens.
   assert.deepEqual([names('loud pop'), names('loud pop', 'The bubble gum bursts over his nose.')], [['pop'], ['balloon-pop']]);
   // How it sounds decides how loud it is.
-  const louder = (text) => recordingsFor(text).play.at(-1).louder;
+  const louder = (text) => heard(text).play.at(-1).louder;
   assert.ok(louder('a car horn, far away') < louder('a soft car horn') && louder('a soft car horn') < louder('a car horn') && louder('a car horn') < louder('a loud car horn'));
 });
 
+test('nobody sighs, laughs or coughs with the voice of somebody else', () => {
+  const [elias, rosa, otto] = ['Elias. a man in his seventies, grey cap, round glasses', 'Rosa. a woman of about forty, blue coat', 'Otto. a small green snail'];
+  assert.deepEqual([elias, rosa, otto, `${elias}. ${rosa}`].map((who) => names('a soft sigh', 'The head sinks.', who)[0]), ['sigh-man', 'sigh-woman', 'sigh', 'sigh']);
+  assert.deepEqual([elias, rosa, 'Tim. a boy of eight'].map((who) => names('quiet laughter', '', who)[0]), ['laugh-man', 'laugh-woman', 'laugh-kid']);
+  assert.deepEqual([names('coughing', '', rosa), names('a sharp gasp', '', elias), names('the crowd gasps', '', elias)], [['cough-woman'], ['gasp-man'], ['crowd-gasp']]);
+  // The sound itself says it best, and what happens says it better than who is there.
+  assert.deepEqual([names('a woman sighs', 'He turns away.', elias), names('a sigh', 'She looks at the empty chair.', `${elias}. ${rosa}`)], [['sigh-woman'], ['sigh-woman']]);
+  // Nobody recorded a woman who screams, so the clip keeps its own sound.
+  assert.deepEqual(heard('a loud scream', '', rosa), { play: [], silent: false, all: false });
+});
+
+test('what is heard in a scene comes from its plan, with the looks of who and what is in it', () => {
+  const project = { assets: [{ kind: 'character', name: 'Elias', description: 'a man in his seventies' }, { kind: 'place', name: 'the lake', description: 'a grey lake at night' }] };
+  const plan = { sound: 'a soft sigh', action: 'The boat turns slowly.', things: [{ what: 'a blue boat', where: 'on the water' }], who: ['elias'], place: 'The Lake' };
+  const sounds = soundsIn(project, { plan });
+  assert.deepEqual(sounds, { names: 'a soft sigh', does: 'The boat turns slowly.. a blue boat', who: 'elias. a man in his seventies', looks: 'The Lake. a grey lake at night' });
+  assert.deepEqual([recordingsFor(sounds).play[0].names, behind(sounds.looks)], [['sigh-man'], ['water-lap', 'crickets']]);
+  // Somebody wrote this scene new, so its old plan says nothing about it.
+  assert.deepEqual([soundsIn(project, { plan, mine: true }), soundsIn(project, {}), recordingsFor(null).play], [null, null, []]);
+});
+
 test('silence is silence, a hum is not missed, and what nobody recorded stays with the clip', () => {
-  for (const text of ['silence', 'Complete silence.', 'nothing', 'silent pop']) assert.deepEqual(recordingsFor(text), { play: [], silent: true, all: true }, text);
-  for (const text of ['humming electricity', 'whirring projector', 'crackling', 'static', '']) assert.deepEqual(recordingsFor(text), { play: [], silent: false, all: true }, text);
-  for (const text of ['a soft paw on wood', 'soft cloth on glass', 'a kettle whistles', 'rain, and a kettle that whistles']) assert.equal(recordingsFor(text).all, false, text);
+  for (const text of ['silence', 'Complete silence.', 'nothing', 'silent pop']) assert.deepEqual(heard(text), { play: [], silent: true, all: true }, text);
+  for (const text of ['humming electricity', 'whirring projector', 'crackling', 'static', '']) assert.deepEqual(heard(text), { play: [], silent: false, all: true }, text);
+  for (const text of ['a soft paw on wood', 'soft cloth on glass', 'a kettle whistles', 'rain, and a kettle that whistles']) assert.equal(heard(text).all, false, text);
   // The video model isn't told about noise either.
   assert.deepEqual(['humming electricity', 'rain and a buzzing lamp', 'crackling, a door that slams', 'soft wind'].map(withoutNoise), ['', 'rain', 'a door that slams', 'soft wind']);
 });
@@ -94,12 +117,24 @@ test('what breaks is heard when it breaks, and nothing takes its place when nobo
 test('what goes on behind several scenes does not start again, and steps back behind the voice', async () => {
   const four = [scene('birds'), scene('soft wind'), scene('silence'), scene('soft wind', { spoken: 0 })];
   const { loops, scenes } = await recordingsIn(four, cuts, { voice: -18 });
-  assert.deepEqual(loops.map((l) => [l.name, l.from, l.to]), [['birds', 0, 6], ['wind-soft', 3, 6], ['wind-soft', 9, 12], ['birds', 9, 12]]);
+  assert.deepEqual(loops.map((l) => [l.name, l.at, l.to]), [['birds', 0, 6], ['wind-soft', 3, 6], ['wind-soft', 9, 12], ['birds', 9, 12]]);
   assert.deepEqual(scenes.map((s) => s.play), [['birds'], ['wind-soft', 'birds'], [], ['wind-soft', 'birds']]);
   assert.ok(scenes.every((s) => !s.own), 'no sound of the video model is left');
   assert.ok(loops[2].gain > loops[1].gain, 'where nobody speaks it may be a little louder');
   const quieter = await recordingsIn(four, cuts, { voice: -28 });
   assert.ok(Math.abs(loops[1].gain - quieter.loops[1].gain - 10) < 0.2, 'a quiet voice has a quiet world');
+});
+
+test('a clock ticks in one spot, and the wind is all around', async () => {
+  const { loops } = await recordingsIn([scene('a clock that ticks'), scene('silence'), scene('soft wind'), scene('silence')], cuts, { voice: -18 });
+  const target = at('laid.wav');
+  await layRecordings({ seconds: 12, loops: loops.filter((l) => ['clock', 'wind-soft'].includes(l.name)), target });
+  const x = await decode(target, { channels: 2 });
+  // How loud it is from one second to another, and how much the two sides differ.
+  const between = (from, to) => { let [all, off] = [0, 0]; for (let i = from * RATE; i < to * RATE; i += 1) { all += x[2 * i] ** 2 + x[2 * i + 1] ** 2; off += (x[2 * i] - x[2 * i + 1]) ** 2; } return [all / RATE, off / (all || 1)]; };
+  const [clock, none, wind, after] = [[0, 3], [3, 6], [6, 9], [9, 12]].map(([from, to]) => between(from, to));
+  assert.ok(clock[0] > 1e-5 && wind[0] > 1e-5 && none[0] < clock[0] / 1000 && after[0] < wind[0] / 1000, 'each one is only heard in its own scene');
+  assert.ok(clock[1] < 0.001 && wind[1] > 0.1, `${clock[1]} ${wind[1]}`);
 });
 
 test('somebody who does not want the sound of a clip gets only recordings, and after that only the voice', async () => {

@@ -114,16 +114,18 @@ Outside `day morning golden dusk night rain snow`. In `snow` the roofs, gardens 
 
 ## Sounds
 
-78 recordings in `town/sounds/library.json`, each with what it is, how long and where its loudest moment sits.
+156 recordings in `town/sounds/library.json`, each with what it is, how long and where its loudest moment sits.
 
 - Moves of the camera: `whoosh-1..3 whoosh-low whip`
 - Hits: `impact-low thud-1..2 metal-smash car-hit glass-1..3 bonk-1..3 slap rattle-1..2 pop`
-- Water and weather: `splash-1..3 rain-heavy rain-soft thunder wind`
-- Cars: `car-alarm car-horn car-pass bus-pass bus-stop air-brake engine-start tractor siren`
-- Places: `town-morning street birds crickets kids-play playground`
-- People: `kids-laugh laugh-kid kids-woah crowd-gasp crowd-cheer scream-1..2 sigh huss-1..3`
-- Animals: `dog goose cow cat pigeon`
-- Small things: `crunch-1..3 pencil-1..2 rip-1..2 slime squeak-1..2 ding coins cash-register switch lights-on door-slam knock`
+- Water and weather: `splash-1..3 rain-heavy rain-soft thunder wind wind-soft leaves waves water-lap stream drip tap pour toilet fire`
+- Cars, trains and planes: `car-alarm car-horn car-pass bus-pass bus-stop air-brake engine-start engine motorbike tractor train plane siren`
+- Places: `town-morning street birds crickets kids-play playground murmur church-bell fireworks`
+- People: `kids-laugh laugh-kid laugh-man laugh-woman kids-woah crowd-gasp gasp-man gasp-girl crowd-cheer applause claps scream-1..2 sigh sigh-man sigh-woman cough cough-woman breath snore gulp baby huss-1..3`
+- Animals: `dog goose duck rooster cow whinny cat purr cat-hiss pigeon gulls frog`
+- Small things: `crunch-1..3 pencil-1..2 rip-1..2 slime squeak-1..2 ding coins cash-register switch lights-on door-slam door-open creak-door creak-wood knock drawer clock hand-bell phone typing typewriter camera paper keys zipper clink dishes slide-glass scrub scrape frying balloon-pop`
+- Machines and tools: `vacuum sewing hammer saw`
+- Walking and carrying: `step-dirt-1..5 steps-dirt steps-wood steps-street steps-snow steps-leaves steps-stairs slosh-1..3 can-touch can-handle`
 - Comedy: `whistle-fall record-scratch drum-roll`
 
 A cue: `{ "play": "thud-1", "at": "lands", "gain": -6 }`. The loudest moment lands on `at`; `"hit": false` starts there instead. More: `pan` (-1 left to 1 right), `pitch`, `far` (0 to 1), `lasts`, `loop`, `in`, `out`, `over` (rings on into the next shot), `fall` and `swell` (gain from, to), `skip`. A cue that comes after the end of its shot is left out.

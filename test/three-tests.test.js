@@ -86,7 +86,7 @@ test('one button makes the tests, next to the same seconds from before, and meas
     if (now && !['queued', 'running'].includes(now.status)) {
       assert.equal(now.status, 'done', now.error);
       const p = (await call('GET', `/api/projects/${gaming.id}`)).body;
-      if (!p.toApprove.length) { assert.equal(p.oneTake?.next, 'over'); break; }
+      if (!p.toApprove.length) { assert.equal(p.oneTake?.next, 'near'); break; }
       await call('POST', `/api/projects/${gaming.id}/parts/approve`, {});
     }
     await new Promise((r) => { setTimeout(r, 60); });
@@ -108,7 +108,7 @@ test('one button makes the tests, next to the same seconds from before, and meas
   try {
     const from = comfy.log.length;
     // Somebody filmed the first part themselves just before. The tests wait for it, and don't film it once more.
-    assert.equal((await call('POST', `/api/projects/${gaming.id}/runs`, { kind: 'take', sceneId: 'over' })).status, 202);
+    assert.equal((await call('POST', `/api/projects/${gaming.id}/runs`, { kind: 'take', sceneId: 'near' })).status, 202);
     assert.equal((await call('POST', '/api/tests', { what: 'start', only: 'gaming' })).status, 200);
     await until((now) => now.running?.step === 'Finishing what was started before' || !now.running, 'the tests to wait');
     await until((now) => !now.running, 'the gaming test');
@@ -214,6 +214,12 @@ test('only a person says that a test is better, and a new size is only used afte
   const { body } = await call('PUT', '/api/tests/gaming', { verdict: 'worse', note: '  the arm  looks odd ' });
   assert.deepEqual([body.tests[1].verdict, body.tests[1].note], ['worse', 'the arm looks odd']);
   assert.equal(body.tests[2].waits, null);
+  // Made again, both parts are filmed anew, and it stands next to what they saw last time.
+  const was = fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'tests', 'gaming-after.mp4'));
+  assert.equal((await call('POST', '/api/tests', { what: 'start', only: 'gaming' })).status, 200);
+  const again = (await until((now) => !now.running, 'the second round')).tests[1];
+  assert.deepEqual([again.error, again.again, again.verdict, again.before, again.tries, again.earlier], [null, true, null, '/files/tests/gaming-last.mp4', [1, 1], false]);
+  assert.ok(was.equals(Buffer.from(await (await fetch(base + again.before)).arrayBuffer())));
   const size = (quality, seconds) => ({ quality, seconds, detail: 1, strained: false, unsteady: false });
   const sizes = [size('full', 60), size('crisp', 70), size('sharp', 100), size('fine', 200)];
   keepSizes({ sizes, best: 'sharp', proof: null });

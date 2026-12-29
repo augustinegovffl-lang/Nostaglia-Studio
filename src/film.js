@@ -19,6 +19,8 @@ export const ENDING = 2.6;
 // How loud a finished video is, in LUFS: as loud as others where somebody speaks or music plays. Wind as loud as a voice would be noise.
 export const LIKE_OTHERS = -14;
 export const ONLY_WORLD = -20;
+// How loud the wind and the steps are under a narrator.
+const UNDER = -26;
 export const FINISH = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
 export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 // Pictures from a browser are full range and in the older colour system. Video apps expect the other one, so without this
@@ -55,6 +57,18 @@ export async function probe(file) {
   const [pictures, seconds] = (film?.avg_frame_rate ?? '0/0').split('/').map(Number);
   return { seconds: Number(info.format?.duration) || 0, audio: (info.streams || []).some((s) => s.codec_type === 'audio'), video: !!film, width: film?.width, height: film?.height, fps: pictures / seconds || null };
 }
+
+// How loud a file is, in LUFS. Null without any sound. from: what else FFmpeg needs to know to read it.
+export const loudnessOf = (file, { from = [], cwd } = {}) => new Promise((resolve) => {
+  const child = spawn(FFMPEG(), ['-hide_banner', '-nostats', ...from, '-i', file, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.setEncoding('utf8').on('data', (d) => { said = (said + d).slice(-4000); });
+  child.on('error', () => resolve(null));
+  child.on('close', () => { const i = Number(said.match(/I:\s+(-?[\d.]+) LUFS(?![\s\S]*I:\s+-?[\d.]+ LUFS)/)?.[1] ?? NaN); resolve(i > -69 ? i : null); });
+});
+// Brings a whole sound to a loudness with one fixed step, so that nothing is pumped up in the quiet moments, and holds back the peaks.
+// raise: by how many dB it may become louder. What the video model makes crackles and hisses, so on its own it only ever gets quieter.
+const levelled = (loud, { goal, raise = 0, peak }) => `volume=${(loud === null ? 0 : Math.max(-20, Math.min(raise, goal - loud))).toFixed(1)}dB,alimiter=limit=${peak}:level=false`;
 
 // Turn any recording the browser or phone makes into a clean, even voice track.
 export const cleanVoice = (source, target) =>
@@ -243,8 +257,8 @@ function finishing({ tone, sway = 'none', kind = 'stand', finish }) {
 }
 
 // Slowly zoom in or out of a picture, a different way each time. Working at double size keeps it smooth.
-function moveStill(i, frames) {
-  const { width, height, fps } = FILM;
+function moveStill(i, frames, fps) {
+  const { width, height } = FILM;
   const p = `on/${Math.max(1, frames - 1)}`;
   const zoom = i % 2 ? `${1 + ZOOM}-${ZOOM}*${p}` : `1+${ZOOM}*${p}`;
   const side = ['0.5', '0.25', '0.75'][i % 3];
@@ -267,11 +281,13 @@ export async function videoCodec(use = 'final') {
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. frames: how many a clip has, when its sound is a
 // little longer than its pictures. Returns warnings for parts that had to be left out.
 // fades: whether it comes out of black and goes back into it. quick: only to look at for now.
-export async function joinFilm({ shots, narrator = null, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', fades: soft = true, quick = false, workDir, target, plain, onStep = () => {} }) {
+// fps: how many pictures a second it gets. A shot that has fewer says so in its own fps.
+// soundtrack: a sound for the whole film, as long as the film. Then none of the clips' own sound is heard.
+export async function joinFilm({ shots, narrator = null, story = false, effects = false, captions, music, tune: builtIn = 'none', musicLevel = 'quiet', fades: soft = true, quick = false, fps = FILM.fps, soundtrack = null, workDir, target, plain, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
   const warnings = new Set();
-  const { width, height, fps } = FILM;
+  const { width, height } = FILM;
   const codec = await videoCodec(quick ? 'quick' : 'final');
   const pace = story ? PACE.story : PACE.memory;
   const whoosh = story && effects;
@@ -288,10 +304,12 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
   const parts = [];
   let total = 0;
   let spokenAt = [];
+  // A clip that carries on from the one before starts with that one's last picture, which was just seen.
+  const seen = (shot) => (shot.after ? 1 / (shot.fps ?? fps) : 0);
   const starts = []; // the second at which each shot begins
   if (narrator) {
     const lengths = [];
-    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds - (shot.after ? 1 / fps : 0)) * fps - 0.01) / fps);
+    for (const shot of shots) lengths.push(Math.ceil((shot.still ? shot.seconds : (await probe(shot.clip)).seconds - seen(shot)) * fps - 0.01) / fps);
     const { at, last } = narrator.place(narrator.voices.map((v) => v?.seconds || 0), lengths);
     spokenAt = narrator.voices.map((v, i) => v && { file: v.file, at: at[i] }).filter(Boolean);
     shots.at(-1).least = last;
@@ -304,8 +322,8 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       onStep(i);
       const clip = shot.still ? { seconds: 0, audio: false } : await probe(shot.clip);
       if (shot.frames) clip.seconds = shot.frames / fps;
-      // A clip that carries on from the one before starts with that one's last picture, which was just seen.
-      const skip = shot.after ? 1 / fps : 0;
+      if (soundtrack) clip.audio = false;
+      const skip = seen(shot);
       clip.seconds = Math.max(0, clip.seconds - skip);
       const speech = shot.voice;
       const spoken = speech ? pace.lead + (await probe(speech)).seconds + pace.tail : 0;
@@ -340,8 +358,8 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       const add = (...args) => { inputs.push(...args); return inputs.filter((a) => a === '-i').length - 1; };
       const fades = story || !soft ? [] : [i === 0 && 'fade=t=in:d=0.4', i === shots.length - 1 && `fade=t=out:st=${(seconds - 0.6).toFixed(3)}:d=0.6`].filter(Boolean);
       let picture = shot.still
-        ? `[0:v]${moveStill(i, frames)},setsar=1`
-        : `[0:v]fps=${fps}${skip ? ',trim=start_frame=1,setpts=PTS-STARTPTS' : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
+        ? `[0:v]${moveStill(i, frames, fps)},setsar=1`
+        : `[0:v]fps=${fps}${skip ? `,trim=start_frame=${Math.round(skip * fps)},setpts=PTS-STARTPTS` : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
       if (shot.finish) picture += finishing({ ...shot.finish, sway: shot.still ? 'none' : shot.finish.sway });
       // The magic word hits the picture too: it jumps closer and shakes until the word is over.
       const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
@@ -359,7 +377,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9}${skip ? `,atrim=start=${skip.toFixed(4)},asetpts=PTS-STARTPTS` : ''},afade=t=in:d=${shot.after ? '0.6:curve=qsin' : 0.05}${fadeOut},apad,atrim=duration=${seconds}[n]`);
       const mix = ['[n]'];
       // The sound of the clip before fades out under this one, played backwards from the join, so the wind has no gap either.
-      const old = shot.after && await probe(shot.after);
+      const old = shot.after && !soundtrack && await probe(shot.after);
       if (old?.audio) {
         filters.push(`[${add('-sseof', '-0.7', '-i', shot.after)}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9},areverse,afade=t=out:d=0.6:curve=qsin,apad,atrim=duration=${seconds}[before]`);
         mix.push('[before]');
@@ -374,26 +392,34 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
         mix.push(`[w${n}]`);
       });
       filters.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first[a]`);
-      const part = `part-${i}.mkv`;
+      const part = `part-${i}.mov`;
       await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]',
         ...codec, ...COLOUR_TAGS, '-r', String(fps), '-c:a', 'pcm_s16le', part], { cwd: workDir, timeoutMs: 600000 });
       parts.push(part);
     }
 
     onStep(shots.length);
-    fs.writeFileSync(path.join(workDir, 'parts.txt'), parts.map((p) => `file '${p}'`).join('\n'));
-    // A narrator who almost whispers must not be pumped up, and neither must the silence after him.
-    const even = spokenAt.length ? 'anull' : `loudnorm=I=${tune || shots.some((s) => s.voice) ? -15 : ONLY_WORLD}:TP=-1.5:LRA=11,aresample=48000`;
+    const now = (files) => fs.writeFileSync(path.join(workDir, 'parts.txt'), files.map((p) => `file '${p}'`).join('\n'));
+    now(parts);
+    if (soundtrack) {
+      const fades = soft ? `afade=t=in:d=0.4,afade=t=out:st=${Math.max(0, total - 0.8).toFixed(3)}:d=0.8,` : '';
+      await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', '-i', soundtrack, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', `aresample=48000,aformat=channel_layouts=stereo,${fades}apad,atrim=duration=${total}`, '-c:a', 'pcm_s16le', 'heard.mov'], { cwd: workDir, timeoutMs: 600000 });
+      now(['heard.mov']);
+    }
+    // A narrator who almost whispers must not be pumped up, and neither must the silence after him. A soundtrack is as loud as it should be.
+    const loud = await loudnessOf('parts.txt', { from: ['-f', 'concat'], cwd: workDir });
+    const spoken = shots.some((s) => s.voice);
+    const even = spokenAt.length || soundtrack ? 'anull' : levelled(loud, { goal: spoken ? -15 : ONLY_WORLD, raise: spoken ? 12 : 0, peak: 0.84 });
     if (spokenAt.length) {
       // The wind and the footsteps stay clearly there, and only step back a little while he speaks.
       const voices = spokenAt.map((v, i) => `[${i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(v.at * 1000)}:all=1[v${i}]`);
       const all = spokenAt.map((_, i) => `[v${i}]`).join('');
       await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', ...spokenAt.flatMap((v) => ['-i', v.file]), '-filter_complex',
         `${voices.join(';')};${all}amix=inputs=${spokenAt.length}:normalize=0:duration=longest,volume=3dB,apad,atrim=duration=${total},asplit[voice][key];`
-        + '[0:a]loudnorm=I=-26:TP=-6:LRA=9,aresample=48000[world];[world][key]sidechaincompress=threshold=0.02:ratio=2:attack=80:release=700[low];'
+        + `[0:a]${levelled(loud, { goal: UNDER, raise: soundtrack ? 6 : 0, peak: 0.5 })}[world];[world][key]sidechaincompress=threshold=0.02:ratio=2:attack=80:release=700[low];`
         + '[voice][low]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=0.85:level=false[a]',
-        '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', 'spoken.mkv'], { cwd: workDir, timeoutMs: 600000 });
-      fs.writeFileSync(path.join(workDir, 'parts.txt'), "file 'spoken.mkv'");
+        '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', 'spoken.mov'], { cwd: workDir, timeoutMs: 600000 });
+      now(['spoken.mov']);
     }
     const args = [...quiet, '-f', 'concat', '-i', 'parts.txt'];
     if (tune) {

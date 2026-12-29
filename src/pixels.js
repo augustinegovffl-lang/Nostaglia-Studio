@@ -211,7 +211,7 @@ async function inLightOf(picture, reference, size = USUAL) {
   }
   return { pixels, out };
 }
-export const matchLight = async (picture, reference, target) => write((await inLightOf(picture, reference)).out, target);
+export const matchLight = async (picture, reference, target, size = USUAL) => write((await inLightOf(picture, reference, size)).out, target, size);
 
 // The same mood for a picture that shows the place from another distance, so that nothing in it is where it was. Only how dark, how
 // red and how blue it is altogether moves towards the place, and not all the way, or faces would lose their colours.

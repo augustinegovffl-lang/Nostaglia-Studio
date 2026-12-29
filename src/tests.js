@@ -133,13 +133,18 @@ async function makeGaming() {
   const versionsOf = (part) => look().oneTake?.parts?.[part.id]?.versions ?? [];
   const old = new Set(describeTake(look()).parts.flatMap(versionsOf).map((v) => v.file));
   const triesOf = (part) => versionsOf(part).filter((v) => !old.has(v.file));
-  // The first two parts are 10 seconds. What was filmed already is not filmed again, unless the hero wears the wrong clothes in it.
-  const missing = async () => { await over(id); return describeTake(look()).parts.slice(0, 2).find((p) => !p.clip || p.undressed); };
+  // The first two parts are 10 seconds. What was filmed already is not filmed again, unless the hero wears the wrong clothes in it, or
+  // somebody saw both of them and was not happy.
+  const firstTwo = () => describeTake(look()).parts.slice(0, 2);
+  const needed = (p) => !p.clip || p.undressed;
+  if (saved().gaming.anew === true) save('gaming', { anew: firstTwo().some(needed) ? [] : firstTwo().map((p) => p.id) });
+  const missing = async () => { await over(id); return firstTwo().find((p) => needed(p) || saved().gaming.anew?.includes(p.id)); };
   const filmed = [];
   for (let part; (part = await missing());) {
     if (filmed.includes(part.id)) throw new Error('One part could not be filmed.');
     filmed.push(part.id);
     await work(id, { kind: 'take', sceneId: part.id });
+    save('gaming', { anew: (saved().gaming.anew || []).filter((p) => p !== part.id) });
     // The next part would only go on with what is wrong, so a person decides first.
     const { note } = describeTake(look()).parts.find((p) => p.id === part.id);
     if (note) throw Object.assign(new Error(`The part "${part.title}" is not right after ${triesOf(part).length} tries. ${note} Look at it under your video. You can film it again there, or go on with it as it is.`), { doubt: true });
@@ -158,8 +163,8 @@ async function makeGaming() {
 }
 
 async function cartoonProject() {
-  const id = saved().cartoon?.project;
-  if (id && store.getProject(id)?.scenes.length) return id;
+  const { project: id, anew } = saved().cartoon ?? {};
+  if (id && !anew && store.getProject(id)?.scenes.length) return id;
   const start = startIn({ mode: 'cartoon', options: { look: 'clay' } });
   const options = withSetup(sanitizeOptions(start.options), start.setup);
   if (options.voice === 'first') options.voice = voiceFor(kindOf({ options, setup: start.setup }));
@@ -169,7 +174,7 @@ async function cartoonProject() {
   await work(project.id, { kind: 'write' });
   const written = store.getProject(project.id);
   store.saveProject({ ...written, title, notice: null, scenes: written.scenes.slice(0, 3) });
-  save('cartoon', { project: project.id });
+  save('cartoon', { project: project.id, anew: false });
   return project.id;
 }
 async function makeCartoon() {
@@ -228,6 +233,16 @@ export function stopTests() {
   // What somebody started before the tests goes on.
   if (now.works && activeRun(now.works)) stopRun(now.works);
 }
+// Somebody was not happy with a test. Made again, it stands next to what they saw last time, and not next to the old video. Nothing
+// that they didn't like is used again, unless this round only goes on where it stopped with an error.
+function lastTime(id) {
+  const { after, verdict, error } = saved()[id] ?? {};
+  if (!TESTS[id] || verdict !== 'worse' || !after || !fs.existsSync(path.join(testsDir(), after))) return null;
+  if (!error) save(id, { anew: true });
+  const last = `${id}-last.mp4`;
+  fs.copyFileSync(path.join(testsDir(), after), path.join(testsDir(), last));
+  return last;
+}
 async function makeAll(ids) {
   try {
     await restEyes(true);
@@ -237,8 +252,9 @@ async function makeAll(ids) {
       const watch = watchMemory();
       const began = Date.now();
       try {
+        const last = lastTime(id);
         const made = await MAKE[id]();
-        save(id, { ...made, error: null, doubt: false, took: Math.round((Date.now() - began) / 1000), mac: await watch(), at: new Date().toISOString(), verdict: null });
+        save(id, { ...made, again: !!last, ...(last && { before: last }), error: null, doubt: false, took: Math.round((Date.now() - began) / 1000), mac: await watch(), at: new Date().toISOString(), verdict: null });
       } catch (err) {
         await watch();
         if (err.stopped) return;

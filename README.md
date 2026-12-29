@@ -70,7 +70,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 
 ## Three short tests
 
-**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. You say whether a test is better, never the app.
+**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
 
 ## Who writes the script
 
@@ -129,11 +129,13 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **One picture first.** **Make one test picture** makes a single scene with your original pictures at their largest and a locked seed, and stops. It shows the time, the most memory used, the pictures the model received and all settings, next to your own pictures. **Save the report as a picture** puts all of that into one file.
 - **More control** has the ready-made story, which you can turn off, the seed, the size of the references, and redrawing the character first, which is off.
 - **Near and far.** How far away the hero is said to be decides how close the camera comes, up to an intimate close-up. It stays one place, so the takes still flow.
-- **One take, five seconds at a time.** The whole film grows out of the first picture. The first clip starts on it, and every other clip on the last moment of the one before, so there is one place, one hero and no cut. After every five seconds you decide: film the next ones, film them again, say what should happen, go back to an earlier version, or finish the film there.
+- **You see the film before it is filmed.** You walk up to the hero, who can't believe it, gets the can, thanks you and waves goodbye. The app first paints the picture that each of these parts ends on, one out of the other and all out of the first one. So the place, the car and the hero are the same in all of them, and you can have one painted again before anything is filmed.
+- **One take, five seconds at a time.** The first clip starts on the first picture, and every other clip on the last moment of the one before, so there is one place, one hero and no cut. Each of them ends on its painted picture, so the video model never has to make up how something looks. After every five seconds you decide: film the next ones, film them again, say what should happen, go back to an earlier version, or finish the film there.
+- **The camera walks, and the hero stays.** Video models are good at moving a camera and bad at somebody who climbs out of a car: doors vanish and legs jump. In the older way to tell it the hero does come over to you. A film that began like that is still there, one press away.
 - **The app looks first.** It watches every clip on your Mac and films it again when a stranger walks in, the place jumps, hardly anything moves, the can disappears or only pops up, or the hero changes or wears the wrong clothes. After three clips it stops, keeps the best one and tells you what is wrong with it. When it can't tell, it says that too.
-- **The right clothes.** Somebody who sits in a car hardly shows any clothes, so the video model makes them up. The app compares them with your picture of the whole character. When they are others, it paints the last moment of the clip once more with the right ones, puts the face from the film back, and films the clip again towards that picture. If the painting takes over more than the clothes, such as the flat look of a drawing, the app paints it from your words alone, so say in **References** what the character wears.
-- **Smooth movement.** The video model often draws a cartoon character as in stop motion, with every picture shown twice. The app draws the missing ones in between, in every mode. A film in one take from before it could do that becomes smooth when you open it.
-- **The same wind in every part.** The video model makes some clips much quieter than others. The app makes their quiet moments equally loud, so nobody hears where two parts meet.
+- **The right clothes.** When the hero comes over to you out of a car, hardly any clothes can be seen at first, so the video model makes them up. The app compares them with your picture of the whole character. When they are others, it paints the last moment of the clip once more with the right ones, puts the face from the film back, and films the clip again towards that picture. If the painting takes over more than the clothes, such as the flat look of a drawing, the app paints it from your words alone, so say in **References** what the character wears.
+- **Smooth movement.** The video model often draws a cartoon character as in stop motion, with every picture shown twice. The app draws the missing ones in between, in every mode, and evens out steps that are too short or too long. A film in one take gets 48 pictures a second. One from before the app could do all this becomes smooth when you open it.
+- **Recorded sound.** The sound that the video model makes crackles, above all when somebody breathes. So a film in one take is heard with real recordings instead: a soft wind from the first second to the last, your steps while you walk, and the can in your hand.
 - **Your hand is never filmed.** The hand with the can is laid over the finished clip until the hero takes the can, so it can't change, vanish or turn into something else. It goes down with the can when the hero bends down for it, and is gone before the hero comes up with it, so there are never two. When something is wrong with the clip in which the hero takes it, the app films the next one backwards: the hero puts the can away, and the clip is turned around.
 - **The older way** makes one clip from picture to picture, for all scenes. It is still there under **Your pictures, shots and settings**, and videos with your own written scenes ("Scene 1: …") use it.
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
@@ -266,10 +268,13 @@ src/direct.js        The scene editor: prompts for acting and camera, and when t
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
 src/alone.js         The "Only on this Mac" switch
 src/one-take.js      Gaming nostalgia in one take: films it part by part out of one picture, and joins what is there
-src/one-take-story.js What happens in each part, and how the video model is told
+src/one-take-story.js What happens in each part, and how the video model and the picture model are told
+src/key-pictures.js  Paints the picture that each part ends on, and keeps from it only what should be new
+src/take-sound.js    What is heard in a film in one take: the wind, your steps and the can
+src/recorded.js      Puts recordings together into the sound of a film, each on its exact moment
 src/clip-check.js    Watches a finished clip for strangers, jumps, wrong clothes and a changed hero (scripts/look_at_clip.py finds the faces)
-src/smooth.js        Finds pictures in a clip that only repeat the one before, and has them drawn anew (scripts/smooth_clip.py)
-src/hand.js          Lays the viewer's hand over a finished clip, and keeps its light the same as in the picture
+src/smooth.js        Finds pictures in a clip that come too early or too late, and has them drawn anew (scripts/smooth_clip.py)
+src/hand.js          Lays the viewer's hand and steps over a finished clip, and keeps its light the same as in the picture
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
 src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
 src/voices.js        Which voice speaks in which kind of video, and what happens when it can't
@@ -295,7 +300,7 @@ src/video.js         FFmpeg helpers and the coloured card test
 src/storage.js       JSON files in the data folder
 scripts/             Python helpers, run with the AI tools' own Python
 scripts/town/        The same work from the Terminal, one step at a time
-town/                Episodes, the standard numbers (settings.json) and 78 sound effects
+town/                Episodes, the standard numbers (settings.json) and 156 recorded sounds
 public/              The page (HTML, CSS, plain JS, no build step)
   film/              The Film town engine: people, animals, moves, faces, rooms, streets, light, camera, captions
   ideas-page.js      The examples of the start page. Each has a clip and a first picture in ideas/, own work only, never game artwork
@@ -328,8 +333,8 @@ test/                node:test tests
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |
 | GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options, episode }`, delete |
 | GET | `/api/projects/:id/film` | The timed plan of a Film town video, for the page to draw |
-| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join`, `take`, `fix` (what was noted in the review), `sheet` (a new clean picture of a character) or `look` (Gemma's hints). A `take` films one part of a film in one take, and `sceneId` is that part, `join`, `finish`, or `smooth` for clips from before the app made their movement smooth. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
-| PUT | `/api/projects/:id/take` | A film in one take: `{ id, say }` for your own words, `{ id, file }` for another version, `{ goOn }` to film the rest by itself |
+| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join`, `take`, `fix` (what was noted in the review), `sheet` (a new clean picture of a character) or `look` (Gemma's hints). A `take` films one part of a film in one take, and `sceneId` is that part, `join`, `finish`, `aims` for the pictures that are still missing, `aim-` and a part to paint its picture again, or `smooth` for clips from before the app made their movement and sound better. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
+| PUT | `/api/projects/:id/take` | A film in one take: `{ id, say }` for your own words, `{ id, file }` for another version, `{ id, aim }` for another picture, `{ goOn }` to film the rest by itself, `{ way }` for whether you walk up (`near`) or the hero comes over (`comes`) |
 | GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames`, and says goodbye with `/api/draw/left` |
 | POST | `/api/projects/:id/stop` | Stop the current work |
 | POST | `/api/projects/:id/shots/:shot/picture` | Use an uploaded picture |

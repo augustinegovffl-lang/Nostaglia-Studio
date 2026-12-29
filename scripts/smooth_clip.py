@@ -1,16 +1,21 @@
 """Makes the movement in a clip smooth. The video model often moves a cartoon character as in stop motion: it draws only twelve different
-pictures a second and shows each of them twice. This finds every picture that only repeats the one before, and draws what belongs there
-instead, with RIFE, a small model for exactly that. All other pictures stay as they are, also the first and the last.
+pictures a second and shows each of them twice, or it moves a lot in one picture and hardly in the next. This measures how everything moves
+from picture to picture, chooses the pictures that would come in even steps, and draws the others anew in between, with RIFE, a small model
+for exactly that. The chosen ones stay as they are, also the first and the last. On request it draws even more, so that the smooth clip has
+twice as many pictures a second.
 
 Reads JSON on stdin:
     clip, width, height, fps   the clip
     target  where the smooth one goes, without any loss and without sound. It is only written when something had to be drawn
+    times   how many times as many pictures a second it gets, 1 by default
     model   RIFE, or null to only count
     ffmpeg  what reads and writes the clips
 and prints JSON:
-    moving    how many of the pictures should show something new, because something moves around that time
-    repeated  how many of those only repeat the one before
+    moving    in how many of the pictures something moves
+    repeated  how many of those come too early or too late, for example because they only repeat the one before
     drawn     how many were drawn
+    uneven    how much the steps differ before and after that: 0 when all are alike, 2 when every second one is missing
+    closer    how much larger everything has become since the first picture, six times a second: 1 for no change, 2 for twice as large
 """
 import json
 import subprocess
@@ -28,38 +33,158 @@ read = subprocess.run([*quiet, "-i", job["clip"], "-map", "0:v:0", "-fps_mode", 
 if read.returncode:
     sys.exit(read.stderr.decode(errors="replace")[-600:] or "the clip could not be read")
 frames = np.frombuffer(read.stdout, np.uint8).reshape(-1, HEIGHT, WIDTH, 3)
+COUNT = len(frames)
 
-# How much changes from one picture to the next, where the most changes. The rest of the picture may stand still.
-small = [cv2.cvtColor(cv2.resize(f, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY).astype(np.int16) for f in frames]
-MOST = small[0].size // 100
-off = [np.abs(b - a).ravel() for a, b in zip(small, small[1:])]
-steps = np.array([np.partition(d, -MOST)[-MOST:].mean() for d in off])
+# ---------- How everything moves ----------
+# How far each of about 2000 points moves from every picture to the next, in thousandths of the picture's width.
+SCALE = min(1, 512 / max(WIDTH, HEIGHT))
+size = (round(WIDTH * SCALE), round(HEIGHT * SCALE))
+small = [cv2.cvtColor(cv2.resize(f, size, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY) for f in frames]
+flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+EVERY = max(2, round(max(size) / 64))
+steps = np.array([flow.calc(a, b, None)[EVERY // 2::EVERY, EVERY // 2::EVERY] for a, b in zip(small, small[1:])], np.float32)
+steps = steps.reshape(COUNT - 1, -1, 2) * 1000 / size[0]
+# Less than this nobody sees.
+SEEN = 1.5
 
 
-# A repeat is a sudden rest: much more changes shortly before it, and shortly after it again. Who slows down and stops only does the first.
-STILL, HALF, NEAR = 6, 0.5, 3
-between_steps = [min(steps[max(0, i - NEAR):i].max(initial=0) if i else np.inf, steps[i + 1:i + 1 + NEAR].max(initial=0)) for i in range(len(steps))]
-moving = [m > STILL for m in between_steps]
-repeats = [bool(m > STILL and s < HALF * m) for s, m in zip(steps, between_steps)]
+def length(v):
+    return np.linalg.norm(v, axis=-1)
 
-# For every repeat, the pictures before and after it that it belongs between, and how far on it is. One or two in a whole clip are only
-# short rests, and stay.
-between = {}
-i = 0 if sum(repeats) > 3 else len(repeats)
-while i < len(repeats):
-    if not repeats[i]:
-        i += 1
-        continue
-    first = i
-    while i < len(repeats) and repeats[i]:
-        i += 1
-    # Nothing can be drawn between two different places, or after the last picture.
-    if i < len(repeats) and off[i].mean() < 25:
-        for k in range(first, i):
-            between[k + 1] = (first, i + 1, (k + 1 - first) / (i + 1 - first))
+
+# How much moves in each step, and around it.
+fast = length(steps)
+amount = (fast * (fast > SEEN)).sum(axis=1)
+usual = np.array([amount[max(0, i - 3):i + 4].mean() for i in range(COUNT - 1)])
+# Less than a point in thirty that just about moves is nothing that has to be even.
+LITTLE = SEEN * fast.shape[1] / 30
+moving = usual > LITTLE
+
+
+# How much closer the camera comes with every step: everything moves away from one point, the more, the further away from it. Whatever
+# moves by itself, such as somebody who waves, is outvoted by the rest.
+rows, columns = [np.arange(EVERY // 2, n, EVERY) for n in size[::-1]]
+spots = np.stack(np.meshgrid(columns, rows), axis=-1).reshape(-1, 2).astype(np.float32) * 1000 / size[0]
+spots -= spots.mean(axis=0)
+
+
+def zooms(step):
+    trust, by = np.ones(len(spots)), 0.0
+    for _ in range(4):
+        there, moved = (np.average(v, axis=0, weights=trust) for v in (spots, step))
+        by = float((trust[:, None] * (spots - there) * (step - moved)).sum() / (trust * ((spots - there) ** 2).sum(axis=1)).sum())
+        off = length(step - moved - by * (spots - there))
+        trust = 1 / (1 + (off / max(0.3, float(np.median(off)))) ** 2)
+    return by
+
+
+def unevenness(steps):
+    """How much the steps differ from one to the next, compared with how much moves at all."""
+    v = length(steps)
+    seen = np.maximum(v[1:], v[:-1]) > SEEN
+    all_ = ((v[1:] + v[:-1]) / 2 * seen).sum()
+    return float((length(steps[1:] - steps[:-1]) * seen).sum() / all_) if all_ > LITTLE else 0.0
+
+
+# ---------- Which pictures to keep ----------
+# How much of picture b, moved back to where it was in picture a, looks different from it, in percent. A picture in between would show
+# ghosts there.
+grid = np.stack(np.meshgrid(np.arange(size[0]), np.arange(size[1])), axis=-1).astype(np.float32)
+
+
+def differs(a, b):
+    back = cv2.remap(small[b], grid + flow.calc(small[a], small[b], None), None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return float((cv2.GaussianBlur(cv2.absdiff(back, small[a]), (5, 5), 0) > 18).mean() * 100)
+
+
+# MOST: how far apart two pictures that stay may be. PRICE: how much more even it has to get for every picture that is drawn, compared with
+# how much moves there. A drawn picture is a little softer than a real one, and more so, the further apart its neighbours are.
+MOST, PRICE = 3, 0.5
+known = {}
+
+
+def price(a, b):
+    if b - a < 2:
+        return 0
+    if (a, b) not in known:
+        known[a, b] = differs(a, b)
+    # Where a quarter of the picture is another one, nothing can be drawn in between.
+    if known[a, b] > 25:
+        return np.inf
+    return (b - a - 1) * PRICE * (1.6 if b - a > 2 else 1) * (1 + (known[a, b] / 2) ** 2) * max(LITTLE, usual[a:b].mean())
+
+
+def choose():
+    """The pictures that stay, so that as little as possible changes from one step to the next."""
+    where = np.concatenate([np.zeros((1, *steps.shape[1:]), np.float32), np.cumsum(steps, axis=0)])
+    # best[b][g]: the least that has been paid when picture b stays and the one before it that stays is g pictures away.
+    best = np.full((COUNT, MOST + 1), np.inf)
+    before = np.zeros((COUNT, MOST + 1), int)
+    for g in range(1, min(MOST, COUNT - 1) + 1):
+        best[g, g] = price(0, g)
+    for b in range(1, COUNT - 1):
+        came = {g: (where[b] - where[b - g]) / g for g in range(1, MOST + 1) if best[b, g] < np.inf}
+        for h in range(1, min(MOST, COUNT - 1 - b) + 1):
+            goes = (where[b + h] - where[b]) / h
+            costs = price(b, b + h)
+            for g, v in came.items():
+                seen = np.maximum(length(v), length(goes)) > SEEN * 2 / 3
+                total = best[b, g] + costs + (length(v - goes) * seen).sum()
+                if total < best[b + h, h]:
+                    best[b + h, h], before[b + h, h] = total, g
+    b, g = COUNT - 1, int(best[COUNT - 1].argmin())
+    stay = [b]
+    while b > 0:
+        b, g = b - g, int(before[b, g])
+        stay.append(b)
+    return stay[::-1]
+
+
+# The pairs of pictures that stay, with others in between that don't. When those are only a few in a whole clip, they are short rests, and
+# stay too. Movement that is about as even as that of a real camera, 0.2, is left alone.
+pairs = []
+if COUNT > 2 and moving.any() and unevenness(steps) > 0.3:
+    stay = choose()
+    pairs = [(a, b) for a, b in zip(stay, stay[1:]) if b - a > 1 and moving[a:b].any()]
+repeated = sum(b - a - 1 for a, b in pairs)
+if repeated <= 3:
+    pairs, repeated = [], 0
+
+even = steps.copy()
+for a, b in pairs:
+    even[a:b] = steps[a:b].mean(axis=0)
+
+# For every picture that is drawn, counted in pictures of the smooth clip, the two that it belongs between, and how far on it is.
+TIMES = job.get("times") or 1
+gone = {n for a, b in pairs for n in range(a + 1, b)}
+rest = [n for n in range(COUNT) if n not in gone]
+between = {k: (a, b, (k / TIMES - a) / (b - a)) for a, b in zip(rest, rest[1:]) for k in range(a * TIMES + 1, b * TIMES)}
+LONG = (COUNT - 1) * TIMES + 1
+
+
+# How much of what there is to see in a picture, such as eyes and edges, on a small copy.
+def detail(image):
+    grey = cv2.GaussianBlur(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY).astype(np.float32), (3, 3), 0)
+    return cv2.resize(np.abs(cv2.Laplacian(grey, cv2.CV_32F)), size, interpolation=cv2.INTER_AREA)
+
+
+# Where somebody jumps from one place to another, two half faces come out instead of one. Then something that moves has lost half of what
+# there was to see in both of its neighbours.
+def is_ghost(image, before, after):
+    now = cv2.cvtColor(cv2.resize(image, size, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
+    wide = (max(3, round(size[0] / 12) | 1),) * 2
+    want, far = 0, 0
+    for n in (before, after):
+        way = flow.calc(now, small[n], None)
+        want = want + cv2.remap(detail(frames[n]), grid + way, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) / 2
+        far = np.maximum(far, length(way))
+    want, have, far = (cv2.blur(v.astype(np.float32), wide) for v in (want, detail(image), far))
+    clear = (want > 2) & (far > size[0] / 200)
+    return bool((have[clear] < want[clear] / 2).any())
+
 
 made = {}
-if between and job["model"]:
+if between and job["model"] and (pairs or TIMES > 1):
     # RIFE works in steps of 64 pixels, so the edges are continued for as long as it takes.
     high, wide = -HEIGHT % 64, -WIDTH % 64
     shape = (HEIGHT + high, WIDTH + wide)
@@ -75,17 +200,24 @@ if between and job["model"]:
         net = cv2.dnn.readNetFromONNX(job["model"])
         net.setInput(np.stack(np.meshgrid(np.linspace(-1, 1, shape[1], dtype=np.float32), np.linspace(-1, 1, shape[0], dtype=np.float32)))[None], "grid")
         net.setInput(np.array([2 / (shape[1] - 1), 2 / (shape[0] - 1)], np.float32).reshape(1, 2, 1, 1), "per")
-        made = {n: draw(frames[a], frames[b], when) for n, (a, b, when) in between.items()}
+        for k, (a, b, when) in between.items():
+            # Where hardly anything moves, the picture before does as well.
+            image = draw(frames[a], frames[b], when) if amount[a:b].any() else None
+            if image is not None and not is_ghost(image, a, b):
+                made[k] = image
     except cv2.error as err:  # OpenCV before version 5 can't do it
         print(err, file=sys.stderr)
+        made = {}
 
 if made:
-    write = subprocess.Popen([*quiet, "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(job["fps"]), "-i", "-",
+    write = subprocess.Popen([*quiet, "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(job["fps"] * TIMES), "-i", "-",
                               "-c:v", "ffv1", "-pix_fmt", "bgr0", job["target"]], stdin=subprocess.PIPE)
-    for n, frame in enumerate(frames):
-        write.stdin.write(made.get(n, frame).tobytes())
+    for k in range(LONG):
+        write.stdin.write((made[k] if k in made else frames[k // TIMES]).tobytes())
     write.stdin.close()
     if write.wait():
         sys.exit("the smooth clip could not be written")
 
-print(json.dumps({"moving": int(sum(moving)), "repeated": int(sum(repeats)), "drawn": len(made)}))
+closer = np.exp(np.concatenate([[0], np.cumsum([zooms(s) for s in steps])])) if COUNT > 1 else [1]
+print(json.dumps({"moving": int(moving.sum()), "repeated": repeated, "drawn": len(made), "uneven": [round(unevenness(steps), 2), round(unevenness(even), 2)],
+                  "closer": [round(float(v), 3) for v in closer[::max(1, round(job["fps"] / 6))]]}))

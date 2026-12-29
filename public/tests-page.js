@@ -12,7 +12,7 @@ const minutes = (s) => (s < 50 ? `${Math.max(1, Math.round(s))} seconds` : s < 9
 const gb = (bytes) => (bytes / 2 ** 30).toFixed(1);
 const hint = (text) => el('p', { class: 'hint', textContent: text });
 const sizeOf = (s) => `${s.width}x${s.height}`;
-const USUAL = { town: 5, gaming: 12, cartoon: 12, eyes: 3, sizes: 15 }; // minutes, a first guess
+const USUAL = { town: 5, gaming: 14, cartoon: 12, eyes: 3, sizes: 15 }; // minutes, a first guess
 
 // What the test on the scenes of the three older videos showed, see "Gemma's hints" in the README.
 const EYES_TRIED = 'Tried on 39 scenes of your three older videos, it noticed all 18 that had somebody twice or a stranger in them, and it was wrong about 3 of 18 good ones. It noticed 5 of 7 changed faces. It can\'t judge hands and legs. So it only gives hints, and never keeps or rejects anything.';
@@ -89,7 +89,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
   const video = (src, label, muted) => el('figure', {}, [el('video', { src, controls: true, playsInline: true, preload: 'metadata', muted }), el('figcaption', { textContent: label })]);
   function card(t) {
     const badge = t.verdict ? ['', t.verdict === 'better' ? 'You said: better' : 'You said: not yet'] : t.after ? ['open', 'Look at it'] : ['open', t.waits ? 'Waits' : 'Not made yet'];
-    const sides = t.after ? el('div', { class: 'versions-beside' }, [t.before && video(t.before, 'Before', true), video(t.after, 'Now', false)].filter(Boolean)) : null;
+    const sides = t.after ? el('div', { class: 'versions-beside' }, [t.before && video(t.before, t.again ? 'Last time' : 'Before', true), video(t.after, 'Now', false)].filter(Boolean)) : null;
     const together = () => { const all = [...sides.querySelectorAll('video')]; const go = all.some((v) => v.paused || v.ended); all.forEach((v) => { if (go) { v.currentTime = 0; v.play().catch(() => {}); } else v.pause(); }); };
     const found = [...(t.problems ?? []), ...(t.notes ?? [])];
     const openIt = (textContent, kind) => el('button', { type: 'button', class: kind, textContent, onclick: () => { box.close(); open(t.project); } });

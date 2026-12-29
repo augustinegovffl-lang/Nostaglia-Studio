@@ -15,7 +15,7 @@ import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
 import { canLook, hintsOf, isForEyes, unseen, wasRight } from './eyes.js';
 import { quiet } from './film.js';
-import { inWords as soundsInWords, recordingsFor } from './heard.js';
+import { inWords as soundsInWords, recordingsFor, soundsIn } from './heard.js';
 import { usedIn } from './library.js';
 import { directionOf } from './modes.js';
 import { chooseVersion, currentClip, currentPicture, currentSpeech, currentStar, filmKey, hasWords, isStill, mediaDir, mediaOf } from './media.js';
@@ -56,8 +56,11 @@ const canBeWrong = (project, scene) => mistakesFor({
   heard: !!directionOf(project)?.edit && scene.edit?.sound !== 'off' && (soundOf(project, scene)?.play.length > 0 || (!isHushed(project, scene) && !isStill(project, scene) && currentClip(project, scene)?.seen?.sound !== null)),
 });
 // What is heard of a scene in the newest video besides the voice: { own, play }, whether its clip is, and which recordings are. Null when
-// nobody knows it yet.
-const soundOf = (project, scene) => (project.exports ?? []).find((x) => x.film && x.starts)?.starts.find((s) => s.id === scene.id)?.heard ?? null;
+// nobody knows it yet, also because somebody said something about its sound since then.
+function soundOf(project, scene) {
+  const heard = (project.exports ?? []).find((x) => x.film && x.starts)?.starts.find((s) => s.id === scene.id)?.heard;
+  return heard && heard.edit === scene.edit?.sound ? heard : null;
+}
 // Whether the own sound of a clip is left out: because somebody said that it is wrong, or because recordings took its place.
 const isHushed = (project, scene) => !!scene.edit?.sound || soundOf(project, scene)?.own === false;
 
@@ -221,7 +224,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
     if (how.say) next.say = how.say;
   }
   // First recordings take the place of the clip's own sound. When they are what is wrong, only the voice is left.
-  if (has('sound')) next.edit.sound = !isHushed(project, scene) && recordingsFor(scene.plan?.sound, scene.plan?.action).play.length ? 'real' : 'off';
+  if (has('sound')) next.edit.sound = !isHushed(project, scene) && recordingsFor(soundsIn(project, scene)).play.length ? 'real' : 'off';
   if (has('words')) next.edit.words = choices.words ?? 'higher';
   if (has('cut')) next.edit.cut = Math.max(-3, Math.min(3, (next.edit.cut ?? 0) + (choices.cut === 'longer' ? 1 : -1)));
   if (!Object.keys(next.edit).length) delete next.edit;
