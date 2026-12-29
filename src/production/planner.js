@@ -4,7 +4,11 @@ import { cleanMove, cleanSize, framing, MOVES } from './camera.js';
 import { looksBack } from './direction.js';
 import { alike, areSeveral, bare, content, fault, howMany, howManyAre, isFaceless, isNamed, isShown, list, onlyPictured, plain, sentence, shared, whatIs, wordsIn } from './words.js';
 
-const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+// Too long is cut between two words: the picture AI reads what is left ("a sunny street ou").
+const text = (v, max) => {
+  const all = String(v ?? '').replace(/\s+/g, ' ').trim();
+  return all.length > max ? all.slice(0, max + 1).replace(/\s+\S*$/, '').slice(0, max).replace(/[\s,;:(]+$/, '') : all;
+};
 const MOST = { who: 3, things: 4 };
 // A plan as it comes from the writer or the page, with only what the app knows.
 export function cleanPlan(raw) {
@@ -13,13 +17,19 @@ export function cleanPlan(raw) {
     job: text(raw.job, 20), tells: text(raw.tells, 400), say: text(raw.say, 60),
     place: text(raw.place, 60),
     who: (Array.isArray(raw.who) ? raw.who : []).map((w) => text(w, 60)).filter(Boolean).slice(0, MOST.who),
-    things: (Array.isArray(raw.things) ? raw.things : []).map((t) => ({ what: text(t?.what, 80), where: text(t?.where, 80) })).filter((t) => t.what).slice(0, MOST.things),
+    things: (Array.isArray(raw.things) ? raw.things : []).map((t) => ({ what: text(t?.what, 160), where: text(t?.where, 160) })).filter((t) => t.what).slice(0, MOST.things),
     start: text(raw.start, 400), action: text(raw.action, 300), end: text(raw.end, 300),
     size: cleanSize(raw.size), camera: cleanMove(raw.camera), why: text(raw.why, 120), feeling: text(raw.feeling, 60), sound: text(raw.sound, 120),
     // The end of a memory. The year of the video does not count for its picture.
     ...(raw.today === true && { today: true }),
+    ...(raw.sleeve && { sleeve: text(raw.sleeve, 60) }), // what the viewer wears at the wrist, see sleeveOf
   };
 }
+// The viewer is never seen, only their own hands are. In every scene another sleeve would be another person. So they wear the same as long as
+// the story lasts, nothing in summer, and what a grown-up wears in a scene of today.
+export const BARE = 'bare';
+const SUMMER = /\b(summers?|beach|swim\w*|swimming|heat ?wave|july|august)\b/i;
+const sleeveOf = (own, words, today) => text(own, 60) || (today ? 'the cuff of a grey knitted sweater' : SUMMER.test(words) ? BARE : 'the cuff of a dark red knitted sweater');
 
 // What the writer has to say about a scene.
 const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- "place": the name of one of the places.
@@ -171,6 +181,10 @@ export function readBoard(answer, story, { firstPerson = false } = {}) {
   });
   // A memory may also end back then. Then its last scene says so.
   if ((looksBack(story) || NOW.test(lines.at(-1).text)) && rows.at(-1)?.today !== false) plans.at(-1).today = true;
+  if (firstPerson) {
+    const words = [...lines.map((l) => l.text), ...places.map((p) => p.looks)].join(' ');
+    plans.forEach((p, i) => { p.sleeve = sleeveOf(rows[i]?.sleeve ?? (p.today ? '' : data.sleeve), words, p.today); });
+  }
   return { year: Number(data.year) || null, places, others, plans };
 }
 
@@ -203,13 +217,45 @@ function alsoThere({ what, where }, start) {
   return where && sentence(`${/^(my|his|her|its|their|your)\b|^\S+['’]s? /i.test(it) ? it : `the ${it}`} ${howManyAre(`the ${it}`) ? 'are' : 'is'} ${where}`);
 }
 
+// "A second vase" is the second one of the story. The picture AI sees this scene alone, and paints two. So the number goes, unless there
+// is another one of them in the same scene.
+const NUMBERED = '\\b(?:(?:a|the) (?:second|third|fourth|fifth|next)|another|one more) ';
+// Up to four words that say what kind of thing it is, and no new thing: "a belt runs across the vase" is no other vase.
+const ITS_KIND = '(?:(?!(?:the|an?|of|on|in|at|to|with|and|or|across|over|under|beside|behind|into|from|by|his|her|its|their|my|it|is|are|that|stands?|sits?|lies?|holds?|runs?|hangs?|goes|falls?|looks?)\\b)[\\p{L}-]+ ){0,4}';
+const ANOTHER_ONE = `\\b(?:an?|one|first|other|two|three|four|five|six|some|more|many|several) ${ITS_KIND}`;
+function byItself({ start, things }) {
+  let words = start;
+  const alone = things.map(({ what, where }, i) => {
+    const noun = wordsIn(whatIs(what)).at(-1);
+    if (!noun || !new RegExp(`^${NUMBERED}`, 'i').test(what)) return { what, where };
+    const it = new RegExp(`${NUMBERED}(?=${ITS_KIND}${noun}\\b)`, 'giu');
+    const rest = [words.replace(it, ''), ...things.filter((_, k) => k !== i).map((t) => t.what)].join('. ');
+    if (new RegExp(`${ANOTHER_ONE}${noun}s?\\b`, 'iu').test(rest)) return { what, where };
+    const one = (text) => text.replace(it, (all, at, whole) => `${/^[A-Z]/.test(all) ? 'A' : 'a'}${/^[aeiou]/i.test(whole.slice(at + all.length)) ? 'n' : ''} `);
+    words = one(words);
+    return { what: one(what), where };
+  });
+  return { start: words, things: alone };
+}
+
+// Through the viewer's own eyes everything is in front of them. Told so, the picture AI painted a phone at the very front, and once more on
+// its table at the back. Where a hand reaches for it, or somebody stands there, the words are right.
+const BEFORE_ME = /,? (?:right |directly |just )?in front of me(?: at (?:the height of my eyes|eye level))?(?=[ ,.;]|$)/gi;
+const MY_HAND = /\bmy\b[^.]*\b(hands?|fingers?|fists?|palms?|feet|foot|arms?|knees?)\b/i;
+const seenByMe = (plan) => {
+  if (plan.who.length || MY_HAND.test(plan.start)) return plan;
+  const clean = (text) => text.replace(BEFORE_ME, '');
+  return { ...plan, start: clean(plan.start), things: plan.things.map((t) => ({ ...t, where: clean(t.where) })) };
+};
+
 // What the picture model reads about a scene. Who everybody is and how the place looks is added when the picture is made, so that it
 // is the same in every scene, see assets.js.
 export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
   const who = list(plan.who);
   const more = areSeveral(plan.who);
-  const start = sentence(plan.start);
-  const things = plan.things.map((t) => alsoThere(t, start)).filter(Boolean);
+  const seen = byItself(firstPerson ? seenByMe(plan) : plan);
+  const start = sentence(seen.start);
+  const things = seen.things.map((t) => alsoThere(t, start)).filter(Boolean);
   // The picture AI turns somebody round who is seen from behind when it reads how the face looks.
   const faceless = plan.who.length && isFaceless(plan.who, start);
   return [

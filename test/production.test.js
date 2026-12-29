@@ -444,10 +444,60 @@ test('in a first-person picture, only the hands of the viewer count as theirs', 
   const mine = (visual) => /viewer's own hands? (are|is) in/.test(words(visual));
   for (const text of ['My hands hold a red bucket.', 'Two hands unwrap a chocolate bar.', "The viewer's hands hold the rope.", 'He lays the brush in my hand.', 'Her hand lies in my hands.']) assert.ok(mine(text), text);
   for (const text of ['My grandfather holds a brush in his hand.', "A brush in my grandfather's old hands.", 'My brother runs, bucket in hand.', 'A hand-painted sign.', 'A second-hand radio.']) assert.ok(!mine(text), text);
-  for (const text of ['The girl holds a ball up to me with both hands.', 'Ben stands in front of me and holds up one hand.', 'My sister folds both hands.', 'Dad hands me a torch.', 'Mrs. Potter bends down to me and holds out a shoe in both hands.', 'He waves with both hands.', 'My wife holds up both hands.', "My parents' hands lie on the table.", 'I see my friend, who holds up one hand.', 'A small hand mirror lies on the table.']) assert.equal(picturePrompt({ visual: text, plan: { who: ['Ben', 'Mrs. Potter'] } }, { kind: 'idea', look: 'real', firstPerson: true }).includes("viewer's own hand"), false, text);
+  for (const text of ['The girl holds a ball up to me with both hands.', 'Ben stands in front of me and holds up one hand.', 'My sister folds both hands.', 'Dad hands me a torch.', 'Mrs. Potter bends down to me and holds out a shoe in both hands.', 'Ben holds up one fist.', 'He waves with both hands.', 'My wife holds up both hands.', "My parents' hands lie on the table.", 'I see my friend, who holds up one hand.', 'A small hand mirror lies on the table.']) assert.equal(picturePrompt({ visual: text, plan: { who: ['Ben', 'Mrs. Potter'] } }, { kind: 'idea', look: 'real', firstPerson: true }).includes("viewer's own hand"), false, text);
   // As many as the scene names, so that no second or third one comes along.
-  for (const text of ['My small hand reaches for the red receiver.', 'He lays the brush in my hand.', 'One of my hands lies on the table.', 'My right hand holds the fork.', 'I hold the cup in one hand. His dog waits in the other room.', 'Ben waits, and I hold the letter from Grandma in one hand.']) assert.match(words(text), /viewer's own hand is in .* natural and complete, with a sleeve at the wrist\./, text);
+  for (const text of ['My small hand reaches for the red receiver.', 'He lays the brush in my hand.', 'One of my hands lies on the table.', 'My right hand holds the fork.', 'I hold the cup in one hand. His dog waits in the other room.', 'Ben waits, and I hold the letter from Grandma in one hand.', 'My small fist lies against the wall.', 'My hand is a fist.']) assert.match(words(text), /viewer's own hand is in .* natural and complete, with a sleeve at the wrist\./, text);
   for (const text of ['I hold a fan of cards in my two small hands.', 'My left hand holds the bowl and my right hand the spoon.', 'One hand holds the rope, my other hand the lamp.', 'A bucket in one hand and a spade in the other.']) assert.match(words(text), /viewer's own hands are in .* and sleeves at the wrists\./, text);
+});
+
+// "a boy in a blue suit and a lady in a" was all that was left of a photograph with three people.
+test('nothing in a finished story is too long, and what is too long is never cut in the middle of a word', async () => {
+  const { READY_PLANS } = await import('../src/production/ready.js');
+  const { cleanPlan } = await import('../src/production/planner.js');
+  for (const { board } of READY_PLANS) {
+    for (const p of [...board.places, ...(board.others ?? [])]) assert.ok(p.looks.length <= 300 && p.name.length <= 60, p.looks);
+    for (const s of board.scenes) {
+      const kept = cleanPlan(s);
+      for (const key of ['start', 'action', 'end', 'why', 'feeling', 'sound']) assert.equal(kept[key], s[key] ?? '', s.start);
+      assert.deepEqual(kept.things, s.things.map(({ what, where }) => ({ what, where })));
+    }
+  }
+  assert.equal(cleanPlan({ feeling: 'glad, because the summer is here and it will stay for a long time, or so' }).feeling, 'glad, because the summer is here and it will stay for a long');
+});
+
+// "His passenger is a second glass vase" gave two vases on the seat.
+test('a second thing is only counted in a picture that shows the first one too', async () => {
+  const { pictureOf, cleanPlan } = await import('../src/production/planner.js');
+  const words = (start, ...what) => pictureOf(cleanPlan({ start, things: what.map((w) => ({ what: w, where: 'on the seat' })), who: ['Biscuit'], size: 'wide' }));
+  assert.match(words('Beside Biscuit stands a second tall glass vase. A belt runs across the vase.', 'a second tall glass vase'), /stands a tall glass vase\. A belt runs across the vase\. Only/);
+  assert.match(words('Another old egg lies beside Biscuit.', 'another old egg'), /^An old egg lies beside Biscuit\./);
+  assert.match(words('Biscuit looks up.', 'a third cup'), /^Biscuit looks up\. A cup on the seat\./);
+  assert.match(words('Biscuit holds a glass vase, and a second glass vase stands on the seat.', 'a second glass vase'), /a second glass vase stands/);
+  assert.match(words('A second vase stands beside Biscuit.', 'a second vase', 'a tall blue vase'), /^A second vase stands/);
+  assert.match(words('Biscuit has a second chance and holds a cup.', 'a cup'), /a second chance/);
+});
+
+test('the viewer is the same person in every scene, down to the sleeve', async () => {
+  const { pictureKey, picturePrompt } = await import('../src/storyboard.js');
+  const options = { kind: 'idea', look: 'real', firstPerson: true };
+  const story = readScript(exampleFor({ shape: 'always', remembers: true, firstPerson: true }).answer, 6, 'always');
+  const board = (more, row = {}, lines = story.lines) => readBoard({
+    ...more, places: [{ name: 'the hall', looks: 'a narrow hall with a red phone' }],
+    scenes: lines.map((_, i) => ({ line: i + 1, place: 'the hall', start: i === 1 ? 'My two small hands hold the receiver.' : 'My small hand lies on the phone.', ...(i === 3 && row) })),
+  }, { ...story, lines }, { firstPerson: true }).plans;
+  const told = (plans) => plans.map((plan) => /viewer's own .*?, with ([^,.]+)\./.exec(picturePrompt({ visual: plan.start, plan }, options, false))[1]);
+  const red = 'the cuff of a dark red knitted sweater at the wrist';
+  assert.deepEqual(told(board({})), [red, red.replace('the wrist', 'each wrist'), red, red, red, 'the cuff of a grey knitted sweater at the wrist'], 'long after that, a grown-up');
+  assert.deepEqual(told(board({ sleeve: 'the cuff of striped pyjamas' })).slice(0, 2), ['the cuff of striped pyjamas at the wrist', 'the cuff of striped pyjamas at each wrist']);
+  assert.equal(told(board({}, { sleeve: 'a white cuff' }))[3], 'a white cuff at the wrist', 'one scene can be another day');
+  const summer = board({}, {}, story.lines.map((l, i) => (i ? l : { ...l, text: 'Every summer we all waited for one call.' })));
+  assert.deepEqual(told(summer).slice(0, 2), ['a bare forearm', 'bare forearms']);
+  // What was painted before viewers had a sleeve of their own stays valid, and another sleeve is another picture.
+  const scene = (sleeve) => ({ visual: 'My hand lies on the phone.', plan: cleanPlan({ ...board({})[0], sleeve }) });
+  assert.equal(pictureKey(scene(), options), pictureKey({ visual: 'My hand lies on the phone.' }, options));
+  assert.notEqual(pictureKey(scene('bare'), options), pictureKey(scene('a white cuff'), options));
+  assert.match(picturePrompt(scene(), options, false), /viewer's own hand is in the lower middle of the picture, in sharp focus, natural and complete, with a sleeve at the wrist\./);
+  assert.equal(readBoard({ scenes: story.lines.map((_, i) => ({ line: i + 1, start: 'Otto waits.' })) }, story).plans.some((p) => p.sleeve), false, 'only for somebody who sees it with their own eyes');
 });
 
 test('the clean picture of a person shows the whole face', async () => {
@@ -511,7 +561,7 @@ test('the picture of a place asks for nothing that has a face', async () => {
   const { sheetPrompt } = await import('../src/assets.js');
   const { LOOKS, picturePrompt } = await import('../src/storyboard.js');
   const words = (kind, look) => sheetPrompt({ kind, name: 'the van', description: 'a small green van' }, { look });
-  for (const look of Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage)) assert.doesNotMatch(words('place', look), /eyes|face|figure|character|nose|mouth|puppets/i, look);
+  for (const look of Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage)) assert.doesNotMatch(words('place', look), /\b(eyes|faces?|figures?|characters?|noses?|mouths?|puppets)\b/i, look);
   assert.match(words('character', 'clay'), /figures .*round eyes/);
   const scene = (...who) => picturePrompt({ visual: 'A small green van stands in the street.', plan: { who } }, { kind: 'idea', look: 'clay' });
   assert.doesNotMatch(scene(), /eyes|figures/);
@@ -520,6 +570,18 @@ test('the picture of a place asks for nothing that has a face', async () => {
   const clip = (who, visual = 'A small green van stands in the street.') => clipPrompt({ visual, motion: 'The door swings.', plan: { who } }, sanitizeOptions({ look: 'clay', firstPerson: false }));
   assert.doesNotMatch(clip([]), /faces|hands/);
   for (const seen of [clip(['Biscuit']), clip([], 'My hands open the van.')]) assert.match(seen, /the same faces, hands, colours/);
+});
+
+test('a figure of clay stays clay when it moves, and is not filmed like a drawing', async () => {
+  const { clipPrompt, sanitizeOptions } = await import('../src/storyboard.js');
+  const clip = (look) => clipPrompt({ visual: 'Biscuit sits on the table.', motion: 'Biscuit looks up.', plan: { who: ['Biscuit'] } }, sanitizeOptions({ look }));
+  for (const look of ['clay', 'film3d', 'puppet']) {
+    assert.match(clip(look), /smooth 3D cartoon animation\. Everything keeps the look and the materials of the starting image\./);
+    // Real films of clay skip pictures. The video AI would do the same, and that looks like a stutter.
+    assert.doesNotMatch(clip(look), /drawn|stop-motion|claymation/);
+  }
+  assert.match(clip('cartoon'), /exactly the same drawn style/);
+  assert.doesNotMatch(clip('real'), /animation/);
 });
 
 // The brush lay on the boat behind him and was in his hand as well.
@@ -533,6 +595,14 @@ test('what somebody holds is not left lying in the place too', async () => {
   setWritten(project, [{ kind: 'place', name: 'the boat', description: 'a blue boat with two oars and a compass' }]);
   assert.match(says({ what: 'a compass', where: 'in his hand' }), /exactly one compass/);
   assert.doesNotMatch(says({ what: 'the oars', where: 'in his hands' }, { what: 'two oars', where: 'in his hands' }), /exactly one/);
+});
+
+test('through the viewer\'s own eyes, a thing is not painted twice because it is "right in front of me"', () => {
+  const at = (start, more = {}, o = { firstPerson: true }) => pictureOf(plan({ who: [], start, ...more }), o);
+  assert.match(at('The old red phone stands on the small dark table, right in front of me at the height of my eyes. A clock hangs above it.'), /^The old red phone stands on the small dark table\. A clock hangs above it\./);
+  assert.match(at('A lamp glows.', { things: [{ what: 'a brown dog', where: 'on the carpet, right in front of me' }] }), /A brown dog on the carpet\. /);
+  assert.match(at('The old red phone stands right in front of me, and my small hand reaches for it.'), /right in front of me, and my small hand/);
+  assert.match(at('Dad kneels right in front of me.', { who: ['Dad'] }), /kneels right in front of me/);
 });
 
 test('a closer scene copies from a closer part of the place', async () => {
@@ -552,6 +622,19 @@ test('a closer scene copies from a closer part of the place', async () => {
     assert.ok(!whole.near.includes(true));
     assert.match(whole.says, /but see it from the distance that is described here/);
   }
+  // Seen from close by, a thing that also stands in the picture of its place would be there twice.
+  const hall = { id: project.id, options: { look: 'film' } };
+  setWritten(hall, [{ kind: 'place', name: 'the hall', description: 'a narrow hall with an old red phone on a small dark table and a round brass bell' }]);
+  setRedrawn(hall, hall.assets[0].id, 'hall.png', hall.options);
+  const closeUp = (what, size = 'close') => referencesFor(hall, { visual: 'My hand is there. The place is the hall.', plan: { size, things: [{ what, where: '' }] } }).near;
+  for (const what of ['the receiver of the old red phone', 'a round bell', 'the small table']) assert.deepEqual(closeUp(what), [true], what);
+  for (const what of ['a framed photograph of Grandma', 'a fan of playing cards']) assert.deepEqual(closeUp(what), [false], what);
+  assert.deepEqual([closeUp('the old red phone', 'medium'), closeUp('the old red phone', 'wide')], [[true], [false]], 'from further away the whole place is shown');
+  // Through the viewer's own eyes: with their hands in it, the scene is closer than the picture of the place.
+  const mine = (visual, firstPerson = true) => referencesFor({ ...hall, options: { look: 'film', firstPerson } }, { visual: `${visual} The place is the hall.`, plan: { size: 'medium', things: [], who: [] } }).near;
+  assert.deepEqual(mine('A red cord is wound around one finger of my small hand.'), [true]);
+  assert.deepEqual(mine('The old red phone stands on its table.'), [false]);
+  assert.deepEqual(mine('A red cord is wound around one finger of my small hand.', false), [false]);
   // A red picture with a green middle that reaches a little below the half: the closer part is green all over.
   const media = mediaDir(project.id);
   fs.mkdirSync(media, { recursive: true });
@@ -678,10 +761,26 @@ test('a street at night is not painted in the light of a late afternoon', async 
   assert.match(at('Two hands hold a bowl in the light of a candle.', ''), /Photorealistic, 35mm lens/);
   assert.match(at('Two hands hold a bowl in the light of a candle.', '', {}), /warm late afternoon light/, 'without a plan everything stays as it was');
   for (const words of ['Every Sunday a snowman in a raincoat sits there', 'the fireman and a hen']) assert.match(lookWords('film', words), /late afternoon/, words);
-  for (const [look, words] of [['film3d', 'a lighthouse on a stormy night'], ['clay', 'a cosy bedroom at night'], ['camcorder', 'a hall in the morning']]) assert.doesNotMatch(lookWords(look, words, true), / light[,.:]/, look);
+  for (const [look, words] of [['film3d', 'a lighthouse on a stormy night'], ['clay', 'a cosy bedroom at night'], ['camcorder', 'a hall in the morning']]) assert.doesNotMatch(lookWords(look, words, { empty: true }), / light[,.:]/, look);
   const street = { kind: 'place', name: 'our street', description: 'a quiet street of small houses on a warm summer night' };
   assert.doesNotMatch(sheetPrompt(street, o), /late afternoon/);
   assert.match(sheetPrompt({ ...street, description: 'a quiet street of small wooden houses' }, o), /late afternoon/);
+});
+
+test('light from one side gives a picture its depth, but the clean picture of somebody has none', async () => {
+  const { lookWords, picturePrompt, styleWords } = await import('../src/storyboard.js');
+  const { sheetPrompt } = await import('../src/assets.js');
+  const side = /The light comes from one side and rolls softly over everything it touches/;
+  const scene = { visual: 'Henry sits on a stool. The place is the terrace.', plan: plan({ who: ['Henry'], start: 'Henry sits on a stool.' }) };
+  for (const look of ['real', 'film', 'film3d']) {
+    const o = { look, kind: 'story' };
+    assert.match(picturePrompt(scene, o, ''), side, look);
+    assert.match(sheetPrompt({ kind: 'place', name: 'the terrace', description: 'a terrace by the sea' }, o), side, look);
+    assert.doesNotMatch(sheetPrompt({ kind: 'character', name: 'Henry', description: 'an old man with a white beard' }, o), side, look);
+  }
+  for (const look of ['clay', 'cartoon', 'puppet', 'camcorder']) assert.doesNotMatch(lookWords(look, ''), side, look);
+  // The writer is told the style, and not how a photograph is made.
+  assert.equal(styleWords('real'), 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video');
 });
 
 test('a scene is painted in its own place, without whoever is only looked for', async () => {

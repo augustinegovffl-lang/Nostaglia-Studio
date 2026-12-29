@@ -308,7 +308,7 @@ Feeling: dry and a little lonely, and then warm
 6. [barely a whisper, then warm] In the morning, she sat on his suitcase. She'd brought him one.`,
     board: {
       places: [
-        { name: 'the balcony', looks: 'the narrow round balcony at the top of a white lighthouse in the evening, with a black iron railing, a small wooden stool in front of the white wall, a dark grey sea far below and a pale orange sky behind it' },
+        { name: 'the terrace', looks: 'the small terrace of a white lighthouse high above the sea in the evening, with a low white wall and a small wooden stool in front of it on the left, the round glass top of the lighthouse with its black iron railing behind it, a wide dark grey sea on the right and a pale orange sky' },
         { name: 'the lamp room', looks: 'the small round room at the top of an old lighthouse in the evening, with a huge old glass lamp in the middle, tall dark windows all around it and a black iron railing outside the windows' },
         { name: 'the hallway at night', looks: 'a narrow hallway of an old lighthouse at night, with white walls, a grey stone floor, a small oil lamp on the wall and a red wooden front door at the end that stands wide open to the black rain outside' },
         { name: 'the hallway in the morning', looks: 'a narrow hallway of an old lighthouse on a clear morning, with white walls, a grey stone floor and a red wooden front door at the end that stands wide open, with golden light from outside and a calm blue sea behind it' },
@@ -316,9 +316,9 @@ Feeling: dry and a little lonely, and then warm
       others: [],
       scenes: [
         {
-          line: 1, place: 'the balcony', who: ['Henry', 'the gull'],
+          line: 1, place: 'the terrace', who: ['Henry', 'the gull'],
           things: [{ what: 'a sandwich of white bread', where: 'in the yellow beak of the gull' }],
-          start: 'Henry sits on the small wooden stool and still holds one empty hand in front of his open mouth. Right behind the black railing, the gull flies away with wide open wings and a sandwich of white bread in its yellow beak.',
+          start: 'Henry sits on the small wooden stool and still holds one empty hand in front of his open mouth. Right beside him, the gull flies away over the sea with wide open wings and a sandwich of white bread in its yellow beak.',
           action: 'The gull beats its wings and flies away with the sandwich.', end: 'Henry looks after the gull and slowly closes his mouth.',
           size: 'wide', camera: 'still', why: 'the thief, the sea and an old man who knows it already', feeling: 'tired and used to it', sound: 'a seagull that calls',
         },
