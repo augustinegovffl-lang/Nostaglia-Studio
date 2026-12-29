@@ -10,7 +10,7 @@ import { canLook, hintsOf, unseen } from './eyes.js';
 import { quiet, videoCodec } from './film.js';
 import { watchMemory } from './memory.js';
 import { startIn, withSetup } from './modes.js';
-import { describeTake, inOneTake } from './one-take.js';
+import { describeTake, inOneTake, wayOf } from './one-take.js';
 import { readyScenes } from './ready-stories.js';
 import { activeRun, listRuns, restEyes, startRun, stopRun } from './runs.js';
 import { chooseSize, provedSizes, sizesHere } from './sizes.js';
@@ -156,7 +156,7 @@ async function makeGaming() {
   const versions = parts.slice(0, 2).map(triesOf);
   const measured = versions.flat().map((v) => v.made?.measured).filter(Boolean);
   return {
-    ...made, notes: parts.slice(0, 2).flatMap((p) => [p.note, p.unchecked && 'The app could not check the clothes in the first part, so look at them closely.']).filter(Boolean), tries: versions.map((v) => v.length),
+    ...made, way: wayOf(project), notes: parts.slice(0, 2).flatMap((p) => [p.note, p.unchecked && 'The app could not check the clothes in the first part, so look at them closely.']).filter(Boolean), tries: versions.map((v) => v.length),
     filming: Math.round(measured.reduce((n, m) => n + m.seconds, 0)), ...(measured.some((m) => m.mac) && { filmingMac: measured.map((m) => m.mac).filter(Boolean).sort((a, b) => b.most - a.most)[0] }),
     clip: ((v) => `${v?.width}x${v?.height}`)(versionsOf(parts[1]).at(-1).made), earlier: !filmed.length,
   };
@@ -211,7 +211,13 @@ async function measureHere() {
 const MAKE = { town: makeTown, gaming: makeGaming, cartoon: makeCartoon, eyes: lookHere, sizes: measureHere };
 
 // ---------- The button ----------
-const isMade = (id) => (id === 'sizes' ? !!sizesHere().at : !!saved()[id]?.at);
+// An update can change how a film in one take is told, and then a test from before it doesn't show the film any more.
+function isOld(id) {
+  const { at, way = 'comes' } = saved()[id] ?? {};
+  const project = id === 'gaming' && at && gamingProject();
+  return !!project && wayOf(project) !== way;
+}
+const isMade = (id) => (id === 'sizes' ? !!sizesHere().at : !!saved()[id]?.at && !isOld(id));
 // What the button would make now: everything that is missing and may be made.
 // A test that waits is made after somebody said what they think of the one before, whatever that is.
 const waitsFor = (id) => (TESTS[id]?.waits && !saved()[TESTS[id].waits]?.verdict ? TESTS[id].waits : null);
@@ -233,12 +239,12 @@ export function stopTests() {
   // What somebody started before the tests goes on.
   if (now.works && activeRun(now.works)) stopRun(now.works);
 }
-// Somebody was not happy with a test. Made again, it stands next to what they saw last time, and not next to the old video. Nothing
-// that they didn't like is used again, unless this round only goes on where it stopped with an error.
+// Made again, a test stands next to what somebody saw last time, and not next to the old video. Nothing that they were not happy with is
+// used again, unless this round only goes on where it stopped with an error.
 function lastTime(id) {
   const { after, verdict, error } = saved()[id] ?? {};
-  if (!TESTS[id] || verdict !== 'worse' || !after || !fs.existsSync(path.join(testsDir(), after))) return null;
-  if (!error) save(id, { anew: true });
+  if (!TESTS[id] || (verdict !== 'worse' && !isOld(id)) || !after || !fs.existsSync(path.join(testsDir(), after))) return null;
+  if (!error && !isOld(id)) save(id, { anew: true });
   const last = `${id}-last.mp4`;
   fs.copyFileSync(path.join(testsDir(), after), path.join(testsDir(), last));
   return last;
@@ -287,7 +293,7 @@ export function describeTests() {
     next, // what the button makes
     tests: Object.entries(TESTS).map(([id, { name, about, weak }], i) => {
       const { project, before, after, ...t } = all[id] ?? {};
-      return { id, n: i + 1, name, about, weak, before: url(before), after: url(after), project: project && store.getProject(project) ? project : null, waits: waitsFor(id) && TESTS[waitsFor(id)].name, ...t };
+      return { id, n: i + 1, name, about, weak, before: url(before), after: url(after), project: project && store.getProject(project) ? project : null, waits: waitsFor(id) && TESTS[waitsFor(id)].name, old: isOld(id), ...t };
     }),
     eyes: all.eyes ? { ...all.eyes, project: store.getProject(all.eyes.project ?? '') ? all.eyes.project : null } : null,
     sizes: { ...sizesHere(), sizes: sizesHere().sizes?.map((s) => ({ ...s, url: url(s.file) })), can: provedSizes(), error: all.sizes?.error ?? null },

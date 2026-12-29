@@ -88,8 +88,8 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
   // ---------- One test ----------
   const video = (src, label, muted) => el('figure', {}, [el('video', { src, controls: true, playsInline: true, preload: 'metadata', muted }), el('figcaption', { textContent: label })]);
   function card(t) {
-    const badge = t.verdict ? ['', t.verdict === 'better' ? 'You said: better' : 'You said: not yet'] : t.after ? ['open', 'Look at it'] : ['open', t.waits ? 'Waits' : 'Not made yet'];
-    const sides = t.after ? el('div', { class: 'versions-beside' }, [t.before && video(t.before, t.again ? 'Last time' : 'Before', true), video(t.after, 'Now', false)].filter(Boolean)) : null;
+    const badge = t.old ? ['open', 'Out of date'] : t.verdict ? ['', t.verdict === 'better' ? 'You said: better' : 'You said: not yet'] : t.after ? ['open', 'Look at it'] : ['open', t.waits ? 'Waits' : 'Not made yet'];
+    const sides = t.after ? el('div', { class: 'versions-beside' }, [t.before && video(t.before, t.again ? 'Last time' : 'Before', true), video(t.after, t.old ? 'Until now' : 'Now', false)].filter(Boolean)) : null;
     const together = () => { const all = [...sides.querySelectorAll('video')]; const go = all.some((v) => v.paused || v.ended); all.forEach((v) => { if (go) { v.currentTime = 0; v.play().catch(() => {}); } else v.pause(); }); };
     const found = [...(t.problems ?? []), ...(t.notes ?? [])];
     const openIt = (textContent, kind) => el('button', { type: 'button', class: kind, textContent, onclick: () => { box.close(); open(t.project); } });
@@ -106,6 +106,9 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
           ...(saying === t.id ? [
             el('div', { class: 'row' }, [note]),
             el('div', { class: 'row' }, [button('Save this', async () => { const now = await judge(t.id, { verdict: 'worse', note: note.value }); saying = null; return now; }, { class: 'primary' }), button('Cancel', () => { saying = null; }, { class: 'quiet' })]),
+          ] : t.old ? [
+            el('p', { textContent: 'The app films this in a new way now, so make this test again.' }),
+            el('div', { class: 'row' }, [button('Make it again', () => start(t.id), { class: 'primary', disabled: !!data.running })]),
           ] : t.verdict ? [
             t.note ? el('p', { class: 'said', textContent: `You wrote: “${t.note}”` }) : null,
             el('div', { class: 'row' }, [button('I changed my mind', () => judge(t.id, { verdict: null }), { class: 'quiet' }), t.verdict === 'worse' ? button('Make it again', () => start(t.id), { disabled: !!data.running }) : null]),

@@ -220,6 +220,14 @@ test('only a person says that a test is better, and a new size is only used afte
   const again = (await until((now) => !now.running, 'the second round')).tests[1];
   assert.deepEqual([again.error, again.again, again.verdict, again.before, again.tries, again.earlier], [null, true, null, '/files/tests/gaming-last.mp4', [1, 1], false]);
   assert.ok(was.equals(Buffer.from(await (await fetch(base + again.before)).arrayBuffer())));
+  // A test from before an update that films it in another way is out of date, so it is offered again without anybody saying that it is bad.
+  const file = path.join(process.env.NOSTALGIA_DATA_DIR, 'tests.json');
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual([kept.gaming.way, again.old], ['near', false]);
+  fs.writeFileSync(file, JSON.stringify({ ...kept, gaming: { ...kept.gaming, way: undefined } }));
+  const update = (await call('GET', '/api/tests')).body;
+  assert.deepEqual([update.tests[1].old, update.next.includes('gaming'), update.tests[0].old], [true, true, false]);
+  fs.writeFileSync(file, JSON.stringify(kept));
   const size = (quality, seconds) => ({ quality, seconds, detail: 1, strained: false, unsteady: false });
   const sizes = [size('full', 60), size('crisp', 70), size('sharp', 100), size('fine', 200)];
   keepSizes({ sizes, best: 'sharp', proof: null });
