@@ -2,13 +2,19 @@
 // the first step to the wave at the end. How the opening is painted and filmed is in meeting.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as modules from 'node:module';
 import { direct, memoryAt, BEATS } from '../public/encounter/memory.js';
 import { actOut, inView } from '../public/encounter/acting.js';
 import { whereabouts, carAt } from '../public/encounter/where.js';
 import { planWalk } from '../public/encounter/walk.js';
-import { ShaderChunk } from '../public/vendor/three/three.module.js';
+import { Group, ShaderChunk } from '../public/vendor/three/three.module.js';
 import { softer } from '../public/encounter/shadows.js';
 import { meetingOf, opening, whole } from '../src/encounter/story.js';
+
+// The page tells the browser where 'three' is. Here it has to be told as well.
+const THREE_AT = new URL('../public/vendor/three/three.module.js', import.meta.url).href;
+if (modules.registerHooks) modules.registerHooks({ resolve: (name, context, next) => (name === 'three' ? { url: THREE_AT, shortCircuit: true } : next(name, context)) });
+else modules.register(`data:text/javascript,${encodeURIComponent(`export const resolve = (name, context, next) => (name === 'three' ? { url: ${JSON.stringify(THREE_AT)}, shortCircuit: true } : next(name, context));`)}`);
 
 const project = {
   id: 'hill', idea: 'Bill is out of gas on a hill at sunset', options: { kind: 'nostalgia', light: 'red' },
@@ -139,4 +145,13 @@ test('a soft shadow is looked at twelve times instead of five, in the way three.
   assert.ok(!/vogelDiskSample\( \d, 5, phi \)/.test(soft) && /look < 12;/.test(soft), 'and the stage twelve');
   assert.equal(soft.match(/[{(]/g).length, soft.match(/[})]/g).length, 'every bracket is closed');
   assert.equal(softer('something else'), 'something else');
+});
+
+test('the steering wheel is a part of its own, so that brown painted seats don\'t make it brown, and no two parts of the car share a number', async () => {
+  const { makeCar } = await import('../public/encounter/car.js');
+  const uses = new Map();
+  makeCar(new Group()).root.traverse((o) => { if (o.isMesh) uses.set(o.material, [...(uses.get(o.material) ?? []), o]); });
+  assert.ok(uses.size <= 16, `the flat film has 16 numbers for the car, and ${uses.size} are needed`);
+  const [wheel] = [...uses.values()].filter((all) => all.some((m) => m.geometry.type === 'TorusGeometry' && m.geometry.parameters.radius === 0.175));
+  assert.equal(wheel.length, 5, 'the rim, three spokes and the middle');
 });

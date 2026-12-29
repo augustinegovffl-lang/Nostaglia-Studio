@@ -202,7 +202,7 @@ export class Someone {
       for (let i = 0; i < p.count; i += 1) {
         const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
         const around = Math.atan2(Math.abs(x), -z); // 0 in front, a quarter turn at the ears
-        const line = mix(1.32, 1.02, ease((y - 0.08) / 0.5)) + 0.62 * ease((0.3 - y) / 0.16); // where it begins at this height
+        const line = mix(1.32, 1.02, ease((y - 0.08) / 0.5)) + 0.5 * ease((0.21 - y) / 0.13); // where it begins at this height: it touches the ear
         const top = this.look.cap ? 0 : ease((y - 0.5) / 0.12);
         const much = Math.max(top, ease((around - line) / 0.16) * ease((y + 0.62) / 0.16));
         const lock = 0.35 * Math.sin(around * 46 + y * 5) + 0.2 * Math.sin(around * 83 - y * 9);

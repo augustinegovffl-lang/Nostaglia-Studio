@@ -44,6 +44,7 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
   const plain = (color, roughness = 0.8, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...more });
   const [black, rubber, leather, alloy] = [plain(dark, 0.62), plain('#131313', 0.92), plain('#2a2623', 0.66), plain('#8d8a86', 0.42, { metalness: 0.75 })];
   const gap = plain('#0a0606', 1);
+  const grip = plain('#1a1a1c', 0.6); // the steering wheel for itself, or it gets the colour in which somebody painted the seats
   const put = (geometry, material, [x, y, z] = [0, 0, 0], parent = body, [rx, ry, rz] = [0, 0, 0]) => {
     const m = new THREE.Mesh(geometry, material);
     m.position.set(x, y, z);
@@ -202,9 +203,9 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
   body.add(steer);
   const turning = new THREE.Group();
   rim.add(turning);
-  put(new THREE.TorusGeometry(0.175, 0.016, 12, 48), leather, [0, 0, 0], turning);
-  for (const a of [0, 2.1, -2.1]) put(round(0.17, 0.026, 0.012, 0.005), black, [Math.sin(a) * -0.085, -Math.cos(a) * 0.085, 0], turning, [0, 0, a + Math.PI / 2]);
-  put(new THREE.CylinderGeometry(0.045, 0.05, 0.03, 24), black, [0, 0, 0], turning, [Math.PI / 2, 0, 0]);
+  put(new THREE.TorusGeometry(0.175, 0.016, 12, 48), grip, [0, 0, 0], turning);
+  for (const a of [0, 2.1, -2.1]) put(round(0.17, 0.026, 0.012, 0.005), grip, [Math.sin(a) * -0.085, -Math.cos(a) * 0.085, 0], turning, [0, 0, a + Math.PI / 2]);
+  put(new THREE.CylinderGeometry(0.045, 0.05, 0.03, 24), grip, [0, 0, 0], turning, [Math.PI / 2, 0, 0]);
   put(pipe([[-0.2, 1.05, 0.36], [-0.42, 0.95, 0.36]], 0.025, 10), black);
   // ---------- Wheels ----------
   const wheels = [];
