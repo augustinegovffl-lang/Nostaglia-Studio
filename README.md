@@ -132,6 +132,8 @@ The first experiment is ready when you open the Lab for the first time, and one 
 
 You watch the versions and choose first. Only then the app shows which one it would take and why. When you two don't agree, its reasons count less the next time. The version you like can be put among your videos.
 
+Nothing is ever deleted by itself. Under **Autopilot**, **Videos**, the page says how much room your videos take. There you can delete the versions of finished experiments that neither you nor the app chose. What was learned from them stays.
+
 ## Who writes the script
 
 - **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it writes three stories, and somebody who hears only their lines chooses the one to make. That takes a minute or two longer and costs nothing.

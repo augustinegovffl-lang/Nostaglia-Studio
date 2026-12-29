@@ -7,6 +7,7 @@ export const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`
 export const long = (s) => (s < 50 ? 'less than a minute' : s < 90 ? 'about a minute' : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${(s / 3600).toFixed(1).replace('.0', '')} hours`);
 export const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 export const gb = (bytes) => `${Math.round(bytes / 2 ** 30)} GB`;
+export const size = (bytes) => (bytes >= 10 * 2 ** 30 ? gb(bytes) : bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 2 ** 20))} MB`);
 // "2:14 AM" today, and "Dec 28, 2:14 AM" before that.
 export function when(at) {
   const d = new Date(at);

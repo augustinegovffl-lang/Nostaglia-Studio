@@ -51,7 +51,7 @@ async function around(project, mode, wants) {
   const { but } = limitsFor(wants);
   const paid = but.includes('voice') && canPerform();
   const kind = project ? kindOf(project) : mode;
-  const [{ voices }, spare] = [await voiceChoices(), await spareVoice()];
+  const [{ voices }, spare] = [await voiceChoices(), await spareVoice(kind)];
   const asVoice = (v) => ({ name: v.label.split(',')[0].replace(/^Mac voice: /, ''), voice: v.name });
   // Those from ElevenLabs that fit this kind of video when they are allowed, and otherwise the free ones of this Mac. The one that speaks
   // now comes first.

@@ -12,6 +12,7 @@ import { CAN_MAKE, changeSettings, settings, TEST_SECONDS } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
 import { canMend, faultsOf, toMend } from './mend.js';
+import { deleteSpare, describeRoom } from './room.js';
 import { describeTeam } from './team.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -46,6 +47,8 @@ export async function autopilotRoute(m, [a, b], query, read) {
   }
   if (a === 'videos' && m === 'GET') return describeVideos();
   if (a === 'learned' && m === 'GET') return describeLearned();
+  if (a === 'room' && m === 'GET') return describeRoom();
+  if (a === 'room' && b === 'spare' && m === 'DELETE') return deleteSpare();
   // A suggestion that somebody wants for every new video of this kind. Nothing else in its settings is touched.
   if (a === 'advice' && m === 'PUT') {
     const { mode, change } = await read();

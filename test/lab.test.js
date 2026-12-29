@@ -24,7 +24,7 @@ const { add, all, change, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { pretend } = await import('../src/autopilot/guard.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
-const { chooseVersion, describeExperiment, describeLab, nextExperiment, showChoice, startExperiment, variablesFor } = await import('../src/lab/index.js');
+const { chooseVersion, describeExperiment, describeLab, keepVersion, nextExperiment, showChoice, startExperiment, variablesFor } = await import('../src/lab/index.js');
 const { decide, pairsOf, trustIn, votesOf } = await import('../src/lab/compare.js');
 const { copyOf } = await import('../src/lab/copies.js');
 const { choicesFor, differences, VARIABLES } = await import('../src/lab/variables.js');
@@ -196,4 +196,36 @@ test('by itself it tries out the weakest part of a video that nobody has tried a
   const report = { findings: {}, score: { parts: [{ id: 'editing', points: 4, of: 10 }, { id: 'sound', points: 4, of: 5 }, { id: 'voice', points: 0, of: 0 }] } };
   add('inspections', { id: 'i1', at: new Date().toISOString(), project: project.id, file: 'x', mode: 'cartoon', title: 'x', by_rules: 1, seconds: 1, report, percent: 55, band: 'weak', critical: 0 });
   assert.deepEqual(await nextExperiment(), { base: project.id, variable: 'pace', many: 2 });
+});
+
+test('only versions that nobody chose can be deleted, only by a press, and what was learned from them stays', async () => {
+  const { deleteSpare, describeRoom } = await import('../src/autopilot/room.js');
+  const rows = all('SELECT v.id, v.letter, v.project, x.picked FROM versions v JOIN experiments x ON x.id = v.experiment WHERE experiment = ? ORDER BY letter', first);
+  const [{ picked }] = rows;
+  // Nobody has chosen in the other two experiments, so nothing of them is in here.
+  const waits = all('SELECT project FROM versions WHERE experiment <> ?', first).map((v) => v.project);
+  const own = listProjects().filter((p) => p.from !== 'lab').map((p) => p.id);
+  const before = await describeRoom();
+  assert.deepEqual([before.spare.many, before.videos.many, before.lab.many], [3, own.length, listProjects().length - own.length], 'two versions, and the video that all three were copied from');
+  assert.ok(before.spare.bytes > 0 && before.spare.bytes < before.lab.bytes);
+  // One of them is the base of an experiment that still waits.
+  const loser = rows.find((v) => v.id !== picked);
+  const { job } = await startExperiment({ variable: 'camera', base: loser.project, many: 2 });
+  assert.equal((await describeRoom()).spare.many, 2);
+  await over(job);
+  assert.equal((await describeRoom()).spare.many, 3);
+  assert.equal((await deleteSpare()).spare.many, 0);
+  assert.deepEqual(rows.map((v) => !!getProject(v.project)), rows.map((v) => v.id === picked));
+  assert.ok([...waits, ...own].every((id) => getProject(id)));
+  // The page still shows the experiment, with its numbers and without the two films.
+  const x = describeExperiment(first);
+  assert.deepEqual([x.state, x.versions.map((v) => !!v.url), x.versions.every((v) => v.inspection && v.band)], ['done', rows.map((v) => v.id === picked), true]);
+  assert.ok(describeLab().experiments.length >= 4);
+  // Whatever somebody has taken over is theirs, also when they chose another one.
+  const mine = rows.find((v) => v.id === picked);
+  keepVersion(first, mine.id);
+  chooseVersion(first, picked);
+  assert.equal((await describeRoom()).spare.many, 0);
+  const { describeLearned, describeVideos } = await import('../src/autopilot/index.js');
+  assert.ok(describeVideos().videos && describeLearned().team.length === 13);
 });

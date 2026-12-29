@@ -1,7 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { badge, button, creditsFor, gb, hint, long, many, meters, part, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, creditsFor, gb, hint, long, many, meters, part, size, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
 
@@ -16,6 +16,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   let data = null;
   let videos = null;
   let learned = null;
+  let room = null; // how much room the videos take
   let day = null; // the report that is shown, or null for today
   let shown = null; // the report of one video
   let doneBefore = '';
@@ -189,8 +190,18 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
           c.before.clip && c.after.clip ? button('Play both together', () => together(both)) : null, button('Open this video', () => go(c.project), { class: 'text' }),
         ].filter(Boolean))]);
       }),
+      ...(room ? roomNow(room) : []),
     ].filter(Boolean);
   }
+  // Nothing is ever deleted by itself.
+  const roomNow = ({ videos: own, lab, spare, free }) => [
+    el('h3', { textContent: 'Room on this Mac' }),
+    hint(`${upper(many(own.many, 'video'))} ${own.many === 1 ? 'takes' : 'take'} ${size(own.bytes)}.${lab.many ? ` ${upper(many(lab.many, 'version'))} from the AI Lab ${lab.many === 1 ? 'takes' : 'take'} up to ${size(lab.bytes)}.` : ''}${free ? ` ${gb(free)} are free.` : ''}`),
+    spare.many ? el('div', { class: 'row' }, [button(`Delete ${many(spare.many, 'version')} that nobody chose`, async () => {
+      if (!confirm(`Delete ${many(spare.many, 'version')} of finished experiments, up to ${size(spare.bytes)}? Your choice and the choice of the app stay, and so does what was learned from them.`)) return;
+      try { room = await api('/api/autopilot/room/spare', { method: 'DELETE' }); draw(); } catch (err) { say(err); }
+    }), hint('In these experiments you have chosen already.')]) : null,
+  ];
 
   // ---------- What it learned ----------
   const move = (by) => async () => { const d = new Date(`${learned.report.day}T12:00:00`); d.setDate(d.getDate() + by); day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; try { learned.report = await api(`/api/autopilot/report?day=${day}`); draw(); } catch (err) { say(err); } };
@@ -285,8 +296,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       log.show(data.events, problems, allEvents);
     } else if (tab === 'settings') { settings.show(s, data.kinds, data.budget); settings.node.hidden = false; } else {
       const fresh = done.map((d) => d.id).join();
-      if (fresh !== doneBefore) { doneBefore = fresh; videos = null; learned = null; }
-      if (tab === 'videos' && !videos && !shown) load('/api/autopilot/videos', (v) => { videos = v; });
+      if (fresh !== doneBefore) { doneBefore = fresh; videos = null; learned = null; room = null; }
+      if (tab === 'videos' && !videos && !shown) load('/api/autopilot/videos', async (v) => { videos = v; room = await api('/api/autopilot/room'); });
       if (tab === 'learned' && !learned) load('/api/autopilot/learned', async (v) => { learned = { ...v, report: await api('/api/autopilot/report') }; });
       page.show(tab, shown, videos, learned, most);
       page.node.hidden = false;
