@@ -2,6 +2,7 @@
 // the first step to the wave at the end. How the opening is painted and filmed is in meeting.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as modules from 'node:module';
 import { direct, memoryAt, BEATS } from '../public/encounter/memory.js';
 import { actOut, inView } from '../public/encounter/acting.js';
@@ -154,4 +155,9 @@ test('the steering wheel is a part of its own, so that brown painted seats don\'
   assert.ok(uses.size <= 16, `the flat film has 16 numbers for the car, and ${uses.size} are needed`);
   const [wheel] = [...uses.values()].filter((all) => all.some((m) => m.geometry.type === 'TorusGeometry' && m.geometry.parameters.radius === 0.175));
   assert.equal(wheel.length, 5, 'the rim, three spokes and the middle');
+});
+
+test('the page knows how little the server trusts a meadow, so that it can trust far hills fully', () => {
+  const told = ['public/encounter/paint.js', 'src/encounter/grade.js'].map((file) => /const GRASS = ([\d.]+);/.exec(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))[1]);
+  assert.equal(told[0], told[1]);
 });
