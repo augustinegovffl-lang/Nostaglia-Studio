@@ -510,6 +510,7 @@ const OWNERS = [[4, 19, 20], [20, 47, 20], [56, 62, 20]];
 const FACES = [20, 47]; // somebody's own parts, from the skin to the cap
 const GRASS = 0.25;
 const FOLD = 20; // so much darker or lighter than the skin around it is a fold in a hand at most, from 0 to 255
+const HAIR = 48; // and so far away from the colour of somebody's hair something on his brow is hair at most
 const VIEWER = [48, 55]; // the viewer's own hands, sleeves, legs and shoes
 // The painter never draws a thing exactly where the stage has it. So a bobble that was painted a little to the side leaves a piece of the hill
 // where the stage has its bobble, and it would travel along on it. Such a point looks like what is beside the thing, and not like the thing.
@@ -662,12 +663,12 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   }
   const clean = filled(more, part, stray.map((v, i) => (v || flat[i * 3 + 2] >= GLASS ? 1 : 0)), width, height);
   // What moves in a face by itself. Brows are always those of the stage, with the hair of the painted ones up to their edges, and a little
-  // over them. Where a painted brow is narrower or higher, there is skin on them, and that doesn't count.
+  // over them. Where a painted brow is narrower or higher, there is skin on them, or an eye, and that doesn't count.
   const inFace = ([from, to]) => Float32Array.from(part, (p, i) => (p >= FACES[0] && p <= FACES[1] && flat[i * 3 + 2] >= from && flat[i * 3 + 2] <= to ? 1 : 0));
   const [brow, toBrow, toEye] = [inFace(BROWS), ...[BROWS, EYES].map((range) => farFrom(inFace(range), width, height))];
   const number = part[brow.indexOf(1)] ?? 0;
   const hair = Uint8Array.from(toBrow, (far) => (far < 3 ? number : 0));
-  const skinned = strays({ part: hair.map((p, i) => (brow[i] ? p : 0)), wanted, made, width, height }, [FACES]).map((v, i) => (v || !brow[i] ? 1 : 0));
+  const skinned = strays({ part: hair.map((p, i) => (brow[i] ? p : 0)), wanted, made, width, height }, [FACES]).map((v, i) => (v || !brow[i] || more.some((plane) => Math.abs(plane[i]) > HAIR) ? 1 : 0));
   const evenly = (planes, here, radius) => { // each point as those around it that belong to the same
     const share = soften(Float32Array.from(here, (v) => (v ? 1 : 0)), width, height, radius);
     return planes.map((plane) => soften(plane.map((v, i) => (here[i] ? v : 0)), width, height, radius).map((v, i) => (here[i] ? v / share[i] : 0)));

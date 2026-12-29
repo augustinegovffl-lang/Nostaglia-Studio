@@ -260,7 +260,7 @@ test('a brow keeps the hair of the painted one also when that lies higher, and l
   // A face, part 21, with hair, part 22, and below it a brow of the same hair, which has blue 72 in the flat film. The painted one is higher.
   const face = ([skin, hair, brow], W, H, up = 0) => [`drawbox=${W * 0.3}:${H * 0.2}:${W * 0.4}:${H * 0.18}:${skin}:fill`, `drawbox=${W * 0.3}:${H * 0.2}:${W * 0.4}:${H * 0.02}:${hair}:fill`, `drawbox=${W * 0.4}:${H * 0.25 - up}:${W * 0.1}:${H * 0.0125}:${brow}:fill`].join(',');
   const one = (name, colours, how, size, ...more) => { const a = layers(colours, ...size); ff(...a.slice(0, 5), `${a[5]},${face(...how, ...size, ...more)}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
-  const [skin, hair, brow] = ['0xd0a080', '0xb05818', '0xe08038'];
+  const [skin, hair, brow] = ['0xd0a080', '0xb05818', '0xd07838'];
   one('w-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, [[code(21), code(22), `${code(22).slice(0, -2)}48`]], [RW, RH]);
   one('w-film.mkv', STAGE, [['0xa05030', '0x402010', '0x402010']], [RW, RH]);
   one('w-stage.png', STAGE, [['0xa05030', '0x402010', '0x402010']], [w, h]);
