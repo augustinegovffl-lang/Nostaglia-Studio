@@ -31,7 +31,7 @@ export function scriptWindow(box, { start, modes, check, openings }) {
   function show({ lines, check: seen, title: pair, pack }) {
     result.replaceChildren(
       el('h3', { textContent: inShort(seen) }),
-      el('p', {}, seen.parts.map((p) => el('span', { class: p.points === p.of ? 'badge' : 'badge part', textContent: `${PARTS[p.id]}: ${p.points} of ${p.of}` }))),
+      el('p', {}, seen.parts.map((p) => el('span', { class: p.points === p.of ? 'badge' : 'badge less', textContent: `${PARTS[p.id]}: ${p.points} of ${p.of}` }))),
       ...(seen.findings.length ? [el('ul', {}, seen.findings.map((f) => finding(f, lines)))] : []),
       ...(seen.slow.length ? [el('details', {}, [el('summary', { textContent: `Where it might drag (${seen.slow.length})` }), small('A guess from the words alone. Nobody has watched it yet.'), el('ul', {}, seen.slow.map((s) => el('li', { textContent: `About ${clock(s.at)}: “${lines[s.line]}” ${s.text}` })))])] : []),
       ...(pair ? [el('h3', { textContent: 'Title and cover' }), pair.findings.length ? el('ul', {}, pair.findings.map((f) => finding(f, lines))) : small('Nothing wrong with them.')] : []),

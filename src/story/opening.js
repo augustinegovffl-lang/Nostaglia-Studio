@@ -27,11 +27,11 @@ const ask = {
     yes: 'It starts right in the story, without a greeting.', no: 'It warms up before anything happens.', fix: 'Cut the introduction and start with the strangest thing.',
   }),
   open: (points) => ({
-    points, sort: 'judged', ask: ({ first }) => !EXPLAINS.test(first),
-    yes: 'It leaves a question open.', no: 'It explains itself, so nobody has to stay for the answer.', fix: 'Leave the reason out of the first line and give it later.',
+    points, sort: 'judged', ask: ({ first }) => !EXPLAINS.test(first) && !GREETS.test(first),
+    yes: 'It leaves a question open.', no: ({ first }) => (GREETS.test(first) ? 'It greets, and nobody has to stay for that.' : 'It explains itself, so nobody has to stay for the answer.'), fix: 'Say the strange thing itself, and give the reason later.',
   }),
   exact: (points) => ({
-    points, sort: 'judged', ask: ({ first }) => content(first).size >= 2 && !EMPTY.test(first),
+    points, sort: 'judged', ask: ({ first }) => content(first).size >= 2 && !EMPTY.test(first) && !GREETS.test(first),
     yes: 'It says something exact that can be filmed.', no: 'It uses words that show nothing.', fix: 'Name one thing that a camera could see.',
   }),
 };

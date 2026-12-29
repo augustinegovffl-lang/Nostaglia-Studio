@@ -30,6 +30,7 @@ test('a good story of the town has no serious fault, and the damaged ones have',
   assert.equal(good.stop, false);
   assert.deepEqual(good.findings, []);
   assert.match(texts(town(['Hey everybody, today I will tell you a story.', ...goose.slice(1)])), /does not give the rule/);
+  assert.ok(part(town(['Hey everybody, today I will tell you a story.', ...goose.slice(1)]), 'hook').points <= 2);
   assert.match(texts(town([`${goose[0].slice(0, -1)} because the mayor signed a law about it.`, ...goose.slice(1)])), /explains itself/);
   assert.match(texts(town([...goose.slice(0, -3), 'Then a train came.', 'It was blue.'])), /comes out of nowhere/);
   assert.match(texts(town(Array.from({ length: 28 }, (_, i) => `Line ${i} has got exactly seven words.`))), /equally long/);
