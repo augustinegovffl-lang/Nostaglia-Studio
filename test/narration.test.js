@@ -90,7 +90,7 @@ test('a word that the voice says once more is left out, a breath, a laugh and a 
   assert.deepEqual(laughsIn({ ...letters, characters: [...'Bill? [softer] Hey.'] }), []);
   const makesASound = (note) => { const all = [...`[${note}] Hey.`]; return laughsIn({ characters: all, character_start_times_seconds: all.map((_, i) => i), character_end_times_seconds: all.map((_, i) => i + 1) }).length > 0; };
   for (const note of ['soft nervous laugh', 'shaky exhale', 'clears throat', 'sobbing', 'hmm']) assert.ok(makesASound(note), note);
-  for (const note of ['cheerful', 'breathless', 'teasing, a bit proud', 'whispering', 'long pause']) assert.ok(!makesASound(note), note);
+  for (const note of ['cheerful', 'fast, out of breath', 'teasing, a bit proud', 'whispering', 'long pause']) assert.ok(!makesASound(note), note);
   assert.equal(onlyWritten(between, more, laughsIn(letters)).left.length, 0);
   // A breath is noise, also a loud one. And when the times are wrong, a word may be where no letter is.
   assert.equal(onlyWritten(take(4, [0.2, 0.5], [1.2, 1.55], [2.5, 2.85, 0.15, 'breath']), words).left.length, 0);
