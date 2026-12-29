@@ -10,9 +10,10 @@ const chip = (text, on, press, more = {}) => button(text, press, { class: 'chip'
 const madeUp = (s, set) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: s.madeUp, onchange: (e) => set({ madeUp: e.target.checked }) }),
   el('span', {}, ['None of my characters is a real person', el('small', { textContent: 'The video AI never animates a real person, so without this tick it films none of your files.' })])]);
 
-// own: { ways: [{ id, name, about, why }], players: [{ id, name, game, person, plays, why }] }, see describeAutopilot. set(change): changes the settings.
+// own: { ways: [{ id, name, about, why }], players: [{ id, name, game, person, plays, stares, why }] }, see describeAutopilot. set(change): changes the settings.
 export function ownSettings({ ways, players }, s, set) {
   const now = ways.find((w) => w.id === s.way);
+  const stare = s.way === 'ai' ? [] : players.filter((p) => p.stares && p.plays && !p.why[s.way]);
   const play = (p, on) => set({ who: players.filter((x) => (x.id === p.id ? on : x.plays)).map((x) => x.id) });
   return el('fieldset', {}, [
     el('legend', { textContent: 'My own characters' }),
@@ -23,6 +24,7 @@ export function ownSettings({ ways, players }, s, set) {
       const why = p.why[s.way];
       return el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: p.plays && !why, disabled: !!why, onchange: (e) => play(p, e.target.checked) }), el('span', {}, [p.name, why || from(p) ? el('small', { textContent: why || upper(from(p)) }) : null].filter(Boolean))]);
     }),
+    stare.length ? hint(`${stare.length > 1 ? 'Some of them are flat pictures that' : `${stare[0].name} is a flat picture that`} can't look at you yet. Press "Make its eyes move" in your library, and click once on each pupil.`) : null,
     // What only one of them lacks is said there already.
     now.why && !(s.way === 'hybrid' && !s.madeUp) && !players.some((p) => p.why[s.way] === now.why) ? hint(now.why) : null,
   ].filter(Boolean));

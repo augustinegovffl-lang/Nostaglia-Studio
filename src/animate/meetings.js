@@ -9,7 +9,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { checkPlan } from '../../public/composite/check.js';
 import { guessHorizon, guessLight, readPlace } from '../../public/composite/light.js';
-import { meet, MEETINGS, roomToTurn, whyNotMeet } from '../../public/composite/meetings.js';
+import { meet, MEETINGS, roomToTurn, skillsOf, whyNotMeet } from '../../public/composite/meetings.js';
 import { cropOf } from '../../public/composite/moves.js';
 import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { bringAsset, dropUnusedKit, usualAsset } from '../composite/film.js';
@@ -28,6 +28,7 @@ export const canStand = (p) => { const file = usualAsset(p); return !!file && (p
 // What came with a game only meets others of that game. What has none goes with everybody.
 const sameWorld = (p, star) => !p.game || p.game === star.game;
 const sayIn = (name) => (/^\p{Lu}\p{Ll}/u.test(name) && !/\s\p{Lu}/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name); // "my old lamp", but "my Red Rider"
+const tell = (star, other) => ({ N: star.name, M: other && (other.type === 'prop' ? sayIn(other.name) : other.name) });
 const named = (list, words) => list.filter((p) => nameIn(p.name).test(words));
 
 // What was put together before, the newest first: [{ project, at, ...what is in it }]. Versions of an experiment are one video.
@@ -57,7 +58,7 @@ export function meetingsWith(star, { cast = [], idea = '', before = putBefore(),
     const taste = judged.reduce((n, v) => n + v, 0) / (judged.length + 1);
     for (const other of m.with ? others[m.with] : [null]) {
       if (whyNotMeet(id, { star: file, other: other && usualAsset(other), type: star.type })) continue;
-      const told = { N: star.name, M: other && (other.type === 'prop' ? sayIn(other.name) : other.name) };
+      const told = { ...tell(star, other), looks: skillsOf(file).looks };
       const place = [...places].sort((a, b) => lately((x) => x.place === a.id) - lately((x) => x.place === b.id))[0];
       const words = m.words.map((_, i) => i).sort((a, b) => lately((x) => x.meeting === id && x.words === a) - lately((x) => x.meeting === id && x.words === b))[0];
       if (!place) continue;
@@ -114,7 +115,7 @@ export async function putTogether(project, put) {
   // It can also happen the other way around, and whichever of the two has less wrong with it is taken.
   const [one, two] = [put.side, -put.side].map((side) => { const shots = shotsOf(side); return { side, shots, bad: faults(shots) }; });
   const best = two.bad < one.bad - 0.05 ? two : one;
-  const told = { N: star.name, M: other && (other.type === 'prop' ? sayIn(other.name) : other.name) };
+  const told = { ...tell(star, other), looks: skillsOf(me).looks };
   const words = m.words[put.words].map((text, i) => (put.says?.length ? put.says[i] ?? '' : text.replaceAll('{M}', told.M ?? '')));
   const shows = m.shows(told);
   project.scenes = sanitizeScenes(best.shots.map((composite, i) => ({ title: `Scene ${i + 1}`, visual: shows[i], composite, narration: words[i], sayAt: FIRST_WORDS[i] })));

@@ -90,6 +90,32 @@ test('in every meeting everybody stands right, from both sides', async () => {
   change(who.juggler, { game: 'Lantern Quest' }); // stays out of the other tests
 });
 
+test('a flat picture whose eyes somebody has marked notices the viewer, and another one is never said to', async () => {
+  Object.assign(who, await add('wren', 'robin'));
+  const [wren, robin] = ['wren', 'robin'].map((name) => needProfile(who[name]));
+  assert.equal(whyNotMeet('both', { star: file('wren'), other: file('elias') }), whyNotMeet('comes', { star: file('elias') }), 'a drawing without marked eyes can\'t look at anybody');
+  const all = meetingsWith(wren, { cast: [robin], before: [] });
+  assert.deepEqual(all.map((m) => m.put.meeting).sort(), ['both', 'finds', 'waits']);
+  const of = (id) => all.find((m) => m.put.meeting === id);
+  assert.match(of('waits').text, /When I come closer, Wren notices me\./);
+  assert.match(meetingsWith(needProfile(who.elias), { before: [] }).find((m) => m.put.meeting === 'waits').text, /^Elias stands there all alone and waits, until I stand right in front of Elias\./);
+  // To one side first, then at the viewer, and from close by from the beginning on.
+  const eyesOf = (project) => project.scenes.map((s) => s.composite.things.map((t) => t.eyes));
+  const both = { t: 0, x: 0, y: 0 };
+  for (const side of [1, -1]) {
+    const { project } = await put(wren, of('waits').put, side);
+    assert.deepEqual(eyesOf(project), [[{ keys: [{ t: 0, x: 0.8 * side, y: 0.15 }, { ...both, t: 3.4 }], blinks: true }], [{ keys: [both], blinks: true }]]);
+    const two = await put(wren, of('both').put, side);
+    assert.equal(two.bad, 0);
+    // Whoever stands on the left looks to the right, at the other one.
+    for (const t of two.project.scenes[0].composite.things) assert.equal(Math.sign(t.eyes.keys[0].x), -Math.sign(t.keys[0].side));
+    assert.deepEqual(eyesOf(two.project)[1], [{ keys: [both], blinks: true }, { keys: [both], blinks: true }]);
+  }
+  const { project } = await put(needProfile(who.elias), meetingsWith(needProfile(who.elias), { before: [] })[0].put);
+  assert.ok(eyesOf(project).flat().every((e) => e === undefined));
+  for (const p of [wren, robin]) await ok('DELETE', `/api/library/${p.id}`); // put aside for the other tests
+});
+
 test('what I say in a meeting is said to somebody, and not told like a story', () => {
   for (const [id, m] of Object.entries(MEETINGS)) {
     for (const words of m.words) {
@@ -98,8 +124,10 @@ test('what I say in a meeting is said to somebody, and not told like a story', (
       const hook = parts.find((p) => p.id === 'hook');
       assert.equal(hook.points, hook.of, `${id}: ${lines.join(' / ')}`);
     }
-    const says = m.says({ N: 'Moss', M: 'old lamp' });
-    assert.ok(m.fits.test(says), `"${says}" means ${id}`);
+    for (const looks of [true, false]) {
+      const says = m.says({ N: 'Moss', M: 'old lamp', looks });
+      assert.ok(m.fits.test(says), `"${says}" means ${id}`);
+    }
   }
   const hook = (line) => checkScript({ mode: 'scenes', seconds: 8, lines: [line, 'You came back.'] }).parts.find((p) => p.id === 'hook');
   assert.equal(hook('Hey. Do I know you?').points, 5, 'said to whoever stands there');
@@ -199,6 +227,7 @@ test('the settings know the three ways and whoever may play', async () => {
   assert.match(about.own.ways[2].why, /none of your characters is a real person/);
   assert.deepEqual(about.own.players.map((p) => p.name).sort(), ['Betsy', 'Elias', 'Kit', 'Moss', 'Pebble']);
   assert.match(about.own.players.find((p) => p.name === 'Betsy').why.ai, /only a character can play/);
+  assert.deepEqual(about.own.players.filter((p) => p.stares).map((p) => p.name), ['Elias'], 'the only flat picture, and nobody has marked its eyes');
   assert.ok(about.kinds.some((k) => k.id === 'scenes' && k.name === 'My own characters' && k.own));
   assert.equal((await call('PUT', '/api/autopilot/settings', { way: 'magic' })).status, 400);
   assert.equal((await call('PUT', '/api/autopilot/settings', { way: 'constructor' })).status, 400);

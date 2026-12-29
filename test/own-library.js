@@ -1,9 +1,11 @@
 // A small library of somebody's own characters, for the tests: Moss is made of boxes and Pebble is a smaller one of the same kind, Elias and Fern are flat
-// drawings, Betsy is an old cart, and then there are a lamp and a hill. All of them are drawn here. The app runs beside it, with stand-ins for the AI models.
+// drawings, Wren and Robin are flat too and can move their eyes, Betsy is an old cart, and then there are a lamp and a hill. All of them are drawn here.
+// The app runs beside it, with stand-ins for the AI models.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { findEye } from '../public/composite/find-eyes.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 import { cart, robot } from './figure-shapes.js';
 import { sandbox } from './helpers.js';
@@ -40,9 +42,9 @@ export async function ownLibrary(t, answer = {}) {
   const STILL = ['done', 'failed', 'stopped', 'paused', 'asking'];
   const over = async (id) => { for (;;) { const job = one('SELECT * FROM jobs WHERE id = ?', id); if (STILL.includes(job.state)) { await quiet(); return job; } await new Promise((r) => { setTimeout(r, 20); }); } };
 
+  const pointsOf = (w, h, point) => { const pixels = Buffer.alloc(w * h * 4); for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels.set(point(x, y), (y * w + x) * 4); return pixels; };
   function painted(name, w, h, point) {
-    const pixels = Buffer.alloc(w * h * 4);
-    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels.set(point(x, y), (y * w + x) * 4);
+    const pixels = pointsOf(w, h, point);
     const file = path.join(dir, name);
     assert.equal(spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-i', '-', '-frames:v', '1', file], { input: pixels }).status, 0);
     return file;
@@ -66,12 +68,35 @@ export async function ownLibrary(t, answer = {}) {
     if (y >= 280 && y < 390 && Math.abs(Math.abs(x - 100) - 17) < 12) return [60, 66, 96, 255];
     return CLEAR;
   };
+  // Somebody with a white, an iris and a pupil in each eye, and a line around it. As on the page, one click on each pupil says where the eyes are.
+  const looker = (coat) => (x, y) => {
+    for (const cx of [162, 238]) {
+      const [a, r] = [((x - cx) / 27) ** 2, Math.hypot(x - cx, y - 168)];
+      if (a + ((y - 168) / 22) ** 2 < 1) return r < 6 ? [20, 16, 14, 255] : r < 13 ? [60, 104, 150, 255] : [246, 243, 236, 255];
+      if (((x - cx) / 30) ** 2 + ((y - 168) / 25) ** 2 < 1) return [40, 28, 24, 255];
+    }
+    if (((x - 200) / 88) ** 2 + ((y - 172) / 98) ** 2 < 1) return [238, 196, 160, 255];
+    if (y > 252 && y < 560 && Math.abs(x - 200) < 62 + (y - 250) * 0.12) return [...coat, 255];
+    if (y >= 560 && y < 785 && Math.abs(Math.abs(x - 200) - 34) < 24) return [60, 66, 96, 255];
+    return CLEAR;
+  };
+  async function withEyes(name, coat) {
+    const [w, h, point] = [400, 800, looker(coat)];
+    const id = await bring(painted(`${name}.png`, w, h, point), 'character');
+    const eyes = [162, 238].map((x) => findEye({ data: pointsOf(w, h, point), width: w, height: h }, x / w, 168 / h));
+    assert.ok(eyes.every(Boolean), 'both eyes are found');
+    const [asset] = (await ok('GET', '/api/library')).find((p) => p.id === id).assets;
+    await ok('PUT', `/api/library/${id}/files/${asset.id}`, { eyes });
+    return id;
+  }
   const makes = {
     moss: () => bring(shape('Moss.glb', robot()), 'character'),
     pebble: () => bring(shape('Pebble.glb', robot({ big: 0.6 })), 'character'),
     elias: () => bring(painted('Elias.png', 200, 400, doll([60, 130, 80])), 'character'),
     juggler: () => bring([0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = (i / 8) * 2 * Math.PI; return painted(`Kit_${i + 1}.png`, 200, 400, doll([150, 110, 50], [150 + 24 * Math.cos(a), 60 + 44 * Math.sin(a)])); }), 'character'),
     fern: () => bring(painted('Fern.png', 200, 400, doll([60, 90, 170])), 'character'),
+    wren: () => withEyes('Wren', [170, 70, 110]),
+    robin: () => withEyes('Robin', [70, 130, 120]),
     betsy: () => bring(shape('Betsy.glb', cart()), 'vehicle'),
     lamp: () => bring(painted('Old lamp.png', 80, 240, (x, y) => (Math.hypot(x - 40, (y - 35) * 1.1) < 28 ? [250, 220, 140, 255] : Math.abs(x - 40) < 5 && y > 60 ? [60, 60, 70, 255] : CLEAR)), 'prop'),
     hill: () => bring(painted('Hill.png', 540, 960, (x, y) => (y < 432 ? [110, 150, 210, 255] : Math.abs(x - 270) < 20 + (y - 432) / 3 ? [180, 140, 100, 255] : [70, 110, 60, 255])), 'place'),

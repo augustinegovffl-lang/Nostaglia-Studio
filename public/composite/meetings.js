@@ -2,7 +2,7 @@
 // them, and the scene builder can offer the same ones. Only numbers and words, no page and no server.
 //
 // Nobody has to do more than their file can. A flat picture never walks, because it would slide, so there the viewer goes. Whoever has no
-// movement for waving doesn't wave, and a face only changes when it can.
+// movement for waving doesn't wave, and a face only changes when it can. A flat picture looks at the viewer when somebody has marked its eyes, see eyes.js.
 //
 // Every meeting has two shots: one from further away, in which it happens, and one from close by, in which the face is seen. The first line of the
 // viewer asks something, and what happens then answers it.
@@ -21,7 +21,7 @@ export function skillsOf(asset) {
   return {
     flat: !figure, busy: !figure && ((asset?.frames ?? 1) > 1 || !!asset?.seconds), stand, walk,
     wave: called(/\bwav(e|es|ing)\b/i) ?? taught('Waves goodbye'), kneel: taught('Kneels down') ?? called(/\bkneel/i), reach: called(/\breach/i) ?? taught('Reaches forward'),
-    rolls: !!(asset?.wheels?.length || figure?.can?.roll), looks: !!figure?.can?.look, feels: !!figure?.can?.feelings,
+    rolls: !!(asset?.wheels?.length || figure?.can?.roll), looks: figure ? !!figure.can?.look : asset?.kind === 'picture' && !!asset.eyes?.length, feels: !!figure?.can?.feelings,
   };
 }
 
@@ -44,9 +44,17 @@ const then = (...all) => { const some = all.filter((a) => a && Object.keys(a).le
 const breath = { kind: 'breath', much: 1 };
 // A flat picture that moves a little is somebody who breathes, and one that doesn't is a photo.
 const alive = ({ flat, busy }) => (flat && !busy ? { sway: { much: 1.2, every: 4 } } : {});
+// The eyes of a flat picture: at the viewer from the moment on in which somebody else would turn the head, and before that to one side. away: which one,
+// -1 for the left one in the picture.
+function glances({ looks }, { watch, then: later = [] }, away) {
+  if (!looks) return {};
+  const sees = watch ? 0 : later.find((x) => x.watch)?.t;
+  if (sees === undefined) return { eyes: { blinks: true } };
+  return { eyes: { blinks: true, keys: [...(sees && away ? [{ t: 0, x: round(0.8 * away), y: 0.15 }] : []), { t: sees, x: 0, y: 0 }] } };
+}
 // Who goes on standing or kneeling while only the face changes has to be told so, because every moment says all that is done from then on.
-function acts(skills, { then: later, ...does }) {
-  if (skills.flat) return {};
+function acts(skills, { then: later, ...does }, away = 0) {
+  if (skills.flat) return glances(skills, { ...does, then: later }, away);
   let clip = does.clip ?? skills.stand;
   return { acts: { ...(clip && { clip }), ...does, ...(later && { then: later.map((x) => { clip = x.clip ?? clip; return { ...x, ...(clip && { clip }) }; }) }) } };
 }
@@ -103,7 +111,7 @@ export const MEETINGS = {
     },
   },
   waits: {
-    name: 'Waits while you walk up', says: ({ N }) => `${N} stands there and waits. When I come closer, ${N} notices me.`,
+    name: 'Waits while you walk up', says: ({ N, looks = true }) => (looks ? `${N} stands there and waits. When I come closer, ${N} notices me.` : `${N} stands there all alone and waits, until I stand right in front of ${N}.`),
     shows: ({ N, M }) => [`You walk up to ${N}, who stands there and waits.`, `${N} looks at you from close by.`],
     fits: /\bwait(s|ing)?\b|\bstand(s|ing) (there|alone|still)\b|\blonely\b/i,
     words: [['Is somebody waiting for me?', 'You waited all night for me?'], ['Is this the right place?', 'Sorry I\'m late. Twenty years, right?'], ['Hello? Is anybody here?', 'There you are. Let\'s go home.']],
@@ -111,7 +119,7 @@ export const MEETINGS = {
     shots(me) {
       const { skills: s, side, tall } = me;
       const go = round(Math.min(2.6, 1.5 * tall));
-      return [{ seconds: 5, camera: { kind: 'walk', much: 1, go, from: 0.5, to: 4.3 }, star: { keys: [{ t: 0, side: round(side * 0.12), far: round(near(me) + 0.8 + go) }], ...alive(s), ...(s.flat ? {} : { look: { facing: side * 60 } }), ...acts(s, then({ t: 3.4, ...seesMe(s), ...feeling(s, 'surprised', 0.7) })) } }, close(me, { does: 'reach', facing: s.flat ? 0 : side * 20 })];
+      return [{ seconds: 5, camera: { kind: 'walk', much: 1, go, from: 0.5, to: 4.3 }, star: { keys: [{ t: 0, side: round(side * 0.12), far: round(near(me) + 0.8 + go) }], ...alive(s), ...(s.flat ? {} : { look: { facing: side * 60 } }), ...acts(s, then({ t: 3.4, ...seesMe(s), ...feeling(s, 'surprised', 0.7) }), side) } }, close(me, { does: 'reach', facing: s.flat ? 0 : side * 20 })];
     },
   },
   passes: {
@@ -169,7 +177,10 @@ export const MEETINGS = {
       const go = round(Math.min(2.2, 1.3 * me.tall));
       const apart = (me.wide + other.wide) / 2 + 0.35;
       const far = round(Math.max(near(me), near(other), (focal(me.view) * (apart + me.wide)) / ASPECT / 0.8) + 0.4);
-      const one = (x, at, away, shot) => ({ keys: [{ t: 0, side: round((at * apart) / 2), far: away }], look: { facing: -at * (shot ? 20 : 55) }, ...acts(x.skills, shot ? { ...seesMe(x.skills), ...feeling(x.skills, 'surprised', 0.5) } : then({ t: 3.4, ...seesMe(x.skills), ...feeling(x.skills, 'surprised', 0.7) })) });
+      const one = (x, at, away, shot) => ({
+        keys: [{ t: 0, side: round((at * apart) / 2), far: away }], ...(x.skills.flat ? alive(x.skills) : { look: { facing: -at * (shot ? 20 : 55) } }),
+        ...acts(x.skills, shot ? { ...seesMe(x.skills), ...feeling(x.skills, 'surprised', 0.5) } : then({ t: 3.4, ...seesMe(x.skills), ...feeling(x.skills, 'surprised', 0.7) }), -at),
+      });
       return [{ seconds: 5, camera: { kind: 'walk', much: 1, go, from: 0.4, to: 3.2 }, star: one(me, -me.side, round(far + go), 0), other: one(other, me.side, round(far + go), 0) }, { seconds: 3, camera: breath, star: one(me, -me.side, far, 1), other: one(other, me.side, far, 1) }];
     },
   },

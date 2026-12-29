@@ -25,9 +25,19 @@ const DOES = [
 ];
 const doing = (label) => DOES.find(([is]) => is.test(label ?? '')) ?? null;
 const RUNS = /\brun|jog|sprint/i;
-// The part of its acts that counts at a moment: what it does from the beginning, and what it was told to do later.
-const actsAt = (thing, t) => ({ ...thing.acts, ...(thing.acts?.then ?? []).filter((k) => k.t <= t + 1e-6).reduce((all, k) => ({ ...all, ...k }), {}) });
+// The part of its acts that counts at a moment. Every later one says all that is done from then on, see doingAt() in public/composite/figures.js, and only
+// how it walks is said once.
+const actsAt = (thing, t) => { const now = (thing.acts?.then ?? []).findLast((k) => k.t <= t + 1e-6); return now ? { walk: thing.acts.walk, turns: thing.acts.turns, ...now } : thing.acts ?? {}; };
 const labelOf = (kit, thing, clip) => kit?.[thing.asset]?.figure?.clips?.find((c) => c.name === clip)?.label ?? clip;
+// Since when somebody looks at the viewer: with the head of a 3D file, or with the eyes that somebody has marked in a flat picture. Null when they look
+// somewhere else at t.
+function seesSince(kit, thing, t) {
+  const { figure, eyes } = kit?.[thing.asset] ?? {};
+  const all = figure ? [{ ...thing.acts, t: 0 }, ...(thing.acts?.then ?? [])].map((k) => ({ t: k.t, sees: !!k.watch }))
+    : eyes?.length ? (thing.eyes?.keys ?? []).map((k) => ({ t: k.t, sees: k.x !== undefined && Math.hypot(k.x, k.y ?? 0) < 0.25 })) : [];
+  const until = all.filter((k) => k.t <= t + 1e-6);
+  return until.at(-1)?.sees ? until[until.findLastIndex((k) => !k.sees) + 1].t : null;
+}
 // A feeling out of a 3D file as the scene editor calls it.
 const FEELS = { happy: 'happy', sad: 'sad', surprised: 'surprised', scared: 'worried' };
 function feelingAt(thing, t) {
@@ -143,7 +153,10 @@ export function inWords({ kit }, scene, { from = 0, to = scene.seconds, describe
   for (const { thing } of [...characters, ...others]) {
     const { way, all } = deeds(kit, thing, from, to);
     const who = called.get(thing.id);
+    const sees = seesSince(kit, thing, to - 0.05);
+    const notices = sees > from + 0.05 && seesSince(kit, thing, from) === null;
     if (thing !== main?.thing) {
+      if (notices) all.push({ t: sees, text: 'looks straight into the camera' });
       if (all.length) said.push(`${capital(who)} ${listed(all.map((d) => d.text))}.`);
       else if (kindOf(kit, thing) === 'character') said.push(`${capital(who)} stays where it is and breathes.`);
       continue;
@@ -157,7 +170,7 @@ export function inWords({ kit }, scene, { from = 0, to = scene.seconds, describe
     else { direct.body = 'told'; said.unshift(`${capital(who)} ${listed(all.map((d) => d.text))}.`); }
     const [face, then] = [feelingAt(thing, from), feelingAt(thing, to - 0.05)];
     const changes = (thing.acts?.then ?? []).find((k) => k.feeling && k.t > from + 0.05 && k.t < to);
-    direct = { ...direct, face, then, eyes: actsAt(thing, from).watch ? 'me' : 'same', ...(changes && face !== then && { at: changes.t - from }) };
+    direct = { ...direct, face, then, eyes: notices ? 'notices' : seesSince(kit, thing, from) !== null ? 'me' : 'same', ...(changes && face !== then && { at: changes.t - from }) };
     // Somebody who isn't told to look anywhere looks where the figure is turned: towards the viewer, unless it is turned away.
     if (direct.eyes === 'same' && kit?.[thing.asset]?.figure && Math.abs(facingAt(thing, from)) < 25 && !way.goes) direct.eyes = 'me';
   }

@@ -70,6 +70,7 @@ const KIT = {
   elias: { from: { id: 'p-elias', name: 'Elias', type: 'character' } },
   betsy: { from: { id: 'p-betsy', name: 'Betsy', type: 'vehicle' } },
   lamp: { from: { id: 'p-lamp', name: 'Oil lamp', type: 'prop' } },
+  wren: { from: { id: 'p-wren', name: 'Wren', type: 'character' }, eyes: [{ x: 0.4 }, { x: 0.6 }] },
 };
 const at = (t, side, far) => ({ t, side, far });
 const scene = (things, more = {}) => cleanScene({ seconds: 8, camera: { kind: 'breath' }, ...more, things: things.map((t, i) => ({ id: `t${i}`, tall: 1.6, ...t })) });
@@ -93,6 +94,13 @@ test('a scene of own files is told in words, and only what is known about it', (
   const flat = told([{ asset: 'elias', keys: [at(0, -1, 4), at(3, 1, 4)] }], { to: 4 });
   assert.deepEqual([flat.motion, flat.direct.eyes, flat.direct.face, flat.direct.then], ['The character walks from the left to the right and then stops.', 'same', 'same', 'same']);
   assert.match(sceneClipPrompt({ narration: '', durationSec: 4, ...flat }, {}), /The character has the same look on the face as in the first picture, and keeps looking the same way as in the first picture\. The acting is clear/);
+  // Unless somebody has marked its eyes. Then it is known when it notices the viewer, as with a 3D figure.
+  const looks = { blinks: true, keys: [{ t: 0, x: 0.8, y: 0.15 }, { t: 3.4, x: 0, y: 0 }] };
+  const eyes = (thing, more) => told([{ keys: [at(0, 0, 4)], ...thing }], { to: 5, ...more }).direct.eyes;
+  assert.deepEqual([eyes({ asset: 'wren', eyes: looks }), eyes({ asset: 'wren', eyes: looks }, { from: 4, to: 8 }), eyes({ asset: 'wren', eyes: { blinks: true } }), eyes({ asset: 'elias', eyes: looks })], ['notices', 'me', 'same', 'same']);
+  assert.deepEqual([eyes({ asset: 'moss', look: { facing: 60 }, acts: { clip: 'Stands', then: [{ t: 3.4, clip: 'Stands', watch: true }] } }), eyes({ asset: 'moss', look: { facing: 60 }, acts: { clip: 'Stands', watch: true, then: [{ t: 1, clip: 'Sits' }] } }, { from: 2 })], ['notices', 'same']);
+  assert.match(sceneClipPrompt({ narration: '', durationSec: 5, ...told([{ asset: 'wren', keys: [at(0, 0, 4)], eyes: looks }], { to: 5 }) }, {}), /looks to the side first, then notices the camera and looks straight into it/);
+  assert.match(told([{ asset: 'moss', keys: [at(0, -0.4, 3)] }, { asset: 'wren', tall: 1.4, keys: [at(0, 0.8, 5)], eyes: looks }], { to: 5 }).motion, /^The second character looks straight into the camera\.$/);
   // One simple thing each time.
   const body = (keys, more = {}) => told([{ asset: 'moss', keys, acts: { clip: 'Stands', walk: 'Walks', ...more } }], { to: 4 }).direct.body;
   assert.deepEqual([body([at(0, 0, 4)]), body([at(0, 0, 6), at(4, 0, 3)]), body([at(0, 0, 3), at(4, 0, 6)]), body([at(0, 0, 12), at(3, 0, 3)]), body([at(0, 0, 4)], { clip: 'Sits' })], ['still', 'closer', 'leaves', 'runs', 'told']);

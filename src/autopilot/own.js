@@ -12,7 +12,7 @@ import path from 'node:path';
 import { letTheAi, prepare, WAYS } from '../animate/index.js';
 import { canShow, showLooks } from '../animate/looks.js';
 import { canStand, meetingsWith, putTogether, whyNoMeeting } from '../animate/meetings.js';
-import { createComposite, secondsOf, stillAt } from '../composite/film.js';
+import { createComposite, secondsOf, stillAt, usualAsset } from '../composite/film.js';
 import { whyNotGuide } from '../guide.js';
 import { heroOf, listProfiles, mentioned, nameIn, needProfile, useProfile } from '../library.js';
 import { mediaDir, needsSpeech } from '../media.js';
@@ -57,8 +57,10 @@ export function whyNotOwn({ who = null, way = 'manual', madeUp = false, star = n
   if (ticked.length) return whyNotPlay(ticked[0], way);
   return who?.length || !all.every(needsTick) ? 'None of your characters is chosen for it. Tick one in the settings of the Autopilot.' : 'Your characters come from a game or show a real person, so the app asks before it uses them. Tick the ones that may play in the settings of the Autopilot.';
 }
+// A flat picture can only look at the viewer when somebody has marked its eyes.
+const stares = (p) => { const file = p.type === 'character' ? usualAsset(p) : null; return file?.kind === 'picture' && !file.eyes?.length; };
 // For the settings: everybody there is, whether they play, and why not.
-export const describePlayers = ({ who = null } = {}) => everybody().map((p) => ({ id: p.id, name: p.name, type: p.type, game: p.game || null, person: !!p.person, plays: who ? who.includes(p.id) : !needsTick(p), why: Object.fromEntries(Object.keys(WAYS).map((way) => [way, whyNotPlay(p, way)])) }));
+export const describePlayers = ({ who = null } = {}) => everybody().map((p) => ({ id: p.id, name: p.name, type: p.type, game: p.game || null, person: !!p.person, plays: who ? who.includes(p.id) : !needsTick(p), stares: stares(p), why: Object.fromEntries(Object.keys(WAYS).map((way) => [way, whyNotPlay(p, way)])) }));
 const ABOUT = {
   manual: 'A small meeting is put together from your files, and they are moved exactly as it says. No AI, so nobody changes.',
   ai: 'The app thinks up a small story with your character, paints it after your pictures, and the video AI films it. It can surprise you.',

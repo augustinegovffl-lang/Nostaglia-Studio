@@ -25,6 +25,7 @@ export const EYES = {
   down: { label: 'Down', picture: 'looks down at the ground', clip: 'keeps the eyes on the ground', says: /\blooks? down\b/i },
   away: { label: 'Into the distance', picture: 'looks past the camera into the distance', clip: 'looks past the camera into the distance', says: /\blooks? (away|into the distance)\b/i },
   meets: { label: 'Down first, then at you', picture: 'looks down at the ground', clip: 'looks down first, then slowly raises the eyes and looks straight into the camera', says: /\blooks? up( at me)?\b|raises? (his|her|their|its) (eyes|head)/i },
+  notices: { label: 'To the side first, then at you', picture: 'looks to the side, past the camera', clip: 'looks to the side first, then notices the camera and looks straight into it', says: /\bnotices? me\b/i },
   same: { label: 'As in the picture', picture: 'looks the same way as in the supplied pictures', clip: 'keeps looking the same way as in the first picture', shown: true },
 };
 
