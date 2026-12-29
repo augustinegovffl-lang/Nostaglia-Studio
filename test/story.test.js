@@ -92,9 +92,19 @@ test('what the real Gemma answered: only real other first lines are left', () =>
 2. One push led to forty furry faces.
 3. Mrs. Plum needed a lot of vases.
 4. Biscuit should have listened better.`), ['Biscuit should have listened better.']);
+  // The marks around what somebody says stay whole when line 2 is cut off.
+  const jeep = ["I haven't been on this hill since I was ten.", 'The little red jeep stood right where I had left it.', 'Bill looked up.'];
+  assert.deepEqual(others('gaming', jeep, `1. "It's...him." ${jeep[1]}\n2. "Still here?" ${jeep[1]}\n3. "Jeep..." ${jeep[1]}`).sort(), ["It's...him.", 'Jeep...', 'Still here?']);
   // A sentence keeps its own last words, and a story of one line can be asked about as well.
   assert.deepEqual(others('custom', ['The lamp was on.', 'Dad left.'], '1. The lamp was on because Dad left.'), ['The lamp was on because Dad left.']);
   assert.deepEqual(others('custom', ['The lamp was on.'], '1. Somebody left the lamp on.'), ['Somebody left the lamp on.']);
+});
+
+test('one point more does not put a new first line above the one that is there', () => {
+  const seagull = ["For thirty years, the same seagull stole Henry's sandwich.", 'She came every evening, right when he turned on the light.', 'He made two sandwiches.', 'The bench was empty.', 'He packed his suitcase.', 'The sea was quiet.'];
+  const ranked = rankOpenings({ mode: 'cinematic', lines: seagull, seconds: 30 }, ['The suitcase felt unusually heavy.', 'The light always meant dinner.']);
+  assert.ok(ranked.some((o) => !o.now && o.points === ranked[0].points + 1), JSON.stringify(ranked));
+  assert.equal(ranked[0].now, true);
 });
 
 test('two versions are only a fair test when one thing is different', () => {

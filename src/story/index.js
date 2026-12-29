@@ -163,7 +163,7 @@ export const outOf = (check) => check.parts.reduce((n, p) => n + p.of, 0);
 export const forWriter = (check) => check.findings.map((f) => ({ text: `${f.text}${f.line === null ? '' : ` (line ${f.line + 1})`} ${f.fix}`, short: false }));
 
 // ---------- Which opening ----------
-// The one that the story has now is among them, so a new one has to be better than that. What is no other first line for this story is left
+// The one that the story has now is among them, so a new one has to be at least two points better than that. What is no other first line for this story is left
 // out, see realOpenings, so there can be fewer than were given.
 export function rankOpenings({ lines: given, ...script }, openings) {
   const lines = cleanLines(given);
@@ -173,7 +173,9 @@ export function rankOpenings({ lines: given, ...script }, openings) {
     const hook = parts.find((p) => p.id === 'hook');
     return { ...o, points: hook?.points ?? 0, of: hook?.of ?? 0, missing: findings.filter((f) => f.part === 'hook').map((f) => f.text) };
   });
-  return ranked.sort((a, b) => b.points - a.points || b.now - a.now);
+  // One point is an impression. Tried with the real Gemma, it once put a line that isn't true above a good one, so it takes two.
+  const counts = (o) => o.points + (o.now ? 1.5 : 0);
+  return ranked.sort((a, b) => counts(b) - counts(a));
 }
 
 // ---------- Versions next to each other ----------
