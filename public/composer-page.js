@@ -1,0 +1,778 @@
+// Where scenes are put together from somebody's own files: a background, and characters, vehicles and objects in front of it. What is on screen is
+// the scene itself, drawn the same way as the finished video, so everything can be seen and played before anything is made. Everybody can be
+// dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
+import { brushWindow } from './brush.js';
+import { checkPlan } from './composite/check.js';
+import { CAMERAS, clamp, eyesAt, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
+import { cleanScene, farOf, planOf, widthOf } from './composite/plan.js';
+import { el } from './dom.js';
+import { cutItOut, feet, hasBackground, isMoving, LOOPS, paintOver } from './shelf-page.js';
+
+const [WIDTH, HEIGHT] = [1080, 1920];
+const two = (v) => Math.round(v * 100) / 100;
+const seconds = (v) => `${(Math.round(v * 10) / 10).toFixed(1)} s`;
+const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const STANDS = { character: 0.8, vehicle: 1, prop: 0, place: 0, style: 0 }; // of its height, how far one round of a walk goes, as a first guess
+
+// Fills box. hooks: { project(), run(), busy(), canMake(), api, base(), safely, changed(), flush(), takeAll(saved), startWork, shelf, voices(), voice }
+export function composerPage(box, hooks) {
+  const { api, safely, changed, startWork } = hooks;
+  let sceneId = null;
+  let chosen = null; // id of the thing that is selected
+  let t = 0;
+  let playing = null; // { from, since }
+  let engine = null; // what draws the preview
+  let opening = null;
+  let laid = ''; // which files the preview has
+  let laying = false;
+  let dirty = false;
+  let openPart = null; // which of the folded parts is open
+  let past = new Map(); // scene id -> { back: [text], on: [text] }
+  let grip = null; // the last thing that was changed, so one drag is one step back
+  const small = new Map(); // scene id -> a small picture of it
+  let shownFor = null;
+  let cutting = null; // the file that is being cut out
+
+  const project = () => hooks.project();
+  const scene = () => project().scenes.find((s) => s.id === sceneId) ?? project().scenes[0];
+  const c = () => scene().composite;
+  const kit = (id) => project().kit?.[id];
+  const thing = () => c().things.find((x) => x.id === chosen) ?? null;
+  const aspect = WIDTH / HEIGHT;
+
+  // ---------- The parts of the page ----------
+  const canvas = el('canvas', { class: 'composer-canvas' });
+  const marks = el('div', { class: 'composer-marks' });
+  const veil = el('p', { class: 'composer-veil', textContent: 'Opening the scene' });
+  const screen = el('div', { class: 'composer-screen', tabIndex: 0, role: 'application', 'aria-label': 'The scene. Drag somebody to move them.' }, [canvas, marks, veil]);
+  const play = el('button', { type: 'button', class: 'round', 'aria-label': 'Play', textContent: '▶' });
+  const line = el('input', { type: 'range', min: 0, step: 0.01, 'aria-label': 'Time in the scene' });
+  const spots = el('div', { class: 'composer-spots' });
+  const clock = el('span', { class: 'hint clock' });
+  const undo = el('button', { type: 'button', textContent: 'Undo' });
+  const redo = el('button', { type: 'button', textContent: 'Redo' });
+  const strip = el('div', { class: 'strip' });
+  const hints = el('div', { class: 'composer-hints' });
+  const people = el('div', { class: 'composer-people' });
+  const about = el('div', { class: 'composer-about' });
+  const parts = el('div', { class: 'composer-parts' });
+  const makes = el('div', { class: 'composer-makes' });
+  box.replaceChildren(
+    el('div', { class: 'composer' }, [
+      el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [spots, line]), clock]), el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
+      el('div', { class: 'composer-right' }, [makes, people, about, parts]),
+    ]),
+    strip,
+  );
+
+  // ---------- Changing something ----------
+  // hold: what is being changed, so that a whole drag or a whole slide is one step back.
+  function edit(fn, hold = null) {
+    const s = scene();
+    const before = JSON.stringify(s.composite);
+    const draft = structuredClone(s.composite);
+    fn(draft);
+    const after = cleanScene(draft);
+    if (JSON.stringify(after) === before) return;
+    const steps = past.get(s.id) ?? { back: [], on: [] };
+    if (!hold || grip !== `${s.id} ${hold}`) steps.back.push(before);
+    if (steps.back.length > 100) steps.back.shift();
+    steps.on = [];
+    past.set(s.id, steps);
+    grip = hold ? `${s.id} ${hold}` : null;
+    keep(s, after);
+  }
+  function keep(s, composite) {
+    s.composite = composite;
+    s.durationSec = composite.seconds;
+    t = Math.min(t, composite.seconds);
+    changed();
+    look();
+    say();
+  }
+  const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (x) fn(x, s); }, hold && `${id} ${hold}`); };
+  function step(back) {
+    const s = scene();
+    const steps = past.get(s.id);
+    const [from, to] = back ? ['back', 'on'] : ['on', 'back'];
+    const text = steps?.[from].pop();
+    if (!text) return;
+    steps[to].push(JSON.stringify(s.composite));
+    grip = null;
+    keep(s, cleanScene(JSON.parse(text)));
+    draw();
+  }
+  undo.onclick = () => step(true);
+  redo.onclick = () => step(false);
+  // What the app does with the scene, such as bringing in somebody new. Everything typed before is saved first.
+  async function ask(what, body) {
+    await hooks.flush();
+    const before = JSON.stringify(c());
+    const answer = await api(`${hooks.base()}/composite/${what}`, { method: 'POST', body: { scene: sceneId, ...body } });
+    const { added, ...saved } = answer;
+    if (project()?.id !== saved.id) return null;
+    hooks.takeAll(saved);
+    if (JSON.stringify(c()) !== before) { const steps = past.get(sceneId) ?? { back: [], on: [] }; steps.back.push(before); steps.on = []; past.set(sceneId, steps); grip = null; }
+    return added ?? null;
+  }
+
+  // ---------- The preview ----------
+  // The browser gives a page only a few of these drawings at once, so there is one, for the scene that is open.
+  async function open() {
+    if (engine || opening) return opening;
+    opening = (async () => {
+      const { createComposition } = await import('./composite/engine.js');
+      engine = await createComposition(canvas, sizeNow());
+      laid = '';
+    })().catch((err) => { veil.hidden = false; veil.textContent = `The preview can't be shown here: ${err.message}`; throw err; }).finally(() => { opening = null; });
+    return opening;
+  }
+  const sizeNow = () => { const w = Math.round(clamp((screen.clientWidth || 360) * Math.min(2, window.devicePixelRatio || 1), 240, WIDTH) / 2) * 2; return { width: w, height: Math.round((w * HEIGHT) / WIDTH / 2) * 2 }; };
+  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset]), plan.front.map((f) => [f.id, f.url])]);
+  // Brings the preview up to date. New files are loaded first, and until then the picture from before stays.
+  function look() {
+    if (!project() || !scene()) return Promise.resolve();
+    marked();
+    if (laying) { dirty = true; return working; }
+    laying = true;
+    working = work().finally(() => { laying = false; });
+    return working;
+  }
+  let working = null;
+  async function work() {
+    try {
+      do {
+        dirty = false;
+        await open();
+        if (!engine || !project()) return;
+        const plan = planOf(project(), c());
+        const files = filesOf(plan);
+        if (files === laid) engine.set(plan);
+        else { veil.hidden = !!laid; if (!laid) veil.textContent = 'Opening the scene'; await engine.lay(plan); laid = files; }
+        veil.hidden = true;
+        if (!playing) { await engine.ready(t); if (!dirty) engine.draw(t); marked(); }
+      } while (dirty);
+      if (!playing) keepSmall();
+    } catch (err) {
+      console.error(err);
+      veil.hidden = false;
+      veil.textContent = `This scene can't be shown: ${err.message}`;
+    }
+  }
+  // A small picture of it for the list of scenes. Taken in the same moment as it is drawn, because the browser forgets it right after.
+  let smallWait = null;
+  function keepSmall() {
+    clearTimeout(smallWait);
+    smallWait = setTimeout(() => {
+      if (!engine || playing || laying) return;
+      engine.draw(t);
+      const tiny = el('canvas', { width: 108, height: 192 });
+      tiny.getContext('2d').drawImage(canvas, 0, 0, 108, 192);
+      small.set(sceneId, tiny.toDataURL('image/jpeg', 0.8));
+      const img = strip.querySelector(`[data-scene="${sceneId}"] .pic`);
+      if (img) img.style.backgroundImage = `url(${small.get(sceneId)})`;
+    }, 400);
+  }
+  function onward(now) {
+    if (!playing) return;
+    const all = c().seconds;
+    t = playing.from + (now - playing.since) / 1000;
+    if (t >= all) { playing.from = 0; playing.since = now; t = 0; }
+    if (engine && !laying) { engine.soon(t, 5); engine.draw(t); }
+    marked();
+    requestAnimationFrame(onward);
+  }
+  function setPlaying(on) {
+    if (on === !!playing) return;
+    playing = on ? { from: t >= c().seconds - 0.05 ? 0 : t, since: performance.now() } : null;
+    play.textContent = on ? '❚❚' : '▶';
+    play.setAttribute('aria-label', on ? 'Stop' : 'Play');
+    if (on) requestAnimationFrame(onward); else look();
+  }
+  play.onclick = () => setPlaying(!playing);
+  line.addEventListener('input', () => { setPlaying(false); go(Number(line.value)); });
+  function go(at) { t = clamp(at, 0, c().seconds); look(); fresh(); }
+
+  // ---------- What lies over the preview ----------
+  // The frame around whoever is selected, the spots of their way, and the line where the ground would end.
+  function marked() {
+    const s = c();
+    line.max = s.seconds;
+    line.value = t;
+    clock.textContent = `${seconds(t)} of ${seconds(s.seconds)}`;
+    const x = thing();
+    const eyes = eyesAt(s.camera, t, s.seconds);
+    const out = [];
+    if (openPart === 'place' && !playing) {
+      const l = el('div', { class: 'horizon-line' }, [el('span', { textContent: 'Here the ground ends' })]);
+      l.dataset.hold = 'horizon';
+      l.style.top = `${clamp(s.view.horizon) * 100}%`;
+      out.push(l);
+    }
+    // What stands in front of others has a line on the ground: whoever has their feet above it goes behind it.
+    if (openPart === 'front' && !playing) for (const f of s.front) {
+      const far = farHere(f);
+      const l = el('div', { class: 'horizon-line front-line' }, [el('span', { textContent: `${f.name}: whoever stands above this line goes behind it` })]);
+      l.dataset.hold = `front ${f.id}`;
+      l.style.top = `${clamp(toPicture(s.view, { side: 0, far }, aspect).y, 0.02, 0.985) * 100}%`;
+      out.push(l);
+    }
+    if (x && engine && laid && !playing) {
+      const at = thingAt(x, t);
+      if (x.keys.length > 1) {
+        const dots = x.keys.map((k) => toPictureFrom(s.view, eyes, k, aspect));
+        const way = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        way.setAttribute('viewBox', '0 0 100 100');
+        way.setAttribute('preserveAspectRatio', 'none');
+        const l = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+        l.setAttribute('points', dots.map((d) => `${d.x * 100},${d.y * 100}`).join(' '));
+        way.append(l);
+        out.push(way, ...dots.map((d, i) => { const dot = el('button', { type: 'button', class: `spot-dot${Math.abs(x.keys[i].t - t) < 0.03 ? ' on' : ''}`, textContent: i + 1, title: `Spot ${i + 1}, at ${seconds(x.keys[i].t)}` }); dot.dataset.spot = i; Object.assign(dot.style, { left: `${d.x * 100}%`, top: `${d.y * 100}%` }); return dot; }));
+      }
+      const b = engine.boxOf(x.id, t);
+      if (b && at.seen > 0) {
+        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: `${x.name}, ${two(at.far - eyes.z)} m away` })]);
+        const size = el('button', { type: 'button', class: 'size-grip', title: 'Drag to make it larger or smaller', 'aria-label': 'Larger or smaller' });
+        size.dataset.hold = 'size';
+        frame.append(size);
+        // Its name stays inside of the picture.
+        const middle = b[0] + b[2] / 2 - 0.5;
+        frame.firstChild.style.transform = `translate(${-50 - 50 * clamp((Math.abs(middle) - 0.25) / 0.25) * Math.sign(middle)}%, -14px)`;
+        Object.assign(frame.style, { left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, width: `${b[2] * 100}%`, height: `${b[3] * 100}%` });
+        out.push(frame);
+      }
+    }
+    marks.replaceChildren(...out);
+    spots.replaceChildren(...(x?.keys.length > 1 ? x.keys.map((k, i) => { const d = el('button', { type: 'button', class: Math.abs(k.t - t) < 0.03 ? 'on' : '', title: `Spot ${i + 1}, at ${seconds(k.t)}`, 'aria-label': `Go to spot ${i + 1}`, onclick: () => { setPlaying(false); go(k.t); } }); d.style.left = `${(k.t / s.seconds) * 100}%`; return d; }) : []));
+    const steps = past.get(sceneId);
+    undo.disabled = !steps?.back.length;
+    redo.disabled = !steps?.on.length;
+  }
+
+  // ---------- Dragging ----------
+  let drag = null;
+  const at = (e) => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  screen.addEventListener('pointerdown', (e) => {
+    if (!engine || !laid || e.button) return;
+    e.preventDefault();
+    screen.focus({ preventScroll: true });
+    setPlaying(false);
+    const [x, y] = at(e);
+    const hold = e.target.dataset?.hold;
+    const spot = e.target.dataset?.spot;
+    const id = `drag ${Date.now()}`;
+    if (hold === 'horizon') drag = { kind: 'horizon', id, from: y, horizon: c().view.horizon };
+    else if (hold?.startsWith('front ')) drag = { kind: 'front', id, piece: hold.slice(6), off: e.target.closest('.front-line').offsetTop / marks.clientHeight - y };
+    else if (hold === 'size') { const b = engine.boxOf(chosen, t); const foot = engine.footAt(chosen, t); drag = { kind: 'size', id, foot: foot.y, top: b[1], tall: thingAt(thing(), t).tall, off: b[1] - y }; }
+    else {
+      if (spot !== undefined) go(thing().keys[Number(spot)].t);
+      const hit = spot !== undefined ? chosen : engine.pick(x, y, t);
+      if (hit !== chosen) { chosen = hit; draw(); }
+      if (!hit) return marked();
+      const foot = engine.footAt(hit, t);
+      drag = { kind: 'move', id, off: [foot.x - x, foot.y - y], moved: false, start: [x, y] };
+    }
+    screen.setPointerCapture(e.pointerId);
+    return undefined;
+  });
+  screen.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const [x, y] = at(e);
+    if (drag.kind === 'front') { edit((s) => { const f = s.front.find((p) => p.id === drag.piece); if (f) f.far = two(toGround(s.view, 0.5, y + drag.off, aspect).far); }, drag.id); return; }
+    if (drag.kind === 'horizon') { edit((s) => { s.view.horizon = clamp(drag.horizon + y - drag.from, 0, 0.95); }, drag.id); return; }
+    if (drag.kind === 'size') {
+      const tall = clamp((drag.tall * (drag.foot - (y + drag.off))) / Math.max(0.01, drag.foot - drag.top), 0.02, 40);
+      editThing((x2) => { x2.tall = tall; for (const k of x2.keys) delete k.tall; }, drag.id);
+      return;
+    }
+    if (!drag.moved && Math.hypot(x - drag.start[0], y - drag.start[1]) < 0.004) return;
+    drag.moved = true;
+    const to = engine.groundAt(x + drag.off[0], y + drag.off[1], t);
+    editThing((x2, s) => put(x2, { side: clamp(to.side, -40, 40), far: clamp(to.far, 0.5, 60) }, s), drag.id);
+  });
+  for (const end of ['pointerup', 'pointercancel']) screen.addEventListener(end, () => { if (drag?.moved || (drag && drag.kind !== 'move')) fresh(); drag = null; grip = null; });
+  // Somebody with one spot is just moved. Somebody on a way is at this spot at this time, so a new spot is added when there is none yet.
+  function put(x, where, s) {
+    if (x.keys.length === 1) { Object.assign(x.keys[0], where); return; }
+    const near = x.keys.find((k) => Math.abs(k.t - t) < 0.05);
+    if (near) { Object.assign(near, where); return; }
+    const now = thingAt(x, t);
+    x.keys = [...x.keys, { t: two(Math.min(t, s.seconds)), above: now.above, ...where }].sort((a, b) => a.t - b.t);
+  }
+  screen.addEventListener('keydown', (e) => {
+    if (e.target !== screen) return;
+    const by = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
+    if (e.key === ' ') setPlaying(!playing);
+    else if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey)) step(!e.shiftKey);
+    else if (by && thing()) { const now = thingAt(thing(), t); editThing((x, s) => put(x, { side: now.side + by[0] * (e.shiftKey ? 5 : 1), far: Math.max(0.5, now.far + by[1] * (e.shiftKey ? 5 : 1)) }, s), 'keys'); fresh(); }
+    else if (['Delete', 'Backspace'].includes(e.key) && thing()) takeOut();
+    else return;
+    e.preventDefault();
+  });
+
+  // ---------- Small parts ----------
+  const button = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, ...props });
+  // A slider with what it stands for beside it. as(v) says it in words.
+  function slider(label, value, [min, max, step], use, { as = (v) => two(v), hold = label } = {}) {
+    const said = el('strong', { textContent: as(value) });
+    const input = el('input', { type: 'range', min, max, step, value, 'aria-label': label, oninput: (e) => { const v = Number(e.target.value); said.textContent = as(v); use(v, hold); } });
+    input.addEventListener('change', () => { grip = null; });
+    return el('label', { class: 'slide' }, [el('span', { class: 'between' }, [el('span', { textContent: label }), said]), input]);
+  }
+  const tick = (label, checked, use) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked, onchange: (e) => { use(e.target.checked); fresh(); } }), label]);
+  const number = (label, value, use, { min, max, step = 0.1, unit = '' } = {}) => el('label', {}, [label, el('span', { class: 'with-unit' }, [el('input', { type: 'number', value: two(value), min, max, step, onchange: (e) => { const v = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(v)) { use(clamp(v, min ?? -Infinity, max ?? Infinity)); fresh(); } } }), unit ? el('span', { textContent: unit }) : null])]);
+  const choice = (label, options, value, use) => el('label', {}, [label, el('select', { onchange: (e) => { use(e.target.value); fresh(); } }, options.map(([id, text]) => el('option', { value: id, textContent: text, selected: String(id) === String(value) })))]);
+  // Parts that are folded away until somebody needs them. Only one is open at a time.
+  function fold(id, title, short, inside) {
+    const d = el('details', { class: 'fold', open: openPart === id }, [el('summary', {}, [el('span', { textContent: title }), el('small', { textContent: short })]), ...(openPart === id ? inside() : [])]);
+    d.querySelector('summary').addEventListener('click', (e) => { e.preventDefault(); openPart = openPart === id ? null : id; drawParts(); drawAbout(); marked(); });
+    return d;
+  }
+  const pace = (v) => (Math.abs(v - 1) < 0.01 ? 'As it was made' : `${two(v)} times`);
+  const percent = (v) => `${Math.round(v * 100)} %`;
+  const plain = (v) => (Math.abs(v) < 0.005 ? 'As it is' : `${v > 0 ? '+' : ''}${Math.round(v * 100)}`);
+
+  // ---------- Who and what is in it ----------
+  const chooseFrom = (title, label, type, use) => hooks.shelf().open({ choice: { title, label, use: safely(use) }, type });
+  const addThing = () => chooseFrom('Who or what comes into the scene?', 'Put it in the scene', null, async ({ profile, asset }) => { chosen = await ask('things', { profile, asset }); draw(); });
+  const chooseBackground = () => chooseFrom('Where does it happen?', 'Use this place', 'place', async ({ profile, asset }) => {
+    const { view } = c();
+    const known = project().scenes.some((s) => s !== scene() && s.composite.background.asset === asset);
+    await ask('background', { profile, asset });
+    openPart = 'place';
+    draw();
+    if (known) return;
+    // Where the ground ends and where the light comes from is found by the app, and can be moved.
+    await look();
+    const found = engine?.horizon;
+    grip = `${sceneId} place`;
+    edit((s) => { if (found?.sure > 0.3 && JSON.stringify(view) === JSON.stringify(s.view)) s.view.horizon = found.at; Object.assign(s.light, lightIn(s.view)); }, 'place');
+    fresh();
+  });
+  const lightIn = (v) => Object.fromEntries(Object.entries(engine.guess(v)).filter(([k, x]) => k in c().light && x !== null));
+  function takeOut() {
+    const id = chosen;
+    chosen = null;
+    edit((s) => { s.things = s.things.filter((x) => x.id !== id); });
+    draw();
+  }
+  function drawPeople() {
+    const s = c();
+    const back = kit(s.background.asset);
+    const pic = (a) => el('span', { class: 'see-through tiny' }, a?.thumb ? [el('img', { src: `/files/${project().id}/kit/${a.id}/${a.thumb}`, alt: '' })] : []);
+    const place = el('button', { type: 'button', class: 'who', onclick: chooseBackground }, [back ? pic(back) : Object.assign(el('span', { class: 'tiny' }), { style: `background:${s.background.colour}` }), el('span', {}, [el('strong', { textContent: back ? back.from?.name ?? back.name : 'No background yet' }), el('small', { textContent: back ? 'Background. Click to choose another one' : 'Click to choose your picture or film' })])]);
+    people.replaceChildren(
+      el('div', { class: 'between' }, [el('h3', { textContent: 'In this scene' }), button('Add a character or thing', addThing, { class: s.things.length ? '' : 'primary' })]),
+      el('div', { class: 'who-list' }, [
+        ...s.things.map((x) => el('button', { type: 'button', class: `who${x.id === chosen ? ' on' : ''}`, 'aria-pressed': String(x.id === chosen), onclick: () => { chosen = x.id === chosen ? null : x.id; setPlaying(false); draw(); } }, [pic(kit(x.asset)), el('span', {}, [el('strong', { textContent: x.name }), el('small', { textContent: `${two(x.tall)} m tall${x.keys.length > 1 ? `, goes to ${x.keys.length - 1 === 1 ? 'a second spot' : `${x.keys.length} spots`}` : ''}` })])])),
+        place,
+      ]),
+    );
+  }
+
+  // ---------- Whoever is selected ----------
+  function drawAbout() {
+    const x = thing();
+    about.hidden = !x;
+    if (!x) return about.replaceChildren();
+    const a = kit(x.asset) ?? {};
+    const now = thingAt(x, t);
+    const model = a.kind === 'model';
+    const all = c().seconds;
+    const spot = x.keys.findIndex((k) => Math.abs(k.t - t) < 0.03);
+    const moves = isMoving(a);
+    const lookOf = (key, usual) => x.look?.[key] ?? usual;
+    const setLook = (key, usual) => (v, hold) => editThing((y) => { y.look = { ...y.look, [key]: Math.abs(v - usual) < 1e-6 ? undefined : v }; }, hold);
+    return about.replaceChildren(
+      el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
+      ...cutParts(a),
+      el('p', { class: 'hint', textContent: 'Drag it in the picture. Further up is further away, and it gets smaller by itself.' }),
+      slider('How tall it is', x.tall, [0.05, x.tall > 3 ? 12 : 3.5, 0.01], (v, hold) => editThing((y) => { y.tall = v; for (const k of y.keys) delete k.tall; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}` }),
+      el('div', { class: 'row' }, [
+        model ? null : button(x.turn ? 'Turn it back' : 'Turn it around', () => { editThing((y) => { y.turn = !y.turn; }); fresh(); }),
+        button('Use another file of it', () => chooseFrom(`Another file for ${x.name}`, 'Use this one', a.from?.type ?? null, async ({ profile, asset }) => { await ask('swap', { thing: x.id, profile, asset }); draw(); })),
+        a.newer ? button('Take the newest version', safely(async () => { await ask('fresh', { asset: a.id }); draw(); }), { title: 'You have changed this file in the library since it came into this video' }) : null,
+      ].filter(Boolean)),
+      ...(model ? [slider('Which way it looks', lookOf('facing', 0), [-180, 180, 1], setLook('facing', 0), { as: (v) => (Math.abs(v) < 3 ? 'Towards you' : Math.abs(v) > 177 ? 'Away from you' : `${Math.abs(Math.round(v))}° to the ${v > 0 ? 'right' : 'left'}`) })] : []),
+      // ---- Its way
+      fold('way', 'Where it goes', x.keys.length > 1 ? `${x.keys.length} spots` : 'Stays at one spot', () => [
+        x.keys.length === 1
+          ? el('div', { class: 'row' }, [button('Send it somewhere', () => { sendOn(x, all); }, { class: 'primary' }), el('span', { class: 'hint', textContent: 'It gets a second spot. Drag it there.' })])
+          : el('div', {}, [
+            el('div', { class: 'spot-list' }, x.keys.map((k, i) => el('div', { class: `spot-row${i === spot ? ' on' : ''}` }, [
+              button(String(i + 1), () => { setPlaying(false); go(k.t); }, { class: 'round', 'aria-label': `Go to spot ${i + 1}` }),
+              number('At', k.t, (v) => { editThing((y) => { y.keys[i].t = v; y.keys.sort((p, q) => p.t - q.t); }); t = v; }, { min: 0, max: all, step: 0.1, unit: 's' }),
+              i ? button('Remove', () => { editThing((y) => { y.keys.splice(i, 1); }); fresh(); }, { class: 'quiet' }) : el('span', { class: 'hint', textContent: 'Here it begins' }),
+            ]))),
+            el('div', { class: 'row' }, [button('Add another spot', () => sendOn(x, all))]),
+            el('p', { class: 'hint', textContent: 'Or go to any time below the picture and drag it: it will be at that spot at that time.' }),
+            choice('How it goes', [['smooth', 'Starts and stops gently'], ['steady', 'At one speed all the way']], x.way ?? 'smooth', (v) => editThing((y) => { y.way = v === 'smooth' ? undefined : v; })),
+          ]),
+        ...(a.wheels?.length ? [tick('Its wheels turn as far as it drives', !!x.rolls, (on) => editThing((y) => { y.rolls = on ? 1 : undefined; }))] : []),
+        ...(model && x.keys.length > 1 ? [
+          clipsIn(a).length ? choice('While it goes there', [['', 'It doesn\'t walk, it glides'], ...clipsIn(a)], x.acts?.walk ?? '', (v) => editThing((y) => { y.acts = { ...y.acts, walk: v || undefined }; if (!v) y.glides = true; else delete y.glides; })) : null,
+          tick(a.figure?.can.roll ? 'It drives forwards, the way it looks' : 'It turns into the way it goes', !!x.acts?.turns, (on) => editThing((y) => { y.acts = { ...y.acts, turns: on || undefined }; })),
+          a.figure?.can.roll ? tick('Its wheels turn as far as it drives', !!x.rolls, (on) => editThing((y) => { y.rolls = on ? 1 : undefined; })) : null,
+        ].filter(Boolean) : []),
+        ...(moves && x.keys.length > 1 ? [
+          tick('Its steps match the way, so its feet don\'t slide', (x.play?.stride ?? 0) > 0, (on) => editThing((y) => { y.play = { ...y.play, stride: on ? two(Math.max(0.05, (STANDS[a.from?.type] || 0.8) * y.tall)) : undefined }; })),
+          x.play?.stride > 0 ? slider('One round of its movement goes', x.play.stride, [0.05, Math.max(4, x.tall * 3), 0.01], (v, hold) => editThing((y) => { y.play.stride = v; }, hold), { as: (v) => `${two(v)} m` }) : null,
+        ] : []),
+        ...(x.keys.length > 1 && !moves && !model && !a.wheels?.length ? [tick('It glides, and that is how I want it', !!x.glides, (on) => editThing((y) => { y.glides = on || undefined; }))] : []),
+        slider('Above the ground', now.above, [-0.3, 3, 0.01], (v, hold) => editThing((y) => { const k = y.keys.find((q) => Math.abs(q.t - t) < 0.05); for (const q of k ? [k] : y.keys) q.above = Math.abs(v) < 0.005 ? undefined : v; }, hold), { as: (v) => (Math.abs(v) < 0.005 ? 'Stands on it' : `${Math.round(v * 100)} cm`) }),
+        el('div', { class: 'fields' }, [number('Appears at', x.from ?? 0, (v) => editThing((y) => { y.from = v > 0 ? v : undefined; }), { min: 0, max: all, unit: 's' }), number('Is gone after', x.to ?? all, (v) => editThing((y) => { y.to = v < all ? v : undefined; }), { min: 0, max: all, unit: 's' })]),
+      ].filter(Boolean)),
+      // ---- Its movement
+      ...(moves || model ? [fold('moves', 'How it moves', movesInShort(x, a), () => (model ? modelParts(x, a) : [
+        slider('Speed', x.play?.speed ?? 1, [0.1, 3, 0.05], (v, hold) => editThing((y) => { y.play = { ...y.play, speed: Math.abs(v - 1) < 0.01 ? undefined : v }; }, hold), { as: pace }),
+        choice('It plays', Object.entries(LOOPS), x.play?.loop ?? a.loop ?? 'again', (v) => editThing((y) => { y.play = { ...y.play, loop: v }; })),
+        slider('It starts after', x.play?.wait ?? 0, [0, all, 0.1], (v, hold) => editThing((y) => { y.play = { ...y.play, wait: v || undefined }; }, hold), { as: seconds }),
+      ]))] : [fold('moves', 'How it moves', x.sway ? 'Sways a little' : 'One picture, so it stands still', () => [
+        tick('It sways a little', !!x.sway, (on) => editThing((y) => { y.sway = on ? { much: 1.2, every: 4 } : undefined; })),
+        ...(x.sway ? [slider('How much', x.sway.much, [0.2, 8, 0.1], (v, hold) => editThing((y) => { y.sway.much = v; }, hold), { as: (v) => `${two(v)}°` }), slider('How slowly', x.sway.every, [0.8, 10, 0.1], (v, hold) => editThing((y) => { y.sway.every = v; }, hold), { as: seconds })] : []),
+        slider('It leans', x.lean ?? 0, [-45, 45, 0.5], (v, hold) => editThing((y) => { y.lean = Math.abs(v) < 0.3 ? undefined : v; }, hold), { as: (v) => `${two(v)}°` }),
+        el('p', { class: 'hint', textContent: 'One single picture can\'t move its arms or legs. For that it needs several pictures (a sprite sheet or numbered pictures), a film with transparency, or a 3D file. Add one to it in your library, then press "Use another file of it".' }),
+      ])]),
+      // ---- Light on it, and the ground
+      fold('look', 'Light, shadow and ground', x.look?.asIs ? 'Exactly as in your file' : 'Fits the place', () => [
+        tick('Show it exactly as in my file, without the light of the place', !!x.look?.asIs, (on) => editThing((y) => { y.look = { ...y.look, asIs: on || undefined }; })),
+        ...(x.look?.asIs ? [] : [
+          slider('Brighter or darker', lookOf('bright', 0), [-1, 1, 0.01], setLook('bright', 0), { as: plain }),
+          slider('Warmer or colder', lookOf('warm', 0), [-1, 1, 0.01], setLook('warm', 0), { as: plain }),
+          slider('How much the place colours it', lookOf('much', c().light.much), [0, 1, 0.01], (v, hold) => editThing((y) => { y.look = { ...y.look, much: v }; }, hold), { as: percent }),
+          slider('How sharp it is', lookOf('soft', 0), [0, 4, 0.05], setLook('soft', 0), { as: (v) => (v < 0.05 ? 'As in the file' : `Softer by ${two(v)}`) }),
+        ]),
+        tick('It has a shadow', x.shadow !== false, (on) => editThing((y) => { y.shadow = on ? undefined : false; })),
+        slider('Grass or stones in front of its feet', x.sink ?? 0, [0, Math.max(0.1, Math.min(0.6, x.tall * 0.4)), 0.005], (v, hold) => editThing((y) => { y.sink = v || undefined; }, hold), { as: (v) => (v < 0.005 ? 'None' : `${Math.round(v * 100)} cm`) }),
+        slider('Mirrored in wet ground or water', x.mirror ?? 0, [0, 1, 0.01], (v, hold) => editThing((y) => { y.mirror = v || undefined; }, hold), { as: (v) => (v < 0.01 ? 'No' : percent(v)) }),
+      ]),
+    );
+  }
+  // The background of a picture that came into this video with it. It is taken away in the library, so it is gone everywhere.
+  const withoutBackground = (a, brush) => safely(async () => {
+    cutting = a.id;
+    drawAbout();
+    try {
+      if (brush) await paintOver(api, a.from.id, a.id, (await api('/api/library')).find((p) => p.id === a.from.id)); else await cutItOut(api, a.from.id, a.id);
+      await ask('fresh', { asset: a.id });
+    } finally { cutting = null; draw(); }
+  });
+  function cutParts(a) {
+    if (!a.from || a.kind === 'model' || !(hasBackground(a) || a.cut)) return [];
+    if (cutting === a.id) return [el('p', { class: 'banner' }, [el('progress'), ' Cutting it out'])];
+    if (!hasBackground(a)) return a.kind === 'picture' ? [el('div', { class: 'row' }, [button('Correct its edge with a brush', withoutBackground(a, true))])] : [];
+    return [el('div', { class: 'banner' }, [
+      el('p', { textContent: 'It still has its background, so its whole rectangle stands in the scene.' }),
+      el('div', { class: 'row' }, [button('Cut it out', withoutBackground(a), { class: 'primary' }), a.kind === 'picture' ? button('With a brush', withoutBackground(a, true)) : null].filter(Boolean)),
+    ])];
+  }
+  function sendOn(x, all) {
+    const last = x.keys.at(-1);
+    const at = two(Math.min(all, Math.max(last.t + 1.5, x.keys.length === 1 ? Math.min(3, all) : last.t + 2)));
+    // Not further than it can still be seen as a whole, and to the side where there is more room.
+    const edge = Math.max(0.1, (0.5 * aspect * last.far) / focal(c().view) - widthOf(kit(x.asset), x.tall) * 0.55);
+    const side = two(clamp(last.side + (last.side > 0.15 * edge ? -1 : 1) * Math.min(1.5, last.far * 0.25), -edge, edge));
+    editThing((y) => { if (last.t >= all - 0.2) { const k = y.keys.at(-1); k.t = two((y.keys.at(-2)?.t ?? 0) + (all - (y.keys.at(-2)?.t ?? 0)) / 2); } y.keys.push({ ...y.keys.at(-1), t: at, side }); });
+    setPlaying(false);
+    go(at);
+    fresh();
+  }
+  const movesInShort = (x, a) => (a.kind === 'model' ? (x.acts?.then?.length ? `${x.acts.then.length + 1} things, one after another` : clipLabel(a, x.acts?.clip)) : x.play?.stride > 0 ? 'With its steps' : `${LOOPS[x.play?.loop ?? a.loop ?? 'again']}`);
+  // The movements of somebody out of a 3D file, with the names that one can read.
+  const clipsIn = (a) => [...(a.figure?.clips ?? []).map((k) => [k.name, `${k.label ?? k.name} (${seconds(k.seconds)})`]), ...(a.figure?.moves ?? []).map((m) => [m, `${m} (made by the app)`])];
+  const clipLabel = (a, name) => { const own = a.figure?.clips.find((k) => k.name === name) ?? (name ? null : a.figure?.clips[0]); return own ? own.label ?? own.name : name ?? (a.figure?.can.move ? 'Stands' : 'Moves only as a whole'); };
+  // What somebody does at the moment that is shown. It can do several things, one after another.
+  const nowIn = (x) => (x.acts?.then ?? []).findLastIndex((k) => k.t <= t + 0.02);
+  const doing = (x) => { x.acts = { ...x.acts }; const i = nowIn(x); return i < 0 ? x.acts : x.acts.then[i]; };
+  function modelParts(x, a) {
+    const { can = {}, feelings = [] } = a.figure ?? {};
+    const all = c().seconds;
+    const later = x.acts?.then ?? [];
+    const at = nowIn(x);
+    const d = at < 0 ? x.acts ?? {} : later[at];
+    const set = (fn) => (v, hold) => editThing((y) => fn(doing(y), v), hold);
+    const names = clipsIn(a);
+    const degrees = (words) => (v) => (Math.abs(v) < 1 ? 'Straight ahead' : `${Math.abs(Math.round(v))}° ${v > 0 ? words[1] : words[0]}`);
+    const inShort = (k) => [clipLabel(a, k.clip), k.watch ? 'looks at you' : null, ...Object.entries(k.feeling ?? {}).filter(([, v]) => v > 0.05).map(([f]) => f)].filter(Boolean).join(', ');
+    // From this moment on it does something else. Everything stays as it was until one thing is changed.
+    const change = () => {
+      const from = t > 0.1 && !later.some((k) => Math.abs(k.t - t) < 0.1) ? two(t) : two(Math.min(all - 0.2, (later.at(-1)?.t ?? 0) + 2));
+      editThing((y) => { const { t: _, walk, turns, alive, then, ...now } = structuredClone(y.acts ?? {}); y.acts = { ...y.acts, then: [...(then ?? []), { ...(at < 0 ? now : structuredClone(later[at])), t: from }].sort((p, q) => p.t - q.t) }; });
+      setPlaying(false);
+      go(from);
+      fresh();
+    };
+    if (!names.length && !can.look && !feelings.length) return [el('p', { class: 'hint', textContent: 'There is no skeleton in this file, so it moves only as a whole.' })];
+    return [
+      later.length ? el('div', { class: 'spot-list' }, [{ ...x.acts, t: 0 }, ...later].map((k, i) => el('div', { class: `spot-row four${i === at + 1 ? ' on' : ''}` }, [
+        button(String(i + 1), () => { setPlaying(false); go(k.t); }, { class: 'round', 'aria-label': `Go to what it does at ${seconds(k.t)}` }),
+        i ? number('From', k.t, (v) => { editThing((y) => { y.acts.then[i - 1].t = v; y.acts.then.sort((p, q) => p.t - q.t); }); t = v; }, { min: 0.1, max: all, step: 0.1, unit: 's' }) : el('span', { class: 'hint', textContent: 'At the beginning' }),
+        el('span', { class: 'grow', textContent: inShort(k) }),
+        i ? button('Remove', () => { editThing((y) => { y.acts.then.splice(i - 1, 1); if (!y.acts.then.length) delete y.acts.then; }); fresh(); }, { class: 'quiet' }) : null,
+      ].filter(Boolean)))) : null,
+      el('div', { class: 'row' }, [button(later.length ? 'And then something else' : 'From here on it does something else', change), later.length ? el('span', { class: 'hint', textContent: `What you change now counts from ${at < 0 ? 'the beginning' : seconds(later[at].t)} on.` }) : null].filter(Boolean)),
+      names.length ? choice('Movement', names, d.clip ?? names[0][0], (v) => editThing((y) => { doing(y).clip = v; })) : null,
+      names.length ? slider('Speed', d.speed ?? 1, [0.1, 3, 0.05], set((y, v) => { y.speed = v; }), { as: pace }) : null,
+      names.length ? choice('It plays', [['again', LOOPS.again], ['once', LOOPS.once]], d.loop ?? 'again', (v) => editThing((y) => { doing(y).loop = v; })) : null,
+      can.look ? tick('It looks at you', !!d.watch, (on) => editThing((y) => { doing(y).watch = on || undefined; })) : null,
+      can.look && !d.watch ? slider('Its head, to the side', d.look?.yaw ?? 0, [-70, 70, 1], set((y, v) => { y.look = { pitch: 0, much: 1, ...y.look, yaw: v }; }), { as: degrees(['to its right', 'to its left']) }) : null,
+      can.look && !d.watch ? slider('Its head, up and down', d.look?.pitch ?? 0, [-40, 40, 1], set((y, v) => { y.look = { yaw: 0, much: 1, ...y.look, pitch: v }; }), { as: degrees(['down', 'up']) }) : null,
+      can.eyes ? slider('Only its eyes, to the side', d.eyes?.yaw ?? 0, [-30, 30, 1], set((y, v) => { y.eyes = { pitch: 0, ...y.eyes, yaw: v }; }), { as: degrees(['to its right', 'to its left']) }) : null,
+      can.eyes ? slider('Only its eyes, up and down', d.eyes?.pitch ?? 0, [-20, 20, 1], set((y, v) => { y.eyes = { yaw: 0, ...y.eyes, pitch: v }; }), { as: degrees(['down', 'up']) }) : null,
+      ...feelings.map((f) => slider(`Face: ${f}`, d.feeling?.[f] ?? 0, [0, 1, 0.01], set((y, v) => { y.feeling = { ...y.feeling, [f]: v }; }), { as: percent })),
+      can.mouth ? slider('Its mouth is open', d.mouth ?? 0, [0, 1, 0.01], set((y, v) => { y.mouth = v || undefined; }), { as: percent }) : null,
+      can.blink ? slider('Its eyelids are closed', d.blink ?? 0, [0, 1, 0.01], set((y, v) => { y.blink = v || undefined; }), { as: percent }) : null,
+      can.grip ? slider('Its hands are closed', d.grip ?? 0, [0, 1, 0.01], set((y, v) => { y.grip = v || undefined; }), { as: percent }) : null,
+      can.blink ? tick('It blinks and moves a little by itself', x.acts?.alive !== false, (on) => editThing((y) => { y.acts = { ...y.acts, alive: on ? undefined : false }; })) : null,
+    ].filter(Boolean);
+  }
+
+  // ---------- What of the place stands in front ----------
+  const farHere = (f) => { const back = kit(c().background.asset); return farOf(f, c(), [back?.width || WIDTH, back?.height || HEIGHT], aspect); };
+  // One rough line over a fence or a tree, and the app finds its edge. The scene only changes when somebody is done with it.
+  const paintFront = (piece = null) => safely(async () => {
+    await hooks.flush();
+    const s = scene();
+    const address = `${hooks.base()}/composite/front?scene=${s.id}`;
+    const urlOf = (f) => f && (f.url ?? `/files/${project().id}/media/${f.file}`);
+    let now = piece;
+    const before = [];
+    const told = () => ({ now: urlOf(now), steps: before.length });
+    await brushWindow({
+      title: 'What stands in front?', says: 'Paint one rough line over a fence, a tree or a wall that should hide whoever goes behind it. The app finds the exact edge by itself.',
+      before: planOf(project(), s.composite).background.url, now: urlOf(now), words: { keep: 'This stands in front', away: 'This is behind' },
+      send: async (what, picture) => { const next = await api(`${address}&marks=${what}${now ? `&old=${now.file}` : ''}`, { method: 'POST', raw: picture, type: 'image/png' }); before.push(now); now = next; return told(); },
+      back: async () => { now = before.pop() ?? piece; return told(); },
+    });
+    if (!now || now === piece || scene() !== s) return;
+    const { file, box, foot } = now;
+    edit((d) => {
+      const old = piece && d.front.find((f) => f.id === piece.id);
+      if (old) Object.assign(old, { file, box, foot });
+      else { let n = 1; while (d.front.some((f) => f.id === `f${n}`)) n += 1; d.front.push({ id: `f${n}`, file, box, foot, name: n > 1 ? `In front ${n}` : 'In front' }); }
+    });
+    fresh();
+  });
+  function frontParts() {
+    const s = c();
+    const change = (f, fn, hold) => edit((d) => { const one = d.front.find((x) => x.id === f.id); if (one) fn(one, d); }, hold);
+    return [
+      el('p', { class: 'hint', textContent: 'A fence, a tree or a wall in this picture can hide whoever goes behind it.' }),
+      ...s.front.map((f) => el('div', { class: 'front-piece' }, [
+        el('div', { class: 'row' }, [
+          el('span', { class: 'tiny see-through' }, [el('img', { src: `/files/${project().id}/media/${f.file}`, alt: '' })]),
+          el('input', { value: f.name, maxLength: 60, 'aria-label': 'What it is', onchange: (e) => { change(f, (x) => { x.name = e.target.value; }); fresh(); } }),
+          button('Correct it', paintFront(f)),
+          button('Take it out', () => { edit((d) => { d.front = d.front.filter((x) => x.id !== f.id); }); fresh(); }, { class: 'quiet danger' }),
+        ]),
+        slider('How far away it stands', Math.min(40, farHere(f)), [0.5, 40, 0.05], (v, hold) => change(f, (x) => { x.far = v; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}`, hold: `far of ${f.id}` }),
+        f.far === undefined ? el('p', { class: 'hint', textContent: 'The app took the spot where it touches the ground. If that can\'t be seen, drag its line in the picture.' }) : button('Take the spot where it touches the ground', () => { change(f, (x) => { delete x.far; }); fresh(); }, { class: 'quiet' }),
+      ])),
+      el('div', { class: 'row' }, [button(s.front.length ? 'Something else stands in front too' : 'Paint over what stands in front', paintFront(), { class: s.front.length ? '' : 'primary' })]),
+    ];
+  }
+
+  // ---------- The place, the light, the camera, the words ----------
+  function drawParts() {
+    const s = c();
+    const back = kit(s.background.asset);
+    const { light, view, camera } = s;
+    const setLight = (key) => (v, hold) => edit((d) => { d.light[key] = v; }, hold);
+    const wayOf = (v) => (Math.abs(v) < 8 ? 'Straight behind it' : Math.abs(v) > 172 ? 'Behind you' : `${Math.abs(Math.round(v))}° ${v > 0 ? 'right' : 'left'}`);
+    parts.replaceChildren(
+      fold('place', 'Background', back ? back.from?.name ?? back.name : 'One colour', () => [
+        el('div', { class: 'row' }, [button(back ? 'Choose another place' : 'Choose a place', chooseBackground, { class: back ? '' : 'primary' }), back ? button('No background, one colour', safely(async () => { await ask('background', { colour: '#7d8790' }); draw(); }), { class: 'quiet' }) : el('label', { class: 'inline' }, ['Colour', el('input', { type: 'color', value: s.background.colour, oninput: (e) => edit((d) => { d.background.colour = e.target.value; }, 'colour') })])]),
+        ...(back ? [
+          el('p', { class: 'hint', textContent: 'Drag the line in the picture to where the ground would end, far away. Then everybody gets the right size at every spot.' }),
+          slider('How high your eyes are', view.eye, [0.3, 6, 0.05], (v, hold) => edit((d) => { d.view.eye = v; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}` }),
+          slider('How wide you see', view.fov, [25, 90, 1], (v, hold) => edit((d) => { d.view.fov = v; }, hold), { as: (v) => (v < 40 ? `${v}°, like a long lens` : v > 65 ? `${v}°, like a phone held wide` : `${v}°, like your eyes`) }),
+          slider('Go closer into the picture', s.background.zoom ?? 1, [1, 3, 0.01], (v, hold) => edit((d) => { d.background.zoom = v; }, hold), { as: pace }),
+          slider('Move it to the side', s.background.x ?? 0.5, [0, 1, 0.01], (v, hold) => edit((d) => { d.background.x = v; }, hold), { as: percent }),
+          slider('Move it up or down', s.background.y ?? 0.5, [0, 1, 0.01], (v, hold) => edit((d) => { d.background.y = v; }, hold), { as: percent }),
+        ] : []),
+        ...(back?.made ? [
+          slider('It starts at', s.background.from ?? 0, [0, Math.max(0.1, back.seconds - 0.1), 0.05], (v, hold) => edit((d) => { d.background.from = v || undefined; }, hold), { as: seconds }),
+          slider('Its speed', s.background.speed ?? 1, [0.1, 3, 0.05], (v, hold) => edit((d) => { d.background.speed = Math.abs(v - 1) < 0.01 ? undefined : v; }, hold), { as: pace }),
+          choice('It plays', Object.entries(LOOPS), s.background.loop ?? back.loop ?? 'once', (v) => edit((d) => { d.background.loop = v; })),
+        ] : []),
+      ]),
+      ...(back && !back.made ? [fold('front', 'What stands in front', s.front.length ? s.front.map((f) => f.name).join(', ') : 'Nothing', frontParts)] : []),
+      fold('light', 'Light and shadow', wayOf(light.side), () => [
+        el('div', { class: 'row' }, [button('Let the app find the light', () => { if (!engine) return; edit((d) => { Object.assign(d.light, lightIn(d.view)); }); fresh(); }, { class: 'primary' }), el('span', { class: 'hint', textContent: 'It looks at your background. You can change it below.' })]),
+        slider('The sun stands', light.side, [-180, 180, 1], setLight('side'), { as: wayOf }),
+        slider('How high it stands', light.high, [4, 88, 1], setLight('high'), { as: (v) => (v < 15 ? `${v}°, long shadows` : v > 60 ? `${v}°, short shadows` : `${v}°`) }),
+        slider('How dark the shadows are', light.shadow, [0, 1, 0.01], setLight('shadow'), { as: percent }),
+        slider('How soft they are', light.blur, [0, 1, 0.01], setLight('blur'), { as: percent }),
+        slider('How much the place colours everybody', light.much, [0, 1, 0.01], setLight('much'), { as: percent }),
+        slider('Everybody brighter or darker', light.bright, [-1, 1, 0.01], setLight('bright'), { as: plain }),
+        slider('Everybody warmer or colder', light.warm, [-1, 1, 0.01], setLight('warm'), { as: plain }),
+        slider('Haze over what is far away', light.haze, [0, 1, 0.01], setLight('haze'), { as: percent }),
+      ]),
+      fold('camera', 'Your eyes', CAMERAS[camera.kind], () => [
+        choice('What you do', Object.entries(CAMERAS).filter(([k]) => k !== 'own' || camera.kind === 'own'), camera.kind, (v) => edit((d) => { d.camera = { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }; })),
+        ...(camera.kind === 'walk' ? [
+          slider('How far you walk', camera.go ?? 1.5, [-3, 8, 0.1], (v, hold) => edit((d) => { d.camera.go = v; }, hold), { as: (v) => `${two(v)} m${v < 0 ? ', backwards' : ''}` }),
+          slider('You start after', camera.from ?? 0.4, [0, Math.max(0.5, s.seconds - 1), 0.1], (v, hold) => edit((d) => { d.camera.from = v; }, hold), { as: seconds }),
+          slider('You stop at', camera.to ?? s.seconds - 0.4, [1, s.seconds, 0.1], (v, hold) => edit((d) => { d.camera.to = v; }, hold), { as: seconds }),
+          el('p', { class: 'hint', textContent: `That is ${two(Math.abs(camera.go ?? 1.5) / Math.max(0.2, (camera.to ?? s.seconds - 0.4) - (camera.from ?? 0.4)))} metres a second. Calm walking is about 1.2.` }),
+        ] : []),
+        ...(camera.kind === 'push' ? [slider('How far it goes in', camera.go ?? 1, [-3, 6, 0.1], (v, hold) => edit((d) => { d.camera.go = v; }, hold), { as: (v) => `${two(v)} m` })] : []),
+        ...(camera.kind === 'turn' ? [slider('You begin looking', camera.a ?? -8, [-30, 30, 0.5], (v, hold) => edit((d) => { d.camera.a = v; }, hold), { as: wayOf }), slider('You end looking', camera.b ?? 8, [-30, 30, 0.5], (v, hold) => edit((d) => { d.camera.b = v; }, hold), { as: wayOf })] : []),
+        ...(['breath', 'walk'].includes(camera.kind) ? [slider('How much your head moves', camera.much, [0, 2, 0.05], (v, hold) => edit((d) => { d.camera.much = v; }, hold), { as: percent })] : []),
+      ]),
+      fold('words', 'What you say', scene().narration ? `"${scene().narration.slice(0, 40)}"` : 'Nothing', () => [
+        el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; changed(); } })]),
+        slider('You start to speak at', scene().sayAt ?? 0.5, [0, Math.max(0.5, s.seconds - 0.5), 0.1], (v) => { scene().sayAt = v; changed(); }, { as: seconds }),
+        hooks.voicePart?.() ?? null,
+      ].filter(Boolean)),
+      fold('time', 'How long it is', seconds(s.seconds), () => [
+        slider('This scene lasts', s.seconds, [1, Math.max(20, Math.min(60, s.seconds + 10)), 0.5], (v, hold) => edit((d) => { d.seconds = v; }, hold), { as: seconds }),
+        back?.made ? button(`As long as the background (${seconds(back.seconds)})`, () => { edit((d) => { d.seconds = back.seconds; }); fresh(); }) : null,
+      ].filter(Boolean)),
+      versions(),
+    );
+  }
+  // As far as somebody walks calmly in this time, and never into whoever stands there.
+  function walkIn(s) {
+    const near = Math.min(30, ...s.things.map((x) => thingAt(x, 0)).filter((x) => Math.abs(x.side) < 1.5).map((x) => x.far));
+    const go = Math.round(clamp(Math.min(2.5, s.seconds - 1, near - 1.4), 0.5, 2.5) * 10) / 10;
+    return { go, from: 0.4, to: Math.round(Math.min(s.seconds - 0.2, 0.4 + go / 1.05 + 0.5) * 10) / 10 };
+  }
+  // Every finished clip of this scene is kept, with everything that it was made of.
+  function versions() {
+    const { clips = [] } = project().shots?.[scene().id] ?? {};
+    const { layers } = project();
+    return fold('versions', 'Finished clips of this scene', clips.length ? String(clips.length) : 'None yet', () => [
+      ...clips.map((v, i) => el('div', { class: 'row clip-row' }, [
+        el('a', { class: 'button', href: v.url, target: '_blank', textContent: `Watch ${v.createdAt ? when(v.createdAt) : `clip ${i + 1}`}` }),
+        v.current ? el('span', { class: 'badge', textContent: 'In your video' }) : button('Go back to this one', safely(async () => { await ask('back', { file: v.file }); draw(); }), { title: 'The scene looks again as it did when this clip was made' }),
+      ])),
+      el('p', { class: 'hint', textContent: 'For editing somewhere else, the app can also save everybody without the background, with transparency (ProRes 4444), and the background alone. Both have the same length and size.' }),
+      el('div', { class: 'row' }, [button('Save the layers of this scene', () => startWork({ kind: 'layers', sceneId: scene().id }), { disabled: hooks.busy() || !hooks.canMake() })]),
+      ...(layers?.sceneId === scene().id ? layers.files.map((f) => el('div', { class: 'row' }, [el('a', { class: 'button', href: f.url, download: f.file, textContent: `Save: ${f.name}` })])) : []),
+    ]);
+  }
+
+  // ---------- Making it ----------
+  function drawMakes() {
+    const busy = hooks.busy();
+    const shots = project().scenes.map((s) => project().shots?.[s.id] ?? {});
+    const open_ = shots.filter((s) => !s.ready).length;
+    const video = (project().exports ?? []).find((x) => x.film);
+    const done = !open_ && video?.key === project().filmKey;
+    const empty = project().scenes.every((s) => !s.composite.background.asset && !s.composite.things.length);
+    const own = project().shots?.[scene().id]?.ready;
+    makes.hidden = busy;
+    makes.replaceChildren(
+      el('p', { textContent: empty ? 'Start with a background or a character of yours.' : done ? 'Your video shows everything as it is here.' : video ? 'You have changed something. Make the video again to see it there.' : 'Play it here first. When you like it, make the video.' }),
+      el('div', { class: 'row' }, [
+        button(video ? 'Update my video' : 'Make my video', () => startWork({ kind: 'video' }), { class: `big${done || empty ? '' : ' primary'}`, disabled: busy || empty || done || !hooks.canMake() }),
+        project().scenes.length > 1 ? button('Only this scene', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || own || !hooks.canMake() }) : null,
+      ].filter(Boolean)),
+    );
+  }
+
+  // ---------- What could go wrong ----------
+  let sayWait = null;
+  function say() {
+    clearTimeout(sayWait);
+    sayWait = setTimeout(() => {
+      if (!project()) return;
+      const s = c();
+      const { found } = checkPlan(planOf(project(), s), { aspect, height: HEIGHT });
+      const empty = !s.things.length && !s.background.asset;
+      hints.replaceChildren(...(empty ? [] : found.slice(0, 4).map((f) => el('button', { type: 'button', class: 'hint-line', onclick: () => { const who = s.things.find((x) => x.name === f.who); if (who) chosen = who.id; setPlaying(false); go(f.at); draw(); } }, [el('span', { textContent: f.text })]))));
+    }, 250);
+  }
+
+  // ---------- The scenes of the video ----------
+  function drawStrip() {
+    const all = project().scenes;
+    strip.replaceChildren(
+      ...all.map((s, i) => {
+        const pic = el('span', { class: 'pic blank' });
+        const back = kit(s.composite.background.asset);
+        const first = small.get(s.id) ?? (back?.thumb ? `/files/${project().id}/kit/${back.id}/${back.thumb}` : null);
+        if (first) pic.style.backgroundImage = `url(${first})`; else pic.style.background = s.composite.background.colour ?? '';
+        const tile = el('button', { type: 'button', class: `tile${s.id === scene().id ? ' open' : ''}`, 'aria-pressed': String(s.id === scene().id), onclick: () => { if (s.id === sceneId) return; setPlaying(false); sceneId = s.id; chosen = null; t = 0; draw(); } }, [pic, el('span', { class: 'tile-name', textContent: `${i + 1}. ${s.title}` }), el('span', { class: 'hint', textContent: seconds(s.composite.seconds) })]);
+        tile.dataset.scene = s.id;
+        return tile;
+      }),
+      el('button', { type: 'button', class: 'tile add', title: 'A new scene that goes on where this one ends', onclick: safely(async () => { const id = await ask('scene', { after: scene().id }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } }) }, [el('span', { class: 'blank', textContent: '+' }), el('span', { class: 'tile-name', textContent: 'Next scene' })]),
+      ...(all.length > 1 ? [el('div', { class: 'strip-tools' }, [
+        el('input', { value: scene().title, maxLength: 80, 'aria-label': 'Name of this scene', onchange: (e) => { scene().title = e.target.value; changed(); drawStrip(); } }),
+        button('Earlier', () => shift(-1), { disabled: all[0] === scene() }), button('Later', () => shift(1), { disabled: all.at(-1) === scene() }),
+        button('Remove this scene', () => { if (!confirm(`Remove "${scene().title}" from this video? Your files stay in the library.`)) return; const i = all.indexOf(scene()); project().scenes = all.filter((s) => s !== scene()); sceneId = project().scenes[Math.max(0, i - 1)].id; t = 0; chosen = null; changed(); draw(); }, { class: 'quiet danger' }),
+      ])] : []),
+    );
+  }
+  function shift(by) {
+    const all = project().scenes;
+    const i = all.indexOf(scene());
+    [all[i], all[i + by]] = [all[i + by], all[i]];
+    changed();
+    drawStrip();
+    drawMakes();
+  }
+
+  async function savePicture() {
+    if (!engine) return;
+    setPlaying(false);
+    const was = sizeNow();
+    let blob;
+    try {
+      engine.resize(WIDTH, HEIGHT);
+      await engine.ready(t);
+      engine.draw(t);
+      blob = await new Promise((done) => { canvas.toBlob(done, 'image/png'); });
+    } finally {
+      engine.resize(was.width, was.height);
+      await look();
+    }
+    const url = URL.createObjectURL(blob);
+    el('a', { href: url, download: `${project().title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'scene'}, ${seconds(t)}.png` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  // Everything that is written beside the picture. While somebody is typing or sliding, the parts stay as they are.
+  function fresh() {
+    drawPeople();
+    drawAbout();
+    drawParts();
+    drawMakes();
+  }
+  function draw() {
+    if (thing() === null) chosen = null;
+    fresh();
+    drawStrip();
+    marked();
+    say();
+    look();
+  }
+  const resized = new ResizeObserver(() => { if (!engine || !project() || box.hidden) return; const s = sizeNow(); engine.resize(s.width, s.height); look(); });
+  resized.observe(screen);
+
+  function close() {
+    setPlaying(false);
+    engine?.close();
+    engine = null;
+    laid = '';
+    shownFor = null;
+  }
+  return {
+    // The open video is another one, or its scenes have changed from outside.
+    render() {
+      const p = project();
+      if (shownFor !== p.id) { if (engine) laid = ''; shownFor = p.id; past = new Map(); small.clear(); sceneId = p.scenes[0]?.id ?? null; chosen = p.scenes[0]?.composite.things[0]?.id ?? null; t = 0; openPart = p.scenes[0]?.composite.background.asset ? null : 'place'; }
+      if (!p.scenes.some((s) => s.id === sceneId)) { sceneId = p.scenes[0].id; chosen = null; t = 0; }
+      draw();
+    },
+    // Only what the work on it has changed.
+    refresh() { drawMakes(); if (openPart === 'versions') drawParts(); },
+    openScene(id) { if (project().scenes.some((s) => s.id === id)) { sceneId = id; t = 0; chosen = null; draw(); } box.scrollIntoView({ block: 'start' }); },
+    close,
+    // For tests: what is on screen now.
+    get state() { return { sceneId, chosen, t, playing: !!playing, laid: !!laid && !laying }; },
+    seenAt,
+  };
+}

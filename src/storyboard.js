@@ -4,6 +4,7 @@ import { cleanGuide } from './guide-words.js';
 import crypto from 'node:crypto';
 import { cleanStage } from '../public/stage-words.js';
 import { cleanNotes } from '../public/film/choices.js';
+import { cleanScene } from '../public/composite/plan.js';
 import { newId } from './storage.js';
 import { nameIn } from './library.js';
 import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
@@ -96,7 +97,9 @@ export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;
 // Told fast, with a high voice, whooshes and a tune, like the town shorts.
-export const isShort = (options) => !['memory', 'nostalgia', 'scenes'].includes(options.kind);
+export const isShort = (options) => !['memory', 'nostalgia', 'scenes', 'composite'].includes(options.kind);
+// Put together from files that somebody brought along, see src/composite/film.js.
+export const isComposite = (options) => options.kind === 'composite';
 export const NO_TEXT = 'No text, no captions, no logos.';
 
 const STORY_PITCH = 1.4;
@@ -106,7 +109,8 @@ export const DEFAULTS = {
   kind: 'memory', // or 'story': a funny "In this town" short, 'star': a funny short about somebody in a picture,
   // 'own': a clip the person filmed, with a high voice, captions and music,
   // 'nostalgia': a cartoon hero in the real world, without narration (src/nostalgia.js),
-  // or 'scenes': the scene editor, where every scene starts from a picture and is directed (src/direct.js)
+  // 'scenes': the scene editor, where every scene starts from a picture and is directed (src/direct.js),
+  // or 'composite': scenes put together from the person's own files, without any AI (src/composite/film.js)
   person: false, // the picture shows a real person, who is only ever shown as a made character
   movement: 'few', // in stories, how many shots use the slow video model: none, few or all
   effects: true, // stories only: whooshes
@@ -203,12 +207,13 @@ export function sanitizeScenes(scenes) {
       // Only in the scene editor: where the starting picture comes from, and how the scene is acted.
       ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct), ...(cleanGuide(s.guide) && { guide: cleanGuide(s.guide) }), ...(s.end === 'mine' && { end: 'mine' }) }), // guide: the movement that it follows. end: it ends on a picture of its own
       still: s?.still === true, // a picture that the app zooms, instead of a clip
+      ...(s?.composite && { composite: cleanScene(s.composite), ...(Number.isFinite(s.sayAt) && { sayAt: clampNum(s.sayAt, 0, 60, 0.5) }) }), // what is put together in it, see public/composite/plan.js, and when its words begin
       // Only when somebody set them: the exact words for the picture model, the seed, and which supplied pictures it copies.
       ...(text(s?.prompt, LIMITS.maxPrompt) && { prompt: text(s.prompt, LIMITS.maxPrompt) }),
       ...(cleanSeed(s?.seed) !== null && { seed: cleanSeed(s.seed) }),
       ...(Array.isArray(s?.refs) && { refs: [...new Set(s.refs)].filter((f) => /^[\w.-]+\.png$/.test(f)).slice(0, 3) }),
       ...(s?.mine === true && { mine: true }), // told by the person, so it is never written again
-      durationSec: clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
+      durationSec: s?.composite ? cleanScene(s.composite).seconds : clampNum(s?.durationSec, LIMITS.minDuration, LIMITS.maxDuration, LIMITS.maxDuration),
       color: /^#[0-9a-fA-F]{6}$/.test(s?.color) ? s.color.toLowerCase() : PALETTE[i % PALETTE.length],
     };
   });
@@ -220,10 +225,10 @@ export function sanitizeOptions(input = {}, current = {}) {
   // "In this town" shorts are known for a fast, high voice, so new stories start with one.
   if (['story', 'star', 'own'].includes(input.kind) && current.pitch === undefined) o.pitch = STORY_PITCH;
   // Nobody talks over a nostalgia video unless they ask for it.
-  if (['nostalgia', 'scenes'].includes(input.kind) && current.captions === undefined) o.captions = false;
+  if (['nostalgia', 'scenes', 'composite'].includes(input.kind) && current.captions === undefined) o.captions = false;
   if (Object.hasOwn(LOOKS, input.look)) o.look = input.look;
   if (Object.hasOwn(LIGHTS, input.light)) o.light = input.light;
-  if (['memory', 'story', 'star', 'own', 'nostalgia', 'scenes'].includes(input.kind)) o.kind = input.kind;
+  if (['memory', 'story', 'star', 'own', 'nostalgia', 'scenes', 'composite'].includes(input.kind)) o.kind = input.kind;
   if (['none', 'few', 'all'].includes(input.movement)) o.movement = input.movement;
   if (['calm', 'quick'].includes(input.pace)) o.pace = input.pace; // only in videos made in a mode; otherwise the kind decides
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
@@ -239,6 +244,8 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (input.year !== undefined) o.year = cleanYear(input.year);
   if (input.people !== undefined) o.people = text(input.people, LIMITS.maxText);
   if (isShort(o)) o.firstPerson = false;
+  // Nothing in it is painted, so it has no style of its own.
+  if (isComposite(o)) Object.assign(o, { look: 'real', firstPerson: true });
   if (o.kind === 'nostalgia') Object.assign(o, { look: 'blend', firstPerson: true });
   else {
     if (!isScenes(o)) o.narrator = false;

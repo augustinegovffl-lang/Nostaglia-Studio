@@ -1,0 +1,439 @@
+// The 3D figures in a scene that is put together: where they stand, which way they look, how they walk there, and how the light, the ground and
+// the air of the place act on them. What the figure itself can do is in public/figures/figure3d.js, and everything flat is in engine.js.
+//
+// Their colours stay the ones of the file. As with the flat pictures, the place only says how bright it is, which colour the light has and how
+// much haze lies in between, so a flat character and a 3D one beside each other look as if they stood in the same light.
+import * as THREE from 'three';
+import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
+
+const HIGH = 0.09; // of its height: what is closer to the ground than this darkens it
+const clamp = THREE.MathUtils.clamp;
+const smooth = (k) => { const c = clamp(k, 0, 1); return c * c * (3 - 2 * c); };
+const short = (degrees) => ((((degrees + 180) % 360) + 360) % 360) - 180;
+let parts = null;
+const figures3d = () => (parts ??= import('../figures/figure3d.js'));
+
+// ---------- How somebody stands and goes ----------
+// Somebody who gets going or stops takes shorter and slower steps, both to the same amount. How far their walk has come, in its own seconds, and
+// how much of it can be seen: together they are exactly the metres that they go, so a foot stays where it stands. pace: metres in a second.
+const EVERY = 1 / 48;
+const walks = new WeakMap();
+export function stepsAt(thing, t, pace) {
+  const had = walks.get(thing);
+  const table = had?.pace === pace ? had.table : [0];
+  if (had?.pace !== pace) {
+    const end = Math.ceil(thing.keys.at(-1).t / EVERY) + 1;
+    for (let i = 1; i <= end; i += 1) table.push(table[i - 1] + rate(thing, (i - 0.5) * EVERY, pace) * EVERY);
+    walks.set(thing, { pace, table });
+  }
+  const at = Math.min(table.length - 1, t / EVERY);
+  const [i, k] = [Math.floor(at), at % 1];
+  return { seconds: table[i] + ((table[i + 1] ?? table[i]) - table[i]) * k, much: Math.min(1, rate(thing, t, pace)) };
+}
+const rate = (thing, t, pace) => { const k = goingAt(thing, t, 0.03).speed / pace; return k < 1 ? Math.sqrt(k) : k; };
+// One thing after another: what somebody does from the beginning, and from later moments on (acts.then). Gives the one at a moment, the one before it,
+// and how long it has been going on.
+const NOTHING = {};
+export function doingAt(acts, t) {
+  const all = [{ ...acts, t: 0 }, ...(acts?.then ?? [])];
+  const i = Math.max(0, all.findLastIndex((x) => x.t <= t + 1e-6));
+  // The same movement goes on when only the face or the eyes change.
+  const same = (a, b) => a && b && a.clip === b.clip && (a.speed ?? 1) === (b.speed ?? 1) && (a.loop ?? 'again') === (b.loop ?? 'again');
+  const begins = (n) => { let k = n; while (k > 0 && same(all[k], all[k - 1])) k -= 1; return all[k].t; };
+  return { now: all[i], before: i ? all[i - 1] : null, since: t - all[i].t, began: begins(i), beganBefore: i ? begins(i - 1) : 0, goesOn: i > 0 && same(all[i], all[i - 1]) };
+}
+const OVER = 0.45; // seconds from one movement to the next
+const mixed = (a = NOTHING, b = NOTHING, k = 1) => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((key) => [key, (a[key] ?? 0) + ((b[key] ?? 0) - (a[key] ?? 0)) * k]));
+// What the figure does at a moment, in the words of its own set(). info: what the figure says about itself. scale: how large it is here.
+export function actsAt(thing, t, info, scale, { eye = null, toward = null, alive = null, seed = 1 } = {}) {
+  const acts = thing.acts ?? NOTHING;
+  const known = (name) => info.clips.find((c) => c.name === name);
+  const usual = known('Stands')?.name ?? info.clips[0]?.name;
+  const play = thing.play ?? NOTHING;
+  const where = thingAt(thing, t);
+  const { now, before, since, began, beganBefore, goesOn } = doingAt(acts, t);
+  const into = before ? smooth(since / OVER) : 1;
+  // What it does with its body. The one before runs on until the next one has taken over.
+  const own = (x, from) => ({ clip: known(x.clip)?.name ?? usual, // a movement that this file doesn't have is not one that can be shown
+    t: from > 0 ? t - from : Math.max(0, t - (play.wait ?? 0)) + (play.from ?? 0), speed: x.speed ?? 1, loop: x.loop !== 'once' });
+  const mine = own(now, began);
+  const over = [];
+  let main = mine;
+  if (before && !goesOn && into < 1) { main = own(before, beganBefore); over.push({ ...mine, much: into }); }
+  // Its own movement for going somewhere. Its feet stay where they touch the ground, because the movement goes on by metres and not by seconds.
+  const steps = known(acts.walk);
+  if (steps && thing.keys.length > 1) {
+    const pace = Math.abs(steps.pace) * scale;
+    const { seconds, much } = pace > 0.05 ? stepsAt(thing, t, pace) : { seconds: t, much: smooth(goingAt(thing, t, 0.12).speed / 0.2) };
+    if (much > 0.01) over.push({ clip: steps.name, t: seconds * Math.sign(steps.pace || 1), much, loop: true });
+  } else if (play.stride > 0 && known(main.clip)) Object.assign(main, { t: (where.gone / play.stride) * known(main.clip).seconds, speed: 1 });
+  // Where it looks. The eyes are there first, the head follows.
+  const looksAt = (x) => (x.watch && toward && eye ? { ...toward(...eye), much: 1 } : x.look ? { much: 1, ...x.look } : { yaw: 0, pitch: 0, much: 0 });
+  let look = looksAt(now);
+  let glance = now.eyes;
+  let turns = 0;
+  if (before && since < OVER * 1.4) {
+    const was = looksAt(before);
+    turns = Math.hypot(look.yaw - was.yaw, look.pitch - was.pitch);
+    // While the head is still on its way, the eyes already look there.
+    const [head, eyes] = [smooth(since / (OVER * 1.3)), smooth(since / 0.16)];
+    const goal = look;
+    look = { yaw: was.yaw + (goal.yaw - was.yaw) * head, pitch: was.pitch + (goal.pitch - was.pitch) * head, much: Math.max(was.much * (1 - head), goal.much * head, Math.min(was.much, goal.much)) };
+    glance = mixed(before.eyes, now.eyes, eyes);
+    if (goal.much && was.much) { glance.yaw = (glance.yaw ?? 0) + (goal.yaw - look.yaw) * 0.5 * eyes; glance.pitch = (glance.pitch ?? 0) + (goal.pitch - look.pitch) * 0.5 * eyes; }
+  }
+  const lives = acts.alive !== false && alive ? alive(t, { seed, ...(look.much && { look }) }) : null;
+  // Who turns quickly to something blinks while doing it, as everybody does.
+  const flick = turns > 14 && since < 0.24 ? Math.sin((since / 0.24) * Math.PI) : 0;
+  const number = (key) => (now[key] === undefined && before?.[key] === undefined ? undefined : (before && since < OVER ? (before[key] ?? 0) + ((now[key] ?? 0) - (before[key] ?? 0)) * into : now[key] ?? 0));
+  const face = (key) => (now[key] || (before?.[key] && since < OVER) ? (before && since < OVER ? mixed(before[key], now[key], into) : now[key]) : undefined);
+  const state = { clip: main.clip, speed: main.speed, loop: main.loop, ...(over.length && { blend: over }) };
+  if (look.much) state.look = look;
+  if (lives && info.can.look && (look.much || !steps)) state.look = { much: look.much || 0.6, ...lives.look };
+  for (const [key, v] of Object.entries({ eyes: glance, blink: Math.max(number('blink') ?? 0, lives?.blink ?? 0, lives ? flick : 0) || undefined, mouth: number('mouth'), grip: number('grip'), feeling: face('feeling'), expression: face('expression'), bones: now.bones, roll: info.can.roll ? rolledAt(thing, t) / scale : undefined })) if (v !== undefined) state[key] = v;
+  return { t: main.t, state };
+}
+// How far the wheels have turned: forwards when it goes the way it looks, back when it goes the other way.
+function rolledAt(thing, t) {
+  const { keys } = thing;
+  if (keys.length < 2) return 0;
+  if (thing.acts?.turns) return thingAt(thing, t).gone;
+  const own = (thing.look?.facing ?? 0) * RAD;
+  let sum = 0;
+  const { side, far } = thingAt(thing, t);
+  for (let i = 1; i < keys.length; i += 1) {
+    const to = keys[i].t <= t ? keys[i] : { side, far };
+    sum += (to.side - keys[i - 1].side) * Math.sin(own) - (to.far - keys[i - 1].far) * Math.cos(own);
+    if (keys[i].t > t) break;
+  }
+  return sum;
+}
+
+// ---------- Their light and their shadow ----------
+const GLOBE = `
+  precision highp float;
+  uniform sampler2D place;
+  uniform vec4 crop;
+  uniform mat4 base;
+  uniform vec3 up, down, usual;
+  uniform float much;
+  varying vec3 way;
+  vec3 toLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+  void main() {
+    vec3 d = normalize(way);
+    // What is behind the viewer isn't in the picture. It is about as bright as what is ahead, but without a bright spot, and soft.
+    vec3 front = d.z < 0. ? d : vec3(d.x, d.y, -d.z);
+    vec4 q = base * vec4(front * 40., 0.);
+    vec2 p = q.w > 0. ? q.xy / q.w * .5 + .5 : vec2(.5);
+    float inside = d.z < 0. ? smoothstep(1.5, .9, max(abs(p.x - .5), abs(p.y - .5)) * 2.) : 0.;
+    vec2 uv = crop.xy + vec2(clamp(p.x, .02, .98), 1. - clamp(p.y, .02, .98)) * crop.zw;
+    vec3 seen = toLight(textureLod(place, uv, 3.).rgb);
+    vec3 around = mix(down, up, smoothstep(-.25, .3, d.y));
+    vec3 c = mix(around, seen, inside);
+    const vec3 eye = vec3(.2126, .7152, .0722);
+    gl_FragColor = vec4(min(vec3(24.), mix(vec3(dot(c, eye)), c, much) / mix(vec3(dot(usual, eye)), usual, much)), 1.);
+  }
+`;
+const SOFTER = `
+  precision highp float;
+  uniform sampler2D from;
+  uniform vec2 step_;
+  varying vec2 uv_;
+  void main() { float s = 0.; float n = 0.; for (int i = -6; i <= 6; i++) { float w = exp(-float(i * i) / 14.); s += texture2D(from, uv_ + step_ * float(i)).a * w; n += w; } gl_FragColor = vec4(0., 0., 0., s / n); }
+`;
+const SCREEN = 'varying vec2 uv_; void main() { uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
+
+export function figuresIn({ renderer, scene, shared }) {
+  const here = new Map(); // thing id -> { figure, url, own, touch }
+  const root = new THREE.Group();
+  scene.add(root);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const sun = new THREE.DirectionalLight(0xffffff, 0);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  scene.add(sun, sun.target);
+  // The ground itself is a picture, so only the shadow is laid over it.
+  const receiver = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.5, transparent: true, depthWrite: false }));
+  receiver.rotation.x = -Math.PI / 2;
+  receiver.receiveShadow = true;
+  receiver.renderOrder = 190;
+  receiver.frustumCulled = false;
+  receiver.visible = false;
+  scene.add(receiver);
+  let globe = null; // the light from all around, worked out of the background
+  let globeKey = '';
+
+  // What the place does to one figure, added to whatever its own material does.
+  function dress(figure, own) {
+    const seen = new Set();
+    figure.object.traverse((o) => { for (const m of [o.material].flat().filter(Boolean)) seen.add(m); });
+    for (const m of seen) {
+      const solid = !m.transparent;
+      m.userData.solid = solid;
+      const before = m.onBeforeCompile;
+      m.onBeforeCompile = (shader, r) => {
+        before?.call(m, shader, r);
+        Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine });
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+          uniform vec3 cAll, cAir;
+          uniform float cHaze, cGrain, cSeed, cSink, cAbove, cMirror, cTall, cDark;
+          uniform sampler2D cPlace;
+          uniform vec4 cCrop;
+          uniform float cFine;
+          varying vec4 cSeenAt;
+          varying float cHigh;
+          vec3 cLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+          vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+          float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+          float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
+          .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+          if (cSink > 0. && cMirror <= 0.) {
+            vec2 cp = cSeenAt.w > .02 ? cSeenAt.xy / cSeenAt.w * .5 + .5 : vec2(.5, 0.);
+            vec2 cuv = cCrop.xy + vec2(cp.x, 1. - cp.y) * cCrop.zw;
+            float chere = cBright(cLight(textureLod(cPlace, cuv, cFine).rgb));
+            float cusual = cBright(cLight(textureLod(cPlace, cuv, cFine + 4.).rgb));
+            float cblade = clamp((chere - cusual) / (cusual * .8 + .003), -1., 1.);
+            float cline = mix(-1.25, 1.15, clamp((cHigh - cAbove) / cSink, 0., 1.));
+            gl_FragColor.a *= 1. - smoothstep(cline - .2, cline + .2, cblade) * step(cHigh - cAbove, cSink);
+            gl_FragColor.rgb *= mix(.4, 1., smoothstep(0., 1.1, (cHigh - cAbove) / cSink)); // little light gets down between the blades
+          }
+          gl_FragColor.rgb *= cAll * (1. - .3 * cDark * exp(-max(0., cHigh - cAbove) / (.035 * cTall + .01)) * exp(-cAbove / .05));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, cAir, cHaze);
+          if (cGrain > 0.) {
+            vec2 cq = gl_FragCoord.xy + cSeed * 7.13;
+            float cb = sqrt(-2. * log(max(1e-5, cNoise(cq)))) * cos(6.2831853 * cNoise(cq + 17.31));
+            gl_FragColor.rgb = cLight(cShown(gl_FragColor.rgb) + cb * cGrain / 255. * (1. - .5 * cBright(gl_FragColor.rgb)));
+          }
+          if (cMirror > 0.) { if (cHigh > 0.) discard; float cf = cMirror * mix(1., .25, clamp(-cHigh / cTall, 0., 1.));
+          ${solid ? 'gl_FragColor = vec4(gl_FragColor.rgb * cf, cf);' : 'gl_FragColor.a *= cf;'} }`);
+      };
+      m.customProgramCacheKey = () => `a figure in a scene${solid ? '' : ', one can see through'}`;
+      m.envMapIntensity = m.envMapIntensity ?? 1;
+      m.needsUpdate = true;
+    }
+  }
+
+  // Grass that stands in front of the feet lets a part of them through. Only then is it drawn as something that one can see through.
+  function through(x, on) {
+    if (x.through === on) return;
+    x.through = on;
+    x.figure.object.traverse((o) => { for (const m of [o.material].flat().filter((n) => n?.userData.solid)) { m.transparent = on; m.needsUpdate = true; } });
+  }
+
+  async function bring(thing, asset) {
+    const url = asset.urls.original;
+    const had = here.get(thing.id);
+    if (had?.url === url) return;
+    const { load, alive } = await figures3d();
+    const figure = await load(url);
+    if (had) drop(thing.id);
+    const own = Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cAir', { value: new THREE.Vector3() }]]));
+    dress(figure, own);
+    root.add(figure.object);
+    figure.object.visible = false;
+    here.set(thing.id, { figure, url, own, alive, seed: 1 + here.size * 7.3, touch: null });
+  }
+  function drop(id) {
+    const x = here.get(id);
+    if (!x) return;
+    x.figure.dispose();
+    if (x.touch) { x.touch.plate.removeFromParent(); x.touch.plate.material.dispose(); x.touch.plate.geometry.dispose(); x.touch.map.dispose(); x.touch.spare.dispose(); }
+    here.delete(id);
+  }
+  function keepOnly(ids) { for (const id of [...here.keys()]) if (!ids.has(id)) drop(id); }
+
+  // ---------- Light from all around ----------
+  let pmrem = null;
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 way; void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: GLOBE, uniforms: { place: shared.place, crop: shared.crop, base: shared.base, up: { value: new THREE.Vector3() }, down: { value: new THREE.Vector3() }, usual: { value: new THREE.Vector3() }, much: { value: 1 } } }));
+  const around = new THREE.Scene();
+  around.add(ball);
+  function lightFrom(key, place, view, much) {
+    if (!here.size || key === globeKey) return;
+    globeKey = key;
+    const u = ball.material.uniforms;
+    u.up.value.set(...place.part(0, 0, 1, clamp(view.horizon, 0.08, 0.7)));
+    u.down.value.set(...place.part(0, clamp(view.horizon + 0.05, 0.1, 0.92), 1, 1));
+    u.much.value = clamp(much * 1.1, 0, 1);
+    // Compared with what it gives back on average, so how bright the place is comes in only once, with cAll.
+    const mean = [0, 1, 2].map((c) => (u.up.value.getComponent(c) + u.down.value.getComponent(c)) / 2);
+    u.usual.value.set(...mean).max(new THREE.Vector3(1e-4, 1e-4, 1e-4));
+    pmrem ??= new THREE.PMREMGenerator(renderer);
+    const old = globe;
+    globe = pmrem.fromScene(around, 0.03, 1, 40);
+    old?.dispose();
+    scene.environment = globe.texture;
+  }
+
+  // ---------- Right below their feet ----------
+  const below = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const near = new THREE.MeshDepthMaterial({ depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+  near.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace(/gl_FragColor = vec4\( vec3\( 1\.0 - fragCoordZ \), opacity \);/, 'gl_FragColor = vec4( vec3( 0.0 ), pow( clamp( 1.0 - fragCoordZ, 0.0, 1.0 ), 2.2 ) );'); };
+  const softer = new THREE.ShaderMaterial({ vertexShader: SCREEN, fragmentShader: SOFTER, uniforms: { from: { value: null }, step_: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+  const wipe = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), softer);
+  wipe.frustumCulled = false;
+  const eye = new THREE.Camera();
+  const ONLY = 5; // the layer in which one figure alone is seen
+  function touchOf(x) {
+    if (x.touch) return x.touch;
+    const make = () => new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, depthBuffer: false });
+    const map = make();
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { map: { value: map.texture }, from: { value: new THREE.Matrix4() }, much: { value: 0.5 } },
+      vertexShader: 'uniform mat4 from; varying vec2 on; void main() { vec4 w = modelMatrix * vec4(position, 1.); vec4 q = from * w; on = q.xy * .5 + .5; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: 'precision highp float; uniform sampler2D map; uniform float much; varying vec2 on; void main() { float a = min(.94, texture2D(map, on).a * much); if (a < .002) discard; gl_FragColor = vec4(0., 0., 0., a); }',
+    }));
+    plate.rotation.x = -Math.PI / 2;
+    plate.renderOrder = 195;
+    plate.frustumCulled = false;
+    scene.add(plate);
+    x.touch = { map, spare: make(), plate };
+    return x.touch;
+  }
+  function drawTouch(x, where) {
+    const { map, spare, plate } = touchOf(x);
+    const { size } = x.figure;
+    const s = where.tall / Math.max(1e-6, size.y);
+    const wide = Math.max(size.x, size.z) * s * 0.75 + where.tall * 0.12;
+    Object.assign(below, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0, far: HIGH * where.tall });
+    below.updateProjectionMatrix();
+    below.position.set(where.side, 0, -where.far);
+    below.rotation.set(Math.PI / 2, 0, 0);
+    below.layers.set(ONLY);
+    below.updateMatrixWorld(true);
+    x.figure.object.traverse((o) => o.layers.enable(ONLY));
+    const [bg, override, shadows] = [scene.background, scene.overrideMaterial, renderer.shadowMap.autoUpdate];
+    scene.overrideMaterial = near;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(map);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(scene, below);
+    Object.assign(scene, { overrideMaterial: override, background: bg });
+    renderer.shadowMap.autoUpdate = shadows;
+    x.figure.object.traverse((o) => o.layers.disable(ONLY));
+    const r = (0.012 * where.tall) / wide / 2;
+    for (const [from, to, step] of [[map, spare, [r, 0]], [spare, map, [0, r]]]) {
+      softer.uniforms.from.value = from.texture;
+      softer.uniforms.step_.value.set(...step);
+      renderer.setRenderTarget(to);
+      renderer.render(wipe, eye);
+    }
+    plate.position.set(where.side, 0.001, -where.far);
+    plate.scale.set(wide * 2, wide * 2, 1);
+    plate.material.uniforms.from.value.multiplyMatrices(below.projectionMatrix, below.matrixWorldInverse);
+    renderer.setRenderTarget(null);
+  }
+
+  // ---------- One moment ----------
+  // list: [{ thing, where, order, shines }]. light, view and sunAt (a direction): of the scene.
+  function place(list, t, { plan, sunAt, eyes, grain, seed, only }) {
+    const shadows = only !== 'place' && only !== 'bare';
+    const { light, view } = plan;
+    for (const x of here.values()) { x.figure.object.visible = false; if (x.touch) x.touch.plate.visible = false; }
+    receiver.visible = false;
+    sun.intensity = 0;
+    if (only === 'place' || !list.length) return;
+    // From where the light comes, how strong it is against the light from all around, and what its shadow has to reach.
+    const contrast = light.shadow ?? 0.5;
+    const area = new THREE.Box3();
+    let dark = 0;
+    for (const { thing, where, order, shines } of list) {
+      const x = here.get(thing.id);
+      if (!x || where.seen < 0.5) continue;
+      const { figure, own } = x;
+      const s = where.tall / Math.max(1e-6, figure.size.y);
+      const { object } = figure;
+      object.visible = true;
+      object.position.set(where.side, where.above, -where.far);
+      object.rotation.set(0, facingAt(thing, t) * RAD, -((thing.lean ?? 0)) * RAD);
+      object.scale.setScalar(s);
+      object.updateMatrixWorld(true);
+      const { t: at, state } = actsAt(thing, t, figure.info, s, { eye: [eyes.x, view.eye + eyes.y, -eyes.z], toward: figure.toward, alive: x.alive, seed: x.seed });
+      figure.set(at, state);
+      object.traverse((o) => { if (o.isMesh) { o.renderOrder = 1000 + order; o.castShadow = thing.shadow !== false; } });
+      const asIs = !!thing.look?.asIs;
+      own.cAll.value.set(...(asIs ? [1, 1, 1] : shines.all));
+      own.cAir.value.set(...shines.air);
+      own.cHaze.value = asIs ? 0 : (light.haze ?? 0) * (1 - Math.exp(-where.far / 18));
+      own.cGrain.value = asIs ? 0 : grain;
+      own.cSeed.value = seed;
+      own.cSink.value = thing.sink ?? 0;
+      through(x, own.cSink.value > 0);
+      own.cAbove.value = where.above;
+      own.cTall.value = where.tall;
+      own.cDark.value = thing.shadow === false ? 0 : contrast;
+      own.cMirror.value = 0;
+      if (thing.shadow !== false) dark = Math.max(dark, contrast);
+      const wide = Math.hypot(figure.size.x, figure.size.z) * s * 0.75 + 0.1 * where.tall;
+      area.expandByPoint(new THREE.Vector3(where.side - wide, where.above, -where.far - wide));
+      area.expandByPoint(new THREE.Vector3(where.side + wide, where.above + where.tall * 1.08, -where.far + wide));
+      if (shadows && thing.shadow !== false && where.above < HIGH * where.tall) { drawTouch(x, where); x.touch.plate.visible = true; x.touch.plate.material.uniforms.much.value = 0.9 * contrast + 0.15; }
+    }
+    if (area.isEmpty()) return;
+    const middle = area.getCenter(new THREE.Vector3());
+    const large = area.getSize(new THREE.Vector3()).length() / 2;
+    sun.intensity = Math.PI * 1.7 * contrast;
+    scene.environmentIntensity = 1 - 0.42 * contrast;
+    sun.target.position.copy(middle);
+    sun.position.copy(middle).addScaledVector(sunAt, large * 3);
+    Object.assign(sun.shadow.camera, { left: -large, right: large, top: large, bottom: -large, near: large * 0.5, far: large * 3 + middle.y / Math.max(0.07, sunAt.y) + large * 4 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.radius = 1 + (light.blur ?? 0.5) * 9;
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = (large / 1024) * 1.5;
+    sun.target.updateMatrixWorld();
+    if (shadows && dark > 0) {
+      receiver.visible = true;
+      receiver.material.opacity = dark;
+      receiver.position.set(middle.x, 0.0015, middle.z);
+      receiver.scale.set(FAR, FAR, 1);
+    }
+  }
+  // Seen in wet ground or water: everybody upside down below it. Drawn by itself before the rest.
+  function mirrored(list, draw) {
+    const all = list.filter(({ thing, where }) => (thing.mirror ?? 0) > 0 && where.seen > 0.5 && here.has(thing.id));
+    if (!all.length) return false;
+    const [was, plates] = [[...here.values()].map((x) => [x, x.figure.object.visible]), receiver.visible];
+    for (const [x] of was) x.figure.object.visible = false;
+    receiver.visible = false;
+    for (const { thing } of all) { const x = here.get(thing.id); const { object } = x.figure; object.visible = true; object.scale.y *= -1; object.position.y *= -1; x.own.cMirror.value = thing.mirror; object.updateMatrixWorld(true); }
+    // The nearest shape alone counts here, so nothing is mixed with what lies behind it.
+    const solid = new Set();
+    for (const { thing } of all) here.get(thing.id).figure.object.traverse((o) => { for (const m of [o.material].flat()) if (m?.userData.solid) solid.add(m); });
+    for (const m of solid) m.blending = THREE.NoBlending;
+    draw();
+    for (const m of solid) m.blending = THREE.NormalBlending;
+    for (const { thing } of all) { const x = here.get(thing.id); const { object } = x.figure; object.scale.y *= -1; object.position.y *= -1; x.own.cMirror.value = 0; object.updateMatrixWorld(true); }
+    for (const [x, on] of was) x.figure.object.visible = on;
+    receiver.visible = plates;
+    return true;
+  }
+  // Points all over somebody as they were drawn last, in the scene: enough of them to say how much of the picture they cover.
+  function outline(id) {
+    const x = here.get(id);
+    if (!x) return null;
+    if (!x.points) {
+      const meshes = [];
+      x.figure.object.traverse((o) => { if (o.isMesh && o.visible) meshes.push(o); });
+      const all = meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0);
+      const every = Math.max(1, Math.ceil(all / 700));
+      x.points = meshes.flatMap((mesh) => Array.from({ length: Math.ceil(mesh.geometry.attributes.position.count / every) }, (_, i) => ({ mesh, i: i * every })));
+    }
+    return x.points.map(({ mesh, i }) => mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld));
+  }
+  function close() {
+    for (const id of [...here.keys()]) drop(id);
+    globe?.dispose();
+    pmrem?.dispose();
+    ball.geometry.dispose();
+    ball.material.dispose();
+    receiver.geometry.dispose();
+    receiver.material.dispose();
+    near.dispose();
+    softer.dispose();
+    sun.dispose();
+  }
+  return { bring, drop, keepOnly, lightFrom, place, mirrored, outline, close, get size() { return here.size; }, of: (id) => here.get(id)?.figure ?? null, facing: (thing, t) => short(facingAt(thing, t)) };
+}

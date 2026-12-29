@@ -39,6 +39,9 @@ export function standIn(words) {
     capBack: /\b(backwards?|back to front|turned (around|back))\b/i.test(text),
     ...(/\b(knit\w*|wool\w*|beanie|bobble)\b/i.test(text) && { knitted: true }),
     hair,
+    // Only when it was said. A painting shows no hair where neither the words nor the character's own picture have any, and then that of the
+    // stage would shine through between two paintings.
+    ...(/\b(tuft|fringe|bangs|forelock|quiff|cowlick|(strands?|locks?|curls?) of (\p{L}+ )?hair)\b/iu.test(text) && { tuft: true }),
     beard: /\b(stubbl\w*|unshaven)\b/i.test(text) ? 'stubble' : /\b(beard|bearded)\b/i.test(text) ? 'full' : 'none',
     // A checked shirt has its colour, a dark one of the same, and thin light lines.
     shirt: checked ? { check: [cloth, shade(cloth, 0.36), '#d8cdb4'] } : { check: [cloth, shade(cloth, 0.92), shade(cloth, 1.06)] },

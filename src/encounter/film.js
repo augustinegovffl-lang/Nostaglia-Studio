@@ -47,8 +47,10 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 // The sizes that the video model films in. Both sides have to be multiples of 32.
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
-// Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-10';
+// Changes when the stage is directed anew, and the value from before goes to the front of EARLIER. A video whose five pictures were painted
+// from an earlier one stays with these until somebody wants the newer one. An update never takes away what was painted.
+const DIRECTED = 'opening-12';
+const EARLIER = ['opening-10', 'opening-7'];
 // Changes when the painted pictures are matched, or laid onto the stage, in another way. Then only that is done anew.
 const LAID = 'laid-3';
 
@@ -66,19 +68,37 @@ const WAYS = {
 export const meetingIn = (project) => (inOneTake(project) ? meetingOf(project) : null);
 export const isOn = (project) => !!meetingIn(project) && !project.meeting?.off;
 
-const roughKey = (me) => fingerprint(DIRECTED, me.looks);
-function roughOf(project, me = meetingOf(project)) {
-  const key = me && roughKey(me);
-  const rough = key && project.meeting?.roughs?.[key];
+// What is told of somebody's looks by now wasn't all known to the earlier ones.
+const looksThen = ({ someone: { tuft, ...someone }, ...looks }) => ({ someone, ...looks });
+const roughKey = (me, directed = DIRECTED) => fingerprint(directed, EARLIER.includes(directed) ? looksThen(me.looks) : me.looks);
+function roughFrom(project, me, directed) {
+  const key = roughKey(me, directed);
+  const rough = project.meeting?.roughs?.[key];
   return rough && [rough.film, rough.flat, ...Object.values(rough.stills)].every((f) => has(project, f)) ? { key, ...rough } : null;
+}
+const allPainted = (project, me, rough) => !!rough && picturesOf(project, me, rough).every((p) => p.version);
+// The newest of the earlier ones from which all five were painted, and by which value it was directed.
+function earlierOf(project, me) {
+  const wanted = project.meeting?.stage;
+  for (const directed of [...new Set([...EARLIER.filter((d) => d === wanted), ...EARLIER])]) {
+    const rough = roughFrom(project, me, directed);
+    if (allPainted(project, me, rough)) return { ...rough, earlier: directed };
+  }
+  return null;
+}
+// meeting.stage: which of them somebody chose. Without that the newest one that is there.
+function roughOf(project, me = meetingOf(project)) {
+  if (!me) return null;
+  const chosen = project.meeting?.stage;
+  if (EARLIER.includes(chosen)) return earlierOf(project, me) ?? roughFrom(project, me, DIRECTED);
+  return roughFrom(project, me, DIRECTED) ?? (chosen === DIRECTED ? null : earlierOf(project, me));
 }
 // Which picture of the hero goes along.
 const heroKey = (project) => { const star = heroOf(project); return star && !star.person ? fingerprint(star.pictures, partNamed(project, 'hero')?.file ?? null) : null; };
 
 // The five pictures. A version belongs to what it was painted from: the rough film, the hero, and what somebody wished for it. So another
 // wish leaves the older ones where they are, and taking it back brings them back.
-export function picturesOf(project, me = meetingOf(project)) {
-  const rough = roughOf(project, me);
+export function picturesOf(project, me = meetingOf(project), rough = roughOf(project, me)) {
   const list = MOMENTS.map((moment) => {
     const { id } = moment;
     const wish = wishFor(id, project.meeting?.note, me?.name);
@@ -125,6 +145,10 @@ export function describeMeeting(project) {
     name: me.name, him: me.him, vehicle: me.vehicle,
     beats: beatsOf(me),
     rough: rough && { url: url(project, rough.film), seconds: rough.plan.seconds },
+    // Is there a better 3D film than the one these pictures were painted from? 'new', or 'painted' when there are already pictures from it.
+    // before: whether there are still pictures from an earlier one.
+    better: rough?.earlier ? (allPainted(project, me, roughFrom(project, me, DIRECTED)) ? 'painted' : 'new') : null,
+    before: !rough?.earlier && !!earlierOf(project, me),
     moving: rough && has(project, laidOf(project, pictures).moving) ? { url: url(project, laidOf(project, pictures).moving), seconds: rough.plan.seconds } : null,
     pictures: pictures.map((p) => ({ id: p.id, title: p.title, second: p.frame / FPS, url: url(project, p.file), now: p.version?.id ?? null, versions: p.fits.map((v) => v.id), ready: p.ready, moved: !!p.version && p.version.like < KEPT })),
     missing: pictures.filter((p) => !p.version).length,
@@ -145,7 +169,7 @@ export function describeMeeting(project) {
 }
 
 // What somebody changes on the page.
-export function changeMeeting(project, { off, note, line, way, who, take, picture }) {
+export function changeMeeting(project, { off, note, line, way, who, take, picture, stage }) {
   const me = meetingIn(project);
   if (!me) throw fail(400, 'This story is told in another way.');
   const m = (project.meeting ??= {});
@@ -168,6 +192,11 @@ export function changeMeeting(project, { off, note, line, way, who, take, pictur
   if (take !== undefined) {
     if (!takesOf(project).some((t) => t.id === take && finished(project, t))) throw fail(404, 'That version no longer exists.');
     m.now = take;
+  }
+  if (stage !== undefined) {
+    const directed = stage === 'newest' ? DIRECTED : stage === 'before' ? earlierOf(project, me)?.earlier : null;
+    if (!directed) throw fail(404, 'There are no earlier pictures.');
+    m.stage = directed;
   }
   if (picture !== undefined) {
     const found = picturesOf(project, me).find((p) => p.id === picture?.id);
@@ -217,7 +246,7 @@ async function drawRough({ look, tell, draw, save }) {
   fs.mkdirSync(mediaDir(project.id), { recursive: true });
   const names = { film: `rough-${key}.mp4`, flat: `rough-parts-${key}.mkv`, stills: `rough-stills-${key}.mkv` };
   const stage = { encounter: plan, encounterKey: `${project.id} ${key}`, shutter: 0 };
-  await draw({ ...stage, ...ROUGH, fps: FPS * SMOOTH, frames: (frames - 1) * SMOOTH + 1, mode: 'picture', passes: 6 }, at(project, names.film), 'Drawing the rough film', [...await videoCodec('master'), ...COLOURS]);
+  await draw({ ...stage, ...ROUGH, fps: FPS * SMOOTH, frames: (frames - 1) * SMOOTH + 1, mode: 'picture', passes: 6, png: true }, at(project, names.film), 'Drawing the rough film', [...await videoCodec('master'), ...COLOURS]);
   await draw({ ...stage, ...ROUGH, fps: FPS, frames, mode: 'parts', png: true }, at(project, names.flat), 'Drawing what is where', exactly);
   await draw({ ...stage, ...PAINTED, fps: 1, times: MOMENTS.map((m) => m.frame / FPS), frames: MOMENTS.length, mode: 'picture', passes: 12, glass: false, png: true }, at(project, names.stills), 'Drawing the five moments', exactly);
   tell('Getting the five moments ready');

@@ -31,7 +31,7 @@ import { areSeveral, list, onceEach, sentence } from './production/words.js';
 import { causeOf, heardIn, isStuck, stepsOf } from './repair.js';
 import { eyesSoFar, said as writeDown } from './record.js';
 import { castOf } from './scene-maker.js';
-import { isFilm, isStage } from './storyboard.js';
+import { isComposite, isFilm, isStage } from './storyboard.js';
 import { pulseOf } from './takes.js';
 import { episodeView, lineNow } from './town-episode.js';
 import { filesNow, madeOf, sameFiles, whatChanged, whyGone } from './versions.js';
@@ -40,6 +40,8 @@ import { isEleven, voiceNow } from './voices.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const now = () => new Date().toISOString();
+// Whether the page draws the scenes. Then nothing in them can look different by chance, and no model could make them again.
+const isDrawnHere = (options) => isStage(options) || isComposite(options);
 
 // ---------- What somebody said ----------
 export function stateOf(project, scene) {
@@ -59,7 +61,7 @@ export const toFix = (project, { free = false } = {}) => project.scenes.filter((
 
 // What can be wrong with a scene of this video, as far as the app can put it right.
 export const canBeWrong = (project, scene) => mistakesFor({
-  film: isFilm(project.options), stage: isStage(project.options), captions: project.options.captions && hasWords(scene), moves: isFilm(project.options) || !!currentClip(project, scene),
+  film: isFilm(project.options), stage: isDrawnHere(project.options), own: isComposite(project.options), captions: project.options.captions && hasWords(scene), moves: isFilm(project.options) || !!currentClip(project, scene),
   talks: !!project.options.voice && !isNarrated(project.options) && hasWords(scene) && !project.media?.[scene.id]?.recording,
   heard: !!directionOf(project)?.edit && scene.edit?.sound !== 'off' && (soundOf(project, scene)?.play.length > 0 || (!isHushed(project, scene) && !isStill(project, scene) && currentClip(project, scene)?.seen?.sound !== null)),
 });
@@ -98,7 +100,7 @@ export function say(project, scene, { state, mistakes = [], choices = {}, note =
     return project;
   }
   if (state !== 'wrong') throw fail(400, 'Choose "Keep" or say what is wrong.');
-  const text = isStage(project.options) ? '' : String(note ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const text = isDrawnHere(project.options) ? '' : String(note ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   const can = canBeWrong(project, scene);
   const wrong = can.filter((id) => Array.isArray(mistakes) && mistakes.includes(id));
   // Somebody who writes that it crackles does not have to press the button for it as well.
@@ -151,7 +153,7 @@ export function approve(project, file) {
 
 // The scene as it is now, to compare with once it was made again: its words too, because they are changed to put the mistake right.
 export const beforeOf = (project, scene) => ({ ...filesNow(project, scene), speech: isFilm(project.options) ? null : currentSpeech(project, scene) ?? null, scene: structuredClone(scene) });
-const CHANGED = ['visual', 'motion', 'plan', 'say', 'edit', 'notes', 'follows', 'still', 'durationSec', 'prompt', 'refs', 'seed', 'stage', 'start', 'direct'];
+const CHANGED = ['visual', 'motion', 'plan', 'say', 'edit', 'notes', 'follows', 'still', 'durationSec', 'prompt', 'refs', 'seed', 'stage', 'start', 'direct', 'composite', 'sayAt'];
 export function takeBack(project, scene, before) {
   for (const k of CHANGED) if (before.scene[k] === undefined) delete scene[k]; else scene[k] = structuredClone(before.scene[k]);
   if (isFilm(project.options)) return scene; // its clips are found by the words
@@ -280,7 +282,7 @@ function measured(project, scene, i) {
   const { seen } = clip;
   if (!seen) return null;
   if (seen.failed) return [...checks, 'This clip could not be opened. Have it made again.'];
-  const drawn = isStage(project.options);
+  const drawn = isDrawnHere(project.options);
   const found = clipProblems(seen, { seconds: drawn ? 0 : scene.durationSec, drawn });
   const before = project.scenes[i - 1];
   const other = before && !drawn && clipOf(project, before)?.seen;
@@ -319,7 +321,7 @@ function ownClosely(project, scene) {
 }
 // The pictures that a scene should look like: its star or its hero, its other characters and its place.
 function likeWhat(project, scene, url) {
-  if (isStage(project.options)) return [];
+  if (isDrawnHere(project.options)) return [];
   const text = ` ${(scene.visual ?? '').toLowerCase()} `;
   const star = currentStar(project);
   const own = ownIn(project, scene);
@@ -365,7 +367,7 @@ export function describeReview(project) {
   const count = (state) => scenes.filter((s) => s.made && s.state === state).length;
   return {
     scenes, counts: { all: scenes.length, made: scenes.filter((s) => s.made).length, kept: count('kept'), wrong: toFix(project).length, stuck: scenes.filter((s) => s.stuck).length, again: count('again'), open: count('open') },
-    ...(isStage(project.options) ? {} : { note: true }), ...(isForEyes(project) && (canLook() || canMeasure()) && { eyes: { left: left.size, soFar: eyesSoFar() } }), films: describeFilms(project), approved: project.approved ?? null,
+    ...(isDrawnHere(project.options) ? {} : { note: true }), ...(isComposite(project.options) && { own: true }), ...(isForEyes(project) && (canLook() || canMeasure()) && { eyes: { left: left.size, soFar: eyesSoFar() } }), films: describeFilms(project), approved: project.approved ?? null,
   };
 }
 // The finished videos, the newest first: what was measured in each, what is different in it, and whether it can come back.

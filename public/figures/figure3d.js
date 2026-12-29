@@ -320,10 +320,14 @@ function build(gltf, json, lost) {
   const made = taught ? Object.entries(MOVES).map(([name, { seconds, pace = 0 }]) => ({ name, label: name, seconds, pace: pace * taught.leg, made: true })) : [];
   const nameOf = (clip) => (typeof clip === 'number' ? clips[clip]?.name : clip);
   const local = (t, seconds, loop) => (seconds <= 0 ? 0 : loop ? ((t % seconds) + seconds) % seconds : clamp(t, 0, seconds));
+  // A movement that only nods the head says nothing about the arms. They hang then, and don't stay spread as in the file.
+  const arms = new Set([body.left.upper, body.right.upper].filter(Boolean));
+  const bare = (clip) => { clip.bare ??= !!taught && arms.size > 0 && !clip.tracks.some(({ node, what }) => what === 'quaternion' && arms.has(node)); return clip.bare; };
   function show(name, t, { loop = true, travel = false }, much = 1, only = null) {
     const clip = own.get(name);
     if (clip) {
       const at = local(t, clip.seconds, loop);
+      if (bare(clip) && much >= 1 && !only) taught.show('Stands', t, { loop: true, much: 1, only: null });
       play(clip, at, much, only);
       if (only === 'top') return;
       if (!travel && clip.gone) stand.position.addScaledVector(clip.gone, (-at / (clip.seconds || 1)) * much);
@@ -335,7 +339,7 @@ function build(gltf, json, lost) {
   //   clip        the name of a movement (or its number). None: it stands, with its arms down if the app knows its skeleton
   //   speed       1 as it was made. loop: again and again (true), or once and then the end of it (false). travel: it leaves its place, as in the file
   //   blend       { clip, t, much, speed, loop, only }: a second movement over the first, much 0 to 1, for going over from one to the other. only: 'top' for
-  //               chest, arms and head, so that somebody waves while he walks
+  //               chest, arms and head, so that somebody waves while he walks. Or a list of them, one over the other
   //   reach       { left or right: { to: [x, y, z], much } }: the arm brings the palm to that point, seen from the figure (here() says where that is)
   //   grip        0 to 1, or { left, right }: open fingers up to a fist, if the hand has fingers. Without it they stay as the movement has them
   //   look        { yaw, pitch, much }: where head and eyes look, in degrees. yaw to its own left, pitch up, 0 is straight ahead
@@ -351,7 +355,7 @@ function build(gltf, json, lost) {
     back();
     const main = nameOf(clip) ?? (taught ? 'Stands' : null);
     if (main) show(main, t * speed, { loop, travel });
-    if (blend?.much > 0) show(nameOf(blend.clip) ?? 'Stands', (blend.t ?? t) * (blend.speed ?? 1), { loop: blend.loop ?? true, travel: blend.travel }, clamp(blend.much, 0, 1), blend.only);
+    for (const over of [blend].flat()) if (over?.much > 0) show(nameOf(over.clip) ?? 'Stands', (over.t ?? t) * (over.speed ?? 1), { loop: over.loop ?? true, travel: over.travel }, clamp(over.much, 0, 1), over.only);
     for (const [name, [x = 0, y = 0, z = 0]] of Object.entries(bones ?? {})) { const p = partCalled(name); if (p) pose(p, x, y, z); }
     for (const s of ['left', 'right']) {
       if (arms?.[s]) reach(s, arms[s].to, clamp(arms[s].much ?? 1, 0, 1));

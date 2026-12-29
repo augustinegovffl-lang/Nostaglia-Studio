@@ -13,7 +13,7 @@ import { nameOf, voiceNow } from './voices.js';
 
 const fileOf = (project, name) => path.join(projectDir(project.id), 'versions', `${path.basename(name)}.json`);
 export const madeOf = (project, name) => readJson(fileOf(project, name), null);
-const PARTS = ['title', 'options', 'setup', 'story', 'cast', 'episode', 'assets', 'uses', 'spare', 'script'];
+const PARTS = ['title', 'options', 'kit', 'setup', 'story', 'cast', 'episode', 'assets', 'uses', 'spare', 'script'];
 
 // What a scene shows right now. key: in the town, what the director decided about it, because its clips are drawn in two sizes.
 export function filesNow(project, scene) {

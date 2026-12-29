@@ -44,6 +44,8 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
   const plain = (color, roughness = 0.8, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...more });
   const [black, rubber, leather, alloy] = [plain(dark, 0.62), plain('#131313', 0.92), plain('#2a2623', 0.66), plain('#8d8a86', 0.42, { metalness: 0.75 })];
   const gap = plain('#0a0606', 1);
+  const grip = plain('#1a1a1c', 0.6); // the steering wheel for itself, or it gets the colour in which somebody painted the seats
+  const inside = plain(dark, 0.62); // and the dashboard, or it gets that of the bars in the evening sun
   const put = (geometry, material, [x, y, z] = [0, 0, 0], parent = body, [rx, ry, rz] = [0, 0, 0]) => {
     const m = new THREE.Mesh(geometry, material);
     m.position.set(x, y, z);
@@ -142,19 +144,20 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
   for (const z of [0.63, -0.63]) put(round(0.03, 0.16, 0.09, 0.01), plain('#5c0f0c', 0.35), [1.73, 0.82, z]);
   put(round(0.12, 0.05, 0.02, 0.006), plain('#d06a1c', 0.4), [-1.4, 0.88, 0.762]);
   // ---------- Inside ----------
-  put(round(2.2, 0.06, 1.4, 0.01), black, [0.58, 0.5, 0]);
-  put(round(0.06, 0.6, 1.4, 0.01), black, [-0.52, 0.78, 0]);
-  put(round(0.24, 0.17, 1.38, 0.04), black, [-0.42, 0.99, 0]);
-  put(round(1.0, 0.4, 0.3, 0.02), black, [1.2, 0.62, 0.55]);
-  put(round(1.0, 0.4, 0.3, 0.02), black, [1.2, 0.62, -0.55]);
+  put(round(2.2, 0.06, 1.4, 0.01), inside, [0.58, 0.5, 0]);
+  put(round(0.06, 0.6, 1.4, 0.01), inside, [-0.52, 0.78, 0]);
+  put(round(0.24, 0.17, 1.38, 0.04), inside, [-0.42, 0.99, 0]);
+  put(round(1.0, 0.4, 0.3, 0.02), inside, [1.2, 0.62, 0.55]);
+  put(round(1.0, 0.4, 0.3, 0.02), inside, [1.2, 0.62, -0.55]);
   for (const z of [0.36, -0.36]) {
     put(round(0.48, 0.16, 0.48, 0.05), leather, [0.2, 0.74, z]);
     put(round(0.13, 0.62, 0.46, 0.05), leather, [0.5, 1.06, z], body, [0, 0, -0.2]);
     put(round(0.1, 0.17, 0.27, 0.04), leather, [0.585, 1.42, z], body, [0, 0, -0.2]);
-    for (let i = -1; i <= 1; i += 1) put(round(0.012, 0.5, 0.006, 0.002), gap, [0.425, 1.06, z + i * 0.11], body, [0, 0, -0.2]);
+    // Four long cushions, so that the lines between them are only shade. As lines of their own they stayed black on a seat painted brown.
+    for (let i = 0; i < 4; i += 1) put(round(0.05, 0.5, 0.108, 0.024), leather, [0.439, 1.055, z + (i - 1.5) * 0.11], body, [0, 0, -0.2]);
   }
   // the dashboard: a round dial for the fuel, so that its needle can be seen
-  put(new THREE.CylinderGeometry(0.055, 0.055, 0.012, 28), plain('#e8dcc4', 0.6), [-0.29, 1.02, 0.36], body, [0, 0, Math.PI / 2 - 0.25]);
+  put(new THREE.CylinderGeometry(0.055, 0.055, 0.012, 28), plain('#7d715d', 0.6), [-0.29, 1.02, 0.36], body, [0, 0, Math.PI / 2 - 0.25]);
   const needle = put(round(0.004, 0.045, 0.006, 0.001), plain('#d02a16', 0.5), [-0.282, 1.03, 0.36]);
   // ---------- The windscreen ----------
   const tilt = 0.4;
@@ -202,9 +205,9 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
   body.add(steer);
   const turning = new THREE.Group();
   rim.add(turning);
-  put(new THREE.TorusGeometry(0.175, 0.016, 12, 48), leather, [0, 0, 0], turning);
-  for (const a of [0, 2.1, -2.1]) put(round(0.17, 0.026, 0.012, 0.005), black, [Math.sin(a) * -0.085, -Math.cos(a) * 0.085, 0], turning, [0, 0, a + Math.PI / 2]);
-  put(new THREE.CylinderGeometry(0.045, 0.05, 0.03, 24), black, [0, 0, 0], turning, [Math.PI / 2, 0, 0]);
+  put(new THREE.TorusGeometry(0.175, 0.016, 12, 48), grip, [0, 0, 0], turning);
+  for (const a of [0, 2.1, -2.1]) put(round(0.17, 0.026, 0.012, 0.005), grip, [Math.sin(a) * -0.085, -Math.cos(a) * 0.085, 0], turning, [0, 0, a + Math.PI / 2]);
+  put(new THREE.CylinderGeometry(0.045, 0.05, 0.03, 24), grip, [0, 0, 0], turning, [Math.PI / 2, 0, 0]);
   put(pipe([[-0.2, 1.05, 0.36], [-0.42, 0.95, 0.36]], 0.025, 10), black);
   // ---------- Wheels ----------
   const wheels = [];

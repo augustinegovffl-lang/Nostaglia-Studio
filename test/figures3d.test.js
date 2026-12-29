@@ -184,14 +184,16 @@ test('its own movements play as they were made, and stay in their place', async 
   near(hips(0.9, { clip: 'Walk away' }).z, hips(0, { clip: 'Walk away' }).z, 0.1, 'stays');
   near(hips(0.5, { clip: 'Walk away', travel: true }).z - hips(0, { clip: 'Walk away', travel: true }).z, 60, 0.5, 'goes');
   near(hips(1.25, { clip: 'Walk', speed: 2 }).z, hips(0.5, { clip: 'Walk' }).z, 0.01, 'twice as fast');
-  // The nod goes 30 degrees forwards at half a second, and with loop: false it stays at the end.
+  // The nod goes 30 degrees forwards at half a second, and with loop: false it stays at the end. It says nothing about the arms, so they hang down and
+  // the body breathes a little.
   figure.set(0, { clip: 'Nod' });
   const top = () => V(0, 1, 0).applyQuaternion(part(figure, 'mixamorig:Head').getWorldQuaternion(new THREE.Quaternion()).multiply(usual));
   const usual = part(figure, 'mixamorig:Head').getWorldQuaternion(new THREE.Quaternion()).invert();
   figure.set(0.5, { clip: 'Nod' });
-  near(Math.atan2(top().z, top().y) * 180 / Math.PI, 30, 0.2, 'nod');
+  near(Math.atan2(top().z, top().y) * 180 / Math.PI, 30, 0.6, 'nod');
+  assert.ok(place(figure, L('Hand')).y < place(figure, L('Arm')).y - 35, 'the arms hang down');
   figure.set(9, { clip: 'Nod', loop: false });
-  near(top().y, 1, 1e-6, 'the end of it');
+  near(top().y, 1, 1e-4, 'the end of it');
   // Made with the hips too low: the feet are put back on the floor.
   figure.set(0.5, { clip: 'Crouched' });
   near(place(figure, L('ToeBase')).y, 3, 0.6, 'feet on the floor');

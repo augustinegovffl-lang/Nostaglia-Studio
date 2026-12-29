@@ -22,7 +22,7 @@ export const MOODS = {
   trying: { lid: 0.62, brow: -0.45, worry: 0.1, smile: -0.25, open: 0.04 },
   listening: { lid: 0.78, brow: 0.3, worry: 0.3, smile: -0.1, open: 0 },
   surprised: { lid: 1.12, brow: 1, worry: 0.25, smile: 0.05, open: 0.42 },
-  recognizing: { lid: 0.95, brow: 0.8, worry: 0.55, smile: 0.62, open: 0.24 },
+  recognizing: { lid: 1.08, brow: 0.8, worry: 0.55, smile: 0.62, open: 0.24 },
   happy: { lid: 0.7, brow: 0.45, worry: 0.1, smile: 1, open: 0.16 },
   moved: { lid: 0.9, brow: 0.55, worry: 0.8, smile: 0.62, open: 0.04 },
 };
@@ -155,10 +155,33 @@ export class Someone {
       put(g, cloth(this.look.shirt), [0, 0, 0], this.trunk);
     }
     put(new THREE.CylinderGeometry(0.062, 0.074, 0.12, 24), bare, [0, 0.435, 0], this.trunk);
-    for (const s of [-1, 1]) {
-      const collar = put(new THREE.TorusGeometry(0.078, 0.019, 10, 24, 1.9), cloth(this.look.shirt), [0, 0.42, 0.002], this.trunk);
-      collar.rotation.set(Math.PI / 2 - 0.3, 0, s > 0 ? -Math.PI / 2 - 0.35 : Math.PI / 2 - 1.55);
-      if (!collar.geometry.attributes.color) collar.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Array(collar.geometry.attributes.position.count * 3).fill(0.92), 3));
+    {
+      // The collar in one piece: up along the neck, over, and down again, higher behind than in front, where it is open and has two tips.
+      const [rows, cols] = [10, 56];
+      const [pos, uv, col, index] = [[], [], [], []];
+      for (let c = 0; c <= cols; c += 1) {
+        const s = (c / cols) * 2 - 1; // from one tip around the back to the other
+        const a = s * (Math.PI - 0.24);
+        const front = ease((Math.abs(s) - 0.35) / 0.65);
+        const tip = ease((Math.abs(s) - 0.74) / 0.26);
+        const over = mix(0.452, 0.421, front);
+        const line = [[0.069, 0.39], [0.071, over - 0.006], [0.077, over], [0.084, over - 0.007], [0.1 + 0.01 * tip, mix(0.413, 0.394, front) - 0.012 * tip]];
+        const curve = new THREE.CatmullRomCurve3(line.map(([r, y]) => V(r, y, 0)));
+        for (let r = 0; r <= rows; r += 1) {
+          const at = curve.getPoint(r / rows);
+          pos.push(Math.sin(a) * at.x, at.y, Math.cos(a) * at.x * 1.02);
+          uv.push(s * 1.6, (r / rows) * 0.45);
+          col.push(0.96, 0.96, 0.96);
+          if (c && r) { const i = c * (rows + 1) + r; index.push(i - rows - 2, i - rows - 1, i, i - rows - 2, i, i - 1); }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(index);
+      g.computeVertexNormals();
+      put(g, cloth(this.look.shirt), [0, 0, 0], this.trunk);
     }
 
     // ---------- The head ----------
@@ -193,11 +216,46 @@ export class Someone {
       const ear = put(ball(0.045), bare, [s * 0.176, -0.012, 0.018], head, [0.45, 1, 0.75]);
       ear.rotation.y = s * 0.35;
       put(ball(0.026), mat('#a85c44'), [s * 0.193, -0.012, 0.008], head, [0.3, 1, 0.7]);
-      // hair at the temples and behind the ears
-      put(ball(0.05), hair, [s * 0.155, 0.062, 0.06], head, [0.5, 1.3, 1.05]);
-      put(ball(0.03), hair, [s * 0.1625, 0.078, -0.03], head, [0.28, 1.95, 0.6]);
     }
-    put(ball(0.13), hair, [0, -0.015, 0.075], head, [1.12, 0.9, 0.95]);
+    // The cap goes up in front, so that the hair and the brows have room below its edge, also when they go up.
+    const { knitted } = this.look;
+    const cap = new THREE.Group();
+    cap.position.set(0, knitted ? 0.132 : 0.124, knitted ? 0.014 : 0.006);
+    cap.rotation.x = knitted ? 0.17 : 0.2;
+    cap.name = 'cap';
+    head.add(cap);
+    const room = knitted ? V(0.184, 0.197, 0.191) : V(0.18, 0.142, 0.188); // from its middle to the wool or the felt: to the side, up, and back
+    {
+      // The hair is the head once more, a little larger, and lies below the skin where there is none. It goes from the temples over the ears and
+      // down behind them, and without a cap over the top. In one piece, so that no skin is left in it: the picture model paints hair there.
+      const g = new THREE.SphereGeometry(1, 144, 72);
+      const p = g.attributes.position;
+      const at = V();
+      const [tilt, level] = [new THREE.Quaternion().setFromEuler(cap.rotation), new THREE.Quaternion().setFromEuler(cap.rotation).invert()];
+      for (let i = 0; i < p.count; i += 1) {
+        const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+        const around = Math.atan2(Math.abs(x), -z); // 0 in front, a quarter turn at the ears
+        const line = mix(1.32, 1.02, ease((y - 0.08) / 0.5)) + 0.5 * ease((0.21 - y) / 0.13); // where it begins at this height: it touches the ear
+        const top = this.look.cap ? 0 : ease((y - 0.5) / 0.12);
+        const much = Math.max(top, ease((around - line) / 0.16) * ease((y + 0.62) / 0.16));
+        const lock = 0.35 * Math.sin(around * 46 + y * 5) + 0.2 * Math.sin(around * 83 - y * 9);
+        const k = mix(0.94, 1.055 + 0.05 * top + 0.012 * lock * (1 - y * top), much);
+        const [a, b, c] = shaped(x, y, z);
+        at.set(a * k, b * mix(0.4 + 0.6 * k, k, top), c * k);
+        if (this.look.cap) {
+          // Below a cap it doesn't follow the skull but goes straight up and fills it, or one looks into the empty cap beside the hair.
+          const wide = mix(1, 1.02 / Math.max(0.5, Math.hypot(x, z)), much * ease((y - 0.12) / 0.4));
+          at.set(at.x * wide, at.y, at.z * wide).sub(cap.position).applyQuaternion(level);
+          const here = Math.hypot(at.x / room.x, at.z / room.z);
+          const most = at.y < -0.012 ? Infinity : 0.965 * Math.sqrt(Math.max(0, 1 - (Math.max(0, at.y) / room.y) ** 2));
+          if (here > most) at.set((at.x * most) / here, at.y, (at.z * most) / here);
+          at.applyQuaternion(tilt).add(cap.position);
+        }
+        p.setXYZ(i, at.x, at.y, at.z);
+      }
+      g.computeVertexNormals();
+      put(g, hair, [0, 0, 0], head).name = 'hair';
+    }
 
     // ---------- Eyes, brows, mouth ----------
     const white = new THREE.MeshPhysicalMaterial({ color: '#f1ebe2', roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -210,10 +268,11 @@ export class Someone {
       turn.userData.ball = true; // what turns in its socket, see paint.js
       socket.add(turn);
       put(ball(0.045), white, [0, 0, 0], turn);
-      put(new THREE.SphereGeometry(0.0457, 32, 16, 0, Math.PI * 2, 0, 0.58), mat(this.look.eyes, 0.25), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
-      put(new THREE.SphereGeometry(0.0461, 24, 12, 0, Math.PI * 2, 0, 0.31), mat('#0b0908', 0.12), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
+      // As large as the picture model paints them. Larger ones would shrink in the moment in which the painted eyes take over.
+      put(new THREE.SphereGeometry(0.0457, 32, 16, 0, Math.PI * 2, 0, 0.44), mat(this.look.eyes, 0.25), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
+      put(new THREE.SphereGeometry(0.0461, 24, 12, 0, Math.PI * 2, 0, 0.26), mat('#0b0908', 0.12), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
       // the evening sky in the eye: a small light that stays where it is when the eye turns
-      const spark = put(ball(0.0062, 12), new THREE.MeshBasicMaterial({ color: '#ffe2c4' }), [0.0125, 0.0165, -0.0425], socket);
+      const spark = put(ball(0.0046, 12), new THREE.MeshBasicMaterial({ color: '#ffe2c4' }), [0.0095, 0.0125, -0.0432], socket);
       spark.castShadow = false;
       spark.receiveShadow = false;
       const lid = (up) => {
@@ -223,11 +282,15 @@ export class Someone {
         m.userData.up = up;
         return m;
       };
+      const [upper, lower] = [lid(true), lid(false)];
+      // The edge of the upper lid is darker. Without it an eye that is closed would only be a ball.
+      const edge = put(new THREE.TorusGeometry(0.0493, 0.0014, 6, 48), mat('#4a2015', 0.8, { name: 'edge of a lid' }), [0, 0, 0], upper);
+      edge.rotation.x = Math.PI / 2;
       const brow = put(new THREE.CapsuleGeometry(0.0095, 0.064, 6, 14), hair, [0, 0.06, -0.029], socket, [1, 1, 0.8]);
       brow.rotation.set(0, -s * 0.3, Math.PI / 2); // along the forehead
-      const eye = { s, socket, turn, upper: lid(true), lower: lid(false), brow, spark };
+      const eye = { s, socket, turn, upper, lower, brow, spark };
       socket.traverse((m) => { if (m.isMesh) m.name = 'face'; });
-      for (const m of [eye.upper, eye.lower]) m.userData.shuts = true; // what makes an eye look larger or smaller
+      for (const m of [upper, lower, edge]) m.userData.shuts = true; // what makes an eye look larger or smaller
       brow.userData.brow = true;
       return eye;
     });
@@ -242,12 +305,7 @@ export class Someone {
     head.add(this.lips);
 
     // ---------- Cap and hair in front ----------
-    const cap = new THREE.Group();
-    // Its edge goes up in front, so that the hair and the brows have room below it, also when they go up.
-    cap.position.set(0, this.look.knitted ? 0.132 : 0.124, this.look.knitted ? 0.014 : 0.006);
-    cap.rotation.x = this.look.knitted ? 0.17 : 0.16;
-    head.add(cap);
-    if (this.look.cap && this.look.knitted) {
+    if (this.look.cap && knitted) {
       // Wool: higher than a cap with a peak, ribs all around, and a rolled edge.
       const wool = mat(this.look.cap, 0.95, { side: THREE.DoubleSide });
       const dome = new THREE.SphereGeometry(0.186, 72, 30, 0, Math.PI * 2, 0, Math.PI / 2 + 0.06);
@@ -275,13 +333,18 @@ export class Someone {
       const way = this.look.capBack ? 1 : -1;
       const brim = put(shade, felt, [0, way > 0 ? -0.012 : 0.004, way * 0.16], cap, [1, 1, 0.92]);
       brim.rotation.set(0, way > 0 ? -Math.PI / 2 : Math.PI / 2, way > 0 ? -0.1 : -0.32, 'YXZ'); // a little down, away from the head
-    } else put(new THREE.SphereGeometry(0.19, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2 + 0.2), hair, [0, 0, 0.005], cap, [1, 0.85, 1.04]);
-    for (const [x, y, long, thick, turn] of [[-0.052, 0.112, 0.1, 0.013, 0.3], [-0.034, 0.115, 0.118, 0.015, 0.12], [-0.014, 0.117, 0.122, 0.015, -0.02], [0.006, 0.117, 0.11, 0.014, -0.2], [0.024, 0.114, 0.09, 0.012, -0.4], [0.04, 0.11, 0.07, 0.01, -0.6]]) {
-      const way = (u) => V(x + (0.012 + 0.058 * u) * u * (long / 0.1), y + 0.02 * Math.sin(u * 2.9) - 0.034 * u * u * (long / 0.1), -0.158 - 0.034 * Math.sin(u * 2.2) + 0.006 * u);
+    }
+    // A tuft that comes out in the middle, below the edge, and ends above the brows also when they go up. Hair that lies over a brow makes one
+    // dark shape with it, and the picture model then paints two brows and no hair, or the other way round.
+    for (const [x, long, thick, lean] of !this.look.tuft ? [] : [[-0.027, 0.034, 0.0095, 0.08], [-0.0165, 0.048, 0.0125, 0.16], [-0.004, 0.053, 0.013, 0.2], [0.0075, 0.041, 0.0115, 0.26], [0.0165, 0.027, 0.0085, 0.3]]) {
+      const way = (u) => {
+        const [a, b] = [x + long * lean * u ** 1.6, 0.144 - long * u ** 1.3];
+        return V(a, b, faceAt(a, Math.min(b, 0.13)) - 0.004 - 0.021 * Math.sin(2.4 * u));
+      };
       const lock = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([0, 0.25, 0.5, 0.75, 1].map(way)), 16, thick, 10);
       const p = lock.attributes.position;
       for (let r = 0; r <= 16; r += 1) {
-        const f = (1 - (r / 16) ** 1.7) * 0.98 + 0.02; // thinner towards its end
+        const f = (1 - (r / 16) ** 1.9) * 0.97 + 0.03; // thinner towards its end
         const mid = V();
         for (let q = 0; q < 10; q += 1) mid.add(V().fromBufferAttribute(p, r * 11 + q));
         mid.multiplyScalar(0.1);
@@ -291,7 +354,7 @@ export class Someone {
         }
       }
       lock.computeVertexNormals();
-      put(lock, hair, [0, 0, 0], head);
+      put(lock, hair, [0, 0, 0], head).name = 'tuft';
     }
 
     // ---------- Arms and legs ----------
@@ -356,12 +419,12 @@ export class Someone {
     this.trunk.rotation.set(-(lean + 0.5 * drift(t * 0.7, 2)) * RAD, -twist * RAD, tilt * RAD);
     this.trunk.scale.set(chest, 1 + 0.006 * air * breath, chest);
     this.neck.rotation.set(((head.pitch || 0) + 0.8 * drift(t * 0.9, 4)) * RAD, -((head.yaw || 0) + 0.9 * drift(t * 0.7, 6)) * RAD, -((head.roll || 0) + 0.7 * drift(t * 0.6, 8)) * RAD, 'YXZ');
-    const shut = clamp(blink);
+    const shut = clamp(blink * 1.1);
     for (const e of this.eyes) {
       e.turn.rotation.set((eyes.pitch || 0) * RAD, -((eyes.yaw || 0) - e.s * 6) * RAD, 0, 'YXZ');
       // Two half shells, like a visor: the edge of the upper one goes up as the eye opens, the lower one a little down.
       const open = f.lid * (1 - shut) - 0.02;
-      e.upper.rotation.x = mix(-15, 40, clamp(open, 0, 1.15)) * RAD;
+      e.upper.rotation.x = (mix(-15, 40, clamp(open, 0, 1.15)) - 4 * ease((shut - 0.8) / 0.2)) * RAD; // closed, it lies over the lower one
       e.spark.visible = open > 0.55;
       e.lower.rotation.x = Math.PI - mix(14, 40, clamp(open * 0.95 - 0.38 * Math.max(0, f.smile))) * RAD;
       e.brow.position.y = 0.0555 + 0.012 * f.brow - 0.006 * shut;

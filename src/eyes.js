@@ -22,7 +22,7 @@ import { inOneTake } from './one-take.js';
 import { list, sentence, wordsIn } from './production/words.js';
 import { canMeasure, readNumbers } from './sight/index.js';
 import { toolsHere } from './sight/tools.js';
-import { isStage } from './storyboard.js';
+import { isComposite, isStage } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'look_closely.py');
@@ -144,7 +144,7 @@ const AT = [0.15, 0.5, 0.85]; // the moments of a clip that it sees
 // Whether this Mac has it: the free writer, whose files hold the eyes too.
 export const canLook = () => !!writerModelDir() && fs.existsSync(pythonPath());
 // Nobody can be there twice in what the page draws itself, and a film in one take has a checker of its own.
-export const isForEyes = (project) => project.scenes.length > 0 && !isStage(project.options) && !inOneTake(project);
+export const isForEyes = (project) => project.scenes.length > 0 && !isStage(project.options) && !isComposite(project.options) && !inOneTake(project);
 // What there is of a scene to look at: { version, still }. After a quick preview that is the painted picture, so somebody who is there twice is
 // noticed before the long work of filming.
 function shown(project, scene) {

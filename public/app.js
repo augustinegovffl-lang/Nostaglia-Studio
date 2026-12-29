@@ -26,6 +26,8 @@ import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
 import { reviewPanel, whatIsOdd } from './review-page.js';
+import { composerPage } from './composer-page.js';
+import { shelfWindow } from './shelf-page.js';
 
 let project = null;
 let chosen = null; // ids of the profiles for the new video, once the person chooses them; until then the text decides
@@ -138,8 +140,9 @@ const isOwn = () => project.options.kind === 'own';
 const projectIs3d = () => is3d(project.options.look);
 const projectIsFilm = () => isFilm(project.options.look);
 const isScenes = () => project.options.kind === 'scenes';
-const slow = () => ['memory', 'nostalgia', 'scenes'].includes(project.options.kind); // told calmly, in full clips
-const canMake = () => isOwn() || (projectIs3d() ? engine?.ready3d : engine?.ready);
+const isComposite = () => project.options.kind === 'composite'; // put together from somebody's own files
+const slow = () => ['memory', 'nostalgia', 'scenes', 'composite'].includes(project.options.kind); // told calmly, in full clips
+const canMake = () => isOwn() || (projectIs3d() || isComposite() ? engine?.ready3d : engine?.ready);
 // The 3D looks tell stories. They are only listed for a memory that already uses one, and the film look only for "In this town".
 const lookOptions = (kind, current) => looks.filter((l) => l.id === current || (kind === 'nostalgia' || l.id === 'blend' ? kind === 'nostalgia' && l.id === 'blend' : l.film ? kind === 'story' : !['memory', 'scenes'].includes(kind) || !l.stage)).map((l) => el('option', { value: l.id, textContent: l.label }));
 // ---------- The form for a new video: a mode, how to start, and settings that count only for this video ----------
@@ -808,8 +811,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
+  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -823,6 +826,8 @@ function render() {
   $('#project').hidden = !project;
   cards = new Map();
   if (review.isOpen()) review.close();
+  $('#composer').hidden = !project || !isComposite();
+  if ($('#composer').hidden) composer.close();
   if (!project) {
     newLibrary.reload().catch(() => {});
     document.body.dataset.setup = settings ? 'yes' : 'no';
@@ -845,7 +850,8 @@ function render() {
   $('#parts-title').textContent = isScenes() ? 'Your scenes' : isOwn() ? 'Your captions' : filmed ? 'Your story' : 'Your shots';
   $('#add-shot').textContent = filmed ? 'Add a line' : 'Add a shot';
   $('#rewrite').textContent = filmed ? 'Write a new story from the idea' : 'Write new shots from the idea';
-  $('#voice-title').textContent = isScenes() ? 'Music and clip quality' : filmed ? 'Voice, music and captions' : project.setup ? 'Music and picture quality' : 'Voice, music and look';
+  $('#rest > summary').textContent = isComposite() ? 'Music, captions and voice, or delete this video' : 'Your pictures, shots and settings';
+  $('#voice-title').textContent = isComposite() ? 'Voice, music and captions' : isScenes() ? 'Music and clip quality' : filmed ? 'Voice, music and captions' : project.setup ? 'Music and picture quality' : 'Voice, music and look';
   renderLines();
   $('#people-title').textContent = project.options.kind === 'nostalgia' ? 'Your cartoon hero, the same in every scene' : 'What stays the same in every shot';
   for (const key of ['people', 'look', 'light', 'quality', 'voice', 'pitch', 'tune', 'musicLevel']) $(`#${key}`).value = project.options[key];
@@ -898,6 +904,7 @@ function renderShots() {
     $('#shots').replaceChildren();
     return scenes.render();
   }
+  if (isComposite()) return composer.render();
   $('#shots').replaceChildren(...project.scenes.map(projectIsFilm() ? lineCard : shotCard));
   renderCast();
 }
@@ -934,7 +941,7 @@ function refresh() {
   meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
-  if (projectIsFilm()) refreshFilm(busy);
+  if (isComposite()) { composer.refresh(); renderFilm((project.exports || []).find((x) => x.film)); } else if (projectIsFilm()) refreshFilm(busy);
   else if (project.previewKey) refreshDirected(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
@@ -954,7 +961,7 @@ function refresh() {
 let folded = null; // the video whose rest was folded
 function foldRest() {
   const rest = $('#rest');
-  const own = !!project.oneTake || !!project.meeting?.on;
+  const own = !!project.oneTake || !!project.meeting?.on || isComposite();
   rest.classList.toggle('card', own);
   rest.classList.toggle('begins', !!project.inOneTake && !own);
   if (!own) { rest.open = true; folded = null; } else if (project.toApprove?.length || project.waiting) rest.open = true;
@@ -1149,7 +1156,7 @@ function renderFilm(video, full, next = null) {
   const which = el('p', { class: 'hint' });
   const name = () => { const s = onScreen(); which.textContent = `Pause where something is wrong. Now it is about scene ${project.scenes.indexOf(s) + 1}, "${s.title}".`; };
   const painted = small && !projectIsFilm(); // nothing moves in it yet, so a change is about the picture
-  filmChange = starts.length ? changeBox(onScreen, { moves: () => !painted, then: painted ? 'preview' : 'video', label: 'What should be different in this scene?' }) : null;
+  filmChange = starts.length && !isComposite() ? changeBox(onScreen, { moves: () => !painted, then: painted ? 'preview' : 'video', label: 'What should be different in this scene?' }) : null;
   if (filmChange) {
     film.addEventListener('timeupdate', name);
     name();
@@ -1166,7 +1173,7 @@ function renderFilm(video, full, next = null) {
         el('button', { class: 'primary', textContent: `Make it again with ${speakerOf(project.options.voice)}`, onclick: () => startWork({ kind: small ? 'preview' : 'video' }) }),
       ] : []),
       video.voice?.credits ? aboutCredits(video.voice) : null,
-      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
+      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : isComposite() ? 'Want something different? Change your scene below, then update the video.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
@@ -1234,7 +1241,7 @@ const references = referencePage($('#masters'), {
 });
 const review = reviewPanel($('#review'), {
   project: () => project, run: () => myRun(), newest: () => (project.exports || []).find((x) => x.film), api, base, safely, take, flush: () => flushSave(), pickFile,
-  startWork: (body) => startWork(body), canMake: () => canMake(), openVoices: () => openVoices(), openScene: (id) => showCard(id),
+  startWork: (body) => startWork(body), canMake: () => canMake(), openVoices: () => openVoices(), openScene: (id) => (isComposite() ? (review.close(), composer.openScene(id)) : showCard(id)),
   closed: async (again) => {
     if (!again) return refresh();
     await openProject(project.id);
@@ -1273,6 +1280,28 @@ const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'
   api, base, safely, changed, take, flush: () => flushSave(), pickFile, startWork, reloadLibrary: () => library.reload(),
   parts: { change: changeBox, versions: versionPicker, recipe: recipeOf, voice: voiceControls },
 });
+// ---------- Somebody's own characters and things ----------
+let shelfChanged = false;
+const shelf = shelfWindow($('#shelf'), { api, safely, newScene: (what) => newComposite(what), changed: () => { shelfChanged = true; newLibrary.reload().catch(() => {}); } });
+// The open video may use a file that was changed there. Then its page offers the newest version.
+$('#shelf').addEventListener('close', safely(async () => {
+  if (!shelfChanged || project?.options.kind !== 'composite') return;
+  shelfChanged = false;
+  await flushSave();
+  takeAll(await api(base()));
+}));
+const takeAll = (saved) => { project = saved; know(project.scenes); composer.render(); refresh(); };
+const composer = composerPage($('#composer'), {
+  project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
+  takeAll,
+});
+async function newComposite(what = {}) {
+  await flushSave();
+  const made = await api('/api/composites', { method: 'POST', body: { title: 'My own scene', ...what } });
+  await openProject(made.id);
+}
+$('#new-composite').addEventListener('click', safely(() => newComposite()));
+$('#shelf-open').addEventListener('click', safely(() => shelf.open()));
 // guide: the movement that its first scene follows, or null.
 const newScenes = safely(async (guide = null) => {
   const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, options: { kind: 'scenes' } } });
@@ -1280,7 +1309,7 @@ const newScenes = safely(async (guide = null) => {
   await openProject(created.id);
 });
 $('#new-scenes').addEventListener('click', () => newScenes());
-for (const id of ['#move-open', '#new-move']) $(id).addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: () => document.querySelector('#library')?.scrollIntoView() }));
+for (const id of ['#move-open', '#new-move']) $(id).addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: () => shelf.open() }));
 
 // ---------- One shot ----------
 const NAMES = {

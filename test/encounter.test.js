@@ -2,11 +2,20 @@
 // the first step to the wave at the end. How the opening is painted and filmed is in meeting.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as modules from 'node:module';
 import { direct, memoryAt, BEATS } from '../public/encounter/memory.js';
 import { actOut, inView } from '../public/encounter/acting.js';
 import { whereabouts, carAt } from '../public/encounter/where.js';
 import { planWalk } from '../public/encounter/walk.js';
+import { Group, Matrix4, Raycaster, ShaderChunk, Vector3 } from '../public/vendor/three/three.module.js';
+import { softer } from '../public/encounter/shadows.js';
 import { meetingOf, opening, whole } from '../src/encounter/story.js';
+
+// The page tells the browser where 'three' is. Here it has to be told as well.
+const THREE_AT = new URL('../public/vendor/three/three.module.js', import.meta.url).href;
+if (modules.registerHooks) modules.registerHooks({ resolve: (name, context, next) => (name === 'three' ? { url: THREE_AT, shortCircuit: true } : next(name, context)) });
+else modules.register(`data:text/javascript,${encodeURIComponent(`export const resolve = (name, context, next) => (name === 'three' ? { url: ${JSON.stringify(THREE_AT)}, shortCircuit: true } : next(name, context));`)}`);
 
 const project = {
   id: 'hill', idea: 'Bill is out of gas on a hill at sunset', options: { kind: 'nostalgia', light: 'red' },
@@ -129,4 +138,87 @@ test('whoever turns on the spot sets one foot after the other, and no foot slide
     last = now;
   }
   assert.equal(both, 0, 'one foot is always on the ground');
+});
+test('a soft shadow is looked at twelve times instead of five, in the way three.js does it now', () => {
+  const usual = ShaderChunk.shadowmap_pars_fragment;
+  const soft = softer(usual);
+  assert.equal(usual.match(/vogelDiskSample\( \d, 5, phi \)/g).length, 5, 'three.js still takes five');
+  assert.ok(!/vogelDiskSample\( \d, 5, phi \)/.test(soft) && /look < 12;/.test(soft), 'and the stage twelve');
+  assert.equal(soft.match(/[{(]/g).length, soft.match(/[})]/g).length, 'every bracket is closed');
+  assert.equal(softer('something else'), 'something else');
+});
+
+test('the steering wheel is a part of its own, so that brown painted seats don\'t make it brown, and no two parts of the car share a number', async () => {
+  const { makeCar } = await import('../public/encounter/car.js');
+  const uses = new Map();
+  makeCar(new Group()).root.traverse((o) => { if (o.isMesh) uses.set(o.material, [...(uses.get(o.material) ?? []), o]); });
+  assert.ok(uses.size <= 16, `the flat film has 16 numbers for the car, and ${uses.size} are needed`);
+  const [wheel] = [...uses.values()].filter((all) => all.some((m) => m.geometry.type === 'TorusGeometry' && m.geometry.parameters.radius === 0.175));
+  assert.equal(wheel.length, 5, 'the rim, three spokes and the middle');
+});
+
+// The rough person outside of a browser.
+async function people() {
+  // The stage paints cloth and skin on canvases. Here nobody looks at them.
+  const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+  const brush = new Proxy({}, { get: (_, k) => (k === 'getImageData' ? (x, y, w, h) => pixels(w, h) : k === 'createImageData' ? pixels : () => brush), set: () => true });
+  globalThis.document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => brush }) };
+  const { loadHands } = await import('../public/encounter/hand.js');
+  const { fetch } = globalThis;
+  globalThis.fetch = async (url) => { const b = fs.readFileSync(new URL(`../public${url}`, import.meta.url)); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; };
+  await loadHands().finally(() => { globalThis.fetch = fetch; });
+  return import('../public/encounter/someone.js');
+}
+
+test('below a cap there is hair all around, up to the cloth, and none comes through it', async () => {
+  const { Someone } = await people();
+  for (const look of [{ capBack: true }, { knitted: true }]) {
+    const he = new Someone(new Group(), look);
+    he.root.updateMatrixWorld(true);
+    const [cap, hair] = ['cap', 'hair'].map((name) => he.head.getObjectByName(name));
+    const ray = new Raycaster();
+    const seen = (from, to, what) => {
+      const [a, b] = [from, to].map((p) => cap.localToWorld(new Vector3(...p)));
+      ray.set(a, b.clone().sub(a).normalize());
+      ray.far = a.distanceTo(b);
+      return ray.intersectObjects(what)[0];
+    };
+    for (let turn = 1; turn < 360; turn += 6) { // never along an edge where two triangles meet
+      const [x, z] = [Math.sin((turn * Math.PI) / 180), Math.cos((turn * Math.PI) / 180)]; // 0 is behind him
+      for (const high of [0.012, 0.05, 0.09, 0.12]) {
+        const first = seen([x * 0.4, high, z * 0.4], [0, high, 0], [cap, hair]);
+        assert.notEqual(first.object, hair, `hair comes through the cap, ${turn} degrees around and ${high} m above its edge`);
+      }
+      if (Math.min(turn, 360 - turn) > 80) continue; // in front of the ears there is skin
+      const [axis, out] = [[0, 0.004, 0], [x * 0.4, 0.004, z * 0.4]];
+      const dark = seen(axis, out, [cap]).distance - (0.4 - seen(out, axis, [hair]).distance);
+      assert.ok(dark < 0.016, `${(dark * 1000).toFixed(0)} mm of darkness between hair and cap, ${turn} degrees around`);
+    }
+  }
+});
+
+test('the hair under a cap leaves both brows free, whatever he feels, or the picture model takes one for the other', async () => {
+  const { Someone, MOODS } = await people();
+  const plain = new Someone(new Group());
+  plain.head.traverse((mesh) => assert.notEqual(mesh.name, 'tuft', 'nobody has one who was not said to have one'));
+  for (const look of [{ tuft: true, capBack: true }, { tuft: true, knitted: true }]) {
+    const he = new Someone(new Group(), look);
+    const point = new Vector3();
+    for (const [mood, face] of Object.entries(MOODS)) {
+      he.set({ face });
+      const onHead = (mesh) => { const m = new Matrix4().copy(he.head.matrixWorld).invert().multiply(mesh.matrixWorld); const p = mesh.geometry.attributes.position; return Array.from({ length: p.count }, (_, i) => point.fromBufferAttribute(p, i).applyMatrix4(m).toArray()); };
+      const tuft = [];
+      he.head.traverse((mesh) => { if (mesh.name === 'tuft') tuft.push(...onHead(mesh)); });
+      assert.ok(tuft.length > 100, 'there is some');
+      for (const { brow } of he.eyes) {
+        const near = Math.min(...onHead(brow).map(([x, y]) => Math.min(...tuft.map((t) => Math.hypot(t[0] - x, t[1] - y)))));
+        assert.ok(near > 0.002, `${mood}: only ${(near * 1000).toFixed(1)} mm between hair and brow`);
+      }
+    }
+  }
+});
+
+test('the page knows how little the server trusts a meadow, so that it can trust far hills fully', () => {
+  const told = ['public/encounter/paint.js', 'src/encounter/grade.js'].map((file) => /const GRASS = ([\d.]+);/.exec(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))[1]);
+  assert.equal(told[0], told[1]);
 });

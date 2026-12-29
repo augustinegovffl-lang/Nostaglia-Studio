@@ -125,6 +125,10 @@ export const MODES = {
   },
 };
 
+// Scenes of the person's own files are put together by hand, so they have no writer, no style and no settings to begin with. Their own pages
+// open them, and they are not one of the kinds that the app can think up.
+export const BY_HAND = { composite: { name: 'My own characters', line: 'Your files, placed, moved and lit by you', starts: ['composite'], looks: ['real'] } };
+
 const TEXTS = ['characters', 'animation', 'places', 'camera', 'story', 'narration'];
 export const CHOICES = ['look', 'firstPerson', 'movement', 'light', 'pace', 'voice', 'pitch', 'captions', 'narrator', 'effects', 'year', 'quality', 'sameLook', 'guided', 'redraw', 'approve', 'detail'];
 const LENGTH = { least: 5, most: 90 };
@@ -161,6 +165,7 @@ const presetOf = (id) => saved().presets.find((p) => p.id === id);
 // A category is a preset that is shown next to the six modes. Its rules come from the mode it was made in.
 export function modeOf(id) {
   if (Object.hasOwn(MODES, id)) return { id, base: id, ...MODES[id] };
+  if (Object.hasOwn(BY_HAND, id)) return { id, base: id, ...BY_HAND[id] };
   const own = presetOf(id);
   return own?.category ? { ...MODES[own.base], ...own, starts: [own.kind], own: true } : null;
 }
@@ -199,7 +204,7 @@ export function saveUsual(id, settings) {
 // Save settings under a name, with the characters and pictures of the video they come from.
 export function savePreset({ name, category = false, mode: from, kind, setup, options, episode }, project) {
   const mode = modeOf(project ? project.mode || (project.options.kind === 'story' ? 'town' : 'custom') : from);
-  if (!mode) throw fail(400, 'Choose a mode first.');
+  if (!mode || Object.hasOwn(BY_HAND, mode.id)) throw fail(400, 'Choose a mode first.');
   const title = clean(name, 40);
   if (!title) throw fail(400, 'Give it a name first.');
   const all = saved();
@@ -229,7 +234,7 @@ export function deletePreset(id) {
 // ---------- A new video ----------
 // What a new video starts with: its mode, then a preset, then what was changed in the form.
 export function startIn({ mode: id, preset: presetId, setup, options = {} }) {
-  const mode = modeOf(id);
+  const mode = Object.hasOwn(BY_HAND, id) ? null : modeOf(id);
   if (!mode) throw fail(400, 'Choose what kind of video you want first.');
   const preset = presetId ? presetOf(presetId) : null;
   if (presetId && !preset) throw fail(404, 'That preset no longer exists.');

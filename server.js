@@ -11,6 +11,7 @@ import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, isShort, s
 import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, planKey, saveEpisodeSettings } from './src/town-episode.js';
 import { hussStory } from './src/huss.js';
 import * as library from './src/library.js';
+import * as shelf from './src/shelf.js';
 import { firstTest, LIGHTS } from './src/nostalgia.js';
 import { RULES, ruleOf } from './src/stories.js';
 import { changeClaude, claudeStatus } from './src/claude.js';
@@ -47,6 +48,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
+import { changeComposite, newComposite, whatStandsInFront } from './src/composite/routes.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
@@ -71,6 +73,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.avif': 'image/avif',
   '.mp4': 'video/mp4',
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
@@ -78,6 +82,11 @@ const MIME = {
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
   '.glb': 'model/gltf-binary',
+  '.json': 'application/json; charset=utf-8',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
 };
 // What the page is made of. A page that was open while the app was updated sees that it is an older one, and loads itself again.
 const VERSION = createHash('sha1').update(fs.readdirSync(PUBLIC, { recursive: true }).filter((f) => /\.(js|css|html)$/.test(f) && !f.startsWith('vendor')).sort()
@@ -152,7 +161,7 @@ function useUsualMusic(project) {
 }
 
 // What can be seen of a scene, as opposed to its words.
-const SEEN = ['visual', 'motion', 'still', 'follows', 'prompt', 'refs', 'seed', 'stage', 'notes', 'start', 'direct', 'durationSec'];
+const SEEN = ['visual', 'motion', 'still', 'follows', 'prompt', 'refs', 'seed', 'stage', 'notes', 'start', 'direct', 'composite', 'durationSec'];
 function needScene(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new HttpError(404, 'That shot no longer exists.');
@@ -166,11 +175,14 @@ function reviewOf(project) {
   return { ...review, minutes: fixMinutes(project), ...(review.eyes && { eyes: { ...review.eyes, minutes: lookMinutes(review.eyes.left), now: now?.projectId === project.id ? now : null } }) };
 }
 
+// Somebody or something from the library, with the addresses of its pictures and files.
+const showProfile = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.earlier && { earlier: p.earlier.map((e) => ({ ...e, url: `/files/${p.id}/earlier/${e.file}` })) }), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
+
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
   const meeting = describeMeeting(project);
-  return { ...project, drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, ...(project.kit && { kit: shelf.showKit(project.kit) }), drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -258,7 +270,7 @@ async function handle(req, res) {
     throw new HttpError(403, 'Open this page at http://127.0.0.1');
   }
   // Only accept writes that a form on another website can't send without the browser asking first.
-  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|image\/|audio\/|video\/)/.test(String(req.headers['content-type'] || ''))) {
+  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|application\/octet-stream|image\/|audio\/|video\/)/.test(String(req.headers['content-type'] || ''))) {
     throw new HttpError(415, 'content-type must be application/json');
   }
 
@@ -396,7 +408,7 @@ async function handle(req, res) {
 
     // Characters, vehicles, props and places that can be used in any video.
     if (a === 'library') {
-      const show = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })) });
+      const show = showProfile;
       if (!b && m === 'GET') return send(res, 200, library.listProfiles().map(show));
       if (!b && m === 'POST') return send(res, 201, show(library.createProfile(await readBody(req))));
       // Which profiles a prompt is about.
@@ -411,7 +423,44 @@ async function handle(req, res) {
         }
         return send(res, 201, (await library.importProfiles(pack, cleanReference)).map(show));
       }
-      if (b && !c && m === 'PUT') return send(res, 200, show(library.updateProfile(b, await readBody(req))));
+      // Files that somebody made elsewhere arrive in a tray first, all that were chosen together, see src/shelf.js.
+      if (b === 'trays') {
+        if (!c && m === 'POST') return send(res, 201, shelf.openTray());
+        if (c && m === 'POST') return send(res, 201, await shelf.layInTray(c, url.searchParams.get('name'), req));
+        if (c && m === 'PUT') {
+          const { added, problems } = await shelf.unpackTray(c, await readBody(req));
+          return send(res, 200, { added, problems, profiles: [...new Set(added.map((x) => x.profile))].map((id) => show(library.needProfile(id))) });
+        }
+      }
+      if (b === 'aside') {
+        if (!c && m === 'GET') return send(res, 200, library.listAside());
+        if (c && m === 'POST') return send(res, 200, show(library.bringProfileBack(c)));
+        if (c && m === 'DELETE') { library.throwProfileAway(c); return send(res, 200, { ok: true }); }
+      }
+      if (b && c === 'files' && d) {
+        if (e === 'check' && m === 'GET') return send(res, 200, await shelf.checkOriginals(b, d));
+        if (e === 'back' && m === 'POST') return send(res, 200, show(shelf.bringBack(b, d)));
+        // Without its background: by itself, or as somebody has painted over it. Then the body is a picture of what was painted.
+        if (e === 'cut' && m === 'POST') {
+          const what = url.searchParams.get('marks');
+          const { profile, help } = await shelf.cutOut(b, d, what ? { [what === 'away' ? 'away' : 'keep']: await readBytes(req, MAX_UPLOAD) } : await readBody(req));
+          return send(res, 200, { ...show(profile), ...(help && { help }) });
+        }
+        if (e === 'thumb' && m === 'POST') return send(res, 200, show(await shelf.keepThumb(b, d, await readBytes(req, MAX_UPLOAD))));
+        if (e === 'reference' && m === 'POST') {
+          library.checkRoom(b);
+          const file = `ref-${store.newId()}.png`;
+          await shelf.asReference(b, d, path.join(library.profileDir(b), file));
+          return send(res, 200, show(library.addPicture(b, file)));
+        }
+        if (!e && m === 'PUT') return send(res, 200, show(await shelf.changeAsset(b, d, await readBody(req))));
+        if (!e && m === 'DELETE') return send(res, 200, show(url.searchParams.get('for') === 'good' ? shelf.throwAway(b, d) : shelf.putAside(b, d)));
+      }
+      if (b && !c && m === 'PUT') {
+        const body = await readBody(req);
+        if (body.tall !== undefined) shelf.setTall(b, body.tall);
+        return send(res, 200, show(library.updateProfile(b, body)));
+      }
       if (b && !c && m === 'DELETE') {
         library.deleteProfile(b);
         return send(res, 200, { ok: true });
@@ -423,8 +472,13 @@ async function handle(req, res) {
         return send(res, 201, show(library.addPicture(b, file, instead)));
       }
       if (b && c === 'pictures' && d && m === 'DELETE') return send(res, 200, show(library.removePicture(b, d)));
+      if (b && c === 'earlier' && d && m === 'POST') return send(res, 200, show(library.bringPictureBack(b, d)));
+      if (b && c === 'earlier' && d && m === 'DELETE') return send(res, 200, show(library.throwPictureAway(b, d)));
       throw new HttpError(404, 'unknown endpoint');
     }
+
+    // A video of the person's own characters and things, put together by hand, see src/composite.
+    if (a === 'composites' && !b && m === 'POST') return send(res, 201, view(await newComposite(await readBody(req))));
 
     if (a === 'projects') {
       // The versions of an experiment stay in the AI Lab.
@@ -539,6 +593,15 @@ async function handle(req, res) {
         const project = withEpisode(needProject(b));
         store.saveProject(project);
         return send(res, 202, startRun(b, { ...body, count: linesFor(project, body.sceneCount ?? (project.scenes.length || 5)) }));
+      }
+      if (b && c === 'composite' && d && m === 'POST') {
+        needProject(b);
+        if (d === 'front') {
+          const made = await whatStandsInFront(b, url.searchParams.get('scene'), await readBytes(req, MAX_UPLOAD), { marks: url.searchParams.get('marks'), old: url.searchParams.get('old') });
+          return send(res, 200, { ...made, url: `/files/${b}/media/${made.file}` });
+        }
+        const { project, more } = changeComposite(b, d, await readBody(req));
+        return send(res, 200, { ...view(project), ...more });
       }
       // The timed plan of a video in the film look, so the page can draw its shots.
       if (b && c === 'film' && m === 'GET') {
@@ -882,7 +945,14 @@ async function handle(req, res) {
     if (id === 'motion-test' && !file && /^[\w.-]+\.(mp4|png)$/.test(folder || '')) return serveFile(req, res, shownIn(folder), store.dataDir());
     if (id === 'motions' && !file && /^[\w-]+\.mp4$/.test(folder || '')) return serveFile(req, res, motionVideo(folder.slice(0, -4)), store.dataDir());
     if (id === 'tests' && !file && /^[\w.-]+\.mp4$/.test(folder || '')) return serveFile(req, res, path.join(testsDir(), folder), store.dataDir());
-    if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
+    if (['library', 'earlier'].includes(folder) && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(folder === 'earlier' ? library.earlierDir(id) : library.profileDir(id), file), store.dataDir());
+    // What somebody brought along: /files/<who>/shelf/<which>/<file>, and a video's own copy of it under kit.
+    if (['shelf', 'kit'].includes(folder) && store.isValidId(id) && /^[\w-]+$/.test(file || '') && /^[\w.-]+$/.test(parts[4] || '') && !parts[4].startsWith('.')) {
+      const from = folder === 'shelf' ? shelf.assetDir(id, file) : shelf.kitDir(store.projectDir(id), file);
+      const save = url.searchParams.get('save'); // its own name, for the download
+      if (save) res.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(save)}`);
+      return serveFile(req, res, path.join(from, parts[4]), store.dataDir());
+    }
     if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
       throw new HttpError(404, 'not found');
     }

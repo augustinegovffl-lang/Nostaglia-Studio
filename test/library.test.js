@@ -68,6 +68,25 @@ test('profiles are saved with several pictures, and can be changed', async () =>
   assert.notEqual(driver.pictures[0].file, first.file);
   assert.equal(driver.pictures[1].file, second.file);
   assert.equal((await fetch(base + first.url)).status, 404);
+  // The whole one is kept, and can take its place back. Then the cropped one is kept the same way.
+  const crop = driver.pictures[0].file;
+  assert.deepEqual(driver.earlier.map((e) => [e.file, e.now]), [[first.file, crop]]);
+  assert.equal((await fetch(base + driver.earlier[0].url)).status, 200);
+  driver = (await call('POST', `/api/library/${driver.id}/earlier/${first.file}`, {})).body;
+  assert.deepEqual(driver.pictures.map((x) => x.file), [first.file, second.file, driver.pictures[2].file]);
+  assert.deepEqual(driver.earlier.map((e) => [e.file, e.now]), [[crop, first.file]]);
+  assert.equal((await fetch(base + first.url)).status, 200);
+  driver = (await call('POST', `/api/library/${driver.id}/earlier/${crop}`, {})).body;
+  // One that was removed comes back at the end. Only "for good" really deletes one.
+  const third = driver.pictures[2].file;
+  driver = (await call('DELETE', `/api/library/${driver.id}/pictures/${third}`, {})).body;
+  assert.equal(driver.pictures.length, 2);
+  driver = (await call('POST', `/api/library/${driver.id}/earlier/${third}`, {})).body;
+  assert.deepEqual(driver.pictures.map((x) => x.file), [crop, second.file, third]);
+  driver = (await call('DELETE', `/api/library/${driver.id}/earlier/${first.file}`, {})).body;
+  assert.equal(driver.earlier, undefined);
+  assert.equal((await call('POST', `/api/library/${driver.id}/earlier/${first.file}`, {})).status, 404);
+  assert.equal((await call('POST', `/api/library/${driver.id}/earlier/..%2Fprofile.json`, {})).status, 404, 'only its own pictures');
 });
 
 test('every scene copies the character from the supplied pictures, and things only where they are named', async () => {

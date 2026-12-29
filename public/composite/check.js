@@ -1,0 +1,78 @@
+// What can go wrong when somebody puts a scene together, worked out from where everything is and not from the finished picture. So nobody has to
+// guess it, and the page can say it while somebody is still moving things around. Nothing here changes a scene.
+//
+// Every find: { kind, who, at, times, bad, text }. at: the second of the clip in which it begins. times: for how many looked-at moments.
+// bad: from 0 to 1.
+import { clamp, eyesAt, highAt, seenAt, thingAt, toPicture } from './moves.js';
+import { widthOf } from './plan.js';
+
+const EVERY = 1 / 12; // seconds between two looks
+const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
+
+const nameOf = (thing) => thing.name || 'Something';
+// Whether the feet, the wheels or the whole movement go along with the way.
+const steps = (thing, asset) => (thing.play?.stride > 0) || (asset?.kind === 'model' && !!thing.acts?.walk) || (asset?.wheels?.length && thing.rolls) || (asset?.kind === 'model' && asset.figure?.can.roll) || thing.glides;
+const WALKS = 1.35; // metres a second for each metre that somebody is tall: faster than that nobody walks
+
+export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
+  const found = new Map();
+  const note = (kind, who, at, bad, text) => {
+    const key = `${kind} ${who}`;
+    const had = found.get(key);
+    if (!had) found.set(key, { kind, who, at: Math.round(at * 100) / 100, times: 1, bad, text });
+    else { had.times += 1; if (bad > had.bad) Object.assign(had, { bad, text }); }
+  };
+  const moments = Math.max(1, Math.round(plan.seconds / EVERY));
+  let quiet = 0;
+  let before = null;
+  const seenOnce = new Set();
+  for (let i = 0; i < moments; i += 1) {
+    const t = i * EVERY;
+    const here = plan.things.filter((x) => seenAt(x, t) > 0.5).map((x) => ({ thing: x, asset: plan.assets[x.asset], ...thingAt(x, t) }));
+    const eyes = eyesAt(plan.camera, t, plan.seconds);
+    let moves = plan.background.kind === 'film' || (before && ['x', 'y', 'z', 'yaw', 'pitch', 'roll'].some((k) => Math.abs(eyes[k] - before.eyes[k]) > 0.002));
+    for (const a of here) {
+      const { thing, asset } = a;
+      const who = nameOf(thing);
+      const wide = widthOf(asset, a.tall, thing.look?.facing);
+      const left = toPicture(plan.view, { ...a, side: a.side - wide / 2 }, aspect);
+      const right = toPicture(plan.view, { ...a, side: a.side + wide / 2 }, aspect);
+      const top = left.y - highAt(plan.view, a.tall, a.far);
+      if (right.x > 0.02 && left.x < 0.98 && left.y > 0.02 && top < 0.98) seenOnce.add(thing.id);
+      if (asset?.frames > 1 || asset?.kind === 'model' || thing.sway) moves = true;
+      const old = before?.here.find((x) => x.thing.id === thing.id);
+      if (old) {
+        const speed = Math.hypot(a.side - old.side, a.far - old.far) / EVERY;
+        if (speed > 0.01 || Math.abs(a.above - old.above) > 0.002) moves = true;
+        if (thing.acts?.walk && speed > WALKS * a.tall && !/run|jog|sprint/i.test(thing.acts.walk) && speed <= LIMITS.jump) note('hurry', who, t, clamp((speed / (WALKS * a.tall) - 1) / 2), `${who} goes ${speed.toFixed(1)} metres in a second there. Somebody this tall walks about ${(0.8 * a.tall).toFixed(1)}. Give the way more time.`);
+        if (speed > LIMITS.jump) note('sudden jump', who, t, clamp(speed / 40), `${who} is suddenly somewhere else. Give the way more time.`);
+        else if (speed > LIMITS.slide && a.above < 0.02 && !steps(thing, asset)) {
+          note('sliding', who, t, clamp(speed / 3), asset?.frames > 1 || asset?.kind === 'model' ? `${who} moves over the ground, but the steps are not matched to the way yet. Say how far one round of the movement goes, and the feet stay where they are.`
+            : `${who} is one flat picture, so it slides over the ground when it goes somewhere. ${asset?.wheels?.length ? 'Switch on "The wheels turn".' : 'Mark its wheels, or use a movement such as a sprite sheet or a 3D file.'}`);
+        }
+      }
+      if (a.above > LIMITS.hover && !a.goes && old && Math.abs(a.above - old.above) < 0.002 && thing.shadow !== false) note('floating', who, t, clamp(a.above), `${who} hangs ${Math.round(a.above * 100)} cm above the ground. Put it down, or leave it if that is what you want.`);
+      if (a.above < -LIMITS.hover) note('sinking', who, t, clamp(-a.above), `${who} is ${Math.round(-a.above * 100)} cm in the ground.`);
+      // How many points the file has for each point of the finished video.
+      if (asset && asset.kind !== 'model') {
+        const has = (asset.box?.[3] ?? 1) * asset.height;
+        const needs = highAt(plan.view, a.tall, Math.max(0.35, a.far - eyes.z)) * height;
+        if (has > 0 && needs / has > LIMITS.soft && needs > 60) note('soft', who, t, clamp((needs / has - 1) / 4), `The file of ${who} is ${Math.round(has)} points high and is shown ${Math.round(needs)} high here, so it gets soft. A larger file, or a spot further away, keeps it sharp.`);
+      }
+      // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts.
+      for (const b of here) if (b.thing.id > thing.id) {
+        const near = Math.abs(a.far - b.far) < 0.12 * Math.min(a.tall, b.tall);
+        const other = widthOf(b.asset, b.tall, b.thing.look?.facing);
+        const overlap = Math.min(a.side + wide / 2, b.side + other / 2) - Math.max(a.side - wide / 2, b.side - other / 2);
+        if (near && overlap > 0.5 * Math.min(wide, other) && a.above < 0.5 * b.tall && b.above < 0.5 * a.tall) note('collision', `${who} and ${nameOf(b.thing)}`, t, 0.6, `${who} and ${nameOf(b.thing)} stand at the same spot, one inside the other.`);
+      }
+    }
+    quiet = moves || !before ? 0 : quiet + EVERY;
+    if (quiet > LIMITS.still) note('frozen', 'the picture', t - quiet, clamp(quiet / 8), 'Nothing moves for a while. A little breathing of the camera, a movement or a film as background brings it to life.');
+    before = { here, eyes };
+  }
+  for (const x of plan.things) if (!seenOnce.has(x.id)) note('hidden', nameOf(x), x.from ?? 0, 0.8, `${nameOf(x)} is never in the picture.`);
+  return { moments, found: [...found.values()].sort((a, b) => b.bad - a.bad), doubles: [] };
+}
+// The same, for a clip that is being drawn.
+export const checkScene = (_, { composition, width, height }) => checkPlan(composition, { aspect: width / height, height });

@@ -142,6 +142,9 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
   const dome = sky(mood);
   group.add(dome);
 
+  // How far off something is, from 0 to 1, for what is only told apart from close by.
+  const OFF = (metres, from = 10, to = 34) => `smoothstep(${from}., ${to}., ${metres})`;
+
   // ---------- The ground ----------
   const cells = 260;
   const pos = [];
@@ -201,12 +204,14 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
         vec3 land(vec2 p) {
           float bare = bareOf(p);
           float far = far_, trail = trail_, road = road_, rut = rut_;
-          float detail = fbm(p*15.);
+          // Far away a meadow is one soft colour. With all its patches and tufts the hills would look sprinkled, and nobody paints them so.
+          float off = ${OFF('length(vViewPosition)')};
+          float detail = mix(fbm(p*15.), .5, off);
           float fine = fbm(p*88.);
           float dust = fbm(p*3.4 + 31.);
           vec3 dirt = mix(vec3(.215,.118,.074), vec3(.36,.215,.138), clamp(detail*.62 + fine*.24 + (dust-.4)*.9, 0., 1.));
           dirt *= 1. - .34*rut*road - .16*trail*(1.-smoothstep(0.,.2,far));
-          float dry = smoothstep(.35, .7, fbm(p*.55 + 9.));
+          float dry = mix(smoothstep(.35, .7, fbm(p*.55 + 9.)), .5, off*.65);
           vec3 green = mix(vec3(.10,.115,.040), vec3(.24,.185,.075), dry) * (.62 + .75*detail);
           ground_ = bare*(detail*.55 + fine*.16 + dust*.5) - rut*road*1.6 - trail*.5 + (1.-bare)*(detail*1.4 + fine*.6);
           return mix(green, dirt, bare);
@@ -320,23 +325,28 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
     Object.assign(s.uniforms, wind.uniforms);
     s.uniforms.toSun = { value: toSun };
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${wind.words} varying float up_; varying vec3 at_;`)
+      .replace('#include <common>', `#include <common>\n${wind.words} varying float up_; varying vec3 at_; varying vec3 stands_;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         up_ = high;
         ${wind.bend}
-        at_ = instanceMatrix[3].xyz + transformed;`,
+        at_ = instanceMatrix[3].xyz + transformed;
+        stands_ = normalMatrix * (mat3(instanceMatrix) * vec3(0., 1., 0.));`,
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float up_; varying vec3 at_; uniform vec3 toSun;')
+      .replace('#include <common>', '#include <common>\nvarying float up_; varying vec3 at_; varying vec3 stands_; uniform vec3 toSun;')
+      // A tuft that is far off has no dark foot, no bright tip and no dark back for itself. It lies in the light like the ground it stands on.
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(1.), vec3(1., .82, .86) / mix(.28, 1.15, pow(up_, .8)), ${OFF('distance(at_, cameraPosition)', 6, 20)} * .8);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = normalize(mix(normal, normalize(stands_), ${OFF('distance(at_, cameraPosition)', 6, 20)} * .8));`)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         {
           vec3 look = normalize(at_ - cameraPosition);
+          float off = ${OFF('distance(at_, cameraPosition)', 6, 20)} * .8;
           float through = pow(max(dot(look, toSun), 0.), 3.);
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.5,.66,.28) * (through*1.3 + .06) * up_;
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.5,.66,.28) * (through*1.3 + .06) * mix(up_, .22, off);
         }`,
       );
   };
@@ -344,7 +354,8 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
   const kinds = [blades(11, 9, 0.2, 0.0085), blades(23, 8, 0.27, 0.0095), blades(37, 11, 0.13, 0.008)];
   const wild = blades(51, 18, 0.3, 0.026);
   // Laid out in squares, so that only the ones in front of the eyes have to be drawn.
-  const put = (g, count, where, cell) => {
+  const UP = new THREE.Vector3(0, 1, 0);
+  const put = (g, count, where, cell, lies = false) => {
     const squares = new Map();
     const q = new THREE.Quaternion();
     let n = 0;
@@ -353,6 +364,8 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
       if (!p) continue;
       const [x, z, size] = p;
       q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.3, r() * 6.3, (r() - 0.5) * 0.3));
+      // Far off a tuft stands on a slope as the slope lies, so that it gets as much light as the ground around it.
+      if (lies) q.premultiply(new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(height(x - 0.4, z) - height(x + 0.4, z), 0.8, height(x, z - 0.4) - height(x, z + 0.4)).normalize()));
       const wideness = 0.85 + r() * 0.7;
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, height(x, z) - 0.012, z), q, new THREE.Vector3(size * wideness, size, size * wideness));
       const dry = clamp(soft(x * 0.55 + 9, z * 0.55) * 1.5 - 0.35 + (r() - 0.5) * 0.5);
@@ -392,7 +405,7 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
     const [x, z] = [Math.cos(a) * d, 3 + Math.sin(a) * d];
     if (r() < bareAt(x, z)) return null;
     return [x, z, 0.55 + 0.7 * soft(x * 0.3, z * 0.3) + d * 0.02];
-  }, 16);
+  }, 16, true);
 
   // ---------- Stones ----------
   const stoneShape = new THREE.IcosahedronGeometry(1, 1);

@@ -25,8 +25,9 @@ const { logSize, stepsDone } = await import('../src/local.js');
 const { spansOf } = await import('../public/encounter/memory.js');
 const { inView } = await import('../public/encounter/acting.js');
 const { whereabouts } = await import('../public/encounter/where.js');
+const { fingerprint, sanitizeOptions } = await import('../src/storyboard.js');
+const { mediaDir } = await import('../src/media.js');
 const store = await import('../src/storage.js');
-const { sanitizeOptions } = await import('../src/storyboard.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -90,6 +91,7 @@ test('clothes and paint come out of somebody\'s own words', () => {
   assert.equal(looks.shirt.check[0], '#a3201b');
   assert.equal(meetingOf(hill).looks.car.paint, '#a3201b');
   assert.deepEqual(standIn('a woman in a yellow raincoat with grey hair').cap, null);
+  assert.deepEqual([BILL, 'a girl with a fringe', 'a man with a strand of grey hair', 'a man with a blue cap and ginger hair', 'a boy with curly hair'].map((d) => !!standIn(d).tuft), [true, true, true, false, false]);
 });
 test('only what the stage has is told like this', () => {
   const like = (visual, more = {}) => meetingOf({ ...hill, ...more, scenes: [{ ...hill.scenes[0], visual }] });
@@ -120,6 +122,8 @@ test('every picture is told only what is in it, and Bill has stubble and no bear
     assert.equal(/smooth, clean red paint/.test(words), id !== 'glance', `${id} and the colour of the car`);
   }
   assert.doesNotMatch(paintWords(hill, me, 'know'), /image 2/, 'without a picture of the hero');
+  // His knees are seen over the door, and trousers that nobody names get any colour.
+  assert.match(paintWords(hill, me, 'know'), /Over the door one sees a little of his blue jeans\./);
   // From far away nobody has a nose, or he is painted with a face as large as his door.
   const far = paintWords(hill, me, 'walk');
   assert.match(far, /A small man with red cap worn backwards with a tuft of brown hair sticking out and red plaid shirt sits in it at the wheel/);
@@ -172,6 +176,34 @@ test('the rough film gets the colours of the paintings, part by part, and goes f
   near(colourAt(at('g-out.mp4'), 12, 0.5, 0.5), rgb('0x48143a'), 6, 'halfway between two paintings');
   near(colourAt(at('g-out.mp4'), 20, 0.5, 0.5), rgb('0x301060'), 5, 'the car in the last painting');
 });
+test('an FFmpeg that hangs is stopped, wherever it hangs, and never holds up a night of work', async () => {
+  const at = (n) => path.join(dir, n);
+  ff(...layers(STAGE).slice(0, 2), '-i', `${layers(STAGE)[3]}:r=24:d=0.25`, ...layers(STAGE).slice(4), '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('h-film.mkv'));
+  const codes = layers({ sky: code(0), path: code(1), car: code(4) });
+  ff(...codes.slice(0, 2), '-i', `${codes[3]}:r=24:d=0.25`, ...codes.slice(4), '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('h-flat.mkv'));
+  ff(...layers(PAINTED, 720, 1280), '-frames:v', '1', at('h-a.png'));
+  // It works as always, only not for one kind of work. Then it sleeps, and doesn't care when it is asked to stop.
+  fs.writeFileSync(at('hangs'), `#!/bin/sh\ncase "$*" in *"$HANGS_AT"*) trap '' TERM; exec sleep 60;; esac\nexec '${process.env.FFMPEG_PATH || 'ffmpeg'}' "$@"\n`, { mode: 0o755 });
+  const before = process.env.FFMPEG_PATH;
+  Object.assign(process.env, { FFMPEG_PATH: at('hangs'), NOSTALGIA_FFMPEG_MS: '1500' });
+  try {
+    const work = () => likePainted({ film: at('h-film.mkv'), flat: at('h-flat.mkv'), target: at('h-out.mp4'), width: RW, height: RH, fps: 24, frames: 6, moments: [{ frame: 2, painted: at('h-a.png') }] });
+    for (const where of ['h-a.png', `-vf scale=${RW}:${RH}:flags=neighbor`, 'h-out.mp4']) {
+      process.env.HANGS_AT = where;
+      const from = Date.now();
+      await assert.rejects(work, /FFmpeg stopped answering/, where);
+      assert.ok(Date.now() - from < 15000, `${where}: it waited ${Date.now() - from} ms`);
+    }
+    process.env.HANGS_AT = 'nowhere';
+    await work();
+    assert.equal(many(at('h-out.mp4')), 6);
+  } finally {
+    if (before === undefined) delete process.env.FFMPEG_PATH; else process.env.FFMPEG_PATH = before;
+    delete process.env.NOSTALGIA_FFMPEG_MS;
+    delete process.env.HANGS_AT;
+  }
+});
+
 test('what a painting has more than the stage is laid on, and only that', async () => {
   const at = (n) => path.join(dir, n);
   const [w, h] = [720, 1280];
@@ -235,7 +267,7 @@ test('small eyes get the painted colour too, and a painted eye that is larger le
   const [w, h] = [720, 1280];
   const eye = (n) => `${code(n).slice(0, -2)}40`; // blue 64 is what moves around an eye
   // A face, part 21, a white eye in it, part 30, and its coloured middle, part 31, which is only ten points wide.
-  const face = ([skin, white, iris], W, H, more = 0) => [`drawbox=${W * 0.3}:${H * 0.2}:${W * 0.4}:${H * 0.18}:${skin}:fill`, `drawbox=${W * 0.4}:${H * 0.26}:${W * 0.06 + more}:${H * 0.03}:${white}:fill`, `drawbox=${W * 0.42}:${H * 0.27}:${W * 0.018}:${H * 0.01}:${iris}:fill`].join(',');
+  const face = ([skin, white, iris], W, H, more = 0, ring = 0.018) => [`drawbox=${W * 0.3}:${H * 0.2}:${W * 0.4}:${H * 0.18}:${skin}:fill`, `drawbox=${W * 0.4}:${H * 0.26}:${W * 0.06 + more}:${H * 0.03}:${white}:fill`, `drawbox=${W * 0.42}:${H * 0.27}:${W * ring}:${H * 0.01}:${iris}:fill`].join(',');
   const flat = layers({ sky: code(0), path: code(1), car: code(4) });
   ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=0.5`, ...flat.slice(4, 5), `${flat[5]},${face([code(21), eye(30), eye(31)], RW, RH)}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('e-flat.mkv'));
   const rough = layers(STAGE);
@@ -244,12 +276,17 @@ test('small eyes get the painted colour too, and a painted eye that is larger le
   const large = layers(STAGE, w, h);
   ff(...large.slice(0, 5), `${large[5]},${face(['0xa05030', '0xc09080', '0x503040'], w, h)}`, '-frames:v', '1', at('e-stage.png'));
   const painted = layers(PAINTED, w, h);
-  ff(...painted.slice(0, 5), `${painted[5]},${face(['0xd0a080', '0xf0f0f0', '0x2050c0'], w, h, 16)}`, '-frames:v', '1', at('e-painted.png'));
+  for (const [name, wide] of [['e-painted.png', 0.018], ['e-small.png', 0.009]]) ff(...painted.slice(0, 5), `${painted[5]},${face(['0xd0a080', '0xf0f0f0', '0x2050c0'], w, h, 16, wide)}`, '-frames:v', '1', at(name));
   const moments = [{ frame: 6, stage: at('e-stage.png'), painted: at('e-painted.png'), target: at('e-more.png') }];
   const all = { film: at('e-film.mkv'), flat: at('e-flat.mkv'), width: RW, height: RH, moments };
-  await likePainted({ ...all, target: at('e-out.mp4'), fps: 24, frames: 12 });
-  const [r, g, b] = raw(at('e-out.mp4'), `select='eq(n,3)',crop=4:4:${Math.round(RW * 0.429) - 2}:${Math.round(RH * 0.275) - 2},scale=1:1:flags=area`).subarray(0, 3);
+  // Painted half as wide, what is beside it is the white of the eye, and that doesn't make the blue pale.
+  const ring = async (name, painted) => {
+    await likePainted({ ...all, moments: [{ ...moments[0], painted: at(painted) }], target: at(name), fps: 24, frames: 12 });
+    return [...raw(at(name), `select='eq(n,3)',crop=4:4:${Math.round(RW * 0.429) - 2}:${Math.round(RH * 0.275) - 2},scale=1:1:flags=area`).subarray(0, 3)];
+  };
+  const [r, g, b] = await ring('e-out.mp4', 'e-painted.png');
   assert.ok(b > 140 && b > r + 60 && b > g + 40, `the eye is as blue as in the painting: ${[r, g, b]}`);
+  near(await ring('e-out-2.mp4', 'e-small.png'), [r, g, b], 24, 'also when it is painted smaller');
   await leftOvers({ ...all, large: { width: w, height: h } });
   const spot = (n, x, y) => [...raw(at('e-more.png'), `crop=6:6:${Math.round((n + x) * w) - 3}:${Math.round(y * h) - 3},scale=1:1:flags=area`).subarray(0, 3)];
   assert.ok(spot(0, 0.473, 0.275)[2] > 150, 'the white of the painted eye lies on the skin in its own moment');
@@ -496,7 +533,7 @@ test('from the rough film to eight finished seconds', async () => {
   // The stage draws, and five pictures are painted.
   let run = await work(id, 'paint');
   assert.equal(run.status, 'done', run.error);
-  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 720, 48, 385, false], ['parts', 720, 24, 193, true], ['picture', 720, 1, 5, true], ['painted', 720, 24, 193, true]]);
+  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 720, 48, 385, true], ['parts', 720, 24, 193, true], ['picture', 720, 1, 5, true], ['painted', 720, 24, 193, true]]);
   assert.deepEqual(drawn[2].times, MOMENTS.map((x) => x.frame / 24));
   // The page lays the paintings onto the stage, each at its own moment, and they can be seen in motion before anything is filmed.
   assert.deepEqual(drawn[3].paintings.map((p) => Math.round(p.at * 24)), [0, 25, 70, 148, 192]);
@@ -667,6 +704,47 @@ test('a picture that lost its view is painted at most three times, and the best 
   assert.ok(m.pictures.every((p) => p.url && p.moved && p.versions.length === 1), 'they are shown, and the page says that the view may have moved');
 });
 
+test('an update never takes away what was painted, and a better 3D film is used when somebody wants it', () => {
+  const [, newest, before] = /const DIRECTED = '([^']+)';\nconst EARLIER = \['([^']+)'/.exec(fs.readFileSync(new URL('../src/encounter/film.js', import.meta.url), 'utf8'));
+  const project = { ...structuredClone(hill), id: 'painted-before' };
+  const media = mediaDir(project.id);
+  fs.mkdirSync(media, { recursive: true });
+  const file = (name) => { fs.writeFileSync(path.join(media, name), 'x'); return name; };
+  const ids = picturesOf(project).map((p) => p.id);
+  const { looks } = meetingOf(project);
+  assert.ok(looks.someone.tuft);
+  const { tuft, ...someone } = looks.someone;
+  const drawn = (directed) => {
+    // The stage of before knew nothing of a tuft of hair.
+    const key = fingerprint(directed, directed === newest ? looks : { someone, car: looks.car });
+    project.meeting.roughs[key] = { plan: { seconds: 8 }, frames: 193, film: file(`rough-${key}.mp4`), flat: file(`parts-${key}.mkv`), stills: Object.fromEntries(ids.map((id) => [id, file(`rough-${key}-${id}.png`)])) };
+    return key;
+  };
+  const stand = () => { const { missing, better, before: back, rough } = describeMeeting(project); return [missing, better, back, rough?.url.split('rough-')[1].split('.')[0] ?? null]; };
+  project.meeting = { roughs: {}, keys: {} };
+  const old = drawn(before);
+  const painted = (rough, id) => { (project.meeting.keys[id] ??= { versions: [] }).versions.push({ id: `${id}-${rough}`, of: { ...picturesOf(project).find((p) => p.id === id).of, rough }, file: file(`${id}-${rough}.png`) }); };
+  painted(old, 'walk');
+  assert.deepEqual(stand(), [5, null, false, null], 'they were not all painted from the earlier one, so the newer one is drawn');
+  for (const id of ids.filter((x) => x !== 'walk')) painted(old, id);
+  assert.deepEqual(stand(), [0, 'new', false, old], 'all five are still there after the update');
+  assert.throws(() => changeMeeting(structuredClone(hill), { stage: 'before' }), /no earlier/);
+
+  changeMeeting(project, { stage: 'newest' });
+  assert.deepEqual(stand(), [5, null, true, null], 'now a new rough film is to be drawn');
+  const now = drawn(newest);
+  assert.deepEqual(stand(), [5, null, true, now]);
+  changeMeeting(project, { stage: 'before' });
+  assert.deepEqual(stand(), [0, 'new', false, old], 'and the earlier ones can come back');
+  for (const id of ids) painted(now, id);
+  assert.deepEqual(stand(), [0, 'painted', false, old], 'now there are two sets');
+  delete project.meeting.stage;
+  assert.deepEqual(stand(), [0, null, true, now], 'who never chose sees what is newest');
+
+  project.uses[0].description = 'blue cap, brown hair, white shirt';
+  assert.deepEqual(stand(), [5, null, false, null], 'pictures of somebody who looked different are not his');
+});
+
 test('nonsense is refused', async () => {
   const id = await create();
   for (const body of [{ way: 'magic' }, { who: 'somebody' }, { who: 'own' }, { take: '1' }, { picture: { id: 'know', version: '1' } }]) assert.ok((await call('PUT', `/api/projects/${id}/meeting`, body)).status >= 400, JSON.stringify(body));
@@ -697,4 +775,12 @@ test('a recording is cut down to its words', async () => {
   ff('-f', 'lavfi', '-i', 'sine=frequency=300:duration=1', '-af', 'adelay=1500|1500,apad=pad_dur=1.5', a);
   const long = await onlyWords(a, b);
   assert.ok(long > 1 && long < 1.35, String(long));
+});
+test('a name that the voice said twice is heard once', async () => {
+  const [a, b] = ['twice-in.wav', 'twice-out.wav'].map((n) => path.join(dir, n));
+  // "Wait", "Bill?" and once more "Bill?", as Sean said it in the film of 29 December 2026
+  ff('-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*220*t)*(between(t,0.4,0.7)+between(t,1.35,1.7)+between(t,2.4,2.8))':d=3.4", a);
+  const text = '[quietly, unsure] Wait... [softly, hopeful] Bill?';
+  const [as, once] = [await onlyWords(a, b), await onlyWords(a, b, { text })];
+  assert.ok(as > 2.4 && once > 1.3 && once < 1.75, `${as} and ${once}`);
 });

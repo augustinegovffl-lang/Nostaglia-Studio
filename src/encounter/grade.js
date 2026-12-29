@@ -4,7 +4,6 @@
 // is made of: skin, paint, path, sky. So every part gets the colours that the same part has in the paintings, and it goes from one painting
 // to the next as the film does. That also brings the real clothes and the real car onto the placeholders.
 import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
 import { COLOUR_TAGS, quiet, videoCodec } from '../film.js';
 import { FFMPEG } from '../video.js';
 import { settle } from './face.js';
@@ -13,15 +12,27 @@ import { settle } from './face.js';
 export const partOf = (red, green) => (red >> 5) | ((green >> 5) << 3);
 const PARTS = 64;
 const ENOUGH = 120; // points of a part that a painting has to show, or the paintings before and after it tell how it looks
+const FEW = 15; // the same for what is as small as the ring of an eye
 const MARGIN = 3; // points along an edge that don't count, because the painting lies a point or two beside the stage here and there
 
 const EXACTLY = 'accurate_rnd+full_chroma_int';
-const single = async (args) => (await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer', maxBuffer: 2 ** 28 })).stdout;
-const save = (pixels, target, width, height) => new Promise((resolve, reject) => {
-  const child = execFile(FFMPEG(), [...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], (err) => (err ? reject(err) : resolve()));
+// Now and then FFmpeg hangs for good, and a night of work would wait for it. So nobody waits longer than this for its next sign of life. A
+// program that hangs doesn't listen to anything milder than SIGKILL.
+const patience = () => Number(process.env.NOSTALGIA_FFMPEG_MS) || 180_000;
+const HUNG = 'FFmpeg stopped answering. Press the button once more, what is done stays.';
+const inTime = async (promise, child) => {
+  let timer;
+  const tooLong = new Promise((_, reject) => { timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(HUNG)); }, patience()); });
+  try { return await Promise.race([promise, tooLong]); } finally { clearTimeout(timer); }
+};
+const ffmpeg = (args, { options = {}, input } = {}) => new Promise((resolve, reject) => {
+  const child = execFile(FFMPEG(), args, { ...options, timeout: patience(), killSignal: 'SIGKILL' }, (err, stdout) => (err ? reject(err.killed && err.signal === 'SIGKILL' ? new Error(HUNG) : err) : resolve(stdout)));
+  if (!input) return;
   child.stdin.on('error', () => {}); // the end of the program tells what went wrong
-  child.stdin.end(Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength));
+  child.stdin.end(input);
 });
+const single = (args) => ffmpeg(['-hide_banner', '-loglevel', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { options: { encoding: 'buffer', maxBuffer: 2 ** 28 } });
+const save = (pixels, target, width, height) => ffmpeg([...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], { input: Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength) });
 // The single pictures of a film with these numbers, one after the other.
 const some = (film, numbers, { width, height }, flags) => single(['-i', film, '-vf', `select='${numbers.map((n) => `eq(n\\,${n})`).join('+')}',scale=${width}:${height}:flags=${flags}`, '-fps_mode', 'passthrough']);
 
@@ -160,18 +171,32 @@ export function skyOf(stage, painted, flat, size) {
   return base;
 }
 
+// The ring of an eye is often painted smaller than it is on the stage, or a little beside it. What is nearly as light there as the white of the
+// eye is the white, and says nothing about the colour of the ring: with it, blue eyes would be pale grey until the painted ones take over.
+function withoutWhite(inner, { stage, painted, flat }) {
+  const eyes = inner.map((p, i) => (flat[i * 3 + 2] <= EYES[1] ? p : 255));
+  const [then, now] = [stage, painted].map((picture) => measure(picture, eyes).map((m) => (m ? { n: m.n, light: light(...m.mean) } : null)));
+  const white = then.reduce((best, m, p) => (m && m.n >= ENOUGH / 4 && (best === null || m.light > then[best].light) ? p : best), null);
+  if (white === null) return inner;
+  const dark = then.map((m) => m && m.light < then[white].light / 2);
+  const kept = eyes.map((p, i) => (p !== 255 && dark[p] && light(painted[i * 3], painted[i * 3 + 1], painted[i * 3 + 2]) > now[white].light * 0.6 ? 255 : p));
+  const left = new Float64Array(256);
+  for (const p of kept) left[p] += 1;
+  return inner.map((p, i) => (eyes[i] !== 255 && left[p] >= FEW ? kept[i] : p)); // or there is hardly anything left to go by
+}
+
 // pairs: [{ frame, stage, flat, painted }], pixels of the same size. Gives for every part how it changes over time: [{ frame, ...turn }].
 export function changesOf(pairs, size) {
-  const seenIn = (enough, ...which) => {
+  const seenIn = (enough, eyes = false) => {
     const seen = pairs.map(({ frame, stage, flat, painted }) => {
-      const inner = innerParts(flat, size, ...which);
+      const inner = eyes ? withoutWhite(innerParts(flat, size, 1, (blue) => blue >= EYES[0] && blue <= BROWS[1]), { stage, painted, flat }) : innerParts(flat, size);
       return { frame, stage: measure(stage, inner), painted: measure(painted, inner) };
     });
     return { seen, list: Array.from({ length: PARTS }, (_, p) => seen.filter((s) => (s.stage[p]?.n ?? 0) >= enough).map((s) => ({ frame: s.frame, ...turn(s.stage[p], s.painted[p]) }))) };
   };
   const { seen, list } = seenIn(ENOUGH);
   // The coloured ring of an eye is only a few points wide. Without a colour of its own it would be grey until somebody is painted.
-  seenIn(ENOUGH / 4, 1, (blue) => blue >= EYES[0] && blue <= BROWS[1]).list.forEach((changes, p) => { if (!list[p].length) list[p] = changes; });
+  seenIn(FEW, true).list.forEach((changes, p) => { if (!list[p].length) list[p] = changes; });
   // The sky comes from the picture that shows most of it, and is the same from beginning to end.
   const open = pairs.map((p) => ({ p, n: seen.find((s) => s.frame === p.frame).stage[SKY]?.n ?? 0 })).sort((a, b) => b.n - a.n)[0];
   const sky = open?.n && skyOf(open.p.stage, open.p.painted, open.p.flat, size);
@@ -420,10 +445,14 @@ export async function match({ flat, pictures, width, height }) {
 // The pictures of a film, one after the other, as pixels.
 async function* pictures(film, filter, bytes) {
   const child = spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', film, '-vf', filter, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  child.on('error', () => {}); // whoever reads this then gets fewer pictures than there should be
+  const chunks = child.stdout[Symbol.asyncIterator]();
   try {
     let parts = [];
     let have = 0;
-    for await (const chunk of child.stdout) {
+    for (;;) {
+      const { value: chunk, done } = await inTime(chunks.next(), child);
+      if (done) break;
       parts.push(chunk);
       have += chunk.length;
       if (have < bytes) continue;
@@ -881,11 +910,11 @@ export async function likePainted({ film, flat, more = null, moments, target, wi
       }
       golden(colours, part, table, width);
       const made = Buffer.from(colours.buffer);
-      if (!out.stdin.write(made)) await Promise.race([new Promise((resolve) => { out.stdin.once('drain', resolve); }), done]);
+      if (!out.stdin.write(made)) await inTime(Promise.race([new Promise((resolve) => { out.stdin.once('drain', resolve); }), done]), out);
       frame += 1;
     }
     out.stdin.end();
-    await done;
+    await inTime(done, out);
   } catch (err) {
     out.kill('SIGKILL');
     throw err;
