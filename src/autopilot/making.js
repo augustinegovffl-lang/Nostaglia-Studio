@@ -96,7 +96,7 @@ export function putRestBack(project) {
 }
 
 // ---------- The steps ----------
-const research = {
+export const research = {
   id: 'research', name: 'Look at what was made before', says: 'Looking at earlier videos',
   does(me) {
     const { mode, idea = '' } = me.job.wants;
@@ -108,7 +108,7 @@ const research = {
   },
 };
 
-const ideas = {
+export const ideas = {
   id: 'ideas', name: 'Find an idea', says: 'Thinking up ideas',
   async does(me) {
     const { mode, idea, wish = '' } = me.job.wants;
@@ -137,7 +137,7 @@ const ideas = {
     return { idea: first.text, ideas: ranked, left, why: whyFirst(first) };
   },
 };
-const ideaOk = {
+export const ideaOk = {
   id: 'idea-ok', name: 'Your OK for the idea', back: 'ideas',
   asks: (me) => { const { idea, why } = me.gave('ideas'); return `Shall this one be made? ${idea} ${why}`; },
 };
@@ -145,7 +145,7 @@ const ideaOk = {
 // Somebody may choose another idea of the list instead.
 const chosen = (me) => { const { pick } = me.gave('idea-ok') ?? {}; const { idea, ideas: all } = me.gave('ideas'); return pick && all.some((i) => i.text === pick) ? pick : idea; };
 
-const story = {
+export const story = {
   id: 'story', name: 'Write the story', says: 'Writing the story',
   async does(me) {
     const { mode, options, setup, wish, seconds = TEST_SECONDS } = me.job.wants;
@@ -192,7 +192,7 @@ const story = {
     return { tries: my.round + 1, opening: opening.took, openings: opening.tried, script: after && { points: points(after), of: outOf(after), findings: after.findings.map((f) => f.text), unverified: after.unverified }, scenes: now.scenes.length, whole: now.scenes.length + (now.later?.length ?? 0) };
   },
 };
-const storyOk = {
+export const storyOk = {
   id: 'story-ok', name: 'Your OK for the story', back: 'story',
   asks: (me) => { const { scenes, whole } = me.gave('story'); return `The story is written.${whole > scenes ? ` Only its first ${scenes === 1 ? 'scene' : `${scenes} scenes`} of ${whole} are made for now.` : ''} Read it, and say whether the pictures may be painted.`; },
 };

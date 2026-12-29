@@ -20,6 +20,7 @@ const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 // { name, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
 //   says   what stands on the page while it does this           does   the work. What it gives is kept, and later steps can read it
 //   asks   a question for the person, in Copilot mode only      back   the step it goes back to after a no
+//   skip   whether this job doesn't need the step
 const kinds = {};
 export const register = (kind, about) => { kinds[kind] = about; };
 let thinksUp = async () => null; // gives the next job when nothing waits: { kind, title, wants }, or null
@@ -182,7 +183,8 @@ function leave(me, err) {
 function watchOver(me, began, before) {
   const look = async () => {
     if (me.halt) return;
-    const { minutes, ...rest } = settings();
+    const { minutes: most, ...rest } = settings();
+    const minutes = Math.min(most, jobOf(me.id)?.wants.minutes ?? most); // somebody may allow less for one job
     const why = whyWait(rest, await macNow(), { busy: true });
     if (why) rests(me, new Halt('waiting', why.text, why));
     else if ((before + (workClock() - began) / 1000) / 60 > minutes) rests(me, new Halt('paused', `This took longer than the ${minutes} minutes that one piece may take. What is made so far is saved.`));
@@ -200,6 +202,7 @@ function rests(me, halt, { atOnce = false } = {}) {
 async function doStep(me, step) {
   const before = stepOf(me.id, step.id);
   me.step = step.id;
+  if (step.skip?.(handsOf(me, step))) return setStep(me.id, step.id, { state: 'done', ended: now() });
   if (step.asks && settings().mode !== 'copilot') return setStep(me.id, step.id, { state: 'done', gave: { yes: true, by: 'autopilot' }, ended: now() });
   setStep(me.id, step.id, { state: 'working', began: before?.began ?? now(), tries: before?.tries ?? 0, error: null });
   edit('jobs', me.id, { step: step.id, note: step.says ?? step.name });

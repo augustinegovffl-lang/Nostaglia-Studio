@@ -40,7 +40,9 @@ def answer(prompt, text):
     if "You think up very short vertical videos" in prompt:  # "ideas" in the answer: what it thinks up
         return "\n".join(f"{n}. {idea}" for n, idea in enumerate((read(text) or {}).get("ideas", []), 1)) or "I have no idea."
     if "You write the first line of short vertical videos" in prompt:  # "openings" in the answer
-        return "\n".join(f"{n}. {line}" for n, line in enumerate((read(text) or {}).get("openings", []), 1)) or "None."
+        if read(text) is None:
+            return text
+        return "\n".join(f"{n}. {line}" for n, line in enumerate(read(text).get("openings", []), 1)) or "None."
     if "Answer with one number, 1 or 2." in prompt:  # which of two texts it likes more: the one with a word from "likes" in it, or the longer one
         one, two = [part.lower() for part in re.split(r"^\w+ 2: ", re.split(r"^\w+ 1: ", prompt, flags=re.M)[1], flags=re.M)]
         given = read(text) or {}

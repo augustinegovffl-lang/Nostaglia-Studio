@@ -1,0 +1,166 @@
+// The AI Lab: versions with exactly one thing different, each inspected on its own, compared in a random order, and a person who chooses
+// before they see what the app thinks. Stand-ins write, paint and film. Everything else is the real app.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sandbox } from './helpers.js';
+import { fakeComfy, fakeTools } from './fake-ai.js';
+
+const dir = sandbox();
+process.env.NOSTALGIA_PILOT_MS = '20';
+process.env.NOSTALGIA_PILOT_MINUTE_MS = '10';
+const LINES = ['Nobody had told Otto that the race ended four hours ago.', 'Otto only wants to cross one finish line, just once.', 'But the broom man is already rolling up the finish line.', 'So Otto holds on to the ribbon and gets rolled up with it.', 'He lets go, crashes into the prizes and wears the gold cup.', 'The whole crowd wants its cup back, and starts to chase him.', 'The broom man rolls the finish line out again to stop them.', 'Otto crosses it first, backwards, and the winner calls it a tie.'];
+const OPENINGS = ['Otto has been running for nine hours, and the race was a short one.', 'The finish line left at noon, and nobody told Otto.', 'Otto is one hundred metres away from winning a race that is over.'];
+const SNAIL = JSON.stringify({
+  title: 'The Last Runner', who: ['Otto = a tiny green snail with a cracked yellow shell and a blue headband'], openings: OPENINGS, likes: ['noon'],
+  plan: { Want: 'to cross one finish line, just once', Obstacle: 'a broom man rolls up the finish line', Worse: 'he crashes into the prizes and wears the gold cup', Turn: 'the crowd chases its cup, so the race goes on', Ending: 'Otto crosses the line first, backwards' },
+  places: [{ name: 'the finish line', looks: 'a grassy hill with a white line across the path, two wooden posts and orange evening light' }],
+  shots: LINES.map((line, n) => ({ line, picture: `Otto sits on the hill, view ${n}.`, motion: `Otto stretches his neck, ${n}.`, scene: { who: ['Otto'], things: n ? [] : [{ what: 'a flag', where: 'on the left' }], size: ['wide', 'close', 'medium'][n % 3] }, say: ['curious', 'worried', 'fast', 'deadpan'][n % 4] })),
+});
+const tools = fakeTools(dir, SNAIL);
+tools.setEyes(Array(8).fill({ living: [{ who: 'snail', looks: 'green, yellow shell', where: 'middle', size: 'large' }], things: ['yes'] }));
+const comfy = await fakeComfy(dir);
+const { getProject, listProjects } = await import('../src/storage.js');
+const { add, all, change, one } = await import('../src/autopilot/db.js');
+const { quiet } = await import('../src/autopilot/engine.js');
+const { pretend } = await import('../src/autopilot/guard.js');
+const { inspectionOf } = await import('../src/inspect/index.js');
+const { chooseVersion, describeExperiment, describeLab, nextExperiment, showChoice, startExperiment, variablesFor } = await import('../src/lab/index.js');
+const { decide, pairsOf, trustIn, votesOf } = await import('../src/lab/compare.js');
+const { copyOf } = await import('../src/lab/copies.js');
+const { choicesFor, differences, VARIABLES } = await import('../src/lab/variables.js');
+pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
+test.after(() => comfy.close());
+const over = async (job) => { for (;;) { const j = one('SELECT * FROM jobs WHERE id = ?', job); if (['done', 'failed', 'stopped', 'paused', 'asking'].includes(j.state)) { await quiet(); return j; } await new Promise((r) => { setTimeout(r, 20); }); } };
+const until = async (what) => { while (!what()) await new Promise((r) => { setTimeout(r, 5); }); };
+const jobs = () => comfy.log.map((j) => (Object.values(j).some((n) => n.inputs.num_frames) ? 'clip' : 'picture'));
+
+let first;
+test('three beginnings for one story: everything else is made once, and only the first line is different', async () => {
+  const { id, job } = await startExperiment({ mode: 'cartoon', variable: 'hook', idea: 'A snail enters a race that is already over', many: 3 });
+  first = id;
+  const j = await over(job);
+  assert.equal(j.state, 'done', j.error);
+  const rows = all('SELECT * FROM versions WHERE experiment = ? ORDER BY letter', id);
+  assert.deepEqual(rows.map((v) => v.letter), ['A', 'B', 'C']);
+  const [a, b, c] = rows.map((v) => getProject(v.project));
+  assert.deepEqual([a, b, c].map((p) => p.scenes.length), [2, 2, 2]);
+  assert.equal(a.scenes[0].narration, LINES[0]);
+  assert.ok(OPENINGS.includes(b.scenes[0].narration) && OPENINGS.includes(c.scenes[0].narration));
+  assert.deepEqual([differences(a, b), differences(a, c), rows[1].change.differs], [['the first line'], ['the first line'], ['the first line']]);
+  // One sheet or picture for each thing and two clips, for all three together.
+  assert.equal(jobs().filter((k) => k === 'clip').length, 2);
+  for (const p of [b, c]) assert.deepEqual(p.scenes.map((s) => p.media[s.id].clip), a.scenes.map((s) => a.media[s.id].clip));
+  // Three finished videos, each looked at on its own.
+  assert.equal(new Set(rows.map((v) => v.file)).size, 3);
+  assert.equal(new Set(rows.map((v) => v.inspection)).size, 3);
+  assert.ok(rows.every((v) => inspectionOf(v.inspection).experiment === id));
+});
+
+test('a person chooses before the app says what it thinks, and where they differ the app counts less the next time', () => {
+  const hidden = describeExperiment(first);
+  assert.deepEqual([hidden.state, hidden.told, hidden.picked, hidden.reasons, hidden.versions.every((v) => v.url && v.weak === null && v.percent === null)], ['done', false, null, null, true]);
+  const { picked } = one('SELECT picked FROM experiments WHERE id = ?', first);
+  const rows = all('SELECT * FROM versions WHERE experiment = ? ORDER BY letter', first);
+  const liked = rows.find((v) => getProject(v.project).scenes[0].narration.includes('noon'));
+  assert.equal(picked, liked.id, 'the words that Gemma would go on listening to');
+  const other = rows.find((v) => v.id !== picked);
+  const seen = chooseVersion(first, other.id, { words: 'This one is funnier.' });
+  assert.deepEqual([seen.told, seen.minesLetter, seen.pickedLetter, seen.blind], [true, other.letter, liked.letter, 1]);
+  assert.ok(seen.reasons.length && seen.votes.length);
+  assert.ok(seen.versions.every((v) => v.band && Array.isArray(v.weak)));
+  const { of, trust } = trustIn('words');
+  assert.ok(of >= 1 && trust < 0.5, `it was wrong ${of} times, so ${trust}`);
+  const lab = describeLab();
+  assert.deepEqual([lab.agreement, lab.disagreements[0].yours, lab.disagreements[0].note], [{ of: 1, same: 0 }, other.label, 'This one is funnier.']);
+  // Taken back, it is open again. Who has looked at the choice of the app no longer chooses blind.
+  chooseVersion(first, null);
+  assert.equal(describeLab().agreement.of, 0);
+  assert.equal(chooseVersion(first, picked).blind, 1);
+  assert.throws(() => chooseVersion(first, 'nobody'), { status: 404 });
+  chooseVersion(first, null);
+  change('UPDATE experiments SET blind = NULL WHERE id = ?', first);
+  assert.equal(showChoice(first).told, true);
+  assert.equal(chooseVersion(first, 'none').blind, 0);
+});
+
+test('a finished video of somebody is never touched, and its copy films only what the change needs', async () => {
+  const a = one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project;
+  const before = JSON.stringify(getProject(a));
+  comfy.log.length = 0;
+  const { id, job } = await startExperiment({ variable: 'camera', base: a, many: 2 });
+  const j = await over(job);
+  assert.equal(j.state, 'done', j.error);
+  assert.equal(JSON.stringify(getProject(a)), before);
+  assert.deepEqual(jobs(), ['clip', 'clip'], 'no picture, and only the clips of version B');
+  const [x, y] = all('SELECT * FROM versions WHERE experiment = ? ORDER BY letter', id).map((v) => getProject(v.project));
+  assert.deepEqual(differences(x, y), ['the movement']);
+  assert.match(y.scenes[0].motion, /The camera (stands still|slowly moves closer)\./);
+  assert.ok(listProjects().length > 3);
+});
+
+test('one version that can not be made does not cost the others', async () => {
+  const a = one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project;
+  const { id, job } = await startExperiment({ variable: 'style', base: a, many: 3 });
+  await until(() => /version B/.test(one('SELECT note FROM jobs WHERE id = ?', job).note ?? ''));
+  comfy.failNext = 'out of memory';
+  const j = await over(job);
+  assert.equal(j.state, 'done', j.error);
+  const x = describeExperiment(id);
+  assert.equal(x.versions.filter((v) => v.error).length, 1);
+  assert.equal(x.versions.filter((v) => v.url).length, 2);
+  assert.deepEqual(new Set(x.versions.flatMap((v) => v.differs)), new Set(['the style']));
+});
+
+test('every change is exactly one difference', async () => {
+  const base = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
+  const more = { voices: [{ name: 'Samantha', voice: 'Samantha' }, { name: 'Thomas', voice: 'Thomas' }], looks: ['cartoon', 'clay', 'anime'], acts: true };
+  for (const [id, v] of Object.entries(VARIABLES)) {
+    if (v.writes || v.locked) continue;
+    const list = choicesFor(id, base, more);
+    assert.ok(list.length >= 2 && list.every((c) => c.label), id);
+    const [x, y] = list.map((c) => copyOf(base, { title: id, change: c.change }));
+    assert.equal(differences(x, y).length, 1, `${id}: ${differences(x, y)}`);
+  }
+  const open = Object.fromEntries((await variablesFor({ mode: 'cartoon', project: base })).map((v) => [v.id, v.not]));
+  assert.deepEqual([open.hook, open.camera, open.pace, open.style], [null, null, null, null]);
+  assert.match(open.voice, /only one voice that may be used/, 'the stand-in has one English voice');
+  assert.match(open.ending, /whole story/);
+  assert.match(open.structure, /whole story/);
+  assert.match(open.delivery, /ElevenLabs/);
+  await assert.rejects(startExperiment({ variable: 'structure', mode: 'cartoon' }), { status: 409 });
+  await assert.rejects(startExperiment({ variable: 'hook', mode: 'gaming' }), { status: 400 });
+});
+
+test('what differs clearly gives a vote, small differences give none, and a draw is a draw', () => {
+  const row = (parts, stops = []) => ({ report: { evidence: {}, score: { stops, parts: Object.entries(parts).map(([id, [points, of]]) => ({ id, most: 10, points, of, criteria: [{ id: 'a', name: 'A thing', points, of, sure: 0.9, why: `${points} of ${of}` }, { id: 'person', points: 5, of: 5, sure: 1, why: 'you' }] })) } } });
+  const [one1, two] = [{ id: 'x', row: row({ look: [9, 10], sound: [5, 5], voice: [0, 0] }) }, { id: 'y', row: row({ look: [4, 10], sound: [4.8, 5], voice: [8, 10] }) }];
+  const votes = votesOf(one1, two);
+  assert.deepEqual(votes.map((v) => [v.aspect, v.chose]), [['look', 'x']], 'the voice was only looked at in one of them');
+  const stops = votesOf(one1, { id: 'z', row: row({ look: [10, 10] }, [{ id: 'twice', name: 'Somebody is there twice' }]) });
+  assert.deepEqual([stops[0].aspect, stops[0].chose, stops[0].weight], ['stops', 'x', 2]);
+  const at = (v) => v.map((o) => ({ first: 'x', second: 'y', ...o }));
+  const half = () => 0.5;
+  const won = decide(['x', 'y'], at([{ aspect: 'look', chose: 'x', weight: 0.8, why: 'Sharper.' }, { aspect: 'sound', chose: 'y', weight: 0.2, why: 'Louder.' }]), half);
+  assert.deepEqual([won.picked, won.reasons.map((r) => [r.text, r.for])], ['x', [['Sharper.', true], ['Louder.', false]]]);
+  assert.equal(decide(['x', 'y'], at([{ aspect: 'look', chose: 'x', weight: 0.5, why: '' }, { aspect: 'sound', chose: 'y', weight: 0.5, why: '' }]), half).picked, null);
+  assert.equal(decide(['x', 'y'], [], half).picked, null);
+  // The same votes count less when they were wrong before.
+  assert.equal(decide(['x', 'y'], at([{ aspect: 'look', chose: 'x', weight: 0.8, why: '' }]), () => 0.1).picked, null);
+  // Every pair comes up once, and neither the first nor the last version always stands in front.
+  let seed = 3;
+  const chance = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const seen = Array.from({ length: 200 }, () => pairsOf(['a', 'b', 'c'], chance));
+  assert.ok(seen.every((p) => p.length === 3 && new Set(p.map((x) => [...x].sort().join())).size === 3));
+  const front = seen.flat().filter((p) => p[0] === 'a').length;
+  assert.ok(front > 150 && front < 250, `${front} of 400`);
+});
+
+test('by itself it tries out the weakest part of a video that nobody has tried anything with', async () => {
+  assert.equal(await nextExperiment(), null, 'versions of an experiment are never tried out again');
+  const project = copyOf(getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project), { title: 'By the Autopilot' });
+  const { saveProject } = await import('../src/storage.js');
+  saveProject({ ...project, from: 'autopilot' });
+  const report = { findings: {}, score: { parts: [{ id: 'editing', points: 4, of: 10 }, { id: 'sound', points: 4, of: 5 }, { id: 'voice', points: 0, of: 0 }] } };
+  add('inspections', { id: 'i1', at: new Date().toISOString(), project: project.id, file: 'x', mode: 'cartoon', title: 'x', by_rules: 1, seconds: 1, report, percent: 55, band: 'weak', critical: 0 });
+  assert.deepEqual(await nextExperiment(), { base: project.id, variable: 'pace', many: 2 });
+});

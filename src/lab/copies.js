@@ -1,0 +1,27 @@
+// The versions of an experiment. Each is a whole video of its own, copied from the same one, with its pictures, clips and voice, and then one
+// thing in it is changed. What stays the same is not made again. The video that it was copied from is never touched.
+import fs from 'node:fs';
+import path from 'node:path';
+import { currentClip, currentPicture, chooseVersion, mediaDir } from '../media.js';
+import * as store from '../storage.js';
+import { applyChange } from './variables.js';
+
+// On a Mac a copied file takes no room until one of the two is changed.
+const copyFolder = (from, to) => { if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true, mode: fs.constants.COPYFILE_FICLONE }); };
+
+// The finished videos, the review and what somebody said belong to the video from before.
+export function copyOf(base, { title, change = {}, lab = null }) {
+  const id = store.newId();
+  const copy = structuredClone(base);
+  for (const key of ['review', 'verdict', 'notice', 'waiting', 'approved', 'wishes']) delete copy[key];
+  Object.assign(copy, { id, title: String(title).slice(0, 80), from: 'lab', lab, exports: [], createdAt: new Date().toISOString() });
+  copyFolder(mediaDir(base.id), mediaDir(id));
+  copyFolder(path.join(store.projectDir(base.id), 'episode'), path.join(store.projectDir(id), 'episode'));
+  // A scene that somebody kept shows its picture and its clip also when the words changed since then. In the copy that has to stay so.
+  for (const [i, s] of base.scenes.entries()) for (const [kind, now] of [['picture', currentPicture], ['clip', currentClip]]) {
+    const file = now(base, s)?.file;
+    if (file && now(copy, copy.scenes[i])?.file !== file) chooseVersion(copy, copy.scenes[i], kind, file);
+  }
+  applyChange(copy, change);
+  return store.saveProject(copy);
+}

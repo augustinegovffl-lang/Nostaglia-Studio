@@ -1,0 +1,115 @@
+// What can be varied in an experiment. Each time it is exactly one thing, so that whatever is better or worse in the end comes from it.
+//
+//   shares   what is made once and is the same in every version: 'film' (every picture and clip, so only the voice and the cut are made
+//            again), 'pictures', or null when every version needs pictures of its own
+//   part     the part of the 100 points that it should change
+//   choices(project, more)   the versions: [{ label, change }], and the first one is always the video as it is
+//
+// change: { options, first, last, camera, seconds, cut, sound, say }, see applyChange.
+import { directionOf } from '../modes.js';
+import { motionOf } from '../production/animation.js';
+import { LIMITS, LOOKS } from '../storyboard.js';
+import { SAID } from '../../public/review-words.js';
+
+const AS_IT_IS = { label: 'As it is', change: {} };
+const round = (n) => Math.round(n * 10) / 10;
+// The looks that are furthest apart come first, because two that are nearly the same show nothing.
+const LOOK_ORDER = ['film3d', 'clay', 'cartoon', 'anime', 'comic', 'painting', 'puppet', 'pixel', 'real', 'film', 'super8', 'camcorder', 'disposable'];
+const CAMERA = { still: 'The camera stands still', 'push in': 'The camera comes closer', follow: 'The camera moves along', 'pull back': 'The camera moves back' };
+
+export const VARIABLES = {
+  hook: { name: 'The first line', about: 'The same story and the same pictures. Only the first sentence is another one.', part: 'hook', shares: 'film', writes: 'openings' },
+  voice: { name: 'The voice', about: 'The same words, said by somebody else.', part: 'voice', shares: 'film', choices: (project, { voices = [] }) => voices.map((v) => ({ label: v.name, change: { options: { voice: v.voice } } })) },
+  delivery: {
+    name: 'How it is said', about: 'The same voice and the same words, in another mood.', part: 'voice', shares: 'film', needs: 'acts',
+    choices: () => [{ ...AS_IT_IS, label: 'As it was planned' }, { label: 'More lively', change: { say: SAID.livelier } }, { label: 'Calm and warm', change: { say: SAID.calmer } }],
+  },
+  pace: {
+    name: 'The cutting', about: 'The same pictures and the same voice, cut faster or with more air.', part: 'editing', shares: 'film', notFilm: true,
+    choices: () => [{ ...AS_IT_IS, label: 'As it was cut' }, { label: 'Faster cuts', change: { cut: -1 } }, { label: 'More air', change: { cut: 1 } }],
+  },
+  sound: {
+    name: 'The sounds', about: 'The same pictures and the same voice, with other sounds around them.', part: 'sound', shares: 'film', notFilm: true,
+    choices: () => [{ ...AS_IT_IS, label: 'All sounds' }, { label: 'Only real recordings', change: { sound: 'real' } }, { label: 'Only the voice', change: { sound: 'off' } }],
+  },
+  camera: {
+    name: 'The camera', about: 'The same scenes, and another movement of the camera.', part: 'animation', shares: 'pictures', planned: true,
+    choices: (project) => { const may = directionOf(project)?.moves ?? Object.keys(CAMERA); return [{ ...AS_IT_IS, label: 'As it was planned' }, ...['still', 'push in', 'follow', 'pull back'].filter((c) => may.includes(c)).map((c) => ({ label: CAMERA[c], change: { camera: c } }))]; },
+  },
+  length: {
+    name: 'How long a scene is', about: 'The same scenes, filmed shorter or longer.', part: 'editing', shares: 'pictures',
+    choices: (project) => { const now = round(project.scenes.reduce((n, s) => n + s.durationSec, 0) / Math.max(1, project.scenes.length)); return [{ ...AS_IT_IS, label: `${now} seconds` }, ...[Math.max(2, round(now - 1.5)), Math.min(LIMITS.maxDuration, round(now + 1))].filter((n) => Math.abs(n - now) >= 0.5).map((n) => ({ label: `${n} seconds`, change: { seconds: n } }))]; },
+  },
+  style: {
+    name: 'The style', about: 'The same story, painted and filmed in another look.', part: 'look', shares: null, notFilm: true,
+    choices: (project, { looks = [] }) => [{ ...AS_IT_IS, label: LOOKS[project.options.look].label }, ...LOOK_ORDER.filter((id) => id !== project.options.look && looks.includes(id)).map((id) => ({ label: LOOKS[id].label, change: { options: { look: id } } }))],
+  },
+  reference: {
+    name: 'How characters stay the same', about: 'Every scene copies one clean picture of the character, or only reads how they look.', part: 'character', shares: null, planned: true, notFilm: true,
+    choices: () => [{ label: 'Copied from one clean picture', change: { options: { sameLook: true } } }, { label: 'Only described in words', change: { options: { sameLook: false } } }],
+  },
+  // These two only show in a whole story, and whole stories are not made yet.
+  ending: { name: 'The ending', about: 'The same story with another last line.', part: 'story', shares: 'film', writes: 'endings', whole: true },
+  structure: { name: 'How the story is built', about: 'The same idea, told in another way.', part: 'story', shares: null, whole: true, locked: true },
+};
+
+// What makes no sense for a video, in one sentence, or null. more: { voices, acts, gemma, looks }
+export function whyNotVary(id, project, more = {}) {
+  const v = Object.hasOwn(VARIABLES, id) ? VARIABLES[id] : null;
+  if (!v) return 'That can\'t be varied.';
+  if (v.whole && (v.locked || project?.later?.length)) return 'This only shows in a whole story, and for now the Lab makes tests of a few seconds.';
+  if (v.writes && more.gemma === false) return 'The free writer (Gemma) is not on this Mac, and it would have to write the other lines.';
+  if (id === 'voice' && (more.voices?.length ?? 2) < 2) return 'There is only one voice that may be used. Allow the ones from ElevenLabs that your plan includes, or install another one.';
+  if (v.needs === 'acts' && !more.acts) return 'Only the voices from ElevenLabs can say a line in another mood. They are not allowed for the Autopilot right now.';
+  if (!project) return null;
+  if (v.notFilm && LOOKS[project.options.look]?.stage) return 'The page draws this kind of video itself, so this can\'t be varied.';
+  if (v.planned && !project.scenes.every((s) => s.plan)) return 'This only works for a story that the app planned scene by scene.';
+  if (['voice', 'delivery', 'hook'].includes(id) && !project.scenes.some((s) => s.narration?.trim())) return 'Nobody says anything in this video.';
+  return null;
+}
+
+// Makes the one change in a copy of the video.
+export function applyChange(project, change) {
+  const { options, first, last, camera, seconds, cut, sound, say } = change;
+  if (options) Object.assign(project.options, options);
+  const spoken = project.scenes.filter((s) => s.narration?.trim());
+  if (first !== undefined) spoken[0].narration = first;
+  if (last !== undefined) spoken.at(-1).narration = last;
+  for (const s of project.scenes) {
+    if (camera !== undefined && s.plan) {
+      s.plan = { ...s.plan, camera, why: 'the experiment asks for it' };
+      s.motion = motionOf(s.plan, { firstPerson: project.options.firstPerson, names: s.plan.who });
+    }
+    if (seconds !== undefined) s.durationSec = seconds;
+    if (say !== undefined) s.say = say;
+    if (cut !== undefined) s.edit = { ...s.edit, cut };
+    if (sound !== undefined) s.edit = { ...s.edit, sound };
+  }
+  return project;
+}
+
+// The versions that there can be of a video. One that would change nothing in it, such as a still camera where it stands still already, is
+// left out.
+export const choicesFor = (id, project, more = {}) => VARIABLES[id].choices(project, more).filter(({ change }, i) => i === 0 || differences(project, applyChange(structuredClone(project), change)).length > 0);
+
+// Everything that is different between two versions, by name. Whoever compares them has to know that it is one thing and no more.
+const WHAT = {
+  first: 'the first line', last: 'the last line', words: 'the words', pictures: 'what is painted', movement: 'the movement', seconds: 'how long the scenes are', cut: 'the cutting', sound: 'the sounds', say: 'how it is said', look: 'the style', voice: 'the voice', sameLook: 'how characters stay the same', scenes: 'the number of scenes',
+};
+export function differences(a, b) {
+  const found = new Set();
+  for (const key of new Set([...Object.keys(a.options), ...Object.keys(b.options)])) if (JSON.stringify(a.options[key] ?? null) !== JSON.stringify(b.options[key] ?? null)) found.add(WHAT[key] ?? key);
+  if (a.scenes.length !== b.scenes.length) return [...found, WHAT.scenes];
+  const spoken = a.scenes.map((s, i) => (s.narration?.trim() ? i : -1)).filter((i) => i >= 0);
+  a.scenes.forEach((x, i) => {
+    const y = b.scenes[i];
+    if (x.narration !== y.narration) found.add(i === spoken[0] ? WHAT.first : i === spoken.at(-1) ? WHAT.last : WHAT.words);
+    if (x.visual !== y.visual) found.add(WHAT.pictures);
+    if (x.motion !== y.motion || x.still !== y.still) found.add(WHAT.movement);
+    if (x.durationSec !== y.durationSec) found.add(WHAT.seconds);
+    if ((x.edit?.cut ?? 0) !== (y.edit?.cut ?? 0)) found.add(WHAT.cut);
+    if ((x.edit?.sound ?? null) !== (y.edit?.sound ?? null)) found.add(WHAT.sound);
+    if ((x.say ?? null) !== (y.say ?? null)) found.add(WHAT.say);
+  });
+  return [...found];
+}
