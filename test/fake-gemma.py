@@ -67,11 +67,16 @@ def answer(prompt, text):
         return "\n".join(f"{n}. {line}" for n, line in enumerate(read(text).get("openings", []), 1)) or "None."
     if "You write the last line of very short stories" in prompt:  # "endings" in the answer
         return "\n".join(f"{n}. {line}" for n, line in enumerate((read(text) or {}).get("endings", []), 1)) or "None."
+    if "You write the last line of short videos" in prompt:  # "lasts" in the answer: other last lines for a story
+        return "\n".join(f"{n}. {line}" for n, line in enumerate((read(text) or {}).get("lasts", []), 1)) or "None."
     if "Answer with one number, 1 or 2." in prompt:  # which of two texts it likes more: the one with a word from "likes" in it, or the longer one
         one, two = [part.lower() for part in re.split(r"^\w+ 2: ", re.split(r"^\w+ 1: ", prompt, flags=re.M)[1], flags=re.M)]
         given = read(text) or {}
         score = lambda part: (sum(word in part for word in given.get("likes", [])), len(part))
         return "1" if score(one) >= score(two) else "2"
+    if "Does the last sentence" in prompt:  # does it touch anybody, when it has a word from "touching", and is it true, without one from "untrue"
+        last, given = prompt.split("\n\nDoes the last sentence")[0].rsplit("\n- ", 1)[1], read(text) or {}
+        return "Yes" if any(word in last for word in given.get("touching", [])) or "true for this story" in prompt and not any(word in last for word in given.get("untrue", [])) else "No"
     if "You hear the words of one video." in prompt:  # would anybody watch it to the end: not one with words from "dull" in it
         dull = any(words in prompt for words in (read(text) or {}).get("dull", []))
         return "Yes" if dull == ("only a list" in prompt) else "No"

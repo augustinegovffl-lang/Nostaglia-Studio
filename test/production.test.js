@@ -244,6 +244,7 @@ test('of several stories the one is made that somebody who hears only their line
       return { story: take(drafts[n]), found: bad.includes(n) ? [{ text: 'wrong' }] : [] };
     };
     const listen = async ({ user, which }) => {
+      if (/Does the last sentence/.test(user)) return null; // see ending.test.js
       read.push(user);
       const order = user.split('\n\n').map((t) => t.match(/calls it a tie|gives him the cup|carries him home/)[0]);
       if (!which) return `Order: ${[likes, ...order.filter((o) => o !== likes)].map((o) => 'ABC'[order.indexOf(o)]).join(', ')}\nWhy: x`;
@@ -255,7 +256,7 @@ test('of several stories the one is made that somebody who hears only their line
   };
   for (const likes of ['calls it a tie', 'gives him the cup', 'carries him home']) for (const sure of [true, false]) assert.match((await ending(likes, { sure })).last, new RegExp(likes));
   const { steps, read } = await ending('gives him the cup');
-  assert.deepEqual(steps, ['Thinking of five ways to tell it', 'Writing story 1 of 3', 'Writing story 2 of 3', 'Writing story 3 of 3', 'Choosing the best story', 'Planning the scenes']);
+  assert.deepEqual(steps, ['Thinking of five ways to tell it', 'Writing story 1 of 3', 'Writing story 2 of 3', 'Writing story 3 of 3', 'Choosing the best story', 'Looking for a better last line', 'Planning the scenes']);
   assert.equal(read.length, 6, 'every two of them, once in each order');
   assert.ok(read[0].indexOf('calls it a tie') < read[0].indexOf('gives him the cup') && read[1].indexOf('calls it a tie') > read[1].indexOf('gives him the cup'));
   assert.doesNotMatch(read[0], /Want:|surprised, happy/, 'without the plans');
@@ -965,7 +966,7 @@ test('a planned video keeps its story, and every scene knows how it starts and e
   assert.equal(p.notice, null);
   assert.deepEqual([p.title, p.story.who.name, p.story.want, p.story.found], ['The Last Runner', 'Otto', 'to cross one finish line, just once', []]);
   const asked = wasAsked();
-  assert.equal(asked.length, 13, 'three stories, each told to somebody who listens, every two of them in both orders, and the storyboard');
+  assert.equal(asked.length, 15, 'three stories, each told to somebody who listens, every two of them in both orders, the last line twice, and the storyboard');
   assert.equal(tools.loaded(), 1, 'the model stays loaded for all of them');
   assert.doesNotMatch(asked[1], /finish line, just once/, 'whoever listens never sees the plan');
   assert.match(asked[6], /only one of them is made[^]*Story A\n1\. Nobody had told Otto[^]*Story B\n1\. Nobody/);
@@ -1030,7 +1031,7 @@ test('a writer that stops after the plan gets it back and writes the lines for i
   tools.asked();
   const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
   const asked = wasAsked();
-  assert.equal(asked.length, 16, 'three times the plan, its lines and somebody who listens, then the choice in pairs and the storyboard');
+  assert.equal(asked.length, 18, 'three times the plan, its lines and somebody who listens, then the choice in pairs, the last line twice and the storyboard');
   assert.match(asked[1], /The plan is finished and stays as it is:\nTitle: The Last Runner\nWho: Otto = [^]*\n\nNow write exactly 4 lines for it/);
   assert.doesNotMatch(asked[1], /Write the plan/, 'or it writes the plan once more');
   assert.deepEqual([p.story.who.name, p.story.found, p.scenes.map((s) => s.narration)], ['Otto', [], SNAIL.shots.map((s) => s.line)]);

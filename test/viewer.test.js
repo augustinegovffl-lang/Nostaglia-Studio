@@ -34,7 +34,7 @@ async function write(idea) {
     assert.ok(Date.now() < end, 'it never came to rest');
   }
   const [project, asked] = [await call('GET', `/projects/${id}`), tools.asked()];
-  return { title: project.title, others: project.others.map((o) => o.title), told: asked.some((q) => q.includes(QUESTIONS.list.wish)), read: asked.filter((q) => q.includes('You hear the words of one video.')).length, steps: [...steps] };
+  return { title: project.title, others: project.others.map((o) => o.title), told: asked.some((q) => q.includes(QUESTIONS.list.wish)), read: asked.filter((q) => Object.values(QUESTIONS).some(({ ask }) => q.includes(ask))).length, steps: [...steps] };
 }
 
 test('when all three stories are dull, another one is written, and the writer hears what was missing', async () => {
