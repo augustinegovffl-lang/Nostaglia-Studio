@@ -7,7 +7,8 @@ import { PICTURE } from './comfy.js';
 import { cropPicture, ENDING } from './film.js';
 import { addVersion, fitting, keptOf, mediaDir, mediaOf, openAgain } from './shot-files.js';
 import { assetsKey } from './assets.js';
-import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
+import { compositeKey } from './composite/film.js';
+import { clipKey, fingerprint, isComposite, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
 import { currentTake, isNarrated, needsTake } from './narration.js';
 import { canPerform } from './elevenlabs.js';
 import { saidKey } from './takes.js';
@@ -155,10 +156,11 @@ export function stageSeconds(project, scene) {
   return Math.max(words, MOMENT_SECONDS[scene.stage?.moment] || 0, scene === project.scenes.at(-1) ? ENDING : 0);
 }
 const drawnKey = (project, scene) => stageKey(scene, project.options, project.cast, stageSeconds(project, scene));
+const keyOfDrawn = (project, scene) => (isComposite(project.options) ? compositeKey(project, scene) : drawnKey(project, scene));
 
 // A still shot is a picture that the app zooms. 3D shots always move. A photo of a real person is
 // only ever zoomed, so nobody is shown doing something they never did.
-export const isStill = (project, scene) => !isStage(project.options) && (scene.still || (isScenes(project.options) ? showsSomebodyReal(project, scene) : currentPicture(project, scene)?.person === true));
+export const isStill = (project, scene) => !isStage(project.options) && !isComposite(project.options) && (scene.still || (isScenes(project.options) ? showsSomebodyReal(project, scene) : currentPicture(project, scene)?.person === true));
 
 // What a clip starts on and ends on: { start, before, next }. In one long take it starts on the last frame of the clip before and
 // ends on the picture of the next scene, so there is no jump. Null while the clip before is missing.
@@ -181,9 +183,9 @@ const keyOfClip = (project, scene) => {
 export function currentClip(project, scene) {
   const kept = keptOf(project, scene.id, 'clip');
   if (kept) return kept;
-  if (isStage(project.options)) {
+  if (isStage(project.options) || isComposite(project.options)) {
     const m = mediaOf(project, scene.id);
-    const key = drawnKey(project, scene);
+    const key = keyOfDrawn(project, scene);
     return fitting(m.clips, m.clip, (v) => v.key === key);
   }
   const key = keyOfClip(project, scene);
@@ -199,7 +201,9 @@ export function chooseVersion(project, scene, kind, file) {
   if (!version) return false;
   openAgain(project, scene.id);
   m[kind] = file;
-  if (isStage(project.options)) version.key = drawnKey(project, scene);
+  // A scene of somebody's own files goes back to how everything stood in it back then.
+  if (isComposite(project.options)) scene.composite = structuredClone(version.settings);
+  if (isStage(project.options) || isComposite(project.options)) version.key = keyOfDrawn(project, scene);
   else if (kind === 'picture') version.key = keyOfPicture(project, scene);
   else version.key = keyOfClip(project, scene);
   return true;
@@ -228,7 +232,7 @@ export function dropUnusedMedia(project, needed = new Set()) {
 export const filmKey = (project, { preview = false } = {}) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
   project.scenes.map((s) => [(preview || isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, (preview || isStill(project, s)) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : []),
     // How a line is said, what was wished for in the review, and how a planned scene begins and moves.
-    ...(s.say || s.edit ? [s.say ?? '', s.edit ?? null] : []), ...(s.plan ? [s.plan.place, (preview || isStill(project, s)) && s.plan.camera] : [])]),
+    ...(s.say || s.edit ? [s.say ?? '', s.edit ?? null] : []), ...(s.plan ? [s.plan.place, (preview || isStill(project, s)) && s.plan.camera] : []), ...(s.sayAt !== undefined ? [s.sayAt] : [])]),
   voiceNow(project), project.options.pitch, project.options.captions, project.options.effects, ...(couldSpeakBetter(project) ? ['a better voice'] : []),
   ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file, ...(needsTake(project) ? ['a better take'] : []),
 ));
@@ -248,10 +252,11 @@ function describeScene(project, scene, url) {
 // What the page needs to show for each shot.
 export function describeMedia(project) {
   if (isFilm(project.options)) return describeEpisode(project);
+  const composed = isComposite(project.options);
   return Object.fromEntries(project.scenes.map((scene) => {
     const m = mediaOf(project, scene.id);
     const url = (v) => v && `/files/${project.id}/media/${v.file}`;
-    const stage = isStage(project.options);
+    const stage = isStage(project.options) || composed;
     const still = isStill(project, scene);
     const picture = stage ? null : currentPicture(project, scene);
     const clip = currentClip(project, scene);
@@ -267,7 +272,7 @@ export function describeMedia(project) {
       ...(isScenes(project.options) && describeScene(project, scene, url)),
       waits: project.options.kind !== 'nostalgia' && !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
-      clips: stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
+      clips: composed ? m.clips.map((v) => ({ file: v.file, current: v === clip, url: url(v), createdAt: v.createdAt })) : stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
       recording: url(m.recording),
       take: isNarrated(project.options) ? url(currentTake(project, scene)) : null,
     }];

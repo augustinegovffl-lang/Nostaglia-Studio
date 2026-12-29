@@ -131,6 +131,21 @@ export const placeByReaction = (scenes) => (lines, clips) => {
   return { at, last: until ? Math.max(clips.at(-1), until + AFTER - beforeLast) : clips.at(-1) };
 };
 
+// The same for scenes that somebody put together themselves: every line begins when they said, or half a second into its scene.
+export const placeAsSet = (scenes) => (lines, clips) => {
+  let scene = 0;
+  let free = 0;
+  const at = lines.map((voice, i) => {
+    const start = voice ? Math.max(scene + (scenes[i].sayAt ?? 0.5), free) : null;
+    if (voice) free = start + voice + 0.2;
+    scene += clips[i];
+    return start;
+  });
+  const until = Math.max(0, ...at.map((start, i) => (start === null ? 0 : start + lines[i])));
+  const beforeLast = clips.slice(0, -1).reduce((n, s) => n + s, 0);
+  return { at, last: until ? Math.max(clips.at(-1), until + 0.3 - beforeLast) : clips.at(-1) };
+};
+
 // ---------- Writing ----------
 const listed = (all) => Object.entries(all).map(([id, c]) => `${id} (${(c.label ?? c).toLowerCase()})`).join(', ');
 export function sceneWriterPrompt({ idea, count, seconds: each, uses = [], opening = false, words = 0, brief }) {

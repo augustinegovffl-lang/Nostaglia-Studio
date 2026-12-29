@@ -6,13 +6,14 @@
 //
 // They are kept in profile.assets: { id, kind, name, original: [{ file, name, bytes, sha256 }], width, height, alpha, box, foot, ... }.
 //   kind: picture, sheet, sequence, clip or model.   box, foot: in parts of the picture, see measureAlpha in imports.js.
-//   grid: of a sheet.   frames, seconds, fps, loop: of what moves.   made: the working copy.   away: since when somebody has put it aside.
+//   grid: of a sheet.   frames, seconds, fps, loop: of what moves.   made: the working copy.   shown: a copy of a picture that not every browser can
+//   open.   away: since when somebody has put it aside.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { groupFiles, measurePicture, readClip, readSequence, readSheet, thumbOf } from './imports.js';
+import { convertPicture, formatOf, groupFiles, measurePicture, readClip, readSequence, readSheet, thumbOf } from './imports.js';
 import { createProfile, listProfiles, needProfile, profileDir, saveProfile, TYPES } from './library.js';
 import { dataDir, isValidId, newId, readJson, writeJson } from './storage.js';
 
@@ -139,6 +140,7 @@ async function work(asset, dir) {
       const { sheet, ...is } = found;
       for (const key of ['made', 'frames', 'seconds', 'fps', 'loop']) delete asset[key];
       Object.assign(asset, is, asset.placed && { foot: asset.placed });
+      if (formatOf(from[0]).format === 'heic') { asset.shown ??= 'shown.png'; await convertPicture(from[0], path.join(dir, asset.shown)); }
     }
   }
   if (asset.kind !== 'picture') {
@@ -230,7 +232,7 @@ export function copyAsset(projectDir, profileId, id) {
   const { away, ...asset } = needAsset(profile, id);
   const [from, to] = [assetDir(profileId, id), kitDir(projectDir, id)];
   fs.mkdirSync(to, { recursive: true });
-  const wanted = [...(['picture', 'model'].includes(asset.kind) ? asset.original.map((o) => o.file) : []), asset.made?.file, asset.made?.list, asset.thumb].filter(Boolean);
+  const wanted = [...(['picture', 'model'].includes(asset.kind) ? asset.original.map((o) => o.file) : []), asset.shown, asset.made?.file, asset.made?.list, asset.thumb].filter(Boolean);
   for (const file of wanted) if (!fs.existsSync(path.join(to, file))) fs.copyFileSync(path.join(from, file), path.join(to, file), fs.constants.COPYFILE_FICLONE);
   return { ...describe(asset), from: { id: profile.id, name: profile.name, type: profile.type }, tall: profile.tall ?? USUAL_TALL[profile.type] };
 }
@@ -240,7 +242,7 @@ export function showAsset(asset, base) {
   const url = (file) => (file ? `${base}/${asset.id}/${file}` : null);
   return {
     ...asset, thumbUrl: url(asset.thumb),
-    urls: { original: url(asset.original[0].file), ...(asset.made && { frames: url(asset.made.file), list: url(asset.made.list) }) },
+    urls: { original: url(asset.original[0].file), ...(asset.shown && { shown: url(asset.shown) }), ...(asset.made && { frames: url(asset.made.file), list: url(asset.made.list) }) },
     bytes: asset.original.reduce((n, o) => n + o.bytes, 0),
   };
 }

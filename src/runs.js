@@ -12,10 +12,11 @@ import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, wh
 import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
 import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
+import { drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
 import { filmRate, smoothInPlace } from './smooth.js';
 import { keepSizes, measureSizes } from './sizes.js';
-import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
+import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isComposite, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { tasteFor } from './autopilot/taste.js';
@@ -44,7 +45,7 @@ import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly, spreadLines, wordsFromLetters } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
-import { isScenes, placeByReaction, setStarts } from './direct.js';
+import { isScenes, placeAsSet, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
 import { readDirection, reactionAt } from '../public/scene-words.js';
 import { inWords } from '../public/review-words.js';
@@ -64,7 +65,8 @@ class MadeRoom extends Error {}
 // whose id comes as sceneId. fix: everything that somebody noted in the review, and then the video once more. sheet: the clean picture of
 // a character or a place, whose id comes as sceneId. look: the second pair of eyes goes through the scenes, see src/eyes.js.
 // meeting: one step of a meeting that is seen through the viewer's own eyes, see src/encounter/film.js. The step comes as sceneId.
-const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look', 'meeting'];
+// layers: a scene of somebody's own files as two films, everybody with transparency and the background alone, for another program.
+const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look', 'meeting', 'layers'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -143,13 +145,17 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (draft !== null && !(kind === 'write' && Number.isInteger(draft) && (project.drafts?.all[draft] || project.before?.[draft - EARLIER]))) throw Object.assign(new Error('That story is not there any more.'), { status: 409 });
   if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
   if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
-  if (['picture', 'clip'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
+  if (['picture', 'clip', 'layers'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
     throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
   }
   if (kind === 'take') checkTake(project, sceneId);
   if (kind === 'meeting') checkMeeting(project, sceneId);
   if (kind === 'look' && !canLook()) throw Object.assign(new Error('The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
   if (kind === 'look' && !unseen(project, { pictures: only === true }).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
+  if (isComposite(project.options)) {
+    if (!['video', 'preview', 'clip', 'join', 'voice', 'fix', 'layers'].includes(kind)) throw Object.assign(new Error('Nothing in this video is painted or written by the app, so there is nothing to make again. Change it in the scene itself.'), { status: 409 });
+    for (const s of project.scenes.filter((x) => !['clip', 'layers'].includes(kind) || x.id === sceneId)) { const why = whyNotHere(project, s); if (why) throw Object.assign(new Error(project.scenes.length > 1 ? `Scene ${project.scenes.indexOf(s) + 1}: ${why}` : why), { status: 409 }); }
+  } else if (kind === 'layers') throw Object.assign(new Error('This video has no separate layers.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
   if (kind === 'sheet' && !isDrawnHere(needAsset(project, sceneId))) throw Object.assign(new Error('This is your own picture, so the app doesn\'t draw it.'), { status: 400 });
   if (!hasPreview(project)) {
@@ -375,6 +381,7 @@ async function work(run) {
   }
   if (run.kind === 'fix') await fix(run);
   if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
+  if (isComposite(store.getProject(run.projectId).options)) return makeComposite(run);
   if (run.kind === 'take') return filmTake(run);
   if (run.kind === 'meeting') return meet(run);
   if (run.kind === 'sizes') return trySizes(run);
@@ -1839,6 +1846,70 @@ async function drawShot(run, sceneId) {
   });
 }
 
+// ---------- Scenes of somebody's own files ----------
+// The page draws every picture of them, see src/composite/film.js, so no AI model is needed. Only words are said by a voice, when there are any.
+async function makeComposite(run) {
+  if (run.kind === 'voice') { await speak(run); if (run.mute) throw new Error(run.unspoken || 'The voice did not work.'); return; }
+  if (run.kind === 'layers') return makeLayers(run);
+  const only = run.kind === 'clip' ? run.sceneId : null;
+  // Look again after every scene, so what somebody moves in the page along the way is picked up.
+  while (run.kind !== 'join') {
+    letBy(run);
+    const project = change(run, () => {});
+    const todo = project.scenes.filter((s) => (only ? s.id === only && !run.done : !currentClip(project, s)));
+    run.total = run.done + todo.length;
+    const left = todo.reduce((n, s) => n + secondsOf(s), 0) * usual('composite');
+    Object.assign(run, { secondsLeft: Number.isFinite(left) ? left : null, estimatedAt: Date.now() });
+    if (!todo.length) break;
+    await composeScene(run, todo[0].id);
+    run.done += 1;
+  }
+  if (only) return;
+  await speak(run);
+  await join(run);
+  change(run, dropUnusedKit);
+}
+async function composeScene(run, sceneId) {
+  const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
+  const target = path.join(mediaDir(run.projectId), file);
+  const project = store.getProject(run.projectId);
+  const scene = structuredClone(project.scenes[position(project, sceneId)]);
+  run.workingOn = { sceneId, what: 'clip' };
+  run.step = project.scenes.length > 1 ? `Drawing scene ${position(project, sceneId) + 1} of ${project.scenes.length}` : 'Drawing your scene';
+  const started = Date.now();
+  let facts = null;
+  const { seconds } = await drawScene(project, scene, target, { check: check(run), onProgress: (part) => { run.part = part; }, measured: (found) => { facts = found; } });
+  run.part = 0;
+  remember('composite', (Date.now() - started) / 1000 / seconds);
+  const seen = await watched(target);
+  change(run, (p) => {
+    const now = p.scenes.find((s) => s.id === sceneId);
+    // It is kept with exactly what it was made of, also when somebody has moved something meanwhile. Then it is one of the versions.
+    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), createdAt: new Date().toISOString() }, neededFiles(p));
+    else fs.rmSync(target, { force: true });
+  });
+}
+// Two films of one scene that fit onto each other exactly: everybody alone, with transparency, and the background alone.
+async function makeLayers(run) {
+  const project = store.getProject(run.projectId);
+  const scene = project.scenes[position(project, run.sceneId)];
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const dir = path.join(store.projectDir(project.id), 'exports');
+  run.total = 2;
+  const made = [];
+  for (const [only, file, name] of [['things', `layer-${stamp}-characters.mov`, 'Characters and things, with transparency'], ['place', `layer-${stamp}-background.mp4`, 'Background']]) {
+    run.step = only === 'things' ? 'Drawing everybody without the background' : 'Drawing the background alone';
+    const { seconds } = await drawScene(project, scene, path.join(dir, file), { check: check(run), onProgress: (part) => { run.part = part; }, only });
+    run.part = 0;
+    run.done += 1;
+    made.push({ file, name, url: `/files/${project.id}/exports/${file}`, bytes: fs.statSync(path.join(dir, file)).size, seconds });
+  }
+  change(run, (p) => {
+    for (const old of p.layers?.files ?? []) fs.rmSync(path.join(dir, old.file), { force: true });
+    p.layers = { sceneId: scene.id, files: made, createdAt: new Date().toISOString() };
+  });
+}
+
 // The second pair of eyes goes through every scene that it has not seen yet. The picture and the video model are put away first, because
 // this Mac's memory is not large enough for all of them.
 async function lookCloser(run) {
@@ -1913,7 +1984,7 @@ async function makeEpisode(run) {
 }
 
 // Nobody says anything and there is no music, so only the wind, the steps and the waves are heard.
-const onlyWorld = (project) => !project.music && !(isQuick(project.options) && project.options.tune !== 'none') && !project.scenes.some((s) => currentSpeech(project, s));
+const onlyWorld = (project) => !isComposite(project.options) && !project.music && !(isQuick(project.options) && project.options.tune !== 'none') && !project.scenes.some((s) => currentSpeech(project, s));
 // Who speaks in a finished video, and why it isn't the chosen voice.
 const speakerIn = (project) => { const voice = voiceNow(project); return voice && { name: nameOf(voice), ...(isEleven(voice) ? { credits: project.voiceCredits || 0 } : { free: true }) }; };
 function steppedIn({ spare, options }) {
@@ -2019,11 +2090,12 @@ async function join(run) {
     },
   };
   const rates = edit || isStage(options) ? [] : await Promise.all(project.scenes.map(async (s, i) => (isStill(project, s) ? null : (await probe(at(clips[i]))).fps)));
+  const own = isComposite(options);
   const { warnings, seconds, plain, starts, sounds } = edit ? await cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]), preview)) }) : await joinFilm({
     ...how,
     fps: filmRate(rates),
-    ...((narrated || scened) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: scened ? placeByReaction(project.scenes) : placeLines, captions: scened } }),
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), fps: rates[i], still: isStill(project, scene), ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
+    ...((narrated || scened || own) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: own ? placeAsSet(project.scenes) : scened ? placeByReaction(project.scenes) : placeLines, captions: scened || own } }),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), fps: rates[i], still: isStill(project, scene), ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened || own ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: isQuick(options),
     effects: options.effects,
   });

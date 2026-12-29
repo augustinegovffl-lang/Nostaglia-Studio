@@ -1,0 +1,151 @@
+// Scenes that somebody puts together from their own files: a background, and characters, vehicles and objects in front of it, see
+// public/composite. The page draws every picture of them, and nothing here thinks up anything: what comes out is what somebody brought and
+// where they put it. No AI model has any part in it.
+//
+// Such a video has options.kind 'composite'. Each of its scenes keeps what it is made of in scene.composite, see public/composite/plan.js, and
+// the video keeps its own copies of the files in its kit: project.kit[id of the file].
+import fs from 'node:fs';
+import path from 'node:path';
+import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
+import { drawClip } from '../draw.js';
+import { FILM, videoCodec } from '../film.js';
+import { readClip } from '../imports.js';
+import { needProfile } from '../library.js';
+import { addVersion, mediaDir, mediaOf } from '../shot-files.js';
+import { copyAsset, kitDir } from '../shelf.js';
+import { newId, projectDir, saveProject } from '../storage.js';
+import { fingerprint, isComposite, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+// width, height, pictures a second, and how many moments each picture is the average of, so that what moves is soft where it moves. Twice the
+// pictures of a usual film, because everything in it can be drawn at every moment. NOSTALGIA_SCENES, for the tests: smaller ones.
+const size = () => { const [width, height, fps, passes] = (process.env.NOSTALGIA_SCENES || `${FILM.width}x${FILM.height}x48x6`).split('x').map(Number); return { width, height, fps, passes }; };
+
+// ---------- What a video has ----------
+// Its own copy of a file from the library. Gives what the scene needs to know about it. again: bring the copy up to date.
+export function bringAsset(project, profileId, assetId, { again = false } = {}) {
+  project.kit ??= {};
+  if (!project.kit[assetId] || again) project.kit[assetId] = copyAsset(projectDir(project.id), profileId, assetId);
+  return project.kit[assetId];
+}
+// A film that no profile has, such as a clip that a video model made. It becomes a background like any other.
+export async function bringFilm(project, file, { name = 'Film' } = {}) {
+  const id = newId().slice(0, 8);
+  const dir = kitDir(projectDir(project.id), id);
+  fs.mkdirSync(dir, { recursive: true });
+  const kept = `original-${path.basename(file).replace(/[^\w.-]+/g, '-')}`;
+  fs.copyFileSync(file, path.join(dir, kept), fs.constants.COPYFILE_FICLONE);
+  const found = await readClip(path.join(dir, kept), { dir, name: 'made' });
+  project.kit = { ...project.kit, [id]: { id, kind: 'clip', name, original: [{ file: kept, name: path.basename(file), bytes: fs.statSync(file).size }], loop: 'once', ...found } };
+  return project.kit[id];
+}
+// The one of a profile that somebody means when they only say who: the newest that is not put aside.
+export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;
+
+// A new video with one scene in it. uses: [{ profile, asset }], asset can be left out. background: { profile, asset } from the library,
+// { file, seconds } for a film on the disk, or { colour }.
+export async function createComposite({ title = 'My scene', uses = [], background = null, seconds = null } = {}) {
+  const now = new Date().toISOString();
+  const project = { id: newId(), title: String(title).slice(0, 80), idea: String(title).slice(0, 300), options: sanitizeOptions({ kind: 'composite', captions: false }), scenes: [], cast: {}, exports: [], mode: 'composite', kit: {}, createdAt: now };
+  const scene = blankScene();
+  try {
+    if (background?.file) {
+      const film = await bringFilm(project, background.file);
+      scene.background = { asset: film.id, loop: background.loop ?? 'once' };
+      scene.seconds = seconds ?? background.seconds ?? film.seconds;
+    } else if (background?.profile) {
+      const asset = background.asset ?? usualAsset(needProfile(background.profile))?.id;
+      if (!asset) throw fail(`${needProfile(background.profile).name} has no picture or film yet.`);
+      const film = bringAsset(project, background.profile, asset);
+      scene.background = { asset };
+      if (film.seconds) scene.seconds = film.seconds;
+    } else if (background?.colour) scene.background = { colour: background.colour };
+    if (seconds) scene.seconds = seconds;
+    for (const { profile, asset } of uses) {
+      const who = needProfile(profile);
+      const one = asset ?? usualAsset(who)?.id;
+      if (!one) throw fail(`${who.name} has no file for scenes yet. Add one in the library first.`);
+      scene.things.push(placeNew(scene, bringAsset(project, profile, one)));
+    }
+  } catch (err) {
+    fs.rmSync(projectDir(project.id), { recursive: true, force: true });
+    throw err;
+  }
+  project.scenes = sanitizeScenes([{ title: 'Scene 1', composite: cleanScene(scene) }]);
+  return saveProject(project);
+}
+
+// Why a scene can't be made here, in one sentence, or null.
+export function whyNotHere(project, scene) {
+  const c = scene.composite;
+  if (!c) return 'This scene has nothing in it yet.';
+  const missing = [c.background.asset, ...c.things.map((t) => t.asset)].filter((id) => id && !project.kit?.[id]);
+  if (missing.length) return 'A file of this scene is missing. Choose it once more from the library.';
+  if (!c.background.asset && !c.things.length) return 'Choose a background, or put somebody into the scene first.';
+  return null;
+}
+
+// ---------- Drawing it ----------
+export const secondsOf = (scene) => scene.composite?.seconds ?? scene.durationSec;
+const filesOf = (project, { background, things }) => [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => { const a = project.kit?.[id]; return a && [id, a.made?.file ?? a.original[0].file, a.box, a.foot, a.loop, a.wheels, a.eyes, a.parts]; });
+export const compositeKey = (project, scene) => fingerprint('composite 1', cleanScene(scene.composite), filesOf(project, cleanScene(scene.composite)));
+const jobOf = (project, scene) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: plan, compositionKey: `${project.id} ${scene.id}` }; };
+
+// only: 'things' for everybody without the background, with transparency, and 'place' for the background alone.
+const SEE_THROUGH = ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
+export async function drawScene(project, scene, target, { check = () => {}, onProgress = () => {}, only = 'all', measured = null, codec = null, ...wanted } = {}) {
+  const { width, height, fps, passes } = { ...size(), ...wanted };
+  const why = whyNotHere(project, scene);
+  if (why) throw fail(why, 409);
+  const seconds = secondsOf(scene);
+  const clear = only === 'things';
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  await drawClip({ ...jobOf(project, scene), only, clear, passes, seconds, frames: Math.max(1, Math.round(seconds * fps)), fps, first: 0, width, height, ...(clear && { png: true }), measured }, target,
+    { check, onProgress, codec: codec ?? (clear ? SEE_THROUGH : [...await videoCodec('master'), '-pix_fmt', 'yuv420p']) });
+  return { seconds, fps };
+}
+// One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
+export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null } = {}) {
+  let left = Math.max(0, at);
+  let scene = project.scenes.find((s) => s.id === sceneId) ?? null;
+  if (!scene) for (const s of project.scenes) { scene = s; if (left < secondsOf(s) - 1e-6) break; if (s !== project.scenes.at(-1)) left -= secondsOf(s); }
+  const why = whyNotHere(project, scene);
+  if (why) throw fail(why, 409);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const fps = 1000;
+  await drawClip({ ...jobOf(project, scene), only, clear: only === 'things', passes: 1, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
+  return target;
+}
+
+// Every finished film of a scene is a version of its clip, with everything that it was made with, so nothing that was made before is written
+// over and every one can be brought back.
+export const madeWith = (project, scene) => ({ way: 'manual', settings: structuredClone(cleanScene(scene.composite)), kit: Object.fromEntries(filesOf(project, cleanScene(scene.composite)).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }])) });
+export function keepClip(project, scene, version, needed) {
+  addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), ...version }, needed);
+}
+// Back to the way a scene was when one of its films was made.
+export function bringVersionBack(project, scene, file) {
+  const version = mediaOf(project, scene.id).clips.find((v) => v.file === file);
+  if (!version?.settings) throw fail('That version is not there any more.', 404);
+  scene.composite = cleanScene(version.settings);
+  mediaOf(project, scene.id).clip = file;
+  return scene;
+}
+
+// ---------- What stands in front ----------
+// A part of the background that somebody has painted over, white on black, as large as the background itself.
+export function keepFront(project, bytes) {
+  const file = `front-${newId().slice(0, 8)}.png`;
+  fs.mkdirSync(mediaDir(project.id), { recursive: true });
+  fs.writeFileSync(path.join(mediaDir(project.id), file), bytes);
+  return file;
+}
+// Files that no scene and no version of one needs any more.
+export function dropUnusedKit(project) {
+  const used = new Set();
+  const see = (c) => { for (const id of [c?.background?.asset, ...(c?.things ?? []).map((t) => t.asset)]) if (id) used.add(id); };
+  for (const s of project.scenes) see(s.composite);
+  for (const m of Object.values(project.media ?? {})) for (const v of m.clips) see(v.settings);
+  for (const id of Object.keys(project.kit ?? {})) if (!used.has(id)) { fs.rmSync(kitDir(projectDir(project.id), id), { recursive: true, force: true }); delete project.kit[id]; }
+}
+export { isComposite };

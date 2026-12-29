@@ -131,7 +131,7 @@ async function openFilm(file) {
   const { format, moves } = formatOf(file);
   const webp = format === 'webp' && moves && movingWebp(file);
   if (webp) return webp;
-  const info = JSON.parse(await output(process.env.FFPROBE_PATH || FFMPEG().replace(/ffmpeg([^/]*)$/, 'ffprobe$1'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,duration:stream_tags=alpha_mode,ALPHA_MODE:format=duration:frame=pts_time,best_effort_timestamp_time,duration_time', '-of', 'json', file], undefined, undefined, { timeoutMs: 10 * 60000 }).catch(() => '{}'));
+  const info = JSON.parse(await output(process.env.FFPROBE_PATH || FFMPEG().replace(/ffmpeg([^/]*)$/, 'ffprobe$1'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,duration,color_space:stream_tags=alpha_mode,ALPHA_MODE:format=duration:frame=pts_time,best_effort_timestamp_time,duration_time', '-of', 'json', file], undefined, undefined, { timeoutMs: 10 * 60000 }).catch(() => '{}'));
   const [film] = info.streams ?? [];
   if (!film) throw fail('There are no pictures in that file.');
   const at = (info.frames ?? []).map((f) => Number(f.pts_time ?? f.best_effort_timestamp_time)).filter(Number.isFinite);
@@ -142,6 +142,8 @@ async function openFilm(file) {
     // FFmpeg's own decoder of VP8 and VP9 leaves the transparency out.
     before: [...({ vp9: ['-c:v', 'libvpx-vp9'], vp8: ['-c:v', 'libvpx'] }[film.codec_name] ?? []), '-i', file],
     width: film.width, height: film.height,
+    // Files that don't say how their colours are written: large ones use the newer system, as every player takes them.
+    matrix: { bt709: 'bt709', smpte170m: 'bt601', bt470bg: 'bt601', bt2020nc: 'bt2020' }[film.color_space] ?? (Math.min(film.width, film.height) >= 700 ? 'bt709' : 'bt601'),
     seconds: at.map((t, i) => (i + 1 < at.length ? Math.max(0.001, at[i + 1] - t) : last)),
   };
 }
@@ -243,18 +245,14 @@ export async function measurePicture(file) {
 }
 
 // ---------- The pictures of a movement ----------
-// They are kept as PNGs, all in one file, and beside it a list that says where each begins and how long it stays. The page asks for the few
-// that it needs next, see public/composite/frames.js. Gives how long each PNG is.
-async function pack(args, target) {
-  const child = atMost(spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', ...args, '-an', '-fps_mode', 'passthrough', '-c:v', 'png', '-f', 'image2pipe', '-'], { stdio: ['ignore', 'pipe', 'pipe'] }), LONG);
-  const out = fs.createWriteStream(target);
-  const written = new Promise((resolve, reject) => { out.on('finish', resolve); out.on('error', reject); });
-  const sizes = [];
-  let said = '';
-  child.stderr.on('data', (d) => { said = (said + d).slice(-2000); });
-  // A PNG is 8 bytes and then parts, each with its length, its name, what is in it and 4 more bytes. The last part is called IEND.
+// They are kept all in one file, and beside it a list that says where each begins and how long it stays. The page asks for the few that it needs
+// next, see public/composite/frames.js. With transparency they are PNGs, and nothing in them is changed. A film without any is kept as JPEGs,
+// because it would need ten times the room.
+//
+// A PNG is 8 bytes and then parts, each with its length, its name, what is in it and 4 more bytes. The last part is called IEND.
+function pngEnds() {
   let [state, left, head, size, end] = ['mark', 8, [], 0, false];
-  child.stdout.on('data', (d) => {
+  return (d, done) => {
     for (let at = 0; at < d.length;) {
       if (state === 'part') {
         head.push(d[at]);
@@ -269,9 +267,33 @@ async function pack(args, target) {
         left -= n;
         size += n;
         if (left) continue;
-        if (end) { sizes.push(size); [state, left, size, end] = ['mark', 8, 0, false]; } else state = 'part';
+        if (end) { done(size); [state, left, size, end] = ['mark', 8, 0, false]; } else state = 'part';
       }
     }
+  };
+}
+// A JPEG ends with the two bytes ff d9, which never stand next to each other before.
+function jpegEnds() {
+  let [size, ff] = [0, false];
+  return (d, done) => {
+    for (let at = 0; at < d.length; at += 1) {
+      size += 1;
+      if (ff && d[at] === 0xd9) { done(size); size = 0; }
+      ff = d[at] === 0xff;
+    }
+  };
+}
+// Gives how many bytes each picture has.
+async function pack(args, target, solid) {
+  const child = atMost(spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', ...args, '-an', '-fps_mode', 'passthrough', ...(solid ? ['-c:v', 'mjpeg', '-q:v', '2'] : ['-c:v', 'png']), '-f', 'image2pipe', '-'], { stdio: ['ignore', 'pipe', 'pipe'] }), LONG);
+  const out = fs.createWriteStream(target);
+  const written = new Promise((resolve, reject) => { out.on('finish', resolve); out.on('error', reject); });
+  const sizes = [];
+  const split = solid ? jpegEnds() : pngEnds();
+  let said = '';
+  child.stderr.on('data', (d) => { said = (said + d).slice(-2000); });
+  child.stdout.on('data', (d) => {
+    split(d, (size) => sizes.push(size));
     if (!out.write(d)) { child.stdout.pause(); out.once('drain', () => child.stdout.resume()); }
   });
   const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
@@ -282,11 +304,11 @@ async function pack(args, target) {
   return sizes;
 }
 // name: the beginning of both files. The box is in points of the picture that they are cut from.
-async function keepMovement({ args, dir, name, seconds, whole, box }) {
+async function keepMovement({ args, dir, name, seconds, whole, box, solid = false }) {
   const file = `${name}.frames`;
   const list = `${name}.json`;
   try {
-    const sizes = await pack(args, path.join(dir, file));
+    const sizes = await pack(args, path.join(dir, file), solid);
     let at = 0;
     const frames = sizes.map((bytes, i) => { const one = [at, bytes, Math.round((seconds[i] ?? seconds.at(-1) ?? 1 / 12) * 1e4) / 1e4]; at += bytes; return one; });
     fs.writeFileSync(path.join(dir, list), JSON.stringify({ width: box[2], height: box[3], whole, box, frames }));
@@ -328,8 +350,9 @@ export async function readClip(file, { dir, name, fps = null }) {
   const film = await openFilm(file);
   if (film.seconds.length > MOST_FRAMES) throw fail(`That movement has ${film.seconds.length} pictures, and the app takes up to ${MOST_FRAMES}. Cut it shorter first.`);
   const found = await measureMovement(film.before);
-  const box = inPoints(found.box, film.width, film.height);
-  const made = await keepMovement({ args: [...film.before, '-vf', cropTo(box)], dir, name, seconds: fps ? [1 / fps] : film.seconds, whole: [film.width, film.height], box });
+  const box = found.alpha ? inPoints(found.box, film.width, film.height) : [0, 0, film.width, film.height];
+  const filter = found.alpha ? cropTo(box) : `scale=in_color_matrix=${film.matrix}:out_color_matrix=bt601:out_range=full,format=yuvj420p`;
+  const made = await keepMovement({ args: [...film.before, '-vf', filter], dir, name, seconds: fps ? [1 / fps] : film.seconds, whole: [film.width, film.height], box, solid: !found.alpha });
   return { width: film.width, height: film.height, ...found, made, frames: made.count, seconds: total(film.seconds, made.count, fps) };
 }
 const total = (seconds, count, fps) => Math.round((fps ? count / fps : Array.from({ length: count }, (_, i) => seconds[i] ?? seconds.at(-1)).reduce((a, b) => a + b, 0)) * 1000) / 1000;
@@ -410,6 +433,11 @@ export function called(stem) {
   return words ? words[0].toUpperCase() + words.slice(1) : 'New';
 }
 
+// A picture that not every browser can show, as one that all of them can.
+export const convertPicture = async (file, target) => {
+  const child = atMost(spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', target], { stdio: ['ignore', 'ignore', 'pipe'] }), 120000);
+  await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(fail('That picture could not be read. Save it as a PNG or JPG first.')))); });
+};
 // A small picture for the list, with its transparency.
 export const thumbOf = async (before, target, filter = '') => {
   const child = atMost(spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', ...before, '-vf', `${filter}format=rgba,scale=360:360:force_original_aspect_ratio=decrease:flags=area`, '-frames:v', '1', target], { stdio: ['ignore', 'ignore', 'pipe'] }), 120000);

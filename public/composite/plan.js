@@ -1,0 +1,100 @@
+// What a composed scene is made of, in the form that is saved, and how the drawing gets it. The server and the page go by the same rules here.
+//
+// A scene: { seconds, background, view, light, camera, things, front }, see engine.js for what each of them does. The files behind it are in the
+// kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
+import { CAMERAS, clamp, highAt, toGround } from './moves.js';
+
+export const MOST_SECONDS = 60;
+export const VIEW = { horizon: 0.42, eye: 1.6, fov: 55 };
+export const LIGHT = { side: 40, high: 35, shadow: 0.5, blur: 0.5, much: 0.65, bright: 0, warm: 0, haze: 0.15, grain: 1 };
+export const blankScene = () => ({ seconds: 8, background: { colour: '#7d8790' }, view: { ...VIEW }, light: { ...LIGHT }, camera: { kind: 'still', much: 1 }, things: [], front: [] });
+
+const number = (v, least, most, usual) => (Number.isFinite(Number(v)) && v !== null && v !== '' && typeof v !== 'boolean' ? clamp(Math.round(Number(v) * 1e5) / 1e5, least, most) : usual);
+const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const one = (v, list, usual) => (list.includes(v) ? v : usual);
+const id = (v) => (/^[a-z0-9-]{1,40}$/.test(v ?? '') ? v : null);
+const only = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+const LOOPS = ['again', 'back', 'once'];
+
+function cleanKeys(keys, tall) {
+  const all = (Array.isArray(keys) ? keys : []).slice(0, 24).map((k) => only({ t: number(k?.t, 0, MOST_SECONDS, 0), side: number(k?.side, -60, 60, 0), far: number(k?.far, 0.35, 80, 4), above: number(k?.above, -5, 40, undefined), tall: number(k?.tall, 0.02, 40, undefined) })).sort((a, b) => a.t - b.t);
+  return all.length ? all : [{ t: 0, side: 0, far: Math.max(1.5, tall * 2.4) }];
+}
+// What a 3D figure does: which movement, where it looks, and its face, see public/figures/figure3d.js.
+function cleanActs(a) {
+  if (!a || typeof a !== 'object') return undefined;
+  const numbers = (o, least, most, max = 80) => Object.fromEntries(Object.entries(o ?? {}).slice(0, max).map(([k, v]) => [text(k, 80), number(v, least, most, 0)]).filter(([k]) => k));
+  return only({
+    clip: a.clip === undefined ? undefined : text(a.clip, 120), speed: number(a.speed, 0.05, 5, undefined), loop: one(a.loop, LOOPS, undefined), blink: number(a.blink, 0, 1, undefined),
+    look: a.look && { yaw: number(a.look.yaw, -90, 90, 0), pitch: number(a.look.pitch, -60, 60, 0), much: number(a.look.much, 0, 1, 1) },
+    eyes: a.eyes && { yaw: number(a.eyes.yaw, -45, 45, 0), pitch: number(a.eyes.pitch, -35, 35, 0) },
+    expression: a.expression && numbers(a.expression, 0, 1),
+    bones: a.bones && Object.fromEntries(Object.entries(a.bones).slice(0, 80).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [text(k, 80), [0, 1, 2].map((i) => number(v[i], -180, 180, 0))])),
+  });
+}
+function cleanThing(t) {
+  if (!id(t?.id) || !id(t.asset)) return null;
+  const tall = number(t.tall, 0.02, 40, 1.7);
+  return only({
+    id: t.id, asset: t.asset, name: text(t.name, 60) || 'Something', tall, keys: cleanKeys(t.keys, tall), way: one(t.way, ['steady', 'smooth'], undefined), turn: t.turn === true || undefined,
+    lean: number(t.lean, -180, 180, undefined), sway: t.sway && { much: number(t.sway.much, 0, 30, 1), every: number(t.sway.every, 0.3, 20, 4) },
+    play: t.play && only({ speed: number(t.play.speed, 0.05, 8, undefined), loop: one(t.play.loop, LOOPS, undefined), from: number(t.play.from, 0, 600, undefined), wait: number(t.play.wait, 0, MOST_SECONDS, undefined), stride: number(t.play.stride, 0, 40, undefined) }),
+    from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
+    look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
+    shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined),
+    acts: cleanActs(t.acts), eyes: t.eyes && only({ keys: (Array.isArray(t.eyes.keys) ? t.eyes.keys : []).slice(0, 24).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), x: number(k?.x, -1, 1, 0), y: number(k?.y, -1, 1, 0), lid: number(k?.lid, 0, 1, 0) })).sort((a, b) => a.t - b.t) }),
+  });
+}
+export function cleanScene(s) {
+  const blank = blankScene();
+  if (!s || typeof s !== 'object') return blank;
+  const b = s.background ?? {};
+  const [v, l, c] = [s.view ?? {}, s.light ?? {}, s.camera ?? {}];
+  const seen = new Set();
+  const own = (x) => x && !seen.has(x.id) && seen.add(x.id);
+  return {
+    seconds: number(s.seconds, 1, MOST_SECONDS, blank.seconds),
+    background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined) })
+      : { colour: /^#[0-9a-fA-F]{6}$/.test(b.colour) ? b.colour.toLowerCase() : blank.background.colour },
+    // The horizon can be outside of the picture when somebody looks far down or up.
+    view: { horizon: number(v.horizon, -1.5, 2.5, VIEW.horizon), eye: number(v.eye, 0.1, 40, VIEW.eye), fov: number(v.fov, 12, 110, VIEW.fov) },
+    light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1) },
+    camera: only({ kind: one(c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined),
+      keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
+    things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own),
+    front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? { id: f.id, file: f.file, name: text(f.name, 60) || 'In front', far: number(f.far, 0.35, 80, 2) } : null)).filter(own),
+  };
+}
+
+// The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
+export function planOf(video, scene) {
+  const kit = video.kit ?? {};
+  const at = (asset, file) => `/files/${video.id}/kit/${asset}/${file}`;
+  const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }) } });
+  const back = kit[scene.background.asset];
+  const things = scene.things.filter((t) => kit[t.asset]);
+  return {
+    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, things,
+    assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
+    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once' } : { url: show(back).urls.original }) },
+    front: (scene.front ?? []).map((f) => ({ ...f, url: `/files/${video.id}/media/${f.file}` })),
+  };
+}
+
+// Somebody new in a scene: where there is room, at the size they really have, and not in the middle of somebody else.
+export function placeNew(scene, asset, { aspect = 9 / 16, name } = {}) {
+  const { view } = scene;
+  const tall = asset.tall ?? 1.7;
+  // About as large as one would look at them: a bit more than a third of the picture, but standing on ground that can be seen.
+  const wanted = (highAt(view, tall, 1)) / 0.38;
+  const least = toGround(view, 0.5, 0.95, aspect).far;
+  const most = toGround(view, 0.5, Math.min(0.97, view.horizon + 0.12), aspect).far;
+  const far = clamp(wanted, least, Math.max(least, most));
+  const spots = [0.5, 0.3, 0.7, 0.4, 0.6, 0.2, 0.8];
+  const taken = scene.things.map((t) => t.keys[0].side);
+  const side = spots.map((x) => toGround(view, x, view.horizon + 0.3, aspect).side).sort((a, b) => Math.min(9, ...taken.map((t) => Math.abs(t - b))) - Math.min(9, ...taken.map((t) => Math.abs(t - a))))[0];
+  const round = (v) => Math.round(v * 100) / 100;
+  let n = 1;
+  while (scene.things.some((t) => t.id === `t${n}`)) n += 1;
+  return { id: `t${n}`, asset: asset.id, name: name ?? asset.from?.name ?? asset.name, tall, keys: [{ t: 0, side: round(taken.length ? side : 0), far: round(far) }], ...(asset.last ?? {}) };
+}

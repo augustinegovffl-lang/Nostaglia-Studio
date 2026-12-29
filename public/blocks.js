@@ -79,9 +79,26 @@ let drawing = false;
 // When the page is closed or loaded again, the next one can take over right away.
 window.addEventListener('pagehide', () => { if (drawing) navigator.sendBeacon(`/api/draw/left?page=${page}`, new Blob(['{}'], { type: 'application/json' })); });
 
-// Something that can draw any picture of a job: the whole episode in the film look, a meeting seen through the viewer's own eyes, or the
-// stage of the older 3D looks.
+// Something that can draw any picture of a job: the whole episode in the film look, a meeting seen through the viewer's own eyes, a scene of
+// somebody's own files, or the stage of the older 3D looks.
 async function openStudio(job) {
+  if (job.composition) {
+    const { createComposition } = await import('./composite/engine.js');
+    const canvas = newCanvas();
+    const scene = await createComposition(canvas, { width: job.width, height: job.height, clear: job.clear === true });
+    return {
+      canvas,
+      begin: (now) => scene.lay(now.composition),
+      measure: async (now) => (await import('./composite/check.js')).checkScene(scene, now),
+      async draw(i, { first = 0, fps, passes, only }) {
+        const t = (first + i) / fps;
+        await scene.ready(t);
+        scene.draw(t, { passes, fps, only, seed: first + i });
+        scene.soon(t + 1 / fps, 6);
+      },
+      close: () => scene.close(),
+    };
+  }
   if (job.encounter) {
     const { createEncounter } = await import('./encounter/encounter.js');
     const canvas = newCanvas();
@@ -118,7 +135,7 @@ async function measured(episode, { first, frames, fps }) {
     return null;
   }
 }
-const studioKey = (job) => (job.encounter ? `${job.encounterKey} ${job.width}` : job.episode ? `${job.episodeKey} ${job.width}` : job.look);
+const studioKey = (job) => (job.composition ? `${job.compositionKey} ${job.width} ${job.clear === true}` : job.encounter ? `${job.encounterKey} ${job.width}` : job.episode ? `${job.episodeKey} ${job.width}` : job.look);
 
 // Runs while a video is being made. Waiting happens on the server, because browsers slow down timers in hidden tabs.
 export async function drawWhile(busy, api) {
@@ -160,7 +177,7 @@ async function drawShot({ canvas, begin, measure, draw }, job, api) {
   for (let from = 0; from < job.frames; from += BATCH) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
-      draw(i, job);
+      await draw(i, job);
       if (canvas.getContext('webgl2')?.isContextLost()) throw new Error('the graphics chip has let go of it'); // it would be black
       pictures.push(await new Promise((resolve, reject) => {
         canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), type, 0.95);

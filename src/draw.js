@@ -32,7 +32,8 @@ export const canDraw = () => pageIsOpen() || drawsAlone() !== 'no';
 const ALONE_MS = () => Number(process.env.NOSTALGIA_DRAWER_AFTER_MS) || 6000; // an open page takes a shot right away
 
 // Draw one shot. shot: { stage, cast, look, seconds }, or for the film look { episode, first, frames, width, height, fps, ... }
-// from src/town-episode.js, or for a meeting { encounter, encounterKey, frames, width, height, fps, ... } from src/encounter/film.js.
+// from src/town-episode.js, for a meeting { encounter, encounterKey, frames, width, height, fps, ... } from src/encounter/film.js, or for a scene of
+// somebody's own files { composition, compositionKey, frames, width, height, fps, ... } from src/composite/film.js.
 // png: whether the pictures come as PNGs. codec: how FFmpeg saves it. onProgress gets a number from 0 to 1. measured: gets what the page
 // measured in the 3D scene of this shot, when it did.
 export async function drawClip({ measured = null, ...shot }, target, { check, onProgress, codec }) {
@@ -42,7 +43,7 @@ export async function drawClip({ measured = null, ...shot }, target, { check, on
   try {
     await new Promise((resolve, reject) => {
       job = {
-        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode || shot.encounter ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, measured, resolve, reject,
+        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode || shot.encounter || shot.composition ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, measured, resolve, reject,
       };
       job.timer = setInterval(() => {
         try {

@@ -48,6 +48,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
+import { addFront, changeComposite, newComposite } from './src/composite/routes.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
@@ -156,7 +157,7 @@ function useUsualMusic(project) {
 }
 
 // What can be seen of a scene, as opposed to its words.
-const SEEN = ['visual', 'motion', 'still', 'follows', 'prompt', 'refs', 'seed', 'stage', 'notes', 'start', 'direct', 'durationSec'];
+const SEEN = ['visual', 'motion', 'still', 'follows', 'prompt', 'refs', 'seed', 'stage', 'notes', 'start', 'direct', 'composite', 'durationSec'];
 function needScene(project, sceneId) {
   const scene = project.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new HttpError(404, 'That shot no longer exists.');
@@ -452,6 +453,9 @@ async function handle(req, res) {
       throw new HttpError(404, 'unknown endpoint');
     }
 
+    // A video of the person's own characters and things, put together by hand, see src/composite.
+    if (a === 'composites' && !b && m === 'POST') return send(res, 201, view(await newComposite(await readBody(req))));
+
     if (a === 'projects') {
       // The versions of an experiment stay in the AI Lab.
       if (!b && m === 'GET') return send(res, 200, store.listProjects().filter((p) => p.from !== 'lab'));
@@ -565,6 +569,13 @@ async function handle(req, res) {
         const project = withEpisode(needProject(b));
         store.saveProject(project);
         return send(res, 202, startRun(b, { ...body, count: linesFor(project, body.sceneCount ?? (project.scenes.length || 5)) }));
+      }
+      if (b && c === 'composite' && d && m === 'POST') {
+        needProject(b);
+        const front = d === 'front' && String(req.headers['content-type']).startsWith('image/');
+        const body = front ? await readBytes(req, MAX_UPLOAD) : await readBody(req);
+        const { project, more } = front ? addFront(b, url.searchParams.get('scene'), body, { far: url.searchParams.get('far'), name: url.searchParams.get('name') }) : changeComposite(b, d, body);
+        return send(res, 200, { ...view(project), ...more });
       }
       // The timed plan of a video in the film look, so the page can draw its shots.
       if (b && c === 'film' && m === 'GET') {

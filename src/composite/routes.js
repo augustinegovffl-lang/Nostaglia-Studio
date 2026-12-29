@@ -1,0 +1,87 @@
+// What the page asks for when somebody puts scenes together from their own files, see src/composite/film.js.
+//   POST /api/composites                       a new video: { title, uses: [{ profile, asset }], background: { profile, asset } or { colour }, seconds }
+//   POST /api/projects/<id>/composite/<what>   a change in one, what is below
+import * as store from '../storage.js';
+import { needProfile } from '../library.js';
+import { bringAsset, bringVersionBack, createComposite, isComposite, keepFront, usualAsset } from './film.js';
+import { cleanScene, placeNew } from '../../public/composite/plan.js';
+import { sanitizeScenes } from '../storyboard.js';
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const sceneIn = (project, id) => { const s = project.scenes.find((x) => x.id === id); if (!s) throw fail('That scene no longer exists.', 404); return s; };
+const picked = (body) => { const who = needProfile(body.profile); const asset = body.asset ?? usualAsset(who)?.id; if (!asset) throw fail(`${who.name} has no file for scenes yet. Add one in the library first.`); return { who, asset }; };
+
+const CHANGES = {
+  // Somebody or something new in a scene. Gives it back under its own id, so the page can mark it.
+  things(project, body) {
+    const scene = sceneIn(project, body.scene);
+    const { who, asset } = picked(body);
+    const kit = bringAsset(project, who.id, asset);
+    // Whoever stood in an earlier scene of this video looks the same again: as tall, and with the same settings of its look.
+    const last = project.scenes.flatMap((s) => s.composite.things).findLast((t) => t.asset === asset);
+    const thing = placeNew(scene.composite, { ...kit, ...(last && { tall: last.tall, last: { ...(last.look && { look: last.look }), ...(last.play && { play: last.play }), ...(last.turn && { turn: true }) } }) }, { name: who.name });
+    scene.composite = cleanScene({ ...scene.composite, things: [...scene.composite.things, thing] });
+    return { added: thing.id };
+  },
+  background(project, body) {
+    const scene = sceneIn(project, body.scene);
+    if (body.colour) scene.composite = cleanScene({ ...scene.composite, background: { colour: body.colour } });
+    else {
+      const { who, asset } = picked(body);
+      const kit = bringAsset(project, who.id, asset);
+      // A place that was used in this video before keeps its light, its horizon and what stands in front.
+      const same = project.scenes.find((s) => s !== scene && s.composite.background.asset === asset)?.composite;
+      scene.composite = cleanScene({ ...scene.composite, background: { ...(same?.background ?? {}), asset }, front: same?.front ?? [], ...(same && { view: same.view, light: same.light }), ...(kit.seconds && !scene.composite.things.length && { seconds: kit.seconds }) });
+    }
+    return {};
+  },
+  // Changed in the library since then: the copy in this video is brought up to date.
+  fresh(project, body) {
+    const kit = project.kit?.[body.asset];
+    if (!kit?.from) throw fail('That file is not from your library.', 404);
+    bringAsset(project, kit.from.id, body.asset, { again: true });
+    return {};
+  },
+  // Another file of the same character at the same place, for example another movement.
+  swap(project, body) {
+    const scene = sceneIn(project, body.scene);
+    const { who, asset } = picked(body);
+    bringAsset(project, who.id, asset);
+    scene.composite = cleanScene({ ...scene.composite, things: scene.composite.things.map((t) => (t.id === body.thing ? { ...t, asset, play: undefined } : t)) });
+    return {};
+  },
+  scene(project, body) {
+    const from = project.scenes.find((s) => s.id === body.after) ?? project.scenes.at(-1);
+    // It goes on where the last one ended: the same place, the same light, and everybody where they stood at the end.
+    const c = structuredClone(from.composite);
+    const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(({ from: _, to: __, ...t }) => ({ ...t, keys: [{ ...t.keys.at(-1), t: 0 }] })), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much } });
+    const at = project.scenes.indexOf(from) + 1;
+    const added = sanitizeScenes([{ title: `Scene ${project.scenes.length + 1}`, composite: next }])[0];
+    project.scenes = [...project.scenes.slice(0, at), added, ...project.scenes.slice(at)];
+    return { added: added.id };
+  },
+  back(project, body) {
+    bringVersionBack(project, sceneIn(project, body.scene), String(body.file));
+    return {};
+  },
+};
+
+export async function newComposite(body) {
+  return createComposite({ title: body.title, uses: Array.isArray(body.uses) ? body.uses.slice(0, 12) : [], background: body.background?.profile ? { profile: body.background.profile, asset: body.background.asset } : body.background?.colour ? { colour: body.background.colour } : null, seconds: body.seconds });
+}
+export function changeComposite(id, what, body) {
+  const project = store.getProject(id);
+  if (!isComposite(project.options)) throw fail('Only scenes of your own files can be changed like this.');
+  if (!Object.hasOwn(CHANGES, what)) throw fail('unknown endpoint', 404);
+  const more = CHANGES[what](project, body);
+  return { project: store.saveProject(project), more };
+}
+// What stands in front is painted on the page and arrives as a picture.
+export function addFront(id, sceneId, bytes, { far, name }) {
+  const project = store.getProject(id);
+  const scene = sceneIn(project, sceneId);
+  const file = keepFront(project, bytes);
+  const n = `f${scene.composite.front.length + 1}${Math.random().toString(36).slice(2, 5)}`;
+  scene.composite = cleanScene({ ...scene.composite, front: [...scene.composite.front, { id: n, file, far: Number(far) || 2, name }] });
+  return { project: store.saveProject(project), more: { added: n } };
+}
