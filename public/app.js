@@ -15,6 +15,7 @@ import { creditsLeft, voicesWindow } from './voices-page.js';
 import { queueList } from './queue-page.js';
 import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
+import { scriptWindow } from './script-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
@@ -303,6 +304,13 @@ $('#record-open').addEventListener('click', () => recordWindow($('#record'), {
   use: ({ mode, id }, on) => api('/api/record/noticed', { method: 'PUT', body: { mode, id, on } }),
   open: safely(openProject),
   modes: Object.fromEntries(modes.filter((m) => !m.own).map((m) => [m.id, m.name])),
+}));
+// Starts with the words of the video that is open, if there is one.
+$('#script-open').addEventListener('click', () => scriptWindow($('#script'), {
+  start: project ? { text: project.scenes.map((s) => s.narration.trim()).filter(Boolean).join('\n'), mode: project.setup?.base ?? project.mode, seconds: project.setup?.seconds, title: project.title } : {},
+  modes: Object.fromEntries(modes.filter((m) => !m.own).map((m) => [m.id, m.name])),
+  check: (script) => api('/api/script', { method: 'POST', body: script }),
+  openings: (script) => api('/api/script/openings', { method: 'POST', body: script }),
 }));
 const openTests = () => testsWindow($('#tests'), {
   load: () => api('/api/tests'),

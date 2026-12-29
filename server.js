@@ -26,6 +26,9 @@ import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } fr
 import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
 import { byHand } from './src/repair.js';
 import * as record from './src/record.js';
+import { checkScript, checkTitle, KINDS as SCRIPTS, rankOpenings } from './src/story/index.js';
+import { packHooks, packTitle } from './src/pack.js';
+import { newOpenings } from './src/writer.js';
 import { openAgain } from './src/shot-files.js';
 import { bringBack, filesNow, neededFiles } from './src/versions.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
@@ -282,6 +285,23 @@ async function handle(req, res) {
       const { mode, id, on } = await readBody(req);
       record.switchNoticed(String(mode), String(id), on === true);
       return send(res, 200, { ok: true });
+    }
+    // Looks at a script before anything is made from it, and thinks up other first lines for it, see src/story.
+    if (a === 'script' && m === 'POST') {
+      const { mode: asked, text, seconds, title, cover } = await readBody(req);
+      const mode = modeOf(asked)?.base;
+      if (!mode || !SCRIPTS[mode]) throw new HttpError(400, 'Choose what kind of video this script is for.');
+      const lines = scriptLines(String(text ?? '').slice(0, 20000));
+      if (!lines.length) throw new HttpError(400, 'Paste a script first.');
+      const script = { mode, lines, seconds };
+      if (b === 'openings') {
+        // The writer needs the memory that a video needs, too.
+        if (listRuns().some((r) => ['running', 'queued'].includes(r.status))) throw new HttpError(409, 'Your Mac is making a video right now. Try again when it is done.');
+        return send(res, 200, { openings: rankOpenings(script, await newOpenings(script)) });
+      }
+      if (b) throw new HttpError(404, 'Not found');
+      const [hooks, pack] = await Promise.all([packHooks([lines[0]]), packTitle(title, cover)]);
+      return send(res, 200, { lines, check: checkScript(script), title: title || cover ? checkTitle({ mode, title, cover, lines }) : null, pack: { hook: hooks?.[0] ?? null, title: pack } });
     }
     // Three short tests next to what was made before, and how sharp this Mac can film.
     if (a === 'tests' && !b && m === 'GET') return send(res, 200, describeTests());
