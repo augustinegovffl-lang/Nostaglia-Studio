@@ -7,18 +7,16 @@
 // of a story it writes more of them. So every question stands behind what it is about, once more.
 import { linesOf } from '../own.js';
 import { shapeOf } from '../production/direction.js';
-import { listenerPrompt, readListener } from '../production/screenwriter.js';
+import { listenerPrompt, pairPrompt, readListener } from '../production/screenwriter.js';
 import { ladderFor } from './rules.js';
 
 const YES = /\byes\b/i;
 const NO = /\bno\b/i;
 export const yesOrNo = (answer) => { const text = String(answer ?? '').trim(); const [y, n] = [text.search(YES), text.search(NO)]; return y < 0 && n < 0 ? null : n < 0 || (y >= 0 && y < n); };
-const which = (answer) => /\b(?:video\s*)?([12])\b/i.exec(String(answer ?? ''))?.[1] ?? null;
 const SCROLLS = 'You scroll through short videos on your phone, and you swipe away as soon as something is boring.';
-// What it is asked about two texts, here and in the AI Lab.
+// What it is asked about two sentences, here and in the AI Lab.
 export const WHOLE = {
   opening: `${SCROLLS} Two videos begin with these words. Which one do you go on watching?`,
-  story: `${SCROLLS} You hear the words of two videos. Which one do you watch to the end?`,
   idea: `${SCROLLS} Two videos are about these things. Which one do you want to see?`,
 };
 
@@ -40,22 +38,32 @@ async function sureOf(ask, question, words) {
   return null;
 }
 
-// Which of two texts it would rather go on with: 'a', 'b', or null when it makes no difference to it. Asked in both orders, because it nearly always
+// Which of two it would rather go on with: 'a', 'b', or null when it makes no difference to it. Asked in both orders, because it nearly always
 // names whatever it reads first. How likely each answer is tells more than the word: with both orders added up it was right about 41 of 46 pairs of
 // whole stories, by its word alone about 20. The word of a writer that can't say how sure it is counts when it is the same in both orders.
+// ab, ba: the same question in both orders. names: what it calls the first and the second one.
 const LEAST = 1; // how much surer it has to be of one of them
-export async function prefers(ask, system, a, b, { name = 'Video', most = 4 } = {}) {
-  const asks = /[^.?!]+\?\s*$/.exec(system)?.[0].trim() ?? 'Which one is it?';
-  const question = (first, second) => ({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}\n\n${asks} Answer with one number, 1 or 2.`, temp: 0 });
-  const [ab, ba] = [question(a, b), question(b, a)];
-  const first = await sureOf(ask, ab, ['1', '2']);
-  const second = first && await sureOf(ask, ba, ['1', '2']);
+async function chooses(ask, ab, ba, names, most) {
+  const first = await sureOf(ask, ab, names);
+  const second = first && await sureOf(ask, ba, names);
   if (second) {
     const more = first[0] - first[1] - (second[0] - second[1]);
     return Math.abs(more) < LEAST ? null : more > 0 ? 'a' : 'b';
   }
-  const [x, y] = [which(await ask({ ...ab, max_tokens: most })), which(await ask({ ...ba, max_tokens: most }))];
-  return x === '1' && y === '2' ? 'a' : x === '2' && y === '1' ? 'b' : null;
+  const word = async (question) => names.indexOf(new RegExp(`\\b(${names.join('|')})\\b`).exec(String(await ask({ ...question, which: undefined, max_tokens: most }) ?? ''))?.[1]);
+  const [x, y] = [await word(ab), await word(ba)];
+  return x === 0 && y === 1 ? 'a' : x === 1 && y === 0 ? 'b' : null;
+}
+// Two first lines, two ideas, or whatever else is said in a sentence.
+export function prefers(ask, system, a, b, { name = 'Video', most = 4 } = {}) {
+  const asks = /[^.?!]+\?\s*$/.exec(system)?.[0].trim() ?? 'Which one is it?';
+  const question = (first, second) => ({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}\n\n${asks} Answer with one number, 1 or 2.`, temp: 0 });
+  return chooses(ask, question(a, b), question(b, a), ['1', '2'], most);
+}
+// Two whole stories, as lists of lines. With the very words that the writer's own drafts are chosen with, because those were counted.
+export function prefersStory(ask, a, b) {
+  const [x, y] = [a, b].map((lines) => ({ lines: lines.map((text) => ({ text })) }));
+  return chooses(ask, pairPrompt(x, y), pairPrompt(y, x), ['A', 'B'], 4);
 }
 
 // A question for yes or no: { yes, sure }. yes: null when it says neither. sure: how much more likely yes is than no, or null when it can't say that.

@@ -12,7 +12,7 @@ process.env.NOSTALGIA_LOCAL_DIR = path.join(dir, 'local');
 const { CHECKS, choiceCounts, countedFor, JUDGED, judgedSure, sureOf } = await import('../src/inspect/catalogue.js');
 const { findingsIn, nextToEachOther, opening } = await import('../src/inspect/findings.js');
 const { lookAtFile } = await import('../src/inspect/gather.js');
-const { heardLines, judgeStory, prefers, sameFeeling, yesOrNo } = await import('../src/inspect/judge.js');
+const { heardLines, judgeStory, prefers, prefersStory, sameFeeling, yesOrNo } = await import('../src/inspect/judge.js');
 const { asYou, howFarOff, scoreOf } = await import('../src/inspect/score.js');
 const { PARTS } = await import('../src/inspect/rules.js');
 const { eyesOf, lookBack, recorded } = await import('../src/inspect/known.js');
@@ -277,6 +277,12 @@ test('Gemma only hears what is really said, and everything that is compared is a
     assert.equal(await prefers(one, 'Which?', 'a', 'b'), better);
     assert.equal(one.times(), 2);
   }
+  // Two whole stories are asked about with the words that the writer's own drafts are chosen with, by letter.
+  const told = [];
+  const letters = async (q) => { told.push(q); return q.which ? (q.user.startsWith('Story A\n1. good') ? [-0.1, -3] : [-0.3, -1]) : null; };
+  assert.equal(await prefersStory(letters, ['good', 'end'], ['dull']), 'a');
+  assert.deepEqual([told.length, told[0].which, told[0].user, told[1].user], [2, ['A', 'B'], 'Story A\n1. good\n2. end\n\nStory B\n1. dull', 'Story A\n1. dull\n\nStory B\n1. good\n2. end']);
+  assert.equal(await prefersStory(async (q) => (q.which ? null : q.user.startsWith('Story A\n1. good') ? 'B' : 'A.'), ['good'], ['dull']), 'b', 'by the word, when it is the same story in both orders');
   // A writer that can't say it is asked for that only once.
   let tried = 0;
   const can = async (q) => { if (q.which) { tried += 1; return null; } return '1'; };

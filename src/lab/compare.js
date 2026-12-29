@@ -8,7 +8,7 @@
 import { all, isThere } from '../autopilot/db.js';
 import { PARTS } from '../inspect/rules.js';
 import { CHECKS, choiceCounts } from '../inspect/catalogue.js';
-import { heardLines, prefers, WHOLE } from '../inspect/judge.js';
+import { heardLines, prefers, prefersStory, WHOLE } from '../inspect/judge.js';
 
 const round = (n, by = 100) => Math.round(n * by) / by;
 const CLEAR = 0.12; // of a criterion. Less than that is no difference
@@ -59,7 +59,7 @@ export async function wordsVote(one, two, ask, what) {
   const [a, b] = [one, two].map(({ row: { report: { evidence: e } } }) => (heardLines(e).length ? heardLines(e) : (e.scenes ?? []).map((s) => s.line).filter(Boolean)));
   const text = (lines) => (what === 'opening' ? `"${lines[0] ?? ''}"` : lines.join(' '));
   if (!a.length || !b.length || text(a) === text(b)) return null;
-  const better = await prefers(ask, WHOLE[what], text(a), text(b));
+  const better = what === 'story' ? await prefersStory(ask, a, b) : await prefers(ask, WHOLE[what], text(a), text(b));
   return { aspect: BY_WORDS, by: 'gemma', chose: better === 'a' ? one.id : better === 'b' ? two.id : null, weight: better ? round(0.6 * choiceCounts(what)) : 0, why: better ? `Gemma would rather go on with ${text(better === 'a' ? a : b).slice(0, 160)}, whichever it hears first.` : 'Gemma only likes better what it hears first, so it can\'t tell.' };
 }
 
