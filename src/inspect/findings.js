@@ -10,6 +10,7 @@
 //   wants   what a person would press for it in the review, see public/review-words.js
 import { flickers } from '../checks.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
+import { cutList } from '../story/index.js';
 import { CHECKS, judgedSure, SEEN_AS, sureOf } from './catalogue.js';
 import { rulesFor } from './rules.js';
 import { measuredIn } from './stage.js';
@@ -188,14 +189,27 @@ export function findingsIn(e, { story = null } = {}) {
       // Every line has to be over before the next scene is well on its way.
       let k = 0;
       const late = [];
+      const lines = [];
       for (const s of scenes) {
         const many = plain(s.line).length;
-        const mine = pairs.slice(k, k + many).filter((p) => p.right);
+        const all = pairs.slice(k, k + many);
+        const mine = all.filter((p) => p.right);
         k += many;
+        // How long nobody speaks between two lines is only known when the words on both sides of it were heard.
+        if (mine.length) lines.push({ s, text: s.line, start: mine[0].start, end: mine.at(-1).end, first: all[0].right, last: all.at(-1).right });
         if (!mine.length) continue;
         if (mine[0].start < s.from - 0.3) late.push(item(s.from, `The words of scene ${s.n} begin ${time(s.from - mine[0].start)} seconds before its picture.`));
         if (mine.at(-1).end > s.to + 0.5 && !e.town) late.push(item(s.from, `The words of scene ${s.n} go on ${time(mine.at(-1).end - s.to)} seconds into the next one.`, { wants: 'longer' }));
       }
+      // Nobody says anything for too long, although something else can still be heard. In the last scene and around a scene without words
+      // that is meant. When the next scene follows right away, the one before is cut shorter. The half second more is what the cutter itself
+      // may leave when a clip is long, see cutOf in production/editor.js.
+      const rests = rules.gap ? cutList({ mode: e.mode, said: lines, quiet: rules.gap + 0.5 }).cuts.filter((c) => c.kind === 'silence').flatMap((c) => {
+        const [before, after] = [lines[c.line - 1], lines[c.line]];
+        if (!before.last || !after.first || after.s.n !== before.s.n + 1 || late.some((l) => l.scene === before.s.id)) return [];
+        return [item(before.s.from, `After the words of scene ${before.s.n} nobody says anything for ${time(c.until - c.since)} seconds.`, { at: c.since, to: c.until, ...(!e.town && { wants: 'shorter' }) })];
+      }) : [];
+      late.push(...rests);
       answers.timing = late.length ? found(late, 0.75) : fine(0.75);
     }
   }

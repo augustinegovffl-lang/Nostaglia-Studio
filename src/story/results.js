@@ -24,16 +24,23 @@ function group(all) { // Node 20 has no Map.groupBy
   return by;
 }
 
-// Which choice was liked more often. tried: [{ choice, liked }], for example the way an opening was built, or the voice.
+// Which choice was liked more often. tried: [{ choice, liked, weight }], for example the way an opening was built, or the voice. weight: how
+// much this word says, 1 for a verdict on a whole video, less for a hint. It decides what is best, and the sentences only give whole numbers.
 export function whatWorked(tried) {
   const by = new Map();
-  for (const { choice, liked } of tried) if (choice && typeof liked === 'boolean') { const c = by.get(choice) ?? { choice, liked: 0, of: 0 }; c.of += 1; c.liked += liked ? 1 : 0; by.set(choice, c); }
-  const all = [...by.values()].map((c) => ({ ...c, enough: c.of >= ENOUGH }));
-  const sure = all.filter((c) => c.enough).sort((a, b) => b.liked / b.of - a.liked / a.of);
+  for (const { choice, liked, weight = 1 } of tried) if (choice && typeof liked === 'boolean' && weight > 0) {
+    const c = by.get(choice) ?? { choice, liked: 0, of: 0, good: 0, sum: 0 };
+    c.of += 1;
+    c.sum += weight;
+    if (liked) { c.liked += 1; c.good += weight; }
+    by.set(choice, c);
+  }
+  const all = [...by.values()].map(({ good, sum, ...c }) => ({ ...c, share: round(good / sum, 100), enough: sum >= ENOUGH - 1e-9, sum }));
+  const sure = all.filter((c) => c.enough).sort((a, b) => b.share - a.share);
   const [best, next] = sure;
   // One video more or less must not turn it round.
-  const clear = !!next && best.liked / best.of - next.liked / next.of > 1 / best.of + 1 / next.of;
-  return { all, best: clear ? best.choice : null, why: clear ? `You liked ${best.liked} of ${best.of} with it, and ${next.liked} of ${next.of} with "${next.choice}".` : `Too little to say yet. Two choices with at least ${ENOUGH} judged videos each, and a clear difference, are needed.` };
+  const clear = !!next && best.share - next.share > 1 / best.sum + 1 / next.sum;
+  return { all: all.map(({ sum, ...c }) => c), best: clear ? best.choice : null, next: clear ? next.choice : null, why: clear ? `You liked ${best.liked} of ${best.of} with it, and ${next.liked} of ${next.of} with "${next.choice}".` : `Too little to say yet. Two choices with at least ${ENOUGH} judged videos each, and a clear difference, are needed.` };
 }
 
 // A chart of how many viewers were still there, from a file that the video platform gave out. source: the name of that file.

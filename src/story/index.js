@@ -12,6 +12,7 @@ export { openingPrompt, readOpenings, SHAPES } from './opening.js';
 export { checkTitle } from './title.js';
 export { cutList } from './cuts.js';
 export { aboveUsual, readRetention, whatWorked } from './results.js';
+export { likedTraits, TRAITS, traitsOf } from './traits.js';
 
 const round = (n, by = 10) => Math.round(n * by) / by;
 const say = (text, about) => (typeof text === 'function' ? text(about) : text);
