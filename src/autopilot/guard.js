@@ -4,7 +4,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { claudeStatus } from '../claude.js';
+import { claudeStatus, claudeWrites } from '../claude.js';
+import { engineStatus } from '../local.js';
 import { swapUsed, usedMemory } from '../memory.js';
 import { dataDir } from '../storage.js';
 import { isThere, one, setting, setSetting } from './db.js';
@@ -71,6 +72,15 @@ export function changeSettings(change) {
 // The kinds of video that it can make without a person. page: its pictures are drawn by the open page of the app. look: the style of a new one
 // when nobody chose another. The others have a usual one of their own, see modes.js.
 export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true, look: 'town' } };
+
+// What this Mac needs for such a video and doesn't have, in one sentence, or null. written: its story is there already, so nobody writes one.
+// This is said before anything begins, or somebody would wait for an hour and then read that a story did not hold up.
+export async function whyNotHere(mode, { written = false, wants = {} } = {}) {
+  const { missing, writer } = await engineStatus();
+  const lacks = CAN_MAKE[mode]?.page ? missing.filter((what) => what === 'FFmpeg') : [...missing];
+  if (!written && !writer && !(claudeWrites() && limitsFor(wants).but.includes('claude'))) lacks.push('the AI writer (Gemma 3)');
+  return lacks.length ? `This can't be made yet. Missing on this Mac: ${lacks.join(', ')}.` : null;
+}
 
 // ---------- This Mac ----------
 const ask = (command, args) => new Promise((resolve) => { execFile(command, args, { timeout: 5000 }, (err, out) => resolve(err ? '' : out)); });

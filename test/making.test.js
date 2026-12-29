@@ -19,8 +19,8 @@ const tools = fakeTools(dir, snail());
 const comfy = await fakeComfy(dir);
 const { getProject, listProjects } = await import('../src/storage.js');
 const { all, one } = await import('../src/autopilot/db.js');
-const { addJob, answer, quiet, turnOn } = await import('../src/autopilot/engine.js');
-const { changeSettings, pretend, settings } = await import('../src/autopilot/guard.js');
+const { addJob, answer, describeEngine, quiet, turnOn } = await import('../src/autopilot/engine.js');
+const { changeSettings, pretend, settings, whyNotHere } = await import('../src/autopilot/guard.js');
 const { ownIdeas, rankIdeas, readIdeas } = await import('../src/autopilot/ideas.js');
 const { nextVideo, onlyBeginning, putRestBack, whyNotStory } = await import('../src/autopilot/making.js');
 const { describeTeam, TEAM } = await import('../src/autopilot/team.js');
@@ -108,6 +108,32 @@ test('a story that does not hold up is written again with what is wrong, and aft
   assert.equal(listProjects().length, 2, 'no empty video is left behind');
   const wishes = tools.asked().filter((q) => /Write a plan, and then|plan, and then/.test(q));
   assert.ok(wishes.length > 3);
+});
+
+test('a writer that falls over is asked again after a while, and no story is blamed for it', async () => {
+  tools.fallOver(2);
+  const idea = 'A snail wants to cross one finish line, just once.';
+  const id = addJob({ kind: 'video', title: idea, wants: { mode: 'cartoon', idea } });
+  await until(() => one("SELECT tries FROM steps WHERE job = ? AND name = 'story'", id)?.tries > 0);
+  const j = await job(id);
+  assert.equal(j.state, 'done', j.error);
+  assert.ok(told(id).some((t) => /could not be written, because the AI writer stopped: MemoryError: not enough memory\. It tries again/.test(t)), told(id).join('\n'));
+  assert.ok(!told(id).some((t) => /does not hold up/.test(t)));
+});
+
+test('what this Mac is missing is said before anything begins', async () => {
+  assert.equal(await whyNotHere('cartoon'), null);
+  const { NOSTALGIA_LOCAL_DIR: local } = process.env;
+  process.env.NOSTALGIA_LOCAL_DIR = `${dir}/empty`;
+  try {
+    assert.equal(await whyNotHere('cartoon'), 'This can\'t be made yet. Missing on this Mac: the AI writer (Gemma 3).'); // the stand-in for ComfyUI is at another address, which has its own models
+    assert.equal(await whyNotHere('cartoon', { written: true }), null);
+    changeSettings({ mode: 'internal', daily: 9 });
+    turnOn(true);
+    await until(() => describeEngine().waiting?.what === 'tools');
+    assert.match(describeEngine().waiting.text, /Missing on this Mac: the AI writer/);
+    turnOn(false);
+  } finally { process.env.NOSTALGIA_LOCAL_DIR = local; }
 });
 
 test('what was counted sends a story back, an impression does not', () => {

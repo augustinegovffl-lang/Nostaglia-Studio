@@ -15,7 +15,7 @@ import { voiceOf } from '../voices.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
 import { agreement, howFar } from './feedback.js';
-import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth } from './guard.js';
+import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
 import { advice, finished, helped, history, nameOf, recurring, won } from './learning.js';
 import { nextVideo } from './making.js';
@@ -33,7 +33,10 @@ export async function whatNext(now) {
       try { return (await startExperiment(next, { origin: 'pilot' })).job; } catch (err) { if (!err.status) throw err; note(`No experiment right now: ${err.message}`); }
     }
   }
-  return nextVideo(now);
+  const makes = [];
+  let lacks = null;
+  for (const mode of now.makes) { const why = await whyNotHere(mode); if (why) lacks ??= why; else makes.push(mode); }
+  return makes.length ? nextVideo({ ...now, makes }) : { lacks };
 }
 engine.whenIdle(whatNext);
 

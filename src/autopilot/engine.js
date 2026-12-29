@@ -26,7 +26,8 @@ const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 //   skip   whether this job doesn't need the step
 const kinds = {};
 export const register = (kind, about) => { kinds[kind] = about; };
-let thinksUp = async () => null; // gives the next job when nothing waits: { kind, title, wants }, the id of one that it has added, or null
+// Gives the next job when nothing waits: { kind, title, wants }, the id of one that it has added, { lacks } with what this Mac needs for it, or null.
+let thinksUp = async () => null;
 export const whenIdle = (think) => { thinksUp = think; };
 
 // ---------- The state of the engine ----------
@@ -138,6 +139,7 @@ async function nextJob() {
   const { daily } = settings();
   if (madeToday() >= daily) { waiting = { what: 'day', text: `${daily === 1 ? 'The one piece' : `All ${daily} pieces`} for today ${daily === 1 ? 'is' : 'are'} made. It goes on after midnight.` }; return null; }
   const next = await thinksUp(settings());
+  if (next?.lacks) { waiting = { what: 'tools', text: next.lacks }; return null; }
   return next ? jobOf(typeof next === 'string' ? next : addJob({ ...next, origin: 'pilot' })) : null;
 }
 

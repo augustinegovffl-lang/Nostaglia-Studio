@@ -14,8 +14,7 @@
 // app that were wrong count less the next time.
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
-import { limitsFor, TEST_SECONDS } from '../autopilot/guard.js';
-import { CAN_MAKE } from '../autopilot/guard.js';
+import { CAN_MAKE, limitsFor, TEST_SECONDS, whyNotHere } from '../autopilot/guard.js';
 import { projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
 import { pageIsOpen } from '../draw.js';
@@ -85,6 +84,8 @@ export async function startExperiment(wants, { origin = 'person' } = {}) {
   if (from && !from.scenes?.length) throw fail('This video has no scenes yet.');
   const why = whyNotVary(variable, from, await around(from, mode, wants));
   if (why) throw fail(why, 409);
+  const lacks = from ? null : await whyNotHere(mode, { written: !!openingsFor(wants), wants });
+  if (lacks) throw fail(lacks, 409);
   const id = newId();
   const { name } = VARIABLES[variable];
   const title = `${name}: ${from ? from.title : wants.idea ? short(wants.idea) : MODES[mode].name}`;

@@ -74,6 +74,9 @@ export function whyNotStory(project, wrote = {}) {
   return check?.stop ? [check.why, ...forWriter(check).map((f) => f.text)] : [];
 }
 
+// The writer itself fell over, or it is gone. That says nothing about the story, so it is tried again after a while, like every other error.
+const FELL = /^the AI writer (stopped|\(Gemma 3\) was not found)/;
+
 // Other first lines, when the one of the story does little of what a first line has to do. The rest of the story stays as it is.
 // Gives { tried, took } or null when there was nothing to win.
 async function betterOpening(me, project) {
@@ -185,6 +188,7 @@ export const story = {
       change(id, (p) => { p.wishes = [...(wish ? [`The person who watches it asked for this: ${wish}`] : []), ...wishes, ...me.wishes('story'), ...my.told]; delete p.later; });
       const project = store.getProject(id);
       const wrote = await me.run(id, { kind: 'write', count: isFilm(project.options) ? lineCount(project.episode) : 6 });
+      if (wrote?.short && FELL.test(wrote.why ?? '')) throw Object.assign(new Error(`The story could not be written, because ${wrote.why}.`), { final: !writerModelDir() });
       const faults = whyNotStory(store.getProject(id), wrote);
       if (!faults.length) { my = me.keep({ ...my, done: true }); break; }
       me.note(`Story ${my.round + 1} does not hold up: ${faults.slice(0, 3).join(' ')}`, { level: 'warn' });

@@ -9,7 +9,7 @@ import { LOOKS } from '../storyboard.js';
 import { all, isThere, one } from './db.js';
 import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
 import { PARTS_ASKED, tell } from './feedback.js';
-import { CAN_MAKE, changeSettings, settings, TEST_SECONDS } from './guard.js';
+import { CAN_MAKE, changeSettings, settings, TEST_SECONDS, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
 import { canMend, faultsOf, toMend } from './mend.js';
@@ -35,6 +35,8 @@ export async function autopilotRoute(m, [a, b], query, read) {
   if (a === 'jobs' && !b && m === 'POST') {
     const { mode, idea, wish, free, voice } = await read();
     if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
+    const lacks = await whyNotHere(mode, { wants: { free: free === true } });
+    if (lacks) throw fail(lacks, 409);
     const own = text(idea, 600);
     addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${MODES[mode].name}`, wants: { mode, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
     return describeAutopilot();
