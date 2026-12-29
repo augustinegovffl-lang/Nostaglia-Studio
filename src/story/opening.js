@@ -157,12 +157,12 @@ const SAID_IN_EVERY_TOWN = /\b(town|every(one|body)?|whoever|always|never|law|ru
 export function realOpenings({ mode, lines }, openings) {
   const tail = wordsIn(lines[1]);
   // Only behind the end of a sentence or a comma, so that no sentence loses its own last words.
-  const hung = tail.length > 1 && new RegExp(`(?<=[.!?…,;:]["']?)[^\\p{L}\\p{N}]+${tail.join('[^\\p{L}\\p{N}]+')}[^\\p{L}\\p{N}]*$`, 'iu');
+  const hung = tail.length > 1 && new RegExp(`(?<=[.!?…,;:]["']?)\\s+["']?${tail.join('[^\\p{L}\\p{N}]+')}[^\\p{L}\\p{N}]*$`, 'iu');
   const late = onlyLate(lines);
   const told = lines.map(plain);
   const copied = (text) => told.includes(text) || (howMany(text) > 3 && told.slice(1).some((l) => ` ${l} `.includes(` ${text} `)));
   const seen = new Set();
-  return openings.map((o) => (hung && hung.test(o) ? sentence(o.replace(hung, '')) : o)).filter((o) => {
+  return openings.map((o) => (hung && hung.test(o) ? sentence(o.replace(hung, '').trim().replace(/^"([^"]*)"$/, '$1')) : o)).filter((o) => {
     const text = plain(o);
     if (!text || seen.has(text) || copied(text)) return false;
     seen.add(text);
