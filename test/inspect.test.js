@@ -206,7 +206,7 @@ test('what Gemma says about a story counts only as much as it was right when tha
     assert.deepEqual([f.hook, f.story, f.ending].map((x) => x.state), ['open', 'open', 'open']);
     assert.ok([f.hook, f.story, f.ending].every((x) => /wrong about this too often/.test(x.how)), JSON.stringify(f.ending));
     const none = scoreOf(e, f, { story: bad });
-    assert.deepEqual(['hook', 'story'].flatMap((id) => none.parts.find((p) => p.id === id).criteria.filter((c) => ['words', 'clear', 'bored', 'ending'].includes(c.id)).map((c) => c.of)), [0, 0, 0, 0], 'like something that nobody has looked at');
+    assert.deepEqual(['hook', 'story'].flatMap((id) => none.parts.find((p) => p.id === id).criteria.filter((c) => ['words', 'clear', 'ending'].includes(c.id)).map((c) => c.of)), [0, 0, 0], 'like something that nobody has looked at');
     Object.assign(JUDGED, { hook: null, story: null, ending: { found: 10, bad: 10, wrong: 0, good: 10 }, feeling: null });
     const sure = findingsIn(e, { story: bad });
     assert.deepEqual([sure.ending.state, sure.ending.sure > 0.85, sure.story.state], ['found', true, 'found']);
@@ -262,6 +262,26 @@ test('each kind of video is measured with its own numbers', () => {
   assert.deepEqual(take({}), take({ news: null }), 'a report from before that was measured keeps what it said');
 });
 
+test('no picture makes up for a story that nobody would watch, but whoever watched it knows better than Gemma', () => {
+  const report = (worth, change = {}) => {
+    const e = { ...video(), ...change };
+    const story = { ...STORY, ...(worth !== undefined && { worth }) };
+    const f = findingsIn(e, { story });
+    const s = scoreOf(e, f, { story });
+    return { f: f.story, band: s.band, part: s.parts.find((p) => p.id === 'story').criteria.find((c) => c.id === 'worth') };
+  };
+  const dull = { yes: false, points: 0.1, why: 'it is only a list of things that can be seen', trust: 0.92 };
+  const { f, band, part } = report(dull);
+  assert.deepEqual([f.state, f.sure, f.items[0].text], ['found', 0.92, 'Gemma would not watch it to the end, because it is only a list of things that can be seen.']);
+  assert.deepEqual([band, part.points, part.of], ['weak', 0.3, 3]);
+  assert.notEqual(report(dull, { opinion: { story: 1 } }).band, 'weak');
+  assert.notEqual(report({ ...dull, trust: 0.7 }).band, 'weak', 'not sure enough to do something because of it');
+  assert.deepEqual([report({ yes: true, points: 0.9, trust: 0.92 }).band, report({ yes: true, points: 0.9, trust: 0.92 }).f.how], ['top', 'Gemma would watch it to the end.']);
+  // Wrong too often in its test, or a writer that can't say it: that is said nowhere, and a story that can only be followed is no strong candidate.
+  for (const nobody of [{ ...dull, trust: null }, null]) assert.deepEqual([report(nobody).f.state, report(nobody).band, report(nobody).part.of], ['fine', 'made', 0]);
+  assert.equal(report(undefined).band, 'top', 'of a few seconds nobody asked');
+});
+
 test('Gemma only hears what is really said, and everything that is compared is asked in both orders', async () => {
   assert.deepEqual(['Yes.', 'no', 'No, yes', 'maybe', ''].map(yesOrNo), [true, false, false, null, null]);
   const asked = [];
@@ -291,6 +311,11 @@ test('Gemma only hears what is really said, and everything that is compared is a
   const e = video();
   assert.deepEqual(heardLines(e), LINES);
   assert.equal(heardLines({ ...e, scenes: [] }).length, 3, 'without a plan, sentence by sentence');
+  // The listener stutters or misses a word at the edge of a scene. Another sentence than the one in the script is another sentence.
+  const slips = structuredClone(e);
+  Object.assign(slips.words[1], { text: 'mousemouse' });
+  assert.deepEqual(heardLines(slips), LINES);
+  assert.deepEqual(heardLines({ ...slips, scenes: slips.scenes.map((s, i) => ({ ...s, line: i ? s.line : 'A cat bought a very old boat last year.' })) })[0], LINES[0].replace('mouse', 'mousemouse'));
   const questions = [];
   const ask = (rest = {}) => async (q) => {
     questions.push(q);

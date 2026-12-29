@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { result as examResult } from '../inspect/exam.js';
 import { describeInspection, inspectionOf } from '../inspect/index.js';
 import { describeExperiment } from '../lab/index.js';
 import { writerModelDir } from '../local.js';
@@ -12,7 +13,7 @@ import { entries } from '../record.js';
 import { listRuns } from '../runs.js';
 import * as store from '../storage.js';
 import { nameOf as voiceName, voiceNow } from '../voices.js';
-import { all, canRemember, isThere } from './db.js';
+import { all, canRemember, isThere, one } from './db.js';
 import { describeEngine, nameOfKind, stepsOf } from './engine.js';
 import { GB, macNow, MODES, settings, spentThisMonth } from './guard.js';
 import { nameOf } from './learning.js';
@@ -33,6 +34,9 @@ const systemName = () => new Promise((resolve) => {
   execFile('/usr/bin/sw_vers', ['-productVersion'], { timeout: 4000 }, (err, out) => resolve(`macOS ${err ? os.release() : out.trim()}`));
 });
 
+const numbers = (list) => Object.entries(list).map(([id, n]) => `${id} ${n}`).join(', ');
+// How Gemma did in its test with known stories, and the limits that came out of it. With them somebody can tell from far away whether it judges well here.
+const testOf = () => { const t = canRemember() && isThere() && examResult(); return t ? ` In its test with known stories it noticed ${t.counted.found} of ${t.counted.bad} bad ones and was wrong about ${t.counted.wrong} of ${t.counted.good} good ones (limits: ${numbers(Object.fromEntries(Object.entries(t.rules).map(([id, r]) => [id, r.limit]))) || 'none'}).` : ''; };
 async function aboutHere() {
   const mac = await macNow();
   const pilot = () => {
@@ -45,7 +49,7 @@ async function aboutHere() {
   return [
     `Nostalgia Studio, what happened on this Mac. ${when(Date.now())}, version ${version()}.`,
     `${os.cpus()[0]?.model.trim() ?? os.arch()}, ${Math.round(mac.total / GB)} GB, ${await systemName()}, Node ${process.versions.node}. Memory: ${(mac.used / GB).toFixed(1)} GB in use${mac.pressure ? ` (${mac.pressure})` : ''}${mac.swap ? `, ${(mac.swap / GB).toFixed(1)} GB swapped out` : ''}. Disk: ${Math.floor(mac.free / GB)} GB free.${mac.plugged === false ? ' On battery.' : ''}`,
-    `${canRemember() ? pilot() : 'The Autopilot needs a newer version of Node.'} ${writerModelDir() ? 'Gemma is there.' : 'Gemma is not there.'}`,
+    `${canRemember() ? pilot() : 'The Autopilot needs a newer version of Node.'} ${writerModelDir() ? `Gemma is there.${testOf()}` : 'Gemma is not there.'}`,
     took.length ? `Usual times here: ${took.join(', ')}.` : 'Nothing was painted or filmed here yet.',
   ];
 }
@@ -105,9 +109,14 @@ function experimentPart(id, told) {
     ...jobs.flatMap(stepsIn),
   ];
 }
+// What Gemma thought of the story before anything was painted, with the numbers behind it.
+function asViewer(job) {
+  const worth = one("SELECT gave FROM steps WHERE job = ? AND name = 'story'", job.id)?.gave?.worth;
+  return worth ? [`  Gemma as a viewer: ${worth.yes ? 'it would watch the story to the end' : `it would swipe on, because ${worth.why}`} (${worth.points} of 1, ${numbers(worth.sure)}).${worth.of > 1 ? ` The best of ${worth.of} stories.` : ''}`] : [];
+}
 const jobPart = (job, told) => [
   `${nameOfKind(job.kind).toUpperCase()} "${job.title}"${job.wants?.mode ? `, ${nameOf(job.wants.mode)}` : ''}, ${when(job.ended ?? job.made)}, ${job.state}, ${mins(job.worked)} of work`,
-  ...wordsIn(job.project), ...stepsIn(job), ...(job.result?.inspection ? reportOf(inspectionOf(job.result.inspection), told) : []), ...mendedIn(job.project), ...saidOf(job.project),
+  ...wordsIn(job.project), ...asViewer(job), ...stepsIn(job), ...(job.result?.inspection ? reportOf(inspectionOf(job.result.inspection), told) : []), ...mendedIn(job.project), ...saidOf(job.project),
 ];
 // The rest of the app, also what somebody made by hand: how long this Mac needs for one of each kind, and what did not work.
 function byHand() {

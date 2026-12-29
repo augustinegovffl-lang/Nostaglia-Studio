@@ -238,7 +238,12 @@ export function findingsIn(e, { story = null } = {}) {
     const { missing, bored } = story.listener;
     const [heard, end] = [judgedSure('story', missing.length ? 'found' : 'fine', 0.6), story.ending && judgedSure('ending', story.ending.yes ? 'fine' : 'found', 0.4)];
     const lost = heard === null ? [] : missing.map((what) => item(null, `Somebody who only heard the words could not say ${what}.`));
-    answers.story = lost.length || cant.length ? found([...cant, ...lost], cant.length ? 0.8 : heard) : heard === null ? open(TOO_OFTEN) : fine(heard, bored.length ? `Gemma got bored at ${bored.length === 1 ? 'one line' : `${bored.length} lines`}.` : null);
+    // Whether anybody would watch it to the end. That only counts as much as Gemma was right in its test on this Mac, see exam.js.
+    const { worth } = story;
+    const dull = worth?.trust && !worth.yes ? [item(null, `Gemma would not watch it to the end, because ${worth.why}.`)] : [];
+    const both = [...(lost.length ? [heard] : []), ...(dull.length ? [worth.trust] : [])];
+    answers.story = both.length || cant.length ? found([...cant, ...dull, ...lost], cant.length ? 0.8 : Math.max(...both)) : heard === null && !worth?.trust ? open(TOO_OFTEN)
+      : fine(Math.max(heard ?? 0, worth?.trust ?? 0), [worth?.trust ? 'Gemma would watch it to the end.' : '', bored.length ? `Gemma got bored at ${bored.length === 1 ? 'one line' : `${bored.length} lines`}.` : ''].filter(Boolean).join(' ') || null);
     answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : end === null ? open(TOO_OFTEN) : story.ending.yes ? fine(end) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], end);
   }
 

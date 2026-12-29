@@ -247,7 +247,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const move = (by) => async () => { const d = new Date(`${learned.report.day}T12:00:00`); d.setDate(d.getDate() + by); day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; try { learned.report = await api(`/api/autopilot/report?day=${day}`); draw(); } catch (err) { say(err); } };
   function learnedTab() {
     if (!learned) return [hint('Counting...')];
-    const { report, advice, faults, helped, won, agreement, far, lab: tests, stories, team, judged, videos: of, sentBack } = learned;
+    const { report, advice, faults, helped, won, agreement, far, lab: tests, stories, team, judged, videos: of, sentBack, test } = learned;
     const today = report.day === new Date().toLocaleDateString('en-CA');
     const isBack = Object.values(sentBack).reduce((n, x) => n + x, 0);
     const use = (a) => async () => { try { const { report: _, ...rest } = await api('/api/autopilot/advice', { method: 'PUT', body: { mode: a.mode, change: a.change } }); learned = { ...learned, ...rest, used: [...(learned.used ?? []), `${a.mode} ${a.id}`] }; draw(); } catch (err) { say(err); } };
@@ -273,6 +273,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         far.enough ? `You usually give ${Math.abs(far.off)} points ${far.off < 0 ? 'less' : 'more'} than it does. With that in mind it is still about ${far.usually} points off.` : null,
         tests.agreement.of ? `In the AI Lab you chose the same version ${tests.agreement.same} of ${tests.agreement.of} times.` : null,
         stories?.of ? `Of the stories that it wrote, you made the one that it had chosen ${stories.same} of ${stories.of} times.` : null,
+        !test ? 'Before its opinion about a story counts, Gemma takes a test on this Mac with 27 stories that are known. That happens by itself.'
+          : `Gemma took a test on this Mac with ${test.bad + test.good} stories that are known. It noticed ${test.found} of ${test.bad} dull ones, and was wrong about ${test.wrong} of ${test.good} good ones. ${test.counts ? 'So a new story that it would not watch to the end is written again before anything is painted.' : 'That is not good enough, so its opinion about whole stories is not used.'}`,
         ...tests.disagreements.slice(0, 3).map((d) => `"${d.title}": you chose ${d.yours}, the app chose ${d.its}.${d.note ? ` You wrote: "${d.note}"` : ''}`),
       ].filter(Boolean).map((textContent) => el('li', { textContent }))),
       el('details', {}, [

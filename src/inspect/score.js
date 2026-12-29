@@ -31,9 +31,9 @@ const CRITERIA = [
   ['hook', 'start', 2, 'It starts right away', (e, f, story, r) => { const { word } = e.opening; return word === null ? null : { share: word <= r.first ? 1 : share(1 - (word - r.first) / 2), sure: 0.95, why: `The first word comes after ${round(word)} seconds.` }; }],
   ['hook', 'change', 2, 'Something happens at once', (e, f, story, r) => { const { change } = e.opening; return change === null ? null : { share: change <= r.change ? 1 : share(1 - (change - r.change) / 3), sure: 0.8, why: change >= e.seen.seconds ? 'Nothing new is seen in the whole video.' : `Something new is seen after ${round(change)} seconds.` }; }],
   ['hook', 'person', 4, 'It makes you curious', (e) => said(e, 'hook')],
-  ['story', 'clear', 5, 'It can be followed', (e, f, story) => (story?.listener ? judged('story', 1 - story.listener.missing.length / story.listener.of, 0.6, story.listener.missing.length ? `Whoever only hears it can't say ${story.listener.missing.join(' or ')}.` : 'Whoever only hears it knows what it is about.') : null)],
-  ['story', 'bored', 1, 'Nobody wants to scroll on', (e, f, story) => (story?.listener ? judged('story', share(1 - story.listener.bored.length / Math.max(1, story.heard.length) * 2), 0.4, story.listener.bored.length ? `Gemma got bored at ${story.listener.bored.length} of ${story.heard.length} lines.` : 'Gemma got bored at no line.') : null)],
-  ['story', 'ending', 3, 'It ends well', (e, f, story) => (story?.ending ? judged('ending', story.ending.yes ? 1 : 0, 0.4, `Gemma says: ${story.ending.why}.`) : null)],
+  ['story', 'worth', 3, 'Somebody would watch it to the end', (e, f, story) => (story?.worth?.trust ? { share: story.worth.points, sure: story.worth.trust, why: story.worth.yes ? 'Gemma would watch it to the end. What counts is how sure it is, next to stories that are known.' : `Gemma would not watch it to the end, because ${story.worth.why}.` } : null)],
+  ['story', 'clear', 4, 'It can be followed', (e, f, story) => (story?.listener ? judged('story', 1 - story.listener.missing.length / story.listener.of, 0.6, story.listener.missing.length ? `Whoever only hears it can't say ${story.listener.missing.join(' or ')}.` : 'Whoever only hears it knows what it is about.') : null)],
+  ['story', 'ending', 2, 'It ends well', (e, f, story) => (story?.ending ? judged('ending', story.ending.yes ? 1 : 0, 0.4, `Gemma says: ${story.ending.why}.`) : null)],
   ['story', 'script', 2, 'It is built like a story', (e) => byRules(e, 'story', 'The lines follow from each other, and the end uses what was there before. Whether it is a good story, words alone can\'t show.')],
   ['story', 'plan', 1, 'Everything in it fits together', (e, f) => clean(f.owner, 0.5, 'Nothing changes hands without a reason in the plan.')],
   ['story', 'person', 3, 'You like the story', (e) => said(e, 'story')],
@@ -98,6 +98,9 @@ function bodies(e, f) {
 // video gets a band at all, which is half of them. Without a person and without the opinions of Gemma about the story, 54 can be checked in
 // a few seconds of a painted video, and 42 in the town, whose characters nobody looks at.
 export const USUAL_LIMITS = { top: 90, small: 80, scenes: 70, enough: 50 };
+// From here on what Gemma thinks of a story is trusted enough to do something because of it. It is worked out from stories whose worth or whose
+// faults are known, see catalogue.js. Below that a weakness is only said.
+export const SURE = 0.75;
 // made: enough points for the best band, but only for how it is made. Nobody has judged the story yet, so it is no candidate for anything.
 export const BANDS = {
   made: { name: 'Well made', about: 'Nothing wrong was measured. Nobody has judged its story yet, so it is no strong candidate.' },
@@ -117,8 +120,12 @@ export function scoreOf(e, f, { story = null, weights = null, limits = USUAL_LIM
   const [points, of] = ['points', 'of'].map((k) => round(parts.reduce((n, p) => n + p[k], 0)));
   const percent = of ? Math.round((points / of) * 100) : null;
   const stops = Object.values(f).filter((x) => x.stops).map((x) => ({ id: x.id, name: x.name, text: x.items[0]?.text ?? null, sure: x.sure }));
-  const told = parts.find((p) => p.id === 'story').criteria.some((c) => ['clear', 'person'].includes(c.id) && c.of);
-  const band = stops.length ? 'stops' : of < limits.enough ? 'open' : percent >= limits.top ? (told ? 'top' : 'made') : percent >= limits.small ? 'small' : percent >= limits.scenes ? 'scenes' : 'weak';
+  // Somebody has to have judged the story of a strong candidate: a person, or Gemma once it has passed its test. Of a few seconds nobody can say
+  // more than that they can be followed.
+  const told = parts.find((p) => p.id === 'story').criteria.some((c) => c.of && (['worth', 'person'].includes(c.id) || (c.id === 'clear' && story?.worth === undefined)));
+  // No picture makes up for a story that nobody would watch, unless the person who watched it liked it.
+  const dull = story?.worth?.yes === false && story.worth.trust >= SURE && !(e.opinion?.story >= 0.5);
+  const band = stops.length ? 'stops' : of < limits.enough ? 'open' : dull ? 'weak' : percent >= limits.top ? (told ? 'top' : 'made') : percent >= limits.small ? 'small' : percent >= limits.scenes ? 'scenes' : 'weak';
   return { points, of, percent, band, stops, sure: of ? round(parts.reduce((n, p) => n + (p.sure ?? 0) * p.of, 0) / of, 100) : null, parts, open: parts.filter((p) => !p.of).map((p) => p.name) };
 }
 

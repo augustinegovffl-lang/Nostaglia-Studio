@@ -2,7 +2,8 @@
 //
 //   research   what was made before, what somebody liked, what went wrong
 //   ideas      a handful of ideas, laid next to each other. One is chosen
-//   story      written, and checked before anything is painted. What is counted as wrong sends it back, at most three times
+//   story      written, and checked before anything is painted. What is counted as wrong sends it back, at most three times. Then Gemma reads it as
+//              somebody who scrolls through videos, and what nobody would watch makes room for another one. Of three such stories the best is taken
 //   pictures   painted and looked at, before the long filming begins
 //   film       the voice, the clips and the cut
 //   inspect, repair, compare   see jobs.js and mend.js
@@ -28,9 +29,10 @@ import { isEleven, kindOf, nameOf, voiceFor } from '../voices.js';
 import { withWriter } from '../writer.js';
 import { writerModelDir } from '../local.js';
 import { CHECKS } from '../inspect/catalogue.js';
+import { wouldWatch } from '../inspect/exam.js';
 import { inspectionOf, inWords } from '../inspect/index.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
-import { BANDS } from '../inspect/score.js';
+import { BANDS, SURE } from '../inspect/score.js';
 import { inFifties, lettersOf } from './credits.js';
 import { register } from './engine.js';
 import { CAN_MAKE } from './guard.js';
@@ -117,6 +119,19 @@ async function betterOpening(me, project) {
   }));
 }
 
+// Would anybody watch it to the end? Only a story of the free writer is asked about. The finished ones came with the app, Claude writes better than this
+// judge reads, and what somebody wrote themselves is theirs. Null when nobody can say it, see exam.js.
+const readAsViewer = async (me, project) => (writerModelDir() && project.script?.by === 'gemma' && !project.script.lines
+  ? me.think('Reading the story like a viewer', (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => wouldWatch(free.ask, spoken(project), { check: letBy, say: (step) => { run.step = step; } }))) : null);
+const isDull = (worth) => worth?.yes === false && worth.trust >= SURE;
+// A story that was put aside, with everything that belongs to it, because nothing is painted yet.
+const STAYS = ['id', 'createdAt', 'exports', 'tried'];
+const without = (p) => Object.fromEntries(Object.entries(p).filter(([name]) => !STAYS.includes(name)));
+function takeBack(p, copy) {
+  for (const name of Object.keys(p)) if (!STAYS.includes(name) && !(name in copy)) delete p[name];
+  Object.assign(p, copy);
+}
+
 // ---------- The steps ----------
 export const research = {
   id: 'research', name: 'Look at what was made before', says: 'Looking at earlier videos',
@@ -156,7 +171,7 @@ export const ideas = {
       })));
     }
     const [first] = ranked;
-    me.set({ wants: { ...me.job.wants, ranked, used: [...used, first.text] } });
+    me.set({ wants: { ...me.job.wants, ranked, used: [...used, first.text], took: undefined } });
     me.note(`The idea: ${first.text}`);
     return { idea: first.text, ideas: ranked, left, why: whyFirst(first) };
   },
@@ -167,8 +182,8 @@ export const ideaOk = {
   asks: (me) => { const { idea, why } = me.gave('ideas'); return `Shall this one be made? ${idea} ${why}`; },
 };
 
-// Somebody may choose another idea of the list instead.
-const chosen = (me) => { const { pick } = me.gave('idea-ok') ?? {}; const { idea, ideas: all } = me.gave('ideas'); return pick && all.some((i) => i.text === pick) ? pick : idea; };
+// Somebody may choose another idea of the list instead. took: the idea of a story that was put aside first, and then was the best after all.
+const chosen = (me) => { if (me.job.wants.took) return me.job.wants.took; const { pick } = me.gave('idea-ok') ?? {}; const { idea, ideas: all } = me.gave('ideas'); return pick && all.some((i) => i.text === pick) ? pick : idea; };
 
 export const story = {
   id: 'story', name: 'Write the story', says: 'Writing the story',
@@ -200,18 +215,38 @@ export const story = {
       me.heard();
       my = me.keep({ ...my, done: true, taken: true, opening: { tried: [], took: null } });
     }
+    const tried = () => store.getProject(id).tried ?? [];
+    // As far as Gemma can tell nobody would watch any of them. So it is the best of them, and a person sees what was said about it.
+    const takeBest = () => {
+      const { worth, copy } = tried().reduce((one, other) => (other.worth.points > one.worth.points ? other : one));
+      const of = tried().length;
+      change(id, (p) => takeBack(p, copy));
+      me.set({ wants: { ...me.job.wants, took: copy.idea } });
+      return me.keep({ ...my, done: true, worth: { ...worth, of } });
+    };
     while (!my.done) {
-      change(id, (p) => { p.wishes = [...(wish ? [`The person who watches it asked for this: ${wish}`] : []), ...wishes, ...me.wishes('story'), ...my.told]; delete p.later; });
-      const project = store.getProject(id);
-      const wrote = await writes({ count: isFilm(project.options) ? lineCount(project.episode) : 6 });
-      const faults = whyNotStory(store.getProject(id), wrote);
-      if (!faults.length) { my = me.keep({ ...my, done: true }); break; }
-      me.note(`Story ${my.round + 1} does not hold up: ${faults.slice(0, 3).join(' ')}`, { level: 'warn' });
-      if (my.round + 1 >= TRIES) {
-        if (me.job.wants.idea || !me.canGoBack('ideas')) throw me.final(`Three stories from this idea did not hold up. The last time: ${faults[0]} Say the idea in other words, or try another one.`);
-        me.back('ideas', `No good story came out of "${idea}", so the next idea gets its turn.`);
+      if (!my.wrote) {
+        change(id, (p) => { p.wishes = [...(wish ? [`The person who watches it asked for this: ${wish}`] : []), ...wishes, ...me.wishes('story'), ...my.told]; delete p.later; });
+        const project = store.getProject(id);
+        const wrote = await writes({ count: isFilm(project.options) ? lineCount(project.episode) : 6 });
+        const faults = whyNotStory(store.getProject(id), wrote);
+        if (faults.length) {
+          me.note(`Story ${my.round + 1} does not hold up: ${faults.slice(0, 3).join(' ')}`, { level: 'warn' });
+          if (my.round + 1 < TRIES) { my = me.keep({ round: my.round + 1, told: faults, done: false }); continue; }
+          if (tried().length) { my = takeBest(); break; }
+          if (me.job.wants.idea || !me.canGoBack('ideas')) throw me.final(`Three stories from this idea did not hold up. The last time: ${faults[0]} Say the idea in other words, or try another one.`);
+          me.back('ideas', `No good story came out of "${idea}", so the next idea gets its turn.`);
+        }
+        my = me.keep({ ...my, wrote: true });
       }
-      my = me.keep({ round: my.round + 1, told: faults, done: false });
+      const worth = await readAsViewer(me, store.getProject(id));
+      if (!isDull(worth)) { my = me.keep({ ...my, done: true, worth }); break; }
+      change(id, (p) => { p.tried = [...(p.tried ?? []), { worth, copy: without(p) }]; });
+      me.note(`Gemma would not watch this story to the end, because ${worth.why}. ${tried().length < TRIES ? 'So another one is written.' : `The best of the ${TRIES} is taken.`}`, { level: 'warn' });
+      if (tried().length >= TRIES) { my = takeBest(); break; }
+      // First the same idea once more, told in another way. Then another idea, unless a person wanted this one.
+      if (tried().length > 1 && !me.job.wants.idea && me.gave('idea-ok')?.by !== 'person' && me.canGoBack('ideas')) me.back('ideas', `Nobody would watch a story from "${idea}" to the end, so the next idea gets its turn.`);
+      my = me.keep({ round: my.round, told: [worth.wish], done: false });
     }
     me.set({ title: store.getProject(id).title });
     me.say('Looking at the first line');
@@ -224,23 +259,27 @@ export const story = {
         me.note(`Another first line: "${opening.took}" instead of "${first.narration}"`);
         first.narration = opening.took;
       }
+      delete p.tried;
       if (seconds <= TEST_SECONDS && !p.later) onlyBeginning(p, seconds);
     });
     const now = store.getProject(id);
     const after = opening.took ? scriptOf({ ...now, scenes: [...now.scenes, ...(now.later ?? [])] }) : check;
-    return { tries: my.round + 1, ...(my.taken && { taken: true }), opening: opening.took, openings: opening.tried, script: after && { points: points(after), of: outOf(after), findings: after.findings.map((f) => f.text), unverified: after.unverified }, scenes: now.scenes.length, whole: now.scenes.length + (now.later?.length ?? 0) };
+    return { tries: my.round + 1, ...(my.taken && { taken: true }), ...(my.worth && { worth: my.worth }), opening: opening.took, openings: opening.tried, script: after && { points: points(after), of: outOf(after), findings: after.findings.map((f) => f.text), unverified: after.unverified }, scenes: now.scenes.length, whole: now.scenes.length + (now.later?.length ?? 0) };
   },
 };
 // Who speaks it, when that is a voice of somebody's plan. It stands at every story that is written, because a new one is said from its first line on.
 const speaker = (me, project) => (me.may('voice') && canPerform() && isEleven(project.options.voice) && !project.spare
   ? ` ${nameOf(project.options.voice)} from your ElevenLabs plan speaks it. That takes about ${inFifties(lettersOf(project.scenes.filter((s) => s.narration.trim())))} of the credits it includes, and no money.` : '');
+// What Gemma said when it read the story like somebody who scrolls through videos. Said only when it can tell a good story from a list of pictures.
+const aboutWorth = (worth) => (!worth?.trust ? '' : worth.yes ? ' Gemma read it like somebody who scrolls through videos, and would watch it to the end.'
+  : ` Gemma read it like somebody who scrolls through videos, and would swipe on, because ${worth.why}.${worth.of > 1 ? ` It is the best of ${worth.of} that were written.` : ''}`);
 export const storyOk = {
   id: 'story-ok', name: 'Your OK for the story', back: 'story',
   asks: (me) => {
     const project = projectOf(me);
     const next = !painted(project) ? 'it is drawn small, and you see and hear it before it is drawn in full size'
       : `the pictures are painted, and you see ${hasPreview(project) ? 'and hear a quick preview' : 'them'} before anything is filmed`;
-    return `After your yes ${next}.${speaker(me, project)}`;
+    return `After your yes ${next}.${speaker(me, project)}${aboutWorth(me.gave('story')?.worth)}`;
   },
 };
 
@@ -317,9 +356,7 @@ const film = {
   },
 };
 
-// From here on what Gemma thinks is trusted enough to have the whole story written again. It is worked out from tests with stories whose
-// faults are known, see catalogue.js. Below that a weakness is only said, because an app that throws away good stories is worse than one that asks.
-const SURE = 0.75;
+// An app that throws away good stories is worse than one that asks, so only what Gemma is trusted with has the whole story written again.
 const STORY = ['hook', 'story', 'ending'];
 export const weakStory = (row) => Object.values(row.report.findings).filter((f) => STORY.includes(f.id) && f.state === 'found');
 const finish = {

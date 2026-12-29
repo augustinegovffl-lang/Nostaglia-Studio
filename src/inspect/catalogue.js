@@ -40,7 +40,7 @@ export const CHECKS = {
   mix: { name: 'The sound is mixed badly', by: 'ruler', part: 'sound', mistake: 'sound', role: 'sound' },
   mute: { name: 'No sound where somebody should speak', by: 'ruler', part: 'sound', stops: true, mistake: 'voice', role: 'sound' },
   hook: { name: 'A weak first moment', by: 'eyes', part: 'hook', mistake: null, role: 'writer' },
-  story: { name: 'A story that is hard to follow', by: 'eyes', part: 'story', mistake: null, role: 'writer' },
+  story: { name: 'A story that is hard to follow or has no plot', by: 'eyes', part: 'story', mistake: null, role: 'writer' },
   ending: { name: 'An ending that does not satisfy', by: 'eyes', part: 'story', mistake: null, role: 'writer' },
 };
 

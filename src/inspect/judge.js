@@ -8,6 +8,7 @@
 import { linesOf } from '../own.js';
 import { shapeOf } from '../production/direction.js';
 import { listenerPrompt, pairPrompt, readListener } from '../production/screenwriter.js';
+import { nextToEachOther } from './findings.js';
 import { ladderFor } from './rules.js';
 
 const YES = /\byes\b/i;
@@ -20,17 +21,23 @@ export const WHOLE = {
   idea: `${SCROLLS} Two videos are about these things. Which one do you want to see?`,
 };
 
-// What was said, sentence by sentence, or scene by scene when it is known when they begin.
+// What was said, sentence by sentence, or scene by scene when it is known when they begin. A line of the script that was heard nearly word for word is
+// taken as it is written, because then the rest are slips of the listener ("a littleittle nudge") and would make a good story sound like nonsense.
+const NEARLY = 0.7;
 export function heardLines(e) {
   if (!e.words?.length) return [];
   if (!e.scenes?.length) return linesOf(e.words).map((l) => l.text);
-  return e.scenes.map((s) => e.words.filter((w) => w.start >= s.from - 0.25 && w.start < s.to - 0.25).map((w) => w.text).join(' ')).filter(Boolean);
+  return e.scenes.map((s) => {
+    const words = e.words.filter((w) => w.start >= s.from - 0.25 && w.start < s.to - 0.25);
+    const pairs = s.line && words.length ? nextToEachOther(s.line, words) : [];
+    return pairs.length && pairs.filter((p) => p.right).length / pairs.length >= NEARLY ? s.line : words.map((w) => w.text).join(' ');
+  }).filter(Boolean);
 }
 
 // How likely it is that the answer begins with each of these words, as logarithms, or null from a writer that can't say it. Such a writer is asked
 // for that only once, and for the word after that. See which in scripts/write_shots.py.
 const onlyWords = new WeakSet();
-async function sureOf(ask, question, words) {
+export async function sureOf(ask, question, words) {
   if (onlyWords.has(ask)) return null;
   const said = await ask({ ...question, which: words, max_tokens: 1 });
   if (Array.isArray(said) && said.length === words.length && said.every(Number.isFinite)) return said;
@@ -74,8 +81,9 @@ async function yesNo(ask, question) {
 }
 
 // ask(prompt): the answer of the free writer as text. test: a few seconds of a longer story, which has no end yet. feeling: the feeling that
-// it should leave behind, in one word. only: some of the questions, for whoever counts how good the answers are.
-export async function judgeStory(e, ask, { story = null, test = false, feeling = null, check = () => {}, only = ['curious', 'listener', 'ending', 'feeling'] } = {}) {
+// it should leave behind, in one word. watch(lines): whether anybody would watch it to the end, see exam.js. only: some of the questions, for
+// whoever counts how good the answers are.
+export async function judgeStory(e, ask, { story = null, test = false, feeling = null, watch = null, check = () => {}, only = ['curious', 'listener', 'ending', 'feeling'] } = {}) {
   const lines = heardLines(e);
   if (!lines.length) return { why: 'Nobody says anything in it, so there was no story to hear.' };
   const said = { heard: lines };
@@ -101,6 +109,8 @@ export async function judgeStory(e, ask, { story = null, test = false, feeling =
     const unknown = /^(["'(]*)(not (said|clear|stated|mentioned|known|given)|unclear|unknown|nothing|n\/a|none|-|\?)/i;
     said.listener = { answers: heard, of: counts.length, missing: counts.filter(([key]) => !heard[key] || unknown.test(heard[key])).map(([, , , what]) => what), bored: heard.bored };
   } else if (only.includes('listener')) said.why = 'Gemma did not answer the questions about the story.';
+  // Of a whole story only. A few seconds of one are a list of pictures for everybody.
+  if (watch && !test && lines.length > 3) said.worth = await watch(lines);
 
   if (only.includes('ending') && !test && lines.length > 2) {
     check();

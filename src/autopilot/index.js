@@ -5,6 +5,7 @@ import path from 'node:path';
 import { claudeStatus } from '../claude.js';
 import { pageAsks } from '../draw.js';
 import { canPerform, elevenStatus } from '../elevenlabs.js';
+import { describeExam } from '../inspect/exam.js';
 import { limitsOf, RULES } from '../inspect/index.js';
 import { BANDS } from '../inspect/score.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
@@ -196,7 +197,7 @@ export function describeLearned() {
   return {
     advice: Object.keys(CAN_MAKE).flatMap((mode) => advice(mode).map((a) => ({ ...a, mode, modeName: nameOf(mode) }))),
     faults: recurring(), helped: helped().slice(0, 8), won: won().slice(0, 8), judged: few.filter((v) => v.liked !== null || v.rating !== null).length, videos: few.length,
-    agreement: agreement(), far: howFar(), lab: { agreement: lab.agreement, trust: lab.trust, disagreements: lab.disagreements }, stories: sameStories(), sentBack: sentBack(),
+    agreement: agreement(), far: howFar(), lab: { agreement: lab.agreement, trust: lab.trust, disagreements: lab.disagreements }, stories: sameStories(), test: describeExam(), sentBack: sentBack(),
     team: TEAM.map(({ id, name, gets, gives, model }) => ({ id, name, gets, gives, model })),
   };
 }

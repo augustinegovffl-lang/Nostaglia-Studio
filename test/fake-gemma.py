@@ -72,6 +72,9 @@ def answer(prompt, text):
         given = read(text) or {}
         score = lambda part: (sum(word in part for word in given.get("likes", [])), len(part))
         return "1" if score(one) >= score(two) else "2"
+    if "You hear the words of one video." in prompt:  # would anybody watch it to the end: not one with words from "dull" in it
+        dull = any(words in prompt for words in (read(text) or {}).get("dull", []))
+        return "Yes" if dull == ("only a list" in prompt) else "No"
     if "Answer with one word" in prompt:  # what is asked about a whole story: "says" in the answer, by a few words of the question
         for words, said in {"different at the end": "Yes", "just stop in the middle": "No", "Which feeling": "Warmth", **(read(text) or {}).get("says", {})}.items():
             if words in prompt:
