@@ -475,5 +475,5 @@ dialog.compare { width: min(1080px, 96vw); }
 #script .seconds { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
 #script .seconds input { width: 5rem; }
 #script .badge { margin-right: 0.4rem; }
-#script .badge.part { background: var(--blank); color: var(--muted); }
+#script .badge.less { background: var(--blank); color: var(--muted); }
 #script li { margin: 0.35rem 0; }
