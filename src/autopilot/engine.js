@@ -5,6 +5,7 @@
 //
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
 import { restAuto, runFor, activeRun, listRuns, takeTurn } from '../runs.js';
+import { pageIsOpen } from '../draw.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
 import { TRIES } from '../tries.js';
@@ -14,6 +15,8 @@ import { limitsFor, macNow, madeToday, settings, whyWait } from './guard.js';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const every = () => Number(process.env.NOSTALGIA_PILOT_MS ?? 15000);
 const WAITS = [1, 5, 15]; // minutes after the first, second and every later error
+// The town is drawn by the page of the app. A video that lost it isn't tried again and again, it waits, and other work goes on.
+const NO_PAGE = 'Goes on when this page is open, because the page draws the town';
 const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 
 // ---------- Kinds of jobs ----------
@@ -113,7 +116,7 @@ async function nextJob() {
   waiting = null;
   if (!isThere() || emergency()) return null;
   const mine = isOn() && settings().mode !== 'manual';
-  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => job.origin === 'person' || mine);
+  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => (job.origin === 'person' || mine) && (job.note !== NO_PAGE || pageIsOpen()));
   if (!ready.length && !mine) return null;
   const why = whyWait(settings(), await macNow());
   if (why) { waiting = why; return null; }
@@ -122,7 +125,7 @@ async function nextJob() {
     return begun;
   }
   // Nothing waits, so something new is thought up. A job that waits for an answer or for its next try comes first.
-  if (one("SELECT count(*) AS n FROM jobs WHERE origin = 'pilot' AND state IN ('asking', 'waiting')").n) return null;
+  if (one("SELECT count(*) AS n FROM jobs WHERE origin = 'pilot' AND state IN ('asking', 'waiting') AND coalesce(note, '') <> ?", NO_PAGE).n) return null;
   const { daily } = settings();
   if (madeToday() >= daily) { waiting = { what: 'day', text: `${daily === 1 ? 'The one piece' : `All ${daily} pieces`} for today ${daily === 1 ? 'is' : 'are'} made. It goes on after midnight.` }; return null; }
   const next = await thinksUp(settings());
@@ -237,6 +240,7 @@ function handsOf(me, step) {
     } catch (err) {
       if (me.halt) throw me.halt;
       if (err.stopped) throw new Halt('paused', 'You stopped it in the list of videos that are being made.');
+      if (err.page) { note(`"${jobOf(me.id).title}" waits, because no page of the app is open that draws the town.`, { job: me.id, level: 'warn' }); throw new Halt('waiting', NO_PAGE, { minutes: 1 }); }
       throw err;
     }
   };

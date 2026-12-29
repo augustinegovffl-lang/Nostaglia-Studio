@@ -11,6 +11,7 @@
 // In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
 import { MODES, startIn, withSetup } from '../modes.js';
 import { copyAssets } from '../assets.js';
+import { pageIsOpen } from '../draw.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { lengthFor } from '../production/editor.js';
 import { howMany, list } from '../production/words.js';
@@ -42,6 +43,7 @@ const inShort = (idea) => (idea.length > 48 ? `${idea.slice(0, 45)}...` : idea);
 export function newProject({ mode, idea, options = {}, setup = {}, title = null, from = 'autopilot' }) {
   if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('This kind of video can\'t be made alone yet.');
   const start = startIn({ mode, options, setup });
+  start.options.look ||= CAN_MAKE[mode].look;
   const all = withSetup(sanitizeOptions(start.options), start.setup);
   if (all.voice === 'first') all.voice = voiceFor(kindOf({ options: all, setup: start.setup }));
   return store.saveProject({
@@ -279,6 +281,8 @@ register('whole', {
 
 // What the Autopilot makes next when nobody asked for anything, see index.js.
 export function nextVideo({ makes, wish, seconds, long }) {
-  const { mode, why } = nextMode(makes);
+  const can = makes.filter((mode) => !CAN_MAKE[mode]?.page || pageIsOpen());
+  if (!can.length) return null;
+  const { mode, why } = nextMode(can);
   return { kind: 'video', title: `A new video: ${MODES[mode].name}`, wants: { mode, wish, seconds: long ? seconds : TEST_SECONDS, why } };
 }

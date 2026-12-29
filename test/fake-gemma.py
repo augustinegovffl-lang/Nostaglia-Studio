@@ -43,6 +43,8 @@ def answer(prompt, text):
         if read(text) is None:
             return text
         return "\n".join(f"{n}. {line}" for n, line in enumerate(read(text).get("openings", []), 1)) or "None."
+    if "You write the last line of very short stories" in prompt:  # "endings" in the answer
+        return "\n".join(f"{n}. {line}" for n, line in enumerate((read(text) or {}).get("endings", []), 1)) or "None."
     if "Answer with one number, 1 or 2." in prompt:  # which of two texts it likes more: the one with a word from "likes" in it, or the longer one
         one, two = [part.lower() for part in re.split(r"^\w+ 2: ", re.split(r"^\w+ 1: ", prompt, flags=re.M)[1], flags=re.M)]
         given = read(text) or {}

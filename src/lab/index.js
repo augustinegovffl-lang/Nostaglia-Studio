@@ -18,6 +18,7 @@ import { limitsFor, TEST_SECONDS } from '../autopilot/guard.js';
 import { CAN_MAKE } from '../autopilot/guard.js';
 import { projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
+import { pageIsOpen } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
 import { CHECKS } from '../inspect/catalogue.js';
 import { inspectionOf, inspectVideo, inWords } from '../inspect/index.js';
@@ -47,7 +48,7 @@ const versionsOf = (id) => all('SELECT * FROM versions WHERE experiment = ? ORDE
 const mine = (me) => rowOf(me.job.experiment);
 
 // ---------- What can be varied right now ----------
-async function around(project, mode, wants) {
+async function around(project, mode, wants = {}) {
   const { but } = limitsFor(wants);
   const paid = but.includes('voice') && canPerform();
   const kind = project ? kindOf(project) : mode;
@@ -58,10 +59,11 @@ async function around(project, mode, wants) {
   const can = (paid ? (VOICED[kind] ?? VOICED.custom).fits.map((name) => voices.find((v) => isEleven(v.name) && v.label.startsWith(`${name},`))).filter(Boolean) : voices.filter((v) => !isEleven(v.name))).map(asVoice);
   const now = project ? voiceNow(project) : null;
   const speaks = can.find((v) => v.voice === now) ?? (now && (paid || !isEleven(now)) ? { name: nameOf(now), voice: now } : can.find((v) => v.voice === spare));
-  return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: voicesInOrder(can, speaks, kind), looks: modeOf(mode)?.looks ?? [] };
+  return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: voicesInOrder(can, speaks, kind), looks: modeOf(mode)?.looks ?? [], kind, look: wants.options?.look || CAN_MAKE[mode]?.look };
 }
-export async function variablesFor({ mode, project = null, voice = false }) {
-  const more = await around(project, mode, { voice });
+// look: the style that somebody chose for a new idea.
+export async function variablesFor({ mode, project = null, voice = false, look = '' }) {
+  const more = await around(project, mode, { voice, options: { look } });
   return Object.entries(VARIABLES).map(([id, { name, about, part }]) => ({ id, name, about, part, not: whyNotVary(id, project, more) }));
 }
 
@@ -366,7 +368,7 @@ export async function nextExperiment() {
   const tried = new Set(all('SELECT wants FROM experiments').map((x) => x.wants?.base).filter(Boolean));
   for (const row of all('SELECT * FROM inspections WHERE experiment IS NULL AND percent IS NOT NULL ORDER BY at DESC LIMIT 6')) {
     const project = store.getProject(row.project);
-    if (!project || tried.has(project.id) || project.from !== 'autopilot') continue;
+    if (!project || tried.has(project.id) || project.from !== 'autopilot' || (isStage(project.options) && !pageIsOpen())) continue;
     const weak = weakStory(row).some((f) => f.id === 'hook') ? 'hook' : null;
     const parts = row.report.score.parts.filter((p) => p.of > 0 && TRY[p.id]).sort((a, b) => a.points / a.of - b.points / b.of).map((p) => TRY[p.id]);
     const more = await around(project, modeIn(project));

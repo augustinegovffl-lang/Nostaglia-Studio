@@ -19,7 +19,7 @@ const SNAIL = JSON.stringify({
 const tools = fakeTools(dir, SNAIL);
 tools.setEyes(Array(8).fill({ living: [{ who: 'snail', looks: 'green, yellow shell', where: 'middle', size: 'large' }], things: ['yes'] }));
 const comfy = await fakeComfy(dir);
-const { getProject, listProjects } = await import('../src/storage.js');
+const { getProject, listProjects, saveProject } = await import('../src/storage.js');
 const { add, all, change, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { pretend } = await import('../src/autopilot/guard.js');
@@ -144,6 +144,28 @@ test('every change is exactly one difference', async () => {
   assert.match(open.delivery, /ElevenLabs/);
   await assert.rejects(startExperiment({ variable: 'structure', mode: 'cartoon' }), { status: 409 });
   await assert.rejects(startExperiment({ variable: 'hook', mode: 'gaming' }), { status: 400 });
+});
+
+test('another ending for a finished video: only its last line is different, and a new video of a few seconds can not have one', async () => {
+  const open = await variablesFor({ mode: 'cartoon' });
+  assert.match(open.find((v) => v.id === 'ending').not, /Take one of your finished videos/);
+  await assert.rejects(startExperiment({ variable: 'ending', mode: 'cartoon', idea: 'A snail' }), { status: 409 });
+  // One that is whole. The rest of the story is not there any more.
+  const whole = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
+  delete whole.later;
+  saveProject(whole);
+  tools.setAnswer(JSON.stringify({ ...JSON.parse(SNAIL), endings: ['So he took the finish line home as a scarf.', 'And the ribbon is still his.', whole.scenes.at(-1).narration] }));
+  const from = comfy.log.length;
+  const { id, job } = await startExperiment({ base: whole.id, variable: 'ending', many: 3 });
+  const j = await over(job);
+  tools.setAnswer(SNAIL);
+  assert.equal(j.state, 'done', j.error);
+  const made = all('SELECT * FROM versions WHERE experiment = ? ORDER BY letter', id).map((v) => getProject(v.project));
+  assert.deepEqual(new Set(made.map((p) => p.scenes.at(-1).narration)), new Set([whole.scenes.at(-1).narration, 'So he took the finish line home as a scarf.', 'And the ribbon is still his.']));
+  assert.equal(made[0].scenes.at(-1).narration, whole.scenes.at(-1).narration, 'version A is the video as it is');
+  assert.deepEqual([differences(made[0], made[1]), differences(made[0], made[2])], [['the last line'], ['the last line']]);
+  assert.deepEqual([comfy.log.length, new Set(made.map((p) => p.scenes[0].narration)).size], [from, 1], 'nothing is painted or filmed again');
+  assert.equal(getProject(whole.id).scenes.at(-1).narration, whole.scenes.at(-1).narration, 'the video itself stays as it was');
 });
 
 test('what differs clearly gives a vote, small differences give none, and a draw is a draw', () => {

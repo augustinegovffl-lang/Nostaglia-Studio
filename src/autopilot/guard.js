@@ -68,8 +68,9 @@ export function changeSettings(change) {
   setSetting('settings', next);
   return next;
 }
-// The kinds of video that it can make without a person. page: its pictures are drawn by the open page of the app.
-export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true } };
+// The kinds of video that it can make without a person. page: its pictures are drawn by the open page of the app. look: the style of a new one
+// when nobody chose another. The others have a usual one of their own, see modes.js.
+export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true, look: 'town' } };
 
 // ---------- This Mac ----------
 const ask = (command, args) => new Promise((resolve) => { execFile(command, args, { timeout: 5000 }, (err, out) => resolve(err ? '' : out)); });

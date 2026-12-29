@@ -27,6 +27,7 @@ export function part(props, draw) {
 // Which voice speaks: the one of somebody's own ElevenLabs plan that fits this kind of video, or the free one of this Mac. The page always says
 // which one it is and what it takes, before anybody presses anything. plan: { ready, left, names }. versions: how many have to be spoken.
 const CREDITS = 18; // for a second of a video, with the directions for the voice
+export const STAYS_OPEN = 'Leave this page open meanwhile, because it draws the town.';
 export const creditsFor = (seconds, versions = 1) => Math.ceil((seconds * versions * CREDITS) / 50) * 50;
 export const voiceWords = (plan, mode, on, credits) => (!plan.ready ? 'The free voice of this Mac speaks. For a better one, connect ElevenLabs under "Voices".' : on ? `${plan.names[mode]} from your ElevenLabs plan speaks. That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.` : 'The free voice of this Mac speaks. It uses no credits.');
 export const voiceChips = (plan, mode, on, set) => (plan.ready ? el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Who speaks' }, [[true, `Voice: ${plan.names[mode]}`], [false, 'Free voice']].map(([value, text]) => button(text, () => set(value), { class: 'chip', 'aria-pressed': String(on === value) }))) : null);

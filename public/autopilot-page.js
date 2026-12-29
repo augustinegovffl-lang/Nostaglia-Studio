@@ -1,7 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { badge, button, creditsFor, gb, hint, long, many, meters, part, size, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, creditsFor, gb, hint, long, many, meters, part, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
@@ -128,7 +128,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     own, voiceChips(plan, now.kind, now.speaks, (on) => { speaks = on; draw(); }),
     el('div', { class: 'row' }, [
       button('Make it', async () => { const idea = own.value; await act('/jobs', { mode: kind, idea, voice: plan.ready && speaks }, 'POST')(); if (failed.hidden) own.value = ''; }, { class: 'primary' }),
-      hint(`${seconds} seconds long. It is written, painted, filmed, checked and repaired by itself.${copilot ? ' On the way it asks for your OK.' : ''} ${voiceWords(plan, now.kind, now.speaks, creditsFor(seconds))}`),
+      hint(`${seconds} seconds long. It is written, painted, filmed, checked and repaired by itself.${copilot ? ' On the way it asks for your OK.' : ''} ${voiceWords(plan, now.kind, now.speaks, creditsFor(seconds))}${kinds.find((k) => k.id === now.kind)?.page ? ` ${STAYS_OPEN}` : ''}`),
     ]),
   ].filter(Boolean));
 

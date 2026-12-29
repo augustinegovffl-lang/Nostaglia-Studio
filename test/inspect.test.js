@@ -18,6 +18,8 @@ const { PARTS } = await import('../src/inspect/rules.js');
 const { eyesOf, lookBack, recorded } = await import('../src/inspect/known.js');
 const { scriptIn } = await import('../src/inspect/index.js');
 const { narratorPython } = await import('../src/local.js');
+// What was counted about Gemma's opinions changes with every count. These tests are about what is made of the numbers.
+for (const id of Object.keys(JUDGED)) JUDGED[id] = null;
 
 // Words that are heard one after the other from a second on.
 const heard = (text, from = 0.3, each = 0.3) => text.split(' ').map((w, i) => ({ text: w, start: Math.round((from + i * each) * 100) / 100, end: Math.round((from + i * each + each * 0.8) * 100) / 100 }));

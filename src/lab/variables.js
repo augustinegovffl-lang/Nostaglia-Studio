@@ -76,19 +76,21 @@ export const voicesInOrder = (voices, now, kind) => {
   return [now, ...voices.filter((v) => v !== now)].filter(Boolean).sort((a, b) => last(a) - last(b));
 };
 
-// What makes no sense for a video, in one sentence, or null. more: { voices, acts, gemma, looks }
+// What makes no sense for a video, in one sentence, or null. more: { voices, acts, gemma, looks, kind, look }. project is null for a new idea:
+// then the kind of video and the style that it will get say what is known already, so that nobody finds out after the story is written.
 export function whyNotVary(id, project, more = {}) {
   const v = Object.hasOwn(VARIABLES, id) ? VARIABLES[id] : null;
   if (!v) return 'That can\'t be varied.';
   if (v.whole && (v.locked || project?.later?.length)) return 'This only shows in a whole story, and for now the Lab makes tests of a few seconds.';
+  if (v.whole && !project) return 'A new video here only has the first seconds of a story, and they have no ending. Take one of your finished videos.';
   if (v.writes && more.gemma === false) return 'The free writer (Gemma) is not on this Mac, and it would have to write the other lines.';
   if (id === 'voice' && (more.voices?.length ?? 2) < 2) return 'There is only one voice that may be used. Allow the ones from ElevenLabs that your plan includes, or install another one.';
   if (v.needs === 'acts' && !more.acts) return 'Only the voices from ElevenLabs can say a line in another mood. They are not allowed for the Autopilot right now.';
   // Everywhere else the cut follows the voice, so the versions would all look the same.
   if (v.silent && (!project || speaks(project))) return 'Where somebody speaks, every picture stays as long as its line. Try the cutting instead.';
+  if (v.notFilm && LOOKS[project ? project.options.look : more.look]?.stage) return 'The page draws this kind of video itself, so this can\'t be varied.';
+  if (v.planned && !(project ? project.scenes.every((s) => s.plan) : more.kind !== 'town')) return 'This only works for a story that the app planned scene by scene.';
   if (!project) return null;
-  if (v.notFilm && LOOKS[project.options.look]?.stage) return 'The page draws this kind of video itself, so this can\'t be varied.';
-  if (v.planned && !project.scenes.every((s) => s.plan)) return 'This only works for a story that the app planned scene by scene.';
   if (['voice', 'delivery', 'hook'].includes(id) && !speaks(project)) return 'Nobody says anything in this video.';
   return null;
 }

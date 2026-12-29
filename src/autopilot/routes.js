@@ -73,13 +73,13 @@ export async function autopilotRoute(m, [a, b], query, read) {
 // What stands after /api/lab.
 export async function labRoute(m, [a, b], query, read) {
   if (!a && m === 'GET') {
-    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
+    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: CAN_MAKE[id].page === true, looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
   }
   if (a === 'variables' && m === 'GET') {
     const base = query.get('base') && store.getProject(query.get('base'));
     const mode = query.get('mode');
     if (!base && !Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
-    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, project: base || null, voice: query.get('voice') === '1' }) };
+    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, project: base || null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '' }) };
   }
   if (!a && m === 'POST') {
     const body = await read();
