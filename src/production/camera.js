@@ -1,13 +1,13 @@
 // Stage 5, the cinematography director. Decides how close every scene is and how the camera moves, and why.
 // Gets the scenes. Gives a size, a movement and a reason for each. Two neighbours in one place are never equally close, because that
 // cut looks like a mistake.
-import { areSeveral, fault, howMany, list, scenesAt } from './words.js';
+import { areSeveral, fault, howMany, isFaceless, list, scenesAt } from './words.js';
 
 export const SIZES = { wide: 'from further away', medium: 'from a few steps away', close: 'from very close' };
 const SEEN = {
   wide: (who, more) => `Wide shot from further away: the whole place is in view${who ? `, and ${who} ${more ? 'take' : 'takes'} up about a third of the height of the picture` : ''}.`,
   medium: (who, more) => (who ? `Medium shot: ${who} ${more ? 'take' : 'takes'} up about two thirds of the height of the picture.` : 'Medium shot from a few steps away.'),
-  close: (who, more) => (who ? `Close-up of ${who}, whose ${more ? 'faces are' : 'face is'} large and easy to read.` : 'Close-up, so that the one thing that matters is large.'),
+  close: (who, more, faceless) => (faceless ? `Close-up of ${who}.` : who ? `Close-up of ${who}, whose ${more ? 'faces are' : 'face is'} large and easy to read.` : 'Close-up, so that the one thing that matters is large.'),
 };
 export const MOVES = {
   still: 'The camera stands still.',
@@ -44,7 +44,7 @@ const LIGHT = /\b(lights?|lit|lamps?|glow\w*|shin\w+|gleam\w*|flicker\w*|moon\w*
 const OUT = /\b(lights?|lamps?|candles?|lanterns?|flames?|fire|torch\w*|flashlights?|sun)\b[^.,;]{0,24}\b(out|off|gone|dead|broken|dark|black)\b|\b(no|without( any)?|any) (lights?|lamps?|candles?|moon\w*|stars?)\b/gi;
 export const isBlack = ({ start = '' }) => DARK.test(start) && !LIGHT.test(start.replace(OUT, ''));
 
-export const framing = ({ size, who = [] }) => SEEN[size ?? 'medium'](list(who), areSeveral(who));
+export const framing = ({ size, who = [], start }) => SEEN[size ?? 'medium'](list(who), areSeveral(who), who.length && isFaceless(who, start));
 // Through the viewer's own eyes there is no camera, only a head that turns.
 export const moving = ({ camera }, firstPerson) => (firstPerson ? (camera === 'still' ? '' : MOVES[camera].replace('The camera', 'The view')) : MOVES[camera] ?? MOVES.still);
 

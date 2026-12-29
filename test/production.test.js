@@ -760,6 +760,32 @@ test('the picture names everybody once and says who else is not there', () => {
   assert.match(pictureOf(plan({ who: ['Otto', 'Clara'], size: 'close' })), /Only Otto and Clara are in the picture, .*of Otto and Clara, whose faces are large and easy to read\. The faces are in the upper half/);
 });
 
+test('a thing that the words of a picture name is not named as a second one', () => {
+  const words = (what, start, where = 'in one of his hands') => pictureOf(plan({ start, things: [{ what, where }] })).split(/ (?:Only|There is only) /)[0];
+  const holds = 'Otto holds a lantern in the rain.';
+  for (const what of ['a lantern', 'the lantern', 'his lantern', 'lantern']) assert.equal(words(what, holds), holds, what);
+  // How it looks is still told, but as the same one.
+  assert.equal(words('a small yellow lantern', holds), `${holds} The small yellow lantern is in one of his hands.`);
+  assert.equal(words('his old lantern', holds), `${holds} His old lantern is in one of his hands.`);
+  assert.equal(words('hot dogs', 'Dogs fly through the air.', 'in the air'), 'Dogs fly through the air. The hot dogs are in the air.');
+  assert.equal(words('a small yellow lantern', holds, ''), holds);
+  assert.equal(words('a small yellow lantern', 'Otto walks in the rain.'), 'Otto walks in the rain. A small yellow lantern in one of his hands.');
+  assert.equal(words('a TV', 'Otto sits in the kitchen.', 'on the wall'), 'Otto sits in the kitchen. A TV on the wall.');
+  assert.equal(words('a TV', 'Otto sits in front of a TV.', 'on the wall'), 'Otto sits in front of a TV.');
+});
+
+test('a face that nobody can see is not described', () => {
+  const words = (start, who = ['Otto']) => pictureOf(plan({ start, who, feeling: 'sad', size: 'close' }));
+  for (const start of ['Otto stands on the dock, seen from behind.', 'Otto stands at the stove with his back to me.', 'Otto has a pot over his whole head.', 'Otto buries his face in his hands.']) {
+    assert.doesNotMatch(words(start), /face shows|whose face|The face/, start);
+    assert.match(words(start), /Close-up of Otto\. The head is in the upper half/);
+  }
+  for (const start of ['Otto sits with his back against the wall.', 'Otto holds an umbrella over his head.', 'Light shines out from behind Otto.']) assert.match(words(start), /The face shows: sad\. .*whose face is large/, start);
+  // Of two, it counts who the face belongs to.
+  assert.match(words('Otto looks at Clara. Clara is seen from behind.', ['Otto', 'Clara']), /The face of Otto shows: sad/);
+  assert.doesNotMatch(words('Otto and Clara sit on a bench, seen from behind.', ['Otto', 'Clara']), /face/);
+});
+
 test('somebody in a crowd is there once, and the crowd may stay', () => {
   const seen = pictureOf(plan({ who: ['Mrs. Plum'], start: 'Mrs. Plum stands in her living room. Forty cats sit on the sofa behind her.' }));
   assert.match(seen, /There is only one Mrs\. Plum\./);

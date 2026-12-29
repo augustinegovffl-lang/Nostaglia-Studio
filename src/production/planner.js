@@ -2,7 +2,7 @@
 // Gets the story with its lines. Gives scene.plan for every scene, see cleanPlan, and the words that the picture model reads.
 import { cleanMove, cleanSize, framing, MOVES } from './camera.js';
 import { looksBack } from './direction.js';
-import { alike, areSeveral, bare, content, fault, howMany, howManyAre, isNamed, isShown, list, onlyPictured, plain, sentence, shared, whatIs, wordsIn } from './words.js';
+import { alike, areSeveral, bare, content, fault, howMany, howManyAre, isFaceless, isNamed, isShown, list, onlyPictured, plain, sentence, shared, whatIs, wordsIn } from './words.js';
 
 const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const MOST = { who: 3, things: 4 };
@@ -187,22 +187,34 @@ export function endToday(board) {
 
 // More than the ones who are named may be there: a crowd, or all the cats of somebody.
 export const MANY = /\b(crowds?|audience|queue|people|others|everybody|strangers|guests|neighbou?rs|customers|passengers|visitors|children|kids|boys|girls|men|women|animals|cats|kittens|dogs|puppies|birds|pigeons|geese|ducks|chickens|hens|mice|rats|rabbits|sheep|cows|pigs|horses|goats|bees|ants|frogs|fish|penguins|snails|toys|dolls|robots)\b/i;
+// An object of a scene in a sentence of its own, or "" when the words of the picture name it already. One that they name without saying how it
+// looks is the same one: "The small lantern is in his hand." After "He holds a lantern", a second "a lantern" would be a second lantern.
+function alsoThere({ what, where }, start) {
+  const words = content(what);
+  const said = shared(what, start);
+  if (isNamed(bare(what), start) || said.length >= 2 || (words.size && said.length === words.size)) return '';
+  if (!shared(wordsIn(what.split(/ (?:of|from|with|in|on|at) /i)[0]).at(-1), start).length) return sentence(`${what} ${where}`);
+  const it = what.replace(/^(an?|the) /i, '');
+  return where && sentence(`${/^(my|his|her|its|their|your)\b|^\S+['’]s? /i.test(it) ? it : `the ${it}`} ${howManyAre(`the ${it}`) ? 'are' : 'is'} ${where}`);
+}
+
 // What the picture model reads about a scene. Who everybody is and how the place looks is added when the picture is made, so that it
 // is the same in every scene, see assets.js.
 export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
   const who = list(plan.who);
   const more = areSeveral(plan.who);
   const start = sentence(plan.start);
-  // Something that hangs in the air of a sentence is easily forgotten, so what isn't in the start is named again.
-  const things = plan.things.filter((t) => shared(t.what, plan.start).length < Math.min(2, howMany(t.what))).map((t) => sentence(`${t.what} ${t.where}`));
+  const things = plan.things.map((t) => alsoThere(t, start)).filter(Boolean);
+  // The picture AI turns somebody round who is seen from behind when it reads how the face looks.
+  const faceless = plan.who.length && isFaceless(plan.who, start);
   return [
     start, ...things,
     MANY.test([start, ...things].join(' ')) ? plan.who.filter((w) => !howManyAre(w)).map((w) => `There is only one ${bare(w)}.`).join(' ')
       : plan.who.length ? `Only ${who} ${more ? 'are' : 'is'} in the picture, and nobody else.` : firstPerson ? '' : 'Nobody is in the picture.',
-    plan.feeling && plan.who.length && sentence(`the ${howManyAre(plan.who[0]) ? 'faces' : 'face'} ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}${howManyAre(plan.who[0]) ? 'show' : 'shows'}: ${plan.feeling}`),
+    plan.feeling && plan.who.length && !faceless && sentence(`the ${howManyAre(plan.who[0]) ? 'faces' : 'face'} ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}${howManyAre(plan.who[0]) ? 'show' : 'shows'}: ${plan.feeling}`),
     plan.place && `The place is ${plan.place}.`,
     framing(plan),
-    captions && plan.who.length && plan.size !== 'wide' && `The ${more ? 'faces are' : 'face is'} in the upper half of the picture.`,
+    captions && plan.who.length && plan.size !== 'wide' && `The ${faceless ? 'head' : 'face'}${more ? 's are' : ' is'} in the upper half of the picture.`,
   ].filter(Boolean).join(' ').slice(0, 900);
 }
 

@@ -106,6 +106,13 @@ export function isShown(name, text) {
   return new RegExp(`\\b${own}(?:\\b(?!['’])|['’]s? (?:[\\w-]+ ){0,2}(?:${BODY}))\\b`, 'i').test(there);
 }
 
+// Seen from behind, or with a pot over the whole head: nobody can see the face of whoever the picture is about, who[0].
+const FACELESS = /\bseen (?:\w+ )?from behind\b|\bbacks? (?:is |are )?(?:turned )?(?:to|towards?) (?:us|me|the viewer|the camera)\b|\bover (?:his|her|its|their) (?:whole|entire) (?:head|face)s?\b|\b(?:hides?|bury|buries|covers?) (?:his|her|its|their) (?:whole |entire )?(?:face|head)s?\b/i;
+export function isFaceless(who, start) {
+  const says = String(start ?? '').split(/(?<=[.!?])\s+/).find((s) => FACELESS.test(s));
+  return !!says && (who.length < 2 || isNamed(bare(who[0]), says, who.map(bare)) || /^(both|they)\b/i.test(says));
+}
+
 // What somebody is in who is only to be seen in a photograph or a painting, or "": "a small framed photograph of Grandma", "It shows
 // Grandma, who laughs." They hang on the wall then, and nobody stands in the room.
 const PICTURES = '(?:photo(?:graph)?|picture|portrait|painting|drawing|poster|snapshot|polaroid)s?';
