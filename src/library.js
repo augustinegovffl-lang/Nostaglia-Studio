@@ -23,6 +23,11 @@ export function needProfile(id) {
   return profile;
 }
 
+export function saveProfile(profile) {
+  store.writeJson(fileOf(profile.id), profile);
+  return profile;
+}
+
 export function listProfiles() {
   if (!fs.existsSync(root())) return [];
   return fs.readdirSync(root()).filter(store.isValidId).map((id) => store.readJson(fileOf(id), null)).filter(Boolean)
@@ -46,9 +51,7 @@ function cleanName(value, id) {
 // game: what belongs together, so that naming the character or the game brings in the vehicle, props and place too.
 export function createProfile({ type, name, description, person, drawn, size, game }) {
   if (!TYPES.includes(type)) throw fail('Choose a character, vehicle, object, environment or visual style.');
-  const profile = { id: store.newId(), type, name: cleanName(name), description: text(description, 400), game: text(game, 60), size: text(size, 120), pictures: [], ...(type === 'character' && person === true && { person: true }), ...(type === 'character' && drawn === true && { drawn: true }), createdAt: new Date().toISOString() };
-  store.writeJson(fileOf(profile.id), profile);
-  return profile;
+  return saveProfile({ id: store.newId(), type, name: cleanName(name), description: text(description, 400), game: text(game, 60), size: text(size, 120), pictures: [], ...(type === 'character' && person === true && { person: true }), ...(type === 'character' && drawn === true && { drawn: true }), createdAt: new Date().toISOString() });
 }
 
 export function updateProfile(id, { name, description, drawn, size, game }) {
@@ -58,8 +61,7 @@ export function updateProfile(id, { name, description, drawn, size, game }) {
   if (drawn !== undefined) profile.drawn = drawn === true;
   if (size !== undefined) profile.size = text(size, 120);
   if (game !== undefined) profile.game = text(game, 60);
-  store.writeJson(fileOf(id), profile);
-  return profile;
+  return saveProfile(profile);
 }
 
 export function checkRoom(id) {
@@ -121,10 +123,32 @@ export async function importProfiles(pack, clean) {
   return saved;
 }
 
+// Somebody's own files are in there, so deleting only takes it out of the library. It can be brought back until it is thrown away for good.
+const aside = () => path.join(store.dataDir(), 'library-aside');
+const asideDir = (id) => {
+  const dir = path.join(aside(), store.isValidId(id) ? id : 'none');
+  if (!fs.existsSync(path.join(dir, 'profile.json'))) throw fail('That profile does not exist any more.', 404);
+  return dir;
+};
 export function deleteProfile(id) {
-  needProfile(id);
-  fs.rmSync(profileDir(id), { recursive: true, force: true });
+  const profile = needProfile(id);
+  if (!profile.pictures.length && !profile.assets?.length) return fs.rmSync(profileDir(id), { recursive: true, force: true });
+  fs.mkdirSync(aside(), { recursive: true });
+  return fs.renameSync(profileDir(id), path.join(aside(), id));
 }
+export const listAside = () => (fs.existsSync(aside()) ? fs.readdirSync(aside()) : []).filter(store.isValidId).map((id) => store.readJson(path.join(aside(), id, 'profile.json'), null)).filter(Boolean)
+  .map(({ id, type, name, pictures, assets = [] }) => ({ id, type, name, count: pictures.length + assets.length })).sort((a, b) => a.name.localeCompare(b.name));
+export function bringProfileBack(id) {
+  const dir = asideDir(id);
+  const { name } = store.readJson(path.join(dir, 'profile.json'));
+  const taken = new Set(listProfiles().map((p) => p.name.toLowerCase()));
+  let free = name;
+  for (let n = 2; taken.has(free.toLowerCase()); n += 1) free = `${name.slice(0, 36)} ${n}`;
+  fs.mkdirSync(root(), { recursive: true });
+  fs.renameSync(dir, profileDir(id));
+  return free === name ? needProfile(id) : saveProfile({ ...needProfile(id), name: free });
+}
+export const throwProfileAway = (id) => fs.rmSync(asideDir(id), { recursive: true, force: true });
 
 // ---------- From a prompt ----------
 const says = (name, words) => !!name && nameIn(name).test(words);

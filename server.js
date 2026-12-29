@@ -11,6 +11,7 @@ import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, isShort, s
 import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, planKey, saveEpisodeSettings } from './src/town-episode.js';
 import { hussStory } from './src/huss.js';
 import * as library from './src/library.js';
+import * as shelf from './src/shelf.js';
 import { firstTest, LIGHTS } from './src/nostalgia.js';
 import { RULES, ruleOf } from './src/stories.js';
 import { changeClaude, claudeStatus } from './src/claude.js';
@@ -68,12 +69,19 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.avif': 'image/avif',
   '.mp4': 'video/mp4',
   '.svg': 'image/svg+xml',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
   '.glb': 'model/gltf-binary',
+  '.json': 'application/json; charset=utf-8',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
 };
 // What the page is made of. A page that was open while the app was updated sees that it is an older one, and loads itself again.
 const VERSION = createHash('sha1').update(fs.readdirSync(PUBLIC, { recursive: true }).filter((f) => /\.(js|css|html)$/.test(f) && !f.startsWith('vendor')).sort()
@@ -161,6 +169,9 @@ function reviewOf(project) {
   const now = looking();
   return { ...review, minutes: fixMinutes(project), ...(review.eyes && { eyes: { ...review.eyes, minutes: lookMinutes(review.eyes.left), now: now?.projectId === project.id ? now : null } }) };
 }
+
+// Somebody or something from the library, with the addresses of its pictures and files.
+const showProfile = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
 
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
@@ -254,7 +265,7 @@ async function handle(req, res) {
     throw new HttpError(403, 'Open this page at http://127.0.0.1');
   }
   // Only accept writes that a form on another website can't send without the browser asking first.
-  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|image\/|audio\/|video\/)/.test(String(req.headers['content-type'] || ''))) {
+  if (m !== 'GET' && m !== 'HEAD' && !/^(application\/json|application\/octet-stream|image\/|audio\/|video\/)/.test(String(req.headers['content-type'] || ''))) {
     throw new HttpError(415, 'content-type must be application/json');
   }
 
@@ -387,7 +398,7 @@ async function handle(req, res) {
 
     // Characters, vehicles, props and places that can be used in any video.
     if (a === 'library') {
-      const show = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })) });
+      const show = showProfile;
       if (!b && m === 'GET') return send(res, 200, library.listProfiles().map(show));
       if (!b && m === 'POST') return send(res, 201, show(library.createProfile(await readBody(req))));
       // Which profiles a prompt is about.
@@ -402,7 +413,31 @@ async function handle(req, res) {
         }
         return send(res, 201, (await library.importProfiles(pack, cleanReference)).map(show));
       }
-      if (b && !c && m === 'PUT') return send(res, 200, show(library.updateProfile(b, await readBody(req))));
+      // Files that somebody made elsewhere arrive in a tray first, all that were chosen together, see src/shelf.js.
+      if (b === 'trays') {
+        if (!c && m === 'POST') return send(res, 201, shelf.openTray());
+        if (c && m === 'POST') return send(res, 201, await shelf.layInTray(c, url.searchParams.get('name'), req));
+        if (c && m === 'PUT') {
+          const { added, problems } = await shelf.unpackTray(c, await readBody(req));
+          return send(res, 200, { added, problems, profiles: [...new Set(added.map((x) => x.profile))].map((id) => show(library.needProfile(id))) });
+        }
+      }
+      if (b === 'aside') {
+        if (!c && m === 'GET') return send(res, 200, library.listAside());
+        if (c && m === 'POST') return send(res, 200, show(library.bringProfileBack(c)));
+        if (c && m === 'DELETE') { library.throwProfileAway(c); return send(res, 200, { ok: true }); }
+      }
+      if (b && c === 'files' && d) {
+        if (e === 'check' && m === 'GET') return send(res, 200, await shelf.checkOriginals(b, d));
+        if (e === 'back' && m === 'POST') return send(res, 200, show(shelf.bringBack(b, d)));
+        if (!e && m === 'PUT') return send(res, 200, show(await shelf.changeAsset(b, d, await readBody(req))));
+        if (!e && m === 'DELETE') return send(res, 200, show(url.searchParams.get('for') === 'good' ? shelf.throwAway(b, d) : shelf.putAside(b, d)));
+      }
+      if (b && !c && m === 'PUT') {
+        const body = await readBody(req);
+        if (body.tall !== undefined) shelf.setTall(b, body.tall);
+        return send(res, 200, show(library.updateProfile(b, body)));
+      }
       if (b && !c && m === 'DELETE') {
         library.deleteProfile(b);
         return send(res, 200, { ok: true });
@@ -851,6 +886,13 @@ async function handle(req, res) {
     if (id === 'mac-test' && !file && /^[\w.-]+\.(jpg|mp4)$/.test(folder || '')) return serveFile(req, res, shownFile(folder), store.dataDir());
     if (id === 'tests' && !file && /^[\w.-]+\.mp4$/.test(folder || '')) return serveFile(req, res, path.join(testsDir(), folder), store.dataDir());
     if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
+    // What somebody brought along: /files/<who>/shelf/<which>/<file>, and a video's own copy of it under kit.
+    if (['shelf', 'kit'].includes(folder) && store.isValidId(id) && /^[\w-]+$/.test(file || '') && /^[\w.-]+$/.test(parts[4] || '') && !parts[4].startsWith('.')) {
+      const from = folder === 'shelf' ? shelf.assetDir(id, file) : shelf.kitDir(store.projectDir(id), file);
+      const save = url.searchParams.get('save'); // its own name, for the download
+      if (save) res.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(save)}`);
+      return serveFile(req, res, path.join(from, parts[4]), store.dataDir());
+    }
     if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
       throw new HttpError(404, 'not found');
     }
