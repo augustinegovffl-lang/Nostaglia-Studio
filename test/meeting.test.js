@@ -185,8 +185,8 @@ test('what a painting has more than the stage is laid on, and only that', async 
   const moments = [{ frame: 6, stage: at('l-stage.png'), painted: at('l-painted.png'), target: at('l-more.png') }];
   const stage = { film: at('l-film.mkv'), flat: at('l-flat.mkv'), width: RW, height: RH, moments };
   await leftOvers({ ...stage, large: { width: w, height: h } });
-  // Five pictures beside each other: what to add, how sure that is, the ground softly, the things up to their edges, and once more without
-  // the viewer.
+  // Six pictures beside each other: what to add, how sure that is, the ground softly, the things up to their edges, once more without the
+  // viewer, and the fine folds of the viewer's own body.
   const spot = (n, x, y, file = 'l-more.png') => [...raw(at(file), `crop=8:8:${Math.round((n + x) * w) - 4}:${Math.round(y * h) - 4},scale=1:1:flags=area`).subarray(0, 3)];
   near(spot(0, 0.1, 0.1), [128, 128, 128], 1, 'nothing is added to the sky');
   near(spot(0, 0.35, 0.45), [126, 126, 126], 6, 'nearly nothing to the car');
@@ -209,12 +209,16 @@ test('what a painting has more than the stage is laid on, and only that', async 
   ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=1`, ...flat.slice(4, 5), `${flat[5]},${hand(code(48), RW, RH)}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-flat-2.mkv'));
   const rough = layers(STAGE, w, h);
   ff(...rough.slice(0, 5), `${rough[5]},${hand('0xb06040', w, h)}`, '-frames:v', '1', at('l-stage-2.png'));
-  ff(...painted.slice(0, 5), `${painted[5]},drawbox=${w * 0.38}:${h * 0.45}:${w * 0.07}:${h * 0.12}:0x080204:fill,${hand('0xe0c0a0', w, h)}`, '-frames:v', '1', at('l-painted-2.png'));
+  ff(...painted.slice(0, 5), `${painted[5]},drawbox=${w * 0.38}:${h * 0.45}:${w * 0.07}:${h * 0.12}:0x080204:fill,${hand('0xe0c0a0', w, h)},drawbox=${w * 0.45}:${h * 0.55}:${w * 0.1}:3:0x906850:fill`, '-frames:v', '1', at('l-painted-2.png'));
   await leftOvers({ ...stage, flat: at('l-flat-2.mkv'), moments: [{ frame: 6, stage: at('l-stage-2.png'), painted: at('l-painted-2.png'), target: at('l-more-2.png') }], large: { width: w, height: h } });
   const usual = spot(0, 0.65, 0.65, 'l-more-2.png');
   near(spot(0, 0.41, 0.51, 'l-more-2.png'), usual, 4, 'no shadow of the hand stays on the car');
   near(spot(4, 0.5, 0.51, 'l-more-2.png'), usual, 4, 'and behind the hand it goes on as beside it');
   assert.ok(spot(1, 0.5, 0.51, 'l-more-2.png')[2] > 250 && spot(1, 0.65, 0.65, 'l-more-2.png')[2] < 5, 'and it is known where the hand is');
+  const fold = [...raw(at('l-more-2.png'), `crop=20:1:${Math.round(5.5 * w) - 10}:${Math.round(h * 0.55) + 1},scale=1:1:flags=area`).subarray(0, 3)];
+  assert.ok(fold[1] < 115, `a fold in the skin goes along with the hand: ${fold}`);
+  near(spot(5, 0.5, 0.48, 'l-more-2.png'), [128, 128, 128], 3, 'but not the light that lay on it');
+  near(spot(5, 0.65, 0.65, 'l-more-2.png'), [128, 128, 128], 1, 'and nothing of the car');
 });
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);
