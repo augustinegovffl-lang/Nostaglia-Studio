@@ -4,6 +4,7 @@
 import { brushWindow } from './brush.js';
 import { Frames } from './composite/frames.js';
 import { el } from './dom.js';
+import { eyeWindow } from './eye-window.js';
 
 export const KINDS = {
   character: ['Characters', 'a character'],
@@ -95,6 +96,13 @@ export async function paintOver(api, profile, id, saved) {
     back: ask('', { method: 'POST', body: { back: true } }),
   });
   return last;
+}
+// Where the eyes of a picture are: somebody clicks on the pupils, and the library keeps it with the file. Gives the profile, or null when nothing changed.
+export async function markEyes(api, profile, id, name) {
+  const asset = (await api('/api/library')).find((p) => p.id === profile)?.assets?.find((a) => a.id === id);
+  if (!asset) throw new Error('That file is not in the library any more.');
+  const eyes = await eyeWindow({ asset, name });
+  return eyes ? api(`/api/library/${profile}/files/${id}`, { method: 'PUT', body: { eyes } }) : null;
 }
 // By itself, and with the brush where the app can't tell what belongs to it.
 export async function cutItOut(api, profile, id, wish = {}) {
@@ -443,6 +451,12 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
         el('button', { type: 'button', class: marking ? 'primary' : '', textContent: marking ? 'Done with the wheels' : a.wheels?.length ? `Change the wheels (${a.wheels.length})` : 'Mark its wheels', onclick: () => { marking = marking ? null : 'wheels'; draw(); } }),
         marking && a.wheels?.length ? el('button', { type: 'button', textContent: 'Take the marks away', onclick: () => edit(p, a, { wheels: [] }) }) : null,
         el('span', { class: 'hint', textContent: marking ? 'Press on the middle of a wheel in the picture and drag to its edge.' : 'Then they turn exactly as far as it drives.' }),
+      ]));
+    }
+    if (['character', 'vehicle', 'prop'].includes(p.type) && a.kind === 'picture') {
+      out.push(el('div', { class: 'row' }, [
+        el('button', { type: 'button', textContent: a.eyes?.length ? 'Change its eyes' : 'Make its eyes move', onclick: change(async () => { await markEyes(api, p.id, a.id, p.name); }) }),
+        el('span', { class: 'hint', textContent: 'One click on each pupil. Then it can look around and blink in your scenes.' }),
       ]));
     }
     return out;

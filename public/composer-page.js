@@ -3,11 +3,12 @@
 // dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
 import { brushWindow } from './brush.js';
 import { checkPlan } from './composite/check.js';
+import { eyesWithin, lookOf as lookInPicture } from './composite/eyes.js';
 import { CAMERAS, clamp, eyesAt, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
 import { cleanScene, farOf, planOf, widthOf } from './composite/plan.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { el } from './dom.js';
-import { cutItOut, feet, hasBackground, isMoving, LOOPS, paintOver } from './shelf-page.js';
+import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 
 const [WIDTH, HEIGHT] = [1080, 1920];
 const two = (v) => Math.round(v * 100) / 100;
@@ -498,6 +499,7 @@ export function composerPage(box, hooks) {
         slider('It leans', x.lean ?? 0, [-45, 45, 0.5], (v, hold) => editThing((y) => { y.lean = Math.abs(v) < 0.3 ? undefined : v; }, hold), { as: (v) => `${two(v)}°` }),
         el('p', { class: 'hint', textContent: 'One single picture can\'t move its arms or legs. For that it needs several pictures (a sprite sheet or numbered pictures), a film with transparency, or a 3D file. Add one to it in your library, then press "Use another file of it".' }),
       ])]),
+      ...(a.kind === 'picture' && a.from && a.from.type !== 'place' ? [fold('eyes', 'Its eyes', eyesInShort(x, a), () => eyeParts(x, a))] : []),
       // ---- Light on it, and the ground
       fold('look', 'Light, shadow and ground', x.look?.asIs ? 'Exactly as in your file' : 'Fits the place', () => [
         tick('Show it exactly as in my file, without the light of the place', !!x.look?.asIs, (on) => editThing((y) => { y.look = { ...y.look, asIs: on || undefined }; })),
@@ -537,6 +539,92 @@ export function composerPage(box, hooks) {
       el('p', { textContent: 'It still has its background, so its whole rectangle stands in the scene.' }),
       el('div', { class: 'row' }, [button('Cut it out', withoutBackground(a), { class: 'primary' }), a.kind === 'picture' ? button('With a brush', withoutBackground(a, true)) : null].filter(Boolean)),
     ])];
+  }
+
+  // ---------- The eyes of a flat picture ----------
+  // Where they look at the moment that is shown. Before the first time somebody has chosen, they are as in the picture.
+  const looksNow = (x) => (x.eyes?.keys ?? []).findLastIndex((k) => k.t <= t + 0.02);
+  const changeLook = (fn, hold) => editThing((y) => {
+    y.eyes = { ...y.eyes, keys: y.eyes?.keys ?? [] };
+    if (looksNow(y) < 0) y.eyes.keys.unshift({ t: 0 });
+    fn(y.eyes.keys[looksNow(y)]);
+  }, hold);
+  const lidsInWords = (v = 0) => (v < 0.04 ? 'Open' : v > 0.96 ? 'Closed' : v > 0.35 && v < 0.65 ? 'Half closed' : `${Math.round(v * 100)} % closed`);
+  function lookInWords({ x, y, lid } = {}) {
+    if (lid > 0.96) return 'Closed';
+    const way = [Math.abs(y ?? 0) > 0.25 ? (y < 0 ? 'up' : 'down') : null, Math.abs(x ?? 0) > 0.25 ? (x < 0 ? 'to the left' : 'to the right') : null].filter(Boolean).join(' and ');
+    return `${x === undefined && y === undefined ? 'As in the picture' : way ? `Looks ${way}` : 'Looks straight ahead'}${lid > 0.04 ? `, ${lidsInWords(lid).toLowerCase()}` : ''}`;
+  }
+  const eyesInShort = (x, a) => (!a.eyes?.length ? 'They stay as in the picture' : x.eyes?.keys?.length > 1 ? `${x.eyes.keys.length} looks, one after another` : x.eyes?.keys?.length ? lookInWords(x.eyes.keys[0]) : x.eyes?.blinks ? 'As in the picture, and it blinks' : 'As in the picture');
+  const findItsEyes = (x, a) => safely(async () => {
+    if (!await markEyes(api, a.from.id, a.id, x.name)) return;
+    await ask('fresh', { asset: a.id });
+    openPart = 'eyes';
+    if (kit(a.id)?.eyes?.length && !thing()?.eyes) editThing((y) => { y.eyes = { blinks: true }; });
+    draw();
+  });
+  // An eye whose pupil can be dragged to where it should look.
+  function eyePad(x, a) {
+    const k = x.eyes?.keys?.[looksNow(x)] ?? {};
+    const [w, h] = [a.width, a.height];
+    const own = lookInPicture(eyesWithin(a.eyes, [0, 0, w, h], [w, h]), w / h);
+    const flip = x.turn ? -1 : 1;
+    const now = k.x === undefined && k.y === undefined ? { x: own.x * flip, y: own.y, own: true } : { x: k.x ?? 0, y: k.y ?? 0 };
+    const pupil = el('i', { class: now.own ? 'own' : '' });
+    const pad = el('div', { class: 'eye-pad', tabIndex: 0, role: 'slider', 'aria-label': 'Where it looks. Drag the pupil, or use the arrow keys', 'aria-valuetext': lookInWords(k) }, [pupil]);
+    const put = () => { pupil.style.left = `${50 + now.x * 34}%`; pupil.style.top = `${50 + now.y * 30}%`; };
+    const to = (px, py) => { const far = Math.max(1, Math.hypot(px, py)); Object.assign(now, { x: two(px / far), y: two(py / far) }); pupil.className = ''; put(); changeLook((q) => { q.x = now.x; q.y = now.y; }, 'look'); };
+    let held = false;
+    const at = (e) => { const r = pad.getBoundingClientRect(); to(((e.clientX - r.left) / r.width - 0.5) / 0.34, ((e.clientY - r.top) / r.height - 0.5) / 0.3); };
+    pad.addEventListener('pointerdown', (e) => { held = true; pad.setPointerCapture(e.pointerId); e.preventDefault(); pad.focus(); setPlaying(false); at(e); });
+    pad.addEventListener('pointermove', (e) => { if (held) at(e); });
+    for (const end of ['pointerup', 'pointercancel']) pad.addEventListener(end, () => { if (held) { held = false; grip = null; fresh(); } });
+    pad.addEventListener('keydown', (e) => { const by = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key]; if (by) { e.preventDefault(); to(now.x + by[0], now.y + by[1]); } });
+    put();
+    return pad;
+  }
+  function eyeParts(x, a) {
+    if (!a.eyes?.length) return [el('p', { class: 'hint', textContent: 'Click once on each pupil of your picture. Then it can look around, close its eyes and blink. The picture itself stays as it is.' }), el('div', { class: 'row' }, [button('Make its eyes move', findItsEyes(x, a), { class: 'primary' })])];
+    const all = c().seconds;
+    const keys = x.eyes?.keys ?? [];
+    const i = looksNow(x);
+    const k = keys[i];
+    const rows = keys[0]?.t > 0 || !keys.length ? [{ t: 0, first: true }, ...keys] : keys;
+    const on = keys[0]?.t > 0 || !keys.length ? i + 1 : i;
+    const later = () => {
+      const from = t > 0.1 && !keys.some((q) => Math.abs(q.t - t) < 0.1) ? two(t) : two(Math.min(all - 0.2, (keys.at(-1)?.t ?? 0) + 1.5));
+      editThing((y) => { y.eyes = { ...y.eyes, keys: [...(y.eyes?.keys ?? []), { ...(k ?? {}), t: from }].sort((p, q) => p.t - q.t) }; });
+      setPlaying(false);
+      go(from);
+      fresh();
+    };
+    const before = keys[i - 1];
+    const back = k && k.t > 0 && k.t + 1 < all && !(keys[i + 1]?.t < k.t + 1.2);
+    return [
+      rows.length > 1 ? el('div', { class: 'spot-list' }, rows.map((q, n) => el('div', { class: `spot-row four${n === on ? ' on' : ''}` }, [
+        button(String(n + 1), () => { setPlaying(false); go(q.t); }, { class: 'round', 'aria-label': `Go to where it looks at ${seconds(q.t)}` }),
+        q.t > 0 ? number('From', q.t, (v) => { editThing((y) => { const one = y.eyes.keys.find((z) => z.t === q.t); if (one) one.t = v; y.eyes.keys.sort((p, z) => p.t - z.t); }); t = v; }, { min: 0.1, max: all, step: 0.1, unit: 's' }) : el('span', { class: 'hint', textContent: 'At the beginning' }),
+        el('span', { class: 'grow', textContent: lookInWords(q.first ? {} : q) }),
+        q.t > 0 ? button('Remove', () => { editThing((y) => { y.eyes.keys = y.eyes.keys.filter((z) => z.t !== q.t); }); fresh(); }, { class: 'quiet' }) : null,
+      ].filter(Boolean)))) : null,
+      el('div', { class: 'eye-row' }, [
+        eyePad(x, a),
+        el('div', { class: 'row' }, [
+          button('As in the picture', () => { changeLook((q) => { delete q.x; delete q.y; }); fresh(); }),
+          button('Straight ahead', () => { changeLook((q) => { q.x = 0; q.y = 0; }); fresh(); }),
+          button('To the left', () => { changeLook((q) => { q.x = -1; q.y = 0; }); fresh(); }),
+          button('To the right', () => { changeLook((q) => { q.x = 1; q.y = 0; }); fresh(); }),
+        ]),
+      ]),
+      slider('Its eyelids', k?.lid ?? 0, [0, 1, 0.01], (v, hold) => changeLook((q) => { q.lid = v || undefined; }, hold), { as: lidsInWords }),
+      el('div', { class: 'row' }, [
+        button('From here on it looks elsewhere', later),
+        back ? button('And back after a second', () => { editThing((y) => { y.eyes.keys = [...y.eyes.keys, { ...(before ?? {}), t: two(k.t + 1) }].sort((p, q) => p.t - q.t); }); fresh(); }) : null,
+      ].filter(Boolean)),
+      keys.length ? el('p', { class: 'hint', textContent: `What you change here counts from ${k?.t > 0 ? seconds(k.t) : 'the beginning'} on. Play the scene to see it.` }) : null,
+      tick('It blinks by itself', !!x.eyes?.blinks, (yes) => editThing((y) => { y.eyes = { ...y.eyes, blinks: yes || undefined }; })),
+      el('div', { class: 'row' }, [button('Mark its eyes again', findItsEyes(x, a), { class: 'quiet' })]),
+    ].filter(Boolean);
   }
   function sendOn(x, all) {
     const last = x.keys.at(-1);
