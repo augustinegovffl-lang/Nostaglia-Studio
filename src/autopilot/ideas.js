@@ -7,7 +7,7 @@
 // taken out afterwards. When Gemma isn't there, one of the ideas below is taken. They came with the app, and some of them always take part, so
 // that a good one is there even when Gemma had a dull day.
 import { choiceCounts, CHOSE } from '../inspect/catalogue.js';
-import { kindsIn } from '../living.js';
+import { kindOf, kindsIn } from '../living.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { alike, content, howMany, plain, sentence } from '../production/words.js';
 import { RULES } from '../stories.js';
@@ -25,15 +25,15 @@ export const OWN_IDEAS = {
     'A crab enters a running race, but the track goes straight ahead.',
     'A small dragon works in a library, and he is allergic to dust.',
     'A beaver has to guard a wooden bridge until morning, and nobody has thought of his dinner.',
-    'A rooster moves into a house full of night nurses, and he has promised to be quiet at sunrise.',
-    'A hedgehog wants to hug his grandmother at the station, and everybody on the platform takes a step back.',
+    'A rooster moves in with a night nurse, and he has promised to be quiet at sunrise.',
+    'A hedgehog wants to hug his grandmother at the station, and she takes one step back.',
     'A sloth delivers his first pizza, and the customer opens the door with a stopwatch in her hand.',
     'A snowman starts his first day in a bakery, and the only free place is next to the oven.',
     'An octopus has to play all the instruments of the town band alone, and the concert starts in one minute.',
     'A knight has to sneak past a sleeping king, and his armour squeaks with every step.',
-    'An owl has taken the day shift at a school, and the children bet on when he falls asleep.',
+    'An owl works on the day shift for the first time, and his boss is a rooster who checks every hour if he is awake.',
     'A giraffe has rented the cheapest room in town, and it is under the stairs.',
-    'A skunk stands in a full lift with nine perfume sellers, and he has the hiccups.',
+    'A skunk is stuck in a lift with a perfume seller, and he has the hiccups.',
   ],
   cinematic: [
     'A watchmaker gets the same broken watch every year on the same day, and this year somebody else brings it.',
@@ -83,7 +83,8 @@ export const OWN_IDEAS = {
 };
 
 // What pulls people into a video of this kind, what one sentence has to say, and what it must not do. given: with words that the app has drawn
-// (sparks.js). free: without them, because somebody asked for something of their own.
+// (sparks.js). free: without them, because somebody asked for something of their own. two: in two sentences. Asked for one, Gemma left out
+// what this person has to do now, in five of six ideas, and then it is a picture and no story.
 const SAYS = {
   cartoon: {
     film: 'You think up very short vertical videos, as cartoons. In each of them somebody has a job or a task today that is almost impossible for them, because of what they are. People stay and watch because they want to see how this one manages it all the same.',
@@ -93,8 +94,8 @@ const SAYS = {
   },
   cinematic: {
     film: 'You think up very short vertical videos, as quiet little films. In each of them an object is somewhere where it can\'t be, or comes back when it should be long gone. People stay and watch because they want to know why. It could really happen, or nearly.',
-    given: 'You get a list, each time with an object and a place. For each of them write one sentence', free: 'Each sentence is about another object in another place. It says',
-    says: 'who finds or brings the object there, what about it can\'t be true, and what this person has to do now.', rules: [],
+    given: 'You get a list, each time with an object and a place. For each of them write two short sentences', free: 'Each idea is about another object in another place, and has two short sentences:',
+    says: 'the first says who finds or brings the object there, and what about it can\'t be true. The second says what this person has to do now, and until when.', rules: [], two: true,
   },
   pov: {
     film: 'You think up very short vertical videos in which somebody remembers their childhood, as "I", "my" or "we". People stay and listen because it sounds as if it had really happened, and because one day everything was different.',
@@ -109,16 +110,19 @@ const SAYS = {
 };
 // The real Gemma goes on with whatever it reads last. So what it is asked to do always comes behind the list.
 export function ideasPrompt(mode, { count = 6, wish = '', given = null } = {}) {
-  const { film, given: from, free, says, rules } = SAYS[mode] ?? SAYS.cartoon;
+  const { film, given: from, free, says, rules, two = false } = SAYS[mode] ?? SAYS.cartoon;
+  const each = two ? 'two sentences on one line' : 'one sentence';
+  // The picture model draws somebody twice or puts strangers into a group far more often than anywhere else. In the town a crowd is no trouble.
+  const few = mode === 'town' ? [] : ['At most two are seen in it, and never a whole group.'];
   return {
     max_tokens: 60 + count * 60, temp: 0.9,
     system: `${film}
 
 ${given ? `${from}${/ says$/.test(from) ? '' : ':'}` : free} ${says}
-${[...rules, 'One plain sentence for each, with at most 26 words, in simple words.', 'Say exact, small things that a camera can show. Never write about feelings, lessons, friendship or dreams.',
+${[...rules, ...few, two ? 'Two plain sentences for each, together with at most 30 words, in simple words.' : 'One plain sentence for each, with at most 26 words, in simple words.', 'Say exact, small things that a camera can show. Never write about feelings, lessons, friendship or dreams.',
     'Everything is your own invention. No famous people, nobody from films, shows or games, and no brands.', 'Give nobody a name.'].map((r) => `- ${r}`).join('\n')}`,
-    user: given ? `The list:\n${given.map((g, i) => `${i + 1}. ${g}`).join('\n')}\n\nNow write one sentence for each of these, numbered from 1 to ${given.length}, and nothing else.`
-      : `${wish ? `The person who will watch them asked for this: ${wish}\n\n` : ''}Now write ${count} sentences, numbered from 1 to ${count}, and nothing else.`,
+    user: given ? `The list:\n${given.map((g, i) => `${i + 1}. ${g}`).join('\n')}\n\nNow write ${each} for each of these, numbered from 1 to ${given.length}, and nothing else.`
+      : `${wish ? `The person who will watch them asked for this: ${wish}\nEvery idea has to fit this wish, and names one exact thing that shows it.\n\n` : ''}Now write ${count} ideas, ${each} each, numbered from 1 to ${count}, and nothing else.`,
   };
 }
 
@@ -140,12 +144,19 @@ export function whyNotIdea(text, { mode, known = [] } = {}) {
 export const pointsOf = (text, mode) => (mode === 'pov' ? /\b(i|my|we|our)\b/i.test(text) : mode === 'town' || kindsIn(text).length > 0 || /\b\w+(er|or|ist|man|woman)\b/i.test(text) ? 1 : 0) * 1
   + (TROUBLE.test(text) ? 1 : 0) + (content(text).size >= 6 ? 1 : 0);
 
+// Whether a whole group has to be in the picture: an orchestra, a flock, "nine sellers". Those are hard to paint, so they wait behind the others.
+const GROUP = /\b(orchestra|band|choir|crowds?|audience|parade|army|teams?|class|flock|herd|swarm|(hundreds?|dozens?|thousands?) of)\b/i;
+const FROM_FOUR = /\b(?:four|five|six|seven|eight|nine|ten|twelve|twenty|thirty|forty|fifty|(?:a |one )?hundred|[4-9]|[1-9]\d+)((?: [\p{L}'-]+){1,3})/giu;
+export const needsMany = (text, mode) => mode !== 'town' && !/\balone\b/i.test(text) && (GROUP.test(text) || [...String(text).matchAll(FROM_FOUR)].some(([, words]) => words.split(' ').some((w) => /(s|men|people|children|geese|mice|sheep)$/i.test(w) && kindOf(w.replace(/s$/, '')))));
+
 export function readIdeas(answer, { mode, known = [] } = {}) {
   const [good, bad] = [[], []];
-  for (const [, line] of String(answer ?? '').matchAll(/^[ \t*>-]*\d+[.):][ \t]*(.+)$/gm)) {
+  // The second sentence of an idea may stand on a line of its own. What comes after an empty line is something else.
+  const lines = String(answer ?? '').replace(/\r/g, '').replace(/([^\n])\n(?![ \t]*\n)(?![ \t*>-]*\d+[.):])/g, '$1 ');
+  for (const [, line] of lines.matchAll(/^[ \t*>-]*\d+[.):][ \t]*(.+)$/gm)) {
     const text = sentence(line.replace(/[*_]+/g, '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/^["']|["']$/g, '').replace(/^idea:?\s*/i, '').trim());
     const why = whyNotIdea(text, { mode, known: [...known, ...good.map((g) => g.text)] });
-    (why ? bad : good).push(why ? { text, why } : { text, points: pointsOf(text, mode), by: 'gemma' });
+    (why ? bad : good).push(why ? { text, why } : { text, points: pointsOf(text, mode), by: 'gemma', ...(needsMany(text, mode) && { many: true }) });
   }
   return { good, bad };
 }
@@ -154,8 +165,10 @@ export function readIdeas(answer, { mode, known = [] } = {}) {
 // Gives the ideas with the best one first: [{ text, points, by, won, of }].
 export async function rankIdeas(ideas, ask, { check = () => {}, most = 5, counted = CHOSE } = {}) {
   // The strongest on paper take part, and two that came with the app. More than a handful would take minutes and change little.
-  const own = ideas.filter((i) => i.by === 'app').slice(0, 2);
-  const all = [...own, ...ideas.filter((i) => !own.includes(i)).sort((a, b) => b.points - a.points).slice(0, most - own.length)].map((i) => ({ ...i, won: 0, of: 0 }));
+  const easy = ideas.filter((i) => !i.many);
+  const fit = easy.length >= Math.min(3, most) ? easy : ideas;
+  const own = fit.filter((i) => i.by === 'app').slice(0, 2);
+  const all = [...own, ...fit.filter((i) => !own.includes(i)).sort((a, b) => b.points - a.points).slice(0, most - own.length)].map((i) => ({ ...i, won: 0, of: 0 }));
   if (ask && choiceCounts('idea', counted) > 0) {
     for (let a = 0; a < all.length; a += 1) for (let b = a + 1; b < all.length; b += 1) {
       check();
@@ -174,5 +187,5 @@ export function ownIdeas(mode, known = [], { count = 5, from = 0, again = true }
   const all = OWN_IDEAS[mode] ?? OWN_IDEAS.cartoon;
   const fresh = all.filter((text) => !known.some((k) => plain(k) === plain(text) || alike(k, text) >= 0.6));
   const list = fresh.length || !again ? fresh : all;
-  return list.map((_, i) => list[(i + from) % list.length]).slice(0, count).map((text) => ({ text, points: 3, by: 'app' }));
+  return list.map((_, i) => list[(i + from) % list.length]).slice(0, count).map((text) => ({ text, points: 3, by: 'app', ...(needsMany(text, mode) && { many: true }) }));
 }

@@ -31,12 +31,12 @@ const helps = (f) => !NOT_HERE[f.id];
 export const canMend = (project) => project.scenes.length > 0 && !inOneTake(project) && project.options.kind !== 'own';
 
 // ---------- What is wrong with each scene ----------
-// { [scene id]: [{ id, text, since, wants, sure, stops }] }
+// { [scene id]: [{ id, text, since, wants, as, sure, stops }] }. as: what it is noted as, when that is something else than usual
 export function faultsOf(row) {
   const by = {};
   for (const f of Object.values(row.report.findings)) {
     if (f.state !== 'found') continue;
-    for (const i of f.items) if (i.scene) (by[i.scene] ??= []).push({ id: f.id, text: i.text, since: i.since ?? null, wants: i.wants ?? null, sure: f.sure, stops: CHECKS[f.id].stops === true });
+    for (const i of f.items) if (i.scene) (by[i.scene] ??= []).push({ id: f.id, text: i.text, since: i.since ?? null, wants: i.wants ?? null, ...(i.as && { as: i.as }), sure: f.sure, stops: CHECKS[f.id].stops === true });
   }
   return by;
 }
@@ -72,7 +72,7 @@ export function noteFor(project, scene, faults) {
   const choices = {};
   const since = [];
   for (const f of faults) {
-    const { mistake } = CHECKS[f.id];
+    const mistake = f.as ?? CHECKS[f.id].mistake;
     if (!helps(f) || !mistake || !can.includes(mistake)) continue;
     if (['words', 'cut'].includes(mistake)) {
       // Pressing the same button twice changes nothing.
@@ -110,6 +110,7 @@ const inShort = (faults) => [...new Set(faults.filter(helps).map((f) => CHECKS[f
 export async function mend(projectId, hands, { see, most = TRIES, first = null, job = null, aside = true }) {
   const look = () => store.getProject(projectId) ?? (() => { throw fail('This video is not there any more.', 404); })();
   const save = (work) => { const p = look(); work(p); store.saveProject(p); };
+  const free = !hands.may('voice');
   let my = hands.kept ?? { seen: first, first, doing: null, rounds: 0 };
   const keep = (more) => { my = hands.keep({ ...my, ...more }); };
   if (!my.seen) { const seen = await see(null); keep({ seen, first: seen }); }
@@ -118,7 +119,10 @@ export async function mend(projectId, hands, { see, most = TRIES, first = null, 
       const project = look();
       const todo = toMend(project, my.seen.faults, most);
       // What a person noted is made again on the way. Whether it is better now is for them to say.
-      const theirs = toFix(project).filter((s) => project.review[s.id].by !== 'autopilot').map((s) => project.scenes.indexOf(s) + 1);
+      const numbers = (which) => toFix(project, which).filter((s) => project.review[s.id].by !== 'autopilot').map((s) => project.scenes.indexOf(s) + 1);
+      const theirs = numbers({ free });
+      const waits = my.rounds ? [] : numbers().filter((n) => !theirs.includes(n));
+      if (waits.length) hands.note(`You noted something about the voice in ${waits.length === 1 ? 'scene' : 'scenes'} ${waits.join(', ')}. Saying it again takes credits of your voice plan, so that waits for you in the review.`);
       if (!todo.length && !theirs.length) break;
       const at = Date.now();
       const rows = todo.map(({ scene, faults }) => ({ row: newId(), scene: scene.id, n: project.scenes.indexOf(scene) + 1, was: faults, try: triesOf(project, scene) + 1 }));
@@ -140,7 +144,7 @@ export async function mend(projectId, hands, { see, most = TRIES, first = null, 
     }
     const { rows, at } = my.doing;
     if (!my.doing.made) {
-      if (toFix(look()).length) await hands.run(projectId, { kind: 'fix' });
+      if (toFix(look(), { free }).length) await hands.run(projectId, { kind: 'fix' });
       keep({ doing: { ...my.doing, made: true } });
     }
     const seen = await see(my.seen);

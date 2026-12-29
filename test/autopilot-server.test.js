@@ -71,17 +71,45 @@ test('Copilot asks after the idea, the story and the pictures, a no sends it bac
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true, pick: IDEAS[0] });
   now = await until(asks('story-ok'));
   [job] = now.jobs;
-  assert.deepEqual([job.asks.lines.length, job.asks.lines[0].says, job.asks.lines.filter((l) => !l.later).length], [8, LINES[0], 2]);
+  assert.deepEqual([job.asks.lines.length, job.asks.lines[0], job.asks.lines.filter((l) => !l.later).length], [8, { n: 1, says: LINES[0], shows: 'Otto sits on the hill, view 0. Otto stretches his neck, 0.', later: false }, 2], 'what can be seen, in short words');
   const { project: id } = job;
   assert.equal((await call('GET', `/projects/${id}`)).idea, IDEAS[0], 'the idea that was chosen');
   assert.equal((await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, words: 'Let the flag fall over' })).status, 200);
   now = await until(asks('story-ok'));
   assert.ok(now.events.some((e) => e.text.includes('Let the flag fall over')));
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true });
+  // The pictures come with a quick preview: the voice and the words over them, and nothing filmed.
   now = await until(asks('pictures-ok'));
-  assert.ok(now.jobs[0].asks.pictures.every((p) => p.url));
+  const film = async (url) => { const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`); return [res.status, res.headers.get('content-type')]; };
+  const saw = now.jobs[0].asks;
+  assert.deepEqual([saw.pictures.length, saw.pictures.every((p) => p.url && p.id), await film(saw.preview)], [2, true, [200, 'video/mp4']]);
+  assert.match(saw.text, /quick preview.*Nothing is filmed yet.*Shall it be filmed\?/);
+  const shots = async () => { const p = await call('GET', `/projects/${id}`); return p.scenes.map((s) => [p.shots[s.id].picture, !!p.shots[s.id].clip]); };
+  const painted = await shots();
+  assert.ok(painted.every(([url, clip]) => url && !clip));
+  // One of them is wrong. Only that one is painted again, with other words, and it is shown again in a new preview.
+  const [one, two] = saw.pictures.map((p) => p.id);
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, words: 'He should hold a red balloon', scenes: [one] });
+  await until((n) => n.jobs[0]?.asks?.step !== 'pictures-ok');
+  now = await until(asks('pictures-ok'));
+  const next = await shots();
+  assert.deepEqual([next[0][0] === painted[0][0], next[1][0] === painted[1][0], now.jobs[0].asks.preview === saw.preview], [false, true, false]);
+  const { scenes, review } = await call('GET', `/projects/${id}`);
+  assert.match(scenes[0].visual, /red balloon/);
+  assert.ok(!scenes[1].visual.includes('balloon'));
+  assert.equal(review.scenes.find((s) => s.id === one).state, 'again');
+  // Without words it is one more try with the same ones.
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, words: '', scenes: [two] });
+  await until((n) => n.jobs[0]?.asks?.step !== 'pictures-ok');
+  now = await until(asks('pictures-ok'));
+  const last = await shots();
+  assert.deepEqual([last[0][0] === next[0][0], last[1][0] === next[1][0]], [true, false]);
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true });
   now = await until((n) => n.done.length);
+  // What was filmed is exactly what somebody said yes to, and the two pictures that they had asked for are written down as the right ones.
+  assert.deepEqual((await shots()).map(([url, clip]) => [url, clip]), last.map(([url]) => [url, true]));
+  const right = (await call('GET', '/record?kind=picture&verdict=kept')).found;
+  assert.deepEqual(right.map((x) => [x.n, x.prompt.includes('red balloon')]), [[2, false], [1, true]]);
   await call('PUT', '/autopilot/on', { on: false });
   await quiet();
   assert.deepEqual([now.done[0].state, now.done[0].project], ['done', id]);
@@ -96,7 +124,7 @@ test('the report says what was checked and by whom, and what somebody says goes 
   assert.equal(report.groups.flatMap((g) => g.all).length, 32);
   assert.deepEqual([team.length, mend], [13, 0], 'nothing in it can be put right by making a scene again');
   // Without the listener and the judge too little can be checked, and then there is no number for the whole and nothing in the history.
-  assert.ok(report.of > 10 && report.of < 55 && report.points <= report.of && report.percent === null, `${report.points} of ${report.of}`);
+  assert.ok(report.of > 10 && report.of < 50 && report.points <= report.of && report.percent === null, `${report.points} of ${report.of}`);
   assert.deepEqual([report.band.id, (await call('GET', '/autopilot/videos')).history.length, (await pilot()).done[0].percent], ['open', 0, null]);
   setSetting('limits', { enough: 20 });
   workOutAgain(video);
@@ -155,7 +183,7 @@ test('an experiment from the page: its versions are not in the list of videos, a
   assert.deepEqual([x.state, x.told, x.picked, x.versions.length, x.versions.every((v) => v.url && v.percent === null)], ['done', false, null, 2, true]);
   assert.deepEqual(Object.values(await call('GET', '/projects')).filter((p) => p.id).map((p) => p.id), [video]);
   const chosen = await call('PUT', `/lab/${begun.id}`, { choose: x.versions[1].id, words: 'Calmer' });
-  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 55], [true, 'B', true, true]);
+  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 50], [true, 'B', true, true]);
   assert.equal((await call('GET', '/lab')).experiments.length, 1);
   assert.equal((await call('PUT', `/lab/${begun.id}`, {})).status, 400);
   // The one that somebody likes becomes a video like every other, and the rest stay in the lab.
@@ -199,7 +227,18 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   // A line that somebody noted is not said again by a free voice on the way.
   await call('POST', `/projects/${spoken.id}/review`, { sceneId: whole.scenes[1].id, state: 'wrong', mistakes: ['voice'] });
   assert.match((await call('POST', `/projects/${spoken.id}/repair`, {})).error, /^You noted the voice of scene 2\. Jade from your ElevenLabs plan says it/);
-  await call('PUT', '/autopilot/settings', { long: false });
+  await call('PUT', '/autopilot/settings', { long: false, mode: 'copilot' });
+  // In Copilot mode every new story says who will speak it and what that takes, before somebody says yes to it.
+  await call('POST', '/autopilot/jobs', { mode: 'cartoon', idea: IDEAS[1], voice: true });
+  const { id, asks: read } = (await until(asks('story-ok'))).jobs[0];
+  const [, says, credits] = read.text.match(/^After your yes the pictures are painted, and you see and hear a quick preview before anything is filmed\. (\w+) from your ElevenLabs plan speaks it\. That takes about (\d+) of the credits it includes, and no money\.$/) ?? assert.fail(read.text);
+  eleven.asked.length = 0;
+  await call('PUT', `/autopilot/jobs/${id}`, { what: 'answer', yes: true });
+  await until(asks('pictures-ok'));
+  assert.deepEqual([says, read.paints, eleven.asked.length], ['Jade', true, 1]);
+  assert.ok(eleven.asked[0].text.length <= Number(credits), `it said ${credits}, and it took ${eleven.asked[0].text.length}`);
+  await call('PUT', `/autopilot/jobs/${id}`, { what: 'stop' });
+  await quiet();
   await call('PUT', '/voices', { key: '' });
   await call('PUT', '/autopilot/settings', { mode: 'copilot' });
   eleven.close();

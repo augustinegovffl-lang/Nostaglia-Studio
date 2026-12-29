@@ -3,7 +3,7 @@
 import { el } from './dom.js';
 import { badge, button, hint, long, many, meters, upper } from './pilot-parts.js';
 
-const KIND = { top: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
+const KIND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const points = (n) => (Math.round(n * 10) / 10).toString();
 const howSure = (sure) => (sure === null || sure === undefined ? '' : sure >= 0.8 ? 'quite sure' : sure >= 0.6 ? 'fairly sure' : 'only a hint');
 

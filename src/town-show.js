@@ -17,8 +17,9 @@ function main(c) {
   }
   return 'kevin';
 }
-// What they do until the thing is there.
-const before = (c) => (c.f.act.do && c.f.act.do !== 'transform' ? c.f.act.do : 'stand');
+// What they do until the thing is there. They stay where they are, so whoever goes somewhere in the line stands here: on the spot
+// their feet would slide.
+const before = ({ f: { act } }) => (act.do && act.do !== 'transform' && !act.go ? act.do : 'stand');
 // Everything about the thing itself: its colour, its letter, which hat it is.
 const lookOf = ({ kind, at, to, what, way, wide, tall, count, out, of, size, ...look }) => look;
 

@@ -291,12 +291,21 @@ const forPage = (project) =>
     episode.shots = episode.shots.map(({ own, ...shot }) => shot);
     return { episode, episodeKey: fingerprint(episode) };
   });
-// What the page needs to film one line, and what to write down about the clip.
+// What the page needs to film one line, and what to write down about the clip. What the page measures in the 3D scene is written down with it.
 export function filmJob(project, scene, small) {
   const part = partsOf(project)[scene.id];
+  const version = { key: clipKey(project, part, small), engine: engineVersion(), small };
   return {
-    shot: { ...forPage(project), first: part.first, frames: part.frames, ...pictureOf(project, small) },
-    version: { key: clipKey(project, part, small), engine: engineVersion(), small },
+    shot: {
+      ...forPage(project),
+      first: part.first,
+      frames: part.frames,
+      ...pictureOf(project, small),
+      measured: (facts) => {
+        version.measured = facts;
+      },
+    },
+    version,
   };
 }
 // Clips are only an in-between step, so they are saved quickly and almost without loss.

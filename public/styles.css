@@ -539,8 +539,14 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .story-lines .hint { margin: 0 0 0.5rem; }
 .story-lines .later { opacity: 0.55; }
 .ask-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.7rem; margin: 0.6rem 0; }
-.ask-pictures figure { margin: 0; font-size: 0.82rem; }
-.ask-pictures :is(img, .blank) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
+.ask-pictures label { position: relative; margin: 0; font-size: 0.82rem; cursor: pointer; }
+.ask-pictures :is(img, .blank) { display: block; width: 100%; margin-bottom: 0.3rem; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
+.ask-pictures input { position: absolute; top: 0.45rem; right: 0.45rem; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--bad); }
+.ask-pictures label:has(:checked) :is(img, .blank) { outline: 3px solid var(--bad); outline-offset: -3px; }
+.ask-film { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); gap: 1.1rem; align-items: start; margin-top: 0.6rem; }
+.ask-film video { display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 8px; background: #000; }
+.ask-film .ask-pictures { grid-template-columns: repeat(auto-fill, minmax(90px, 110px)); }
+.ask-film > div > .hint:first-child { margin-top: 0; }
 .pilot-work, .make-one { padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
 .pilot-work p { margin: 0.4rem 0 0; }
 .pilot-work .between { flex-wrap: wrap; }

@@ -112,7 +112,7 @@ export function describeInspection(row, { whole = true } = {}) {
   return {
     ...brief, seconds: Math.round(row.seconds), took, long: evidence.seen.seconds, criteria: score.parts.map((p) => ({ id: p.id, name: p.name, most: p.most, points: p.points, of: p.of, sure: p.sure, all: p.criteria })), open: score.open,
     groups: Object.entries(GROUPS).map(([by, name]) => ({
-      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = countedFor(f.id); return { ...KEEP(f), counted: c && { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } }; }),
+      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = f.by === 'eyes' && countedFor(f.id); return { ...KEEP(f), counted: c ? { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } : null }; }),
     })),
     heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
   };

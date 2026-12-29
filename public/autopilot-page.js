@@ -9,7 +9,7 @@ import { askFirst, reportView } from './report-page.js';
 const TABS = { now: 'Now', videos: 'Videos', learned: 'What it learned', settings: 'Settings' };
 const WHO = { person: 'You asked for it', pilot: 'Its own idea' };
 const STATE = { waiting: 'Waits for its turn', paused: 'Paused', failed: 'Did not work', asking: 'Waits for you' };
-const BAND = { top: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
+const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
 // api(url, body, method): asks the server. open(project): shows a video in the app. lab(experiment): opens the AI Lab.
@@ -48,13 +48,12 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const tabs = part({ class: 'pilot-tabs', role: 'tablist' }, (at, waits) => Object.entries(TABS).map(([id, name]) => button(`${name}${id === 'now' && waits ? ` (${waits})` : ''}`, () => { tab = id; shown = null; draw(); }, { role: 'tab', 'aria-selected': String(id === at), class: id === at ? 'on' : '' })));
 
   // ---------- Now: what waits for a person ----------
-  const answers = (job, yesText, noText, more = {}) => {
+  const yes = (job, text, more = {}) => el('div', { class: 'row' }, [button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: true, ...more.with?.() })), { class: 'primary big' }), ...(more.also ?? [])]);
+  const no = (job, text, more = {}) => {
     const words = el('input', { type: 'text', maxLength: 500, placeholder: 'What should be different?', 'aria-label': 'What should be different?' });
-    return el('div', {}, [
-      el('div', { class: 'row' }, [button(yesText, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: true, ...more.with?.() })), { class: 'primary big' }), ...(more.also ?? [])]),
-      el('div', { class: 'row no' }, [words, button(noText, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value })))]),
-    ]);
+    return el('div', { class: 'row no' }, [words, button(text, act(`/jobs/${job.id}`, () => ({ what: 'answer', yes: false, words: words.value, ...more.with?.() })))]);
   };
+  const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
     'idea-ok': (job, { idea, ideas }) => {
       let pick = idea;
@@ -64,18 +63,38 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         hint('The first one is the one that Gemma would rather watch.'), answers(job, 'Write this story', 'Think up other ones', { with: () => ({ pick }) }),
       ];
     },
-    'story-ok': (job, { lines, script }) => [
+    'story-ok': (job, { lines, script, paints, text }) => [
       el('h3', { textContent: `Is this story good? "${job.title}"` }),
       el('ol', { class: 'story-lines' }, lines.map((l) => el('li', { class: l.later ? 'later' : '' }, [el('p', { textContent: l.says || 'Nobody speaks' }), hint(l.shows)]))),
       lines.some((l) => l.later) ? hint('Only the bright lines are made now. The rest stays written, for when you want the whole video.') : null,
       script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
-      answers(job, 'Paint the pictures', 'Write it again'),
+      hint(text), answers(job, paints ? 'Paint the pictures' : 'Show me a preview', 'Write it again'),
     ],
-    'pictures-ok': (job, { pictures, text }) => [
-      el('h3', { textContent: `Shall these pictures be filmed? "${job.title}"` }),
-      pictures?.length ? el('div', { class: 'ask-pictures' }, pictures.map((p) => el('figure', {}, [p.url ? el('img', { src: p.url, alt: `Scene ${p.n}` }) : el('div', { class: 'blank', textContent: `Scene ${p.n}` }), el('figcaption', { class: p.hints.length ? 'warn' : '', textContent: p.hints.join(' ') || p.says })]))) : hint(text),
-      answers(job, 'Film them', 'Paint them again', { also: [button('Open the review', () => go(job.project))] }),
-    ],
+    'pictures-ok': (job, { pictures = [], preview, text }) => {
+      const title = el('h3', { textContent: `${preview ? 'Is this a good video?' : 'Shall these pictures be filmed?'} "${job.title}"` });
+      const review = button('Open the review', () => go(job.project));
+      const film = preview ? el('video', { controls: true, playsInline: true, ...(pictures[0]?.url ? { src: preview, poster: pictures[0].url, preload: 'none' } : { src: `${preview}#t=0.4`, preload: 'metadata' }) }) : null;
+      // In the town nothing is painted, so there it is the story that can be another one.
+      if (!pictures.length) return [title, el('div', { class: film ? 'ask-film' : '' }, [film, el('div', {}, [hint(text), answers(job, film ? 'Draw it in full size' : 'Go on', 'Write it again', { also: [review] })])].filter(Boolean))];
+      // Whichever pictures are wrong are chosen with a tap. When none is, it is about all of them.
+      const wrong = new Set();
+      const again = () => (wrong.size ? `Paint ${wrong.size === 1 ? 'this one' : `these ${wrong.size}`} again` : pictures.length === 1 ? 'Paint it again' : 'Paint all of them again');
+      const sayNo = no(job, again(), { with: () => ({ scenes: [...wrong] }) });
+      const choose = (p) => (e) => {
+        if (e.target.checked) wrong.add(p.id); else wrong.delete(p.id);
+        sayNo.querySelector('button').textContent = again();
+      };
+      return [title, el('div', { class: film ? 'ask-film' : '' }, [film, el('div', {}, [
+        hint(text), yes(job, 'Film it'),
+        hint('Is a picture wrong? Tap on it, write what should be different, and it is painted again.'),
+        el('div', { class: 'ask-pictures' }, pictures.map((p) => el('label', {}, [
+          el('input', { type: 'checkbox', 'aria-label': `The picture of scene ${p.n} is wrong`, onchange: choose(p) }),
+          p.url ? el('img', { src: p.url, alt: `Scene ${p.n}` }) : el('span', { class: 'blank', textContent: `Scene ${p.n}` }),
+          el('span', { class: p.hints.length ? 'warn' : '', textContent: p.hints.join(' ') || p.says }),
+        ]))),
+        sayNo,
+      ])].filter(Boolean))];
+    },
   };
   let unfolded = false; // whether somebody wants to see everything that waits, and not only the first thing
   const needs = part({ class: 'needs' }, (list, asking) => {

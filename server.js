@@ -48,7 +48,7 @@ import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
-import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
+import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
 import { begin, end, inShort } from './src/autopilot/index.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { heardVerdict } from './src/autopilot/feedback.js';
@@ -353,6 +353,10 @@ async function handle(req, res) {
       if (b && c === 'frames' && m === 'POST') {
         const [from, count] = ['from', 'count'].map((k) => Number(url.searchParams.get(k)));
         await takeFrames({ id: b, page, from, count, bytes: await readBytes(req, MAX_UPLOAD) });
+        return send(res, 200, { ok: true });
+      }
+      if (b && c === 'measured' && m === 'POST') {
+        takeMeasured({ id: b, page, facts: await readBody(req) });
         return send(res, 200, { ok: true });
       }
       if (b === 'left' && m === 'POST') {

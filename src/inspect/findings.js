@@ -12,6 +12,7 @@ import { flickers } from '../checks.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
 import { CHECKS, judgedSure, SEEN_AS, sureOf } from './catalogue.js';
 import { rulesFor } from './rules.js';
+import { measuredIn } from './stage.js';
 
 const round = (n, by = 10) => Math.round(n * by) / by;
 const time = (n) => `${round(n)}`;
@@ -241,6 +242,10 @@ export function findingsIn(e, { story = null } = {}) {
     answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : end === null ? open(TOO_OFTEN) : story.ending.yes ? fine(end) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], end);
   }
 
+  // ---------- What the 3D scene of the town says about itself ----------
+  // It knows better than anything that is guessed from the picture. What was measured in the finished file stays next to it.
+  for (const [id, a] of Object.entries(measuredIn(e, item))) answers[id] = ['frozen', 'small'].includes(id) && answers[id].state === 'found' ? { ...answers[id], items: [...answers[id].items, ...a.items] } : a;
+
   // ---------- What only a person can tell ----------
   const said = scenes.filter((s) => s.review && ['kept', 'wrong'].includes(s.review.state));
   const kept = said.filter((s) => s.review.state === 'kept');
@@ -248,7 +253,7 @@ export function findingsIn(e, { story = null } = {}) {
     const wrong = said.filter((s) => s.review.state === 'wrong' && s.review.by !== 'autopilot' && s.review.mistakes?.includes(mistake));
     if (by === 'person') {
       answers[id] = wrong.length && ['move', 'place'].includes(mistake) ? { ...found(wrong.map((s) => item(s.from, `You said that something is wrong in scene ${s.n}${s.review.note ? `: "${s.review.note}"` : '.'}`)), 0.9), said: true }
-        : scenes.length && kept.length === scenes.length ? { ...fine(1, 'You kept every scene.'), said: true } : open(LOOK);
+        : scenes.length && kept.length === scenes.length ? { ...fine(1, 'You kept every scene.'), said: true } : answers[id] ?? open(LOOK);
     } else if (by === 'eyes' && scenes.length && kept.length && answers[id].state === 'found') {
       // Whoever kept a scene has seen it, so Gemma was wrong about it.
       const left = answers[id].items.filter((i) => !kept.some((s) => s.id === i.scene));

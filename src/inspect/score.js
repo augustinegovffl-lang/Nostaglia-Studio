@@ -5,6 +5,7 @@
 // The points say how well a video keeps to the rules of its kind, here on this Mac. They say nothing about how many people will watch it.
 import { judgedSure } from './catalogue.js';
 import { rulesFor, PARTS } from './rules.js';
+import { wasMeasured } from './stage.js';
 
 const share = (n) => Math.min(1, Math.max(0, n));
 const round = (n, by = 10) => Math.round(n * by) / by;
@@ -38,10 +39,10 @@ const CRITERIA = [
   ['story', 'person', 3, 'You like the story', (e) => said(e, 'story')],
   ['animation', 'alive', 4, 'Things really move', (e, f, story, r) => (f.zoom.state === 'open' ? null : { share: share(1 - Math.max(0, f.zoom.share - r.still) * 1.4), sure: 0.95, why: f.zoom.share ? `${Math.round(f.zoom.share * 100)} of 100 seconds are a still picture that is only zoomed.` : 'No part of it is only a still picture.' })],
   ['animation', 'smooth', 3, 'It moves smoothly', (e, f) => clean(f.frozen, 0.9, 'It never stands still and does not stutter.')],
-  ['animation', 'body', 8, 'Bodies, hands and steps', (e) => scenesSaid(e, 'move', 'You kept every scene.')],
-  ['character', 'once', 5, 'Everybody is there once', (e, f) => both(f.twice, f.stranger, 'Gemma counted everybody once.')],
-  ['character', 'same', 3, 'Faces and clothes stay', (e, f) => both(f.face, f.clothes, 'Gemma saw the same faces and clothes.')],
-  ['character', 'things', 2, 'Everything planned is there', (e, f) => clean(f.gone, 0.7, 'Gemma found everything that was planned.')],
+  ['animation', 'body', 8, 'Bodies, hands and steps', (e, f) => scenesSaid(e, 'move', 'You kept every scene.') ?? bodies(e, f)],
+  ['character', 'once', 5, 'Everybody is there once', (e, f) => both(f.twice, f.stranger, f.twice.by === 'ruler' ? 'Counted in the 3D scene.' : 'Gemma counted everybody once.')],
+  ['character', 'same', 3, 'Faces and clothes stay', (e, f) => both(f.face, f.clothes, f.face.by === 'ruler' ? f.face.how : 'Gemma saw the same faces and clothes.')],
+  ['character', 'things', 2, 'Everything planned is there', (e, f) => clean(f.gone, 0.7, f.gone.by === 'ruler' ? 'Everything that the plan names is in the 3D scene.' : 'Gemma found everything that was planned.')],
   ['feeling', 'left', 4, 'It leaves the wanted feeling', (e, f, story) => (story?.feeling && story.feeling.same !== null ? judged('feeling', story.feeling.same ? 1 : 0, 0.3, `Gemma is left with "${story.feeling.left}", and "${story.feeling.wanted}" was wanted.`) : null)],
   ['feeling', 'person', 6, 'It touches you', (e) => said(e, 'feeling')],
   ['voice', 'clear', 4, 'Every word is heard right', (e, f) => (f.said.right === undefined ? (f.said.state === 'found' ? { share: 0, sure: f.said.sure, why: f.said.items[0].text } : null) : { share: share((f.said.right - 0.6) / 0.35), sure: 0.7, why: `${Math.round(f.said.right * 100)} of 100 words were heard as they are written.` })],
@@ -85,11 +86,21 @@ function scenesSaid(e, mistake, text) {
   return { share: 1 - bad.length / all.length, sure: 1, why: bad.length ? `You found something in ${bad.length} of ${all.length} scenes.` : text };
 }
 
+// The same out of the 3D scene of the town, where every step was measured, see stage.js.
+function bodies(e, f) {
+  if (!wasMeasured(e)) return null;
+  const bad = ['feet', 'floating', 'touch', 'walking'].flatMap((id) => (f[id].state === 'found' ? f[id].items : []));
+  return { share: 1 - new Set(bad.map((i) => i.scene)).size / e.scenes.length, sure: 0.85, why: bad[0]?.text ?? 'Measured in the 3D scene: nobody slides, floats or stands in somebody else.' };
+}
+
 // ---------- The report ----------
 // Where a video belongs by its points. Somebody can change the limits. enough: how many of the 100 points have to be checked before a
-// video gets a band at all.
-export const USUAL_LIMITS = { top: 90, small: 80, scenes: 70, enough: 55 };
+// video gets a band at all, which is half of them. Without a person and without the opinions of Gemma about the story, 54 can be checked in
+// a few seconds of a painted video, and 42 in the town, whose characters nobody looks at.
+export const USUAL_LIMITS = { top: 90, small: 80, scenes: 70, enough: 50 };
+// made: enough points for the best band, but only for how it is made. Nobody has judged the story yet, so it is no candidate for anything.
 export const BANDS = {
+  made: { name: 'Well made', about: 'Nothing wrong was measured. Nobody has judged its story yet, so it is no strong candidate.' },
   top: { name: 'Strong candidate', about: 'Saved as one of the best.' }, small: { name: 'Small weaknesses', about: 'The small things are repaired.' }, scenes: { name: 'Some scenes need work', about: 'The scenes with mistakes are made again.' },
   weak: { name: 'Too weak', about: 'It needs another story or other pictures.' }, stops: { name: 'Does not pass', about: 'Something in it is so wrong that no points make up for it.' }, open: { name: 'Not checked enough', about: 'Too little of it was checked to say anything.' },
 };
@@ -106,7 +117,8 @@ export function scoreOf(e, f, { story = null, weights = null, limits = USUAL_LIM
   const [points, of] = ['points', 'of'].map((k) => round(parts.reduce((n, p) => n + p[k], 0)));
   const percent = of ? Math.round((points / of) * 100) : null;
   const stops = Object.values(f).filter((x) => x.stops).map((x) => ({ id: x.id, name: x.name, text: x.items[0]?.text ?? null, sure: x.sure }));
-  const band = stops.length ? 'stops' : of < limits.enough ? 'open' : percent >= limits.top ? 'top' : percent >= limits.small ? 'small' : percent >= limits.scenes ? 'scenes' : 'weak';
+  const told = parts.find((p) => p.id === 'story').criteria.some((c) => ['clear', 'person'].includes(c.id) && c.of);
+  const band = stops.length ? 'stops' : of < limits.enough ? 'open' : percent >= limits.top ? (told ? 'top' : 'made') : percent >= limits.small ? 'small' : percent >= limits.scenes ? 'scenes' : 'weak';
   return { points, of, percent, band, stops, sure: of ? round(parts.reduce((n, p) => n + (p.sure ?? 0) * p.of, 0) / of, 100) : null, parts, open: parts.filter((p) => !p.of).map((p) => p.name) };
 }
 

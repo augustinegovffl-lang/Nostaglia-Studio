@@ -3,7 +3,8 @@
 //   by       'ruler'    measured in the finished file. Whoever measures it again gets the same number
 //            'eyes'     judged by Gemma, which is asked one small question at a time. It can be wrong, and how often was counted
 //            'plan'     compared in the plan and in the words, not in the picture
-//            'person'   nothing on this Mac can tell it reliably, which was tried. It stays open until somebody has looked
+//            'person'   nothing on this Mac can tell it reliably, which was tried. It stays open until somebody has looked. Only the town
+//                       is measured in its own 3D scene, see stage.js, and then it says 'ruler'
 //   part     which of the nine parts of the 100 points it belongs to, see score.js
 //   stops    a video that has this does not pass, whatever its points are
 //   mistake  what it is noted as when it is made again, see public/review-words.js
