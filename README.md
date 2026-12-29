@@ -51,7 +51,7 @@ Each kind of video is directed in its own way, in `src/production/direction.js`,
 | First-Person POV | How it always was until one day, a dare, or a plan that goes wrong | Like somebody who remembers it while they speak. The view only does what a head can do |
 | Custom Creation | What fits the idea | Close to the idea |
 
-The example of the nervous delivery cat on the start page brings a finished story along (`src/production/ready.js`). Asking for new shots writes a new one.
+The example of the nervous delivery cat on the start page brings a finished story along (`src/production/ready.js`). Asking for new shots writes a new one. In This Town has ten finished stories (`src/ready-stories.js`), and **Give me an idea** offers those first.
 
 **Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
 
@@ -96,9 +96,10 @@ Every kind of video has a voice of its own from ElevenLabs, so nobody has to cho
 
 - **Connecting:** paste a key there that may use Text to Speech and read Voices and User. It is tried once and kept in a file on the Mac that only you can read. Voices you added on the ElevenLabs website can be chosen too.
 - **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again.
-- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100. Pressing **Stop** while somebody speaks doesn't waste them: the recording still arrives, and the next try uses it.
+- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100, and one of In This Town about 1,700, because somebody talks all the time. Pressing **Stop** while somebody speaks doesn't waste them: the recording still arrives, and the next try uses it.
 - Only the words of the story and their directions are sent to ElevenLabs.
 - **When it can't be asked**, a free voice of the Mac says the whole video, and the video says so and why. Make it again later, and the right voice speaks.
+- **Free voices.** Each kind of video has one of those too: Bella for Cartoon Shorts, Heart for Cinematic Shorts and Custom, Michael for First-Person POV and gaming, and the town narrator for In This Town. They are all in the one file that the installer adds, and their maker calls Heart and Bella the best of them. Press **Voices** to hear them and to choose others. They can't act, but they follow the same directions as well as they can: a whisper is slow and quiet, and a chase is fast.
 - A video that was made with a free voice keeps it. A line under its settings gives it the new one.
 
 ElevenLabs switches its older voices off on 31 December 2026. The app only uses ones that stay.

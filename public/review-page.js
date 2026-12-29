@@ -230,9 +230,10 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       if (first) w.choices[id] ??= first;
       draw();
     } });
-    const more = (id) => (id === 'voice' && free
-      ? el('p', { class: 'hint' }, ['A free voice always sounds the same. ', el('button', { type: 'button', class: 'text', textContent: 'Connect ElevenLabs', onclick: openVoices }), ' to have it say the line in another way.'])
-      : el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${MISTAKES[id].label}:` }), ...Object.entries(MISTAKES[id].choices).map(([value, textContent]) => el('button', { type: 'button', class: `chip${w.choices[id] === value ? ' on' : ''}`, 'aria-pressed': w.choices[id] === value, textContent, onclick: () => { w.choices[id] = value; draw(); } }))]));
+    const more = (id) => [
+      el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${MISTAKES[id].label}:` }), ...Object.entries(MISTAKES[id].choices).map(([value, textContent]) => el('button', { type: 'button', class: `chip${w.choices[id] === value ? ' on' : ''}`, 'aria-pressed': w.choices[id] === value, textContent, onclick: () => { w.choices[id] = value; draw(); } }))]),
+      ...(id === 'voice' && free ? [el('p', { class: 'hint' }, ['A free voice can only do a little of this. ', el('button', { type: 'button', class: 'text', textContent: 'Connect ElevenLabs', onclick: openVoices }), ' to have the line acted.'])] : []),
+    ];
     // Whether the picture or only the clip is to blame can be seen at once, and nothing helps more to find the reason.
     const shown = w.mistakes.some((id) => ['picture', 'clip'].includes(MISTAKES[id].again)) || (!w.mistakes.length && w.note.trim());
     const starts = shown && data().note && s.clip && s.picture ? el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'It goes wrong:' }), ...[['start', 'Right from the start'], ['later', 'Only later']].map(([value, textContent]) => el('button', { type: 'button', class: `chip${w.from === value ? ' on' : ''}`, 'aria-pressed': w.from === value, textContent, onclick: () => { w.from = w.from === value ? null : value; draw(); } }))]) : null;
@@ -240,7 +241,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     return [
       el('p', {}, [el('strong', { textContent: 'What is wrong?' })]),
       el('div', { class: 'row chips' }, s.can.map(chip)),
-      ...w.mistakes.filter((id) => MISTAKES[id].choices).map(more),
+      ...w.mistakes.filter((id) => MISTAKES[id].choices).flatMap(more),
       starts,
       data().note ? el('textarea', { rows: 2, maxLength: 300, value: w.note, placeholder: 'In your own words, if you like: he has two tails', 'aria-label': 'What is wrong, in your own words', oninput: (e) => { const had = !!w.note.trim(); w.note = e.target.value; done.disabled = !w.mistakes.length && !w.note.trim(); if (had !== !!w.note.trim()) draw(); } })
         : el('p', { class: 'hint' }, ['The director films it another way. ', el('button', { type: 'button', class: 'text', textContent: 'Choose the place, the people and the camera yourself', onclick: () => openScene(s.id) })]),

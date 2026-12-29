@@ -268,9 +268,9 @@ async function handle(req, res) {
     if (a === 'writer' && m === 'GET') return send(res, 200, claudeStatus());
     if (a === 'writer' && m === 'PUT') return send(res, 200, await changeClaude(await readBody(req)));
     // Who speaks in which kind of video. The key of ElevenLabs only ever goes in, never out.
-    if (a === 'voices' && !b && m === 'GET') return send(res, 200, { ...voiceStatus(), here: canFeel() });
+    if (a === 'voices' && !b && m === 'GET') return send(res, 200, { ...await voiceStatus(), here: canFeel() });
     if (a === 'voices' && !b && m === 'PUT') return send(res, 200, { ...await changeVoices(await readBody(req)), here: canFeel() });
-    if (a === 'voices' && b === 'listen' && m === 'POST') return send(res, 200, { url: `/files/voices/${await listenTo(await readBody(req))}`, ...voiceStatus(), here: canFeel() });
+    if (a === 'voices' && b === 'listen' && m === 'POST') return send(res, 200, { url: `/files/voices/${await listenTo(await readBody(req))}`, ...await voiceStatus(), here: canFeel() });
     // What worked before in each mode.
     if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
     // What the app made so far, with what somebody said about it, and what it noticed by counting.
@@ -386,7 +386,7 @@ async function handle(req, res) {
         if (options.voice === 'first') options.voice = voiceFor(kindOf({ options, setup: start?.setup }));
         // Without a choice, the prompt says who and what is in it.
         const uses = (Array.isArray(body.uses) ? body.uses : ['nostalgia', 'scenes'].includes(options.kind) ? library.mentioned(idea) : []).map((id) => library.needProfile(id));
-        const ready = body.starter === 'huss' ? hussStory(options.movement)
+        const ready = body.starter === 'huss' ? hussStory(options.movement, { film: isFilm(options) })
           : body.starter === 'first-test' && options.kind === 'nostalgia' ? firstTest(uses, sanitizeScenes) : null;
         const empty = body.empty === true && isScenes(options); // the editor with one scene to fill in
         const project = store.saveProject(withEpisode({

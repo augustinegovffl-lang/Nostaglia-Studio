@@ -2,7 +2,7 @@
 import { MOMENT_SECONDS } from '../public/stage-words.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { delivery, magicWord } from './delivery.js';
+import { delivery, gently, magicWord } from './delivery.js';
 import { PICTURE } from './comfy.js';
 import { cropPicture, ENDING } from './film.js';
 import { addVersion, fitting, keptOf, mediaDir, mediaOf, openAgain } from './shot-files.js';
@@ -11,6 +11,7 @@ import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOpt
 import { currentTake, isNarrated, needsTake } from './narration.js';
 import { canPerform } from './elevenlabs.js';
 import { saidKey } from './takes.js';
+import { heightOf } from './voice.js';
 import { isEleven, voiceNow } from './voices.js';
 import { usedIn } from './library.js';
 import { isScenes } from './direct.js';
@@ -107,10 +108,13 @@ export function currentPicture(project, scene) {
 
 // The words of a shot as they will be heard: their own recording, or a made voice that still fits the text.
 export function speechPlan(project, scene) {
-  const { pitch } = project.options;
-  if (isScenes(project.options)) return [{ text: spoken(scene.narration), pitch, speed: 0.92, gain: 0, pause: 0, swing: 0, lift: 0 }];
-  if (!isShort(project.options)) return [{ text: scene.narration, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
-  return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
+  const pitch = heightOf(voiceNow(project), project.options.pitch);
+  if (!isShort(project.options)) {
+    const how = gently(sayOf(scene), scene.say !== undefined);
+    const [text, pace] = isScenes(project.options) ? [spoken(scene.narration), 0.92] : [scene.narration, 1];
+    return [{ text, pitch: pitch * how.pitch, speed: pace * how.speed, gain: how.gain, pause: 0, swing: how.swing, lift: how.lift }];
+  }
+  return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null, say: sayOf(scene) },
     { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
 }
 // How the voice should say a line, in a few words. What somebody chose in the review counts more than the plan of the writer.
@@ -123,11 +127,14 @@ export function speechKey(project, scene) {
   const voice = voiceNow(project);
   return isEleven(voice) ? saidKey(voice, spokenLine(project, scene)) : fingerprint('speech 7', voice, speechPlan(project, scene));
 }
+// A free voice used to read all lines of a planned story alike. What it said that way stays until the line, or how it is said, is changed.
+const isOlder = (project, scene, speech) => !isShort(project.options) && !isEleven(voiceNow(project)) && scene.say === undefined && !!scene.plan?.say
+  && speech.key === speechKey(project, { ...scene, plan: { ...scene.plan, say: '' } });
 export function currentSpeech(project, scene) {
   const { recording, speech } = mediaOf(project, scene.id);
   if (isNarrated(project.options)) return recording ?? currentTake(project, scene);
   if (recording && project.options.pitch === 1) return recording;
-  return speech?.key === speechKey(project, scene) ? speech : null;
+  return speech && (speech.key === speechKey(project, scene) || isOlder(project, scene, speech)) ? speech : null;
 }
 export const hasWords = (scene) => /[a-z0-9]/i.test(scene.narration);
 export const needsSpeech = (project, scene) => !isNarrated(project.options) && !currentSpeech(project, scene)

@@ -11,7 +11,7 @@ import { hear } from './own.js';
 import { saidIn } from './town-director.js';
 import { pulseOf, saidKey, sayLines, tidyLines } from './takes.js';
 import { FFMPEG, run } from './video.js';
-import { NARRATOR, speakLines } from './voice.js';
+import { heightOf, NARRATOR, speakLines } from './voice.js';
 import { isEleven } from './voices.js';
 
 // ---------- Settings ----------
@@ -213,10 +213,11 @@ const LATE = 0.04; // the listener notices a word a little after it began
 // The lines of a plan, how each of them is said, and the files that keep its recording and its words.
 function spokenLines(plan, dir, voice) {
   const { rate, pitch } = settingsOf(plan).narrator;
+  const height = heightOf(voice, pitch);
   const lines = linesOf(plan.shots);
   const magic = magicWord(lines[0].text) || plan.magic || null;
   lines.forEach((line, i) => {
-    line.pieces = delivery({ text: line.text, stage: null }, { at: i, count: Math.max(lines.length, 12), magic, pitch });
+    line.pieces = delivery({ text: line.text, stage: null, say: line.say }, { at: i, count: Math.max(lines.length, 12), magic, pitch: height });
     line.key = line.own
       ? keyOf('own line 1', line.own, fs.statSync(line.own).size, pitch, line.text)
       : isEleven(voice)

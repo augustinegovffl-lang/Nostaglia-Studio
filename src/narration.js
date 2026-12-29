@@ -9,8 +9,8 @@ import { fingerprint } from './storyboard.js';
 import { canPerform, MODEL, perform } from './elevenlabs.js';
 import { BETWEEN, FEELING, canFeel, feel } from './feeling.js';
 import { canListen, hear } from './own.js';
-import { listVoices, speakLines } from './voice.js';
-import { narratorVoice } from './voices.js';
+import { speakLines } from './voice.js';
+import { narratorVoice, spareVoice } from './voices.js';
 
 export const isNarrated = (options) => ['nostalgia', 'scenes'].includes(options.kind) && options.narrator === true;
 
@@ -209,7 +209,7 @@ export async function recordHere(project, { workDir, onStop = () => {} }) {
 
 // The same lines in a free voice of this Mac, for when ElevenLabs can't or may not be asked. It can't act, so the cues are left out.
 export async function recordSpare(project, { workDir, onStop = () => {} }) {
-  const [voice] = await listVoices();
+  const voice = await spareVoice('gaming');
   if (!voice) throw new Error('this computer has no voice of its own either');
   const dir = mediaDir(project.id);
   fs.mkdirSync(dir, { recursive: true });
@@ -217,7 +217,7 @@ export async function recordSpare(project, { workDir, onStop = () => {} }) {
     const file = `line-${scene.id.replaceAll('-', '').slice(0, 8)}-${Date.now()}.wav`;
     return { scene, file, target: path.join(dir, file), pieces: [{ text: spokenOnly(scene.narration), pitch: 1, speed: 0.85, gain: 0, pause: 0, swing: 0, lift: 0 }] };
   });
-  await speakLines(lines, { voice: voice.name, pitch: 1, workDir }, (child) => onStop(() => child.kill('SIGKILL')));
+  await speakLines(lines, { voice, pitch: 1, workDir }, (child) => onStop(() => child.kill('SIGKILL')));
   const takes = [];
   for (const { scene, file, target } of lines) {
     const sound = level(await decode(target));

@@ -1,6 +1,5 @@
-// How a story line is said. A narrator who reads every line the same way is dull, so each line
-// gets a mood from what happens in its shot and from its words, and the story's magic word
-// always bursts out.
+// How a story line is said by a voice that can't act by itself. A narrator who reads every line the same way is dull, so each line
+// gets a mood from its direction, or else from what happens in its shot and from its words, and the story's magic word always bursts out.
 //
 // Every piece of a line has: pitch (how much higher it is played), speed (1 is the narrator's
 // normal pace), gain (dB), pause (seconds of quiet before it), swing (how much the melody of the
@@ -9,6 +8,7 @@ const MOODS = {
   plain: {},
   happy: { pitch: 1.07, speed: 1.03, gain: 1, swing: 0.66, lift: 1.4 },
   panic: { pitch: 1.15, speed: 1.14, gain: 3, swing: 0.72, lift: 2.1 },
+  hurry: { pitch: 1.05, speed: 1.12, gain: 1, swing: 0.72, lift: 1.4 },
   shout: { pitch: 1.12, speed: 1, gain: 5, swing: 0.77, lift: 1.4 },
   shock: { pitch: 1.1, speed: 0.95, gain: 2, swing: 0.77, lift: 2.1 },
   hush: { pitch: 0.92, speed: 0.84, gain: -4, swing: 0.39, lift: -0.7 },
@@ -16,6 +16,7 @@ const MOODS = {
   // Calling somebody very, very sweetly: "Patriiick."
   sweet: { pitch: 1.16, speed: 0.66, gain: 1, swing: 1, lift: 3.5 },
   smug: { pitch: 0.96, speed: 0.92, gain: 0, swing: 0.72, lift: -2.1 },
+  calm: { pitch: 0.98, speed: 0.94, gain: -1, swing: 0.55, lift: -1.4 },
 };
 const NORMAL = { pitch: 1, speed: 1, gain: 0, pause: 0, swing: 0.75, lift: 0 };
 // Lines without a mood still differ a little from the one before.
@@ -38,11 +39,38 @@ const BY_ACTION = {
 };
 const BY_FACE = { happy: 'happy', shocked: 'shock', scared: 'panic', sad: 'sad', angry: 'shout', smug: 'smug', sleepy: 'hush' };
 
-export function moodOf(text, stage) {
+// What a direction such as "whispering, horrified" asks of a voice that can't act by itself. The word that comes first counts.
+const BY_DIRECTION = {
+  hush: /whisper|quiet|hush|secret|soft|gentl|sleep/i,
+  shout: /yell|shout|scream|loud|calling|angr|furious|strict|fed up|betray/i,
+  panic: /panic|out of breath|breathless|panting|desperate|frantic|scared|afraid|terrif/i,
+  shock: /shock|surpris|startl|horrif|stunned|disbelie|amaz/i,
+  hurry: /fast|quick|hurr|rush|urgent|nervous|worr|speeding/i,
+  sweet: /sweetly/i,
+  sad: /\bsad|hurt|tear|\bcry|asham|guilt|lonely|weak|disappoint|sorry|tired|offend|moved/i,
+  happy: /happy|cheer|excit|eager|proud|warm|hopeful|relie|satisf|joy|friend|charm|interest|fond|laugh|sweet|delight|impressed/i,
+  smug: /\bdry|deadpan|flat|smug|pompous|deep|official|bored|annoyed|suspicious|sarcas|sly|slow|threat/i,
+  calm: /calm|relax|serious|matter.of.fact|wise|polite|respectful/i,
+};
+const moodIn = (say) => Object.entries(BY_DIRECTION).map(([mood, words]) => ({ mood, at: say.search(words) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at)[0]?.mood;
+
+// say: how the writer wants the line said, if there is a direction for it.
+export function moodOf(text, stage, say = '') {
+  const asked = moodIn(say);
+  if (asked) return asked;
   const told = BY_WORDS.find(([words]) => words.test(text));
   if (told) return told[1];
   const who = stage?.actors?.[0] || stage?.crowd;
   return BY_ACTION[who?.do] || BY_FACE[who?.face] || 'plain';
+}
+
+// A story told at its own pace gets the same feeling half as strong, and the voice keeps its own melody. wished: somebody asked for just
+// this in the review, so it has to be heard.
+export function gently(say = '', wished = false) {
+  const { pitch = 1, speed = 1, gain = 0, swing = 0, lift = 0 } = MOODS[moodIn(say)] ?? {};
+  if (wished) return { pitch, speed, gain, swing: swing / 2, lift: lift / 2 };
+  const half = (n) => Math.round((1 + (n - 1) / 2) * 1000) / 1000;
+  return { pitch: half(pitch), speed: half(speed), gain: gain / 2, swing: 0, lift: 0 };
 }
 
 // The word the rule is about, such as "huss", is the one the first line puts in quotes.
@@ -85,11 +113,11 @@ export function split(text, magic) {
   return lines;
 }
 
-// line: { text, stage }, at: its place in the story, count: the number of lines.
-export function delivery({ text, stage }, { at, count, magic, pitch }) {
-  const mood = moodOf(text, stage);
-  // Just before the end the voice goes slow and quiet, so the last line can surprise.
-  const secret = count > 8 && (at === count - 2 || at === count - 3);
+// line: { text, stage, say }, at: its place in the story, count: the number of lines.
+export function delivery({ text, stage, say }, { at, count, magic, pitch }) {
+  const mood = moodOf(text, stage, say);
+  // Just before the end the voice goes slow and quiet, so the last line can surprise. A line with a direction is said as that asks.
+  const secret = !say && count > 8 && (at === count - 2 || at === count - 3);
   const tone = { ...NORMAL, ...(mood === 'plain' ? TURNS[at % TURNS.length] : MOODS[mood]), ...(secret && MOODS.hush), ...(at === 0 && { speed: 1, gain: 1 }) };
   // "Huss, huss, huss" is three shouts, each higher than the last.
   const pieces = split(text, magic).flatMap((p) => (p.kind === 'magic' ? (p.text.match(/["“]?[\p{L}\p{N}' -]+[^\p{L}\p{N}]*/gu) || [p.text]).map((t, n) => ({ kind: 'magic', text: t.trim(), again: n })) : [p]));

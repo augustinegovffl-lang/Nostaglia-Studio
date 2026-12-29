@@ -55,7 +55,7 @@ A moustache covers the mouth, so its ends say the same thing: they go up with a 
 
 ## Cars
 
-`hatch sport open tractor police bus`. An `open` car and the `tractor` show who drives. `rides` puts people and animals in them.
+`hatch sport open tractor police bus`. An `open` car and the `tractor` show who drives. `rides` puts people and animals in them. An animal stands as high that its eyes are above the wheel, a small one on a pile of books (`lying-book`, which comes by itself).
 
 ## Things
 

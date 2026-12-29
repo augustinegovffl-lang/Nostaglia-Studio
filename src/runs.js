@@ -18,7 +18,7 @@ import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generate
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
 import { lessons } from './learn.js';
-import { changeMotion, changePicture, changePlan, linesOnly, plainShots, writeShots } from './writer.js';
+import { changeMotion, changePicture, changePlan, linesOnly, plainShots, tonesFor, writeShots } from './writer.js';
 import { beforeOf, lookAt, putRight, toFix } from './review.js';
 import { causeOf, hardFaults, stepsOf } from './repair.js';
 import { TRIES } from './tries.js';
@@ -569,9 +569,13 @@ async function makeScene(run, sceneId, last = true) {
   if (!isStill(project, scene) && (last || !currentClip(project, scene))) await makeClip(run, sceneId);
 }
 
+// The lines that somebody pasted to be said word for word. They come as a list, and are kept beside who thought up the pictures for them.
+const ownLines = ({ script }) => (Array.isArray(script) ? script : script?.lines);
+
 async function write(run) {
   const project = store.getProject(run.projectId);
-  const { idea, options, episode, setup, script, uses, assets = [] } = project;
+  const { idea, options, episode, setup, uses, assets = [] } = project;
+  const script = ownLines(project);
   run.step = isFilm(options) ? 'Writing the story' : 'Writing the shots';
   const count = setup ? planShots(setup, options).count : run.count;
   const story = isShort(options);
@@ -584,19 +588,20 @@ async function write(run) {
   const mine = hero && ownScenes(idea);
   try {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
+      again: project.scenes.length > 0,
       id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { if (!run.stopping) run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
     notice = [
-      written.ready && 'This story came with the app. "Write new shots from the idea" gives you a new one.',
+      written.ready && `This story came with the app. "${isFilm(options) ? 'Write a new story from the idea' : 'Write new shots from the idea'}" gives you a new one.`,
       written.instead && `Claude could not write this one, because ${written.instead}. The free writer on this Mac did it.`,
       short && (written.story ? `This story has no real plot yet, so nothing was made from it: ${written.found.filter((f) => f.short).map((f) => f.text).join(' ')} Write a new story from the idea, or change the lines yourself.`
         : 'The story came out much too short, so nothing was made from it yet. Write a new story from the idea, or add to it yourself.'),
     ].filter(Boolean).join(' ') || null;
   } catch (err) {
-    if (err.costUsd) change(run, (p) => { p.script = { by: 'template', costUsd: (p.script?.costUsd || 0) + err.costUsd }; });
+    if (err.costUsd) change(run, (p) => { p.script = { by: 'template', costUsd: (p.script?.costUsd || 0) + err.costUsd, ...(script && { lines: script }) }; });
     check(run)();
     console.error(err);
     written = script ? plainShots(script, options.look) : { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : hero ? sanitizeScenes(heroTemplate(count)) : setup ? blankStoryboard(idea, count) : generateStoryboard(idea, count) };
@@ -624,7 +629,9 @@ async function write(run) {
       p.options.place ||= written.people;
       written.people = '';
     }
-    if (written.by) p.script = { by: written.by, costUsd: (p.script?.costUsd || 0) + written.costUsd };
+    if (written.by) p.script = { by: written.by, costUsd: (p.script?.costUsd || 0) + written.costUsd, ...(script && { lines: script }) };
+    if (story) p.toned = false;
+    delete p.spare; // nobody has said a word of it, so the best free voice may step in
     if (written.title) p.title = written.title;
     // Who and where a planned story is about, and what its checks still found, see src/production.
     delete p.story;
@@ -692,7 +699,10 @@ async function speak(run) {
   if (needsTake(project, { better: !run.tried })) return recordLines(run, project);
   project = backToBest(run, project);
   const waiting = () => project.scenes.filter((s) => needsSpeech(project, s));
-  if (isEleven(voiceNow(project)) && waiting().some((s) => !mediaOf(project, s.id).recording)) project = await actLines(run, project);
+  if (waiting().some((s) => !mediaOf(project, s.id).recording)) {
+    project = await giveTones(run, project);
+    if (isEleven(voiceNow(project))) project = await actLines(run, project);
+  }
   const { options } = project;
   const scenes = waiting();
   if (!scenes.length) return;
@@ -733,13 +743,33 @@ const ELEVEN = 'eleven';
 const backToBest = (run, project) => (couldSpeakBetter(project) && !run.tried?.includes(ELEVEN) ? change(run, (p) => { delete p.spare; }) : project);
 async function stepIn(run, why) {
   run.tried = [...(run.tried || []), ELEVEN];
-  const voice = await spareVoice();
+  const voice = await spareVoice(kindOf(store.getProject(run.projectId)));
   return change(run, (p) => { p.spare = { voice, why }; });
 }
 const howToAct = (project, run) => {
   const { lively, pace } = VOICED[kindOf(project)];
   return { voice: elevenVoice(project.options.voice), lively, pace, calm: !isQuick(project.options), onStop: (stop) => { run.kill = stop; } };
 };
+
+// Every line of a town story is told how to say it, once, before a voice speaks in it for the first time. A voice that acts does just that,
+// and a free one says at least a whisper more quietly and a chase faster, see delivery.js. A planned story has this from its writer, and a
+// finished one brings it along. toned: false as soon as a new story is there, true once it was asked about.
+async function giveTones(run, project) {
+  const { options, scenes, toned } = project;
+  const voice = voiceNow(project);
+  const made = scenes.some((s) => mediaOf(project, s.id).speech || mediaOf(project, s.id).clips.length);
+  // What this voice has said already stays as it is, also in a version that was brought back.
+  const spoken = isEleven(voice) ? project.voiceCredits && (toned === undefined || made) : made;
+  if (!isShort(options) || !voice || toned || spoken || scenes.some((s) => s.say)) return project;
+  run.step = 'Thinking about how to say every line';
+  const tones = await tonesFor(scenes.map((s) => s.narration), options.kind, (stop) => { run.kill = stop; });
+  run.kill = null;
+  check(run)();
+  return change(run, (p) => {
+    p.toned = true;
+    if (tones) for (const s of p.scenes) s.say = tones[scenes.findIndex(({ id }) => id === s.id)] || '';
+  });
+}
 
 // Says the lines of a video that is told scene by scene. Every line is kept, so a change that is taken back costs nothing.
 async function actLines(run, project) {
@@ -1575,7 +1605,7 @@ async function makeEpisode(run) {
     check(run)();
     let project = backToBest(run, change(run, () => {}));
     for (let turn = 0; turn < 2 && !run.mute && needsVoice(project); turn += 1) { // the second turn is for a voice that steps in
-      await narrate(run, project);
+      await narrate(run, await giveTones(run, project));
       project = store.getProject(run.projectId);
     }
     const todo = linesToFilm(project, small).filter((s) => !only || s.id === only);
@@ -1620,7 +1650,7 @@ async function narrate(run, project) {
     const credits = await recordVoice(project, { acts: acting ? howToAct(project, run) : null, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); }, onStep: (step) => { run.step = step === 'voice' ? `Recording ${acting ? nameOf(voiceNow(project)) : 'the narrator'}` : 'Listening for the time of every word'; } });
     if (credits) {
       change(run, (p) => { p.voiceCredits = (p.voiceCredits || 0) + credits; });
-      writeDown(project, { kind: 'voice', by: nameOf(voiceNow(project)), prompt: project.scenes.map((s) => s.narration).join('\n'), credits });
+      writeDown(project, { kind: 'voice', by: nameOf(voiceNow(project)), prompt: project.scenes.map((s) => `${s.say ? `[${s.say}] ` : ''}${s.narration}`).join('\n'), credits });
     }
   } catch (err) {
     check(run)();
