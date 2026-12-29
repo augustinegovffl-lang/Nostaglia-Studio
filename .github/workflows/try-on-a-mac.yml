@@ -10,7 +10,7 @@ permissions:
 concurrency: { group: try-on-a-mac, cancel-in-progress: true }
 jobs:
   mac:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-26-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     continue-on-error: true
