@@ -4,7 +4,8 @@
 import * as store from '../storage.js';
 import { needProfile } from '../library.js';
 import { bringAsset, bringVersionBack, createComposite, isComposite, keepFront, usualAsset } from './film.js';
-import { cleanScene, placeNew } from '../../public/composite/plan.js';
+import { facingAt } from '../../public/composite/moves.js';
+import { cleanScene, placeNew, usualActs } from '../../public/composite/plan.js';
 import { sanitizeScenes } from '../storyboard.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -46,15 +47,21 @@ const CHANGES = {
   swap(project, body) {
     const scene = sceneIn(project, body.scene);
     const { who, asset } = picked(body);
-    bringAsset(project, who.id, asset);
-    scene.composite = cleanScene({ ...scene.composite, things: scene.composite.things.map((t) => (t.id === body.thing ? { ...t, asset, play: undefined } : t)) });
+    const { figure, wheels } = bringAsset(project, who.id, asset);
+    // Its movements are other ones now. What it looks at and what its face does stays.
+    const acts = (t) => (figure ? { ...(t.acts ?? {}), ...usualActs(figure), then: undefined } : undefined);
+    scene.composite = cleanScene({ ...scene.composite, things: scene.composite.things.map((t) => (t.id === body.thing ? { ...t, asset, play: undefined, acts: acts(t), rolls: wheels?.length || figure?.can.roll ? 1 : undefined } : t)) });
     return {};
   },
   scene(project, body) {
     const from = project.scenes.find((s) => s.id === body.after) ?? project.scenes.at(-1);
     // It goes on where the last one ended: the same place, the same light, and everybody where they stood at the end.
     const c = structuredClone(from.composite);
-    const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(({ from: _, to: __, ...t }) => ({ ...t, keys: [{ ...t.keys.at(-1), t: 0 }] })), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much } });
+    const onward = ({ from: _, to: __, ...t }) => {
+      const { then, ...acts } = t.acts ?? {};
+      return { ...t, keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
+    };
+    const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much } });
     const at = project.scenes.indexOf(from) + 1;
     const added = sanitizeScenes([{ title: `Scene ${project.scenes.length + 1}`, composite: next }])[0];
     project.scenes = [...project.scenes.slice(0, at), added, ...project.scenes.slice(at)];

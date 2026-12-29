@@ -4,14 +4,15 @@
 // Every find: { kind, who, at, times, bad, text }. at: the second of the clip in which it begins. times: for how many looked-at moments.
 // bad: from 0 to 1.
 import { clamp, eyesAt, highAt, seenAt, thingAt, toPicture } from './moves.js';
+import { widthOf } from './plan.js';
 
 const EVERY = 1 / 12; // seconds between two looks
 const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
 
 const nameOf = (thing) => thing.name || 'Something';
 // Whether the feet, the wheels or the whole movement go along with the way.
-const steps = (thing, asset) => (thing.play?.stride > 0) || (asset?.wheels?.length && thing.rolls) || thing.way === 'glides';
-const widthOf = (asset, tall) => { const [, , w, h] = asset?.box ?? [0, 0, 1, 1]; const [W, H] = [asset?.width || 1, asset?.height || 1]; return (tall * w * W) / Math.max(1, h * H); };
+const steps = (thing, asset) => (thing.play?.stride > 0) || (asset?.kind === 'model' && !!thing.acts?.walk) || (asset?.wheels?.length && thing.rolls) || (asset?.kind === 'model' && asset.figure?.can.roll) || thing.glides;
+const WALKS = 1.35; // metres a second for each metre that somebody is tall: faster than that nobody walks
 
 export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
   const found = new Map();
@@ -33,7 +34,7 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
     for (const a of here) {
       const { thing, asset } = a;
       const who = nameOf(thing);
-      const wide = widthOf(asset, a.tall);
+      const wide = widthOf(asset, a.tall, thing.look?.facing);
       const left = toPicture(plan.view, { ...a, side: a.side - wide / 2 }, aspect);
       const right = toPicture(plan.view, { ...a, side: a.side + wide / 2 }, aspect);
       const top = left.y - highAt(plan.view, a.tall, a.far);
@@ -43,6 +44,7 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
       if (old) {
         const speed = Math.hypot(a.side - old.side, a.far - old.far) / EVERY;
         if (speed > 0.01 || Math.abs(a.above - old.above) > 0.002) moves = true;
+        if (thing.acts?.walk && speed > WALKS * a.tall && !/run|jog|sprint/i.test(thing.acts.walk) && speed <= LIMITS.jump) note('hurry', who, t, clamp((speed / (WALKS * a.tall) - 1) / 2), `${who} goes ${speed.toFixed(1)} metres in a second there. Somebody this tall walks about ${(0.8 * a.tall).toFixed(1)}. Give the way more time.`);
         if (speed > LIMITS.jump) note('sudden jump', who, t, clamp(speed / 40), `${who} is suddenly somewhere else. Give the way more time.`);
         else if (speed > LIMITS.slide && a.above < 0.02 && !steps(thing, asset)) {
           note('sliding', who, t, clamp(speed / 3), asset?.frames > 1 || asset?.kind === 'model' ? `${who} moves over the ground, but the steps are not matched to the way yet. Say how far one round of the movement goes, and the feet stay where they are.`
@@ -60,8 +62,9 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
       // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts.
       for (const b of here) if (b.thing.id > thing.id) {
         const near = Math.abs(a.far - b.far) < 0.12 * Math.min(a.tall, b.tall);
-        const overlap = Math.min(a.side + wide / 2, b.side + widthOf(b.asset, b.tall) / 2) - Math.max(a.side - wide / 2, b.side - widthOf(b.asset, b.tall) / 2);
-        if (near && overlap > 0.5 * Math.min(wide, widthOf(b.asset, b.tall)) && a.above < 0.5 * b.tall && b.above < 0.5 * a.tall) note('collision', `${who} and ${nameOf(b.thing)}`, t, 0.6, `${who} and ${nameOf(b.thing)} stand at the same spot, one inside the other.`);
+        const other = widthOf(b.asset, b.tall, b.thing.look?.facing);
+        const overlap = Math.min(a.side + wide / 2, b.side + other / 2) - Math.max(a.side - wide / 2, b.side - other / 2);
+        if (near && overlap > 0.5 * Math.min(wide, other) && a.above < 0.5 * b.tall && b.above < 0.5 * a.tall) note('collision', `${who} and ${nameOf(b.thing)}`, t, 0.6, `${who} and ${nameOf(b.thing)} stand at the same spot, one inside the other.`);
       }
     }
     quiet = moves || !before ? 0 : quiet + EVERY;

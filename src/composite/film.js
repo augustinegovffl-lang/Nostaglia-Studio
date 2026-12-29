@@ -87,7 +87,7 @@ export function whyNotHere(project, scene) {
 
 // ---------- Drawing it ----------
 export const secondsOf = (scene) => scene.composite?.seconds ?? scene.durationSec;
-const filesOf = (project, { background, things }) => [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => { const a = project.kit?.[id]; return a && [id, a.made?.file ?? a.original[0].file, a.box, a.foot, a.loop, a.wheels, a.eyes, a.parts]; });
+const filesOf = (project, { background, things }) => [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => { const a = project.kit?.[id]; return a && [id, a.made?.file ?? a.whole ?? a.original[0].file, a.box, a.foot, a.loop, a.wheels, a.eyes, a.parts]; });
 export const compositeKey = (project, scene) => fingerprint('composite 1', cleanScene(scene.composite), filesOf(project, cleanScene(scene.composite)));
 const jobOf = (project, scene) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: plan, compositionKey: `${project.id} ${scene.id}` }; };
 

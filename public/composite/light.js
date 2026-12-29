@@ -30,6 +30,28 @@ export function readPlace({ data, width, height }) {
   return { part, mean: part(0, 0, 1, 1), lamp: { x: sx / n / width, y: sy / n / height, much: clamp((line / Math.max(1e-4, middle) - 1.5) / 6) } };
 }
 
+// Where the ground seems to end in a picture: the line, all across, at which most changes from above to below. A guess that somebody can move.
+// at: from 0 (top) to 1. sure: from 0 to 1.
+export function guessHorizon({ data, width, height }) {
+  const reach = Math.max(2, Math.round(height * 0.07));
+  const near = Math.max(1, Math.round(height * 0.035)); // hills go up and down a little
+  // Sums down every column, so that each average takes two steps.
+  const sums = new Float64Array(width * (height + 1) * 3);
+  for (let x = 0; x < width; x += 1) for (let y = 0; y < height; y += 1) for (let c = 0; c < 3; c += 1) sums[((y + 1) * width + x) * 3 + c] = sums[(y * width + x) * 3 + c] + data[(y * width + x) * 4 + c];
+  const mean = (x, a, b, c) => (sums[(b * width + x) * 3 + c] - sums[(a * width + x) * 3 + c]) / Math.max(1, b - a);
+  const steps = Array.from({ length: height }, (_, y) => Array.from({ length: width }, (__, x) => (y < 2 || y > height - 3 ? 0 : [0, 1, 2].reduce((n, c) => n + Math.abs(mean(x, Math.max(0, y - reach), y, c) - mean(x, y, Math.min(height, y + reach), c)), 0))));
+  const all = steps.map((_, y) => {
+    let sum = 0;
+    for (let x = 0; x < width; x += 1) { let most = 0; for (let k = Math.max(0, y - near); k <= Math.min(height - 1, y + near); k += 1) most = Math.max(most, steps[k][x]); sum += Math.min(160, most); }
+    return (sum / width) * Math.exp(-(((y / height - 0.45) / 0.3) ** 2)); // rarely right at the top or the bottom
+  });
+  const best = all.indexOf(Math.max(...all));
+  const usual = [...all].sort((a, b) => a - b)[Math.floor(height / 2)];
+  // The middle of the steps of all columns around it.
+  const rows = Array.from({ length: width }, (_, x) => { let [at, most] = [best, -1]; for (let k = Math.max(0, best - near); k <= Math.min(height - 1, best + near); k += 1) if (steps[k][x] > most) { most = steps[k][x]; at = k; } return at; }).sort((a, b) => a - b);
+  return { at: Math.round((rows[Math.floor(width / 2)] / height) * 1000) / 1000, sure: Math.round(clamp((all[best] - usual) / 60) * 100) / 100 };
+}
+
 // A guess at the light of a place, that somebody can change. side: where the sun is, from -180 to 180 degrees, 0 straight ahead behind the
 // scene, 90 to the right. high: how high it is. shadow and blur: from 0 to 1.
 export function guessLight(place, view) {

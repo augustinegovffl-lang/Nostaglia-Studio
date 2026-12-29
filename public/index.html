@@ -36,11 +36,14 @@
   <dialog id="script" class="card"></dialog>
   <dialog id="record" class="card"></dialog>
   <dialog id="tests" class="card"></dialog>
+  <dialog id="shelf" class="card" aria-label="My characters and things"></dialog>
 
   <div class="layout">
     <aside class="sidebar">
       <button id="new" class="primary wide">New video</button>
       <button id="new-scenes" class="wide">Open the scene editor</button>
+      <button id="new-composite" class="wide">Animate my own files</button>
+      <button id="shelf-open" class="wide">My characters and things</button>
       <section id="queue" class="queue" aria-label="Videos being made" hidden></section>
       <ul id="project-list" class="project-list"></ul>
     </aside>
@@ -160,11 +163,13 @@
         <div class="card" id="film" hidden></div>
         <section class="card" id="review" aria-label="Review" hidden></section>
 
+        <section id="composer" class="card" aria-label="Your scene" hidden></section>
+
         <details id="rest" open>
         <summary>Your pictures, shots and settings</summary>
         <div id="workspace">
           <div id="masters" class="card for-nostalgia" hidden></div>
-          <div class="card actions" id="actions">
+          <div class="card actions not-composite" id="actions">
             <p id="todo"></p>
             <div class="row">
               <button id="make" class="primary big">Make my video</button>
@@ -180,7 +185,7 @@
             <div id="library"></div>
           </details>
 
-          <div class="between"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
+          <div class="between not-composite"><h2 id="parts-title">Your shots</h2><span id="save-state" class="hint" aria-live="polite"></span></div>
           <div id="about" class="for-film"></div>
           <div class="for-own">
             <p class="hint">Fix any word that was heard wrong. Empty a line to leave it out.</p>
@@ -195,8 +200,8 @@
               <div id="scene-world"></div>
             </details>
           </div>
-          <div id="shots" class="shots"></div>
-          <button id="add-shot" class="not-own not-scenes">Add a shot</button>
+          <div id="shots" class="shots not-composite"></div>
+          <button id="add-shot" class="not-own not-scenes not-composite">Add a shot</button>
           <div id="other-stories"></div>
 
           <details class="card for-3d">
@@ -223,14 +228,14 @@
 
           <details class="card">
             <summary id="voice-title">Voice, music and look</summary>
-            <label class="for-ai not-own not-scenes"><span id="people-title">What stays the same in every shot</span>
+            <label class="for-ai not-own not-scenes not-composite"><span id="people-title">What stays the same in every shot</span>
               <textarea id="people" rows="2" maxlength="900" placeholder="Two sisters, 8 and 10, brown hair in plaits, matching yellow pyjamas"></textarea>
             </label>
             <div class="fields">
               <label class="for-memory no-setup">Year <input id="year" type="number" min="1900" max="2030"></label>
-              <label class="not-own no-setup">Look <select id="look" class="looks"></select></label>
+              <label class="not-own no-setup not-composite">Look <select id="look" class="looks"></select></label>
               <label class="for-nostalgia no-setup">Light <select id="light" class="lights"></select></label>
-              <label class="for-ai not-own">Clip quality
+              <label class="for-ai not-own not-composite">Clip quality
                 <select id="quality">
                   <option value="full">Best</option>
                   <option value="draft">Quick draft</option>
@@ -262,20 +267,20 @@
               </label>
             </div>
             <label class="tick for-memory no-setup"><input type="checkbox" id="firstPerson"> Seen through your own eyes</label>
-            <label class="tick for-ai not-own not-scenes"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
+            <label class="tick for-ai not-own not-scenes not-composite"><input type="checkbox" id="sameLook"> Copy the people and style from the first picture</label>
             <label class="tick no-setup"><input type="checkbox" id="captions"> Show the words on screen</label>
             <label class="tick for-shorts not-own"><input type="checkbox" id="effects"> Add sound effects</label>
             <div class="row" id="music"></div>
             <div class="row for-memory"><button id="to-nostalgia">Turn this into Cinematic Gaming Nostalgia</button><span class="hint">Your pictures stay.</span></div>
           </details>
 
-          <div class="card" id="project-save"></div>
+          <div class="card not-composite" id="project-save"></div>
 
           <details class="card">
             <summary>Start over, delete and cost</summary>
             <div class="row">
-              <button id="rewrite" class="not-own">Write new shots from the idea</button>
-              <button id="test-export" class="not-own not-film">Make a silent test with coloured cards</button>
+              <button id="rewrite" class="not-own not-composite">Write new shots from the idea</button>
+              <button id="test-export" class="not-own not-film not-composite">Make a silent test with coloured cards</button>
               <button id="delete" class="danger">Delete this video</button>
             </div>
             <div id="card-test" class="hint"></div>

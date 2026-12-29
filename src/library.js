@@ -54,8 +54,9 @@ export function createProfile({ type, name, description, person, drawn, size, ga
   return saveProfile({ id: store.newId(), type, name: cleanName(name), description: text(description, 400), game: text(game, 60), size: text(size, 120), pictures: [], ...(type === 'character' && person === true && { person: true }), ...(type === 'character' && drawn === true && { drawn: true }), createdAt: new Date().toISOString() });
 }
 
-export function updateProfile(id, { name, description, drawn, size, game }) {
+export function updateProfile(id, { name, description, drawn, size, game, type }) {
   const profile = needProfile(id);
+  if (type !== undefined && TYPES.includes(type)) profile.type = type;
   if (name !== undefined) profile.name = cleanName(name, id);
   if (description !== undefined) profile.description = text(description, 400);
   if (drawn !== undefined) profile.drawn = drawn === true;

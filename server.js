@@ -431,6 +431,13 @@ async function handle(req, res) {
       if (b && c === 'files' && d) {
         if (e === 'check' && m === 'GET') return send(res, 200, await shelf.checkOriginals(b, d));
         if (e === 'back' && m === 'POST') return send(res, 200, show(shelf.bringBack(b, d)));
+        if (e === 'thumb' && m === 'POST') return send(res, 200, show(await shelf.keepThumb(b, d, await readBytes(req, MAX_UPLOAD))));
+        if (e === 'reference' && m === 'POST') {
+          library.checkRoom(b);
+          const file = `ref-${store.newId()}.png`;
+          await shelf.asReference(b, d, path.join(library.profileDir(b), file));
+          return send(res, 200, show(library.addPicture(b, file)));
+        }
         if (!e && m === 'PUT') return send(res, 200, show(await shelf.changeAsset(b, d, await readBody(req))));
         if (!e && m === 'DELETE') return send(res, 200, show(url.searchParams.get('for') === 'good' ? shelf.throwAway(b, d) : shelf.putAside(b, d)));
       }

@@ -23,6 +23,25 @@ export function toGround(view, x, y, aspect) {
   const far = clamp((focal(view) * view.eye) / down, NEAR, FAR);
   return { side: ((x - 0.5) * aspect * far) / focal(view), far };
 }
+// The same while the viewer has moved or turned: e is what eyesAt() gives.
+const turned = ({ yaw = 0, pitch = 0, roll = 0 }, [x, y, z], back = false) => {
+  const [a, b, c] = [-yaw * RAD, pitch * RAD, -roll * RAD];
+  const about = { z: ([u, v, w], k) => [u * Math.cos(k) - v * Math.sin(k), u * Math.sin(k) + v * Math.cos(k), w], x: ([u, v, w], k) => [u, v * Math.cos(k) - w * Math.sin(k), v * Math.sin(k) + w * Math.cos(k)], y: ([u, v, w], k) => [u * Math.cos(k) + w * Math.sin(k), v, -u * Math.sin(k) + w * Math.cos(k)] };
+  return back ? about.z(about.x(about.y([x, y, z], -a), -b), -c) : about.y(about.x(about.z([x, y, z], c), b), a);
+};
+export function toPictureFrom(view, e, { side, far, above = 0 }, aspect) {
+  const [x, y, z] = turned(e, [side - (e.x ?? 0), above - view.eye - (e.y ?? 0), -far + (e.z ?? 0)], true);
+  const away = Math.max(0.02, -z);
+  return { x: 0.5 + (focal(view) * x) / (away * aspect), y: view.horizon - (focal(view) * y) / away, away };
+}
+export function toGroundFrom(view, e, x, y, aspect) {
+  const [dx, dy, dz] = turned(e, [((x - 0.5) * aspect) / focal(view), (view.horizon - y) / focal(view), -1]);
+  const eye = view.eye + (e.y ?? 0);
+  const k = dy < -1e-4 ? eye / -dy : Infinity;
+  const far = (e.z ?? 0) - dz * k;
+  if (!Number.isFinite(k) || far > FAR) { const n = (FAR - (e.z ?? 0)) / Math.max(0.05, -dz); return { side: (e.x ?? 0) + dx * n, far: FAR }; }
+  return { side: (e.x ?? 0) + dx * k, far: Math.max(NEAR, far) };
+}
 // How high something is in the picture that is this tall and this far away.
 export const highAt = (view, tall, far) => (focal(view) * tall) / far;
 
@@ -37,14 +56,45 @@ export function thingAt(thing, t) {
   const over = b && b.t > a.t ? clamp((t - a.t) / (b.t - a.t)) : 0;
   const k = thing.way === 'steady' ? over : soft(over);
   const between = (key, usual = 0) => mix(a[key] ?? usual, (b ?? a)[key] ?? a[key] ?? usual, k);
-  let gone = 0;
-  for (let n = 1; n <= i; n += 1) gone += Math.hypot(keys[n].side - keys[n - 1].side, keys[n].far - keys[n - 1].far);
-  const leg = b ? Math.hypot(b.side - a.side, b.far - a.far) : 0;
-  return { side: between('side'), far: Math.max(NEAR, between('far', 4)), above: between('above'), tall: between('tall', thing.tall), gone: gone + leg * k, seen: seenAt(thing, t), goes: b && over > 0 && over < 1 ? { side: b.side - a.side, far: b.far - a.far } : null };
+  // How far it has come, and how far to the right (wheels turn back when it goes back).
+  let [gone, rolled, last] = [0, 0, 1];
+  const leg = (from, to, part = 1) => { const long = Math.hypot(to.side - from.side, to.far - from.far) * part; last = Math.abs(to.side - from.side) > 0.02 ? Math.sign(to.side - from.side) : last; gone += long; rolled += long * last; };
+  for (let n = 1; n <= i; n += 1) leg(keys[n - 1], keys[n]);
+  if (b) leg(a, b, k);
+  return { side: between('side'), far: Math.max(NEAR, between('far', 4)), above: between('above'), tall: between('tall', thing.tall), gone, rolled, seen: seenAt(thing, t), goes: b && over > 0 && over < 1 ? { side: b.side - a.side, far: b.far - a.far } : null };
 }
 // from, to: when it is there at all. It comes and goes within a few pictures, so nothing flickers.
 const FADE = 0.12;
 export const seenAt = ({ from = null, to = null }, t) => Math.min(from === null ? 1 : clamp((t - from) / FADE + 0.5), to === null ? 1 : clamp((to - t) / FADE + 0.5));
+// How fast a thing goes over the ground at a moment, in metres a second, and in which direction.
+export function goingAt(thing, t, step = 0.04) {
+  const [a, b] = [thingAt(thing, Math.max(0, t - step)), thingAt(thing, t + step)];
+  const over = t + step - Math.max(0, t - step);
+  const [side, far] = [b.side - a.side, b.far - a.far];
+  const speed = Math.hypot(side, far) / over;
+  return { speed, facing: speed > 1e-3 ? Math.atan2(side, -far) / RAD : null };
+}
+const TURNS = 0.45; // seconds that somebody takes to turn into the way they go
+// Which way a figure looks, in degrees: 0 towards the viewer, 90 to the right. Somebody who goes somewhere turns into the way first, and at the
+// end back to where they are meant to look.
+export function facingAt(thing, t) {
+  const own = thing.look?.facing ?? 0;
+  if (!thing.acts?.turns || thing.keys.length < 2) return own;
+  // A vehicle can't turn on the spot: it already stands in the direction in which it will drive, and stops in the one in which it came.
+  const legs = !thing.rolls ? [] : thing.keys.slice(1).map((b, i) => ({ a: thing.keys[i], b })).filter(({ a, b }) => Math.hypot(b.side - a.side, b.far - a.far) > 0.02);
+  const resting = (at) => { const leg = legs.findLast(({ a }) => a.t <= at) ?? legs[0]; return leg ? Math.atan2(leg.b.side - leg.a.side, -(leg.b.far - leg.a.far)) / RAD : own; };
+  // The directions of the ways around this moment, each as much as it counts now.
+  let [x, y, all] = [0, 0, 0];
+  const add = (angle, much) => { x += Math.sin(angle * RAD) * much; y += Math.cos(angle * RAD) * much; all += much; };
+  const n = 9;
+  for (let i = 0; i < n; i += 1) {
+    const at = t + ((i / (n - 1)) * 2 - 1) * TURNS;
+    const go = goingAt(thing, Math.max(0, at));
+    const much = 0.3 + 0.7 * (1 - Math.abs((i / (n - 1)) * 2 - 1));
+    if (go.facing !== null && go.speed > 0.05) add(go.facing, much); else add(resting(at), much);
+  }
+  return Math.hypot(x, y) < 0.05 * all ? resting(t) : Math.atan2(x, y) / RAD;
+}
 // How many seconds of its movement have passed. stride: how many metres it goes with one round of the movement, so that feet never slide.
 export function phaseAt(thing, seconds, t) {
   const play = thing.play ?? {};
