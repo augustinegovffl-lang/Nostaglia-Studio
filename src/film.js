@@ -436,10 +436,11 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
         const said = await loudnessOf(path.join(workDir, 'said.wav'));
         if (said !== null) raise = Math.max(-20, Math.min(24, LIKE_OTHERS - said));
       }
-      // The wind and the footsteps stay clearly there, and only step back a little while somebody speaks.
+      // The wind and the footsteps stay clearly there, and only step back a little while somebody speaks. A louder voice doesn't push them further down.
+      const dips = Math.max(0.001, Math.min(1, 0.02 * 10 ** ((raise - 3) / 20)));
       await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', ...voices, '-filter_complex',
         `${lines(1)},volume=${raise.toFixed(2)}dB,apad,atrim=duration=${total},asplit[voice][key];`
-        + `[0:a]${levelled(loud, { goal: UNDER, raise: soundtrack ? 6 : 0, peak: 0.5 })}[world];[world][key]sidechaincompress=threshold=0.02:ratio=2:attack=80:release=700[low];`
+        + `[0:a]${levelled(loud, { goal: UNDER, raise: soundtrack ? 6 : 0, peak: 0.5 })}[world];[world][key]sidechaincompress=threshold=${dips.toFixed(4)}:ratio=2:attack=80:release=700[low];`
         + `[voice][low]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=${narrator.whispers ? 0.85 : `${HOLD}:attack=3:release=60`}:level=false[a]`,
         '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', 'spoken.mov'], { cwd: workDir, timeoutMs: 600000 });
       now(['spoken.mov']);
