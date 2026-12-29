@@ -19,8 +19,10 @@ const { createServer } = await import('../server.js');
 const { CAN_MAKE, pretend } = await import('../src/autopilot/guard.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { all, one } = await import('../src/autopilot/db.js');
-const { newProject, nextVideo } = await import('../src/autopilot/making.js');
+const { faultsOfStory, newProject, nextVideo } = await import('../src/autopilot/making.js');
+const { scriptIn } = await import('../src/inspect/index.js');
 const { saveUsual } = await import('../src/modes.js');
+const { readyScenes } = await import('../src/ready-stories.js');
 const store = await import('../src/storage.js');
 const { nameOf } = await import('../src/voices.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
@@ -91,6 +93,28 @@ test('a rule becomes a video in the look of the town, and the page draws it', as
   assert.equal(report.mode, 'town');
 });
 
+test('a finished story of the town is filmed as it is, and only what the free writer wrote is thrown away for what was heard in the video', async () => {
+  const { standard: { length, words } } = await call('GET', '/api/episode-settings');
+  const { mine } = await call('GET', '/api/episode-settings');
+  await call('PUT', '/api/episode-settings', { length, words });
+  const rule = 'every time you lie, a goose appears';
+  const { jobs } = await call('POST', '/api/autopilot/jobs', { mode: 'town' });
+  const { id } = jobs.at(-1);
+  const now = await until((n) => n.done.some((j) => j.id === id));
+  await call('PUT', '/api/episode-settings', { length: mine.length, words: mine.words });
+  const p = store.getProject(now.done.find((j) => j.id === id).project);
+  assert.equal(p.idea, `In this town, ${rule}.`);
+  assert.equal(p.script.by, 'app');
+  assert.deepEqual([...p.scenes, ...p.later].map((s) => s.narration), readyScenes(rule).map((s) => s.narration));
+  assert.deepEqual(now.events.filter((e) => e.job === id && /^Back to|does not hold up/.test(e.text)), []);
+  // The listener may understand hardly anything. That is not the fault of a story that has enough words.
+  const row = one('SELECT * FROM inspections WHERE project = ?', p.id);
+  const hears = (project, count, text) => faultsOfStory({ job: { project } }, { report: { evidence: { ...row.report.evidence, words: 'So he said that'.split(' ').slice(0, count).map((word, i) => ({ text: word, start: i, end: i + 0.5 })) }, findings: { story: { id: 'story', state: 'found', sure: 0.8, items: [{ text }] } } } }).length;
+  const said = scriptIn({ ...row.report.evidence, words: 'So he said that'.split(' ').map((text, i) => ({ text, start: i, end: i + 0.5 })) }).why;
+  assert.match(said, /^Only 4 words for/);
+  assert.deepEqual([hears(p.id, 4, said), hears(video, 4, said), hears(video, 4, 'Gemma would not watch it to the end.')], [0, 0, 1]);
+});
+
 test('a fault that the page measures in the 3D scene is found, the director tries something else, and the better version stays', async () => {
   // Somebody glides through the second line until the director has another idea for it. What the page says about the third line makes no sense.
   const clean = { moments: 20, found: [], doubles: [] };
@@ -139,7 +163,7 @@ test('what makes no sense for a new video of the town is said before anything is
 
 test('two first lines for one town story: each version is drawn, and only that line is different', async () => {
   const { id } = await call('POST', '/api/lab', { mode: 'town', variable: 'hook', idea: 'In this town, geese carry money', many: 2 });
-  await until((n) => n.done.length === 2);
+  await until((n) => n.done.some((j) => j.kind === 'experiment'));
   await call('PUT', `/api/lab/${id}`, { show: true });
   const x = await call('GET', `/api/lab/${id}`);
   assert.deepEqual([x.state, x.versions.length, x.versions.every((v) => v.url)], ['done', 2, true]);
@@ -158,7 +182,7 @@ test('without a page that draws, a town video waits, costs no try and holds noth
   const job = (n) => n.jobs.find((j) => j.id === id);
   const now = await until((n) => job(n)?.state === 'waiting' && /page/.test(job(n).note));
   assert.match(job(now).note, /^Goes on when this page is open/);
-  assert.match(now.events.map((e) => e.text).join(), /no page of the app is open/);
+  assert.match(now.events.map((e) => e.text).join(), /while a page of the app is open/);
   const asked = () => all('SELECT id FROM usage WHERE job = ?', id).length;
   const before = asked();
   await new Promise((r) => { setTimeout(r, 600); });

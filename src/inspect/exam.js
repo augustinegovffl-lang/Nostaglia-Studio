@@ -5,7 +5,7 @@
 // Whenever the person of this Mac says below a finished video that its story is good or bad, that story joins the test. So the limit moves to where
 // this person draws it. When Gemma can't follow their taste it is wrong more often, and from some point on it isn't heard any more either.
 import path from 'node:path';
-import { all, isThere, now, one, setSetting, setting } from '../autopilot/db.js';
+import { all, isThere, now, one, setSetting, setting, settingIn } from '../autopilot/db.js';
 import { writerModelDir } from '../local.js';
 import { FIRST_PLANS } from '../production/ready.js';
 import { readScript } from '../production/screenwriter.js';
@@ -60,6 +60,12 @@ export async function takeExam(ask, { check = () => {}, say = () => {} } = {}) {
   if (!before) setSetting('exam-half', null);
   const { right, ...learned } = learnFrom(answers);
   return setSetting('exam', { exam: EXAM, who: writer(), at: now(), ...learned, answers: answers.map((a, i) => ({ ...a, right: right[i] })) });
+}
+
+// The test of this Mac has a copy of the app take this test already. The same writer doesn't have to take it twice.
+export function bringExam(file) {
+  const had = result() ? null : settingIn(file, 'exam');
+  if (had?.exam === EXAM && had.who === writer()) setSetting('exam', had);
 }
 
 // For the page: how many of the known stories it judged right on this Mac, how many of those that somebody judged here, whether it can tell the good

@@ -15,7 +15,7 @@ import { hasPreview, listModes, MODES, startIn, withSetup } from '../modes.js';
 import { understand } from '../../public/understand.js';
 import { copyAssets } from '../assets.js';
 import { lasts, onlyBeginning, putRestBack, TEST_SECONDS } from '../beginning.js';
-import { pageIsOpen } from '../draw.js';
+import { canDraw } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
 import { currentClip, currentPicture, filmKey, mediaDir } from '../media.js';
 import { alike, list, plain } from '../production/words.js';
@@ -33,7 +33,7 @@ import { EARLIER, keepStory } from '../earlier.js';
 import { writerModelDir } from '../local.js';
 import { CHECKS } from '../inspect/catalogue.js';
 import { wouldWatch } from '../inspect/exam.js';
-import { inspectionOf, inWords } from '../inspect/index.js';
+import { inspectionOf, inWords, scriptIn } from '../inspect/index.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { BANDS, SURE } from '../inspect/score.js';
 import { inFifties, lettersOf } from './credits.js';
@@ -113,7 +113,7 @@ export const newLines = (texts, story) => {
 async function betterOpening(me, project) {
   const script = { mode: project.setup?.base ?? project.mode, lines: spoken(project), seconds: longOf(project) };
   const [now] = rankOpenings(script, []);
-  if (!writerModelDir() || !now.of || now.points >= now.of * 0.7) return null;
+  if (!writerModelDir() || project.script?.by === 'app' || !now.of || now.points >= now.of * 0.7) return null;
   return me.think('Trying other first lines', (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
     const others = newLines(readOpenings(await free.ask(openingPrompt(script))), script.lines.map((l) => l.text ?? l)).slice(0, 5);
     letBy();
@@ -396,13 +396,22 @@ const film = {
 // An app that throws away good stories is worse than one that asks, so only what Gemma is trusted with has the whole story written again.
 const STORY = ['hook', 'story', 'ending'];
 export const weakStory = (row) => Object.values(row.report.findings).filter((f) => STORY.includes(f.id) && f.state === 'found');
+// What of it is the fault of the story. Nothing better comes after one that came with the app or that Claude wrote. And when too few words are
+// heard in a video whose story has enough of them, that is the fault of the voice, or only its first seconds were made.
+export function faultsOfStory(me, row, weak = weakStory(row)) {
+  const p = projectOf(me);
+  if (p.script?.by !== 'gemma') return [];
+  const heard = scriptIn(row.report.evidence)?.why;
+  const enough = heard && !whyNotStory({ ...p, scenes: [...p.scenes, ...(p.later ?? [])] }).length;
+  return weak.filter((f) => (f.sure ?? 0) >= SURE && !(enough && f.items.every((i) => i.text === heard)));
+}
 const finish = {
   id: 'finish', name: 'Sum it up', says: 'Summing it up',
   does(me) {
     const last = me.gave('compare');
     const row = inspectionOf(last.inspection);
     const weak = weakStory(row);
-    const sure = weak.filter((f) => (f.sure ?? 0) >= SURE);
+    const sure = faultsOfStory(me, row, weak);
     if (sure.length && !me.job.wants.idea && !['top', 'made', 'small'].includes(last.band) && me.canGoBack('story')) me.back('story', sure.flatMap((f) => f.items.map((i) => i.text)).join(' '));
     const { name } = inspectionBand(last.band);
     const open = row.report.score.open?.length ?? 0;
@@ -423,7 +432,7 @@ register('whole', {
 
 // What the Autopilot makes next when nobody asked for anything, see index.js.
 export function nextVideo({ makes, wish, seconds, long }) {
-  const can = makes.filter((mode) => !CAN_MAKE[mode]?.page || pageIsOpen());
+  const can = makes.filter((mode) => !CAN_MAKE[mode]?.page || canDraw());
   if (!can.length) return null;
   const { mode, why } = nextMode(can);
   return { kind: 'video', title: `A new video: ${MODES[mode].name}`, wants: { mode, wish, seconds: long ? seconds : TEST_SECONDS, why } };

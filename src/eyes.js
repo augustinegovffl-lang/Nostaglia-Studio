@@ -299,6 +299,13 @@ function answersTo(job, onChild, onAnswer) {
   });
 }
 
+// For whoever has pictures of their own, without a video: looks: [{ id, pictures: [files], asks: [{ id, text, most }] }]. Gives every answer.
+export async function askEyes(looks, onChild = () => {}) {
+  const answers = [];
+  await answersTo({ model: writerModelDir(), looks }, onChild, (a) => answers.push(a));
+  return answers;
+}
+
 // ---------- How often it was right ----------
 // What it said about a scene, against what somebody said who looked at it: { of: the file, twice, look }, each 'right', 'false' (it saw a
 // mistake that isn't there), 'missed' or 'clean'. Null for a scene that it never saw.

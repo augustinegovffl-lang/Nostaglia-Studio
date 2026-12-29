@@ -128,6 +128,19 @@ export function setting(name, usual = null) {
 }
 export const setSetting = (name, value) => { change('INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value', name, JSON.stringify(value)); return value; };
 
+// The memory of the copy of the app that the test of this Mac works with, see src/mactest. It is only read.
+function inside(from, read) {
+  const lite = sqlite();
+  if (!lite || !fs.existsSync(from)) return null;
+  const db = new (lite.Database ?? lite.DatabaseSync)(from, { readOnly: true });
+  try { return read(db); } finally { db.close(); }
+}
+export const settingIn = (from, name) => inside(from, (db) => { const row = db.prepare('SELECT value FROM settings WHERE name = ?').get(name); return row ? JSON.parse(row.value) : null; });
+// What a step of a job gave.
+export const gaveIn = (from, job, step) => inside(from, (db) => { const row = db.prepare('SELECT gave FROM steps WHERE job = ? AND name = ?').get(job, step); return row?.gave ? JSON.parse(row.gave) : null; });
+// Whether nothing in it is torn, as SQLite itself checks it.
+export const isWhole = (from) => inside(from, (db) => Object.values(db.prepare('PRAGMA integrity_check').get())[0] === 'ok');
+
 // ---------- What happened ----------
 // level: 'info', 'good', 'warn' or 'bad'. text: one sentence for the page.
 export const note = (text, { job = null, level = 'info', more = null } = {}) => add('events', { at: now(), job, level, text, more });

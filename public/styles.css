@@ -597,6 +597,22 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .changed :is(video, img) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #000; }
 .changed figcaption { color: var(--muted); font-size: 0.82rem; }
 .changed p { margin: 0.2rem 0; }
+.pilot-test { max-width: 900px; }
+.mac-test > p { margin: 0.4rem 0; }
+.mac-test > .plain-list { margin: 0.7rem 0; }
+.mac-test progress { max-width: 560px; }
+#pilot .mac-test .said { font-size: 1.7rem; line-height: 1.2; }
+.mac-test .ask-film { grid-template-columns: minmax(130px, 190px) minmax(0, 1fr); }
+.stations { margin-top: 1.6rem; }
+.stations .bare { list-style: none; margin: 0; padding: 0; }
+.stations > .bare > li { padding: 0.6rem 0; border-top: 1px solid var(--line); }
+#pilot .stations details { margin: 0; }
+.stations .badge { margin-left: 0.6rem; }
+.stations summary small { margin-left: 1.05rem; }
+.stations details li { display: flex; gap: 0.6rem; margin: 0.55rem 0 0 1.05rem; font-size: 0.92rem; }
+.stations .ok b { color: var(--accent); }
+.stations .bad b { color: var(--bad); }
+.stations .left b { color: var(--muted); }
 .pilot-settings fieldset { min-width: 0; margin: 0 0 1rem; padding: 0.4rem 1rem 1rem; border: 1px solid var(--line); border-radius: 10px; }
 .pilot-settings .fields { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
 .pilot-settings legend { padding: 0 0.4rem; font-weight: 600; }

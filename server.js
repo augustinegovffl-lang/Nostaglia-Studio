@@ -50,8 +50,11 @@ import { cleanCast } from './public/stage-words.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
+import { closeDrawer, drawerAsks, drawsAlone, endForgottenDrawer, hello, setDoor } from './src/drawer.js';
 import { begin, end, inShort } from './src/autopilot/index.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
+import { reportSaved, shownFile, wakeTest } from './src/mactest/index.js';
+import { reportName, reportPage } from './src/mactest/report.js';
 import { heardVerdict } from './src/autopilot/feedback.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -260,7 +263,7 @@ async function handle(req, res) {
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
 
-    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere(), pilot: inShort() });
+    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere(), pilot: inShort(), alone: drawsAlone() === 'yes' });
     // The Autopilot and the AI Lab, see src/autopilot/routes.js.
     if (a === 'autopilot' || a === 'lab') {
       const said = await (a === 'lab' ? labRoute : autopilotRoute)(m, parts.slice(2), url.searchParams, () => readBody(req));
@@ -346,10 +349,14 @@ async function handle(req, res) {
     // The open page draws the 3D shots, see src/draw.js.
     if (a === 'draw') {
       const page = url.searchParams.get('page') || '';
+      // The page that the app has opened itself, in a browser without a window, see src/drawer.js. One that was closed already is told so.
+      const key = url.searchParams.get('drawer');
+      if (key !== null && b === 'hello' && m === 'POST') return send(res, 200, { open: hello({ key, ...await readBody(req) }) });
+      if (key !== null && !drawerAsks(key, page)) return send(res, 200, { drawing: null, over: true });
       if (m === 'GET') {
         const gone = new AbortController();
         res.once('close', () => gone.abort());
-        return send(res, 200, { drawing: await nextDrawing(page, gone.signal) });
+        return send(res, 200, { drawing: await nextDrawing(page, gone.signal, { alone: key !== null }) });
       }
       if (b && c === 'frames' && m === 'POST') {
         const [from, count] = ['from', 'count'].map((k) => Number(url.searchParams.get(k)));
@@ -361,7 +368,7 @@ async function handle(req, res) {
         return send(res, 200, { ok: true });
       }
       if (b === 'left' && m === 'POST') {
-        pageLeft(page);
+        pageLeft(page, { alone: key !== null });
         return send(res, 200, { ok: true });
       }
       if (b && c === 'failed' && m === 'POST') {
@@ -833,6 +840,15 @@ async function handle(req, res) {
   if (parts[0] === 'files' && m === 'GET') {
     const [, id, folder, file] = parts;
     if (id === 'voices' && !file && /^\w+\.mp3$/.test(folder || '')) return serveFile(req, res, heard(folder), store.dataDir());
+    // The report of the test of this Mac, to save and send to Claude, and what is shown of it on the page.
+    if (id === 'mac-test' && folder === 'report' && !file) {
+      const page = reportPage();
+      if (!page) throw new HttpError(404, 'This Mac was not tested yet.');
+      reportSaved();
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-disposition': `attachment; filename="${reportName()}"`, 'cache-control': 'no-store' });
+      return res.end(page);
+    }
+    if (id === 'mac-test' && !file && /^[\w.-]+\.(jpg|mp4)$/.test(folder || '')) return serveFile(req, res, shownFile(folder), store.dataDir());
     if (id === 'tests' && !file && /^[\w.-]+\.mp4$/.test(folder || '')) return serveFile(req, res, path.join(testsDir(), folder), store.dataDir());
     if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
     if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {
@@ -861,13 +877,15 @@ async function shutDown() {
   end();
   closeLine();
   stopAll();
-  await stopComfy();
+  await Promise.all([stopComfy(), closeDrawer()]);
   process.exit(0);
 }
 
 // What was begun before the app was closed goes on, and what a crash left behind is ended first.
 async function goOn() {
   if (leftBehind()) await endLeftovers().catch(console.error);
+  await endForgottenDrawer().catch(console.error);
+  await wakeTest().catch(console.error);
   openLine();
   begin();
 }
@@ -881,7 +899,7 @@ export function createServer() {
     });
   });
   // A second copy that is opened by mistake finds the door taken. It must not touch anything of the first one before it knows that.
-  server.once('listening', goOn);
+  server.once('listening', () => { setDoor(server.address()?.port ?? null); return goOn(); });
   // A connection to the page is usually closed after five quiet seconds. When the computer is so busy that this happens late, a press on a
   // button meets a door that is just closing, and fails. Nobody else talks to this app, so its door stays open.
   server.keepAliveTimeout = 600000;

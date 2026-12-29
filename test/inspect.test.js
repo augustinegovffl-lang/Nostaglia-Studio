@@ -74,6 +74,11 @@ test('faults in the picture and the sound are found, with the moment and the sce
   assert.equal(stateOf(night).black, 'fine', 'the story says so');
   assert.equal(stateOf(seen({ flashes: [3.05, 6.1] })).flash, 'fine', 'a cut is no flash');
   assert.equal(stateOf(seen({ flashes: [4.2] })).flash, 'found');
+  // A strong one looks like a sudden cut to both measurements. After a cut the old picture doesn't come back.
+  const strong = video({ seen: { ...video().seen, cuts: [3, 4.2, 4.3, 6], jumps: [4.2, 4.3], flashes: [4.2] }, changes: [4.2], sudden: [4.2] });
+  assert.deepEqual([stateOf(strong).flash, stateOf(strong).jump], ['found', 'fine']);
+  const cut = video({ seen: { ...video().seen, cuts: [3, 4.2, 6], jumps: [4.2] }, changes: [4.2], sudden: [4.2] });
+  assert.deepEqual([stateOf(cut).flash, stateOf(cut).jump], ['fine', 'found']);
   assert.equal(stateOf(video({ changes: [4.4] })).jump, 'found', 'a picture that melts into another one in the middle of a scene');
   assert.equal(stateOf(video({ changes: [3.1] })).jump, 'fine', 'right at a cut');
   assert.equal(stateOf(video({ changes: [3.9], melts: true })).jump, 'fine', 'in a film whose places melt into each other');

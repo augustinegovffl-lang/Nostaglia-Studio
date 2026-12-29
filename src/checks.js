@@ -97,6 +97,8 @@ export async function measure(file, { cuts = [] } = {}) {
 }
 
 // ---------- What is wrong with it ----------
+// A strong flash looks like a sudden cut to FFmpeg. After a cut the new picture stays, after a flash the old one is back.
+const noFlash = (seen) => seen.jumps.filter((at) => !seen.flashes.some((f) => Math.abs(f - at) < 0.15));
 // Light that comes and goes three times within a second. That is no camera and no lightning any more, and it hurts to look at.
 export const flickers = (flashes) => flashes.filter((at) => flashes.filter((b) => Math.abs(b - at) <= 1).length > 2);
 // What a measured clip has that nobody asked for: [{ what, ... }], in words with inWords() of public/review-words.js.
@@ -107,7 +109,7 @@ export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } 
   const found = [
     ...seen.dark.map((p) => ({ what: 'dark', ...p })),
     ...seen.frozen.filter(() => moves).map((p) => ({ what: 'frozen', ...p })),
-    ...(drawn ? [] : seen.jumps.map((at) => ({ what: 'jump', at }))),
+    ...(drawn ? [] : noFlash(seen).map((at) => ({ what: 'jump', at }))),
     ...(drawn ? flickers(seen.flashes) : seen.flashes).map((at) => ({ what: 'flash', at })),
   ];
   if (moves && !seen.frozen.length && seen.moves < 0.35) found.push({ what: 'still' });
@@ -120,11 +122,11 @@ export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } 
 // There a photo is taken with one bright flash, and only a picture that flickers is wrong.
 export function filmProblems(seen, { size = null, seconds = 0, speaks = true, alone = false, drawn = false } = {}) {
   const { sound } = seen;
-  const bright = seen.flashes.filter((at) => !seen.cuts.some((c) => Math.abs(c - at) < 0.15));
+  const bright = seen.flashes.filter((at) => !seen.cuts.some((c) => Math.abs(c - at) < 0.15 && !seen.jumps.includes(c))); // at a planned cut the light may change
   const found = [
     // A video may come up out of the dark in a moment.
     ...seen.dark.filter((p) => p.to > 0.4).map((p) => ({ what: 'dark', ...p })), ...seen.frozen.map((p) => ({ what: 'frozen', ...p })),
-    ...seen.jumps.map((at) => ({ what: 'jump', at })), ...(drawn ? flickers(bright) : bright).map((at) => ({ what: 'flash', at })),
+    ...noFlash(seen).map((at) => ({ what: 'jump', at })), ...(drawn ? flickers(bright) : bright).map((at) => ({ what: 'flash', at })),
   ];
   if (size && (seen.width !== size.width || seen.height !== size.height)) found.push({ what: 'small', width: seen.width, height: seen.height, size: `${size.width}x${size.height}` });
   if (seconds && Math.abs(seen.seconds - seconds) > 0.5) found.push({ what: 'short', is: seen.seconds, should: seconds });

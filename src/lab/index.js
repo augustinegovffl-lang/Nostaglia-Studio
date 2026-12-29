@@ -19,7 +19,7 @@ import { CAN_MAKE, limitsFor, whyNotHere } from '../autopilot/guard.js';
 import { newLines, projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
 import { onlyBeginning, secondsOf, TEST_SECONDS } from '../beginning.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
-import { pageIsOpen } from '../draw.js';
+import { canDraw } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
 import { CHECKS } from '../inspect/catalogue.js';
 import { inspectionOf, inspectVideo, inWords } from '../inspect/index.js';
@@ -463,7 +463,7 @@ export async function nextExperiment() {
   const enough = last === before ? last : null; // the same thing twice in a row, so another one gets its turn when it can
   for (const row of all('SELECT * FROM inspections WHERE experiment IS NULL ORDER BY at DESC LIMIT 6')) {
     const project = store.getProject(row.project);
-    if (!project || tried.has(project.id) || project.from !== 'autopilot' || (isStage(project.options) && !pageIsOpen())) continue;
+    if (!project || tried.has(project.id) || project.from !== 'autopilot' || (isStage(project.options) && !canDraw())) continue;
     const weak = weakStory(row).some((f) => f.id === 'hook') ? 'hook' : null;
     const parts = row.report.score.parts.filter((p) => p.of > 0 && TRY[p.id]).sort((a, b) => a.points / a.of - b.points / b.of).map((p) => TRY[p.id]);
     const more = await around(project, modeIn(project));

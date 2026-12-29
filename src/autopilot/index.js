@@ -18,7 +18,7 @@ import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
 import { agreement, howFar } from './feedback.js';
-import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth, whyNotHere } from './guard.js';
+import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
 import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
 import { nextVideo, painted, previewOf, settingsIn } from './making.js';
@@ -160,7 +160,7 @@ export async function describeAutopilot() {
     can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
     done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, ...(j.result?.inspection ? lookOf(j.result.inspection) : { percent: null, band: null }) })) : [],
     events: there ? all('SELECT e.id, e.at, e.level, e.text, e.job, j.title FROM events e LEFT JOIN jobs j ON j.id = e.job ORDER BY e.id DESC LIMIT 80') : [],
-    mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: CAN_MAKE[id].page === true })),
+    mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id) })),
     budget: { dollars: spent.dollars, most: now.claude ? now.dollars : 0, credits: Math.round(spent.credits), plan: eleven.credits, claude: { ready: claude.hasKey, each: claude.usualUsd, most: claude.mostUsd }, voice: planVoice(), onlyHere: claude.onlyHere },
   };
 }

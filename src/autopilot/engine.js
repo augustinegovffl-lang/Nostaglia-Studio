@@ -5,7 +5,7 @@
 //
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
 import { restAuto, runFor, activeRun, listRuns, takeTurn } from '../runs.js';
-import { pageIsOpen } from '../draw.js';
+import { canDraw } from '../draw.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
 import { TRIES } from '../tries.js';
@@ -17,7 +17,7 @@ const every = () => Number(process.env.NOSTALGIA_PILOT_MS ?? 15000);
 const WAITS = [1, 5, 15]; // minutes after the first, second and every later error
 const LAST = 60; // minutes that what is being made may still go on after the Autopilot was told to rest
 // The town is drawn by the page of the app. A video that lost it isn't tried again and again, it waits, and other work goes on.
-const NO_PAGE = 'Goes on when this page is open, because the page draws the town';
+const NO_PAGE = 'Goes on when this page is open, because the page draws the town'; // while the app can't draw it by itself, see drawer.js
 const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 
 // ---------- Kinds of jobs ----------
@@ -127,7 +127,7 @@ async function nextJob() {
   waiting = null;
   if (!isThere() || emergency()) return null;
   const mine = isOn() && settings().mode !== 'manual';
-  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => (job.origin === 'person' || mine) && (job.note !== NO_PAGE || pageIsOpen()));
+  const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => (job.origin === 'person' || mine) && (job.note !== NO_PAGE || canDraw()));
   if (!ready.length && !mine) return null;
   const mac = await macNow();
   const why = whyWait(settings(), mac);
@@ -255,7 +255,7 @@ function handsOf(me, step) {
     } catch (err) {
       if (me.halt) throw me.halt;
       if (err.stopped) throw new Halt('paused', 'You stopped it in the list of videos that are being made.');
-      if (err.page) { note(`"${jobOf(me.id).title}" waits, because no page of the app is open that draws the town.`, { job: me.id, level: 'warn' }); throw new Halt('waiting', NO_PAGE, { minutes: 1 }); }
+      if (err.page) { note(`"${jobOf(me.id).title}" waits, because the town can only be drawn here while a page of the app is open.`, { job: me.id, level: 'warn' }); throw new Halt('waiting', NO_PAGE, { minutes: 1 }); }
       throw err;
     }
   };
@@ -310,6 +310,8 @@ export function turnOn(on) {
   if (on) {
     note('The Autopilot was started.');
     change("UPDATE jobs SET state = 'waiting', note = NULL WHERE state = 'paused' AND note = ?", HALTED);
+    // Somebody was so quick that the emergency stop is still ending the work. That one goes on as well, once it has ended.
+    if (doing?.halt?.text === HALTED) doing.halt = new Halt('waiting', 'Goes on where it was');
     soon();
   } else {
     note('The Autopilot was stopped. It finishes the clip that is being made, and then it rests.');

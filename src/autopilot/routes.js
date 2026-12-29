@@ -6,6 +6,8 @@ import { canPerform } from '../elevenlabs.js';
 import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
 import { changePoints, describePoints } from '../inspect/points.js';
 import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
+import { describeTest, startTest, stopTest, testInShort, testRuns } from '../mactest/index.js';
+import { reportText } from '../mactest/report.js';
 import { list } from '../production/words.js';
 import * as store from '../storage.js';
 import { LOOKS } from '../storyboard.js';
@@ -14,7 +16,7 @@ import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
 import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
 import { PARTS_ASKED, tell } from './feedback.js';
-import { CAN_MAKE, changeSettings, settings, whyNotHere } from './guard.js';
+import { CAN_MAKE, changeSettings, needsPage, settings, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
 import { letter } from './letter.js';
@@ -27,16 +29,18 @@ const text = (value, most) => String(value ?? '').replace(/\s+/g, ' ').trim().sl
 const number = (value, from, to) => (value === undefined || value === null || value === '' ? undefined : Math.min(to, Math.max(from, Math.round(Number(value)) || from)));
 
 // m: GET, POST or PUT. parts: what stands after /api/autopilot. query: what stands behind the question mark. read(): the body.
+// Everything that the page shows, and how far the test of this Mac is.
+const everything = async () => ({ ...await describeAutopilot(), test: testInShort() });
 export async function autopilotRoute(m, [a, b], query, read) {
-  if (!a && m === 'GET') return describeAutopilot();
-  if (a === 'settings' && m === 'PUT') { changeSettings(await read()); return describeAutopilot(); }
+  if (!a && m === 'GET') return everything();
+  if (a === 'settings' && m === 'PUT') { changeSettings(await read()); return everything(); }
   if (a === 'on' && m === 'PUT') {
     const { on } = await read();
     if (on === true && settings().mode === 'manual') throw fail('Choose Copilot or Internal Autopilot first. In Manual mode it starts nothing by itself.', 409);
     turnOn(on === true);
-    return describeAutopilot();
+    return everything();
   }
-  if (a === 'emergency' && m === 'POST') { await stopEverything(); return describeAutopilot(); }
+  if (a === 'emergency' && m === 'POST') { if (testRuns()) stopTest(); await stopEverything(); return everything(); }
   // One video right now, from somebody's own idea or without one. This works in every mode.
   if (a === 'jobs' && !b && m === 'POST') {
     const { mode, idea, wish, free, voice } = await read();
@@ -45,7 +49,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
     if (lacks) throw fail(lacks, 409);
     const own = text(idea, 600);
     addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${MODES[mode].name}`, wants: { mode, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
-    return describeAutopilot();
+    return everything();
   }
   if (a === 'jobs' && b && m === 'PUT') {
     const { what, yes, words, pick, read: seen, scenes } = await read();
@@ -53,7 +57,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
     const does = { pause: pauseJob, 'go-on': goOn, stop: stopJob, first: jobFirst, answer: (id) => answer(id, { yes: yes === true, words, pick: pick === undefined || pick === null || pick === '' ? null : String(pick), read: seen === true, scenes: about }) }[what];
     if (!does) throw fail('unknown change');
     does(b);
-    return describeAutopilot();
+    return everything();
   }
   if (a === 'videos' && m === 'GET') return describeVideos();
   if (a === 'learned' && m === 'GET') return describeLearned();
@@ -75,6 +79,15 @@ export async function autopilotRoute(m, [a, b], query, read) {
     if (Number.isNaN(at.getTime())) throw fail('This day is not in the calendar.');
     return report(at);
   }
+  // The test of this Mac, see src/mactest. Its report is a file, see server.js.
+  if (a === 'test' && m === 'GET') return b === 'text' ? { text: reportText() } : describeTest();
+  if (a === 'test' && m === 'POST') {
+    const { what } = await read();
+    if (what === 'stop') stopTest();
+    else if (what === 'start' || what === 'again') startTest({ fresh: what === 'again' });
+    else throw fail('unknown change');
+    return describeTest();
+  }
   if (a === 'letter' && m === 'GET') return { text: await letter({ experiment: query.get('experiment') }) };
   if (a === 'inspections' && b && m === 'GET') return describeInspection(isThere() ? inspectionOf(b) : null) ?? (() => { throw fail('This report is not there any more.', 404); })();
   return undefined;
@@ -83,7 +96,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
 // What stands after /api/lab.
 export async function labRoute(m, [a, b], query, read) {
   if (!a && m === 'GET') {
-    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: CAN_MAKE[id].page === true, looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
+    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
   }
   if (a === 'variables' && m === 'GET') {
     const base = query.get('base') && store.getProject(query.get('base'));

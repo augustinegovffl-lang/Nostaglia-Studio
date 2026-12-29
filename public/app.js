@@ -1,6 +1,6 @@
 // Nostalgia Studio front end. Plain JS, no build step.
 import { drawWhile, preview, readyPreview, readyStills, takeStills } from './blocks.js';
-import { $, el } from './dom.js';
+import { $, draws, el } from './dom.js';
 import { meetingPanel } from './meeting-page.js';
 import { aboutStory, inShort, settingsPanel, shotChoices } from './episode-page.js';
 import { actsByItself, assetBox, modeCards, saveBox, setupInShort, setupPanel, voiceGroups } from './mode-page.js';
@@ -913,7 +913,7 @@ function refresh() {
     $('#progress-note').textContent = [
       run.total > 1 && `${Math.floor(run.done)} of ${run.total} finished`,
       run.secondsLeft && `${duration(run.secondsLeft)} left`,
-      run.draws || (!isOwn() && projectIs3d()) ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
+      !draws.alone && (run.draws || (!isOwn() && projectIs3d())) ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
     ].filter(Boolean).join('. ').replace(/\.\./g, '.');
     $('#stop').disabled = run.step === 'Stopping';
   }
@@ -1767,6 +1767,7 @@ async function refreshStatus() {
   const status = await api('/api/status');
   ({ engine, runs, left, looking } = status);
   $('#only-here').checked = status.onlyHere;
+  draws.alone = status.alone;
   showPilot(status.pilot);
   showQueue();
   version ??= status.version;

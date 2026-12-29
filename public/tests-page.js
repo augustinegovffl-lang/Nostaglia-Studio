@@ -6,7 +6,7 @@
 //   use(quality)          the clip size for new videos
 //   voice()               whether ElevenLabs can speak; connect() opens the window for that
 //   open(id)              opens a video
-import { el } from './dom.js';
+import { el, staysOpen } from './dom.js';
 
 const minutes = (s) => (s < 50 ? `${Math.max(1, Math.round(s))} seconds` : s < 90 ? 'a minute' : `${Math.round(s / 60)} minutes`);
 const gb = (bytes) => (bytes / 2 ** 30).toFixed(1);
@@ -67,7 +67,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
     if (running) {
       return [
         el('p', { role: 'status' }, [el('strong', { textContent: `${running.name}${running.of > 1 ? `, ${running.n} of ${running.of}` : ''}: ` }), `${running.step}.${running.secondsLeft > 60 ? ` About ${minutes(running.secondsLeft)} left for this step.` : ''}`]),
-        el('div', { class: 'row' }, [button('Stop', stop), el('span', { class: 'hint', textContent: 'Leave this page open, because it draws the town. You can use your Mac for something else.' })]),
+        el('div', { class: 'row' }, [button('Stop', stop), el('span', { class: 'hint', textContent: `${staysOpen('Leave this page open, because it draws the town. ')}You can use your Mac for something else.` })]),
       ];
     }
     const look = tests.find((t) => t.after && !t.verdict);
