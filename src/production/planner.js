@@ -189,11 +189,16 @@ export function endToday(board) {
 export const MANY = /\b(crowds?|audience|queue|people|others|everybody|strangers|guests|neighbou?rs|customers|passengers|visitors|children|kids|boys|girls|men|women|animals|cats|kittens|dogs|puppies|birds|pigeons|geese|ducks|chickens|hens|mice|rats|rabbits|sheep|cows|pigs|horses|goats|bees|ants|frogs|fish|penguins|snails|toys|dolls|robots)\b/i;
 // An object of a scene in a sentence of its own, or "" when the words of the picture name it already. One that they name without saying how it
 // looks is the same one: "The small lantern is in his hand." After "He holds a lantern", a second "a lantern" would be a second lantern.
+const OTHERS = /^(another|a second|some|more|many|several|a few|a couple|two|three|four|five|six|seven|eight|nine|ten|dozens)\b/i;
 function alsoThere({ what, where }, start) {
   const words = content(what);
   const said = shared(what, start);
+  const full = sentence(`${what} ${where}`);
+  // Beside a suitcase that somebody carries, "two suitcases" are others. With "a bottle in each paw" both of them are there already.
+  const [, others] = OTHERS.exec(what) ?? [];
+  if (others && !isNamed(others, start) && !/\b(each|both|pair)\b/i.test(start)) return full;
   if (isNamed(bare(what), start) || said.length >= 2 || (words.size && said.length === words.size)) return '';
-  if (!shared(wordsIn(what.split(/ (?:of|from|with|in|on|at) /i)[0]).at(-1), start).length) return sentence(`${what} ${where}`);
+  if (!shared(wordsIn(whatIs(what)).at(-1) ?? what, start).length) return full;
   const it = what.replace(/^(an?|the) /i, '');
   return where && sentence(`${/^(my|his|her|its|their|your)\b|^\S+['’]s? /i.test(it) ? it : `the ${it}`} ${howManyAre(`the ${it}`) ? 'are' : 'is'} ${where}`);
 }

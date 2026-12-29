@@ -772,6 +772,13 @@ test('a thing that the words of a picture name is not named as a second one', ()
   assert.equal(words('a small yellow lantern', 'Otto walks in the rain.'), 'Otto walks in the rain. A small yellow lantern in one of his hands.');
   assert.equal(words('a TV', 'Otto sits in the kitchen.', 'on the wall'), 'Otto sits in the kitchen. A TV on the wall.');
   assert.equal(words('a TV', 'Otto sits in front of a TV.', 'on the wall'), 'Otto sits in front of a TV.');
+  // Others of the same kind are more than the one in his hand.
+  const carries = 'Otto carries a suitcase down the stairs.';
+  assert.equal(words('another suitcase', carries, 'by the door'), `${carries} Another suitcase by the door.`);
+  assert.equal(words('two suitcases', carries, 'by the door'), `${carries} Two suitcases by the door.`);
+  assert.equal(words('two suitcases', 'Otto has a suitcase in each hand.', 'in his hands'), 'Otto has a suitcase in each hand.');
+  assert.equal(words('two suitcases', 'Otto drops two heavy suitcases.', 'on the floor'), 'Otto drops two heavy suitcases.');
+  assert.equal(words('a door that stands open', 'Otto walks towards a door.', 'at the end of the hall'), 'Otto walks towards a door. The door that stands open is at the end of the hall.');
 });
 
 test('whoever stands far behind the others is small in the picture', () => {
