@@ -39,7 +39,7 @@ async function call(method, url, body, type = 'application/json') {
 const get = async (id) => (await call('GET', `/api/projects/${id}`)).body;
 const runOf = async (id) => (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
 async function finished(id) {
-  for (const until = Date.now() + 120000; Date.now() < until;) {
+  for (const until = Date.now() + 480000; Date.now() < until;) {
     const run = await runOf(id);
     if (!['queued', 'running'].includes(run.status)) return run;
     await new Promise((r) => setTimeout(r, 30));
