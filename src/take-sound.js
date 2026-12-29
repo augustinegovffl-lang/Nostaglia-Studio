@@ -33,7 +33,10 @@ export function stepsOf({ from, to, every }) {
 }
 
 // In dB. The recordings of single sounds are all as loud as they can be.
-const GAIN = { wind: -5, step: -7, slosh: -19, handle: -12, pour: -11 };
+const GAIN = { wind: -5, step: -4, slosh: -19, handle: -14, pour: -11 };
+// What is above that many Hz gets quieter. The steps were recorded on small stones, and their crunch sounds like crackling. Without it,
+// somebody walks through grass. The metal of the handle is not to click either.
+const SOFT = { step: 1600, handle: 3500 };
 // parts: [{ seconds, skip, walk, carries, gives }]   seconds: how long it is heard. skip: how much of it is left out at its beginning
 //                                                    carries: the viewer has the full can in the hand when it begins
 //                                                    gives: the second at which the hero has taken it
@@ -50,11 +53,11 @@ export function soundOf(parts, from = 0) {
     for (const [n, t] of steps.entries()) {
       const last = n === steps.length - 1;
       const side = n % 2 ? 0.12 : -0.12;
-      hits.push({ name: `step-dirt-${((turn + n * 2) % 5) + 1}`, at: at(t), gain: GAIN.step + own(n, 1.5) - (last ? 5 : 0), pan: side, pitch: 1 + own(n + 3, 0.04) });
+      hits.push({ name: `step-dirt-${((turn + n * 2) % 5) + 1}`, at: at(t), gain: GAIN.step + own(n, 1.5) - (last ? 5 : 0), soft: SOFT.step, pan: side, pitch: 1 + own(n + 3, 0.04) });
       if (carries && n % 2 === 1 && !(gives !== null && t > gives)) hits.push({ name: `slosh-${((turn + n) % 3) + 1}`, at: at(t + 0.17), gain: GAIN.slosh + own(n + 5, 2), pan: 0.15, pitch: 1 + own(n + 7, 0.05) });
     }
     if (gives !== null) {
-      hits.push({ name: 'can-handle', at: at(Math.max(0.1, gives - 0.25)), gain: GAIN.handle, pan: 0.08 });
+      hits.push({ name: 'can-handle', at: at(Math.max(0.1, gives - 0.25)), gain: GAIN.handle, soft: SOFT.handle, pan: 0.08 });
       hits.push({ name: 'slosh-2', at: at(gives + 0.12), gain: GAIN.pour, pan: 0.05 });
       hits.push({ name: 'slosh-1', at: at(gives + 0.75), gain: GAIN.pour - 5, pan: 0 });
     }

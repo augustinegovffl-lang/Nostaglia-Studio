@@ -137,6 +137,24 @@ test('a clock ticks in one spot, and the wind is all around', async () => {
   assert.ok(clock[1] < 0.001 && wind[1] > 0.1, `${clock[1]} ${wind[1]}`);
 });
 
+test('steps behind a scene do not crunch, and flow on without a click', async () => {
+  const { loops } = await recordingsIn([scene('footsteps on gravel')], [{ ...cuts[0], seconds: 9 }], { voice: -18 });
+  const steps = loops.find((l) => l.name === 'steps-dirt');
+  const sharp = (await recordingsIn([scene('soft wind')], cuts, { voice: -18 })).loops[0];
+  assert.deepEqual([steps.soft > 0, sharp.soft], [true, undefined], 'nothing else changes');
+  const [soft, as] = [at('soft.wav'), at('as-it-is.wav')];
+  await layRecordings({ seconds: 9, loops: [steps], target: soft });
+  await layRecordings({ seconds: 9, loops: [{ ...steps, soft: null }], target: as });
+  const level = async (file, above) => { const f = at('above.wav'); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-af', `highpass=f=${above},highpass=f=${above}`, f]); const x = await decode(f); return 10 * Math.log10(x.reduce((sum, v) => sum + v * v, 0) / x.length + 1e-12); };
+  assert.ok(await level(as, 4000) - await level(soft, 4000) > 15, `${await level(as, 4000)} against ${await level(soft, 4000)}`);
+  assert.ok(await level(as, 20) - await level(soft, 20) < 6, 'the steps themselves are still there');
+  // The recording is shorter than the scene, so it begins again in between. A click there is a jump much larger than those around it.
+  const x = await decode(soft);
+  const seam = Math.round(library()['steps-dirt'].seconds * RATE);
+  const jump = (from, to) => { let top = 0; for (let i = from + 1; i < to; i += 1) top = Math.max(top, Math.abs(x[i + 1] - 2 * x[i] + x[i - 1])); return top; };
+  assert.ok(jump(seam - 50, seam + 50) < jump(seam - RATE, seam + RATE) * 0.9, 'no click where it begins again');
+});
+
 test('somebody who does not want the sound of a clip gets only recordings, and after that only the voice', async () => {
   const { hits, loops, scenes } = await recordingsIn([scene('a soft paw on wood', { hush: 'clip' }), scene('glass that shatters', { hush: 'clip' }), scene('glass that shatters', { hush: 'all' }), { file: breaks, spoken: 1 }], cuts, { voice: -18 });
   assert.deepEqual(scenes, [{ own: false, play: ['birds'] }, { own: false, play: ['glass-3', 'birds'] }, { own: false, play: [] }, { own: true, play: [] }]);

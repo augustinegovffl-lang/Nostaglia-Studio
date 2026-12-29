@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { decode, library, loudness, RATE, SOUNDS } from './mix.js';
 import { NOISE } from './production/words.js';
+import { dull } from './recorded.js';
 
 let kept = null;
 const known = () => (kept ??= library());
@@ -169,11 +170,16 @@ export async function hitIn(file, { from = 0, seconds = Infinity } = {}) {
   return best && Math.round((best.at) * 1000) / 1000;
 }
 
+// Steps on small stones, dry leaves or a street are sharp, and behind a voice that sounds like crackling. So what is above that many Hz
+// gets quieter.
+const softOf = (name) => (name.startsWith('steps-') ? 1600 : null);
+
 // How loud the loudest 0.4 seconds of a recording are, or all of one that goes on and on. In LUFS.
 const measured = new Map();
 async function loudOf(name, { file, kind }) {
   if (!measured.has(name)) {
-    const x = await decode(path.join(SOUNDS, file));
+    const sharp = await decode(path.join(SOUNDS, file));
+    const x = softOf(name) ? dull(sharp, 1, softOf(name)) : sharp;
     const long = Math.round(RATE * 0.4);
     if (kind === 'loop') measured.set(name, loudness([x]));
     else {
@@ -208,7 +214,7 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
     const g = await gain(name, below, shots[i].spoken);
     const before = loops.find((l) => l.name === name && Math.abs(l.to - start) < 0.01);
     if (before) Object.assign(before, { to: round(start + seconds), gain: Math.min(before.gain, g) });
-    else loops.push({ name, gain: g, at: start, to: round(start + seconds), wide: AROUND.has(name) });
+    else loops.push({ name, gain: g, at: start, to: round(start + seconds), wide: AROUND.has(name), ...(softOf(name) && { soft: softOf(name) }) });
   };
   for (const [i, shot] of shots.entries()) {
     if (!shot.sounds || shot.hush === 'all') { scenes.push({ own: !shot.hush, play: [] }); continue; }
