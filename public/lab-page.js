@@ -1,7 +1,7 @@
 // The window of the AI Lab: the same video in two or three versions in which exactly one thing is different. Somebody watches them and chooses
 // before the page says what the app thinks, and where the two do not agree is kept.
 import { el } from './dom.js';
-import { badge, button, creditsFor, hint, many, part, STAYS_OPEN, together, track, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, creditsFor, hint, many, part, newWords, STAYS_OPEN, together, track, voiceChips, voiceWords, when } from './pilot-parts.js';
 
 const NONE = 'none';
 const STATE = { making: 'Being made', asking: 'Waits for you', paused: 'Paused', failed: 'Did not work', stopped: 'Stopped' };
@@ -42,6 +42,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
     const chip = (text, on, press) => button(text, press, { class: 'chip', 'aria-pressed': String(on) });
     const chosen = list.find((v) => v.id === state.variable);
     const kind = kinds.find((k) => k.id === state.mode);
+    const says = state.with === 'video' ? chosen?.says : null;
     return [
       el('h3', { textContent: 'What do you want to compare?' }),
       el('div', { class: 'row' }, [chip('A new idea', state.with === 'idea', change({ with: 'idea' })), chip('One of my videos', state.with === 'video', change({ with: 'video', base: form.base || films[0]?.project || '' }))]),
@@ -65,9 +66,10 @@ export function labWindow(box, { api, open, pilot, at = null }) {
         state.with === 'idea' ? field('Anything else', 'wish', 'What the story should have in it') : null,
       ].filter(Boolean)),
       state.with === 'idea' ? voiceChips(voice, state.mode, state.voice, (on) => change({ voice: on })()) : null,
+      says ? voiceChips({ ready: true, names: { now: says.name ?? 'the ones of my plan' } }, 'now', state.voice, (on) => change({ voice: on })()) : null,
       el('div', { class: 'row' }, [
         button('Start the experiment', () => begin({ ...form, base: form.with === 'video' ? form.base : null, idea: form.with === 'idea' ? form.idea : '', paid: String(form.paid) === 'true', voice: voice.ready && form.voice })(), { class: 'primary big', disabled: !chosen || !!chosen.not }),
-        hint(`${howLong(state.many, chosen?.takes, seconds)} What is the same in all of them is made only once.${state.with === 'idea' ? ` ${voiceWords(voice, state.mode, state.voice, creditsFor(seconds, state.many))}${kind?.page && !state.look ? ` ${STAYS_OPEN}` : ''}` : ''}`),
+        hint(`${howLong(state.many, chosen?.takes, seconds)} What is the same in all of them is made only once.${state.with === 'idea' ? ` ${voiceWords(voice, state.mode, state.voice, creditsFor(seconds, state.many))}${kind?.page && !state.look ? ` ${STAYS_OPEN}` : ''}` : says ? ` ${newWords(voice, chosen.id, state.voice, says)}` : ''}`),
       ]),
     ].filter(Boolean);
   });

@@ -12,6 +12,7 @@
 //
 // The person who watches them chooses before they see what the app thinks. When the two do not agree, that is kept, and those votes of the
 // app that were wrong count less the next time.
+import { inFifties, lettersOf } from '../autopilot/credits.js';
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
 import { CAN_MAKE, limitsFor, TEST_SECONDS, whyNotHere } from '../autopilot/guard.js';
@@ -25,6 +26,7 @@ import { BANDS } from '../inspect/score.js';
 import { writerModelDir } from '../local.js';
 import { currentClip, currentPicture, currentSpeech } from '../media.js';
 import { modeOf, MODES, startIn } from '../modes.js';
+import { isNarrated } from '../narration.js';
 import { lengthFor } from '../production/editor.js';
 import { howMany, list } from '../production/words.js';
 import { modeIn } from '../record.js';
@@ -32,7 +34,7 @@ import * as store from '../storage.js';
 import { roughMinutes } from '../runs.js';
 import { isFilm, isStage, LIMITS, sanitizeOptions } from '../storyboard.js';
 import { openingPrompt, rankOpenings, readOpenings } from '../story/index.js';
-import { isEleven, kindOf, nameOf, spareVoice, VOICED, voiceChoices, voiceNow } from '../voices.js';
+import { isEleven, kindOf, nameOf, spareVoice, VOICED, voiceChoices, voiceNow, whyNot } from '../voices.js';
 import { withWriter } from '../writer.js';
 import { aspectName, BY_WORDS, decide, pairsOf, trustIn, votesOf, wordsVote } from './compare.js';
 import { copyOf } from './copies.js';
@@ -80,10 +82,20 @@ function whatItTakes(id, { project, mode, look, many }) {
   return { seconds: p ? Math.round(secondsOf(part ? { ...p, exports: [] } : p)) : TEST_SECONDS, part, minutes: minutes && minutes + AROUND };
 }
 const AROUND = 5; // minutes for the voice, joining the versions and looking at them
+// What a voice of somebody's plan would have to say for the versions of one of their videos: { name, credits }, or null when no word is new or
+// a free voice speaks. This doesn't ask whether she may, because the page asks exactly that.
+const LINE = 90; // letters of another first or last line, with the direction for the voice
+function saysAgain(id, project, many) {
+  const { writes, part } = VARIABLES[id];
+  const eleven = isEleven(voiceNow(project));
+  if (!canPerform() || !spokenIn(project).length || !(writes || part === 'voice') || (id !== 'voice' && !eleven)) return null;
+  const p = onlyBegins(project, id) ? begins(structuredClone(project)) : project;
+  return { name: eleven ? nameOf(voiceNow(project)) : null, credits: inFifties((many - 1) * (writes ? LINE : lettersOf(spokenIn(p)))) };
+}
 // look: the style that somebody chose for a new idea. many: how many versions there will be.
 export async function variablesFor({ mode, project = null, voice = false, look = '', many = MOST }) {
   const more = await around(project, mode, { voice, options: { look } });
-  return Object.entries(VARIABLES).map(([id, { name, about, part }]) => { const not = whyNotVary(id, project, more); return { id, name, about, part, not, takes: not ? null : whatItTakes(id, { project, mode, look, many }) }; });
+  return Object.entries(VARIABLES).map(([id, { name, about, part }]) => { const not = whyNotVary(id, project, more); return { id, name, about, part, not, takes: not ? null : whatItTakes(id, { project, mode, look, many }), says: project && saysAgain(id, project, many) }; });
 }
 
 // The one that comes finished with the app, for the page. minutes: about how long this Mac takes, or null before its first picture and clip.
@@ -138,6 +150,26 @@ function timeFor(project, scene) {
   return ((currentClip(project, scene) ? scene.durationSec : LIMITS.maxDuration) - AIR) * (said ? howMany(scene.narration) / said : WORDS);
 }
 
+// Another first or last line has to be said. When the voice of this video may not be asked for it, a free one would say all of that version,
+// and the one that stays as it is would keep the better voice. So then a free one says everything in all of them. Gives whether that is so.
+const ONE_VOICE = 'Two voices would be a second difference.';
+// Why no voice from ElevenLabs may be asked here, or null.
+const notAsked = (wants) => { const { but, why } = limitsFor(wants); return !canPerform() ? whyNot() : but.includes('voice') ? null : why; };
+const steppedIn = (p) => (isEleven(p.options.voice) ? p.spare ?? null : null);
+async function speaksFree(p, wants) {
+  const why = notAsked(wants);
+  if (!why) return false;
+  if (isNarrated(p.options)) {
+    const by = p.scenes.map((s) => p.media?.[s.id]?.take).filter(Boolean).map((t) => t.by || 'sean');
+    if (!by.includes('sean')) return false;
+    for (const s of p.scenes) delete p.media?.[s.id]?.take;
+    return true;
+  }
+  if (!isEleven(voiceNow(p))) return false;
+  p.spare = { voice: await spareVoice(), why };
+  return true;
+}
+
 const shared = {
   id: 'shared', name: 'Make what stays the same', says: 'Making what is the same in every version',
   async does(me) {
@@ -162,6 +194,7 @@ const shared = {
     const { lines } = me.kept ?? me.keep({ lines: writes ? await writeLines(me, projectOf(me), writes) : [] });
     if (writes && !lines.length) throw me.final('Gemma did not write another line that could be used. Start it once more.');
     const ours = projectOf(me);
+    if (writes && wants.base && await speaksFree(ours, wants)) me.note(`Every version is spoken by a free voice, because ${notAsked(wants)}. ${ONE_VOICE}`);
     const room = roomFor(x.variable, ours, lines.slice(0, x.wants.many - 1));
     makeRoom(ours, room);
     store.saveProject({ ...ours, from: 'lab', lab: { experiment: x.id, room } });
@@ -228,6 +261,7 @@ const make = {
   id: 'make', name: 'Make every version', says: 'Making the versions',
   async does(me) {
     const x = mine(me);
+    const save = (part) => me.keep({ ...me.kept, ...part });
     let done = me.kept?.done ?? [];
     const work = async (what, does) => {
       for (const v of versionsOf(x.id)) {
@@ -242,12 +276,28 @@ const make = {
           edit('versions', v.id, { error: err.message });
           me.note(`Version ${v.letter} could not be made: ${err.message}`, { level: 'warn' });
         }
-        done = me.keep({ done: [...done, `${what} ${v.id}`] }).done;
+        done = save({ done: [...done, `${what} ${v.id}`] }).done;
       }
     };
     // First all pictures and then all clips, so the big models are loaded as seldom as possible.
     if (!VARIABLES[x.variable].shares && !drawn(projectOf(me))) await work('pictures', (v) => me.run(v.project, { kind: 'pictures' }));
-    await work('film', (v) => me.run(v.project, { kind: 'video' }));
+    await work('film', async (v) => {
+      await me.run(v.project, { kind: 'video' });
+      const other = VARIABLES[x.variable].part === 'voice' && steppedIn(store.getProject(v.project));
+      if (other) throw Object.assign(new Error(`Another voice had to step in, because ${other.why}.`), { failed: true });
+    });
+    // The voice of a plan can fall out in the middle, for example when its credits are used up. Then the free one that stepped in speaks in
+    // every version, or the voice would be a second difference.
+    const there = () => versionsOf(x.id).filter((v) => !v.error).map((v) => store.getProject(v.project));
+    let fell = me.kept?.fell;
+    if (!fell && there().some((p) => !steppedIn(p)) && (fell = there().map(steppedIn).find(Boolean))) {
+      save({ fell });
+      me.note(`Every version is spoken by a free voice now, because ${fell.why}. ${ONE_VOICE}`, { level: 'warn' });
+    }
+    if (fell) {
+      for (const { spare, ...p } of there()) if (p.options.voice !== fell.voice) store.saveProject({ ...p, options: { ...p.options, voice: fell.voice } });
+      await work('voice', (v) => me.run(v.project, { kind: 'video' }));
+    }
     const left = versionsOf(x.id).filter((v) => !v.error);
     if (left.length < 2) throw me.final('Fewer than two versions could be made, so there is nothing to compare.');
     for (const v of left) edit('versions', v.id, { file: store.getProject(v.project).exports[0].file });

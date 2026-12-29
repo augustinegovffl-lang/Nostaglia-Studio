@@ -330,7 +330,7 @@ for (const id of ['#tests-open', '#tests-go']) $(id).addEventListener('click', o
 const openLab = (at = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at }); };
 const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(openProject), lab: openLab }); };
 // What the inspector says about the video that is open.
-const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, load: () => api(`${at}/inspect`), act: (what) => api(`${at}/${what}`, { method: 'POST', body: {} }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
+const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, load: () => api(`${at}/inspect`), act: (what, body = {}) => api(`${at}/${what}`, { method: 'POST', body }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
 $('#pilot-open').addEventListener('click', openPilot);
 $('#lab-open').addEventListener('click', () => openLab());
 // What a video that the Autopilot made is like now is only known to the server.
