@@ -9,7 +9,7 @@ import { askFirst, reportView } from './report-page.js';
 const TABS = { now: 'Now', videos: 'Videos', learned: 'What it learned', settings: 'Settings' };
 const WHO = { person: 'You asked for it', pilot: 'Its own idea' };
 const STATE = { waiting: 'Waits for its turn', paused: 'Paused', failed: 'Did not work', asking: 'Waits for you' };
-const BAND = { top: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
+const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
 // api(url, body, method): asks the server. open(project): shows a video in the app. lab(experiment): opens the AI Lab.

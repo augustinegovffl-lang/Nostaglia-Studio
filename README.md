@@ -117,13 +117,15 @@ It needs Node 22 or newer, which the install line brings. With an older one the 
 
 When a video is finished, **Let the app check all of it** (or the Autopilot, by itself) goes through 32 things that can be wrong, from somebody who is there twice to a weak ending. Some are measured in the finished file, some are Gemma's impression, some only you can judge, and the report says which is which and how sure it is.
 
-- **100 points,** with other weights for each kind of video. Points are only given for what was really checked. The rest is shown as "not checked", and when that is most of the video there is no number at all. In the settings of the Autopilot you can change how much each part counts for a kind of video, and what the points mean. Then every report is counted again.
+- **100 points,** with other weights for each kind of video. Points are only given for what was really checked. The rest is shown as "not checked", and when that is most of the video there is no number at all. However many points a video has for how it is made, it is only called a strong candidate when somebody has judged its story too. In the settings of the Autopilot you can change how much each part counts for a kind of video, and what the points mean. Then every report is counted again.
 - **A serious mistake counts more than any points.** A video with a doubled character doesn't pass, however good the rest is.
 - **What you say counts most:** a thumb, a number, a word, or good and bad for the beginning, the story, the feeling, the voice, the look and the sound. The app keeps count of how far off it is from you, and says so.
 - **What Gemma thinks of a story** counts as much as it was right on stories whose mistake was known (`node scripts/count_judge.mjs out.jsonl` counts that on the Mac). Until that is counted it is an impression, and the report calls it one.
 - The points say how well a video is made. They never say how many people will watch it.
 
-Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. Hands, legs, sliding feet and how somebody walks are not checked by anything yet, and the report says so.
+Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. In a painted video, hands, legs, sliding feet and how somebody walks are not checked by anything yet, and the report says so.
+
+**In This Town** is drawn out of a 3D scene, so there the page measures it while it draws: whether a foot slides, somebody floats or sinks in, two people stand in each other, somebody freezes, or words lie on a face. Of 35 such faults that were put into finished scenes on purpose it found all 35, with no false alarm in 139 scenes without one. The faults were large enough to be seen; smaller ones are not mentioned. When the Autopilot repairs such a scene, the director of the town tries another idea, and it is measured again.
 
 ## The AI Lab
 
@@ -326,7 +328,8 @@ src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and 
                      where ideas come from. mend.js: repairs. learning.js and feedback.js: what
                      worked, and what you said. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
-src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), and how somebody changes them (points.js)
+src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), and how somebody changes them (points.js).
+                     stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
 src/lab/             The AI Lab: what can be varied, the copies, how versions are compared, and the first experiment
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)

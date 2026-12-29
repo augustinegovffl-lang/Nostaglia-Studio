@@ -1528,7 +1528,8 @@ function quiet(c, scene, memory) {
       spread: 1.4,
     });
   else if (f.crowd) {
-    const go = c.inside && f.crowd.do === 'run' ? null : f.crowd.go;
+    // When nobody goes somewhere, they stand there. With both they would glide over the floor.
+    const go = f.crowd.none || (c.inside && f.crowd.do === 'run') ? null : f.crowd.go;
     if (f.crowd.do === 'run' && !go)
       f.crowd = { ...f.crowd, do: ['panic', 'scream', 'panic', 'cower'], feel: ['panic', 'scream', 'scared'] };
     const quirk =

@@ -289,7 +289,7 @@ const finish = {
     const row = inspectionOf(last.inspection);
     const weak = weakStory(row);
     const sure = weak.filter((f) => (f.sure ?? 0) >= SURE);
-    if (sure.length && !me.job.wants.idea && !['top', 'small'].includes(last.band) && me.canGoBack('story')) me.back('story', sure.flatMap((f) => f.items.map((i) => i.text)).join(' '));
+    if (sure.length && !me.job.wants.idea && !['top', 'made', 'small'].includes(last.band) && me.canGoBack('story')) me.back('story', sure.flatMap((f) => f.items.map((i) => i.text)).join(' '));
     const { name } = inspectionBand(last.band);
     const open = row.report.score.open?.length ?? 0;
     me.note(`${inWords(row)}. ${name}.${last.stuck.length ? ` ${last.stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(last.stuck.map(String))} ${last.stuck.length === 1 ? 'waits' : 'wait'} for you.` : ''}`, { level: last.stops ? 'warn' : 'good' });

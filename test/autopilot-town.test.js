@@ -34,22 +34,27 @@ async function call(method, url, body, type) {
   return answer;
 }
 
-// A page that is open all the time and draws whatever the app asks for.
+// A page that is open all the time and draws whatever the app asks for. seen(line, job): what it measures in the 3D scene of a line, or null
+// for a page that can't.
 const plain = {};
 let page = null;
+let seen = () => null;
 async function drawAll({ signal }) {
   while (!signal.aborted) {
     const { drawing: job } = await (await fetch(`${base}/api/draw?page=p`, { signal })).json();
     if (!job) continue;
     const size = `${job.width}x${job.height}`;
     if (!plain[size]) {
-      const jpg = path.join(dir, `${size}.jpg`);
-      assert.equal(spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=0x2a9d8f:s=${size}`, '-frames:v', '1', jpg]).status, 0);
-      plain[size] = fs.readFileSync(jpg);
+      // Something large that goes from left to right, or the inspector would say that the picture stands still.
+      const made = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=0x2a9d8f:s=${size}:r=24[a];color=0xf4a261:s=${job.width / 2}x${job.height / 3}:r=24[b];[a][b]overlay=x='(W-w)*n/24':y=H/3`, '-frames:v', '24', path.join(dir, `${size}-%d.jpg`)]);
+      assert.equal(made.status, 0, String(made.stderr));
+      plain[size] = Array.from({ length: 24 }, (_, i) => fs.readFileSync(path.join(dir, `${size}-${i + 1}.jpg`)));
     }
+    const facts = seen(job.episode.shots.find((s) => (s.from + 0.05) * job.fps >= job.first)?.line, job);
+    if (facts) await call('POST', `/api/draw/${job.id}/measured?page=p`, facts);
     for (let from = 0; from < job.frames; from += 24) {
       const count = Math.min(24, job.frames - from);
-      await call('POST', `/api/draw/${job.id}/frames?page=p&from=${from}&count=${count}`, Buffer.concat(Array(count).fill(plain[size])), 'image/jpeg');
+      await call('POST', `/api/draw/${job.id}/frames?page=p&from=${from}&count=${count}`, Buffer.concat(plain[size].slice(0, count)), 'image/jpeg');
     }
   }
 }
@@ -84,6 +89,34 @@ test('a rule becomes a video in the look of the town, and the page draws it', as
   assert.ok(Math.abs(film.seen.loudness + 14) < 2, `a video with a narrator is as loud as others, and this one has ${film.seen.loudness} LUFS`);
   const { report } = await call('GET', `/api/projects/${video}/inspect`);
   assert.equal(report.mode, 'town');
+});
+
+test('a fault that the page measures in the 3D scene is found, the director tries something else, and the better version stays', async () => {
+  // Somebody glides through the second line until the director has another idea for it. What the page says about the third line makes no sense.
+  const clean = { moments: 20, found: [], doubles: [] };
+  const glides = { ...clean, found: [{ at: 3, kind: 'sliding', who: 'kevin', text: 'a foot of kevin slides', bad: 0.4, times: 15 }] };
+  const drawn = [];
+  seen = (line, job) => {
+    drawn.push(line);
+    const at = job.first / job.fps;
+    return line === 1 && drawn.filter((n) => n === 1).length === 1 ? { ...glides, found: [{ ...glides.found[0], at: at + 0.4 }] } : line === 2 ? { moments: 20, found: 'nothing', doubles: [null, 3] } : clean;
+  };
+  const { jobs } = await call('POST', '/api/autopilot/jobs', { mode: 'town', idea: 'In this town, geese carry money' });
+  const { id } = jobs.at(-1);
+  await until((n) => n.done.some((j) => j.id === id));
+  seen = () => null;
+  const p = store.getProject((await call('GET', '/api/autopilot')).done.find((j) => j.id === id).project);
+  const fixes = all('SELECT n, what, try, outcome FROM repairs WHERE project = ?', p.id);
+  assert.deepEqual(fixes.map((r) => ({ ...r })), [{ n: 2, what: 'feet that slide', try: 1, outcome: 'fixed' }]);
+  assert.deepEqual([p.scenes[1].notes, p.scenes[0].notes ?? null], [{ again: 1 }, null], 'only this scene was asked for another idea');
+  assert.deepEqual(drawn, [0, 1, 2, 3, 1], 'and only this one was drawn again');
+  const { report } = await call('GET', `/api/projects/${p.id}/inspect`);
+  const of = (id) => report.groups.flatMap((g) => g.all.map((f) => ({ ...f, by: g.by }))).find((f) => f.id === id);
+  assert.deepEqual([of('feet').state, of('feet').by, of('feet').counted], ['fine', 'ruler', null]);
+  assert.match(of('feet').how, /Measured in the 3D scene at 80 moments/);
+  const body = report.criteria.find((c) => c.id === 'animation').all.find((c) => c.id === 'body');
+  assert.deepEqual([body.points, body.of], [8, 8]);
+  assert.equal(all('SELECT id FROM inspections WHERE project = ?', p.id).length, 2, 'it was looked at before and after');
 });
 
 test('somebody speaks in a new video of every kind, unless somebody saved their own settings for it without a voice', () => {

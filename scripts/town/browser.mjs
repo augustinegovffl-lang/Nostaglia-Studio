@@ -59,6 +59,7 @@ export async function openPage(plan, { size, small = false, onError = console.er
       ...info,
       close,
       check: (options) => page.evaluate((o) => window.check(o), options),
+      part: (from, to) => page.evaluate(([a, b]) => window.part(a, b), [from, to]), // what the app keeps about a part, in seconds
       async draw(frame, target, options) {
         const url = await page.evaluate(([n, o]) => window.frame(n, o), [frame, options]);
         fs.writeFileSync(`${target}.part`, Buffer.from(url.split(',')[1], 'base64'));

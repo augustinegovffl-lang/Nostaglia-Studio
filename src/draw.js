@@ -23,15 +23,16 @@ export const pageAsks = () => { asked = Date.now(); };
 export const pageIsOpen = () => Date.now() - asked < GONE_MS;
 
 // Draw one shot. shot: { stage, cast, look, seconds }, or for the film look { episode, first, frames, width, height, fps, ... }
-// from src/town-episode.js. codec: how FFmpeg saves it. onProgress gets a number from 0 to 1.
-export async function drawClip(shot, target, { check, onProgress, codec }) {
+// from src/town-episode.js. codec: how FFmpeg saves it. onProgress gets a number from 0 to 1. measured: gets what the page measured in the 3D
+// scene of this shot, when it did.
+export async function drawClip({ measured = null, ...shot }, target, { check, onProgress, codec }) {
   codec ||= [...await videoCodec(), '-pix_fmt', 'yuv420p'];
   const whole = { ...FILM, ...shot };
   const frames = whole.frames ??= Math.ceil(shot.seconds * whole.fps);
   try {
     await new Promise((resolve, reject) => {
       job = {
-        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, resolve, reject,
+        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, measured, resolve, reject,
       };
       job.timer = setInterval(() => {
         try {
@@ -115,6 +116,20 @@ export async function takeFrames({ id, page, from, count, bytes }) {
     });
   }
   if (got === frames) ffmpeg.stdin.end();
+}
+
+// What the page found out about the positions in the 3D scene, see measurePart in public/film/check.js. Only what is needed is kept.
+export function takeMeasured({ id, page, facts }) {
+  if (!job || job.id !== id || job.page !== page) throw problem(409, 'That shot is no longer being drawn.');
+  job.seen = Date.now();
+  const number = (v) => (Number.isFinite(v) ? v : 0);
+  const word = (v) => String(v ?? '').slice(0, 160);
+  const list = (v, most) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').slice(0, most) : []);
+  job.measured?.({
+    moments: number(facts?.moments),
+    found: list(facts?.found, 40).map((x) => ({ at: number(x.at), kind: word(x.kind), who: word(x.who), text: word(x.text), bad: number(x.bad), times: number(x.times) })),
+    doubles: list(facts?.doubles, 12).map((x) => ({ at: number(x.at), who: word(x.who), times: number(x.times) })),
+  });
 }
 
 export function drawingFailed({ id, page, message }) {

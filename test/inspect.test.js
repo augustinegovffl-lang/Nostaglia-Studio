@@ -114,6 +114,50 @@ test('words on the screen and the voice are measured where they are', () => {
   assert.deepEqual(findingsIn(late).timing.items.map((i) => i.n), [1], 'the words of the first scene go on into the second');
 });
 
+// What the page measured in the 3D scene of the town while it drew each scene. found: one list for every scene.
+const inTown = (found = [[], [], []], more = {}) => {
+  const e = video({ town: true, mode: 'town', ...more });
+  e.scenes = e.scenes.map((s, i) => ({ ...s, eyes: null, seen: { drift: null }, measured: found[i] && { moments: 30, found: found[i], doubles: [] } }));
+  return e;
+};
+const fault = (kind, who, bad, times, at = 4.2) => ({ at, kind, who, bad, times, text: `${who} ${kind}` });
+
+test('the town is measured in its own 3D scene, and only what is large and long enough is called a fault', () => {
+  const e = inTown([[], [
+    fault('sliding', 'guests-0-1', 0.26, 30, 4.4), fault('sliding', 'guests-0-2', 0.26, 30), fault('sliding', 'kevin', 0.3, 6, 4.6), // three who glide
+    fault('sliding', 'grandma', 0.18, 1), fault('floating', 'mike', 0.08, 9), fault('collision', 'extra-1+extra-2', 0.1, 9), // too small or too short to be seen
+    fault('camera blocked', 'kevin', 0.8, 2), fault('face not seen', 'kevin', 0.6, 1), // these were wrong whenever somebody looked
+  ], [fault('caption over face', 'cow', 0.5, 12, 6.5), fault('collision', 'mayor+mike', 0.4, 8, 7), fault('floating', 'dad', 0.24, 12, 7.2), fault('frozen', 'chad', 0.7, 2, 8), fault('take', 'kid-1', 1, 1, 6)]]);
+  const all = findingsIn(e);
+  assert.deepEqual(all.feet.items, [{ text: 'Kevin and 2 others slide over the ground without walking at 4.2 seconds.', at: 4.2, scene: 's1', n: 2 }]);
+  assert.deepEqual(['floating', 'touch', 'covers', 'frozen', 'walking'].map((id) => all[id].items.map((i) => i.text).join()), [
+    'Dad floats above the ground at 7.2 seconds.', 'The mayor and Mike stand in each other at 7 seconds.', 'The words cover the face of the cow at 6.5 seconds.', 'Chad is as still as a photo at 8 seconds.',
+    'Somebody in the background jumps in the middle of a shot at 6 seconds.']);
+  assert.ok(all.touch.stops && !all.feet.stops, 'two people in each other keep a video from passing');
+  assert.ok(['feet', 'hands', 'twice', 'gone'].every((id) => all[id].by === 'ruler'));
+  assert.equal(all.covers.items[0].as, 'move', 'the director of the town can only be asked for another idea');
+  // Two scenes of three have faults.
+  const body = (x, f = findingsIn(x)) => scoreOf(x, f).parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === 'body');
+  assert.deepEqual([body(e).points, body(e).of], [2.7, 8]);
+  // Without any, everything that the 3D scene can tell is checked.
+  const good = inTown();
+  const { hook, ...fine } = findingsIn(good);
+  assert.match(hook.items[0].text, /does not give the rule of the town/, 'these lines are from another kind of video');
+  assert.deepEqual(Object.values(fine).filter((f) => f.state === 'found'), []);
+  assert.deepEqual(Object.values(fine).filter((f) => f.state === 'open').map((f) => f.id).sort(), ['ending', 'light', 'place', 'story', 'walking']);
+  assert.deepEqual(['once', 'same', 'things'].map((id) => scoreOf(good, { hook, ...fine }).parts.find((p) => p.id === 'character').criteria.find((c) => c.id === id).points), [5, 3, 2]);
+  // One scene was drawn before the page could measure, so nothing is said about any of them.
+  const old = inTown([[], [], null]);
+  assert.deepEqual(['feet', 'floating', 'touch', 'twice', 'gone', 'hands'].map((id) => findingsIn(old)[id].state), Array(6).fill('open'));
+  assert.equal(body(old).of, 0);
+  // Somebody who is there more than once can be a joke of the story.
+  good.scenes[2].measured.doubles = [{ at: 6, who: 'mayor', times: 9 }];
+  assert.match(findingsIn(good).twice.how, /^The mayor is there 9 times in scene 3/);
+  // And what a person says counts more than all of this.
+  good.scenes[0].review = { state: 'wrong', mistakes: ['move'], note: 'he walks like a robot' };
+  assert.match(findingsIn(good).feet.items[0].text, /You said that something is wrong in scene 1: "he walks like a robot"/);
+});
+
 test('what a person said about a scene counts more than what Gemma sees', () => {
   const twice = [{ what: 'twice', text: 'It sees two mice, and there should be one mouse.' }];
   const e = video();
@@ -183,6 +227,13 @@ test('only what was looked at gives points, and one critical fault outweighs all
   const bare = scoreOf(e, findingsIn({ ...e, scenes: e.scenes.map((s) => ({ ...s, eyes: null })) }), {});
   assert.equal(bare.band, 'open', 'too little of it was checked');
   assert.ok(bare.open.includes('Characters stay the same') && bare.open.includes('Feeling'));
+  // A video is no strong candidate only because it is made well. Somebody has to have judged its story.
+  const town = inTown();
+  const made = scoreOf(town, findingsIn(town));
+  assert.ok(made.percent > 90 && made.of >= 50, JSON.stringify([made.percent, made.of]));
+  assert.equal(made.band, 'made');
+  const known = { ...town, opinion: { story: 1 } };
+  assert.equal(scoreOf(known, findingsIn(known)).band, 'top');
   // Somebody is there twice, and everything else is perfect.
   e.scenes[1].eyes.hints = [{ what: 'twice', text: 'It sees two mice.' }];
   const twice = scoreOf(e, findingsIn(e, { story: STORY }), { story: STORY });
@@ -194,7 +245,7 @@ test('only what was looked at gives points, and one critical fault outweighs all
   assert.ok(mine.of > all.of + 15, `${mine.of} instead of ${all.of}`);
   assert.equal(mine.parts.find((p) => p.id === 'feeling').points, 4, 'six of ten points are gone because it did not touch them');
   // Limits and weights can be changed.
-  assert.equal(scoreOf(e, findingsIn({ ...video() }, { story: STORY }), { story: STORY, limits: { top: 101, small: 80, scenes: 70, enough: 55 } }).band, 'small');
+  assert.equal(scoreOf(e, findingsIn({ ...video() }, { story: STORY }), { story: STORY, limits: { top: 101, small: 80, scenes: 70, enough: 50 } }).band, 'small');
   const heavy = scoreOf(video(), findingsIn(video(), { story: STORY }), { story: STORY, weights: { ...Object.fromEntries(Object.entries(PARTS).map(([id, p]) => [id, p.most])), hook: 25, sound: 0, look: 5 } });
   assert.deepEqual([heavy.parts[0].most, heavy.parts.at(-1).of], [25, 0]);
 });

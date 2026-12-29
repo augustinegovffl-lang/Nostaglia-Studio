@@ -31,12 +31,12 @@ const helps = (f) => !NOT_HERE[f.id];
 export const canMend = (project) => project.scenes.length > 0 && !inOneTake(project) && project.options.kind !== 'own';
 
 // ---------- What is wrong with each scene ----------
-// { [scene id]: [{ id, text, since, wants, sure, stops }] }
+// { [scene id]: [{ id, text, since, wants, as, sure, stops }] }. as: what it is noted as, when that is something else than usual
 export function faultsOf(row) {
   const by = {};
   for (const f of Object.values(row.report.findings)) {
     if (f.state !== 'found') continue;
-    for (const i of f.items) if (i.scene) (by[i.scene] ??= []).push({ id: f.id, text: i.text, since: i.since ?? null, wants: i.wants ?? null, sure: f.sure, stops: CHECKS[f.id].stops === true });
+    for (const i of f.items) if (i.scene) (by[i.scene] ??= []).push({ id: f.id, text: i.text, since: i.since ?? null, wants: i.wants ?? null, ...(i.as && { as: i.as }), sure: f.sure, stops: CHECKS[f.id].stops === true });
   }
   return by;
 }
@@ -72,7 +72,7 @@ export function noteFor(project, scene, faults) {
   const choices = {};
   const since = [];
   for (const f of faults) {
-    const { mistake } = CHECKS[f.id];
+    const mistake = f.as ?? CHECKS[f.id].mistake;
     if (!helps(f) || !mistake || !can.includes(mistake)) continue;
     if (['words', 'cut'].includes(mistake)) {
       // Pressing the same button twice changes nothing.

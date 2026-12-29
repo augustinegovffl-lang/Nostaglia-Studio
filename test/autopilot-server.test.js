@@ -96,7 +96,7 @@ test('the report says what was checked and by whom, and what somebody says goes 
   assert.equal(report.groups.flatMap((g) => g.all).length, 32);
   assert.deepEqual([team.length, mend], [13, 0], 'nothing in it can be put right by making a scene again');
   // Without the listener and the judge too little can be checked, and then there is no number for the whole and nothing in the history.
-  assert.ok(report.of > 10 && report.of < 55 && report.points <= report.of && report.percent === null, `${report.points} of ${report.of}`);
+  assert.ok(report.of > 10 && report.of < 50 && report.points <= report.of && report.percent === null, `${report.points} of ${report.of}`);
   assert.deepEqual([report.band.id, (await call('GET', '/autopilot/videos')).history.length, (await pilot()).done[0].percent], ['open', 0, null]);
   setSetting('limits', { enough: 20 });
   workOutAgain(video);
@@ -155,7 +155,7 @@ test('an experiment from the page: its versions are not in the list of videos, a
   assert.deepEqual([x.state, x.told, x.picked, x.versions.length, x.versions.every((v) => v.url && v.percent === null)], ['done', false, null, 2, true]);
   assert.deepEqual(Object.values(await call('GET', '/projects')).filter((p) => p.id).map((p) => p.id), [video]);
   const chosen = await call('PUT', `/lab/${begun.id}`, { choose: x.versions[1].id, words: 'Calmer' });
-  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 55], [true, 'B', true, true]);
+  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 50], [true, 'B', true, true]);
   assert.equal((await call('GET', '/lab')).experiments.length, 1);
   assert.equal((await call('PUT', `/lab/${begun.id}`, {})).status, 400);
   // The one that somebody likes becomes a video like every other, and the rest stay in the lab.
