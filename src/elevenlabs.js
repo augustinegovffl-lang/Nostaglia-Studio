@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { mayGoOnline, onlyHere } from './alone.js';
+import { mayGoOnline, onlyHere, staysHere } from './alone.js';
 import { dataDir, readJson, writeJson } from './storage.js';
 
 export const MODEL = 'eleven_v4';
@@ -29,7 +29,7 @@ const STOPPED = 'it was stopped';
 
 // What the page may know. Never the key itself. credits: { left, all, resets } as they were after the last take, or null.
 export const elevenStatus = () => ({ ready: !!saved().key, letters: usedThisMonth(), limit: LIMIT, credits: readJson(creditsFile(), null), onlyHere: onlyHere() });
-export const canPerform = () => !!saved().key && !onlyHere();
+export const canPerform = () => !!saved().key && !staysHere('voice');
 // Sean speaks in gaming videos. Augustin's own choice, by ear. He is found by name when the key is added.
 export const seanHere = () => { const { voiceId: id, voiceName: name } = saved(); return id ? { id, name } : null; };
 
@@ -41,7 +41,7 @@ const WRONG = [
 // In plain words, and without anything from the request. signal: somebody pressed Stop. paid: what was asked for has to be paid as soon as
 // it has begun, so nobody hangs up after that.
 async function ask(key, method, url, body, signal, { paid = false } = {}) {
-  mayGoOnline();
+  mayGoOnline('voice');
   for (let turn = 0; ; turn += 1) {
     if (signal?.aborted) throw problem(STOPPED);
     let res;
@@ -121,7 +121,7 @@ const onTheWay = new Map();
 // lively: how freely it acts, from 0 to 1.
 // A take is paid for from the moment it begins. So Stop only ends the waiting: the take still arrives, and the next try finds it.
 export async function perform(text, target, onStop = () => {}, voice = seanHere(), { lively = 0.5, notes = null } = {}) {
-  mayGoOnline();
+  mayGoOnline('voice');
   const { key } = saved();
   if (!key || !voice) throw problem('ElevenLabs is not connected yet');
   const stop = new AbortController();
@@ -161,7 +161,7 @@ export async function sampleOf({ id, name }, target) {
   const found = (await inLibrary(key, name.split(/[\s,]/)[0]).catch(() => [])).find((v) => v.voice_id === id) || await call(key, 'GET', `/v1/voices/${encodeURIComponent(id)}`);
   const url = String(found?.preview_url || '');
   if (!url.startsWith('https://') && !url.startsWith(home())) throw problem('ElevenLabs has no sample of this voice', 404);
-  mayGoOnline();
+  mayGoOnline('voice');
   const res = await fetch(url, { signal: AbortSignal.timeout(30000) }).catch(() => null);
   const sound = res?.ok && Buffer.from(await res.arrayBuffer());
   if (!sound || sound.length > 8e6) throw problem('The sample could not be loaded. Check the internet connection');

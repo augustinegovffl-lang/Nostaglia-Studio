@@ -1,0 +1,122 @@
+// What the Autopilot may do right now: what somebody has set, whether this Mac has room for more work, and what was made and spent so
+// far. Nothing here starts or stops anything. It says what stands in the way, in one sentence.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { claudeStatus } from '../claude.js';
+import { swapUsed, usedMemory } from '../memory.js';
+import { dataDir } from '../storage.js';
+import { isThere, one, setting, setSetting } from './db.js';
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+export const GB = 2 ** 30;
+
+// ---------- What somebody has set ----------
+// manual     nothing starts by itself. Experiments that somebody starts in the AI Lab are still made.
+// copilot    thinks up and makes one piece at a time, and waits for a yes at every important step
+// internal   does all of it alone, up to the limits, and keeps everything on this Mac
+// public     there is nothing behind it, and it can't be switched on
+export const MODES = {
+  manual: { name: 'Manual', about: 'You decide everything. The Autopilot starts nothing by itself.' },
+  copilot: { name: 'Copilot', about: 'The app suggests and makes, and waits for your OK after the idea, the story, the pictures and the video.' },
+  internal: { name: 'Internal Autopilot', about: 'The app thinks up, makes, checks and repairs videos alone, and saves them only on this Mac.' },
+  public: { name: 'Public Autopilot', about: 'Posting to YouTube, Instagram or TikTok. Not built, and locked.', locked: true },
+};
+// daily: finished pieces a day that it starts by itself. retries: how often a step that ran into an error is tried again. minutes: how long
+// one piece may be worked on. keepFree: gigabytes that always stay free. seconds: how long a piece is. long: whether a piece may be longer
+// than a test. dollars: what may be spent in a month. claude, voice: whether paid services may be asked at all.
+export const USUAL = {
+  mode: 'manual', daily: 2, retries: 3, minutes: 180, keepFree: 20, plugged: true, hours: null, seconds: 8, long: false, dollars: 0, claude: false, voice: false,
+  makes: ['cartoon', 'cinematic', 'pov'], wish: '', lab: true,
+};
+const MOST = { daily: 10, retries: 5, minutes: 720, keepFree: 500, dollars: 45 };
+const LEAST = { daily: 1, retries: 0, minutes: 10, keepFree: 5, dollars: 0 };
+export const TEST_SECONDS = 8;
+const LONGEST = 75;
+
+export const settings = () => ({ ...USUAL, ...setting('settings', {}) });
+export function changeSettings(change) {
+  const now = settings();
+  const next = { ...now };
+  for (const [key, most] of Object.entries(MOST)) {
+    if (change[key] === undefined) continue;
+    const n = Number(change[key]);
+    if (change[key] === null || change[key] === '' || !Number.isFinite(n)) throw fail('Type a number.');
+    next[key] = Math.min(most, Math.max(LEAST[key], key === 'dollars' ? Math.round(n * 100) / 100 : Math.round(n)));
+  }
+  for (const key of ['plugged', 'long', 'claude', 'voice', 'lab']) if (change[key] !== undefined) next[key] = change[key] === true;
+  if (change.mode !== undefined) {
+    if (!Object.hasOwn(MODES, change.mode)) throw fail('Choose one of the modes.');
+    if (MODES[change.mode].locked) throw fail('Posting videos is not built and stays switched off.', 403);
+    next.mode = change.mode;
+  }
+  if (change.hours !== undefined) {
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (change.hours !== null && !(time.test(change.hours?.from) && time.test(change.hours?.to) && change.hours.from !== change.hours.to)) throw fail('Choose from when to when it may work.');
+    next.hours = change.hours && { from: change.hours.from, to: change.hours.to };
+  }
+  if (change.makes !== undefined) {
+    const makes = [...new Set(Array.isArray(change.makes) ? change.makes : [])].filter((id) => Object.hasOwn(CAN_MAKE, id));
+    if (!makes.length) throw fail('Choose at least one kind of video.');
+    next.makes = makes;
+  }
+  if (change.wish !== undefined) next.wish = String(change.wish).replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (change.seconds !== undefined) next.seconds = Math.round(Number(change.seconds)) || TEST_SECONDS;
+  // Without a yes to longer videos a piece is a test of a few seconds.
+  next.seconds = next.long ? Math.min(LONGEST, Math.max(TEST_SECONDS, next.seconds)) : TEST_SECONDS;
+  setSetting('settings', next);
+  return next;
+}
+// The kinds of video that it can make without a person. page: its pictures are drawn by the open page of the app.
+export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true } };
+
+// ---------- This Mac ----------
+const ask = (command, args) => new Promise((resolve) => { execFile(command, args, { timeout: 5000 }, (err, out) => resolve(err ? '' : out)); });
+// The three levels of the system itself, which the Activity Monitor shows as green, yellow and red.
+export const pressureIn = (text) => ({ 1: 'normal', 2: 'tight', 4: 'full' }[text.trim()] ?? null);
+export const powerIn = (text) => ({ plugged: /from 'AC Power'/.test(text) ? true : /from 'Battery Power'/.test(text) ? false : null, charge: Number(/(\d+)%/.exec(text)?.[1] ?? NaN) || null });
+let macSays = null; // what the tests put here instead
+export const pretend = (mac) => { macSays = mac; };
+export async function macNow() {
+  if (macSays) return { ...macSays };
+  let dir = dataDir();
+  while (!fs.existsSync(dir)) dir = path.dirname(dir);
+  const { bavail, blocks, bsize } = fs.statfsSync(dir);
+  const mac = process.platform === 'darwin';
+  const [level, swap, power, memory] = mac ? await Promise.all([
+    ask('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']), ask('/usr/sbin/sysctl', ['-n', 'vm.swapusage']), ask('/usr/bin/pmset', ['-g', 'batt']), ask('/usr/bin/vm_stat', []),
+  ]) : ['', '', '', ''];
+  return { free: bavail * bsize, disk: blocks * bsize, pressure: pressureIn(level), swap: swapUsed(swap), used: mac ? usedMemory(memory) : os.totalmem() - os.freemem(), total: os.totalmem(), ...powerIn(power) };
+}
+
+// ---------- What stands in the way ----------
+const minutesOf = (time) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
+// "22:00 to 08:00" goes past midnight.
+export function isWithin({ from, to }, at) {
+  const now = at.getHours() * 60 + at.getMinutes();
+  const [a, b] = [minutesOf(from), minutesOf(to)];
+  return a < b ? now >= a && now < b : now >= a || now < b;
+}
+// Why no work may go on right now: { what, text, minutes }, or null. minutes: when it is worth asking again. busy: something is being made,
+// which fills the memory, so then that is no reason.
+export function whyWait({ keepFree, plugged, hours }, mac, { at = new Date(), busy = false } = {}) {
+  if (mac.free != null && mac.free < keepFree * GB) return { what: 'disk', text: `Only ${Math.floor(mac.free / GB)} GB are free on this Mac, and ${keepFree} GB should always stay free. Make some room, or change that number.`, minutes: 5 };
+  if (plugged && mac.plugged === false) return { what: 'power', text: 'It goes on when the Mac is plugged in.', minutes: 1 };
+  if (hours && !isWithin(hours, at)) return { what: 'hours', text: `It works from ${hours.from} to ${hours.to}.`, minutes: 1 };
+  if (!busy && mac.pressure === 'full') return { what: 'memory', text: 'The memory of this Mac is full right now, so it waits until other apps need less.', minutes: 2 };
+  return null;
+}
+
+const startOf = (what, at = new Date()) => (what === 'day' ? new Date(at.getFullYear(), at.getMonth(), at.getDate()) : new Date(at.getFullYear(), at.getMonth(), 1)).toISOString();
+export const madeToday = (at) => (isThere() ? one("SELECT count(*) AS n FROM jobs WHERE state = 'done' AND origin = 'pilot' AND ended >= ?", startOf('day', at)).n : 0);
+export const spentThisMonth = (at) => (isThere() ? one('SELECT coalesce(sum(dollars), 0) AS dollars, coalesce(sum(credits), 0) AS credits FROM usage WHERE at >= ?', startOf('month', at)) : { dollars: 0, credits: 0 });
+
+// What a job may ask for, see alone.js. As long as nobody allowed it, nothing that costs money or credits.
+export function limitsNow({ dollars, claude, voice } = settings()) {
+  const room = claude && dollars - spentThisMonth().dollars >= claudeStatus().mostUsd;
+  return {
+    why: claude && !room ? 'the spending limit of the Autopilot for this month is reached' : 'the Autopilot only uses what is free',
+    but: [room && 'claude', voice && 'voice'].filter(Boolean),
+  };
+}

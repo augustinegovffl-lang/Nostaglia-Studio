@@ -134,14 +134,17 @@ export function workClock() {
 }
 setInterval(workClock, 5000).unref();
 
-// Long jobs stop if the Mac falls asleep, so hold it awake while work is running.
+// Long jobs stop if the Mac falls asleep, so hold it awake while work is running. who: the queue, or the Autopilot between two of its jobs.
 let awake = null;
-export function keepAwake(on) {
+const needed = new Set();
+export function keepAwake(on, who = 'queue') {
+  if (on) needed.add(who);
+  else needed.delete(who);
   if (process.platform !== 'darwin') return;
-  if (on && !awake) {
+  if (needed.size && !awake) {
     awake = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' });
     awake.on('error', () => {});
-  } else if (!on && awake) {
+  } else if (!needed.size && awake) {
     awake.kill();
     awake = null;
   }
