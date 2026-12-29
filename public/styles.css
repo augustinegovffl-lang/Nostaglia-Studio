@@ -473,7 +473,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .heard audio { margin-top: 0.25rem; }
 .thumbs.named { gap: 0.75rem; }
 .thumbs.named figure { display: grid; gap: 0.1rem; justify-items: start; }
-.thumbs.named img { width: 66px; height: 88px; object-fit: cover; }
+.thumbs.named img { width: 66px; height: 88px; }
 .thumbs.named button { font-size: 0.8rem; }
 .story.earlier li { padding-left: 0; }
 .story.earlier li::before { content: none; }

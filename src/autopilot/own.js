@@ -171,8 +171,9 @@ export async function putStory(me, { text, options, who, liked }) {
 }
 
 // The pictures that every version of a scene of own files begins with, whoever animates it, and the voice, which is the same recording in all of them. Also
-// for the AI Lab. madeUp: somebody has said that nobody in it is a real person.
-export async function readyForAi(id, me, { madeUp }) {
+// for the AI Lab, where the version that is only moved stands next to the others anyway, so nothing needs a twin. madeUp: somebody has said that nobody in it
+// is a real person.
+export async function readyForAi(id, me, { madeUp, twins = true }) {
   const now = () => store.getProject(id);
   if (now().scenes.some((s) => needsSpeech(now(), s))) {
     try {
@@ -188,7 +189,7 @@ export async function readyForAi(id, me, { madeUp }) {
   if (now().animate) return;
   const made = await me.think('Drawing the first pictures for the video AI', async (run, letBy) => {
     const project = now();
-    await prepare(project, { check: letBy, say: (step) => { run.step = step; }, made: madeUp === true });
+    await prepare(project, { check: letBy, say: (step) => { run.step = step; }, made: madeUp === true, twins });
     return project.animate;
   });
   store.saveProject({ ...now(), animate: made });

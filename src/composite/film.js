@@ -96,16 +96,16 @@ export const drawnKey = (project, scene) => { const { sound, ...c } = cleanScene
 export const compositeKey = (project, scene) => fingerprint(drawnKey(project, scene), soundKey(project, scene));
 const jobOf = (project, scene) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: plan, compositionKey: `${project.id} ${scene.id}` }; };
 
-// only: 'things' for everybody without the background, with transparency, and 'place' for the background alone.
+// only: 'things' for everybody without the background, with transparency, and 'place' for the background alone. from, to: only these seconds of it.
 const SEE_THROUGH = ['-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-alpha_bits', '16', '-vendor', 'apl0', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
-export async function drawScene(project, scene, target, { check = () => {}, onProgress = () => {}, only = 'all', measured = null, codec = null, ...wanted } = {}) {
+export async function drawScene(project, scene, target, { check = () => {}, onProgress = () => {}, only = 'all', measured = null, codec = null, from = 0, to = null, ...wanted } = {}) {
   const { width, height, fps, passes } = { ...size(), ...wanted };
   const why = whyNotHere(project, scene);
   if (why) throw fail(why, 409);
-  const seconds = secondsOf(scene);
+  const seconds = (to ?? secondsOf(scene)) - from;
   const clear = only === 'things';
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  await drawClip({ ...jobOf(project, scene), only, clear, passes, seconds, frames: Math.max(1, Math.round(seconds * fps)), fps, first: 0, width, height, ...(clear && { png: true }), measured }, target,
+  await drawClip({ ...jobOf(project, scene), only, clear, passes, seconds, frames: Math.max(1, Math.round(seconds * fps)), fps, first: Math.round(from * fps), width, height, ...(clear && { png: true }), measured }, target,
     { check, onProgress, codec: codec ?? (clear ? SEE_THROUGH : [...await videoCodec('master'), '-pix_fmt', 'yuv420p']) });
   return { seconds, fps };
 }

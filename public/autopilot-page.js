@@ -242,7 +242,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         const both = el('div', { class: 'versions-beside' }, [view('Before', c.before), view('After', c.after)]);
         return el('div', { class: 'changed' }, [both, el('div', {}, [
           el('h4', { textContent: `Scene ${c.n} of "${c.title}"` }), el('p', { textContent: `It had: ${c.what}.` }), c.why ? hint(c.why) : null,
-          hint(c.outcome === 'fixed' ? `Nothing of it was found any more after ${c.try === 1 ? 'one try' : `${c.try} tries`}.` : 'Better than before, but not right yet.'),
+          hint(c.files ? 'The video AI did not get it right in all its tries. So now it is moved from your own files, without AI.' : c.outcome === 'fixed' ? `Nothing of it was found any more after ${c.try === 1 ? 'one try' : `${c.try} tries`}.` : 'Better than before, but not right yet.'),
           c.before.clip && c.after.clip ? button('Play both together', () => together(both)) : null, button('Open this video', () => go(c.project), { class: 'text' }),
         ].filter(Boolean))]);
       }),
@@ -279,7 +279,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       faults.faults.length ? meters(faults.faults.slice(0, 8).map((f) => ({ name: f.name, share: f.n / f.of, text: `${f.n} of ${f.of}` })), { label: 'What goes wrong most often' }) : hint('Nothing yet.'),
       faults.faults.length ? hint(`Counted at the first look at ${many(faults.of, 'video')}, before anything was repaired.`) : null,
       helped.length ? el('h3', { textContent: 'What helped against it' }) : null,
-      helped.length ? el('ul', { class: 'plain-list' }, helped.map((h) => el('li', { textContent: `${h.name}: making the ${{ words: 'plan', picture: 'picture', clip: 'clip', sheet: 'picture of the character', voice: 'voice', cut: 'cut' }[h.step] ?? h.step} again helped ${h.n} of ${h.of} times.` }))) : null,
+      helped.length ? el('ul', { class: 'plain-list' }, helped.map((h) => el('li', { textContent: h.step === 'files' ? `${h.name}: moving your own files instead of filming with the AI helped ${h.n} of ${h.of} times.` : `${h.name}: making the ${{ words: 'plan', picture: 'picture', clip: 'clip', sheet: 'picture of the character', voice: 'voice', cut: 'cut' }[h.step] ?? h.step} again helped ${h.n} of ${h.of} times.` }))) : null,
       won.length ? el('h3', { textContent: 'What won in the AI Lab' }) : null,
       won.length ? el('ul', { class: 'plain-list' }, won.slice(0, 6).map((w) => el('li', { textContent: `${w.label}: ${w.n} of ${w.of}` }))) : null,
       el('h3', { textContent: 'You and the app' }),

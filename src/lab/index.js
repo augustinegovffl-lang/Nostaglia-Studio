@@ -216,7 +216,7 @@ const shared = {
       await mend(id, me, { see: seePictures(id, me), most: Math.min(2, wants.tries ?? 2), job: me.job.id, aside: false });
     }
     if (shares === 'film') await me.run(id, { kind: 'video' });
-    if (x.variable === 'way') await readyForAi(id, me, { madeUp: wants.madeUp === true });
+    if (x.variable === 'way') await readyForAi(id, me, { madeUp: wants.madeUp === true, twins: false });
     return { shares, lines };
   },
 };
@@ -384,7 +384,7 @@ const tidy = {
       const row = inspectionOf(v.inspection);
       const first = { id: row.id, file: row.file, percent: row.report.score.percent, stops: row.critical, band: row.band, faults: faultsOf(row) };
       const see = seeFilm(v.project, me, { job: me.job.id, experiment: x.id });
-      const after = await mend(v.project, me, { see, first, most: Math.min(3, me.job.wants.tries ?? 3), job: me.job.id });
+      const after = await mend(v.project, me, { see, first, most: Math.min(3, me.job.wants.tries ?? 3), job: me.job.id, twins: false });
       if (after.rounds) { const final = await settle(v.project, me, { see, last: after, first }); repaired = { file: final.file, percent: final.percent, before: first.percent, stuck: after.stuck }; }
     }
     edit('experiments', x.id, { state: 'done' });

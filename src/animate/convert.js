@@ -17,6 +17,7 @@ import { cleanFrame, setBase } from '../scene-maker.js';
 import { newId } from '../storage.js';
 import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
 import { makeLooks } from './looks.js';
+import { drawTwin } from './twin.js';
 import { inWords } from './words.js';
 
 const round = (n) => Math.round(n * 100) / 100;
@@ -65,7 +66,8 @@ function partsOf(project) {
 }
 // Draws the pictures, and brings along how everybody looks. It is kept with the video until that is turned into one for the video model. This needs
 // the whole Mac, so whoever calls it has waited for their turn, see takeTurn in runs.js. made: somebody has said that nobody in it is a real person.
-export async function prepare(project, { check = () => {}, say = () => {}, made = false } = {}) {
+// twins: whether the app draws the clips itself as well, see twin.js.
+export async function prepare(project, { check = () => {}, say = () => {}, made = false, twins = true } = {}) {
   const dir = mediaDir(project.id);
   fs.mkdirSync(dir, { recursive: true });
   const parts = partsOf(project);
@@ -82,6 +84,12 @@ export async function prepare(project, { check = () => {}, say = () => {}, made 
     }
     // When nobody can look at the picture, it counts as one of somebody real, to be on the safe side.
     faces[file] = (await lookAtPicture(path.join(dir, file)))?.face !== false;
+  }
+  const alone = twins ? parts.filter((p) => p.of === 1) : [];
+  for (const [i, p] of alone.entries()) {
+    check();
+    say(`Moving your files by themselves, scene ${i + 1} of ${alone.length}, in case the video AI gets it wrong`);
+    p.twin = await drawTwin(project, p, { check });
   }
   // How everybody looks: the pictures of the library, or one out of the file that stands in the scene.
   const holder = { id: project.id, uses: [] };
@@ -149,6 +157,7 @@ export function letTheAi(project, way, { dry = false } = {}) {
       fs.copyFileSync(path.join(dir, p.first), path.join(dir, crop));
       setBase(project, scene, { whole: p.first, crop, frame: cleanFrame(), face: faces[p.first] !== false, ...(made && { made: true }) });
     }
+    if (p.twin) m.twin = { file: p.twin, seconds: scene.durationSec, begins: m.base.crop };
     if (way === 'hybrid') {
       const file = p.last.replace('whole-', 'goal-');
       fs.copyFileSync(path.join(dir, p.last), path.join(dir, file));

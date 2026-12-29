@@ -199,7 +199,7 @@ export function beforeAndAfter(most = 12) {
   return all("SELECT * FROM repairs WHERE outcome IN ('fixed', 'better') ORDER BY at DESC LIMIT 60").flatMap((r) => {
     const project = store.getProject(r.project);
     const [before, after] = project ? [side(r.project, r.before), side(r.project, r.after)] : [];
-    return before && after ? [{ id: r.id, at: r.at, project: r.project, title: project.title, n: r.n, what: r.what, why: r.why, outcome: r.outcome, try: r.try, before, after }] : [];
+    return before && after ? [{ id: r.id, at: r.at, project: r.project, title: project.title, n: r.n, what: r.what, why: r.why, outcome: r.outcome, try: r.try, ...(r.step === 'files' && { files: true }), before, after }] : [];
   }).slice(0, most);
 }
 

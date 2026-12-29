@@ -15,13 +15,18 @@ const { dir, tools, comfy, call, ok, over, add } = await ownLibrary(test, {
     { title: 'Room for two', picture: 'Moss sits on the low wall of a flat roof, very close. The red lantern stands between Moss and me.', motion: 'Moss moves over to make room. Wind over the roof.', direct: { face: 'surprised', then: 'happy', eyes: 'me', body: 'nod', camera: 'kneel', hands: 'none' }, line: 'Is that seat for me?' },
   ],
 });
-const { one } = await import('../src/autopilot/db.js');
+const { all, one } = await import('../src/autopilot/db.js');
+const { mend } = await import('../src/autopilot/mend.js');
+const { twinOf } = await import('../src/animate/twin.js');
+const { probe } = await import('../src/film.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
 const { needProfile } = await import('../src/library.js');
-const { currentClip } = await import('../src/media.js');
+const { currentClip, mediaDir } = await import('../src/media.js');
+const { runFor } = await import('../src/runs.js');
 const { needMotion } = await import('../src/motions.js');
 const { keepWorked } = await import('../src/motions-worked.js');
-const { getProject, projectDir } = await import('../src/storage.js');
+const store = await import('../src/storage.js');
+const { getProject, projectDir } = store;
 const who = await add('moss', 'pebble', 'lamp', 'hill');
 
 const settings = (change) => ok('PUT', '/api/autopilot/settings', change);
@@ -133,6 +138,62 @@ test('a finished scene of somebody\'s own files is filmed by the video AI as a v
   const given = comfy.log.filter((prompt) => Object.values(prompt).some((n) => n.inputs.num_frames)).map((prompt) => Object.values(prompt).filter((x) => x.class_type === 'LoadImage').length);
   assert.deepEqual([given, comfy.log.length], [[2, 2, 1, 1], 4], 'only filmed, between two pictures or after one, and nothing is painted');
   assert.equal(fs.readFileSync(file, 'utf8'), before);
+  [filmed] = made.map((p) => p.id);
+});
+let filmed = null; // the one in which both work together
+
+test('what the video AI never gets right is moved from the files instead, and a person can still choose', { skip: noBrowser }, async () => {
+  const now = () => getProject(filmed);
+  const [first, second] = now().scenes.map((s) => s.id);
+  const clip = (n = 0) => currentClip(now(), now().scenes[n]);
+  // The app moved the same seconds by itself while it drew the pictures for the video AI.
+  for (const s of now().scenes) {
+    const twin = twinOf(now(), s);
+    assert.ok(twin, `scene ${s.title} has one`);
+    const { seconds, fps } = await probe(path.join(mediaDir(filmed), twin.file));
+    assert.ok(Math.abs(seconds - s.durationSec) < 0.05 && Math.round(fps) === 24, `${seconds} s at ${fps}`);
+  }
+  const said = { id: 'twice', text: 'It sees two.', since: null, wants: null, sure: 0.9, stops: true };
+  const hands = () => { const h = { kept: null, told: [], keep(part) { h.kept = structuredClone(part); return h.kept; }, note: (text) => h.told.push(text), check() {}, may: () => false, run: (id, what) => runFor(id, { ...what, auto: 'test' }) }; return h; };
+  comfy.log.length = 0;
+  const seen = [];
+  const see = async () => { seen.push(clip().twin === true); return { id: null, file: 'x', percent: 50, stops: 0, faults: clip().twin ? {} : { [first]: [said] } }; };
+  const h = hands();
+  const end = await mend(filmed, h, { see });
+  assert.deepEqual([end.rounds, end.stuck, seen], [4, [], [false, false, false, false, true]], 'three tries of the video AI, and then the files');
+  assert.deepEqual(comfy.log.map((prompt) => Object.values(prompt).filter((x) => x.class_type === 'LoadImage').length), [2, 2, 2], 'only filmed: nothing paints over a picture that came out of somebody\'s own files');
+  assert.deepEqual(all('SELECT try, step FROM repairs WHERE project = ? ORDER BY at, try', filmed).map((r) => r.step), ['clip', 'words', 'words', 'files']);
+  assert.ok(h.told.some((t) => /^The video AI did not get scene 1 right in 3 tries\. So I look whether it is better when your files are only moved, without AI\.$/.test(t)), h.told.join('\n'));
+  assert.ok(h.told.includes('Scene 1 is right now. It is moved from your own files now, without AI.'), h.told.join('\n'));
+  assert.deepEqual(all('SELECT try, step, outcome FROM repairs WHERE project = ? ORDER BY at, try', filmed).at(-1), { try: 4, step: 'files', outcome: 'fixed' });
+  // It waits next to the best one of the video AI, because only a person says yes.
+  const said1 = now().review[first];
+  assert.deepEqual([said1.state, said1.by, said1.before.clip === clip().file, clip().twin], ['again', 'autopilot', false, true]);
+  assert.equal(now().exports[0].film, true);
+  const scenes = async () => (await ok('GET', `/api/projects/${filmed}`)).review.scenes;
+  assert.deepEqual((await scenes()).map((s) => s.twin), ['is', 'can']);
+
+  // Somebody likes the one of the video AI better, and then changes their mind.
+  const review = `/api/projects/${filmed}/review`;
+  await ok('POST', review, { sceneId: first, state: 'kept', old: true });
+  assert.equal(clip().twin, undefined);
+  await ok('POST', review, { sceneId: first, state: 'files' });
+  assert.deepEqual([now().review[first].state, now().review[first].by, clip().twin, (await scenes())[0].before.clip.endsWith(said1.before.clip)], ['again', undefined, true, true]);
+  assert.equal((await call('POST', review, { sceneId: first, state: 'files' })).status, 409, 'it is there already');
+  await ok('POST', review, { sceneId: first, state: 'kept' });
+  assert.equal(clip().twin, true);
+
+  // When it isn't better either, the one of the video AI comes back, and the scene waits for a person.
+  const mine = clip(1).file;
+  store.saveProject({ ...now(), review: { ...now().review, [second]: { state: 'wrong', mistakes: ['twice'], choices: {}, note: '', tried: ['clip', 'words', 'words'], by: 'autopilot', at: new Date().toISOString() } } });
+  const after = await mend(filmed, hands(), { see: async () => ({ id: null, file: 'x', percent: 50, stops: 0, faults: { [second]: [said] } }) });
+  assert.deepEqual([after.rounds, after.stuck, clip(1).file, now().review[second].state], [1, [2], mine, 'wrong']);
+
+  // A scene that has another length or begins with another picture by now has none any more.
+  const other = structuredClone(now());
+  other.scenes[0].durationSec -= 1;
+  other.media[second].base.crop = 'base-another.png';
+  assert.deepEqual(other.scenes.map((s) => twinOf(other, s)), [null, null]);
 });
 
 test('the AI thinks up a story with somebody who has only one file, paints it after that and films it', { skip: noBrowser }, async () => {
