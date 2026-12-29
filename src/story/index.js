@@ -4,7 +4,7 @@
 //   compareScripts([{ id, mode, lines, … }])   what is different between versions, and which one is stronger
 // The points say how much of the craft is there. They never say how many people will watch: nobody has watched it yet.
 import { alike, content, howMany, plain, shared } from '../production/words.js';
-import { isNarration, QUESTIONS } from './opening.js';
+import { isNarration, QUESTIONS, realOpenings } from './opening.js';
 import { cleanLines, KINDS, kindOf, VERSION, WHOLE } from './rules.js';
 
 export { KINDS, MOST, VERSION } from './rules.js';
@@ -163,10 +163,11 @@ export const outOf = (check) => check.parts.reduce((n, p) => n + p.of, 0);
 export const forWriter = (check) => check.findings.map((f) => ({ text: `${f.text}${f.line === null ? '' : ` (line ${f.line + 1})`} ${f.fix}`, short: false }));
 
 // ---------- Which opening ----------
-// The one that the story has now is among them, so a new one has to be better than that.
+// The one that the story has now is among them, so a new one has to be better than that. What is no other first line for this story is left
+// out, see realOpenings, so there can be fewer than were given.
 export function rankOpenings({ lines: given, ...script }, openings) {
   const lines = cleanLines(given);
-  const all = [{ text: lines[0]?.text ?? '', now: true }, ...openings.map((text) => ({ text, now: false }))];
+  const all = [{ text: lines[0]?.text ?? '', now: true }, ...realOpenings({ mode: script.mode, lines: lines.map((l) => l.text) }, openings).map((text) => ({ text, now: false }))];
   const ranked = all.map((o) => {
     const { parts, findings } = checkScript({ ...script, lines: [{ ...lines[0], text: o.text }, ...lines.slice(1)] });
     const hook = parts.find((p) => p.id === 'hook');

@@ -59,7 +59,7 @@ The example of the nervous delivery cat on the start page brings a finished stor
 
 "Check a script" at the top looks at the words of a story before the Mac spends hours on it. It is free, needs no AI model and works
 without Claude. It gives at most 15 of the 100 points of a finished video, because words alone show no more: 6 for the opening, 4 for the
-story and 5 for the pace. Every kind of video has its own rules, in `src/story/`. "Think up other first lines" asks the free writer.
+story and 5 for the pace. Every kind of video has its own rules, in `src/story/`. "Think up other first lines" asks the free writer. Lines that it only copied from the story, that are about something else or that give the ending away are left out, so sometimes fewer than five come back.
 
 What it can and can't do, measured on seven good town stories that were damaged on purpose (`test/story.test.js` keeps the main cases):
 

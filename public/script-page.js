@@ -55,7 +55,7 @@ export function scriptWindow(box, { start, modes, check, openings }) {
   };
   const think = () => busy('The free writer on your Mac is thinking. This takes a minute or two.', async () => {
     const { openings: all } = await openings(script());
-    others.replaceChildren(el('h3', { textContent: 'First lines' }), small('The one you have now is among them. Read them aloud and trust your ear more than the points.'), el('ul', {}, all.map((o) => el('li', {}, [
+    others.replaceChildren(el('h3', { textContent: 'First lines' }), small(all.length > 1 ? 'The one you have now is among them. Read them aloud and trust your ear more than the points.' : 'This time nothing usable came back: it only repeated lines of the story or told about something else. Try once more.'), el('ul', {}, all.map((o) => el('li', {}, [
       `“${o.text}” `, el('span', { class: 'hint', textContent: `${o.points} of ${o.of}${o.now ? ', the one you have now' : ''} ` }), ...(o.now ? [] : [el('button', { type: 'button', class: 'text', textContent: 'Try this one', onclick: () => use(o.text) })]),
     ]))));
   });
