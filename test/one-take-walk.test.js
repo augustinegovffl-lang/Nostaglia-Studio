@@ -15,6 +15,7 @@ const { createServer } = await import('../server.js');
 const { aimPrompt, looksOf, storyOf, wordsFor } = await import('../src/one-take-story.js');
 const { inWords, judgeClip } = await import('../src/clip-check.js');
 const { looksRight, paintAim } = await import('../src/key-pictures.js');
+const { colourLike } = await import('../src/pixels.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -215,6 +216,21 @@ test('a painting from another spot is painted again, and the light of the evenin
   } finally {
     // The other tests film without anything that looks at the clips.
     fs.rmSync(python);
+  }
+});
+
+test('the evening also comes back when the view was painted a little larger, and nothing in it gets misty', async () => {
+  const evening = draw('dusk', '1008x1792', '0x402018', ['0xe08030', 0, 0, 1008, 700], ['0xb04020', 0, 120, 700, 60], ['0xa03828', 260, 300, 748, 70], ['0x503048', 0, 620, 1008, 120],
+    ['0x2838a0', 420, 520, 200, 90], ['0xd89878', 430, 610, 180, 190], ['0x101010', 660, 560, 40, 420], ['0x206038', 400, 800, 260, 160],
+    ['0x901818', 60, 960, 948, 460], ['0x141418', 640, 1260, 320, 320], ['0xa0a0b0', 730, 1350, 140, 140]);
+  const [larger, day, now] = ['larger', 'larger-day', 'larger-now'].map((name) => path.join(dir, `${name}.png`));
+  ff('-i', evening, '-vf', 'scale=1050:-2,crop=1008:1792:30:10', '-frames:v', '1', larger);
+  ff('-i', larger, '-vf', 'eq=gamma=1.7:saturation=0.6', '-frames:v', '1', day);
+  await colourLike(day, evening, now, { width: 1008, height: 1792 }, 0.12);
+  for (const [what, x, y] of [['sky', 880, 60], ['cloud', 300, 135], ['cap', 520, 555], ['face', 520, 700], ['jumper', 510, 870], ['door', 200, 1100], ['tyre', 670, 1300], ['rim', 790, 1420], ['road', 200, 1650]]) {
+    const [right, pale, is] = [larger, day, now].map((file) => colourAt(file, 0, x, y));
+    assert.ok(pale.some((v, i) => Math.abs(v - right[i]) > 25), `${what} was pale: ${pale}`);
+    assert.ok(is.every((v, i) => Math.abs(v - right[i]) < 16), `${what}: ${is} is not ${right}`);
   }
 });
 

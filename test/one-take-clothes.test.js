@@ -176,6 +176,26 @@ test('in new clothes the hero keeps the face from the film, and nothing of the o
   assert.equal(fs.existsSync(path.join(dir, 'none.png')), false);
 });
 
+test('no edge shows in the sky around a head that was put in, although that sky was a little lighter', async () => {
+  const s = '504x896';
+  const head = (skin) => [[skin, 200, 200, 100, 100], ['0x101010', 225, 235, 14, 14], ['0x101010', 265, 235, 14, 14], ['0xc02020', 195, 170, 110, 40], ['0x208040', 180, 300, 140, 200]];
+  const film = draw('dusk', s, '0xd07028', ...head('0xe0b090'));
+  // The cut goes around a tall hat that is new, and takes a little of its sky along.
+  const other = draw('lighter-dusk', s, '0xd7772f', ...head('0xe8b898'), ['0x501010', 235, 272, 30, 14], ['0x3020a0', 195, 110, 110, 114]);
+  const target = path.join(dir, 'no-edge.png');
+  assert.equal(await keepHead(film, other, target, { x: 200 / 504, y: 200 / 896, w: 100 / 504, h: 100 / 896 }, { width: 504, height: 896 }), true);
+  const { stdout } = spawnSync('ffmpeg', ['-v', 'error', '-i', target, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 });
+  let [sky, off] = [0, 0];
+  for (let y = 0; y < 296; y += 1) for (let x = 0; x < 504; x += 1) {
+    if (x > 191 && x < 309 && y > 106) continue;
+    sky += 1;
+    if ([0xd0, 0x70, 0x28].some((v, c) => Math.abs(stdout[(y * 504 + x) * 3 + c] - v) > 3)) off += 1;
+  }
+  assert.ok(off < sky * 0.001, `${off} of ${sky} spots of the sky are lighter`);
+  assert.ok(colourAt(target, 240, 268)[0] < 0xb0, 'the new mouth');
+  assert.ok(colourAt(target, 240, 140)[2] > 0x80, 'the hat');
+});
+
 // ---------- Filming ----------
 // A stand-in for the two parts that look at clips. For every look it takes the next answer: how far the clothes are from the right ones,
 // 'two' for a second person, 'no can' for a painted picture without anything new in it, 'other' when the clothes become others in a clip,

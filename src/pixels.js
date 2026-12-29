@@ -226,7 +226,7 @@ export async function colourLike(picture, reference, target, size = USUAL, reach
   const [w, h] = [Math.round(size.width / s), Math.round(size.height / s)];
   const n = w * h;
   const r = Math.max(2, Math.round(reach * w));
-  const [pixels, from, to] = await Promise.all([read(picture, size), read(picture, { width: w, height: h }), read(reference, { width: w, height: h })]);
+  const [pixels, from, there] = await Promise.all([read(picture, size), read(picture, { width: w, height: h }), read(reference, { width: w, height: h })]);
   // The mean of everything around a spot, found from sums, so it takes as long for a large window as for a small one.
   const sums = new Float64Array((w + 1) * (h + 1));
   const around = (values) => {
@@ -238,23 +238,31 @@ export async function colourLike(picture, reference, target, size = USUAL, reach
     }
     return out;
   };
-  const weight = sameThere(from, to, { width: w, height: h });
+  const { to, known } = laidOn(from, there, { width: w, height: h });
+  const weight = sameThere(from, to, { width: w, height: h }).map((v, i) => v * known[i]);
   const much = around(weight);
-  const mean = (values) => around(values.map((v, i) => v * weight[i])).map((v, i) => v / much[i]);
+  // Where hardly anything is the same, what is true for the whole picture counts.
+  const FEW = 0.05;
+  const total = weight.reduce((sum, v) => sum + v, 0);
+  const mean = (values) => {
+    const own = values.map((v, i) => v * weight[i]);
+    const all = (FEW * own.reduce((sum, v) => sum + v, 0)) / total;
+    return around(own).map((v, i) => (v + all) / (much[i] + FEW));
+  };
   const one = (p, c) => Float32Array.from({ length: n }, (_, i) => p[i * 3 + c]);
   const [g, q] = [from, to].map((p) => [0, 1, 2].map((c) => one(p, c)));
   const [mg, mq] = [g.map(mean), q.map(mean)];
   const spread = [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]].map(([a, b]) => mean(g[a].map((v, i) => v * g[b][i])).map((v, i) => v - mg[a][i] * mg[b][i]));
   const shared = q.map((to, k) => g.map((v, a) => mean(v.map((x, i) => x * to[i])).map((x, i) => x - mg[a][i] * mq[k][i])));
   // For every spot, how much red, green and blue of the picture goes into every colour of the result, and what is added.
-  const EVEN = 40; // the smallest differences in an even area say nothing
+  const EVEN = 40; // the smallest differences in an even area say nothing, so they stay as they are painted
   const mix = [0, 1, 2].map(() => [0, 1, 2, 3].map(() => new Float32Array(n)));
   for (let i = 0; i < n; i += 1) {
     const [a, b, c, d, e, f] = spread.map((v, k) => v[i] + ([0, 3, 5].includes(k) ? EVEN : 0));
     const inverse = [d * f - e * e, c * e - b * f, b * e - c * d, a * f - c * c, b * c - a * e, a * d - b * b];
     const all = a * inverse[0] + b * inverse[1] + c * inverse[2];
     for (let k = 0; k < 3; k += 1) {
-      const [x, y, z] = [shared[k][0][i], shared[k][1][i], shared[k][2][i]];
+      const [x, y, z] = [0, 1, 2].map((j) => shared[k][j][i] + (j === k ? EVEN : 0));
       const parts = [inverse[0] * x + inverse[1] * y + inverse[2] * z, inverse[1] * x + inverse[3] * y + inverse[4] * z, inverse[2] * x + inverse[4] * y + inverse[5] * z];
       let rest = mq[k][i];
       for (const j of [0, 1, 2]) { const v = parts[j] / all; mix[k][j][i] = v; rest -= v * mg[j][i]; }
@@ -272,6 +280,50 @@ export async function colourLike(picture, reference, target, size = USUAL, reach
     }
   }
   await write(out, target, size);
+}
+// A painting can show the view a little larger than the picture it was painted on, or a little beside it. This lays that picture on the
+// painting, so that every spot is compared with the same spot of the place. known: 1 where there is something of it.
+function laidOn(picture, reference, { width, height }) {
+  // Only shapes count, however light or dark they are.
+  const shapes = (p, k) => {
+    const [w, h] = [Math.floor(width / k), Math.floor(height / k)];
+    const grey = new Float32Array(w * h);
+    for (let y = 0; y < h * k; y += 1) for (let x = 0; x < w * k; x += 1) { const i = (y * width + x) * 3; grey[(y / k | 0) * w + (x / k | 0)] += (p[i] * 0.4 + p[i + 1] * 0.4 + p[i + 2] * 0.2) / (k * k); }
+    const [m, mm] = [grey, grey.map((v) => v * v)].map((v) => soften(v, w, h, Math.round(w / 14), 1));
+    return { w, h, v: grey.map((v, i) => (v - m[i]) / Math.sqrt(mm[i] - m[i] ** 2 + 9)) };
+  };
+  const like = (a, b, zoom, dx, dy) => {
+    let [sum, all] = [0, 0];
+    for (let y = 0; y < a.h; y += 1) {
+      const v = Math.round((y - a.h / 2 - dy) / zoom + a.h / 2);
+      if (v < 0 || v >= a.h) continue;
+      for (let x = 0; x < a.w; x += 1) { const u = Math.round((x - a.w / 2 - dx) / zoom + a.w / 2); if (u >= 0 && u < a.w) { sum += a.v[y * a.w + x] * b.v[v * a.w + u]; all += 1; } }
+    }
+    return sum / all;
+  };
+  const look = (k, zooms, xs, ys) => {
+    const [a, b] = [shapes(picture, k), shapes(reference, k)];
+    const still = like(a, b, 1, 0, 0);
+    let best = { like: still + 0.02, zoom: 1, dx: 0, dy: 0 };
+    for (const zoom of zooms) for (const dx of xs) for (const dy of ys) { const v = like(a, b, zoom, dx, dy); if (v > best.like) best = { like: v, zoom, dx, dy }; }
+    return best;
+  };
+  const range = (from, to, step = 1) => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
+  const rough = look(6, range(0.86, 1.16, 0.02), range(-4, 4), range(-6, 6));
+  const fine = rough.zoom === 1 && !rough.dx && !rough.dy ? look(2, range(0.99, 1.01, 0.01), range(-3, 3), range(-3, 3)) : look(2, range(rough.zoom - 0.01, rough.zoom + 0.01, 0.005), range(rough.dx * 3 - 2, rough.dx * 3 + 2), range(rough.dy * 3 - 2, rough.dy * 3 + 2));
+  const [zoom, dx, dy] = [fine.zoom, fine.dx * 2, fine.dy * 2];
+  const to = new Float32Array(width * height * 3);
+  const known = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const [u, v] = [(x - width / 2 - dx) / zoom + width / 2, (y - height / 2 - dy) / zoom + height / 2];
+    const i = y * width + x;
+    known[i] = u >= 0 && v >= 0 && u <= width - 1 && v <= height - 1 ? 1 : 0;
+    const [a, b] = [Math.min(width - 1.001, Math.max(0, u)), Math.min(height - 1.001, Math.max(0, v))];
+    const [x0, y0] = [a | 0, b | 0];
+    const at = (y0 * width + x0) * 3;
+    for (let c = 0; c < 3; c += 1) to[i * 3 + c] = (reference[at + c] * (1 - a + x0) + reference[at + 3 + c] * (a - x0)) * (1 - b + y0) + (reference[at + width * 3 + c] * (1 - a + x0) + reference[at + width * 3 + 3 + c] * (a - x0)) * (b - y0);
+  }
+  return { to, known };
 }
 // The same, softly: 1 where two pictures show the same, and next to nothing where something is new, or right beside it.
 function sameThere(from, to, size) {
@@ -405,7 +457,7 @@ export async function keepHead(picture, before, target, face, size = USUAL) {
   const { width: W, height: H } = size;
   const [now, was] = await Promise.all([read(picture, size), read(before, size)]);
   const around = { x: (face.x + face.w / 2) * W, y: (face.y + face.h / 2) * H, wide: face.w * W, high: face.h * H };
-  const { right, down, scale, reach, seam } = bestCut(now, was, around, size);
+  const { right, down, scale, reach, seam, apart } = bestCut(now, was, around, size);
   if (seam > SHOWS) return false;
 
   // How far every spot of the new picture is from the middle of the face, as large as it was before.
@@ -417,6 +469,8 @@ export async function keepHead(picture, before, target, face, size = USUAL) {
     if (Math.hypot(dx, dy) <= reach(dx, dy)) mask[y * half.width + x] = 1;
   }
   const soft = soften(mask, half.width, half.height, 1, 2);
+  const quarter = { width: W / 4, height: H / 4 };
+  const hardly = membrane(quarter, (x, y) => { const [dx, dy] = back(x * 4 + 2, y * 4 + 2); return Math.hypot(dx, dy) <= reach(dx, dy) ? null : apart(dx, dy); });
   const out = Buffer.from(now);
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
     const m = between(soft, half, x, y, size);
@@ -426,11 +480,41 @@ export async function keepHead(picture, before, target, face, size = USUAL) {
     const [a, b, i, o] = [px % 1, py % 1, ((py | 0) * W + (px | 0)) * 3, (y * W + x) * 3];
     for (let c = 0; c < 3; c += 1) {
       const head = (was[i + c] * (1 - a) + was[i + 3 + c] * a) * (1 - b) + (was[i + W * 3 + c] * (1 - a) + was[i + W * 3 + 3 + c] * a) * b;
-      out[o + c] = Math.round(now[o + c] * (1 - m) + head * m);
+      out[o + c] = Math.min(255, Math.max(0, Math.round(now[o + c] * (1 - m) + (head + between(hardly[c], quarter, x, y, size)) * m)));
     }
   }
   await write(out, target, size);
   return true;
+}
+
+// Even where the two pictures look alike, one is a few levels lighter, and in an evening sky the cut would show as an edge. So the head
+// takes on what differs along the cut, and that evens out towards its middle, like a skin that is stretched over a frame.
+// apart: null inside, and outside how much the new picture is lighter than the old one, in each colour.
+function membrane({ width, height }, apart) {
+  const MOST = 12; // more than that isn't light, but something that ends at the cut
+  const fields = [0, 1, 2].map(() => new Float32Array(width * height));
+  const inside = [];
+  const known = new Uint8Array(width * height);
+  const edge = [0, 0, 0, 0];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    const off = apart(x, y);
+    if (off === null) { inside.push(i); known[i] = 1; } else if (off) { known[i] = 1; fields.forEach((f, c) => { f[i] = Math.min(MOST, Math.max(-MOST, off[c])); }); }
+  }
+  const beside = (i) => [[i % width > 0, i - 1], [i % width < width - 1, i + 1], [i >= width, i - width], [i < width * (height - 1), i + width]].filter(([there, j]) => there && known[j]).map(([, j]) => j);
+  const next = inside.map(beside);
+  const isIn = new Set(inside);
+  for (const list of next) for (const j of list) if (!isIn.has(j)) { edge[3] += 1; fields.forEach((f, c) => { edge[c] += f[j]; }); }
+  for (const [c, f] of fields.entries()) {
+    for (const i of inside) f[i] = edge[c] / (edge[3] || 1);
+    for (let round = 0; round < 200; round += 1) for (let k = 0; k < inside.length; k += 1) {
+      const list = next[k];
+      let sum = 0;
+      for (let j = 0; j < list.length; j += 1) sum += f[list[j]];
+      if (list.length) f[inside[k]] += 1.85 * (sum / list.length - f[inside[k]]);
+    }
+  }
+  return fields;
 }
 
 // The line around the face on which the two pictures differ least. The new body may be a little further on or larger, so the head is also
@@ -488,7 +572,12 @@ function bestCut(now, was, { x: cx, y: cy, wide, high }, size) {
     const [near, far] = range(dx / r, dy / r);
     return near + (far - near) * found.line[Math.floor((Math.atan2(dy, dx) / (2 * Math.PI)) * TURNS + TURNS + 0.5) % TURNS];
   };
-  return { ...found, reach };
+  // How much lighter the new picture is beside the head, at a spot that is so far from the middle of the face.
+  const apart = (dx, dy) => {
+    const [before, after] = [colour(b, cx + dx, cy + dy), colour(a, cx + found.right + dx * found.scale, cy + found.down + dy * found.scale)];
+    return before && after && after.map((v, c) => v - before[c]);
+  };
+  return { ...found, reach, apart };
 }
 
 // Between the fingers and along the can, scraps of the pale wall can stay in the cut-out. Under a sunset they shine white. They take the
