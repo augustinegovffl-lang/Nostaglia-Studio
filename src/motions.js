@@ -103,7 +103,7 @@ export function motionFrom(reading, { from = 0, to = reading.frames / FPS } = {}
   const deg = 180 / Math.PI;
   const flat = walk.map(([x, y, zoom, roll]) => [round(Math.max(-0.6, 1 - 1 / zoom)), round(Math.atan(-x / FOCUS) * deg, 100), round(Math.atan(-y / FOCUS) * deg, 100), 0, round(-roll, 100)]);
   // Better than the move of the picture: where the eyes really were, when that could be worked out for this part.
-  const real = reading.way && reading.way.sure >= 0.7 && a >= reading.way.from && b <= reading.way.from + reading.way.eyes.length ? reading.way.eyes.slice(a - reading.way.from, b - reading.way.from) : null;
+  const real = reading.way && reading.way.sure >= 0.7 && a >= reading.way.from && b <= reading.way.from + reading.way.eyes.length ? calm(reading.way.eyes.slice(a - reading.way.from, b - reading.way.from)) : null;
   const eyes = real ? seenFrom(real) : flat;
   // How fast everything goes, in widths a second, the steps left out.
   const [sx, sy, sz] = [0, 1, 2].map((k) => slow(walk.map((p) => (k === 2 ? Math.log(p[2]) : p[k]))));
@@ -267,6 +267,11 @@ export function fitMotion(motion, frames, much = 1) {
     return Math.min(DRAWINGS - 1, Math.floor(((p - hand.from) / (hand.to - hand.from)) * DRAWINGS));
   });
   return { eyes, hand: hands && { sheet: path.join(here, 'public', 'motion', `hand-${hand.sheet}.webp`), wide: 216, high: 384, rows: 5, columns: 8, frames: hands } };
+}
+// Many videos show some pictures twice, so a turn stands still for one picture and then jumps. No head does that.
+export function calm(way) {
+  const lines = way[0].map((_, k) => slow(way.map((e) => e[k]), 2));
+  return way.map((_, i) => lines.map((l) => round(l[i], 1000)));
 }
 function settle(eyes, frames) {
   if (eyes.length >= frames) return eyes.slice(0, frames);
