@@ -58,6 +58,10 @@ export function readLiving(answer, sure = {}) {
     .filter((b) => b.who && !NOBODY.test(b.who) && !PAINTED.test(b.looks) && !/\b(tiny)\b/.test(b.size) && readYes(sure[b.who.toLowerCase().replace(/^(an?|the) /, '')] ?? '') !== false).map((b) => ({ kind: kindOf(b.who), ...b }));
 }
 export const readYes = (answer) => (/^\W*yes\b/i.test(answer) ? true : /^\W*no\b/i.test(answer) ? false : null);
+// It says yes easily, so its word is only whatever is a little likelier. How much likelier yes was than no (more, a logarithm, see
+// scripts/look_closely.py) tells more. These are the limits: below them it counts as a no. 0 is what its word says.
+export const LIMITS = { thing: 0, face: 0 };
+const saysYes = (what, answer, more) => (Number.isFinite(more) ? more > LIMITS[what] : readYes(answer ?? '') ?? undefined);
 
 // Who should be there against who was seen. people: [{ name, looks }] from the plan.
 // Gives [{ what: 'twice' | 'stranger' | 'gone', kind, where, text }], and nothing when it is as planned.
@@ -151,8 +155,9 @@ function plannedIn(project, { plan, visual }) {
 }
 
 // What seems odd in a scene, when it says so for most of the moments: [{ what, text }]. moments: [{ living, sure, things }], its answers in
-// its own words. face: what it said about the face of somebody who is there alone, next to the one that they should have.
-export function hintsFrom({ people, things, loose = false }, moments, face = '') {
+// its own words, and more: how sure it was about each of the things. face: what it said about the face of somebody who is there alone, next to
+// the one that they should have, and faceMore: how sure it was about that.
+export function hintsFrom({ people, things, loose = false }, moments, face = '', faceMore = null) {
   const most = (all) => { const said = all.filter((x) => x !== undefined); return (test) => said.length > 0 && said.filter(test).length > said.length / 2; };
   const seen = moments.map((m) => (people ? readLiving(m.living ?? '', m.sure) ?? undefined : undefined));
   const wrong = seen.map((s) => s && whoIsWrong(people, s));
@@ -168,10 +173,10 @@ export function hintsFrom({ people, things, loose = false }, moments, face = '')
       const dressed = seen.map((s) => s && dressedWrong(person, s));
       if (most(dressed)((d) => d?.what === 'look')) hints.push({ ...dressed.find(Boolean), ...since(dressed, (d) => d?.what === 'look') });
     }
-    if (!hints.length && readYes(face) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });
+    if (!hints.length && saysYes('face', face, faceMore) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });
   }
   things.forEach((thing, n) => {
-    const there = moments.map((m) => readYes(m.things?.[n] ?? '') ?? undefined);
+    const there = moments.map((m) => saysYes('thing', m.things?.[n], m.more?.[n]));
     if (most(there)((yes) => yes === false)) hints.push({ what: 'thing', text: `It can't find ${thing}.`, ...since(there, (yes) => yes === false) });
   });
   return hints;
@@ -179,14 +184,14 @@ export function hintsFrom({ people, things, loose = false }, moments, face = '')
 
 // Shows it the scenes, as unseen gives them, one after the other, and says what it thinks of each as soon as it is through with that scene.
 //   onScene(scene)          it begins with this one
-//   found(scene, file, eyes)   { at, moments, hints }
+//   found(scene, file, eyes)   { at, moments, hints, more }. more: how sure it was, { things: [[of each moment]], face }, to count better limits from later
 export async function lookThroughScenes(project, scenes, { onChild, check, onScene, found }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-eyes-'));
   try {
     const looks = [];
     for (const [n, { file, still, seconds, asks }] of scenes.entries()) {
       const at = still ? [0] : AT;
-      Object.assign(scenes[n], { moments: at.map(() => ({ things: [] })), left: at.length * asks.length });
+      Object.assign(scenes[n], { moments: at.map(() => ({ things: [], more: [] })), left: at.length * asks.length });
       for (const [k, share] of at.entries()) {
         check();
         const picture = path.join(dir, `${n}-${k}.png`);
@@ -200,15 +205,21 @@ export async function lookThroughScenes(project, scenes, { onChild, check, onSce
     let current = null;
     const begins = (n) => { if (n !== current && scenes[n]) { current = n; onScene(scenes[n].scene); } };
     begins(0);
-    await answersTo({ model: writerModelDir(), looks }, onChild, ({ look, ask, answer, sure }) => {
+    await answersTo({ model: writerModelDir(), looks }, onChild, ({ look, ask, answer, sure, more = null }) => {
       const [n, k] = look.split(' ').map(Number);
       begins(n);
       const s = scenes[n];
-      if (ask === 'face') s.face = answer;
+      if (ask === 'face') Object.assign(s, { face: answer, faceMore: more });
       else if (ask === 'living') Object.assign(s.moments[k], { living: answer, sure });
-      else s.moments[k].things[Number(ask.split(' ')[1])] = answer;
+      else {
+        s.moments[k].things[Number(ask.split(' ')[1])] = answer;
+        s.moments[k].more[Number(ask.split(' ')[1])] = more;
+      }
       s.left -= 1;
-      if (!s.left) found(s.scene, s.file, { at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face) });
+      if (!s.left) found(s.scene, s.file, {
+        at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face, s.faceMore),
+        ...(s.planned.things.length || s.face ? { more: { things: s.planned.things.map((_, i) => s.moments.map((m) => m.more[i] ?? null)), face: s.faceMore ?? null } } : {}),
+      });
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

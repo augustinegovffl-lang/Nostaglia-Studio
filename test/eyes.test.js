@@ -74,6 +74,9 @@ test('one odd moment is not enough for a hint, most of them are', () => {
   const face = (answer, ...living) => hintsFrom({ people: CAT, things: [] }, living.map((l) => ({ living: l, things: [] })), answer).map((h) => h.what);
   assert.deepEqual([face('No.', one, one, one), face('Yes.', one, one, one), face('I can not tell.', one, one, one), face('No.', two, two, one)], [['face'], [], [], ['twice']], 'with two of them, nobody knows whose face it was');
   assert.deepEqual(hintsFrom({ people: null, things: ['a red can'] }, [['no'], ['No.'], ['yes']].map((things) => ({ things }))).map((h) => h.text), ['It can\'t find a red can.']);
+  // It says yes easily. How much likelier yes was than no counts more than its word.
+  const sure = (...more) => hintsFrom({ people: null, things: ['a red can'] }, more.map((x) => ({ things: ['Yes.'], more: [x] }))).length;
+  assert.deepEqual([sure(-2, -1, 3), sure(2, 1, -3), sure(null, null, null)], [1, 0, 0]);
 });
 
 const shot = (line, picture, scene = {}) => ({ line, picture, motion: 'Otto stretches his neck.', scene: { who: ['Otto'], things: [], ...scene } });

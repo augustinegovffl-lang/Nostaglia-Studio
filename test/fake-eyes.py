@@ -30,4 +30,5 @@ for look in job["looks"]:
     for ask in look["asks"]:
         living = ask["id"] == "living"
         answer = json.dumps(scene["living"]) if living else scene.get("face", "Yes.") if ask["id"] == "face" else scene["things"][int(ask["id"].split(" ")[1])]
-        print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": answer, "sure": scene.get("sure", {}) if living else {}, "seconds": 1.5}), flush=True)
+        more = 2.5 if answer.lower().startswith("yes") else -2.5 if answer.lower().startswith("no") else None
+        print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": answer, "more": more, "sure": scene.get("sure", {}) if living else {}, "seconds": 1.5}), flush=True)
