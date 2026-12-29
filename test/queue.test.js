@@ -119,10 +119,15 @@ test('a film in one take goes on with the part it was at', async () => {
   const { id } = (await call('POST', '/api/projects', { idea: 'In one take', sceneCount: 2, then: 'video', options: { kind: 'nostalgia' } })).body;
   await allMade();
   await call('PUT', `/api/projects/${id}/take`, { goOn: true });
-  await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId: 'over' });
-  await until(async () => saved()[0]?.sceneId === 'see');
+  // The pictures that it goes through are painted first, and nothing is filmed before somebody has seen them.
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId: 'aims' });
+  await allMade();
+  const [first, second] = (await call('GET', `/api/projects/${id}`)).body.oneTake.parts;
+  assert.ok(second.aim && !first.versions.length);
+  await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId: first.id });
+  await until(async () => saved()[0]?.sceneId === second.id);
   await quit('SIGKILL');
-  assert.deepEqual(saved().map((job) => [job.projectId, job.kind, job.sceneId]), [[id, 'take', 'see']]);
+  assert.deepEqual(saved().map((job) => [job.projectId, job.kind, job.sceneId]), [[id, 'take', second.id]]);
   await open();
   await call('POST', '/api/queue', { what: 'carry-on' });
   await allMade();
