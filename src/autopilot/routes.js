@@ -1,5 +1,6 @@
 // What the pages of the Autopilot, the AI Lab and the report of a video ask the server for. Every one of these gives something that can be
 // sent as it is, or throws an error with a sentence for the page. Where there is nothing under an address it gives undefined.
+import { TEST_SECONDS } from '../beginning.js';
 import { listModes, MODES, saveUsual } from '../modes.js';
 import { canPerform } from '../elevenlabs.js';
 import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
@@ -13,7 +14,7 @@ import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
 import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
 import { PARTS_ASKED, tell } from './feedback.js';
-import { CAN_MAKE, changeSettings, settings, TEST_SECONDS, whyNotHere } from './guard.js';
+import { CAN_MAKE, changeSettings, settings, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
 import { letter } from './letter.js';

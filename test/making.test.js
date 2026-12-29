@@ -24,7 +24,8 @@ const { changeSettings, pretend, settings, whyNotHere } = await import('../src/a
 const { ideasPrompt, needsMany, ownIdeas, OWN_IDEAS, rankIdeas, readIdeas, whyNotIdea } = await import('../src/autopilot/ideas.js');
 const { draw, SPARKS } = await import('../src/autopilot/sparks.js');
 const { kindOf } = await import('../src/living.js');
-const { newLines, nextVideo, onlyBeginning, putRestBack, whyNotStory } = await import('../src/autopilot/making.js');
+const { newLines, nextVideo, whyNotStory } = await import('../src/autopilot/making.js');
+const { onlyBeginning, putRestBack } = await import('../src/beginning.js');
 const { describeTeam, TEAM } = await import('../src/autopilot/team.js');
 await import('../src/autopilot/index.js'); // says what comes next when nothing waits
 const { inspectionOf } = await import('../src/inspect/index.js');

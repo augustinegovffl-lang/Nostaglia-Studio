@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { TEST_SECONDS } from '../beginning.js';
 import { claudeStatus, claudeWrites } from '../claude.js';
 import { engineStatus } from '../local.js';
 import { swapUsed, usedMemory } from '../memory.js';
@@ -33,7 +34,6 @@ export const USUAL = {
 };
 const MOST = { daily: 10, retries: 5, minutes: 720, keepFree: 500, dollars: 45 };
 const LEAST = { daily: 1, retries: 0, minutes: 10, keepFree: 5, dollars: 0 };
-export const TEST_SECONDS = 8;
 const LONGEST = 75;
 
 export const settings = () => ({ ...USUAL, ...setting('settings', {}) });

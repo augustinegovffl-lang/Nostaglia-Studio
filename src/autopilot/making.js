@@ -11,17 +11,17 @@
 // In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
 import { hasPreview, listModes, MODES, startIn, withSetup } from '../modes.js';
 import { copyAssets } from '../assets.js';
+import { lasts, onlyBeginning, putRestBack, TEST_SECONDS } from '../beginning.js';
 import { pageIsOpen } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
 import { currentClip, currentPicture, filmKey, mediaDir } from '../media.js';
-import { lengthFor } from '../production/editor.js';
-import { alike, howMany, list, plain } from '../production/words.js';
+import { alike, list, plain } from '../production/words.js';
 import { isStuck } from '../repair.js';
 import { answer as noted, say, toFix } from '../review.js';
 import { filmMinutes } from '../runs.js';
 import * as store from '../storage.js';
-import { isFilm, isQuick, isStage, sanitizeOptions } from '../storyboard.js';
-import { checkScript, forWriter, KINDS, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
+import { isFilm, isStage, sanitizeOptions } from '../storyboard.js';
+import { checkScript, forWriter, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
 import { episodeSettings, lineCount } from '../town-episode.js';
 import { TRIES } from '../tries.js';
 import { isEleven, kindOf, nameOf, voiceFor } from '../voices.js';
@@ -33,7 +33,7 @@ import { prefers, WHOLE } from '../inspect/judge.js';
 import { BANDS } from '../inspect/score.js';
 import { inFifties, lettersOf } from './credits.js';
 import { register } from './engine.js';
-import { CAN_MAKE, TEST_SECONDS } from './guard.js';
+import { CAN_MAKE } from './guard.js';
 import { ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
 import { draw } from './sparks.js';
 import { REPAIR } from './jobs.js';
@@ -74,8 +74,6 @@ export function bringCast(project, from) {
 
 // ---------- The story, before anything is painted ----------
 const spoken = (project) => project.scenes.map((s) => s.narration).filter((t) => t?.trim());
-// How long a scene was planned. In the town every picture stays exactly as long as its line.
-const lasts = (project, s) => (isFilm(project.options) ? howMany(s.narration) / 2.9 + 0.1 : s.durationSec);
 const longOf = (project) => Math.round(project.scenes.reduce((n, s) => n + lasts(project, s), 0));
 // What the words of a story show, or null for a video in which nobody speaks.
 export const scriptOf = (project) => (spoken(project).length ? checkScript({ mode: project.setup?.base ?? project.mode, lines: spoken(project), seconds: longOf(project) }) : null);
@@ -117,30 +115,6 @@ async function betterOpening(me, project) {
     const liked = await prefers(free.ask, WHOLE.opening, `"${now.text}"`, `"${top.text}"`);
     return { tried: ranked, took: liked === 'a' ? null : top.text };
   }));
-}
-
-// How long it will be once it is cut. A quick video follows the voice, whatever was planned, see cutOf in production/editor.js.
-const cutTo = (project, s) => {
-  const { options, setup, mode } = project;
-  if (isFilm(options) || !isQuick(options) || !(options.voice || options.narrator) || !s.narration?.trim()) return lasts(project, s);
-  return lengthFor(howMany(s.narration) / (KINDS[setup?.base ?? mode] ?? KINDS.custom).speaks);
-};
-// A test only shows the first seconds of a story. The rest of it is kept with the video, and is made when somebody asks for it.
-// least: how many scenes there are in any case.
-export function onlyBeginning(project, seconds, { least = 1 } = {}) {
-  let at = 0;
-  const off = project.scenes.map((s) => { at += cutTo(project, s); return Math.abs(at - seconds); });
-  const n = Math.min(project.scenes.length, Math.max(least, off.indexOf(Math.min(...off)) + 1)); // so many scenes come closest to it
-  if (!n || n === project.scenes.length) return;
-  project.later = project.scenes.slice(n);
-  project.scenes = project.scenes.slice(0, n);
-}
-// How long the finished video is, or about how long it will be.
-export const secondsOf = (project) => project.exports?.find((x) => x.film && !x.preview)?.durationSec ?? project.scenes.reduce((n, s) => n + cutTo(project, s), 0);
-export function putRestBack(project) {
-  if (!project.later?.length) throw fail('This video is whole already.', 409);
-  project.scenes = [...project.scenes, ...project.later];
-  delete project.later;
 }
 
 // ---------- The steps ----------

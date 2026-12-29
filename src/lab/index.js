@@ -15,8 +15,9 @@
 import { inFifties, lettersOf } from '../autopilot/credits.js';
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
-import { CAN_MAKE, limitsFor, TEST_SECONDS, whyNotHere } from '../autopilot/guard.js';
-import { newLines, onlyBeginning, projectOf, research, ideas, ideaOk, secondsOf, story, storyOk, weakStory } from '../autopilot/making.js';
+import { CAN_MAKE, limitsFor, whyNotHere } from '../autopilot/guard.js';
+import { newLines, projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
+import { onlyBeginning, secondsOf, TEST_SECONDS } from '../beginning.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
 import { pageIsOpen } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';

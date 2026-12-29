@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
 import { canCopyFour, canEndOnPicture, canFollow, CLIP_SIZES, clipGraph, followGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
+import { onlyBeginning, TEST_SECONDS } from './beginning.js';
 import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, logSize, ownsComfy, stepsDone, stopComfy, workClock } from './local.js';
 import { drawClip } from './draw.js';
@@ -675,6 +676,8 @@ async function write(run) {
     if (err.costUsd) change(run, (p) => { p.script = { by: 'template', costUsd: (p.script?.costUsd || 0) + err.costUsd, ...(script && { lines: script }) }; });
     check(run)();
     console.error(err);
+    // Somebody only wanted another story of those that are there, so the present one is not thrown away for nothing.
+    if (told) throw new Error(`The other story could not be taken, because ${err.message}. Nothing was changed.`);
     written = script ? plainShots(script, options.look) : { title: '', people: '', year: yearIn(idea), cast: story ? templateCast() : undefined, scenes: story ? storyTemplate(idea, count) : hero ? sanitizeScenes(heroTemplate(count)) : setup ? blankStoryboard(idea, count) : generateStoryboard(idea, count) };
     short = true;
     const why = err.instead ? `Claude could not write it (${err.instead}) and ${err.message}` : err.message;
@@ -688,6 +691,9 @@ async function write(run) {
   if (written.by) writeDown({ ...project, title: written.title || project.title }, { kind: 'script', by: written.by, prompt: [idea, ...written.scenes.map((s) => s.narration)].filter(Boolean).join('\n'), dollars: written.costUsd || undefined, seconds: (Date.now() - started) / 1000, faults: written.found?.length });
   change(run, (p) => {
     const before = p.scenes;
+    // The rest of the old story doesn't belong to this one. A video that was only the beginning of its story stays one.
+    const test = !!p.later?.length;
+    delete p.later;
     p.scenes = story ? paceStory(written.scenes, options.movement) : setup ? paceShots(written.scenes, setup, options) : written.scenes;
     p.notice = notice;
     if (isScenes(options)) {
@@ -738,6 +744,7 @@ async function write(run) {
       });
     }
     if (!story && !hero) p.options.year ??= written.year ?? yearIn(idea) ?? (setup && setup.base !== 'pov' ? null : 1996);
+    if (test) onlyBeginning(p, TEST_SECONDS);
     dropUnusedMedia(p, neededScenes(p));
     delete p.review;
   });

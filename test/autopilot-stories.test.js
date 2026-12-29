@@ -111,4 +111,40 @@ test('for a video that somebody makes by hand the other stories are there too, a
   assert.deepEqual(await has(), [DRAFTS[1].title, [DRAFTS[0].title, DRAFTS[2].title], false]);
   for (const draft of [3, -1, '1', 'all']) assert.equal((await call('POST', `/projects/${id}/runs`, { kind: 'write', draft })).code, 409, `${draft}`);
   assert.equal((await call('POST', `/projects/${id}/runs`, { kind: 'pictures', draft: 1 })).code, 409, 'a story is only taken by writing');
+  // A video that is only the beginning of its story stays one, with the rest of the new story behind it and nothing of the old one.
+  const { getProject, saveProject } = await import('../src/storage.js');
+  const { onlyBeginning } = await import('../src/beginning.js');
+  const test = getProject(id);
+  onlyBeginning(test, 8);
+  saveProject(test);
+  assert.deepEqual([...test.scenes, ...test.later].map((s) => s.narration), lines(1).slice(0, 4));
+  assert.ok(test.scenes.length < 4);
+  await call('POST', `/projects/${id}/runs`, { kind: 'write', draft: 2 });
+  await rest();
+  const p = getProject(id);
+  assert.deepEqual([...p.scenes, ...p.later].map((s) => s.narration), lines(2).slice(0, 4), 'fifteen seconds have room for four lines');
+  assert.ok(p.scenes.length < 4);
+  // When its scenes can't be planned, the pictures are described with the words of the lines, as for any other story.
+  tools.fallOver(9);
+  await call('POST', `/projects/${id}/runs`, { kind: 'write', draft: 0 });
+  await rest();
+  assert.deepEqual([...getProject(id).scenes, ...getProject(id).later].map((s) => s.narration), lines(0).slice(0, 4));
+  tools.fallOver(0);
+});
+
+test('when a town story can\'t be taken, the one that is there stays', async () => {
+  const { id } = await call('POST', '/projects', { idea: 'nobody may sneeze', sceneCount: 2, wait: true, options: { kind: 'story', look: 'toys' } });
+  const { getProject, saveProject } = await import('../src/storage.js');
+  const p = getProject(id);
+  const scenes = [{ narration: 'In this town, nobody may sneeze.' }, { narration: 'So I hid in the soup.' }].map((s, n) => ({ id: `s${n}`, title: '', visual: 'a town', motion: 'it waits', durationSec: 3, movement: 'none', ...s }));
+  saveProject({ ...p, scenes, drafts: { is: 0, all: [scenes.map((s) => s.narration), ['In this town, soup is a pet.', 'Mine is called Bernd.']] } });
+  assert.deepEqual((await call('GET', `/projects/${id}`)).others, [{ n: 1, title: '', lines: ['In this town, soup is a pet.', 'Mine is called Bernd.'] }]);
+  tools.fallOver(9);
+  await call('POST', `/projects/${id}/runs`, { kind: 'write', draft: 1 });
+  let run;
+  for (const end = Date.now() + 30000; Date.now() < end && !['failed', 'done'].includes(run?.status); await new Promise((r) => { setTimeout(r, 50); })) run = (await call('GET', '/status')).runs.find((r) => r.projectId === id);
+  tools.fallOver(0);
+  assert.deepEqual([run.status, /could not be taken, because .*Nothing was changed\./.test(run.error)], ['failed', true], run.error);
+  assert.deepEqual(getProject(id).scenes, scenes);
+  assert.equal(getProject(id).drafts.is, 0);
 });
