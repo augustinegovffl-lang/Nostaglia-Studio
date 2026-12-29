@@ -65,8 +65,8 @@ export const COUNTED_ONE = { who: { found: 20, bad: 22, wrong: 4, good: 24 }, go
 // impression and is shown as one.
 export const JUDGED = { hook: null, story: null, ending: null, feeling: null };
 // How often the undamaged one of two texts won, of all the times that it chose the same one in both orders: { right, of }. opening: two first
-// lines. story: all of the words.
-export const CHOSE = { opening: null, story: null };
+// lines. story: all of the words. idea: one that came with the app, next to a dull one that Gemma had written itself.
+export const CHOSE = { opening: null, story: null, idea: null };
 export const countedFor = (id, { one = false } = {}) => { const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null); };
 // How sure an answer of a counted check is, from 0 to 1, for an even mix of good and bad scenes. One more of each is added, so that a small
 // number of scenes never makes it certain.

@@ -1,10 +1,12 @@
 // Where the ideas for new videos come from. Gemma writes a handful for one kind of video, the app throws out what can't be filmed, what was
 // made before and what belongs to somebody else, and then the ideas are laid next to each other, two at a time. The one that is chosen most
-// often is made first. The others stay in the list, for when no good story comes out of it.
+// often is made first, as long as nobody has counted that Gemma can't tell a good idea from a dull one. The others stay in the list, for when
+// no good story comes out of it.
 //
 // Gemma copies whatever stands in a question as an example. So there is none in it, and it is not told what was made before either: that is
 // taken out afterwards. When Gemma isn't there, one of the ideas below is taken. They came with the app, and some of them always take part, so
 // that a good one is there even when Gemma had a dull day.
+import { choiceCounts, CHOSE } from '../inspect/catalogue.js';
 import { kindsIn } from '../living.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { alike, content, howMany, plain, sentence } from '../production/words.js';
@@ -150,11 +152,11 @@ export function readIdeas(answer, { mode, known = [] } = {}) {
 
 // Every idea against every other one, in both orders, because Gemma likes better whatever it reads first. ask: the free writer, or null.
 // Gives the ideas with the best one first: [{ text, points, by, won, of }].
-export async function rankIdeas(ideas, ask, { check = () => {}, most = 5 } = {}) {
+export async function rankIdeas(ideas, ask, { check = () => {}, most = 5, counted = CHOSE } = {}) {
   // The strongest on paper take part, and two that came with the app. More than a handful would take minutes and change little.
   const own = ideas.filter((i) => i.by === 'app').slice(0, 2);
   const all = [...own, ...ideas.filter((i) => !own.includes(i)).sort((a, b) => b.points - a.points).slice(0, most - own.length)].map((i) => ({ ...i, won: 0, of: 0 }));
-  if (ask) {
+  if (ask && choiceCounts('idea', counted) > 0) {
     for (let a = 0; a < all.length; a += 1) for (let b = a + 1; b < all.length; b += 1) {
       check();
       const better = await prefers(ask, WHOLE.idea, all[a].text, all[b].text, { name: 'Video' });
@@ -164,7 +166,7 @@ export async function rankIdeas(ideas, ask, { check = () => {}, most = 5 } = {})
   }
   return [...all.sort((a, b) => b.won - a.won || b.points - a.points), ...ideas.filter((i) => !all.some((x) => x.text === i.text)).map((i) => ({ ...i, won: 0, of: 0 }))];
 }
-export const whyFirst = ({ won, of, points, by }) => (of ? `Gemma would rather watch it than the others ${won % 1 ? 'about ' : ''}${Math.floor(won)} of ${of} times. That is only an impression of a small model.`
+export const whyFirst = ({ won, of, points, by }) => (of ? `Gemma would rather watch it than the others ${won % 1 ? 'about ' : ''}${Math.floor(won)} of ${of} times. ${CHOSE.idea ? `In a test it chose the better one of two ideas ${CHOSE.idea.right} of ${CHOSE.idea.of} times.` : 'That is only an impression of a small model.'}`
   : by === 'app' ? 'It comes from the list of ideas that came with the app.' : `It says ${['little', 'one', 'two', 'all three'][points]} of the things that a story needs: somebody, something in the way, and what a camera can see.`);
 
 // Ideas that came with the app and were not made before. again: after all of them it starts over, for when there is nothing else.

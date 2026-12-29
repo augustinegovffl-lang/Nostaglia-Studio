@@ -48,6 +48,9 @@ test('ideas that can not be filmed, were made before or belong to somebody else 
   assert.equal(first[0].text, IDEAS[1]);
   const sure = await rankIdeas(list, async ({ user }) => (user.indexOf('snail') < user.indexOf('moth') ? '1' : '2'));
   assert.deepEqual([sure[0].text, sure[0].won, sure[0].of], [IDEAS[0], 1, 1]);
+  // Once somebody has counted that it can't tell them apart, it isn't asked any more.
+  const blind = await rankIdeas(list, async () => { throw new Error('nobody asks'); }, { counted: { idea: { right: 5, of: 11 } } });
+  assert.deepEqual([blind[0].text, blind[0].of], [IDEAS[1], 0]);
   // Those that came with the app are used one after the other.
   const [one1] = ownIdeas('pov');
   assert.ok(!ownIdeas('pov', [one1.text]).some((i) => i.text === one1.text));
