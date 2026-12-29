@@ -213,7 +213,8 @@ export class Someone {
       brow.rotation.z = Math.PI / 2;
       const eye = { s, socket, turn, upper: lid(true), lower: lid(false), brow, spark };
       socket.traverse((m) => { if (m.isMesh) m.name = 'face'; });
-      for (const m of [eye.upper, eye.lower, brow]) m.userData.shuts = true; // what makes an eye look larger or smaller
+      for (const m of [eye.upper, eye.lower]) m.userData.shuts = true; // what makes an eye look larger or smaller
+      brow.userData.brow = true;
       return eye;
     });
     // Lips are skin too: by themselves they would be too small to tell what colour a painting gives them.

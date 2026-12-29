@@ -254,6 +254,27 @@ test('small eyes get the painted colour too, and a painted eye that is larger le
   assert.ok(spot(0, 0.473, 0.275)[2] > 150, 'the white of the painted eye lies on the skin in its own moment');
   near(spot(4, 0.473, 0.275), spot(4, 0.6, 0.275), 4, 'and is gone when he looks another way');
 });
+test('a brow keeps the hair of the painted one also when that lies higher, and leaves only skin where it was', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  // A face, part 21, with hair, part 22, and below it a brow of the same hair, which has blue 72 in the flat film. The painted one is higher.
+  const face = ([skin, hair, brow], W, H, up = 0) => [`drawbox=${W * 0.3}:${H * 0.2}:${W * 0.4}:${H * 0.18}:${skin}:fill`, `drawbox=${W * 0.3}:${H * 0.2}:${W * 0.4}:${H * 0.02}:${hair}:fill`, `drawbox=${W * 0.4}:${H * 0.25 - up}:${W * 0.1}:${H * 0.0125}:${brow}:fill`].join(',');
+  const one = (name, colours, how, size, ...more) => { const a = layers(colours, ...size); ff(...a.slice(0, 5), `${a[5]},${face(...how, ...size, ...more)}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
+  const [skin, hair, brow] = ['0xd0a080', '0xb05818', '0xe08038'];
+  one('w-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, [[code(21), code(22), `${code(22).slice(0, -2)}48`]], [RW, RH]);
+  one('w-film.mkv', STAGE, [['0xa05030', '0x402010', '0x402010']], [RW, RH]);
+  one('w-stage.png', STAGE, [['0xa05030', '0x402010', '0x402010']], [w, h]);
+  one('w-painted.png', PAINTED, [[skin, hair, brow]], [w, h], 7);
+  await leftOvers({ film: at('w-film.mkv'), flat: at('w-flat.mkv'), width: RW, height: RH, moments: [{ frame: 0, stage: at('w-stage.png'), painted: at('w-painted.png'), target: at('w-more.png') }], large: { width: w, height: h } });
+  const row = (n, y) => [...raw(at('w-more.png'), `crop=20:2:${Math.round((n + 0.45) * w) - 10}:${Math.round(0.25 * h) + y},scale=1:1:flags=area`).subarray(0, 3)];
+  const far = (a, b) => Math.max(...a.map((v, c) => Math.abs(v - b[c])));
+  assert.ok(far(row(0, 12), row(0, 3)) > 20, 'in its own moment there is skin on the lower half of the brow');
+  near(row(5, 3), row(0, 3), 5, 'later it has the colour of the painted one');
+  near(row(5, 12), row(5, 3), 3, 'up to its edge');
+  assert.ok(far(row(0, -4), row(0, 60)) > 20, 'and the painted brow is above that of the stage');
+  near(row(3, -4), row(3, 60), 3, 'later there is only skin');
+  near(row(3, 8), row(3, 60), 3, 'behind the brow too');
+});
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);
   // Pictures 0 and 4 of the flat film show the same parts. In the second painting everything is a third darker, and there is a hand, part 5.

@@ -51,7 +51,7 @@ function measure(picture, inner) {
   });
 }
 const GLASS = 100;
-const [EYES, MOUTH] = [[40, 79], [80, 99]]; // and what moves in a face, see flats in public/encounter/encounter.js
+const [EYES, BROWS, MOUTH] = [[40, 67], [68, 79], [80, 99]]; // and what moves in a face, see flats in public/encounter/encounter.js
 // Every point's part, or 255 for points at an edge or behind glass. margin: how far from the edge a point has to be. counts: whether a point
 // counts, by the blue that the flat film has there.
 function innerParts(flat, { width, height }, margin = MARGIN, counts = () => true) {
@@ -162,7 +162,7 @@ export function changesOf(pairs, size) {
   };
   const { seen, list } = seenIn(ENOUGH);
   // The coloured ring of an eye is only a few points wide. Without a colour of its own it would be grey until somebody is painted.
-  seenIn(ENOUGH / 4, 1, (blue) => blue >= EYES[0] && blue <= EYES[1]).list.forEach((changes, p) => { if (!list[p].length) list[p] = changes; });
+  seenIn(ENOUGH / 4, 1, (blue) => blue >= EYES[0] && blue <= BROWS[1]).list.forEach((changes, p) => { if (!list[p].length) list[p] = changes; });
   // The sky comes from the picture that shows most of it, and is the same from beginning to end.
   const open = pairs.map((p) => ({ p, n: seen.find((s) => s.frame === p.frame).stage[SKY]?.n ?? 0 })).sort((a, b) => b.n - a.n)[0];
   const sky = open?.n && skyOf(open.p.stage, open.p.painted, open.p.flat, size);
@@ -513,11 +513,11 @@ const FOLD = 20; // so much darker or lighter than the skin around it is a fold 
 const VIEWER = [48, 55]; // the viewer's own hands, sleeves, legs and shoes
 // The painter never draws a thing exactly where the stage has it. So a bobble that was painted a little to the side leaves a piece of the hill
 // where the stage has its bobble, and it would travel along on it. Such a point looks like what is beside the thing, and not like the thing.
-function strays({ part, wanted, made, width, height }) {
+function strays({ part, wanted, made, width, height }, owners = [...OWNERS, VIEWER]) {
   const many = width * height;
   const found = new Float32Array(many);
   const reach = Math.max(2, Math.round(width / 60));
-  for (const [first, last] of [...OWNERS, VIEWER]) {
+  for (const [first, last] of owners) {
     const is = (i) => part[i] >= first && part[i] <= last;
     const beside = Float32Array.from({ length: many }, (_, i) => (is(i) ? 0 : 1));
     if (!beside.includes(0)) continue;
@@ -661,26 +661,49 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
     for (let i = 0; i < many; i += 1) { over[i] += it.over[i]; for (let c = 0; c < 3; c += 1) soft[c][i] += it.sums[c][i]; }
   }
   const clean = filled(more, part, stray.map((v, i) => (v || flat[i * 3 + 2] >= GLASS ? 1 : 0)), width, height);
+  // What moves in a face by itself. Brows are always those of the stage, with the hair of the painted ones up to their edges, and a little
+  // over them. Where a painted brow is narrower or higher, there is skin on them, and that doesn't count.
+  const inFace = ([from, to]) => Float32Array.from(part, (p, i) => (p >= FACES[0] && p <= FACES[1] && flat[i * 3 + 2] >= from && flat[i * 3 + 2] <= to ? 1 : 0));
+  const [brow, toBrow, toEye] = [inFace(BROWS), ...[BROWS, EYES].map((range) => farFrom(inFace(range), width, height))];
+  const number = part[brow.indexOf(1)] ?? 0;
+  const hair = Uint8Array.from(toBrow, (far) => (far < 3 ? number : 0));
+  const skinned = strays({ part: hair.map((p, i) => (brow[i] ? p : 0)), wanted, made, width, height }, [FACES]).map((v, i) => (v || !brow[i] ? 1 : 0));
+  const evenly = (planes, here, radius) => { // each point as those around it that belong to the same
+    const share = soften(Float32Array.from(here, (v) => (v ? 1 : 0)), width, height, radius);
+    return planes.map((plane) => soften(plane.map((v, i) => (here[i] ? v : 0)), width, height, radius).map((v, i) => (here[i] ? v / share[i] : 0)));
+  };
+  const brows = evenly(filled(more.map((plane) => plane.map((v, i) => (skinned[i] ? 0 : v))), hair, skinned, width, height), hair, Math.round(width / 144));
   // Painted eyes and lips never have exactly the same outline as those of the stage. When they move, the skin around them has to be plain,
-  // so it goes on there as it is further away: around the mouth always, around the eyes in the picture without the viewer.
+  // so it goes on there as it is further away: around the mouth and the brows always, around the eyes in the picture without the viewer.
+  // Behind them is the same skin, for when they leave it free.
   const plain = clean.map((plane) => Float32Array.from(plane));
-  for (const [[from, to], places] of [[MOUTH, [clean, plain]], [EYES, [plain]]]) {
-    const it = Float32Array.from({ length: many }, (_, i) => (flat[i * 3 + 2] >= from && flat[i * 3 + 2] <= to ? 1 : 0));
+  const [close, away, free, clear] = [10, 18, 3, 10].map((v) => (v * width) / 720); // from a brow, and from an eye
+  for (const [range, places] of [[MOUTH, [clean, plain]], [[EYES[0], BROWS[1]], [plain]]]) {
+    const it = inFace(range);
     const count = it.reduce((sum, v) => sum + v, 0);
     if (!count) continue;
     const far = farFrom(it, width, height);
+    const eyes = range !== MOUTH;
+    let [most, behind] = [0, []];
     for (const kind of kindsWhere((i) => part[i] >= FACES[0] && part[i] <= FACES[1] && !it[i] && far[i] < 2)) {
       // Seen from the side an eye is small on the stage, and the painted one goes on far beside it. So there the size of the face counts too.
-      const face = from === EYES[0] ? Math.sqrt(part.reduce((sum, p) => sum + (p === kind), 0)) : 0;
+      const face = eyes ? Math.sqrt(part.reduce((sum, p) => sum + (p === kind), 0)) : 0;
       const reach = Math.max(Math.sqrt(count) * 0.3 + 3, face * 0.2);
       const skin = stretch(Float32Array.from({ length: many }, (_, i) => (part[i] === kind && !it[i] && far[i] > reach && sure[i] > 0.3 ? 1 : 0)));
       if (!skin) continue;
+      const beside = eyes && stretch(Float32Array.from({ length: many }, (_, i) => (part[i] === kind && !it[i] && toBrow[i] > away && toEye[i] > clear && sure[i] > 0.3 ? 1 : 0)));
+      let touches = 0;
       for (let i = 0; i < many; i += 1) {
         if (part[i] !== kind || it[i] || far[i] >= reach * 1.5) continue;
+        if (far[i] < 2) touches += 1;
         const k = 1 - eased(far[i], reach, reach * 1.5);
         for (const planes of places) for (let c = 0; c < 3; c += 1) planes[c][i] += (skin[c][i] - planes[c][i]) * k;
+        const b = beside ? (1 - eased(toBrow[i], close, away)) * eased(toEye[i], free, clear) : 0;
+        if (b) for (let c = 0; c < 3; c += 1) clean[c][i] += (beside[c][i] - clean[c][i]) * b;
       }
+      if (touches > most) [most, behind] = [touches, [[plain, skin], [clean, beside || skin]]];
     }
+    for (const [planes, own] of behind) for (let i = 0; i < many; i += 1) if (it[i]) for (let c = 0; c < 3; c += 1) planes[c][i] = own[c][i];
   }
   // Without the viewer: what is behind a hand goes on as it is around it.
   const around = near.some((v) => v > 0) && stretch(Float32Array.from({ length: many }, (_, i) => (part[i] > GROUND && near[i] < 0.02 ? Math.max(0.02, sure[i]) : 0)));
@@ -715,7 +738,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
         wide[at(3) + c] = NOTHING + clean[c][i] / 2;
       }
       const there = part[i] !== SKY ? plain[c][i] : 0;
-      wide[at(5) + c] = NOTHING + fine[c][i] / 2;
+      wide[at(5) + c] = NOTHING + (hair[i] ? brows : fine)[c][i] / 2;
       wide[at(4) + c] = NOTHING + (around && near[i] > 0 ? there + (around[c][i] - there) * near[i] : there) / 2;
     }
   }
