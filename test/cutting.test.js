@@ -13,7 +13,7 @@ fakeTools(dir, '{}');
 const { cutOf, SHORTEST, spreadWords, wordsOnScreen } = await import('../src/production/editor.js');
 const { DIRECTIONS } = await import('../src/production/direction.js');
 const { cutFilm, evenWhites, heightFor, moveOf, whiteOf } = await import('../src/cutting.js');
-const { loudnessOf, probe } = await import('../src/film.js');
+const { joinFilm, loudnessOf, probe } = await import('../src/film.js');
 const { filmProblems, measure } = await import('../src/checks.js');
 const { decode, RATE } = await import('../src/mix.js');
 const rules = (mode) => DIRECTIONS[mode].edit;
@@ -195,20 +195,35 @@ test('one film: words, soft changes, a held picture and even sound', { timeout: 
 });
 
 // Cut out by whole pixels, a slow move is one pixel now and two then, and that looks as if the film was stuttering.
-test('the camera glides over a painted picture', { timeout: 60000 }, () => {
-  // One soft light, whose middle can be found to a fraction of a pixel.
-  ff('-f', 'lavfi', '-i', "nullsrc=s=1080x1920,format=gray,geq=lum='16+200*exp(-((X-400)*(X-400)+(Y-900)*(Y-900))/1800)'", '-frames:v', '1', at('light.png'));
-  const [wide, high, many] = [400, 200, 40];
-  const seen = execFileSync('ffmpeg', ['-v', 'error', '-i', at('light.png'), '-vf', `${moveOf('pan right', 96, { fps: 48 })},trim=end_frame=${many},crop=${wide}:${high}:200:813,format=gray`, '-r', '48', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+// One soft light, whose middle can be found to a fraction of a pixel, and how far it goes from each picture to the next, to the right and
+// down. rate: how many pictures a second come out of the filters.
+const light = () => { if (!fs.existsSync(at('light.png'))) ff('-f', 'lavfi', '-i', "nullsrc=s=1080x1920,format=gray,geq=lum='16+200*exp(-((X-400)*(X-400)+(Y-900)*(Y-900))/1800)'", '-frames:v', '1', at('light.png')); return at('light.png'); };
+function stepsIn(file, filters, rate, many) {
+  const [wide, high] = [400, 300];
+  const seen = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `${filters},trim=end_frame=${many},crop=${wide}:${high}:200:750,format=gray`, '-r', String(rate), '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
   assert.equal(seen.length, wide * high * many);
   const middles = Array.from({ length: many }, (_, n) => {
-    let [sum, all] = [0, 0];
-    for (let i = 0; i < wide * high; i += 1) { const v = Math.max(0, seen[n * wide * high + i] - 24); sum += v * (i % wide); all += v; }
-    return sum / all;
+    let [x, y, all] = [0, 0, 0];
+    for (let i = 0; i < wide * high; i += 1) { const v = Math.max(0, seen[n * wide * high + i] - 30); x += v * (i % wide); y += v * Math.floor(i / wide); all += v; }
+    return [x / all, y / all];
   });
-  const steps = middles.slice(1).map((m, i) => middles[i] - m);
+  return [0, 1].map((k) => middles.slice(1).map((m, i) => m[k] - middles[i][k]));
+}
+
+test('the camera glides over a painted picture', { timeout: 60000 }, () => {
+  const steps = stepsIn(light(), moveOf('pan right', 96, { fps: 48 }), 48, 40)[0].map((s) => -s);
   assert.ok(steps.every((s) => s > 0.2 && s < 1), `every picture is a little further: ${steps.map((s) => s.toFixed(2))}`);
   steps.slice(1).forEach((s, i) => assert.ok(Math.abs(s - steps[i]) < 0.06, `${steps[i]} and then ${s}`));
+});
+
+test('in all other videos, pictures and the hand of somebody who films glide too', { timeout: 60000 }, async () => {
+  ff('-loop', '1', '-r', '24', '-i', light(), '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '8', '-pix_fmt', 'yuv420p', at('stands.mp4'));
+  const target = at('others.mp4');
+  await joinFilm({ shots: [{ clip: light(), still: true, seconds: 1 }, { clip: at('stands.mp4'), seconds: 1, finish: { sway: 'soft', kind: 'stand' } }], captions: false, fades: false, workDir: at('others'), target });
+  const [closer] = stepsIn(target, 'null', 24, 23);
+  const [, hand] = stepsIn(target, 'trim=start_frame=25,setpts=PTS-STARTPTS', 24, 20);
+  assert.ok(closer.every((s) => s < -0.4) && Math.max(...hand.map(Math.abs)) > 0.3, 'both move');
+  for (const steps of [closer, hand]) steps.slice(1).forEach((s, i) => assert.ok(Math.abs(s - steps[i]) < 0.3, `${steps.map((n) => n.toFixed(2))}`));
 });
 
 test('a film has as many pictures a second as its clips', { timeout: 60000 }, async () => {

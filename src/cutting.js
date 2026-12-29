@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, loudnessOf, NEWER, ONLY_WORLD, output, probe, quiet, underVoice, videoCodec } from './film.js';
+import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, loudnessOf, NEWER, ONLY_WORLD, output, probe, quiet, seenPart, standing, underVoice, videoCodec } from './film.js';
 import { narratorPython, pythonPath } from './local.js';
 import { recordingsIn } from './heard.js';
 import { findFaces } from './look.js';
@@ -25,8 +25,6 @@ const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length 
 // How a picture moves that nobody filmed. The camera already moves a little when a scene begins and still does when it ends, so one scene
 // flows into the next; only in the last one it comes to rest. The amount grows with the time, so it is never hurried. focus: the point
 // that stays where it is, from 0 to 1. everyFrame: over a clip instead of a single picture.
-// What is seen of the picture goes along by fractions of a pixel. Cut out by whole ones, a slow move jumps by one pixel now and by two
-// then, and the film seems to stutter.
 export function moveOf(camera, frames, { last = false, focus = { x: 0.5, y: 0.42 }, everyFrame = false, fps = FILM.fps } = {}) {
   const seconds = frames / fps;
   const p = `((on-1)/${Math.max(1, frames - 1)})`;
@@ -43,11 +41,8 @@ export function moveOf(camera, frames, { last = false, focus = { x: 0.5, y: 0.42
     'pan left': ['1.14', back, fy], 'pan right': ['1.14', there, fy], follow: ['1.14', there, fy],
     'tilt up': ['1.14', fx, back], 'tilt down': ['1.14', fx, there],
   }[camera] ?? [`1+${Math.min(0.045, 0.009 * seconds).toFixed(4)}*${e}`, fx, fy]; // a picture that stands quite still looks like a mistake
-  const [w, h] = [`W/(${zoom})`, `H/(${zoom})`];
-  const [left, top] = [`(W-${w})*${x}`, `(H-${h})*${y}`];
-  const corners = [[left, top], [`${left}+${w}`, top], [left, `${top}+${h}`], [`${left}+${w}`, `${top}+${h}`]];
-  return `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},format=yuv420p,${everyFrame ? '' : `fps=${fps},loop=-1:1,setpts=N,`}`
-    + `perspective=${corners.flatMap(([a, b], i) => [`x${i}='${a}'`, `y${i}='${b}'`]).join(':')}:interpolation=cubic:sense=source:eval=frame`;
+  return `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},format=yuv420p,${everyFrame ? '' : `${standing(fps)},`}`
+    + seenPart({ zoom, left: `(W-W/(${zoom}))*${x}`, top: `(H-H/(${zoom}))*${y}` });
 }
 
 // ---------- Colours ----------
