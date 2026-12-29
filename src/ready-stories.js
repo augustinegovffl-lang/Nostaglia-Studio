@@ -1,4 +1,47 @@
 // Finished stories for some of the ideas behind "Surprise me". They go straight to the picture maker.
+
+// Stories that are directed line by line: what is said, how the voice says it, and the scene that shows it (src/town-moon.js). A line
+// with several sentences has a scene for each of them.
+export const DIRECTED = {
+  'the moon has to be switched on by hand, and today it is your turn': [
+    ['In this town, somebody has to switch on the moon every night.', 'calm, like the most normal thing in the world', 'moon-on'],
+    ['If you forget, you become the moon.', 'dry', 'become'],
+    ["That's my dad. He forgot.", 'flat, a small sigh', ['aloft', 'aloft']],
+    ['Mom sends his dinner up on a balloon.', 'warm, matter of fact', 'aloft'],
+    ['Tonight it was my turn.', 'quietly proud', 'turn'],
+    ["It's one switch. A baby did it on Tuesday.", 'smug, then even more smug', ['one-switch', 'baby-did']],
+    ['But a pigeon was sitting on it.', 'puzzled', 'perch'],
+    ['I said, "Please move."', 'very polite', 'please'],
+    ['The pigeon stole the switch.', 'shocked, faster', 'theft'],
+    ['And I had nine minutes.', 'nervous', 'clock'],
+    ['So I chased it.', 'out of breath', 'after-it'],
+    ['My dad yelled, "It went left!"', 'calling from far away', 'aloft'],
+    ['It did not go left.', 'suspicious', 'lost'],
+    ['I ran through a wedding.', 'panting, fast', 'wedding'],
+    ['Through a wall.', 'panting, faster', 'wall'],
+    ['My dad yelled, "Check the bus!"', 'calling from far away, too cheerful', 'aloft'],
+    ['It was not on the bus.', 'annoyed', 'bus-check'],
+    ['The bus was going to another town.', 'tired', 'bus-away'],
+    ['I looked up. My dad had a suitcase.', 'slowly, realising something', ['aloft', 'aloft']],
+    ['Why does the moon need a suitcase?', 'whispering, suspicious', 'aloft'],
+    ["Because if I'm late, I'm the moon. And Dad goes home.", 'horrified, speeding up', ['dread', 'become', 'dream-home']],
+    ['I yelled, "Dad!"', 'yelling, betrayed', 'aloft'],
+    ['Dad said, "It\'s quiet up here. You\'ll love it."', 'like a friendly salesman', 'aloft'],
+    ['So I asked Homeless Dave. Dave knows everything.', 'desperate, then full of respect', ['ask-him', 'he-knows']],
+    ['Dave said, "It\'s on your head."', 'an old man, very calm', 'told'],
+    ['The pigeon was on my head.', 'deadpan', 'on-head'],
+    ['I grabbed the switch. I ran.', 'fast, determined', ['got-it', 'run-back']],
+    ['I pushed it.', 'shouting, hopeful', 'push'],
+    ['I was one second late.', 'very quiet', 'become'],
+    ["It's very quiet up here.", 'calm, a little lonely', 'aloft'],
+    ['Dad sleeps in my bed now.', 'dry', 'in-bed'],
+    ["Tonight it's Mike's turn.", 'interested', 'turn'],
+    ['The pigeon stole the switch again.', 'pretending to be surprised', 'theft'],
+    ['Mike asked me, "Which way did it go?"', 'an eager boy', 'aloft'],
+    ['I already have a suitcase.', 'whispering, a little guilty', 'aloft'],
+    ['I said, "Left."', 'sweet and innocent', 'aloft'],
+  ],
+};
 export const READY = {
   'every time you lie, a goose appears': [
     'In this town, every time you lie, a goose appears.',
@@ -90,36 +133,7 @@ export const READY = {
     'My grandma looked down and said, "Where are my teeth?"',
     'Next year is going to be difficult.',
   ],
-  'the moon has to be switched on by hand, and today it is your turn': [
-    'In this town, the moon has to be switched on by hand, and today it is my turn.',
-    'It is one switch. It is at the top of the water tower.',
-    'Last week it was my neighbour. He forgot. A cow drove into the school.',
-    'I just wanted to be home by eight.',
-    'I climbed up. I found the switch.',
-    'A pigeon was sitting on it.',
-    'I said, "Move."',
-    'The pigeon did not care.',
-    'I said, "Please."',
-    'The pigeon stole the switch.',
-    'So I chased it.',
-    'Across the square.',
-    'Through a birthday party.',
-    'Through a wall.',
-    'It was completely dark. I ran into the mayor.',
-    'The mayor yelled, "Who is that?"',
-    'I said, "Nobody."',
-    'He said, "Good evening, Nobody."',
-    'Then everybody ran into everybody.',
-    'Somebody turned on a tractor.',
-    'The bakery exploded. It was the brightest night of the year.',
-    'And there was the pigeon.',
-    'I jumped on it.',
-    'I got the switch back. The whole town went quiet.',
-    'I pushed it.',
-    'The moon came on.',
-    'And then the moon said, "Do you know what time it is?"',
-    'I have to be home by eight every day now. The moon checks.',
-  ],
+  'the moon has to be switched on by hand, and today it is your turn': DIRECTED['the moon has to be switched on by hand, and today it is your turn'].map(([line]) => line),
   'stairs only work if you compliment them': [
     'In this town, stairs only work if you compliment them.',
     'So everybody is very polite.',
@@ -151,3 +165,16 @@ export const READY = {
     'The toilet said, "And what about me?"',
   ],
 };
+
+// A finished story as scenes: what is said and, where the story is directed, how the voice says it.
+export const readyScenes = (rule) =>
+  DIRECTED[rule]?.map(([narration, say]) => ({ narration, say })) || READY[rule]?.map((narration) => ({ narration })) || null;
+
+// The scenes that were made for these very lines. They are found by the words, so a line that was changed since then is read like any other.
+const plain = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export function withShows(scenes) {
+  const story = Object.values(DIRECTED).find(([first]) => plain(first[0]) === plain(scenes[0]?.narration));
+  if (!story) return scenes;
+  const shows = new Map(story.map(([line, , names]) => [plain(line), names]));
+  return scenes.map((s) => (s.shows ? s : { ...s, shows: shows.get(plain(s.narration)) }));
+}

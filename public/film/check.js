@@ -39,13 +39,14 @@ const LOOSE = new Set([
   'climb',
   'dive',
   'launch',
+  'dangle',
   'slow-no',
   'beg',
   'row',
   'lean-out',
 ]);
 // Whoever does this may well be on top of a car, or go right through one.
-const ON_CARS = new Set(['sky-fall', 'sky-snack', 'falling', 'drive', 'dive', 'launch', 'climb', 'transform']);
+const ON_CARS = new Set(['sky-fall', 'sky-snack', 'falling', 'dangle', 'drive', 'dive', 'launch', 'climb', 'transform']);
 const round = (v, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
 const corner = [
   [-0.3, 0.48],

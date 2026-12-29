@@ -13,6 +13,7 @@ import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPr
 import { canAlone, canOf, closerPlace, filesOf, placeRefs, placeUses, planScene, tooLong } from './parts.js';
 import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, peel, tidyHeld, uncover } from './pixels.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
+import { TRIES } from './tries.js'; // how often a can is painted until one can be cut out
 import { wayOf } from './ways.js';
 
 export const SECOND = 'There may be a second character in this picture. If so, press "Try a different picture".';
@@ -36,9 +37,6 @@ export function ownRefs(project, uses, limit) {
   const refs = placeRefs(all.map((u) => ({ id: u.id, file: u.pictures[0] })), limit);
   return { refs, sheets: sheetOf(refs, all, project) };
 }
-
-// How often a can is painted until one can be cut out.
-const TRIES = 3;
 
 // What making a part would send, before it is made: [{ says, prompt, refs, … }]. Shown in the page too.
 export async function planPart(project, part, limit) {

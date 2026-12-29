@@ -239,31 +239,42 @@ export function captionPieces(text, from, to) {
   });
 }
 
+// Shows a part of the picture as large as the whole film: zoom times larger, with its left upper corner at left and top. All three can
+// change from one picture of the film to the next, "on" counts them from 1. What is seen goes along by fractions of a pixel. Cut out by
+// whole ones, a slow move jumps by one pixel now and by two then, and the film seems to stutter.
+export function seenPart({ zoom, left, top }) {
+  const [w, h] = [`W/(${zoom})`, `H/(${zoom})`];
+  const corners = [[left, top], [`${left}+${w}`, top], [left, `${top}+${h}`], [`${left}+${w}`, `${top}+${h}`]];
+  return `perspective=${corners.flatMap(([x, y], i) => [`x${i}='${x}'`, `y${i}='${y}'`]).join(':')}:interpolation=cubic:sense=source:eval=frame`;
+}
+// A single picture as a film that never ends.
+export const standing = (fps) => `fps=${fps},loop=-1:1,setpts=N`;
+
 // The same colours in every scene, the small movements of somebody's head, and a soft film finish.
 const SWAY = { stand: [6, 9, 0.23, 0.31], walk: [14, 20, 0.95, 1.9], run: [26, 38, 1.4, 2.8] }; // sideways and up, in pixels and times a second
-function finishing({ tone, sway = 'none', kind = 'stand', finish }) {
+function finishing({ tone, sway = 'none', kind = 'stand', finish }, fps) {
   const { width, height } = FILM;
   const done = [];
   if (tone) done.push(`format=gbrp,lutrgb=${['r', 'g', 'b'].map((c, i) => `${c}='clip(val*${tone[i]},0,255)'`).join(':')}`);
   if (sway !== 'none') {
     const [x, y, fx, fy] = SWAY[kind];
     const much = sway === 'strong' ? 2 : 1;
-    const edge = Math.ceil((Math.max(x * height / width, y) * much * 1.5) / 2) * 4; // at double size, so that it moves smoothly
-    const wave = (size, f) => `${(size * much * 2).toFixed(1)}*(0.75*sin(2*PI*${f}*t)+0.25*sin(2*PI*${(f * 0.37).toFixed(3)}*t+1))`;
-    done.push(`scale=${width * 2 + edge * 2}:-2:flags=bilinear,crop=${width * 2}:${height * 2}:x='(iw-ow)/2+${wave(x, fx)}':y='(ih-oh)/2+${wave(y, fy)}',scale=${width}:${height}:flags=area`);
+    const zoom = (1 + (Math.max((x * height) / width, y) * much * 3) / width).toFixed(4); // so that the edge is never seen
+    const wave = (size, f) => `${(size * much).toFixed(1)}*(0.75*sin(2*PI*${f}*(on-1)/${fps})+0.25*sin(2*PI*${(f * 0.37).toFixed(3)}*(on-1)/${fps}+1))`;
+    done.push(seenPart({ zoom, left: `(W-W/${zoom})/2+${wave(x, fx)}`, top: `(H-H/${zoom})/2+${wave(y, fy)}` }));
   }
   if (finish) done.push('format=yuv420p,unsharp=5:5:0.45:5:5:0,noise=c0s=2:c0f=t');
   return done.map((f) => `,${f}`).join('');
 }
 
-// Slowly zoom in or out of a picture, a different way each time. Working at double size keeps it smooth.
+// Slowly zoom in or out of a picture, a different way each time.
 function moveStill(i, frames, fps) {
   const { width, height } = FILM;
-  const p = `on/${Math.max(1, frames - 1)}`;
+  const p = `(on-1)/${Math.max(1, frames - 1)}`;
   const zoom = i % 2 ? `${1 + ZOOM}-${ZOOM}*${p}` : `1+${ZOOM}*${p}`;
   const side = ['0.5', '0.25', '0.75'][i % 3];
-  return `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width * 2}:${height * 2},`
-    + `zoompan=z='${zoom}':x='(iw-iw/zoom)*${side}':y='(ih-ih/zoom)*0.4':d=${frames}:s=${width}x${height}:fps=${fps}`;
+  return `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},format=yuv420p,${standing(fps)},`
+    + seenPart({ zoom, left: `(W-W/(${zoom}))*${side}`, top: `(H-H/(${zoom}))*0.4` });
 }
 
 // quick: only to look at while the work goes on. master: goes into another video later, so nothing may get lost.
@@ -360,7 +371,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
       let picture = shot.still
         ? `[0:v]${moveStill(i, frames, fps)},setsar=1`
         : `[0:v]fps=${fps}${skip ? `,trim=start_frame=${Math.round(skip * fps)},setpts=PTS-STARTPTS` : ''},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,tpad=stop=-1:stop_mode=clone`;
-      if (shot.finish) picture += finishing({ ...shot.finish, sway: shot.still ? 'none' : shot.finish.sway });
+      if (shot.finish) picture += finishing({ ...shot.finish, sway: shot.still ? 'none' : shot.finish.sway }, fps);
       // The magic word hits the picture too: it jumps closer and shakes until the word is over.
       const hits = (shot.parts || []).filter((p) => p.magic).map((p) => `between(t,${(p.start + pace.lead).toFixed(3)},${(p.end + pace.lead + 0.1).toFixed(3)})`);
       if (hits.length) {

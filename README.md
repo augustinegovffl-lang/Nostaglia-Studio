@@ -1,8 +1,8 @@
 # Nostalgia Studio
 
-Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the emotional narrator from ElevenLabs.
+Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the voices from ElevenLabs.
 
-1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. **Choose everything yourself** has all the settings, and nobody needs them.
+1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. Name a time, such as "the summer of '94" or "the late 80s", and the things in the pictures are from then. **Choose everything yourself** has all the settings, and nobody needs them. Beside the box are four moving examples of what can be made: press one, and its idea goes in the box for you to change.
 2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
 3. Under every finished picture, clip and video is a box: type what should be different, and it is made again from there. In a finished video, pause at the scene you mean. You can also change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
 4. **Save to Downloads** when you like it, and say whether you liked the video. The next ones learn from it.
@@ -23,9 +23,58 @@ A finished "In this town" script can be pasted into the same box. It is then sai
 
 Each kind has its own settings, and nothing of one kind reaches another. Settings can be saved as a preset or as a new kind of video. They are in `src/modes.js`.
 
+## How a story is planned
+
+Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom Creation go through ten stages before and while they are made. Each has a fixed input, a fixed output and a check of its own, in `src/production/`:
+
+| Stage | What it settles |
+| --- | --- |
+| Creative director | Who it is about, what they want, what stands in the way, how it ends |
+| Screenwriter | Whole sentences that can be said in the time of a scene, each with a direction for the voice |
+| Storyboard planner | How every scene begins and ends, who is in it and where things are |
+| Character and place keeper | One clean picture of everybody and of every empty place, which all scenes copy |
+| Cinematography director | How close, and a reason for every movement |
+| Animation director | One action for every scene that fits in its time |
+| Video editor | How long every scene stays |
+| Sound and narration director | Which voice, and if it lives or reads |
+| Continuity supervisor | That nothing jumps, disappears or shows up twice from scene to scene |
+| Final quality control | What is still open before the video counts as good |
+
+A story in which nobody wants anything, nothing goes wrong, or the end has nothing to do with the start goes back to the writer with what is wrong. If it stays like that, it isn't filmed.
+
+Each kind of video is directed in its own way, in `src/production/direction.js`, and two videos of one kind in a row are not built alike:
+
+| Kind | How its stories are built | How it is told and filmed |
+| --- | --- | --- |
+| Cartoon Shorts | A plan that goes wrong, somebody gets it wrong, or three times the same task | With a straight face. Hard cuts, one or two big words at a time, and a camera that stands still for a joke |
+| Cinematic Shorts | A question and its answer, one last time, or a plan that goes wrong | Quietly and with few words. Slow camera, soft changes to a new place, small words at the bottom |
+| First-Person POV | How it always was until one day, a dare, or a plan that goes wrong | Like somebody who remembers it while they speak. The view only does what a head can do |
+| Custom Creation | What fits the idea | Close to the idea |
+
+The example of the nervous delivery cat on the start page brings a finished story along (`src/production/ready.js`). Asking for new shots writes a new one.
+
+**Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
+
+## Checking a video scene by scene
+
+**Check it scene by scene** plays every scene and lets you keep it or say what is wrong with it. Nothing counts as good because it was made: only you can keep a scene, and a kept scene stays as it is, whatever changes around it.
+
+- **What the app measures:** darkness, frozen or flashing pictures, jumps, colours that change, length, size and loudness. It says so in plain words, and says what only eyes can judge: who should be there, where things are, how the scene ends.
+- **When something is wrong,** press what it is, or write it. The app looks for the likely reason first and makes only that part again: the clean picture of a character, the plan of the scene, its picture, its clip, one line of the voice, or the cut. After three tries it stops and asks you (`src/repair.js`, `src/tries.js`).
+- **Before and after** play next to each other, and you take the better one. Earlier videos can be compared and brought back whole.
+- **Gemma's hints.** The free writer can also see a little, and the installed files already hold what it needs. When a video is finished and nobody has started anything else for a minute, it goes through the scenes by itself, and it makes room as soon as you start something. It looks at three moments of every clip and says who and what is in them. The app compares that with the plan of the scene, so Gemma never hears what should be there. Whoever it sees is asked for once more, alone, because it makes up small animals in dark pictures. The head of a person who is there alone is cut out and laid next to the one from the clean picture. What most moments agree on is shown as a hint, and the scene gets a question mark. It keeps, rejects and repairs nothing, and the app counts how often it was right from what you say about the same scenes (`src/eyes.js`). Tried on one moment of 39 scenes from three older videos, with the same model in another packing, it noticed all 18 scenes with somebody twice or a stranger in them, with 3 false alarms in 18 good ones, and 10 of 15 missing things, with 1 false alarm in 24. It noticed 5 of 7 changed faces, with no false alarm in 15. It can't judge hands and legs.
+
+## What worked
+
+The app writes down everything it makes, in one file in its data folder, `record.jsonl`: the words, the settings, the seed, the model, the pictures it was copied from, the time, the memory and the cost, and what you said about it. **What worked** at the top searches in it. When something goes wrong again and again, such as scenes with two characters, the app says so and plans around it, and you can switch that off. This is counting and not training: the AI models stay exactly as they are.
+
+## Three short tests
+
+**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
+
 ## Who writes the script
 
-- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't.
+- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it writes three stories, and somebody who hears only their lines chooses the one to make. That takes a minute or two longer and costs nothing.
 - **Claude** writes better stories and costs money, roughly 10 cents a script. Choose **Script writer** at the top right and paste a key from the Claude Console. The key is tried once and kept in a file on the Mac that only you can read. A script never costs more than 25 cents, and everything stops at a monthly limit, $5 to start with. The page shows what each script cost.
 - With Claude on, your idea, your settings and the words of stories you liked are sent to Anthropic. Pictures, videos and voice never are.
 
@@ -33,11 +82,32 @@ Either way the app reads the script before filming. When it is too short, repeat
 
 Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by the page itself, so the page has to stay open while the app is filming. The other looks use the AI picture and video models.
 
+## Only on this Mac
+
+Tick **Only on this Mac** at the top and nothing is sent to Claude or ElevenLabs, whatever keys are saved. The free writer writes, and a free voice says the words. The keys stay, so taking the tick off brings both back.
+
+## Several videos at once
+
+Videos are made one after the other. The list on the left shows what is being made and what waits, and any of it can be stopped or moved up. The line is kept in `queue.json` in the data folder, so nothing is lost when the app closes or crashes. After opening the app again, **Carry on** starts it again.
+
+## The voices
+
+Every kind of video has a voice of its own from ElevenLabs, so nobody has to choose one: Warren for In This Town, Jade for Cartoon Shorts, Sawyer for Cinematic Shorts, Caleb for First-Person POV, Sean for Cinematic Gaming Nostalgia, and Darian for the rest. All but Sean were picked from their descriptions and not by ear, so press **Voices** at the top right, listen, and choose another one for any kind.
+
+- **Connecting:** paste a key there that may use Text to Speech and read Voices and User. It is tried once and kept in a file on the Mac that only you can read. Voices you added on the ElevenLabs website can be chosen too.
+- **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again.
+- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100. Pressing **Stop** while somebody speaks doesn't waste them: the recording still arrives, and the next try uses it.
+- Only the words of the story and their directions are sent to ElevenLabs.
+- **When it can't be asked**, a free voice of the Mac says the whole video, and the video says so and why. Make it again later, and the right voice speaks.
+- A video that was made with a free voice keeps it. A line under its settings gives it the new one.
+
+ElevenLabs switches its older voices off on 31 December 2026. The app only uses ones that stay.
+
 ## The emotional narrator
 
 In Cinematic Gaming Nostalgia, the grown-up player can talk to the hero, who answers only with face and body. Write "narrator" in your sentence, or tick it under the settings. The writer adds acting cues in square brackets, such as `[swallows]`, which are never heard as words.
 
-The voice is Sean from ElevenLabs, with the Eleven v4 model. Choose **Narrator** at the top right and paste a key that may use Text to Speech and read Voices and User. Sean has to be in **My Voices** there. All lines are said in one take, cut into the scenes and mixed over the wind and footsteps, so another take never makes a clip again. He uses only credits already in your plan, stops before they run out, and never uses more than 30,000 letters a month. Only his lines are sent to ElevenLabs.
+Sean speaks him, once he is in **My Voices** at ElevenLabs. His lines are mixed over the wind and footsteps, so another take never makes a clip again. Without ElevenLabs, the emotional voice on the Mac says them: Maya1, which turns the cues into real chuckles, swallows and sighs. The installer offers it. Without that one, a plain free voice says the lines without the acting, and the video says so.
 
 ## The Film town look
 
@@ -64,7 +134,7 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **The camera walks, and the hero stays.** Video models are good at moving a camera and bad at somebody who climbs out of a car: doors vanish and legs jump. In the older way to tell it the hero does come over to you. A film that began like that is still there, one press away.
 - **The app looks first.** It watches every clip on your Mac and films it again when a stranger walks in, the place jumps, hardly anything moves, the can disappears or only pops up, or the hero changes or wears the wrong clothes. After three clips it stops, keeps the best one and tells you what is wrong with it. When it can't tell, it says that too.
 - **The right clothes.** When the hero comes over to you out of a car, hardly any clothes can be seen at first, so the video model makes them up. The app compares them with your picture of the whole character. When they are others, it paints the last moment of the clip once more with the right ones, puts the face from the film back, and films the clip again towards that picture. If the painting takes over more than the clothes, such as the flat look of a drawing, the app paints it from your words alone, so say in **References** what the character wears.
-- **Smooth movement.** The video model often draws a cartoon character as in stop motion, with every picture shown twice. The app draws the missing ones in between, in every mode, and evens out steps that are too short or too long. A film in one take gets 48 pictures a second. One from before the app could do all this becomes smooth when you open it.
+- **Smooth movement.** The video model often draws a cartoon character as in stop motion, with every picture shown twice. The app draws the missing ones in between, in every mode, evens out steps that are too short or too long, and gives every video that is filmed 48 pictures a second instead of 24. A film in one take from before the app could do all this becomes smooth when you open it. In planned videos, the camera also glides over painted pictures, where it used to jump by whole pixels.
 - **Recorded sound.** The sound that the video model makes crackles, above all when somebody breathes. So a film in one take is heard with real recordings instead: a soft wind from the first second to the last, your steps while you walk, and the can in your hand.
 - **Your hand is never filmed.** The hand with the can is laid over the finished clip until the hero takes the can, so it can't change, vanish or turn into something else. It goes down with the can when the hero bends down for it, and is gone before the hero comes up with it, so there are never two. When something is wrong with the clip in which the hero takes it, the app films the next one backwards: the hero puts the can away, and the clip is turned around.
 - **The older way** makes one clip from picture to picture, for all scenes. It is still there under **Your pictures, shots and settings**, and videos with your own written scenes ("Scene 1: …") use it.
@@ -80,7 +150,7 @@ For any character and any place. **Open the scene editor** starts with one empty
 - **The first picture of a scene** can be your own picture as it is, your own picture with the character put into it, a new one from your words, or the last moment of the scene before.
 - **Directing:** say what happens in your own words, press a moment such as "A hug", or choose from the lists: the face at the start and what it becomes, eyes, body, your own movement and your hands. The words behind every choice are in `public/scene-words.js`.
 - **Your words and the reaction:** the clip is made with the reaction at one moment, and the voice is placed so that it lands there. Moving the voice never makes a clip again. **Play it with the words** plays both before the video is joined.
-- **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832, the most a 24 GB Mac can do well, and enlarged to 1080x1920.
+- **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832 and enlarged to 1080x1920. **Tests** finds out whether your Mac can film them sharper.
 - **Photos of real people** are only zoomed. The face finder also finds faces of made-up characters, so you can say that nobody in a picture is real.
 
 ## Install or update on a Mac
@@ -100,13 +170,14 @@ The app expects these tools in `~/NostalgiaLocal`, and tells you if one is missi
 | ComfyUI with the mflux Runner and ltx2-mlx add-ons | Runs the picture and video models, which Film town and the 3D looks don't need. The app starts and stops it by itself |
 | FLUX.2 klein 4B (8-bit) | Pictures |
 | LTX-2.3 distilled (8-bit) | Clips with natural sound |
-| Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The town narrator. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
+| Kokoro voice "Adam" (Apache 2.0) through sherpa-onnx | The free voice, for when ElevenLabs can't be asked. The installer adds it, about 350 MB. Without it, the app uses the Mac's own voices |
+| Maya1 (Apache 2.0) with the SNAC decoder (MIT) | The emotional narrator without ElevenLabs. The installer asks first, because it is about 3.6 GB. It runs on the same tool as the free writer |
 | NVIDIA Parakeet 110M (CC BY 4.0) through sherpa-onnx | Hears when each word is said, for Film town and for the captions on your own clips. The installer adds it, about 100 MB. Without it, Film town guesses the times |
 | YuNet face finder (MIT) through OpenCV | Checks your pictures for people, and the clips for strangers. Comes with the app |
 | RIFE 4.25 (MIT) through OpenCV | Makes the movement in clips smooth. LTX-2.3 often draws a cartoon character as in stop motion, with only 12 different pictures a second. RIFE draws the missing ones in between. Comes with the app, 11 MB |
 | Gemma 3 12B (4-bit) | Writes the shots. Without it, the app uses a simple template and says so |
 
-The app itself never downloads models; only the installer adds the narrator's voice and the caption listener. Check the LTX-2.3 licence before using it in a product for customers.
+The app itself never downloads models; only the installer adds the narrators' voices and the caption listener. Check the LTX-2.3 licence before using it in a product for customers.
 
 ## Run it from the source folder
 
@@ -156,7 +227,7 @@ The tests need FFmpeg, and Python 3 with Pillow. They make real videos in a thro
 
 ## Cost controls
 
-Only the Claude script writer and the ElevenLabs narrator use a paid account, and each has its own limits: see **Who writes the script** and **The emotional narrator**. The controls below are separate. They exist so that adding a paid picture or video service later is safe from day one. The page shows only the limit; approvals are available through the API.
+Only the Claude script writer and the ElevenLabs voices use a paid account, and each has its own limits: see **Who writes the script** and **The voices**. The controls below are separate. They exist so that adding a paid picture or video service later is safe from day one. The page shows only the limit; approvals are available through the API.
 
 - **Hard cap.** `hardCapUsd` in `config/budget.json` (default **$5.00**) is the most that can ever be spent or reserved. The page can't change it; only editing the file can. The server checks it three times: when approval is requested, when it's approved, and right before a paid run.
 - **Estimates.** `/api/budget` reports the cap, what's spent, reserved and left. `/api/projects/:id/estimate` says what the storyboard would cost with a paid service.
@@ -174,10 +245,29 @@ Put the provider call in `runPaidGeneration()` in `src/budget.js`, after all the
 server.js            HTTP server and API routes (Node built-ins only)
 src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
+src/production/      The ten stages of a story, each with its input, output and check
+src/modes.js         The kinds of video, with their settings
+src/assets.js        The clean pictures of characters and places, and what every picture is copied from
+src/heard.js         Which real recording is heard in a planned scene, when, and how loud
+src/around.js        Puts a sound to where it comes from: the voice of the viewer inside a scene, or somebody a few steps away
+src/cutting.js       Cuts a planned video: camera moves, changes of place, words off faces, even colours and sound
+src/review.js        What somebody said about every scene, and what is made again because of it
+src/repair.js        The likely reason of a mistake, and where to begin again
+src/tries.js         How often the app tries by itself: three times
+src/checks.js        Measures clips and finished videos
+src/versions.js      What belongs to every finished video, so that it can come back
+src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
+src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
+src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints
+src/tests.js         The three short tests
+src/sizes.js         How sharp this Mac can film
+src/memory.js        How much memory a job needs
+src/answers.js       Reads what a writer answered
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
+src/alone.js         The "Only on this Mac" switch
 src/one-take.js      Gaming nostalgia in one take: films it part by part out of one picture, and joins what is there
 src/one-take-story.js What happens in each part, and how the video model and the picture model are told
 src/key-pictures.js  Paints the picture that each part ends on, and keeps from it only what should be new
@@ -187,7 +277,10 @@ src/clip-check.js    Watches a finished clip for strangers, jumps, wrong clothes
 src/smooth.js        Finds pictures in a clip that come too early or too late, and has them drawn anew (scripts/smooth_clip.py)
 src/hand.js          Lays the viewer's hand and steps over a finished clip, and keeps its light the same as in the picture
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
-src/elevenlabs.js    Records him with somebody's own ElevenLabs key, within its limits
+src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
+src/voices.js        Which voice speaks in which kind of video, and what happens when it can't
+src/takes.js         A whole story in one take: directions, cutting it into lines, and the time of every word
+src/elevenlabs.js    Asks ElevenLabs with somebody's own key, within its credits
 src/ready-stories.js Finished scripts behind "Surprise me"
 src/town-reader.js   Film town: finds places, people, actions and jokes in the words of a story
 src/town-director.js Film town: turns a story into shots with acting, cameras, light and sounds
@@ -208,9 +301,14 @@ src/video.js         FFmpeg helpers and the coloured card test
 src/storage.js       JSON files in the data folder
 scripts/             Python helpers, run with the AI tools' own Python
 scripts/town/        The same work from the Terminal, one step at a time
-town/                Episodes, the standard numbers (settings.json) and 89 recorded sounds
+town/                Episodes, the standard numbers (settings.json) and 156 recorded sounds
 public/              The page (HTML, CSS, plain JS, no build step)
   film/              The Film town engine: people, animals, moves, faces, rooms, streets, light, camera, captions
+  ideas-page.js      The examples of the start page. Each has a clip and a first picture in ideas/, own work only, never game artwork
+  voices-page.js     The window with the voice of every kind of video
+  review-page.js     Checking a video scene by scene
+  record-page.js     The window behind "What worked"
+  tests-page.js      The window behind "Tests"
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
@@ -227,13 +325,16 @@ test/                node:test tests
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/status` | AI tools and the current work |
-| GET / PUT | `/api/narrator` | The emotional narrator: is it connected, or `{ key }`. The key never comes back out |
+| GET / PUT | `/api/voices` | The voices: is ElevenLabs connected, how many credits are left, and which voice every kind of video has. Send `{ key }`, `{ kind, voice }` or `{ refresh: true }`. The key never comes back out |
+| POST | `/api/voices/listen` | `{ id, line }`: hear a voice. Without a line it is ElevenLabs' own sample, which costs nothing |
+| PUT | `/api/only-here` | `{ on }`: keep every paid online service out |
+| POST | `/api/queue` | `{ what }`: `carry-on` or `forget` for what was unfinished when the app closed, `first` with `projectId` to make a waiting video next |
 | GET | `/api/projects` | List projects |
 | GET / PUT | `/api/episode-settings` | The numbers every new Film town video starts with |
 | POST | `/api/projects` | Create from `{ idea, sceneCount, then, options }`. `then` is `preview`, `video`, `pictures` or empty |
 | GET / PUT / DELETE | `/api/projects/:id` | Read, update `{ title, scenes, cast, options, episode }`, delete |
 | GET | `/api/projects/:id/film` | The timed plan of a Film town video, for the page to draw |
-| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join` or `take`. A `take` films one part of a film in one take, and `sceneId` is that part, `join`, `finish`, `aims` for the pictures that are still missing, `aim-` and a part to paint its picture again, or `smooth` for clips from before the app made their movement and sound better. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
+| POST | `/api/projects/:id/runs` | Start `{ kind, sceneId, instruction, then }`. `kind` is `write`, `pictures`, `preview`, `video`, `picture`, `clip`, `voice`, `join`, `take`, `fix` (what was noted in the review), `sheet` (a new clean picture of a character) or `look` (Gemma's hints). A `take` films one part of a film in one take, and `sceneId` is that part, `join`, `finish`, `aims` for the pictures that are still missing, `aim-` and a part to paint its picture again, or `smooth` for clips from before the app made their movement and sound better. With an `instruction`, a finished picture or clip is changed, and `then: "video"` puts it into the video |
 | PUT | `/api/projects/:id/take` | A film in one take: `{ id, say }` for your own words, `{ id, file }` for another version, `{ id, aim }` for another picture, `{ goOn }` to film the rest by itself, `{ way }` for whether you walk up (`near`) or the hero comes over (`comes`) |
 | GET | `/api/draw` | The page asks for the next 3D shot to draw. It sends the frames to `/api/draw/:id/frames`, and says goodbye with `/api/draw/left` |
 | POST | `/api/projects/:id/stop` | Stop the current work |
@@ -241,6 +342,12 @@ test/                node:test tests
 | POST / PUT | `/api/projects/:id/shots/:shot/base` | Scene editor: upload a starting picture, or choose its part with `{ frame: { x, y, zoom }, made }` |
 | POST / DELETE | `/api/projects/:id/shots/:shot/recording` | Add or remove a voice recording |
 | POST | `/api/projects/:id/shots/:shot/version` | Go back to `{ kind, file }` |
+| POST | `/api/projects/:id/review` | `{ sceneId, state, mistakes, choices, note }`: keep a scene, or say what is wrong with it. `{ approve: file }` for the whole video |
+| POST | `/api/projects/:id/back` | `{ file }`: bring an earlier video back, with its words and settings |
+| GET | `/api/projects/:id/stages` | What each of the ten stages gives, and what it found |
+| GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
+| GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |
+| PUT | `/api/tests/:id` | `{ verdict, note }`: what you think of a test |
 | POST / DELETE | `/api/projects/:id/music` | Add or remove music |
 | POST | `/api/projects/:id/export` | Silent test video with coloured cards |
 | POST | `/api/quit` | Close the app |

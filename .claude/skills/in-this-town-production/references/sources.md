@@ -8,7 +8,8 @@ Everything in the repo may be used in videos that earn money. Keep it that way: 
 | Caption font Montserrat Black | The Montserrat Project | SIL Open Font License 1.1 |
 | Sound effects in `town/sounds` | Freesound, through the FSD50K collection, only clips given away under CC0. Every maker is named in `library.json`. | CC0 |
 | "Huss" sounds | our own narrator | ours |
-| Narrator's voice | Kokoro, voice am_adam | Apache 2.0 |
+| Narrator's voice | ElevenLabs, on Augustin's own plan. Its terms allow selling videos from the paid plans on | their plan |
+| The free voice that steps in | Kokoro, voice am_adam | Apache 2.0 |
 | Characters, town, moves, director | made here | ours |
 
 ## The five projects Augustin asked us to study

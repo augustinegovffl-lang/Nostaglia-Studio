@@ -8,9 +8,8 @@ const THREE = pathToFileURL(path.join(ROOT, 'public', 'vendor', 'three', 'three.
 
 // In the page an import map says where "three" is. Node needs to be told as well.
 export async function engine(...files) {
-  register(
-    `data:text/javascript,export const resolve = (name, context, next) => name === 'three' ? { url: '${THREE}', shortCircuit: true } : next(name, context);`,
-  );
+  // Written as an address, or version 20 of Node drops everything behind the question mark.
+  register(`data:text/javascript,${encodeURIComponent(`export const resolve = (name, context, next) => name === 'three' ? { url: '${THREE}', shortCircuit: true } : next(name, context);`)}`);
   return Object.assign(
     {},
     ...(await Promise.all(files.map((f) => import(pathToFileURL(path.join(ROOT, 'public', 'film', `${f}.js`)).href)))),

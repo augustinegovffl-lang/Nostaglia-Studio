@@ -38,7 +38,11 @@ async function create(idea) {
 test('serves the app page', async () => {
   const res = await fetch(base + '/');
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Nostalgia Studio/);
+  const page = await res.text();
+  assert.match(page, /Nostalgia Studio/);
+  // With the same id twice, a part of the page would write into another one.
+  const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
   assert.equal((await fetch(base + '/../package.json')).status, 404);
   // An open page notices an update, and never gets half of the old one.
   assert.equal(res.headers.get('cache-control'), 'no-cache');

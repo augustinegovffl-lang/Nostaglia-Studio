@@ -35,7 +35,7 @@ export function settingsPanel(box, { settings, standard, hint, save }) {
         range('Words in the story', words, [20, 450], (v) => set({ words: v })),
         range('Camera shots', shots, [3, 60], (v) => set({ shots: v })),
         range('Funny moments', jokes, [1, 15], (v) => set({ jokes: v })),
-        pick('How high the voice is', { '': PITCHES }, narrator.pitch, (v) => set({ narrator: { pitch: Number(v) } })),
+        pick('How high a free voice is', { '': PITCHES }, narrator.pitch, (v) => set({ narrator: { pitch: Number(v) } })),
         pick('Words on the screen at a time', { '': [[1, 'One'], [2, 'Up to 2'], [3, 'Up to 3'], [4, 'Up to 4'], [5, 'Up to 5']] }, captions.most, (v) => set({ captions: { most: Number(v) } })),
         pick('Pictures a second', { '': [[30, '30'], [60, '60 (smoother, takes twice as long)']] }, picture.fps, (v) => set({ picture: { fps: Number(v) } })),
       ]),

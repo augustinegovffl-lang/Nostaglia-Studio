@@ -67,17 +67,17 @@ Good spots, chairs and paths for every place are in `public/film/places.js`: use
 - `look`: a name, a spot, `"camera"` or `"nothing"`. Eyes go first, the head follows.
 - `hold`: one thing or a list, `{ "kind": "cabbage", "hand": "R", "until": "stole" }`.
 - `talk`: `[["dad", "end"]]` moves the mouth with the sound of the voice. `chew`, `blink` work the same way.
-- `seat` in `o` is the height of a chair (`1.05`). `rides: "car name"` with `seat: 1` sits next to the driver, `rides: "stairs"` stands on top of them.
+- `seat` in `o` is the height of a chair (`1.05`). `rides: "car name"` with `seat: 1` sits next to the driver, `seat: "roof"` on the back edge of the roof, `rides: "stairs"` stands on top of them.
 - `appear`, `gone`: out of thin air. `steady: false`: the camera may follow a jump or a fall. `extra: true`: background, checked less strictly.
 - `began`: 1 means that they began this one shot earlier, 2 two shots earlier. For whoever goes on with the same thing while a take runs over several lines (`continues`): without it they start again with every line.
 
 `crowds`: `{ "of": "sons", "count": 14, "area": [x0, z0, x1, z1], "do": ["cheer", "dance"], "feel": ["happy"], "face": "kevin", "spread": 0.4, "beats": [...], "late": 0.2 }`, or exact `spots`. `flocks` are the same with animals.
 
-`animals`: like people, with `kind` and tricks instead of moves, `size`, `tint` and `hat`. `feel` and `talk` work for them too.
+`animals`: like people, with `kind` and tricks instead of moves, `size`, `tint` and `hat`. `feel` and `talk` work for them too. `stick: { "to": "kevin", "up": 0.98, "until": "grabbed" }` puts them on somebody's head, and they go wherever it goes.
 
 `cars`: `{ "kind": "sport", "tint": "#d8342c", "as": "chads car", "at": [2.75, 46], "face": 0, "to": [2.75, 20], "arrive": "end", "accel": true, "squash": "lands", "alarm": "lands", "beams": true }`.
 
-`things`: `{ "kind": "cabbage", "at": [1, 0, 50], "size": 1, "turn": 20 }`. `fly: { at, in, to, height, flip }` throws it, `stick: { to: "kevin", bone: "head", at: [0, 0.9, 0] }` makes it stay on somebody, `spin` and `slide` keep it moving. Options that end in `At` take moments: `squashAt`, `onAt`, `openAt`, `hitAt`, `goneAt`.
+`things`: `{ "kind": "cabbage", "at": [1, 0, 50], "size": 1, "turn": 20 }`. `fly: { at, in, to, height, flip }` throws it, `stick: { to: "kevin", bone: "head", at: [0, 0.9, 0] }` makes it stay on somebody, `spin` and `slide` keep it moving. Options that end in `At` take moments: `squashAt`, `onAt`, `openAt`, `hitAt`, `goneAt`, `popAt`.
 
 `effects`: `{ "kind": "dust", "at": [0, 0, 50], "from": "lands" }`.
 

@@ -5,10 +5,13 @@ import path from 'node:path';
 import { delivery, magicWord } from './delivery.js';
 import { PICTURE } from './comfy.js';
 import { cropPicture, ENDING } from './film.js';
-import { addVersion, fitting, mediaDir, mediaOf } from './shot-files.js';
+import { addVersion, fitting, keptOf, mediaDir, mediaOf, openAgain } from './shot-files.js';
 import { assetsKey } from './assets.js';
 import { clipKey, fingerprint, isFilm, isShort, isStage, pictureKey, sanitizeOptions, stageKey } from './storyboard.js';
-import { currentTake, isNarrated } from './narration.js';
+import { currentTake, isNarrated, needsTake } from './narration.js';
+import { canPerform } from './elevenlabs.js';
+import { saidKey } from './takes.js';
+import { isEleven, voiceNow } from './voices.js';
 import { usedIn } from './library.js';
 import { isScenes } from './direct.js';
 import { spoken } from '../public/scene-words.js';
@@ -93,6 +96,8 @@ export async function makeMaster(project, kind, { file, x = 0.5, y = 0.5 }) {
 const placeOf = (project, head) => { const first = currentPicture(project, head); return first ? first.place ?? first.file : 'none'; };
 
 export function currentPicture(project, scene) {
+  const kept = keptOf(project, scene.id, 'picture');
+  if (kept) return kept;
   const m = mediaOf(project, scene.id);
   const key = keyOfPicture(project, scene);
   // A take from before the parts were kept with the project stays as it is until something about it changes.
@@ -108,9 +113,15 @@ export function speechPlan(project, scene) {
   return delivery({ text: scene.narration, stage: isStage(project.options) ? scene.stage : null },
     { at: project.scenes.indexOf(scene), count: project.scenes.length, magic: magicWord(project.scenes[0].narration), pitch });
 }
+// How the voice should say a line, in a few words. What somebody chose in the review counts more than the plan of the writer.
+export const sayOf = (scene) => scene.say ?? scene.plan?.say ?? '';
+// A line as a voice from ElevenLabs gets it, see takes.js. It acts by itself, so the plan above only says where the app's own sounds go.
+export const spokenLine = (project, scene) => ({ text: scene.narration.trim(), say: sayOf(scene), take: scene.edit?.take, pieces: speechPlan(project, scene).filter((p, _, all) => all.some((x) => x.sound)) });
 export function speechKey(project, scene) {
   const { recording } = mediaOf(project, scene.id);
-  return recording ? fingerprint('speech 7', recording.file, project.options.pitch) : fingerprint('speech 7', project.options.voice, speechPlan(project, scene));
+  if (recording) return fingerprint('speech 7', recording.file, project.options.pitch);
+  const voice = voiceNow(project);
+  return isEleven(voice) ? saidKey(voice, spokenLine(project, scene)) : fingerprint('speech 7', voice, speechPlan(project, scene));
 }
 export function currentSpeech(project, scene) {
   const { recording, speech } = mediaOf(project, scene.id);
@@ -118,11 +129,15 @@ export function currentSpeech(project, scene) {
   if (recording && project.options.pitch === 1) return recording;
   return speech?.key === speechKey(project, scene) ? speech : null;
 }
+export const hasWords = (scene) => /[a-z0-9]/i.test(scene.narration);
 export const needsSpeech = (project, scene) => !isNarrated(project.options) && !currentSpeech(project, scene)
-  && !!(mediaOf(project, scene.id).recording || (project.options.voice && /[a-z0-9]/i.test(scene.narration)));
-export function setSpeech(project, sceneId, speech) {
+  && !!(mediaOf(project, scene.id).recording || (voiceNow(project) && hasWords(scene)));
+// A free voice stepped in, and the chosen one can be asked again.
+export const couldSpeakBetter = (project) => isEleven(project.options.voice) && !!project.spare && canPerform();
+// needed: files that the review still plays, see versions.js.
+export function setSpeech(project, sceneId, speech, needed = new Set()) {
   const m = mediaOf(project, sceneId);
-  if (m.speech) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
+  if (m.speech && !needed.has(m.speech.file)) fs.rmSync(path.join(mediaDir(project.id), m.speech.file), { force: true });
   m.speech = speech;
 }
 
@@ -157,6 +172,8 @@ const keyOfClip = (project, scene) => {
 };
 
 export function currentClip(project, scene) {
+  const kept = keptOf(project, scene.id, 'clip');
+  if (kept) return kept;
   if (isStage(project.options)) {
     const m = mediaOf(project, scene.id);
     const key = drawnKey(project, scene);
@@ -173,6 +190,7 @@ export function chooseVersion(project, scene, kind, file) {
   const m = mediaOf(project, scene.id);
   const version = m[`${kind}s`].find((v) => v.file === file);
   if (!version) return false;
+  openAgain(project, scene.id);
   m[kind] = file;
   if (isStage(project.options)) version.key = drawnKey(project, scene);
   else if (kind === 'picture') version.key = keyOfPicture(project, scene);
@@ -187,12 +205,12 @@ export function turnIntoNostalgia(project) {
   for (const [scene, file] of kept) if (file) chooseVersion(project, scene, 'picture', file);
 }
 
-// Forget shots that were removed from the storyboard, with their files.
-export function dropUnusedMedia(project) {
-  const ids = new Set(project.scenes.map((s) => s.id));
+// Forget shots that were removed from the storyboard, with their files. needed: the ids of scenes that a finished video still has.
+export function dropUnusedMedia(project, needed = new Set()) {
+  const ids = new Set([...project.scenes.map((s) => s.id), ...needed]);
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, m.recording, m.speech, m.take, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, ...m.clips.map((v) => ({ file: v.seen?.moments })), m.recording, m.speech, m.take, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];
@@ -201,9 +219,11 @@ export function dropUnusedMedia(project) {
 
 // Changes whenever a new video would come out different from the last one.
 export const filmKey = (project) => (isFilm(project.options) ? episodeKey(project) : fingerprint(
-  project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : [])]),
-  project.options.voice, project.options.pitch, project.options.captions, project.options.effects,
-  ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file,
+  project.scenes.map((s) => [(isStill(project, s) ? currentPicture : currentClip)(project, s)?.file, isStill(project, s) && s.durationSec, s.narration, mediaOf(project, s.id).recording?.file, ...(isNarrated(project.options) ? [currentTake(project, s)?.file] : []),
+    // How a line is said, what was wished for in the review, and how a planned scene begins and moves.
+    ...(s.say || s.edit ? [s.say ?? '', s.edit ?? null] : []), ...(s.plan ? [s.plan.place, isStill(project, s) && s.plan.camera] : [])]),
+  voiceNow(project), project.options.pitch, project.options.captions, project.options.effects, ...(couldSpeakBetter(project) ? ['a better voice'] : []),
+  ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file, ...(needsTake(project) ? ['a better take'] : []),
 ));
 
 // What the scene editor shows on top of that: the person's own picture, who is copied, and the voice of the line.

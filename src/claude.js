@@ -5,6 +5,7 @@
 // What is sent to Anthropic is the text of the question: the idea, the settings, and lines of stories that were liked before.
 import fs from 'node:fs';
 import path from 'node:path';
+import { mayGoOnline, onlyHere } from './alone.js';
 import { dataDir, readJson, writeJson } from './storage.js';
 
 export const MODEL = 'claude-opus-5-6';
@@ -44,13 +45,14 @@ function usualPrice() {
 export function claudeStatus() {
   const { key, on, limitUsd } = saved();
   const spent = spentThisMonth();
-  return { hasKey: !!key, on: !!key && on, limitUsd, spentUsd: cents(spent), usualUsd: cents(usualPrice()), measured: spending().length > 0, mostUsd: PER_SCRIPT, room: spent + PER_SCRIPT <= limitUsd };
+  return { hasKey: !!key, on: !!key && on && !onlyHere(), onlyHere: onlyHere(), limitUsd, spentUsd: cents(spent), usualUsd: cents(usualPrice()), measured: spending().length > 0, mostUsd: PER_SCRIPT, room: spent + PER_SCRIPT <= limitUsd };
 }
 export const claudeWrites = () => claudeStatus().on;
 
 const problem = (message, status = 400) => Object.assign(new Error(message), { status });
 
 async function connect(key) {
+  mayGoOnline();
   let Anthropic;
   try {
     ({ default: Anthropic } = await import('@anthropic-ai/sdk'));

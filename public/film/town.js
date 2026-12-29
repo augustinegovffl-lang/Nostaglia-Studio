@@ -365,6 +365,7 @@ export const cars = {
     b.box('metal', '#b9bfc9', [5.7, 0.6, 0.6], [0, 1.05, -8.7], { bevel: 0.16 });
     b.box('plain', '#23262e', [3.2, 0.7, 0.14], [0, 1.95, 8.82]);
     return {
+      roof: [0, 6.5, -7.6],
       wheels: [
         [-2.45, 1.05, 5.1],
         [2.45, 1.05, 5.1],
@@ -434,6 +435,7 @@ export function drivable(parent, kind, tint) {
     beams,
     r: at.r,
     seat: at.seat || [0.92, 1.1, -0.7],
+    roof: at.roof || [0, 3.6, -1],
     roll(d) {
       wheels.forEach((w) => {
         w.rotation.x = d / w.userData.r;

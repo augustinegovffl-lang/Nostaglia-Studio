@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { picturePrompt, sanitizeOptions } from '../src/storyboard.js';
+import { LOOKS, picturePrompt, sanitizeOptions } from '../src/storyboard.js';
 import { matchShots, parseLines, parseShots, tellApart, writeStory } from '../src/writer.js';
 import { captionPieces } from '../src/film.js';
 import { linesPrompt, ruleOf, storyPrompt, storyTemplate } from '../src/stories.js';
@@ -36,6 +36,15 @@ test('every person in the huss story is in its cast', async () => {
   const people = scenes.flatMap((s) => s.stage.actors.map((a) => a.who));
   assert.deepEqual([...new Set(people)].filter((who) => !cast[who]), []);
   assert.equal(scenes[0].stage.moment, 'crash');
+});
+
+test('the style is one whole sentence in every look', () => {
+  for (const kind of ['star', 'story']) {
+    for (const look of Object.keys(LOOKS).filter((l) => LOOKS[l].prompt)) {
+      const { system } = storyPrompt({ lines: ['A line.'], look, kind });
+      assert.match(system, /The style is: [^\n]*[^.\s]\. Do not describe any other style\./, `${kind}, ${look}`);
+    }
+  }
 });
 
 test('3D shots from the AI writer are checked', () => {
@@ -143,7 +152,7 @@ test('an idea with a finished script skips the writing', async () => {
   const { READY } = await import('../src/ready-stories.js');
   for (const [rule, lines] of Object.entries(READY)) {
     assert.ok(lines[0].startsWith('In this town, '), rule);
-    assert.ok(lines.length === 28 && lines.every((l) => l.length < 110), rule);
+    assert.ok(lines.length >= 28 && lines.length <= 40 && lines.every((l) => l.length < 110), rule);
     let asked = 0;
     const story = await writeStory({ idea: `In this town, ${rule}`, count: 28, look: 'toys', kind: 'story' }, async () => {
       asked += 1;
@@ -151,6 +160,20 @@ test('an idea with a finished script skips the writing', async () => {
     });
     assert.equal(asked, 1, 'only the pictures are asked for');
     assert.deepEqual(story.scenes.map((s) => s.narration), lines);
+  }
+});
+
+test('a story that was directed line by line brings along how each line is said', async () => {
+  const { DIRECTED, readyScenes, withShows } = await import('../src/ready-stories.js');
+  const { writeShots } = await import('../src/writer.js');
+  for (const [rule, lines] of Object.entries(DIRECTED)) {
+    const { scenes } = await writeShots({ id: 'x', idea: `In this town, ${rule}`, count: 28, options: sanitizeOptions({ kind: 'story', look: 'town' }) });
+    assert.deepEqual(scenes.map((s) => [s.narration, s.say]), lines.map(([line, say]) => [line, say]));
+    assert.ok(scenes.every((s) => s.say), 'the voice never says a line without a direction');
+    assert.deepEqual(withShows(readyScenes(rule)).map((s) => s.shows), lines.map(([, , shows]) => shows));
+    const changed = withShows(scenes.map((s, i) => (i === 3 ? { ...s, narration: 'My teacher ate a sandwich.' } : s)));
+    assert.equal(changed[3].shows, undefined, 'a changed line is read like any other');
+    assert.deepEqual(changed[4].shows, lines[4][2]);
   }
 });
 

@@ -1,6 +1,7 @@
 // Scenes about shops, secrets and being laughed at: somebody whispers over a counter, buys a soda with what they know about
 // their best friend, drives a canoe through a street, or finds out who sold the pictures. They are written like the big moments in
 // town-moments.js (see there for what c can do), and they know who works in a shop and what everything costs.
+import { MOON } from './town-moon.js';
 import { AT_THE_COUNTER, POSTS, wordTime } from './town-reader.js';
 import { SHOWS } from './town-show.js';
 
@@ -137,6 +138,7 @@ const secretsOf = (c, who) => c.facts.filter((f) => f.aside && f.i < c.f.i && (!
 
 export const SCENES = {
   ...SHOWS,
+  ...MOON,
   // The rule itself: somebody pays with it, and the queue behind them is long.
   pay(c) {
     const D = deskOf(c);
@@ -1745,6 +1747,7 @@ const NEEDS = {
   'point-at': (c) => (c.f.moment.by === 'crowd' ? open(c) : !c.f1.deck),
   gets: (c) => !c.f1.deck,
   owns: (c) => open(c) || c.f.moment.what === 'moon',
+  ...Object.fromEntries(Object.keys(MOON).map((kind) => [kind, kind === 'in-bed' ? (c) => !!c.bed : open])),
   knows: open,
   beg: open,
   answer: open,

@@ -1,6 +1,6 @@
 // "In this town" stories: a town with one strange rule, told fast and funny by a kid.
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { LIMITS, LOOKS, sanitizeScenes } from './storyboard.js';
+import { LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 
 export const RULES = [
   'everyone has to dance before opening a door',
@@ -112,16 +112,22 @@ Write a new story for the new rule, built the same way but with none of the even
 - At least four times somebody speaks, in double quotes at the end of the line. The line says who it is: The mayor yelled, "Stop doing that!" Nobody speaks to say what we already know.
 - Everybody is somebody we can picture: the mayor, a teacher, my grandma, a bus driver, a goose. ${film ? 'No other names than the ones below' : 'No made-up names'} and no made-up noises.
 - At least one chase, one crash and one thing that goes completely out of control.
+- There is not much time, and one short line says what happens if the kid fails.
+- Somebody in town hopes that the kid fails, because they get something out of it. They help it along once.
+- The end is made of something small that was already there in the first lines, and that nobody thought about.
 - If it fits, use one of these jokes in your own way: ${memes.join('; or ')}.
 ${words ? `- All lines together are ${words.least} to ${words.most} words.\n` : ''}${OWN}
 ${film ? `\n${REGULARS}` : ''}
-First write a plan of six short lines:
-Want: the one small thing the kid wants.
+First write a plan of nine short lines:
+Want: the one small thing the kid wants, and until when.
+Lose: what happens if it goes wrong. Something silly that we can see.
+Rival: who hopes that the kid fails, and what they get out of it.
+Hidden: one small thing that is there from the beginning, and that decides the end.
 Trouble: who or what gets in the way, and where the kid runs or falls because of it.
 Oops: how that makes the kid break the rule by accident, and what happens right then.
 Worse: how the first fix breaks the rule again, bigger.
 Chaos: how the whole town ends up in it, and what it looks like from far away.
-End: how it goes quiet, who breaks the rule last, somebody nobody expected, and the new problem.
+End: how it goes quiet, how the hidden thing comes back, who breaks the rule last, somebody nobody expected, and the new problem.
 Then write the numbered lines and nothing else.`;
   return { system, user: `Rule: In this town, ${ruleOf(idea)}.\nWrite a plan and exactly ${count} lines.` };
 }
@@ -182,7 +188,7 @@ Rules for "picture":
 - One or two sentences: what the star is doing, their expression, who else is there, and the place. Make the joke visible.
 - Write STAR for the star, every time, and never describe how the star looks. The picture model copies that from the user's picture.
 - The star is in almost every picture. The picture model remembers nothing between shots, so describe the place and everybody else in full every time.
-- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt} Do not describe any other style.
+- The style is: ${styleWords(look)}. Do not describe any other style.
 - No readable words in the picture. No famous people, and no characters from existing games, shows, films or brands besides the star.
 
 Rules for "motion": one short sentence with the one movement in this shot and its sound. The star does what the line says.
@@ -203,7 +209,7 @@ Rules for "picture":
 - One or two sentences: who is there, what they are doing, their expression, and the place. Make the joke visible.
 - The picture model remembers nothing between shots, so repeat how a character looks every time, in the same words. Give every character their own hair, skin colour and clothes.
 - When the narrator kid is in the picture, write the word NARRATOR instead of describing them. Leave the narrator out of most pictures.
-- The style is: ${LOOKS[look].writer ?? LOOKS[look].prompt}. Do not describe any other style.
+- The style is: ${styleWords(look)}. Do not describe any other style.
 ${OWN}
 - No readable words in the picture.
 

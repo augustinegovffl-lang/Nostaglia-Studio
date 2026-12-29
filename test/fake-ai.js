@@ -5,8 +5,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const ffmpeg = (...args) => {
+export const ffmpeg = (...args) => {
   const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...args], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(r.stderr);
 };
@@ -18,7 +19,12 @@ export function fakeTools(dir, answer) {
     fs.writeFileSync(file, text, { mode });
   };
   const modules = path.join(dir, 'modules');
-  make(path.join(local, 'venv/bin/python'), `#!/bin/sh\nPYTHONPATH="${modules}" exec python3 "$@"\n`, 0o755);
+  // Its eyes, see scripts/look_closely.py, answer from what setEyes gets.
+  const eyes = path.join(modules, 'eyes.json');
+  make(path.join(local, 'venv/bin/python'), `#!/bin/sh
+case "$1" in */look_closely.py) exec python3 "${fileURLToPath(new URL('fake-eyes.py', import.meta.url))}" "${eyes}";; esac
+PYTHONPATH="${modules}" exec python3 "$@"
+`, 0o755);
   const gemma = path.join(local, 'huggingface/hub/models--mlx-community--gemma-3-12b-it-4bit/snapshots/abc');
   make(path.join(gemma, 'config.json'), '{}');
   make(path.join(gemma, 'model.safetensors'), '');
@@ -29,20 +35,7 @@ export function fakeTools(dir, answer) {
   make(path.join(modules, 'mlx/core.py'), 'class random:\n    seed = staticmethod(lambda n: None)\n');
   make(path.join(modules, 'mlx_lm/sample_utils.py'), 'def make_sampler(**k): return None\n');
   make(path.join(modules, 'answer.txt'), answer);
-  make(path.join(modules, 'mlx_lm/__init__.py'), `
-import os, re
-class Tokenizer:
-    def apply_chat_template(self, messages, add_generation_prompt): return messages[0]["content"]
-class Part:
-    def __init__(self, text): self.text = text
-def load(model): return None, Tokenizer()
-def stream_generate(model, tokenizer, prompt, **k):
-    text = open(os.path.join(os.path.dirname(__file__), "..", "answer.txt")).read()
-    if "Write a plan" in prompt: # a story: first only its lines
-        lines = re.findall(r'"line":"([^"]*)"', text)
-        text = "\\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
-    yield Part(text)
-`);
+  make(path.join(modules, 'mlx_lm/__init__.py'), fs.readFileSync(new URL('fake-gemma.py', import.meta.url), 'utf8'));
   const say = path.join(dir, 'say');
   make(say, `#!/bin/sh
 if [ "$2" = "?" ]; then echo "Samantha            en_US    # Hello"; echo "Thomas              fr_FR    # Bonjour"; exit; fi
@@ -51,7 +44,16 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
 `, 0o755);
   process.env.NOSTALGIA_LOCAL_DIR = local;
   process.env.SAY_PATH = say;
-  return { setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text) };
+  const [asked, loaded] = ['asked.txt', 'loaded.txt'].map((f) => path.join(modules, f));
+  return {
+    setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text),
+    // scenes: for every scene that is looked at, in their order: { living: [{ who, looks, size }], things: ['yes', …] }.
+    setEyes: (scenes, more = {}) => fs.writeFileSync(eyes, JSON.stringify({ scenes, ...more })),
+    looked: () => fs.readFileSync(`${eyes}.job`, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
+    // Everything that the free writer was asked since the last time, and how often its model was loaded for that.
+    asked: () => { const all = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n<<<END>>>\n').filter(Boolean) : []; fs.rmSync(asked, { force: true }); return all; },
+    loaded: () => { const times = fs.existsSync(loaded) ? fs.readFileSync(loaded, 'utf8').split(' ').length - 1 : 0; fs.rmSync(loaded, { force: true }); return times; },
+  };
 }
 
 // delay: how long each job takes, in ms. Set paint(inputs, target, fileOf) to decide what a picture shows, and film(…) for a clip; it

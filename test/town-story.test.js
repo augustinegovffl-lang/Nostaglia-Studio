@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { sandbox } from './helpers.js';
 
 sandbox();
-const { READY } = await import('../src/ready-stories.js');
+const { DIRECTED, READY, readyScenes } = await import('../src/ready-stories.js');
 const { hussStory } = await import('../src/huss.js');
 const { directTown } = await import('../src/town-director.js');
 const { guessEpisode, settingsOf } = await import('../src/episode.js');
 const { adjustSettings, lineCount } = await import('../src/town-episode.js');
-const { clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/timing.js');
+const { SPEED, clockOf, cutsOf, matchWords, wordsOf } = await import('../public/film/timing.js');
 const { tooAlike } = await import('../public/film/framing.js');
 const { PARKED, TOWER, ground, inCar, slope } = await import('../public/film/places.js');
 const choices = await import('../public/film/choices.js');
@@ -22,8 +22,9 @@ const settings = settingsOf({});
 const huss = hussStory('few');
 const STORIES = [
   { title: 'huss', cast: huss.cast, scenes: huss.scenes },
-  ...Object.entries(READY).map(([title, lines]) => ({ title, cast: {}, scenes: lines.map((narration) => ({ narration })) })),
+  ...Object.keys(READY).map((title) => ({ title, cast: {}, scenes: readyScenes(title) })),
 ];
+const MOON = Object.keys(DIRECTED)[0];
 const plans = STORIES.map((story) => directTown(story, { settings }));
 const withNotes = (story, line, notes) =>
   directTown({ ...story, scenes: story.scenes.map((s, i) => (i === line ? { ...s, notes } : s)) }, { settings });
@@ -41,6 +42,8 @@ const MOMENTS = [
   'hitAt',
   'openAt',
   'shutAt',
+  'goneAt',
+  'popAt',
   'onAt',
   'tippedAt',
   'ticketAt',
@@ -87,7 +90,9 @@ test('every finished story becomes a whole plan by itself', () => {
     const { title } = STORIES[n];
     assert.deepEqual(faults(plan), [], title);
     const cuts = plan.shots.filter((s) => !s.continues);
-    assert.ok(cuts.length >= settings.shots.least && cuts.length <= settings.shots.most, `${title}: ${cuts.length} camera shots`);
+    // A story that is directed line by line may cut as often as the short that this look was measured on: 34 cuts in 75 seconds.
+    const most = DIRECTED[title] ? 34 : settings.shots.most;
+    assert.ok(cuts.length >= settings.shots.least && cuts.length <= most, `${title}: ${cuts.length} camera shots`);
     assert.ok(plan.jokes.length >= settings.jokes.least, `${title}: ${plan.jokes.length} funny moments`);
     assert.ok(plan.twist > plan.shots.length / 2, `${title}: the twist comes late`);
     assert.deepEqual(
@@ -107,6 +112,39 @@ test('every finished story becomes a whole plan by itself', () => {
     );
     assert.ok(new Set(plan.shots.map((s) => s.where)).size >= 5, `${title}: the story goes places`);
   });
+});
+
+test('the moon story knows who is up there, who has the switch, and how much time is left', () => {
+  const { shots } = directTown({ title: MOON, cast: {}, scenes: readyScenes(MOON) }, { settings });
+  const shot = (text) => shots.find((s) => s.says.includes(text));
+  const up = (text) => shot(text).people.filter((p) => p.do === 'dangle').map(nameOf);
+  assert.deepEqual(up("That's my dad."), ['dad']);
+  assert.deepEqual(up('had a suitcase'), ['dad']);
+  assert.deepEqual(up('very quiet'), ['kevin'], 'since the one second');
+  assert.deepEqual(up("Mike's turn"), ['kevin']);
+  assert.ok(shot('in my bed').people.some((p) => nameOf(p) === 'dad'), 'dad is down here again');
+  assert.ok(shots.slice(0, 5).every((s) => !/suitcase/.test(JSON.stringify(s))), 'the suitcase is a surprise');
+  // Everybody can see where the pigeon is, except for the one who looks for it.
+  const rides = (s) => (s.animals || []).find((a) => a.kind === 'pigeon' && a.stick)?.stick.to;
+  for (const text of ['a wedding', 'a wall', 'another town', 'on my head']) assert.equal(rides(shot(text)), 'kevin', text);
+  assert.ok(!rides(shot('Please move')) && !rides(shot('I pushed it')), 'only in between');
+  // The clock on the post only runs down, until it is the next one's turn.
+  const left = shots.flatMap((s) => (s.things || []).filter((t) => t.kind === 'switch' && t.left).map((t) => t.left.split(':').map(Number)));
+  const [first, ...later] = left.map(([m, sec]) => m * 60 + sec);
+  const again = later.lastIndexOf(9 * 60) < 0 ? later.length : later.findIndex((v, i) => i && v > later[i - 1]);
+  assert.equal(first, 9 * 60);
+  assert.ok(new Set(later).size > 4 && later.slice(0, again).every((v, i) => v <= (i ? later[i - 1] : first)), later.join(' '));
+});
+
+test('a line of the moon story can be changed or taken out', () => {
+  const scenes = readyScenes(MOON);
+  const told = (changed) => faults(directTown({ title: MOON, cast: {}, scenes: changed }, { settings }));
+  for (const [i, s] of scenes.entries()) {
+    if (!i) continue; // the first line says which story it is
+    assert.deepEqual(told(scenes.map((x) => (x === s ? { ...x, narration: 'My teacher ate a very old sandwich.' } : x))), [], s.narration);
+    assert.deepEqual(told(scenes.filter((x) => x !== s)), [], `without "${s.narration}"`);
+  }
+  assert.deepEqual(told(scenes.map((s) => ({ narration: s.narration, notes: { camera: 'close' } }))), []);
 });
 
 test('a plan only uses what the film engine has', () => {
@@ -154,6 +192,7 @@ test('a take over several lines is one piece: nobody vanishes, jumps or starts o
   const flat = (at) => (at.length > 2 ? [at[0], at[2]] : at);
   let lines = 0;
   plans.forEach((plan, n) => {
+    const { shots: timed } = guessEpisode(plan);
     plan.shots.forEach((shot, i) => {
       if (!shot.continues) return;
       lines += 1;
@@ -173,8 +212,11 @@ test('a take over several lines is one piece: nobody vanishes, jumps or starts o
             const { began = 0, ...first } = old;
             assert.deepEqual([p.began, same], [began + 1, first], `${where}: ${id(old)} goes on`);
           } else if (key === 'people' || key === 'animals') {
-            assert.ok(!old.to, `${where}: ${id(old)} was on the way somewhere`);
-            assert.deepEqual(flat(p.at), flat(old.at), `${where}: ${id(old)} stays where they are`);
+            assert.deepEqual(flat(p.at), flat(old.to || old.at), `${where}: ${id(old)} stays where they are, or is where they went`);
+            if (!old.to) continue;
+            const far = Math.hypot(flat(old.to)[0] - flat(old.at)[0], flat(old.to)[1] - flat(old.at)[1]);
+            const { from, to } = timed[i - 1];
+            assert.ok(far / (old.speed || SPEED[old.do]) < to - from, `${where}: ${id(old)} was still on the way`);
           }
         }
       }

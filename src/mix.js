@@ -153,7 +153,7 @@ export function decode(file, { channels = 1 } = {}) {
   });
 }
 // The usual filters (cookbook formulas of Robert Bristow-Johnson): highpass, lowpass, bell, highshelf.
-function shape(kind, f, { q = 0.707, gain = 0 } = {}) {
+export function shape(kind, f, { q = 0.707, gain = 0 } = {}) {
   const w = (2 * Math.PI * Math.min(f, RATE * 0.49)) / RATE;
   const [c, s] = [Math.cos(w), Math.sin(w)];
   const a = s / (2 * q);
@@ -180,7 +180,7 @@ function shape(kind, f, { q = 0.707, gain = 0 } = {}) {
   }
   return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
 }
-function filter(x, [b0, b1, b2, a1, a2], out = new Float32Array(x.length)) {
+export function filter(x, [b0, b1, b2, a1, a2], out = new Float32Array(x.length)) {
   let [x1, x2, y1, y2] = [0, 0, 0, 0];
   for (let i = 0; i < x.length; i += 1) {
     const v = x[i];
@@ -245,7 +245,7 @@ function talkingOf(voice) {
   return out;
 }
 // A short echo of walls and streets. Different on both sides, so it sounds wide.
-function echo(x, seconds = 0.45) {
+export function echo(x, seconds = 0.45) {
   return [
     [1557, 1617, 1491, 1422, 556, 341],
     [1580, 1640, 1514, 1445, 579, 364],

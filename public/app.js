@@ -2,18 +2,23 @@
 import { drawWhile, preview, readyPreview, readyStills, takeStills } from './blocks.js';
 import { $, el } from './dom.js';
 import { aboutStory, inShort, settingsPanel, shotChoices } from './episode-page.js';
-import { assetBox, modeCards, saveBox, setupInShort, setupPanel } from './mode-page.js';
+import { actsByItself, assetBox, modeCards, saveBox, setupInShort, setupPanel, voiceGroups } from './mode-page.js';
 import { libraryPanel } from './library-page.js';
 import { WORDS } from './stage-words.js';
 import { isScript, scriptLines } from './script-lines.js';
+import { HUSS, IDEAS, ideaWall } from './ideas-page.js';
 import { nameIn, understand, wishOf } from './understand.js';
 import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-page.js';
 import { isAboutMovement, sceneAt } from './change.js';
 import { sceneEditor } from './scene-page.js';
-import { narratorWindow } from './narrator-page.js';
+import { creditsLeft, voicesWindow } from './voices-page.js';
+import { queueList } from './queue-page.js';
+import { recordWindow } from './record-page.js';
+import { testsWindow } from './tests-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
+import { gemmaSays, reviewPanel } from './review-page.js';
 
 let project = null;
 let chosen = null; // ids of the profiles for the new video, once the person chooses them; until then the text decides
@@ -22,6 +27,9 @@ let profiles = []; // everybody and everything that is saved, see library.js
 let lights = [];
 let film = null; // for the film look: the plan of the open video, with a picture for every cut
 let runs = [];
+let left = []; // videos that were not finished when the app closed
+let looking = null; // the video that Gemma looks through by itself, { projectId, done, total }
+let shownQueue = '';
 let engine = null;
 let cards = new Map(); // shot id -> function that refreshes the card's picture, clip and buttons
 let saving = null;
@@ -131,6 +139,8 @@ const STARTS = { story: 'From an idea', memory: 'From an idea', star: 'Use my pi
 let modes = [];
 let presets = [];
 let voices = [];
+let fitting = {}; // the voice for each mode
+let spoken = null; // is ElevenLabs connected, and how many credits are left
 let mode = null; // the chosen one
 let start = 'story'; // options.kind
 let settings = null; // { setup, options } of the video that is being thought up, or null for the town and own videos
@@ -270,7 +280,7 @@ async function askMissing() {
 }
 
 function aboutScript() {
-  if (writer) $('#writer-line').textContent = `${wordForWord() ? 'Your own words are used, so nobody writes a script and it costs nothing.' : aboutWriter(writer)} Pictures, video and voice are made on this Mac for free.`;
+  if (writer) $('#writer-line').textContent = `${wordForWord() ? 'Your own words are used, so nobody writes a script and it costs nothing.' : aboutWriter(writer)} ${spoken?.ready && !spoken.onlyHere ? 'Pictures and video are made on this Mac for free. The voice comes from ElevenLabs, with credits of your plan.' : 'Pictures, video and voice are made on this Mac for free.'}`;
 }
 function showWriter(now) {
   writer = now;
@@ -282,9 +292,69 @@ $('#writer-open').addEventListener('click', () => writerWindow($('#writer'), {
   save: async (change) => { showWriter(await api('/api/writer', { method: 'PUT', body: change })); return writer; },
 }));
 
-$('#narrator-open').addEventListener('click', safely(async () => narratorWindow($('#narrator'), {
-  now: await api('/api/narrator'), save: (change) => api('/api/narrator', { method: 'PUT', body: change }),
-})));
+const openVoices = safely(async () => voicesWindow($('#voices'), {
+  now: await api('/api/voices'),
+  save: async (change) => { const state = await api('/api/voices', { method: 'PUT', body: change }); await takeVoices(); return state; },
+  listen: (what) => api('/api/voices/listen', { method: 'POST', body: what }),
+}));
+$('#voices-open').addEventListener('click', openVoices);
+$('#record-open').addEventListener('click', () => recordWindow($('#record'), {
+  look: (asked) => api(`/api/record?${new URLSearchParams(asked)}`),
+  use: ({ mode, id }, on) => api('/api/record/noticed', { method: 'PUT', body: { mode, id, on } }),
+  open: safely(openProject),
+  modes: Object.fromEntries(modes.filter((m) => !m.own).map((m) => [m.id, m.name])),
+}));
+const openTests = () => testsWindow($('#tests'), {
+  load: () => api('/api/tests'),
+  start: (only) => api('/api/tests', { method: 'POST', body: { what: 'start', only } }),
+  stop: () => api('/api/tests', { method: 'POST', body: { what: 'stop' } }),
+  judge: (id, said) => api(`/api/tests/${id}`, { method: 'PUT', body: said }),
+  use: (quality) => api('/api/tests/size', { method: 'PUT', body: { quality } }),
+  voice: () => !!spoken?.ready,
+  connect: openVoices,
+  open: safely(openProject),
+});
+for (const id of ['#tests-open', '#tests-go']) $(id).addEventListener('click', openTests);
+// As long as somebody who has made videos before has not seen the tests, the page says that they are ready. The sizes that this Mac has
+// proved it can film can be chosen for every video.
+async function offerTests() {
+  const { next, running, sizes: { can } } = await api('/api/tests');
+  const size = (s) => (can.length < 2 ? 'Best' : s.id === 'full' ? `Usual (${s.width}x${s.height})` : `Sharper (${s.width}x${s.height}), takes ${s.times} times as long`);
+  $('#quality').replaceChildren(...can.map((s) => el('option', { value: s.id, textContent: size(s) })), el('option', { value: 'draft', textContent: 'Quick draft' }));
+  $('#quality').value = project?.options.quality ?? 'full';
+  $('#tests-ready').hidden = !!running || !next.includes('gaming') || !document.querySelector('#project-list li');
+}
+$('#tests').addEventListener('close', () => offerTests().catch((err) => console.error(err)));
+
+// The voices that can be chosen, and the one for each kind of video.
+async function takeVoices(choices) {
+  const from = choices ?? await api('/api/choices');
+  ({ voices, fitting } = from);
+  spoken = await api('/api/voices');
+  for (const s of document.querySelectorAll('.voices')) {
+    const now = s.value;
+    s.replaceChildren(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...Object.entries(voiceGroups(voices)).map(([label, list]) => el('optgroup', { label }, list.map(([value, textContent]) => el('option', { value, textContent })))));
+    s.value = now;
+  }
+  aboutScript();
+  if (!project) return;
+  await flushSave();
+  take(await api(base()));
+  refresh();
+}
+// "Jade", without the words that describe the voice in a list.
+const speakerOf = (id) => voices.find((v) => v.name === id)?.label.split(',')[0] || 'The new voice';
+// Right where a video is made: who speaks in it, and what to do when that isn't the voice that fits.
+const usesVoice = () => !isOwn() && !project.options.narrator && !!project.options.voice && !!project.scenes.length;
+function showSpeaker(busy) {
+  const { voice } = project.options;
+  const what = !usesVoice() || busy || !spoken ? null
+    : !actsByItself(voice) ? [`The older free voice speaks in this video.`, `Use ${speakerOf(project.fitting)} instead`, () => { project.options.voice = project.fitting; $('#voice').value = project.fitting; changed(); renderSetup(); refresh(); }]
+      : spoken.onlyHere ? [`${speakerOf(voice)} can't speak while "Only on this Mac" is switched on at the top, so a free voice does.`]
+        : !spoken.ready ? [`${speakerOf(voice)} from ElevenLabs should speak in this video, but your account is not connected here yet. Until then a free voice speaks.`, 'Connect it', openVoices] : null;
+  $('#speaker').hidden = !what;
+  if (what) $('#speaker').replaceChildren(el('span', { textContent: what[0] }), ...(what[1] ? [el('button', { textContent: what[1], onclick: what[2] })] : []));
+}
 
 function takeModes(all) {
   ({ modes, presets } = all);
@@ -330,14 +400,15 @@ function setUpSettings() {
     Object.assign(options, plan.options, !plan.options.look && plan.look && { look: plan.look });
     if (plan.seconds) settings.setup.seconds = Math.min(90, Math.max(5, plan.seconds));
   }
-  if (options.voice === 'first') options.voice = voices[0]?.name || '';
+  const fits = fitting[mode.base] || fitting.custom;
+  if (options.voice === 'first') options.voice = fits;
   const list = looksOf(start);
   if (!list.some((l) => l.id === options.look)) options.look = (start === 'star' && list.find((l) => l.id === 'film3d') || list[0]).id;
   const changed = () => {
     $('#setup-summary').textContent = `Settings: ${setupInShort(settings, looks)}`;
     showForm();
   };
-  setupPanel($('#setup-panel'), { settings, looks: list, lights: start === 'nostalgia' ? lights : [], voices, star: start === 'star', changed });
+  setupPanel($('#setup-panel'), { settings, looks: list, lights: start === 'nostalgia' ? lights : [], voices, fitting: fits, star: start === 'star', changed });
   $('#setup-buttons').replaceChildren(...(mode.own
     ? [el('button', { type: 'button', class: 'danger', textContent: 'Delete this mode', onclick: safely(async () => {
       if (!confirm(`Delete the mode "${mode.name}"? Videos made with it stay as they are.`)) return;
@@ -417,8 +488,8 @@ function setUpForm() {
   $('#new-look').value = form.look;
   setUpSettings();
   showForm();
-  // A story needs a narrator, so start with the first Mac voice.
-  $('#new-voice').selectedIndex = !['memory', 'nostalgia'].includes(kind) && $('#new-voice').options.length > 1 ? 1 : 0;
+  // A story needs a narrator, so it starts with the one that fits.
+  $('#new-voice').value = ['memory', 'nostalgia'].includes(kind) ? '' : fitting.town;
   // A saved kind of town video brings its own episode settings, look and voice.
   const saved = mode.base === 'town' && (presetNow()?.settings || (mode.own && mode.settings));
   $('#usual').hidden = !!saved;
@@ -536,8 +607,25 @@ $('#surprise').addEventListener('click', () => {
   readPrompt();
 });
 
+// The examples of the start page. Words that somebody wrote themselves can be brought back.
+let myWords = '';
+function write(text) {
+  // An example that nobody changed is still on the page, so only other words are worth keeping.
+  if (typed() && !IDEAS.some((i) => i.idea === typed())) myWords = typed();
+  if (myWords === text) myWords = '';
+  $('#idea').value = text;
+  byHand = false;
+  plan = null;
+  readPrompt();
+  showFound().catch(() => {});
+  $('#my-words').hidden = !myWords;
+  $('#idea').focus({ preventScroll: true });
+  scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+const showIdeas = ideaWall($('#idea-wall'), { modes: () => modes, use: write });
+$('#my-words').addEventListener('click', () => write(myWords));
+
 // The huss story is already written, so its shots go straight to the picture maker.
-const HUSS = 'In this town, every time somebody goes "huss, huss, huss," a kid falls out of the sky';
 $('#huss').addEventListener('click', () => { $('#idea').value = HUSS; readPrompt(); $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
 $('#idea').addEventListener('input', () => { $('#idea-hint').textContent = usualHint; });
 
@@ -606,6 +694,8 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
   await openProject(created.id);
 }));
 function startOver() {
+  myWords = '';
+  $('#my-words').hidden = true;
   $('#idea').value = '';
   for (const { url } of picks) URL.revokeObjectURL(url);
   picks = [];
@@ -629,7 +719,7 @@ async function flushSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
   const { id, title, scenes, options, cast, lines, setup } = project;
-  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes, options, cast, lines, setup } });
+  saving = api(`/api/projects/${id}`, { method: 'PUT', body: { title, scenes: scenes.map(changesOf), part: true, options, cast, lines, setup } });
   try {
     const saved = await saving;
     if (project?.id === id) take(saved);
@@ -642,15 +732,44 @@ async function flushSave() {
   }
 }
 
+// The work on a video can change a scene while somebody types in it. So only what somebody changed here is sent, and everything that they
+// did not change is taken from the app.
+let known = new Map(); // scene id -> what the app has for it, each part as text
+let stale = false; // the cards show something from before
+const SHOWN = ['title', 'narration', 'visual', 'motion', 'still', 'stage', 'notes', 'durationSec'];
+const know = (all) => { known = new Map(all.map((s) => [s.id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, JSON.stringify(v)]))])); };
+const partsOf = (...all) => new Set(all.flatMap(Object.keys));
+function changesOf(scene) {
+  const old = known.get(scene.id);
+  if (!old) return scene;
+  return Object.fromEntries([['id', scene.id], ...[...partsOf(old, scene)].filter((k) => JSON.stringify(scene[k]) !== old[k]).map((k) => [k, scene[k] ?? null])]);
+}
+const isBox = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function takeScenes(all) {
+  for (const s of all) {
+    const [mine, old] = [project.scenes.find((x) => x.id === s.id), known.get(s.id)];
+    if (!mine || !old) continue;
+    for (const k of partsOf(mine, s)) {
+      const [here, there] = [JSON.stringify(mine[k]), JSON.stringify(s[k])];
+      if (here === there || here !== old[k]) continue; // the same, or changed by hand
+      if (isBox(mine[k]) && isBox(s[k])) { // the cards hold on to this one
+        for (const x of Object.keys(mine[k])) delete mine[k][x];
+        Object.assign(mine[k], s[k]);
+      } else if (s[k] === undefined) delete mine[k];
+      else mine[k] = s[k];
+      if (SHOWN.includes(k)) stale = true;
+    }
+  }
+  know(all);
+}
+const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName);
+
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, inOneTake, oneTake } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, inOneTake, oneTake });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, review: reviewed } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
-  // Making the pictures first gives scenes their own start.
-  let moved = false;
-  if (!saveTimer) for (const s of saved.scenes || []) { const mine = project.scenes.find((x) => x.id === s.id); if (mine) { mine.follows = s.follows; mine.mine = s.mine; if (mine.motion !== s.motion) { mine.motion = s.motion; moved = true; } if (s.direct) { mine.start = s.start; Object.assign(mine.direct, s.direct); } } }
-  if (moved) renderShots(); // a change that was typed at a clip is in its description now
+  if (saved.scenes) takeScenes(saved.scenes);
   refresh();
   references.saved({ ...saved, scenes: saved.scenes ?? project.scenes });
 }
@@ -658,13 +777,17 @@ function take(saved) {
 // ---------- Project page ----------
 function render() {
   $('#new-form').hidden = !!project;
+  $('#ideas').hidden = !!project;
   $('#project').hidden = !project;
   cards = new Map();
+  if (review.isOpen()) review.close();
   if (!project) {
     newLibrary.reload().catch(() => {});
     document.body.dataset.setup = settings ? 'yes' : 'no';
     return showForm();
   }
+  know(project.scenes);
+  stale = false;
   document.body.dataset.setup = project.setup ? 'yes' : 'no';
   if (['nostalgia', 'scenes'].includes(project.options.kind)) library.reload().catch(() => {});
   project.cast ??= {};
@@ -701,7 +824,7 @@ function renderSetup() {
     const kind = project.options.kind;
     const from = modes.find((m) => m.id === project.setup.base);
     const list = looks.filter((l) => l.id === project.options.look || (!projectIs3d() && (from?.looks.includes(l.id) || (kind === 'star' && !l.stage))));
-    setupPanel($('#project-setup'), { settings: project, looks: list, lights: kind === 'nostalgia' ? lights : [], voices, star: kind === 'star', changed: () => { changed(); $('#voice').value = project.options.voice; for (const update of cards.values()) update(); } });
+    setupPanel($('#project-setup'), { settings: project, looks: list, lights: kind === 'nostalgia' ? lights : [], voices, fitting: project.fitting, star: kind === 'star', changed: () => { changed(); $('#voice').value = project.options.voice; for (const update of cards.values()) update(); } });
     const keep = (saved) => { if (project?.id === id) { project.assets = saved.assets; take(saved); } };
     $('#project-assets-card').hidden = projectIs3d();
     assetBox($('#project-assets'), {
@@ -709,6 +832,7 @@ function renderSetup() {
       add: async ({ file, ...what }) => { await flushSave(); keep(await sendAsset(id, { ...what, raw: file })); },
       change: async (asset, what) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'PUT', body: what })),
       remove: async (asset) => keep(await api(`/api/projects/${id}/assets/${asset}`, { method: 'DELETE', body: {} })),
+      own: async (asset, raw) => { await flushSave(); keep(await api(`/api/projects/${id}/assets/${asset}/picture`, { method: 'POST', raw, type: raw.type || 'image/png' })); },
       pickFile,
     });
   }
@@ -758,6 +882,8 @@ function refresh() {
   $('#notice').textContent = project.notice || '';
   $('#workspace').hidden = !project.scenes.length && !(isOwn() && project.clip && !busy);
 
+  showSpeaker(busy);
+  $('#pitch').closest('label').hidden = actsByItself(project.options.voice);
   if (project.options.kind === 'nostalgia') references.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
@@ -765,10 +891,13 @@ function refresh() {
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
   $('#delete').disabled = busy;
+  if (stale && !isTyping()) { stale = false; renderShots(); }
   for (const update of cards.values()) update();
   if (isScenes()) scenes.refresh();
   renderMusic();
-  $('#tests').replaceChildren(...(project.exports || []).filter((x) => !x.film).slice(0, 1).map((x) => el('a', { href: x.url, target: '_blank', textContent: 'Open the last card test' })));
+  $('#card-test').replaceChildren(...(project.exports || []).filter((x) => !x.film).slice(0, 1).map((x) => el('a', { href: x.url, target: '_blank', textContent: 'Open the last card test' })));
+  showChecked();
+  review.refresh();
 }
 
 // A film in one take has its own panel, with the one button that counts. Everything else about it is folded away below, and opens by
@@ -792,7 +921,7 @@ function refreshActions(busy) {
   const video = (project.exports || []).find((x) => x.film);
   if (project.inOneTake) return refreshOneTake(busy, clips, video);
   $('#make').classList.add('primary');
-  $('#actions').hidden = busy || project.toApprove?.length > 0 || (!clips && video?.key === project.filmKey);
+  $('#actions').hidden = busy || project.toApprove?.length > 0 || (!clips && (video?.key === project.filmKey || voiceWaits(video)));
   $('#todo').textContent = isScenes() && !video && states.length === 1 && clips
     ? 'Set up your scene below and press "Make this scene". Add more scenes when you like it, then make the whole video here.'
     : video ? 'You made changes. Press the button to put them in your video.'
@@ -806,6 +935,13 @@ function refreshActions(busy) {
   $('#make-pictures').value = 'pictures';
   $('#make-pictures').hidden = !pictures || !!video;
   $('#make-pictures').disabled = busy || !engine?.ready;
+  // A new picture takes a minute and a new clip much longer, so the pictures are what to look at first.
+  const { counts } = project.review ?? {};
+  const toCheck = !video && !threeD && !pictures && counts?.made > 0 && !(counts.kept === counts.made);
+  $('#check-pictures').hidden = !toCheck;
+  $('#check-pictures').classList.toggle('primary', toCheck);
+  $('#make').classList.toggle('primary', !toCheck);
+  if (toCheck) $('#todo').textContent = `Your pictures are ready. Check them now, because a new picture takes a minute and a new clip much longer.${counts.kept ? ` You kept ${counts.kept} of ${counts.made}.` : ''}`;
   renderFilm(video);
 }
 
@@ -835,7 +971,7 @@ function refreshFilm(busy) {
   const made = (project.exports || []).filter((x) => x.film);
   const done = made.some((x) => !x.preview && x.key === project.filmKey);
   const seen = made.some((x) => x.preview && x.key === project.filmKey);
-  $('#actions').hidden = busy || done || !project.scenes.length;
+  $('#actions').hidden = busy || done || !project.scenes.length || voiceWaits(made[0]);
   $('#todo').textContent = seen ? 'Happy with the preview? Then make the full video, sharp and smooth. If not, change any line below first.'
     : made.length ? made[0].warnings?.length ? 'Something went wrong last time. Press the button to try again.' : 'You made changes. Update the preview to see them.'
       : 'Your story is written. Change what you like below, then make a quick preview.';
@@ -889,17 +1025,27 @@ const fileName = (extra = '') => `${project.title.replace(/[^\p{L}\p{N} -]/gu, '
 let shownFilm = null;
 // video: the newest one. full: the newest one in full size, when the newest is only a preview.
 let filmChange = null;
+// The voice that fits couldn't be asked when this video was made, and now it can.
+const voiceWaits = (video) => !!video?.voice?.free && !!project.betterVoice;
+// What the voice took, and what is left of the plan by now.
+function aboutCredits({ name, credits }) {
+  const line = el('p', { class: 'hint', textContent: `${name} from ElevenLabs speaks. The voice has taken ${credits.toLocaleString('en-US')} credits of your plan.` });
+  api('/api/voices').then((now) => { spoken = now; line.append(` ${creditsLeft(now) || ''}`); }).catch((err) => console.error(err));
+  return line;
+}
 function renderFilm(video, full) {
   filmChange?.show(true, isActive(myRun()));
   $('#film').hidden = !video;
   // While a film in one take is being made, an earlier video is only kept at hand.
   const earlier = !!project.oneTake && !project.oneTake.finished;
-  const now = video && JSON.stringify([video.url, project.verdict, earlier]);
+  const now = video && JSON.stringify([video.url, project.verdict, voiceWaits(video), earlier]);
   if (!video || shownFilm === now) return;
   shownFilm = now;
   if (earlier) $('#film').before($('#take'));
   else if (project.oneTake) $('#film').after($('#take'));
   const { preview: small } = video;
+  const canCheck = !isOwn() && !project.inOneTake && !earlier;
+  checked = null;
   // Pause where something is wrong and say it. The scene on screen is the one that changes.
   const starts = (video.starts || []).filter((s) => project.scenes.some((x) => x.id === s.id));
   const film = el('video', { src: video.url, poster: project.shots?.[project.scenes[0]?.id]?.picture || '', controls: true, playsInline: true, preload: 'metadata' });
@@ -917,8 +1063,15 @@ function renderFilm(video, full) {
     el('div', {}, [
       el('h2', { textContent: small ? 'Your quick preview' : earlier ? 'Your earlier video' : 'Your video is ready' }),
       el('p', { textContent: [`${Math.round(video.durationSec)} seconds long.`, paidFor(project)].filter(Boolean).join(' ') }),
-      ...(video.warnings || []).map((w) => el('p', { class: 'warn', textContent: w })),
+      ...(video.warnings || []).filter((w) => !(voiceWaits(video) && w.startsWith('A free voice'))).map((w) => el('p', { class: 'warn', textContent: w })),
+      ...(voiceWaits(video) ? [
+        el('p', { textContent: `A free voice speaks in this one. ${speakerOf(project.options.voice)} can speak now.` }),
+        el('button', { class: 'primary', textContent: `Make it again with ${speakerOf(project.options.voice)}`, onclick: () => startWork({ kind: small ? 'preview' : 'video' }) }),
+      ] : []),
+      video.voice?.credits ? aboutCredits(video.voice) : null,
       el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
+      ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
+      ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
@@ -931,6 +1084,7 @@ function renderFilm(video, full) {
     ]),
   ];
   $('#film').replaceChildren(...(earlier ? [el('details', {}, [el('summary', { textContent: 'Your earlier video' }), el('div', { class: 'film' }, all)])] : all));
+  showChecked();
 }
 
 function renderMusic() {
@@ -968,6 +1122,33 @@ const startWork = safely(async (body) => {
 const references = referencePage($('#masters'), {
   project: () => project, api, base, safely, take, flush: () => flushSave(), changed, pickFile, startWork: (body) => startWork(body), run: () => myRun(), canMake: () => !!engine?.ready,
 });
+const review = reviewPanel($('#review'), {
+  project: () => project, run: () => myRun(), newest: () => (project.exports || []).find((x) => x.film), api, base, safely, take, flush: () => flushSave(), pickFile,
+  startWork: (body) => startWork(body), canMake: () => canMake(), openVoices: () => openVoices(), openScene: (id) => showCard(id),
+  closed: async (again) => {
+    if (!again) return refresh();
+    await openProject(project.id);
+    review.open('all');
+  },
+});
+// The box of one scene further down, opened to change it by hand.
+function showCard(id) {
+  const card = $('#shots').children[project.scenes.findIndex((s) => s.id === id)];
+  review.close();
+  const more = card?.querySelector('details');
+  if (more) more.open = true;
+  card?.scrollIntoView({ block: 'center' });
+}
+$('#check-pictures').addEventListener('click', () => review.open());
+// What somebody said about the scenes so far, right at the finished video.
+let checked = null;
+function showChecked() {
+  const { counts, approved } = project.review ?? {};
+  if (!checked || !counts) return;
+  if (approved && approved.file === (project.exports || []).find((x) => x.film)?.file) { checked.textContent = 'You approved this video.'; return; }
+  const said = [counts.kept && `you kept ${counts.kept}`, counts.wrong && `${counts.wrong} ${counts.wrong === 1 ? 'needs' : 'need'} fixing`, counts.again && `${counts.again} ${counts.again === 1 ? 'was' : 'were'} made again and can be compared`].filter(Boolean).join(', ');
+  checked.textContent = `${said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.'} ${gemmaSays(project.review)}`.trim();
+}
 const oneTake = takePanel($('#take'), {
   project: () => project, run: () => myRun(), versions: (busy) => versionPicker(project.scenes[0], 'picture', project.shots[project.scenes[0].id]?.pictures || [], busy),
   fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
@@ -1239,7 +1420,7 @@ function shotCard(scene, i) {
       shownVersions = list;
       versions.replaceChildren(...['picture', 'clip'].map((kind) => versionPicker(scene, kind, state[`${kind}s`] || [], busy)).filter(Boolean));
     }
-    const name = [...$('#voice').options].find((o) => o.value === project.options.voice && o.value)?.textContent;
+    const name = project.options.voice && speakerOf(project.options.voice);
     reader.textContent = state.recording ? 'Your own recording says this line.' : project.options.narrator ? (!scene.narration.trim() ? 'He is silent here.' : state.take ? 'Recorded. If you change the words, all lines are recorded again.' : 'The narrator says this when the video is made. Words in [brackets] tell him how.') : name ? `${name} reads this line for you.` : 'No voice, only words on screen.';
     if (shownVoice !== (state.recording || '')) {
       shownVoice = state.recording || '';
@@ -1285,7 +1466,7 @@ function shotCard(scene, i) {
 //   then      'video' to put the change into the finished video as well
 function changeBox(scene, { moves, then, label = 'What should be different?' }) {
   let chosen = null; // picture or clip, when somebody corrects the guess
-  const text = el('textarea', { rows: 2, maxLength: 500, placeholder: 'Make the can much bigger', 'aria-label': label });
+  const text = el('textarea', { rows: 2, maxLength: 500, placeholder: project.options.kind === 'nostalgia' ? 'Make the can much bigger' : 'Make the hat red', 'aria-label': label });
   const what = el('p', { class: 'hint' });
   const go = el('button', { class: 'primary', textContent: 'Change it' });
   const kind = () => (!moves() ? 'picture' : chosen ?? (isAboutMovement(text.value) ? 'clip' : 'picture'));
@@ -1471,7 +1652,9 @@ window.addEventListener('beforeunload', (e) => {
 let version = null; // of the app that this page came from
 async function refreshStatus() {
   const status = await api('/api/status');
-  ({ engine, runs } = status);
+  ({ engine, runs, left, looking } = status);
+  $('#only-here').checked = status.onlyHere;
+  showQueue();
   version ??= status.version;
   if (status.version !== version) loadNew();
   if (runs.some(isActive)) drawWhile(stillBusy, api);
@@ -1480,6 +1663,32 @@ async function refreshStatus() {
   $('#missing').hidden = engine.ready;
   $('#missing').textContent = engine.ready ? '' : engine.ready3d ? `Town and 3D videos work. For the other looks this computer still misses ${engine.missing.join(', ')}.` : `Videos can't be made yet. Missing on this computer: ${engine.missing.join(', ')}.`;
 }
+
+// Only drawn again when something in it changed, so a button never goes away under somebody's finger.
+function showQueue() {
+  const now = { runs: runs.filter(isActive), left, openId: project?.id };
+  const state = JSON.stringify([left, now.openId, now.runs.map((r) => ({ ...r, secondsLeft: r.secondsLeft && duration(r.secondsLeft) }))]);
+  if (state === shownQueue) return;
+  shownQueue = state;
+  const then = (fn) => safely(async (what) => {
+    await fn(what);
+    await refreshStatus();
+    refresh();
+  });
+  queueList($('#queue'), {
+    ...now,
+    time: (seconds) => duration(seconds).toLowerCase(),
+    open: safely(openProject),
+    act: then((change) => api('/api/queue', { method: 'POST', body: change })),
+    stop: then((id) => api(`/api/projects/${id}/stop`, { method: 'POST', body: {} })),
+  });
+}
+
+$('#only-here').addEventListener('change', safely(async (e) => {
+  await api('/api/only-here', { method: 'PUT', body: { on: e.target.checked } });
+  await takeVoices();
+  showWriter(await api('/api/writer'));
+}));
 
 // The app was updated while this page was open. It loads itself again, but never while somebody is writing.
 let loading = false;
@@ -1504,7 +1713,7 @@ const poll = setInterval(async () => {
   polling = true;
   try {
     await refreshStatus();
-    const now = project && JSON.stringify([project.id, myRun()]);
+    const now = project && JSON.stringify([project.id, myRun(), looking?.projectId === project.id ? looking : null]);
     if (project && now !== loaded) {
       const { id } = project;
       const fresh = await api(`/api/projects/${id}`);
@@ -1531,14 +1740,12 @@ function showUsual() {
 }
 
 (async function boot() {
-  const { looks: all, lights: suns, voices: speakers, rules: ideas, ready } = await api('/api/choices');
+  const choices = await api('/api/choices');
+  const { looks: all, lights: suns, rules: ideas, ready } = choices;
   looks = all;
   lights = suns;
-  voices = speakers;
   for (const s of document.querySelectorAll('.lights')) s.append(...lights.map((l) => el('option', { value: l.id, textContent: l.label })));
-  for (const s of document.querySelectorAll('.voices')) {
-    s.append(el('option', { value: '', textContent: 'No voice, only words on screen' }), ...voices.map((v) => el('option', { value: v.name, textContent: v.label })));
-  }
+  await takeVoices(choices);
   rules = ideas;
   readyRules = ready;
   usual = await api('/api/episode-settings');
@@ -1554,6 +1761,7 @@ function showUsual() {
     },
   });
   takeModes(await api('/api/modes'));
+  showIdeas();
   learned = await api('/api/learned');
   showWriter(await api('/api/writer'));
   await loadProfiles();
@@ -1561,4 +1769,5 @@ function showUsual() {
   const id = location.hash.slice(1);
   if (id) await openProject(id).catch(() => { project = null; render(); });
   await loadProjects();
+  await offerTests().catch((err) => console.error(err));
 })().catch((err) => alert(err.message));

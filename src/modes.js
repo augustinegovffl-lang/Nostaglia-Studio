@@ -9,8 +9,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { copyAssets } from './assets.js';
+import { directionFor } from './production/direction.js';
+import { sizeForNew } from './sizes.js';
 import { LOOKS } from './storyboard.js';
 import { dataDir, newId, readJson, writeJson } from './storage.js';
+import { NARRATOR } from './voice.js';
+import { voiceFor } from './voices.js';
 
 // Ways to start a video, by options.kind.
 const IDEA = 'memory';
@@ -21,7 +25,7 @@ const SCENES = 'scenes';
 const REAL = ['real', 'film', 'camcorder', 'super8', 'disposable'];
 const DRAWN = Object.keys(LOOKS).filter((id) => LOOKS[id].drawn && !LOOKS[id].stage);
 const AI = Object.keys(LOOKS).filter((id) => !LOOKS[id].stage && id !== 'blend');
-const FIRST = 'first'; // the first voice this Mac has
+const FIRST = 'first'; // the voice that fits the mode, see voices.js
 
 export const MODES = {
   town: {
@@ -67,13 +71,13 @@ export const MODES = {
     what: 'funny cartoon videos',
     ask: 'What happens?',
     example: 'A nervous penguin has his first day as a lifeguard, and nobody told him about the slide',
-    options: { look: 'cartoon', firstPerson: false, movement: 'few', pace: 'quick', voice: FIRST, pitch: 1.4, captions: true },
+    options: { look: 'cartoon', firstPerson: false, movement: 'all', pace: 'quick', voice: FIRST, pitch: 1.4, captions: true },
     setup: {
       characters: 'One or two original characters with simple shapes that are easy to recognise.',
       animation: '', places: 'Bright, simple places with few things in the background.',
       camera: 'Close to the faces, at their eye level.',
       story: 'Something small goes wrong at once, and every try to fix it makes it bigger. The last line is a surprise that follows from the whole story.',
-      narration: 'Quick and with a straight face, in very short sentences.',
+      narration: 'Quick and with a straight face, like a friend who still cannot believe that this happened.',
       seconds: 30,
     },
   },
@@ -137,7 +141,17 @@ const only = (options = {}) => Object.fromEntries(CHOICES.filter((k) => options?
 
 // ---------- What the person saved: their own usual settings, presets, and categories ----------
 const file = () => path.join(dataDir(), 'modes.json');
-const saved = () => ({ usual: {}, presets: [], ...readJson(file(), {}) });
+// Settings from before every mode had a voice of its own hold the only one there was. They get the one that fits, once: whoever chooses
+// the old one after that keeps it.
+const VOICES = 2;
+const fitted = (settings) => (settings.options?.voice === NARRATOR ? { ...settings, options: { ...settings.options, voice: FIRST } } : settings);
+function saved() {
+  const all = { usual: {}, presets: [], ...readJson(file(), {}) };
+  if (all.voices === VOICES) return all;
+  return { ...all, voices: VOICES, usual: Object.fromEntries(Object.entries(all.usual).map(([id, s]) => [id, fitted(s)])), presets: all.presets.map(fitted) };
+}
+// The voice that fits stays that, also when another one is chosen for the mode later.
+const asFitting = (options, base) => (options.voice === voiceFor(base) ? { ...options, voice: FIRST } : options);
 const presetDir = (id) => path.join(dataDir(), 'presets', id);
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -175,7 +189,7 @@ export function saveUsual(id, settings) {
   const mode = Object.hasOwn(MODES, id) && id !== 'town' ? modeOf(id) : null;
   if (!mode) throw fail(404, 'This mode has no settings of its own here.');
   const all = saved();
-  if (settings) all.usual[id] = { setup: cleanSetup(settings.setup, mode.setup), options: only(settings.options) };
+  if (settings) all.usual[id] = { setup: cleanSetup(settings.setup, mode.setup), options: asFitting(only(settings.options), mode.base) };
   else delete all.usual[id];
   writeJson(file(), all);
   return listModes();
@@ -194,7 +208,7 @@ export function savePreset({ name, category = false, mode: from, kind, setup, op
   const preset = {
     id, name: title, category: category === true, mode: mode.id, base: mode.base, line: mode.own ? mode.line : `Your own, from ${mode.name}`,
     kind: mode.starts.includes(source.options.kind) || project ? source.options.kind : mode.starts[0],
-    options: { ...only(source.options), ...(mode.base === 'town' && { tune: source.options.tune, musicLevel: source.options.musicLevel }) },
+    options: { ...asFitting(only(source.options), mode.base), ...(mode.base === 'town' && { tune: source.options.tune, musicLevel: source.options.musicLevel }) },
     ...(mode.base === 'town' ? { episode: source.episode } : { setup: cleanSetup(source.setup, mode.setup) }),
   };
   if (project?.assets?.length) preset.assets = copyAssets(project.assets, path.join(dataDir(), 'projects', project.id, 'media'), presetDir(id));
@@ -221,6 +235,8 @@ export function startIn({ mode: id, preset: presetId, setup, options = {} }) {
   const from = preset || startOf(mode);
   const kind = mode.starts.includes(options.kind) ? options.kind : mode.starts[0];
   const chosen = { ...from.options, ...options, kind };
+  // The clip size that somebody chose after measuring this Mac, see src/sizes.js.
+  if (sizeForNew() && chosen.quality !== 'draft') chosen.quality = sizeForNew();
   const looks = looksFor(mode, kind);
   if (mode.base !== 'town' && !looks.includes(chosen.look)) chosen.look = looks[0];
   return {
@@ -231,27 +247,39 @@ export function startIn({ mode: id, preset: presetId, setup, options = {} }) {
     copy: [preset, mode.own && mode].filter((p) => p?.assets?.length).map((p) => ({ assets: p.assets, dir: presetDir(p.id) })),
   };
 }
+// The style and the camera of a mode also count for the picture and clip models, so they travel with the options.
+export function withSetup(options, setup) {
+  if (setup) Object.assign(options, { style: setup.animation, camera: setup.camera });
+  return options;
+}
 // The older 3D worlds can show the star of a picture, but not a free idea.
 export const looksFor = (mode, kind) => (kind === PICTURE ? [...mode.looks, ...Object.keys(LOOKS).filter((id) => LOOKS[id].stage && !LOOKS[id].film)] : mode.looks);
 
 // How many shots fit, and how long each of them is.
 export function planShots({ seconds }, { kind, pace }) {
   if (kind === PICTURE) return { count: Math.max(5, Math.min(40, Math.round(seconds / 1.5))), each: null };
-  const count = Math.max(1, Math.min(40, Math.ceil(seconds / (pace === 'quick' ? 3 : 5))));
+  // Long enough for one whole sentence and for something to happen. Three seconds were not: they left room for six words.
+  const count = Math.max(1, Math.min(40, Math.ceil(seconds / (pace === 'quick' ? 4 : 5))));
   return { count, each: Math.max(1, Math.round((seconds / count) * 10) / 10) };
 }
 
 // ---------- What the writer is told ----------
 const words = (seconds) => Math.max(3, Math.floor(seconds * 2.2));
+// One whole sentence that a voice can say in the time of one scene. A quick video follows the voice, so there it may fill the scene.
+const sentenceIn = (seconds, pace, talk) => (pace === 'quick' ? { least: Math.max(4, Math.round(seconds * 1.9)), most: Math.max(6, Math.round(seconds * 3)) } : { least: Math.max(4, Math.round(seconds * 1.2)), most: Math.max(6, Math.floor(seconds * (talk ?? 2.3))) });
+// How this kind of video is directed, for a video with a story of its own. Null for all others: the town, a hero of gaming nostalgia, a
+// picture that somebody turned into a video, the scene editor, and videos from before the modes. They are directed somewhere else.
+export const directionOf = ({ options, setup }) => (options.kind === IDEA && setup && !LOOKS[options.look].stage ? directionFor({ base: setup.base, firstPerson: options.firstPerson, quick: options.pace === 'quick' }) : null);
 export const isSilent = (options) => !options.voice && !options.captions && !options.narrator;
 export function writerBrief(setup, options, assets = []) {
   const { what, remembers = false } = MODES[setup.base] || MODES.custom;
   const { each } = planShots(setup, options);
+  const direction = directionOf({ options, setup });
   const cast = assets.filter((a) => a.kind === 'character');
   const wishes = [
     ['The characters', setup.characters], ['The style', setup.animation], ['The places', setup.places], ['The camera', setup.camera], ['The story', setup.story],
   ].filter(([, text]) => text).map(([name, text]) => `- ${name}: ${text}`);
   if (options.narrator && setup.narration) wishes.push(`- How the narrator sounds: ${setup.narration}`);
-  if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this in every "picture" they are in: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
-  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes };
+  if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this every time they are seen: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
+  return { what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, direction, ...sentenceIn(each || 5, options.pace, direction?.talk), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
 }

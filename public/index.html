@@ -12,22 +12,29 @@
   <header class="topbar">
     <h1>Nostalgia Studio</h1>
     <span class="badge" id="engine">Checking the AI tools</span>
+    <label class="tick only-here" title="Nothing is sent to paid services such as Claude or ElevenLabs. Your keys stay saved."><input type="checkbox" id="only-here"> Only on this Mac</label>
     <button id="writer-open" class="quiet">Script writer</button>
-    <button id="narrator-open" class="quiet">Narrator</button>
+    <button id="voices-open" class="quiet">Voices</button>
+    <button id="record-open" class="quiet">What worked</button>
+    <button id="tests-open" class="quiet">Tests</button>
     <button id="quit" class="quiet">Quit</button>
   </header>
 
   <p id="offline" class="banner bad" hidden>Nostalgia Studio is not running. Open it again from its icon, then reload this page.</p>
   <p id="updated" class="banner" hidden>Nostalgia Studio was updated. <button class="text" id="load-new">Load the new version</button></p>
   <p id="missing" class="banner bad" hidden></p>
+  <p id="tests-ready" class="banner" hidden>Before the next long video: make two short tests, 8 seconds each, and see if the new way is better. <button class="text" id="tests-go">Open the tests</button></p>
 
   <dialog id="writer" class="card"></dialog>
-  <dialog id="narrator" class="card"></dialog>
+  <dialog id="voices" class="card"></dialog>
+  <dialog id="record" class="card"></dialog>
+  <dialog id="tests" class="card"></dialog>
 
   <div class="layout">
     <aside class="sidebar">
       <button id="new" class="primary wide">New video</button>
       <button id="new-scenes" class="wide">Open the scene editor</button>
+      <section id="queue" class="queue" aria-label="Videos being made" hidden></section>
       <ul id="project-list" class="project-list"></ul>
     </aside>
 
@@ -41,6 +48,7 @@
           <input type="file" id="files" accept="image/*,video/*,.mov,.mp4,.m4v,.nostalgia" multiple hidden>
         </div>
         <p id="understood" class="understood" aria-live="polite"></p>
+        <button type="button" id="my-words" class="text" hidden>Put back what I wrote</button>
         <label id="exact-row" hidden><input type="checkbox" id="exact" checked> Say my script exactly, word for word</label>
         <div id="question" class="question" hidden></div>
         <div class="row" id="go-row"><button class="primary big" name="go" value="video">Make my video</button></div>
@@ -121,6 +129,10 @@
           <div class="row not-own"><button name="go" value="pictures">Show me the pictures first</button></div>
         </details>
       </form>
+      <section id="ideas" class="ideas" aria-labelledby="ideas-title">
+        <h2 id="ideas-title">Or start from one of these</h2>
+        <div id="idea-wall" class="idea-wall"></div>
+      </section>
 
       <section id="project" hidden>
         <input id="title" class="title-input" maxlength="80" aria-label="Video title">
@@ -133,9 +145,11 @@
           <p class="hint" id="progress-note"></p>
         </div>
         <p id="failed" class="banner bad" role="alert" hidden></p>
+        <div id="speaker" class="banner between" hidden></div>
 
         <div class="card" id="take" hidden></div>
         <div class="card" id="film" hidden></div>
+        <section class="card" id="review" aria-label="Review" hidden></section>
 
         <details id="rest" open>
         <summary>Your pictures, shots and settings</summary>
@@ -146,6 +160,7 @@
             <div class="row">
               <button id="make" class="primary big">Make my video</button>
               <button id="make-pictures" class="big">Make the pictures first</button>
+              <button id="check-pictures" class="big" hidden>Check the pictures one by one</button>
             </div>
           </div>
 
@@ -253,7 +268,7 @@
               <button id="test-export" class="not-own not-film">Make a silent test with coloured cards</button>
               <button id="delete" class="danger">Delete this video</button>
             </div>
-            <div id="tests" class="hint"></div>
+            <div id="card-test" class="hint"></div>
             <h3>Cost</h3>
             <p id="cost" class="hint"></p>
           </details>

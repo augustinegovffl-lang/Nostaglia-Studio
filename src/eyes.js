@@ -1,0 +1,271 @@
+// The app's second pair of eyes. Gemma 3, the free model that writes the stories on this Mac, can also see. It gets a few moments of a clip,
+// one at a time, and says what is in them. It never hears what should be there, because it likes to agree. The app compares what it says
+// with the plan of the scene.
+//
+// Whatever comes out is a hint for somebody who looks at the scene, and never more: it can't keep a scene, reject one or have one made again.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { jsonIn, objectsOf } from './answers.js';
+import { modelOf } from './assets.js';
+import { quiet } from './film.js';
+import { kindOf, kindsIn } from './living.js';
+import { localEnv, narratorPython, pythonPath, writerModelDir } from './local.js';
+import { findFaces } from './look.js';
+import { currentClip, currentPicture, isStill, mediaDir } from './media.js';
+import { inOneTake } from './one-take.js';
+import { MANY } from './production/planner.js';
+import { list, sentence, wordsIn } from './production/words.js';
+import { isStage } from './storyboard.js';
+import { FFMPEG, run } from './video.js';
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'look_closely.py');
+const small = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+
+// ---------- Who is who ----------
+// What small models put into such a list although nobody asked for it.
+const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|unseen|none|nobody|nothing)\b/i;
+// Somebody on the wall: "man, dark hair, framed portrait".
+const PAINTED = /\b(portraits?|paintings?|posters?|photos?|photographs?|statues?|picture frames?)\b/i;
+const NAMES = { person: ['person', 'people'], farm: ['farm animal', 'farm animals'], wild: ['wild animal', 'wild animals'], mouse: ['mouse', 'mice'], fish: ['fish', 'fish'], fox: ['fox', 'foxes'] };
+const called = (kind, n) => { const [one, more] = NAMES[kind] ?? [kind, `${kind}s`]; return n === 1 ? `one ${one}` : `${['no', 'one', 'two', 'three', 'four', 'five'][n] ?? n} ${more}`; };
+
+// ---------- What it is asked ----------
+export const ASKS = {
+  living: {
+    most: 230,
+    text: 'Look for living beings in this picture: people and animals, also one that is half hidden or cut off by the edge. Things, plants, food, pictures on a wall, statues and shadows don\'t count. List each being once, the largest first, at most five. Answer with JSON only: [{"who": "man, woman, child, cat, dog and so on", "looks": "hair or fur and clothes, with their colours, in at most ten words", "where": "left, middle or right", "size": "large, small or tiny"}]',
+    // Asked for every one of them again. In a dark picture it makes up a small animal now and then, and says so when it is asked for that one.
+    each: 'Can you see {who} in this picture? Answer with one word, yes or no.',
+  },
+  thing: { most: 4, text: (thing) => `Can you see ${thing} in this picture? Answer with one word, yes or no.` },
+  // The only question about two pictures: the head that somebody should have, and the head in the scene, both cut out as large as they get.
+  face: { most: 4, text: 'These are two heads from one film. Do both belong to the same character, with the same face? Answer with one word, yes or no.' },
+};
+
+// The beings of one answer: [{ kind, looks, where, size }], or null when there is no list in it. sure: what it said when it was asked for
+// each of them again.
+export function readLiving(answer, sure = {}) {
+  const from = answer.indexOf('[');
+  if (from < 0) return null;
+  const whole = jsonIn(`{"all": ${answer.slice(from, answer.lastIndexOf(']') + 1) || '['}}`)?.all;
+  // An answer that was cut off still names the ones before the cut.
+  const all = Array.isArray(whole) ? whole : objectsOf(`{"all": ${answer.slice(from)}`, 'all', 'none');
+  return all.filter((b) => b && typeof b === 'object').map((b) => ({ who: small(b.who), looks: small(b.looks), where: small(b.where).toLowerCase(), size: small(b.size).toLowerCase() }))
+    .filter((b) => b.who && !NOBODY.test(b.who) && !PAINTED.test(b.looks) && !/\b(tiny)\b/.test(b.size) && readYes(sure[b.who.toLowerCase().replace(/^(an?|the) /, '')] ?? '') !== false).map((b) => ({ kind: kindOf(b.who), ...b }));
+}
+export const readYes = (answer) => (/^\W*yes\b/i.test(answer) ? true : /^\W*no\b/i.test(answer) ? false : null);
+
+// Who should be there against who was seen. people: [{ name, looks }] from the plan.
+// Gives [{ what: 'twice' | 'stranger' | 'gone', kind, where, text }], and nothing when it is as planned.
+export function whoIsWrong(people, seen) {
+  const should = {};
+  for (const p of people) { const kind = kindOf(p.looks) ?? kindOf(p.name) ?? 'any'; should[kind] = (should[kind] ?? 0) + 1; }
+  if (should.any) return seen.length > people.length ? [{ what: 'twice', kind: 'any', text: `It sees ${seen.length} living beings, and there should be ${people.length}.` }] : [];
+  const there = {};
+  for (const b of seen) there[b.kind ?? 'any'] = (there[b.kind ?? 'any'] ?? 0) + 1;
+  const twice = Object.entries(should).filter(([kind, n]) => (there[kind] ?? 0) > n).map(([kind, n]) => ({ what: 'twice', kind, text: `It sees ${called(kind, there[kind])}, and there should be ${called(kind, n)}.` }));
+  const strangers = Object.keys(there).filter((kind) => kind !== 'any' && !should[kind]).map((kind) => {
+    const { who, looks, where } = seen.find((b) => b.kind === kind);
+    return { what: 'stranger', kind, where, text: `It sees somebody who is not in the plan: ${[who, looks].filter(Boolean).join(', ')}.` };
+  });
+  const gone = people.filter((p) => !there[kindOf(p.looks) ?? kindOf(p.name)] && !there.any);
+  return [...twice, ...strangers, ...(gone.length ? [{ what: 'gone', kind: list(gone.map((p) => p.name)), text: `It can't find ${list(gone.map((p) => p.name))}.` }] : [])];
+}
+
+// Clothes and fur in the words of the plan against the words of the model: only a thing that both name in colours far apart counts. One
+// and the same hoodie is teal, green and blue, and dark blue is black in the evening.
+const COLOURS = {
+  red: ['red'], orange: ['orange'], ginger: ['orange'], yellow: ['yellow'], gold: ['yellow', 'brown'], golden: ['yellow', 'brown'], green: ['green'], teal: ['green', 'blue'], mint: ['green', 'blue'], turquoise: ['green', 'blue'],
+  blue: ['blue'], navy: ['blue', 'black'], purple: ['purple'], violet: ['purple'], pink: ['pink'], brown: ['brown'], beige: ['brown', 'white'], tan: ['brown'], black: ['black'], grey: ['grey'], gray: ['grey'], silver: ['grey'],
+  white: ['white'], cream: ['white', 'yellow'],
+};
+const SHADES = { dark: ['black'], pale: ['white'], light: ['white'] }; // they make a colour wider, but are none on their own
+const WORN = { shirt: 'top', plaid: 'top', jacket: 'top', coat: 'top', hoodie: 'top', sweater: 'top', jumper: 'top', cardigan: 'top', vest: 'top', dress: 'top', jeans: 'legs', trousers: 'legs', pants: 'legs', overalls: 'legs', skirt: 'legs', cap: 'head', hat: 'head', beanie: 'head', fur: 'fur', hair: 'hair', scarf: 'neck' };
+export function worn(text) {
+  const found = {};
+  for (const piece of String(text ?? '').toLowerCase().split(/[,;.]| with /)) {
+    const words = wordsIn(piece);
+    words.forEach((w, i) => {
+      const part = WORN[w];
+      if (!part || found[part]) return;
+      // Its colours are right before it, but not those of something else: "a red shirt and jeans" says nothing about the jeans.
+      const [colours, shades] = [[], []];
+      for (let n = i - 1; n >= 0 && n >= i - 4 && (WORN[words[n]] ?? part) === part; n -= 1) {
+        colours.push(...(COLOURS[words[n]] ?? []));
+        shades.push(...(SHADES[words[n]] ?? []));
+      }
+      if (colours.length) found[part] = [...colours, ...shades];
+    });
+  }
+  return found;
+}
+export function dressedWrong(person, seen) {
+  const kind = kindOf(person.looks) ?? kindOf(person.name);
+  const one = seen.find((b) => b.kind === kind) ?? (seen.length === 1 ? seen[0] : null);
+  if (!one) return null;
+  const [should, is] = [worn(person.looks), worn(one.looks)];
+  const wrong = Object.keys(should).filter((part) => is[part] && !is[part].some((c) => should[part].includes(c)));
+  return wrong.length ? { what: 'look', text: `It sees ${person.name} like this: ${sentence(one.looks)}` } : null;
+}
+
+// ---------- Looking at the scenes of a video ----------
+// What the hints of one kind are noted as in the review, see public/review-words.js.
+export const NOTED = { twice: 'twice', stranger: 'twice', gone: 'twice', thing: 'twice', look: 'look', face: 'look' };
+const AT = [0.15, 0.5, 0.85]; // the moments of a clip that it sees
+
+// Whether this Mac has it: the free writer, whose files hold the eyes too.
+export const canLook = () => !!writerModelDir() && fs.existsSync(pythonPath());
+// Nobody can be there twice in what the page draws itself, and a film in one take has a checker of its own.
+export const isForEyes = (project) => project.scenes.length > 0 && !isStage(project.options) && !inOneTake(project);
+const shown = (project, scene) => (isStill(project, scene) ? currentPicture(project, scene) : currentClip(project, scene));
+// The scenes on screen that it has not seen yet, and what it is asked about them: [{ scene, file, still, seconds, planned, asks, model }].
+// model: the clean picture of a person who is there alone, whose face can be compared.
+export const unseen = (project) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, still: isStill(project, scene), version: shown(project, scene) }))
+  .filter(({ version }) => version && !version.eyes).map(({ scene, still, version }) => {
+    const planned = plannedIn(project, scene);
+    const asks = [...(planned.people ? [{ id: 'living', ...ASKS.living }] : []), ...planned.things.map((t, k) => ({ id: `thing ${k}`, text: ASKS.thing.text(t), most: ASKS.thing.most }))];
+    const [one, two] = planned.loose ? [] : planned.people ?? [];
+    const model = one && !two && kindOf(one.looks) === 'person' ? modelOf(project, one.name) : undefined;
+    return { scene, still, file: version.file, seconds: version.seen?.seconds ?? scene.durationSec, planned, asks, model };
+  }).filter((s) => s.asks.length);
+
+// Who and what should be there: { people, things }. A crowd can't be counted, so nobody is looked for in one. Videos from before there was a
+// plan only have their words: whoever is named there should not be there twice, and more can't be told from them (loose).
+function plannedIn(project, { plan, visual }) {
+  if (!plan) return { people: MANY.test(visual) || !kindsIn(visual).length ? null : kindsIn(visual).map(({ word }) => ({ name: `the ${word.toLowerCase()}`, looks: word })), things: [], loose: true };
+  const looks = (name) => (project.assets ?? []).find((a) => a.kind === 'character' && a.name.toLowerCase() === name.toLowerCase())?.description ?? '';
+  return { people: MANY.test([plan.start, ...plan.things.map((t) => t.what)].join(' ')) ? null : plan.who.map((name) => ({ name, looks: looks(name) })), things: plan.things.map((t) => t.what).slice(0, 2) };
+}
+
+// What seems odd in a scene, when it says so for most of the moments: [{ what, text }]. moments: [{ living, sure, things }], its answers in
+// its own words. face: what it said about the face of somebody who is there alone, next to the one that they should have.
+export function hintsFrom({ people, things, loose = false }, moments, face = '') {
+  const most = (all) => { const said = all.filter((x) => x !== undefined); return (test) => said.length > 0 && said.filter(test).length > said.length / 2; };
+  const seen = moments.map((m) => (people ? readLiving(m.living ?? '', m.sure) ?? undefined : undefined));
+  const wrong = seen.map((s) => s && whoIsWrong(people, s));
+  // Somebody it makes up is a dog here and a cat there. Somebody who is really there stays the same, or stays in the same place: a beaver is
+  // easily a dog in the next moment.
+  const animal = ({ kind }) => !['person', 'robot', 'any'].includes(kind);
+  const same = (a) => (b) => a.what === b.what && (a.kind === b.kind || (a.what === 'stranger' && animal(a) && animal(b) && a.where === b.where));
+  const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(wrong)((there) => there?.some(same(w))));
+  if (!hints.length && people && !loose) {
+    for (const person of people) {
+      const dressed = seen.map((s) => s && dressedWrong(person, s));
+      if (most(dressed)((d) => d?.what === 'look')) hints.push(dressed.find(Boolean));
+    }
+    if (!hints.length && readYes(face) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });
+  }
+  things.forEach((thing, n) => {
+    if (most(moments.map((m) => readYes(m.things?.[n] ?? '') ?? undefined))((yes) => yes === false)) hints.push({ what: 'thing', text: `It can't find ${thing}.` });
+  });
+  return hints;
+}
+
+// Shows it the scenes, as unseen gives them, one after the other, and says what it thinks of each as soon as it is through with that scene.
+//   onScene(scene)          it begins with this one
+//   found(scene, file, eyes)   { at, moments, hints }
+export async function lookThroughScenes(project, scenes, { onChild, check, onScene, found }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-eyes-'));
+  try {
+    const looks = [];
+    for (const [n, { file, still, seconds, asks }] of scenes.entries()) {
+      const at = still ? [0] : AT;
+      Object.assign(scenes[n], { moments: at.map(() => ({ things: [] })), left: at.length * asks.length });
+      for (const [k, share] of at.entries()) {
+        check();
+        const picture = path.join(dir, `${n}-${k}.png`);
+        const from = path.join(mediaDir(project.id), file);
+        await run(FFMPEG(), [...quiet, ...(still ? [] : ['-ss', (seconds * share).toFixed(2)]), '-i', from, '-frames:v', '1', picture]);
+        looks.push({ id: `${n} ${k}`, pictures: [picture], asks });
+      }
+    }
+    await addFaces(scenes, looks, dir);
+    check();
+    let current = null;
+    const begins = (n) => { if (n !== current && scenes[n]) { current = n; onScene(scenes[n].scene); } };
+    begins(0);
+    await answersTo({ model: writerModelDir(), looks }, onChild, ({ look, ask, answer, sure }) => {
+      const [n, k] = look.split(' ').map(Number);
+      begins(n);
+      const s = scenes[n];
+      if (ask === 'face') s.face = answer;
+      else if (ask === 'living') Object.assign(s.moments[k], { living: answer, sure });
+      else s.moments[k].things[Number(ask.split(' ')[1])] = answer;
+      s.left -= 1;
+      if (!s.left) found(s.scene, s.file, { at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face) });
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Puts one more look behind those of every scene with a model: the head from the clean picture, next to the head in the scene. A face that
+// turns into another one does so towards the end, so the last moment with a face counts. It is left out where the face finder is not sure:
+// a wheel, or somebody far away in the background, is no face to compare.
+export async function addFaces(scenes, looks, dir) {
+  const alone = scenes.map((s, n) => ({ ...s, n, moments: looks.filter((l) => l.id.startsWith(`${n} `)).map((l) => l.pictures[0]) })).filter((s) => s.model);
+  if (!alone.length || !fs.existsSync(narratorPython())) return;
+  const files = [...new Set(alone.flatMap((s) => [s.model, ...s.moments]))];
+  try {
+    const found = await findFaces(files);
+    const faceIn = (file) => found[files.indexOf(file)].filter((f) => f.sure >= 0.85 && f.w >= 0.05).sort((a, b) => b.w * b.h - a.w * a.h).map((f) => ({ ...f, file }))[0];
+    // The head and the shoulders: a square around the face, as far as the picture goes.
+    const headOf = async ({ x, y, w, h, file }, name) => {
+      const head = path.join(dir, `${name}.png`);
+      const half = `1.25*max(${w}*iw,${h}*ih)`;
+      const [across, down] = [`${x + w / 2}*iw`, `${y + h * 0.62}*ih`];
+      const [left, top] = [`max(0,${across}-${half})`, `max(0,${down}-${half})`];
+      await run(FFMPEG(), [...quiet, '-i', file, '-vf', `crop='min(iw,${across}+${half})-${left}':'min(ih,${down}+${half})-${top}':'${left}':'${top}',scale=640:-2:flags=bicubic`, '-frames:v', '1', head]);
+      return head;
+    };
+    const heads = new Map();
+    for (const { n, model, moments } of alone) {
+      const [should, is] = [faceIn(model), moments.map(faceIn).findLast(Boolean)];
+      if (!should || !is) continue;
+      if (!heads.has(model)) heads.set(model, await headOf(should, `model-${heads.size}`));
+      const last = looks.findLastIndex((l) => l.id.startsWith(`${n} `));
+      looks.splice(last + 1, 0, { id: `${n} face`, pictures: [heads.get(model), await headOf(is, `${n}-face`)], asks: [{ id: 'face', ...ASKS.face }] });
+      scenes[n].left += 1;
+    }
+  } catch (err) {
+    console.error(err); // then nobody's face is compared
+  }
+}
+
+function answersTo(job, onChild, onAnswer) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(pythonPath(), [SCRIPT], { env: localEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    onChild(child);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60 * 60 * 1000);
+    let [line, err] = ['', ''];
+    child.stdout.setEncoding('utf8').on('data', (d) => {
+      const lines = (line + d).split('\n');
+      line = lines.pop();
+      for (const l of lines) if (l.startsWith('{')) onAnswer(JSON.parse(l));
+    });
+    child.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-2000); });
+    child.stdin.on('error', () => {}); // the close handler reports what went wrong
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`Gemma could not look: ${err.trim().split('\n').pop() || `code ${code}`}`));
+    });
+    child.stdin.end(JSON.stringify(job));
+  });
+}
+
+// ---------- How often it was right ----------
+// What it said about a scene, against what somebody said who looked at it: { of: the file, twice, look }, each 'right', 'false' (it saw a
+// mistake that isn't there), 'missed' or 'clean'. Null for a scene that it never saw.
+export function wasRight(project, scene, { state, mistakes = [], old = false }) {
+  const { eyes, file } = shown(project, scene) ?? {};
+  if (!eyes || old || !['kept', 'wrong'].includes(state)) return null;
+  const said = (id) => eyes.hints.some((h) => NOTED[h.what] === id);
+  return { of: file, ...Object.fromEntries([...new Set(Object.values(NOTED))].map((id) => [id, mistakes.includes(id) ? (said(id) ? 'right' : 'missed') : said(id) ? 'false' : 'clean'])) };
+}
+// Its hints for a scene as the page shows them: null while it has not seen the scene, or [{ id: how it is noted, text }].
+export const hintsOf = (project, scene) => shown(project, scene)?.eyes?.hints.map(({ what, text }) => ({ id: NOTED[what], text })) ?? null;

@@ -1,6 +1,7 @@
 // The scene editor: every scene starts from a picture, and lists say how the character acts, how the viewer moves and when the
 // words are heard. One scene is open at a time, under a strip with all of them.
 import { el, pick } from './dom.js';
+import { voiceGroups } from './mode-page.js';
 import { BODIES, CAMERAS, EYES, FACES, guessSeconds, HANDS, LIGHTINGS, MOMENTS, PLAIN, reactionAt, readDirection, STARTS, STRENGTHS, SWAYS, voiceAt, WHENS } from './scene-words.js';
 
 const SEAN = '*narrator';
@@ -292,7 +293,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
       if (voiceKey !== shownVoice) {
         shownVoice = voiceKey;
         record.disabled = busy;
-        record.title = narrator ? 'Uses credits of your ElevenLabs plan' : '';
+        record.title = narrator ? 'Uses credits of your ElevenLabs plan, if it is connected' : '';
         voiceBox.replaceChildren(
           ...(state.voice && !state.recording ? [el('audio', { src: state.voice.url, controls: true, preload: 'metadata' })] : []),
           ...(!state.voice && scene.narration.trim() && (voice || narrator) ? [record] : []),
@@ -386,7 +387,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
       el('div', { class: 'fields' }, [
         lights,
         pick('Look', { '': page.looks().map((l) => [l.id, l.label]) }, options.look, set('look')),
-        pick('Who says the words', { '': [['', 'Nobody, or my own recording'], ...page.voices().map((v) => [v.name, `${v.label} (on this Mac, free)`]), [SEAN, 'Sean from ElevenLabs (uses your credits)']] }, options.narrator ? SEAN : options.voice, (v) => {
+        pick('Who says the words', { '': [['', 'Nobody, or my own recording'], [SEAN, 'Sean, the emotional narrator (ElevenLabs)']], ...voiceGroups(page.voices()) }, options.narrator ? SEAN : options.voice, (v) => {
           Object.assign(options, { narrator: v === SEAN, voice: v === SEAN ? '' : v });
           changed();
           update();

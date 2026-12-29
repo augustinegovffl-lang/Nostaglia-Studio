@@ -958,6 +958,51 @@ function launch(k, o = {}) {
   };
 }
 
+// Hanging in the sky like a lamp: arms and legs have nothing to do up there. hit: when they are pulled up, by the belly.
+const limp = (k, o = {}) => {
+  const w = (n, pace = 1.3) => (o.much ?? 1) * sin(k * pace + (o.seed || 1) * 1.7 + n);
+  return pose({
+    loose: 1,
+    y: 0.06 * w(0),
+    roll: 0.05 * w(2, 0.7),
+    lean: 0.03 * w(1, 0.9),
+    sR: 0.1 + 0.15 * w(0.4, 1.6),
+    sL: 0.02 + 0.15 * w(2.1, 1.6),
+    bR: 0.34 + 0.12 * w(1.5, 1.6),
+    bL: 0.46 + 0.12 * w(3, 1.6),
+    qR: 0.24,
+    qL: 0.24,
+    aR: 0.1 + 0.07 * w(1.2),
+    aL: 0.1 + 0.07 * w(2.7),
+    oR: 0.86 + 0.05 * w(0.7),
+    oL: 0.86 + 0.05 * w(3.1),
+    eR: 0.3,
+    eL: 0.3,
+    wR: -0.2,
+    wL: -0.2,
+    nod: 0.1,
+    tip: 0.05 * w(1.9, 0.8),
+  });
+};
+function dangle(k, o = {}) {
+  if (o.hit === undefined) return limp(k, o);
+  const d = k - o.hit;
+  if (d <= 0) return STAND;
+  // First the belly goes, then everything that hangs on it. At the top it stops with a jerk and swings.
+  const height = o.height ?? 9;
+  const long = 0.6;
+  const p = clamp(d / long);
+  const after = Math.max(0, d - long);
+  const trail = pose({ loose: 1, sR: -0.1, sL: 0.16, bR: 0.2, bL: 0.5, qR: 0.12, qL: 0.12, aR: 0.3, aL: 0.3, oR: 0.5, oL: 0.5, nod: 0.4, bend: 0.24 });
+  const pulled = blend(blend(STAND, trail, smooth(d / 0.12)), limp(k, o), smooth(after / 0.3));
+  return {
+    ...pulled,
+    y: height * (1 - (1 - p) ** 1.8) + pulled.y * p + (after ? 0.9 * Math.exp(-after * 5) * sin(after * 15) : 0),
+    roll: 0.14 * sin(d * 17) * Math.exp(-after * 3),
+    sq: 1 + 0.24 * smooth(d / 0.12) * (1 - smooth((d - long * 0.7) / 0.3)),
+  };
+}
+
 // Up a ladder, hand over hand. speed: how fast he comes up. The ladder is in front of him, close enough to hug.
 const climb = (k, o = {}) => {
   const speed = o.speed ?? 1.5;
@@ -1571,6 +1616,7 @@ export const MOVES = {
   'look-up': lookUp,
   dive,
   launch,
+  dangle,
   climb,
   press,
   'six-seven': sixSeven,

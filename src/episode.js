@@ -9,8 +9,10 @@ import { delivery, magicWord } from './delivery.js';
 import { probe, quiet } from './film.js';
 import { hear } from './own.js';
 import { saidIn } from './town-director.js';
+import { pulseOf, saidKey, sayLines, tidyLines } from './takes.js';
 import { FFMPEG, run } from './video.js';
 import { NARRATOR, speakLines } from './voice.js';
+import { isEleven } from './voices.js';
 
 // ---------- Settings ----------
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'town', 'settings.json');
@@ -50,7 +52,7 @@ export function linesOf(shots) {
       return;
     }
     if (open && open.own !== shot.own) open = null;
-    if (!open) lines.push((open = { text: '', shots: [], own: shot.own }));
+    if (!open) lines.push((open = { text: '', shots: [], own: shot.own, say: shot.say ?? '', take: shot.take }));
     open.text = `${open.text} ${text}`.trim();
     open.shots.push(i);
     if (shot.hold !== undefined) open.hold = shot.hold;
@@ -63,7 +65,7 @@ export function linesOf(shots) {
 }
 
 // Lays the lines one after another, with the pauses the plan asks for, and gives every word its moment in the film.
-// lines: from linesOf, with seconds and words ({ text, start, end } from the start of the line).
+// lines: from linesOf, with seconds and words ({ text, start, end } from the start of the line), and the voice's own rest after it.
 // Lines and cuts begin exactly on a picture. So when one line gets longer, all others move by whole pictures and look the same.
 function timed(plan, lines, { narrator: { pause, before }, picture, captions }) {
   const { fps } = picture;
@@ -90,7 +92,7 @@ function timed(plan, lines, { narrator: { pause, before }, picture, captions }) 
     });
     // A crash needs time to be seen, also when its line is short.
     const last = line.least ? line.seconds * (line.least.words / written.length) : 0;
-    at = line.start + line.seconds + Math.max(line.hold ?? pause, line.least ? line.least.seconds - last : 0);
+    at = line.start + line.seconds + Math.max(line.hold ?? line.rest ?? pause, line.least ? line.least.seconds - last : 0);
   }
   // The words that a joke hangs on are yellow.
   markWords(words, plan);
@@ -141,7 +143,7 @@ function spokenKey(plan, voice) {
     narrator,
     picture.fps,
     plan.magic,
-    plan.shots.map(({ says, hold, least, lasts, early, stage, own }) => [says, hold, least, lasts, early, stage, own]),
+    plan.shots.map(({ says, hold, least, lasts, early, stage, own, say }) => [says, hold, least, lasts, early, stage, own, ...(say ? [say] : [])]),
   );
 }
 export const needsRecording = (plan, ready, voice = NARRATOR) =>
@@ -207,16 +209,6 @@ const layTrack = (sounds, seconds, target) =>
   );
 
 const LATE = 0.04; // the listener notices a word a little after it began
-const KEEP = 160; // recorded lines, also those of earlier versions of the text
-function tidyLines(dir, used) {
-  const old = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.wav') && !used.has(f.slice(0, -4)))
-    .map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs }))
-    .sort((a, b) => b.at - a.at);
-  for (const { f } of old.slice(Math.max(0, KEEP - used.size)))
-    for (const ending of ['.wav', '.json']) fs.rmSync(path.join(dir, f.replace('.wav', ending)), { force: true });
-}
 
 // The lines of a plan, how each of them is said, and the files that keep its recording and its words.
 function spokenLines(plan, dir, voice) {
@@ -227,7 +219,9 @@ function spokenLines(plan, dir, voice) {
     line.pieces = delivery({ text: line.text, stage: null }, { at: i, count: Math.max(lines.length, 12), magic, pitch });
     line.key = line.own
       ? keyOf('own line 1', line.own, fs.statSync(line.own).size, pitch, line.text)
-      : keyOf('line 1', voice, rate, line.pieces);
+      : isEleven(voice)
+        ? saidKey(voice, line)
+        : keyOf('line 1', voice, rate, line.pieces);
     line.file = path.join(dir, `${line.key}.wav`);
     line.notes = path.join(dir, `${line.key}.json`);
   });
@@ -253,12 +247,21 @@ export function timeEpisode(plan, { workDir, voice = NARRATOR }) {
 
 // Records the narration of a plan. Gives the plan back with words, cuts and the voice file.
 // Every line is kept with its words, so after a change only the lines that are new are spoken and listened to.
-export async function recordEpisode(plan, { workDir, voice = NARRATOR, onChild = () => {}, onStep = () => {} }) {
+// acts: how a voice from ElevenLabs says them, see sayLines in takes.js.
+export async function recordEpisode(plan, { workDir, voice = NARRATOR, acts = null, onChild = () => {}, onStep = () => {} }) {
   const settings = settingsOf(plan);
   const { rate, pitch } = settings.narrator;
   const dir = linesDir(workDir);
   fs.mkdirSync(dir, { recursive: true });
   const lines = spokenLines(plan, dir, voice);
+  let credits = 0;
+  if (isEleven(voice)) {
+    onStep('voice');
+    ({ credits } = await sayLines(
+      lines.filter((line) => !line.own),
+      { ...acts, workDir: dir },
+    ));
+  }
 
   const fresh = lines.filter((line, i) => !wasSpoken(line) && lines.findIndex((other) => other.key === line.key) === i);
   if (fresh.length) {
@@ -314,6 +317,8 @@ export async function recordEpisode(plan, { workDir, voice = NARRATOR, onChild =
   return {
     ...ready,
     spoken: spokenKey(plan, voice),
+    credits,
+    pulse: pulseOf(lines),
     loud: await loudnessOf(track, workDir),
     voice: {
       file: track,

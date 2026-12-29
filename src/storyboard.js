@@ -7,6 +7,7 @@ import { newId } from './storage.js';
 import { nameIn } from './library.js';
 import { cleanDirect, cleanStart, cleanWorld, directKey, isScenes, sceneClipPrompt } from './direct.js';
 import { WAYS } from './ways.js';
+import { cleanPlan } from './production/planner.js';
 import { carriesCan, DEFAULT_LIGHT, heroClipPrompt, heroPicturePrompt, LIGHTS } from './nostalgia.js';
 
 export const PALETTE = ['#c8553d', '#f28f3b', '#588b8b', '#2d4654', '#8c5383', '#d4a373', '#4a7c59'];
@@ -22,29 +23,37 @@ export const LIMITS = {
 };
 
 export const LOOKS = {
-  film: { label: 'Realistic film', prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.' },
+  film: {
+    label: 'Realistic film', writer: 'a photorealistic film shot on 35mm, in the light of the hour in which it happens',
+    prompt: 'Photorealistic, warm late afternoon light, 35mm lens, shallow depth of field, soft film grain.',
+  },
   camcorder: { label: '90s home video', prompt: 'Looks like a frame from a 1990s family camcorder tape: soft focus, slightly washed colours, gentle video noise, natural room light.' },
   super8: { label: 'Super 8', prompt: 'Looks like Super 8 home movie film: warm faded colours, heavy fine grain, soft edges, glowing highlights.' },
   disposable: { label: 'Disposable camera', prompt: 'Looks like a late 1990s disposable camera photo: direct flash, strong colours, dark corners, visible grain.' },
   // Drawn and built worlds. These are the app's own designs, not those of an existing game or show.
+  // place: the same style without its words about faces, for a picture with nobody in it. With "round eyes" a van got eyes.
   cartoon: {
     label: 'Cartoon',
     drawn: true,
     writer: 'a hand-drawn 2D cartoon with big expressive faces',
     prompt: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, big expressive faces, simple painted background.',
+    place: 'Original hand-drawn 2D cartoon: clean bold outlines, flat bright colours, soft shading, round shapes, simple painted background.',
   },
   // Styles for the star of a picture. Each one is clearly made, never a photo.
   clay: {
     label: 'Clay', drawn: true, writer: 'stop-motion clay figures on small handmade sets',
     prompt: 'Original stop-motion clay animation: chunky modelling clay figures with visible fingerprints, round eyes, small handmade sets, soft studio light.',
+    place: 'Original stop-motion clay animation: a small handmade set of modelling clay with visible fingerprints, soft studio light.',
   },
   film3d: {
     label: '3D animated film', drawn: true, writer: 'a colourful 3D animated family film',
     prompt: 'Original 3D animated family film: stylised characters with big expressive eyes and simple rounded shapes, soft bright light, rich colours.',
+    place: 'Original 3D animated family film: simple rounded shapes, soft bright light, rich colours.',
   },
   anime: {
     label: 'Anime', drawn: true, writer: 'hand-drawn Japanese-style animation',
     prompt: 'Original Japanese-style hand-drawn animation: clean ink lines, cel shading, large expressive eyes, detailed painted background.',
+    place: 'Original Japanese-style hand-drawn animation: clean ink lines, cel shading, detailed painted background.',
   },
   comic: {
     label: 'Comic book', drawn: true, writer: 'a bold printed comic book',
@@ -53,6 +62,7 @@ export const LOOKS = {
   puppet: {
     label: 'Puppets', drawn: true, writer: 'felt hand puppets on a small stage set',
     prompt: 'Original felt and fleece hand puppets with yarn hair, button noses and wide mouths, stitched clothes, a small handmade stage set, soft studio light.',
+    place: 'Original puppet stage: a small handmade set of felt, fleece and yarn with visible stitches, soft studio light.',
   },
   painting: {
     label: 'Painting', drawn: true, writer: 'a storybook painted in gouache',
@@ -61,6 +71,7 @@ export const LOOKS = {
   pixel: {
     label: 'Pixel art', drawn: true, writer: 'detailed pixel art',
     prompt: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges, simple characters.',
+    place: 'Original detailed pixel art: large square pixels, limited bright palette, crisp edges.',
   },
   real: { label: 'Real life', prompt: 'Photorealistic, natural light, true-to-life colours and textures, like a frame from a well shot video.' },
   // Only for Cinematic Gaming Nostalgia. Its wording is in src/nostalgia.js.
@@ -71,6 +82,9 @@ export const LOOKS = {
   toys: { label: 'Blocky 3D world', drawn: true, stage: true },
   cubes: { label: 'Cube 3D world', drawn: true, stage: true },
 };
+
+// How a writer is told the style. No full stop at the end, the sentence around it has one.
+export const styleWords = (look) => (LOOKS[look].writer ?? LOOKS[look].prompt).replace(/[.\s]+$/, '');
 export const isStage = (options) => LOOKS[options.look].stage === true;
 export const isFilm = (options) => LOOKS[options.look].film === true;
 export const isDrawn = (o) => LOOKS[o.look].drawn === true;
@@ -150,6 +164,14 @@ export const blankStoryboard = (idea, count) => sanitizeScenes(Array.from({ leng
 
 export const sceneTotal = (n) => clampInt(n, LIMITS.minScenes, LIMITS.maxScenes, 5);
 
+// words: where they stand in this scene, or not at all. sound: "off" when only the voice is heard in it. cut: how many steps longer (or
+// shorter) it stays. take: how often its line was said again.
+function cleanEdit(edit) {
+  const [cut, take] = [Math.round(Number(edit?.cut)) || 0, Math.round(Number(edit?.take)) || 0];
+  const out = { ...(['higher', 'off'].includes(edit?.words) && { words: edit.words }), ...(['real', 'off'].includes(edit?.sound) && { sound: edit.sound }), ...(cut && { cut: Math.max(-3, Math.min(3, cut)) }), ...(take > 0 && { take: Math.min(99, take) }) };
+  return Object.keys(out).length ? out : null;
+}
+
 // Validate and normalise scenes coming from the browser or the AI writer.
 export function sanitizeScenes(scenes) {
   if (!Array.isArray(scenes)) throw new Error('scenes must be an array');
@@ -163,10 +185,13 @@ export function sanitizeScenes(scenes) {
       id,
       title: text(s?.title, 80) || `Shot ${i + 1}`,
       narration: text(s?.narration, 400),
+      ...(text(s?.say, 80) && { say: text(s.say, 80) }), // how the voice says it, in a few words
+      ...(cleanEdit(s?.edit) && { edit: cleanEdit(s.edit) }), // what only the editing decides, chosen in the review
       visual: text(s?.visual, LIMITS.maxText),
       motion: text(s?.motion, LIMITS.maxText),
       stage: cleanStage(s?.stage), // what is in the shot, for the 3D looks
       notes: cleanNotes(s?.notes), // what somebody changed by hand, for the film look
+      ...(s?.plan && { plan: cleanPlan(s.plan) }), // its start, action and end, who is in it and where everything is, see src/production
       follows: s?.follows === true, // starts on the last frame of the shot before it, as one long take
       // Only in the scene editor: where the starting picture comes from, and how the scene is acted.
       ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct) }),
@@ -196,7 +221,7 @@ export function sanitizeOptions(input = {}, current = {}) {
   if (['calm', 'quick'].includes(input.pace)) o.pace = input.pace; // only in videos made in a mode; otherwise the kind decides
   if (['quiet', 'normal', 'loud'].includes(input.musicLevel)) o.musicLevel = input.musicLevel;
   if (['piano', 'none'].includes(input.tune)) o.tune = input.tune;
-  if (['full', 'draft'].includes(input.quality)) o.quality = input.quality;
+  if (['draft', 'full', 'crisp', 'sharp', 'fine', 'finest'].includes(input.quality)) o.quality = input.quality; // CLIP_SIZES in comfy.js
   for (const key of ['firstPerson', 'sameLook', 'captions', 'effects', 'person', 'narrator', 'guided', 'redraw', 'approve', 'place']) {
     if (typeof input[key] === 'boolean') o[key] = input[key];
   }
@@ -241,15 +266,29 @@ export function cleanYear(value) {
   const year = Number(value);
   return Number.isInteger(year) && year >= 1900 && year <= 2030 ? year : null;
 }
-export const yearIn = (text) => cleanYear(/\b(19\d\d|20[0-3]\d)\b/.exec(text)?.[1]);
+const TENS = ['thirties', 'forties', 'fifties', 'sixties', 'seventies', 'eighties', 'nineties'];
+const DECADE = new RegExp(`(?<!\\b(?:my|his|her|their)\\s+(?:(?:early|mid|late)[ -])?)(?:\\b(early|mid|late)[ -])?(?<!\\w)['’]?((?:19|20)?\\d0['’]?s|${TENS.join('|')})\\b`, 'i');
+// The year that a text is about: "1994", "the summer of '94", "the late 80s" or "the seventies". A decade counts as the year in its middle,
+// or as one near its start or end when the text says so. "In her eighties" is an age.
+export function yearIn(text) {
+  const [, year, short] = /\b(19\d\d|20[0-3]\d)\b(?!(?<=0)['’]s\b)|(?<!\S)['’](\d\d)\b/.exec(text) ?? [];
+  if (year || short) return cleanYear(year ?? (short > 30 ? 1900 : 2000) + Number(short));
+  const [, when, decade] = DECADE.exec(text) ?? [];
+  if (!decade) return null;
+  const n = parseInt(decade, 10);
+  const first = n >= 1900 ? n : n >= 30 ? 1900 + n : 1930 + 10 * TENS.indexOf(decade.toLowerCase());
+  return n < 30 ? null : cleanYear(first + ({ early: 2, late: 8 }[when?.toLowerCase()] ?? 5));
+}
 
+// "In his hand" and "my grandfather's hands" are somebody else's. Only "my hands" or "two hands" are those of the viewer.
+const NOT_MINE = /(?:\b(?:his|her|their|its)|(?<!viewer)['’]s) (?:\p{L}+ ){0,2}hands?\b|\bin hand\b|-hands?\b|\bhand(?:-| side)/giu;
 function pointOfView(options, visual) {
   if (!options.firstPerson) return '';
-  // Half-seen hands and legs come out misshapen, so show hands clearly or not at all.
-  const hands = /\bhands?\b/i.test(visual)
-    ? `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`
-    : "None of the viewer's own body is in the picture.";
-  return `First-person view through the viewer's own eyes, at eye level. ${hands} The viewer's face and legs are never seen.`;
+  // Half-seen hands come out misshapen, so they are shown clearly or not named at all. After "the viewer's legs are never seen", two knees
+  // stood in the picture.
+  const hands = /\bhands?\b/i.test(visual.replace(NOT_MINE, ' '))
+    && `The viewer's own hands are in the lower middle of the picture, in sharp focus, ${isDrawn(options) ? 'in the same drawn style as everything else' : 'natural and complete, with five fingers each and sleeves at the wrists'}.`;
+  return ["First-person view through the viewer's own eyes, at eye level.", hands].filter(Boolean).join(' ');
 }
 
 // Picture models draw today's version of an object unless told what it looked like then.
@@ -261,10 +300,11 @@ const THEN = [
   { word: /\b(phone|telephone)\b/i, until: 1999, looks: 'The telephone is a landline with a coiled cord.' },
 ];
 
-function period(year, visual) {
+export function period(year, visual) {
   if (!year) return '';
   const objects = THEN.filter((t) => t.word.test(visual) && year >= (t.from ?? 0) && year <= t.until).map((t) => t.looks);
-  return [`The year is ${year}. Everything in the room or street is ordinary, used and from that time.`, ...objects].join(' ');
+  // "Everything in the room or street" put a boat into a street.
+  return [`The year is ${year}. Everything there is ordinary, used and from that time.`, ...objects].join(' ');
 }
 
 export function picturePrompt(scene, options, withReference, sheets) {
@@ -281,7 +321,9 @@ export function picturePrompt(scene, options, withReference, sheets) {
   const only = isShort(options) ? 'Only the people and animals described here are in the picture, and people with different descriptions look clearly different from each other.' : '';
   // The word STAR itself would end up painted on things.
   const visual = options.kind === 'star' ? scene.visual.replace(/(\bthe )?\bSTAR\b/g, 'the character from image 1') : scene.visual;
-  return [reference, pointOfView(options, visual), visual, only, period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, LOOKS[options.look].prompt, options.style, NO_TEXT]
+  const look = LOOKS[options.look];
+  const style = (scene.plan?.who.length === 0 && look.place) || look.prompt;
+  return [reference, pointOfView(options, visual), visual, only, scene.plan?.today ? '' : period(options.year, scene.visual), options.people && `Always the same: ${options.people}`, style, options.style, NO_TEXT]
     .filter(Boolean).join(' ');
 }
 
@@ -304,10 +346,12 @@ export const editPrompt = (instruction, shown) => [
 ].filter(Boolean).join(' ');
 
 export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneClipPrompt(scene, options) : options.kind === 'nostalgia' ? heroClipPrompt(scene, next) : [
-  'Animate the starting image exactly as it appears. Everything keeps the same faces, hands, colours, shapes and size from the first frame to the last.',
+  // A scene with nobody in it does not hear of faces and hands, because a video model shows what it reads.
+  `Animate the starting image exactly as it appears. Everything keeps the same ${scene.plan?.who.length === 0 && !/\bhands?\b/i.test(scene.visual) ? '' : 'faces, hands, '}colours, shapes and size from the first frame to the last.`,
   'One continuous shot, no cuts, no scene change.',
   isDrawn(options) ? 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
-  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera ? '' : 'Slow, steady camera.',
+  // A scene that was planned already says how the camera moves.
+  options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera || /\bthe camera\b/i.test(scene.motion) ? '' : 'Slow, steady camera.',
   options.camera && `Camera: ${options.camera}`,
   scene.motion || 'Very small natural movement. Quiet room sound.',
   isDrawn(options) ? 'Playful matching sounds, no speech, no music.' : 'Natural sound only, no speech, no music.',

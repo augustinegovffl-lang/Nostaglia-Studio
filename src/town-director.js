@@ -9,6 +9,8 @@ import { SPEED, wordsOf } from '../public/film/timing.js';
 import { STAGED } from './town-moments.js';
 import { AT_THE_COUNTER, POSTS, readStory, wordTime } from './town-reader.js';
 import { SCENES, decorate, possible, queue, stamp } from './town-scenes.js';
+import { moonPlace, rider } from './town-moon.js';
+import { withShows } from './ready-stories.js';
 
 const RAD = Math.PI / 180;
 const round = (v) => Math.round(v * 100) / 100;
@@ -71,12 +73,12 @@ function tellTale(text) {
   return n > 0 && long - n > 4 && /^([A-Z][a-z]+|that|he|she|his|her|my|the)$/.test(words[n + 1]) ? cut(n + 1) : null;
 }
 function linesFor(story) {
-  const scenes = story.scenes || [];
+  const scenes = withShows(story.scenes || []);
   const secrets = /\bsecrets?\b/i.test(scenes.map((scene) => scene.narration).join(' '));
   return scenes.flatMap((scene, line) => {
     const text = String(scene.narration || '').trim();
     if (!wordsOf(text).length) return [];
-    const { stage, notes } = scene;
+    const { stage, notes, shows } = scene;
     const tale = secrets && !stage?.moment ? tellTale(text) : null;
     const parts = tale || (stage?.moment === 'door' || /\bdoor\b.*\bdoor\b/i.test(text) ? [text] : cutLine(text));
     // What the writer staged belongs to the part where it is said.
@@ -94,6 +96,7 @@ function linesFor(story) {
       narration,
       line,
       notes,
+      shows: [shows || []].flat()[k], // a scene that was made for this very line, see ready-stories.js
       part: k,
       parts: parts.length,
       aside: !!tale && k === 1,
@@ -433,6 +436,7 @@ function settle(facts) {
       want = want?.inside ? want : WITHIN[want?.name] ? { name: WITHIN[want.name], inside: true } : { name: 'shop', inside: true };
     else if (kind === 'climb') want = { name: 'water tower', inside: false };
     else if (kind === 'drive') want = f.byHand ? want : { name: ROADS[street % ROADS.length], inside: false };
+    else if (moonPlace(kind)) want = moonPlace(kind); // the crossing, because that is where the switch stands
     else if (kind === 'moon')
       want = [want, now].find((p) => p && !p.inside && (ROADS.includes(p.name) || ['park', 'square', 'water tower'].includes(p.name))) || {
         name: ROADS[street % 3],
@@ -2066,6 +2070,7 @@ function shoot(story, lines, settings) {
     }
     const { out } = c;
     decorate(c);
+    rider(c);
     if (f.aside) {
       stamp(c);
       out.name = f.name; // a photo of this one can turn up later
@@ -2271,7 +2276,8 @@ function join(shots, most) {
       return near && !was.to && (!p.hold || hands(p) === hands(was));
     });
   };
-  const watched = (s) => s.fact.kind === 'moon'; // nobody looks away while the moon is talking
+  // Nobody looks away while the moon is talking. A scene that was made for its line says itself whether it goes on in the same take.
+  const watched = (s) => ['moon', 'aloft'].includes(s.fact.kind) && !s.fact.moment.made;
   const same = (i) => shots[i].fact.scene === shots[i - 1].fact.scene;
   const fits = (i, strict) =>
     i &&
@@ -2355,6 +2361,13 @@ function waiting({ talk, beats, chew, blink, to, arrive, fly, slide, spin, alarm
   const out = { ...rest };
   if (SPEED[out.do]) out.do = 'stand';
   for (const key of Object.keys(out)) if (/At$/.test(key)) out[key] = 99;
+  // What they only get in that later line isn't in their hands yet, and what ends there goes on until then.
+  if (out.hold) {
+    const held = [out.hold].flat().filter((h) => h.from === undefined).map((h) => (h.until === undefined ? h : { ...h, until: 99 }));
+    if (held.length) out.hold = held;
+    else delete out.hold;
+  }
+  if (out.stick?.until !== undefined) out.stick = { ...out.stick, until: 99 };
   return out;
 }
 // What somebody had in their hands stays there in the next line, unless that line is about something else.
