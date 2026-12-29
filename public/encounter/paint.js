@@ -20,7 +20,7 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, before = ''
     vertexShader: `
       #include <common>
       #include <skinning_pars_vertex>
-      ${moves ? each((k) => `attribute vec3 was${k}; varying vec3 at${k};`) : 'varying vec3 at;'}
+      ${moves ? each((k) => `attribute vec4 was${k}; varying vec4 at${k};`) : 'varying vec3 at;'}
       varying vec3 here;
       ${before}
       void main() {
@@ -43,26 +43,27 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, before = ''
       }
     `,
     fragmentShader: `
-      ${moves ? each((k) => `varying vec3 at${k};`) : 'varying vec3 at;'}
+      ${moves ? each((k) => `varying vec4 at${k};`) : 'varying vec3 at;'}
       varying vec3 here;
-      ${each((k) => `uniform sampler2D picture${k}, deep${k}; uniform mat4 view${k}; uniform vec3 eye${k}; uniform float much${k}, own${k}, edge${k};`)}
+      ${each((k) => `uniform sampler2D picture${k}, deep${k}; uniform mat4 view${k}; uniform vec3 eye${k}; uniform float much${k}, own${k}, edge${k}${speaks ? `, like${k}` : ''};`)}
       uniform float near, far;
       vec4 sum = vec4(0.);
       // own: how near this is to the moment of the painting, where it is true up to its last edge. edge: how soft its border is here.
-      void lay(sampler2D picture, sampler2D deep, mat4 view, vec3 eye, float much, float own, float edge, vec3 p) {
+      void lay(sampler2D picture, sampler2D deep, mat4 view, vec3 eye, float much, float own, float edge, float like, vec4 at_) {
+        vec3 p = at_.xyz;
         vec4 q = view * vec4(p, 1.);
-        vec3 side = cross(dFdx(p), dFdy(p)); // which way the surface looked at that moment
+        float facing = ${moves ? 'at_.w' : 'abs(dot(normalize(cross(dFdx(p), dFdy(p)) + 1e-12), normalize(eye - p)))'}; // how much the surface faced the eyes then
         if (q.w < near) return;
         vec2 uv = q.xy / q.w * .5 + .5;
         vec2 inside = min(uv, 1. - uv);
         float rim = smoothstep(0., edge, min(inside.x, inside.y) + .0008);
-        float facing = abs(dot(normalize(side + 1e-12), normalize(eye - p)));
         // Behind something else at that moment, or in front of the eyes as now?
         float d = texture2D(deep, uv).r;
         float over = q.w - near * far / (far - d * (far - near));
         // How far apart two points of the same surface can be within one point of that picture, and a little more at its own moment.
-        float slack = (.003 + q.w * (.0004 + .0009 * sqrt(1. - facing * facing) / max(facing, .05))) * (1. + 3. * own);
-        float seen = 1. - smoothstep(1., 2., over / slack);
+        float slack = (.003 + q.w * (.0004 + .0009 * sqrt(max(0., 1. - facing * facing)) / max(facing, .05))) * (1. + 3. * own);
+        // What is seen in the very moment of the painting was seen then.
+        float seen = max(1. - smoothstep(1., 2., over / slack), smoothstep(.9, 1., own));
         // Painted from further away than it is seen now, it is less sharp.
         float close = min(1., length(here - cameraPosition) / max(length(p - eye), .01));
         vec2 at = vec2(clamp(uv.x, .0007, .9993) / 4., clamp(uv.y, .0004, .9996));
@@ -73,12 +74,13 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, before = ''
         float sharp = seen * rim * max(own, sure * smoothstep(.45, .85, close));
         sum += vec4(mix(soft, full, sharp), 1.) * much * mix(.12, 1., close * close) * mix(.25, 1., sure) * exp(-9. * length(max(-inside, 0.)));` : `
         full = mix(texture2D(picture, at + vec2(.75, 0.)).rgb, full, own);
-        // What was only seen from the side is smeared, so there is less of it. Eyes and lips are other ones with every look and word.
-        float amount = ${speaks ? 'own' : 'max(own, smoothstep(.15, .5, facing))'};
-        sum += vec4(mix(vec3(${NOTHING}), full, amount), 1.) * much * rim * seen * max(own, max(.02, sure) * mix(.12, 1., close * close) * smoothstep(.03, .35, facing));`}
+        // What was only seen from the side is smeared, so there is less of it. Eyes and lips are other ones with every look and word, so a
+        // painting only fits as long as they are nearly as they were.
+        float amount = max(own, smoothstep(.1, .4, facing) * like);
+        sum += vec4(mix(vec3(${NOTHING}), full, amount), 1.) * much * rim * seen * max(own, max(.02, sure) * max(.05, like) * mix(.12, 1., close * close) * smoothstep(.03, .35, facing));`}
       }
       void main() {
-        ${each((k) => `lay(picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${moves ? `at${k}` : 'at'});`)}
+        ${each((k) => `lay(picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${speaks ? `like${k}` : '1.'}, ${moves ? `at${k}` : 'vec4(at, 1.)'});`)}
         gl_FragColor = vec4(mix(vec3(${NOTHING}), sum.rgb / max(sum.a, 1e-6), min(1., sum.a / ${ENOUGH})), 1.);
       }
     `,
@@ -91,6 +93,8 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
   let was = new Map(); // where every point of a mesh was at the moment of each painting
   let dressed = new Map(); // the geometry of a mesh with these places
   let materials = null;
+  let look = new Map(); // how eyes, lids and lips were at the moment of each painting
+  let faces = new Map(); // and their materials
   const uniforms = {};
 
   const meshesOf = () => owners.flatMap(([o, name]) => { const list = []; o.traverse((m) => { if (m.isMesh) list.push([m, name]); }); return list; });
@@ -113,11 +117,40 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
     }
   };
 
+  // How much every point of a surface faces the eyes, from 0 to 1, as the fourth number of its place. Smooth over ribs and folds.
+  function facingOf(places, { index }, eye) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from({ length: (places.length / 4) * 3 }, (_, i) => places[Math.floor(i / 3) * 4 + (i % 3)]), 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    const [p, n] = [new THREE.Vector3(), new THREE.Vector3()];
+    for (let i = 0; i < places.length / 4; i += 1) places[i * 4 + 3] = Math.abs(n.fromBufferAttribute(g.attributes.normal, i).dot(p.fromArray(places, i * 4).sub(eye).normalize()));
+    g.dispose();
+    return places;
+  }
+  // Where the corners of an eye, a lid or the lips are, seen from the head.
+  function cornersOf(mesh) {
+    let head = mesh;
+    while (head.parent && !head.userData.head) head = head.parent;
+    const here = new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(mesh.matrixWorld);
+    mesh.geometry.computeBoundingBox();
+    const { min, max } = mesh.geometry.boundingBox;
+    return Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(here));
+  }
+  // The same material for every part of the face, but each with its own likeness.
+  function faceOf(mesh) {
+    if (!faces.has(mesh)) faces.set(mesh, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...uniforms, ...Object.fromEntries(keys.map((_, k) => [`like${k}`, { value: 0 }])) }, ...glsl(keys.length, { moves: true, speaks: true }) }));
+    const material = faces.get(mesh);
+    const now = isThere(mesh) ? cornersOf(mesh) : null;
+    look.get(mesh).forEach((then, k) => { material.uniforms[`like${k}`].value = now && then ? 1 - smooth((Math.max(...then.map((c, i) => c.distanceTo(now[i]))) - 0.004) / 0.008) : 0; });
+    return material;
+  }
+
   function forget() {
     for (const k of keys) { k.picture.dispose(); k.target.depthTexture.dispose(); k.target.dispose(); }
     for (const g of dressed.values()) g.made.dispose();
-    for (const m of Object.values(materials ?? {})) m.dispose();
-    [keys, was, dressed, materials] = [[], new Map(), new Map(), null];
+    for (const m of [...Object.values(materials ?? {}), ...faces.values()]) m.dispose();
+    [keys, was, dressed, materials, look, faces] = [[], new Map(), new Map(), null, new Map(), new Map()];
   }
 
   // pictures: [{ at: seconds, url }]
@@ -147,12 +180,13 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
           if (clear([mesh.material].flat()[0])) set(mesh, 'visible', false);
           if (name === 'land') continue;
           const n = mesh.geometry.attributes.position.count;
-          const places = new Float32Array(n * 3);
+          const places = new Float32Array(n * 4);
           // What wasn't there at that moment, like the inside of a closed mouth, was in the eyes themselves, where nothing is seen.
           const there = isThere(mesh);
-          for (let i = 0; i < n; i += 1) (there ? mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld) : v.copy(key.eye)).toArray(places, i * 3);
+          for (let i = 0; i < n; i += 1) (there ? mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld) : v.copy(key.eye)).toArray(places, i * 4);
           if (!was.has(mesh)) was.set(mesh, []);
-          was.get(mesh)[k] = new THREE.BufferAttribute(places, 3);
+          was.get(mesh)[k] = new THREE.BufferAttribute(facingOf(places, mesh.geometry, key.eye), 4);
+          if (mesh.name === 'face') look.set(mesh, [...(look.get(mesh) ?? []), there ? cornersOf(mesh) : null]);
         }
         r.setRenderTarget(key.target);
         r.clear();
@@ -163,7 +197,7 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
     }
     Object.assign(uniforms, { near: { value: camera.near }, far: { value: camera.far } });
     const material = (how, more = {}) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...uniforms, ...more }, ...glsl(keys.length, how) });
-    materials = { things: material({ moves: true }), face: material({ moves: true, speaks: true }), ground: material({ ground: true }), grass: material({ ground: true, before: land.wind.words, bend: land.wind.bend }, land.wind.uniforms) };
+    materials = { things: material({ moves: true }), ground: material({ ground: true }), grass: material({ ground: true, before: land.wind.words, bend: land.wind.bend }, land.wind.uniforms) };
   }
 
   // The same mesh with the places from then. The mouth is a new geometry for every face, so it is looked at each time.
@@ -217,8 +251,8 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
     only((set) => {
       for (const [mesh, name] of whose()) {
         if (clear([mesh.material].flat()[0])) { set(mesh, 'visible', false); continue; }
-        const which = name !== 'land' ? (mesh.name === 'face' ? 'face' : 'things') : mesh.name === 'grass' ? 'grass' : 'ground';
-        set(mesh, 'material', Array.isArray(mesh.material) ? mesh.material.map(() => materials[which]) : materials[which]);
+        const made = name === 'land' ? materials[mesh.name === 'grass' ? 'grass' : 'ground'] : mesh.name === 'face' ? faceOf(mesh) : materials.things;
+        set(mesh, 'material', Array.isArray(mesh.material) ? mesh.material.map(() => made) : made);
         if (name !== 'land') set(mesh, 'geometry', withPlaces(mesh));
       }
       r.setRenderTarget(null);

@@ -319,11 +319,15 @@ test('from the rough film to eight finished seconds', async () => {
   // The stage draws, and five pictures are painted.
   let run = await work(id, 'paint');
   assert.equal(run.status, 'done', run.error);
-  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 576, 48, 385, false], ['parts', 576, 24, 193, true], ['picture', 720, 1, 5, true]]);
+  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 576, 48, 385, false], ['parts', 576, 24, 193, true], ['picture', 720, 1, 5, true], ['painted', 576, 24, 193, true]]);
   assert.deepEqual(drawn[2].times, MOMENTS.map((x) => x.frame / 24));
+  // The page lays the paintings onto the stage, each at its own moment, and they can be seen in motion before anything is filmed.
+  assert.deepEqual(drawn[3].paintings.map((p) => Math.round(p.at * 24)), [0, 25, 70, 148, 192]);
+  assert.ok(drawn[3].paintings.every((p) => p.bytes > 1000), 'the page can load them');
   ({ meeting: m } = await get(id));
   assert.equal(m.missing, 0);
   assert.ok(m.rough.url && m.pictures.every((p) => p.url && p.versions.length === 1 && !p.moved));
+  near(colourAt(fileOf(id, m.moving.url), 100, 0.5, 0.5), rgb(PAINTED.car), 8, 'the car in the moving preview');
   const paints = comfy.log.map((g) => Object.values(g).find((n) => /Edit/.test(n.class_type)).inputs);
   assert.equal(paints.length, 5);
   assert.match(paints[0].prompt, /has just recognized an old friend/);
@@ -336,11 +340,13 @@ test('from the rough film to eight finished seconds', async () => {
   assert.equal(run.status, 'done', run.error);
   const after = (await get(id)).meeting;
   assert.equal(comfy.log.length, 6, 'only this one is painted again');
+  assert.ok(after.moving && after.moving.url !== m.moving.url);
+  const moving = m.moving.url;
   assert.notEqual(after.pictures.find((p) => p.id === 'walk').url, m.pictures.find((p) => p.id === 'walk').url);
   assert.equal(after.pictures.find((p) => p.id === 'walk').now, m.pictures.find((p) => p.id === 'walk').now);
   const know = m.pictures.find((p) => p.id === 'know');
   ({ body: { meeting: m } } = await call('PUT', `/api/projects/${id}/meeting`, { picture: { id: 'know', version: know.now } }));
-  assert.deepEqual([m.missing, m.pictures.find((p) => p.id === 'know').versions.length], [0, 2]);
+  assert.deepEqual([m.missing, m.pictures.find((p) => p.id === 'know').versions.length, m.moving.url], [0, 2, moving]);
   assert.ok(fs.existsSync(fileOf(id, m.pictures.find((p) => p.id === 'walk').url)));
   // A wish only takes the pictures with it that it has to do with, and without it they are all back.
   ({ body: { meeting: m } } = await call('PUT', `/api/projects/${id}/meeting`, { note: 'his stubble is lighter' }));
@@ -349,13 +355,11 @@ test('from the rough film to eight finished seconds', async () => {
   assert.equal(m.missing, 0);
   look = PAINTED;
 
-  // The page lays the paintings onto the stage, each at its own moment. Filmed in two pieces, the second one going on from the end of the first.
+  // Filmed in two pieces, the second one going on from the end of the first.
   drawn = [];
   run = await work(id, 'film');
   assert.equal(run.status, 'done', run.error);
-  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['painted', 576, 24, 193, true]]);
-  assert.deepEqual(drawn[0].paintings.map((p) => Math.round(p.at * 24)), [0, 25, 70, 148, 192]);
-  assert.ok(drawn[0].paintings.every((p) => p.bytes > 1000), 'the page can load them');
+  assert.deepEqual(drawn, [], 'what the video model follows was there already');
   assert.deepEqual(told.map((t) => [t.width, t.height, t.num_frames, t.guide.frames, t.before?.frames ?? null]), [[576, 1024, 97, 97, null], [576, 1024, 105, 105, 9]]);
   assert.deepEqual(told.map((t) => t.plan.pictures.map(([, frame, firm]) => [frame, firm])), [[[0, 1], [25, 0.85], [70, 0.85]], [[60, 0.85], [104, 0.85]]]);
   assert.ok(told.every((t) => t.plan.loras[0][0] === addonFile('real') && /^3DREAL/.test(t.prompt)));
@@ -370,7 +374,7 @@ test('from the rough film to eight finished seconds', async () => {
   assert.deepEqual([about.find((s) => s.width).width, about.find((s) => s.width).height], [1080, 1920]);
   assert.equal(p.exports[0].film, true);
   assert.ok(p.exports[0].meeting === m.take.id && p.exports[0].seen);
-  assert.ok(!fs.readdirSync(path.dirname(film)).some((f) => /^(cut|end|air|sound|making|laid|layer)-/.test(f)), 'nothing is left lying around');
+  assert.ok(!fs.readdirSync(path.dirname(film)).some((f) => /^(cut|end|air|sound|making|more|layer)-/.test(f)), 'nothing is left lying around');
 
   // Other words, in somebody's own voice: only the sound is made again.
   const wav = path.join(dir, 'me.wav');
@@ -426,6 +430,17 @@ test('from the rough film to eight finished seconds', async () => {
   ({ body: { meeting: m } } = await call('PUT', `/api/projects/${id}/meeting`, { take: m.takes[0] }));
   assert.equal(m.take.way, 'real');
 
+  // Without the video model: the 3D film with the pictures on it, with the same sound.
+  await call('PUT', `/api/projects/${id}/meeting`, { way: 'stage' });
+  told = [];
+  const jobs = comfy.log.length;
+  run = await work(id, 'film');
+  assert.equal(run.status, 'done', run.error);
+  assert.deepEqual([told.length, comfy.log.length - jobs], [0, 0]);
+  m = (await get(id)).meeting;
+  assert.ok(m.take.way === 'stage' && m.take.same && m.take.heard && Math.abs(m.take.seconds - 8) < 0.15 && m.takes.length === 3);
+  near(colourAt(fileOf(id, m.take.url), 100, 0.5, 0.5), rgb(PAINTED.car), 8, 'the car in it');
+
   // The older way is one press away, and back.
   ({ body: { meeting: m } } = await call('PUT', `/api/projects/${id}/meeting`, { off: true }));
   assert.equal(m.on, false);
@@ -436,9 +451,9 @@ test('from the rough film to eight finished seconds', async () => {
 test('a film that was stopped goes on with the piece that is missing', async () => {
   addons();
   const id = await create();
+  blank = true; // the page can't lay the pictures on, and their colours alone are enough to go on
   assert.equal((await work(id, 'paint')).status, 'done');
   told = [];
-  blank = true; // the colours alone are enough to go on
   const film = comfy.film;
   comfy.film = (inputs, target, given) => { film(inputs, target, given); if (told.length === 1) comfy.failNext = 'the Mac fell asleep'; return true; };
   let run = await work(id, 'film');

@@ -1486,11 +1486,12 @@ async function meet(run) {
     const again = step.startsWith('again-') ? step.slice(6) : null;
     let painted = 0;
     await paintMeeting({ ...tools, again, paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
-      next: (left, id) => { run.part = 0; run.done = painted; run.total = painted + left; painted += 1; run.workingOn = { sceneId: id, what: 'picture' }; estimatePictures(run, left); } });
+      // After the last one they are laid onto the 3D stage, which is a step of its own.
+      next: (left, id) => { Object.assign(run, { part: 0, done: painted, total: painted + left + 1, workingOn: id && { sceneId: id, what: 'picture' }, secondsLeft: null }); painted += 1; if (id) estimatePictures(run, left); } });
     return;
   }
   if (step === 'film') {
-    const many = piecesOf(SECONDS_8).length;
+    const many = look().meeting.way === 'stage' ? 0 : piecesOf(SECONDS_8).length; // that one is without the video model
     run.total = many + 1;
     await filmMeeting({ ...tools,
       bring: async (id) => {

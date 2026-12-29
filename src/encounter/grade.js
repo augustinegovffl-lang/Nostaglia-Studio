@@ -248,6 +248,12 @@ function gainsFor(now, before) {
 const AS_IT_IS = { times: [1, 1, 1], plus: [0, 0, 0], usual: 1 };
 // A colour after that. What is darker than usual gets less of what is added, so that black stays black.
 const changedTo = (v, c, l, g) => v * g.times[c] + g.plus[c] * Math.min(1, l / g.usual);
+// What gets too bright by that comes close to white, but doesn't become white all over: the sun on a blue cap stays light blue.
+const BRIGHT = 205;
+const belowWhite = (v, was) => {
+  const from = Math.max(BRIGHT, was);
+  return v <= from ? v : from + (255 - from) * (1 - Math.exp((from - v) / (255.01 - from)));
+};
 // Soft on the way from one part to the next: a moving average, twice in each direction.
 function soften(plane, width, height, radius) {
   const other = new Float32Array(plane.length);
@@ -313,7 +319,7 @@ export async function match({ flat, pictures, width, height }) {
       const l = k ? Math.min(254.99, calm(rough, flatNow, at, width, 2)) : 0;
       const n = (l | 0) * 3;
       for (let c = 0; c < 3; c += 1) {
-        const mine = full[at + c] * times[c][i] + plus[c][i] * much;
+        const mine = belowWhite(full[at + c] * times[c][i] + plus[c][i] * much, full[at + c]);
         made[at + c] = k ? mine * (1 - k) + (sky[n + c] + (sky[n + 3 + c] - sky[n + c]) * (l % 1)) * k : mine;
       }
     }
@@ -386,9 +392,29 @@ function filled(planes, part, inner, width) {
   }
   return all;
 }
+// How far every point is from the nearest one that is in here.
+function farFrom(here, width, height) {
+  const far = Float32Array.from(here, (v) => (v ? 0 : 1e6));
+  const look = (i, j, step) => { if (far[j] + step < far[i]) far[i] = far[j] + step; };
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    if (x) look(i, i - 1, 1);
+    if (y) look(i, i - width, 1);
+    if (x && y) look(i, i - width - 1, 1.41);
+    if (x < width - 1 && y) look(i, i - width + 1, 1.41);
+  }
+  for (let y = height - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1) {
+    const i = y * width + x;
+    if (x < width - 1) look(i, i + 1, 1);
+    if (y < height - 1) look(i, i + width, 1);
+    if (x < width - 1 && y < height - 1) look(i, i + width + 1, 1.41);
+    if (x && y < height - 1) look(i, i + width - 1, 1.41);
+  }
+  return far;
+}
 // Whose part it is, by the numbers in public/encounter/encounter.js, and how far around it the others are doubted, for a picture 720 wide:
-// a painted hand never covers exactly the same as the one on the stage, and what it covers must not stay on the door behind it.
-const OWNERS = [[4, 19, 8], [20, 47, 12], [48, 55, 44], [56, 62, 12]];
+// a painted hand never covers exactly the same as the one on the stage, and neither it nor its shadow may stay on the door behind it.
+const OWNERS = [[4, 19, 8], [20, 47, 12], [48, 55, 150], [56, 62, 12]];
 async function leftOver({ stage, painted, flat, table, target, width, height }) {
   const size = { width, height };
   const [rough, wanted] = await Promise.all([stage, painted].map((file) => single(['-i', file, '-vf', `scale=${width}:${height}:flags=bicubic+${EXACTLY}`, '-frames:v', '1'])));
@@ -403,9 +429,12 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   for (const [first, last, reach] of OWNERS) {
     const here = Float32Array.from(part, (p) => (p >= first && p <= last ? 1 : 0));
     if (!here.includes(1)) continue;
-    for (const [ground, wide] of [[false, reach], [true, Math.max(reach, 24)]]) {
-      const near = soften(Float32Array.from(here), width, height, Math.round((wide * width) / 720));
-      for (let i = 0; i < many; i += 1) if (!here[i] && land(i) === ground) sure[i] *= 1 - Math.min(1, near[i] * 2.4);
+    const far = farFrom(here, width, height);
+    const things = [6, reach].map((v) => (v * width) / 720);
+    const ground = [6, Math.min(44, Math.max(reach, 24))].map((v) => (v * width) / 720);
+    for (let i = 0; i < many; i += 1) {
+      const [from, to] = land(i) ? ground : things;
+      if (!here[i]) sure[i] *= Math.min(1, Math.max(0, (far[i] - from) / (to - from))) ** 1.6;
     }
   }
 

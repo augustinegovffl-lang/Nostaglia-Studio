@@ -1,5 +1,5 @@
 // The first scene of a gaming nostalgia video, seen through the viewer's own eyes: a rough 3D film for the movement, five painted pictures
-// for the look, somebody who says yes to them, and then the film. There is always only one thing to press next. The work itself is in
+// for the look, both together as a moving preview, somebody who says yes to them, and then the film. There is always only one thing to press next. The work itself is in
 // src/encounter/film.js.
 import { el } from './dom.js';
 
@@ -26,10 +26,12 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
   const news = (busy) => (!busy && run()?.kind === 'meeting' && run().status === 'stopped' ? 'You stopped it. What is there already is safe, and the button goes on from there.' : '');
   const step = (busy) => (busy && run()?.kind === 'meeting' ? run().sceneId : null);
 
-  // What there is to look at: the newest film, the piece of it that was just filmed, the rough film, or the first picture of the video.
+  // What there is to look at: the newest film, the piece of it that was just filmed, the paintings on the moving 3D film, the rough film,
+  // or the first picture of the video.
   function shownNow(m) {
     if (m.first && (!m.take || !m.take.same)) return { ...m.first, mute: true, says: `The first ${Math.round(m.first.seconds)} seconds, just filmed. The rest and the sound follow.` };
     if (m.take) return { ...m.take, says: `Your film, ${Math.round(m.take.seconds)} seconds` };
+    if (m.moving) return { ...m.moving, mute: true, says: 'A first look at it in motion: your pictures on the 3D film. The video AI makes it real from here.' };
     if (m.rough) return { ...m.rough, mute: true, says: 'Rough 3D film, only for the movement. Not the final look.' };
     const picture = project().oneTake?.picture;
     return picture ? { url: picture, still: true, says: 'The first picture of this video' } : null;
@@ -114,7 +116,10 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
     const paints = at === 'paint' || at?.startsWith('again-');
     const all = m.missing === m.pictures.length;
     const way = m.ways.find((w) => w.id === m.way);
-    const other = m.ways.find((w) => w.id !== m.way);
+    const other = m.ways.find((w) => w.id === (m.way === 'real' ? 'depth' : 'real'));
+    const alone = m.way === 'stage'; // the 3D film with the pictures on it, without the video AI
+    const turn = (id) => safely(async () => { await send({ way: id }); await work('film'); });
+    const link = (textContent, id) => el('button', { type: 'button', class: 'text', textContent, disabled: !able, onclick: turn(id) });
     const fetches = (w) => (w.have ? '' : ` The first time, the app fetches the free add-on that you allowed (${w.megabytes} MB).`);
     const time = m.minutes.film ? `${capital(minutes(m.minutes.film))}.` : 'The first time on this Mac nobody knows exactly how long it takes. My guess is 15 to 25 minutes.';
     const painting = paints ? run()?.workingOn?.sceneId ?? null : null;
@@ -122,6 +127,9 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
       ? [title && el('h3', { textContent: title }), el('ol', { class: 'five' }, m.pictures.map((p) => picture(p, able, painting === p.id))), !paints && !m.missing && wish(m, able)] : []);
     const rough = m.rough && hint('The rough 3D film shows how you move and what happens. It is not how it will look.');
 
+    if (paints && m.rough && !m.missing && !painting) return {
+      top: [head('Your five pictures are painted'), say('Now the app lays them onto the moving 3D film, so that you can see them in motion. Keep this page open.'), ...pictures()], beside: [rough],
+    };
     if (paints) return m.rough
       ? { top: [head('The app paints five moments of it'), say('They show how everything will really look. Nothing is filmed yet.'), ...pictures()], beside: [rough] }
       : { top: [head('First a rough film, for the movement'), say(`The app draws how you walk up to ${name}, in simple 3D. Then it paints how it will really look.`)] };
@@ -137,11 +145,11 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
       ],
       beside: [rough],
     };
-    const film = (props) => button(m.begun ? 'Go on filming' : m.take ? 'Film it again' : 'Good, film the 8 seconds', 'film', props);
+    const film = (props) => button(m.begun ? 'Go on filming' : alone ? 'Make it again' : m.take ? 'Film it again' : 'Good, film the 8 seconds', 'film', props);
     if (!m.take) return {
       top: [
         head('Do you like the five pictures?'),
-        say('This is how it will look. The film goes from one to the next. If one isn\'t right, press "Paint it again" below it.'),
+        say(`This is how it will look. ${m.moving ? 'Below them you see them in motion, as a first look. ' : ''}If one isn't right, press "Paint it again" below it.`),
         ...pictures(),
         row(film(main)), status, hint(`${time}${fetches(way)} Leave the Mac on, and close other big apps.`),
       ],
@@ -155,9 +163,11 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
         row(el('a', { class: 'button primary big', href: m.take.url, download: fileName(', first 8 seconds'), textContent: 'Save these 8 seconds' }), film(m.take.same ? {} : { class: 'primary' })),
         through(m.takes, m.take.id, 'film', able, (id) => send({ take: id })),
         status,
-        !m.take.same ? say('Your pictures are newer than this film. Film it again to see them in it.') : tired && say(`It was filmed ${m.tries} times in this way. I would try the other one now.`),
-        el('p', { class: 'hint' }, [`${time} There is another way, in which the AI follows ${other.title} instead of ${way.title}.${fetches(other)} `,
-          el('button', { type: 'button', class: 'text', textContent: 'Film it that way', disabled: !able, onclick: safely(async () => { await send({ way: other.id }); await work('film'); }) })]),
+        !m.take.same ? say('Your pictures are newer than this film. Film it again to see them in it.') : tired && !alone && say(`It was filmed ${m.tries} times in this way. I would try the other one now.`),
+        alone
+          ? el('p', { class: 'hint' }, ['This is your pictures on the moving 3D film, without the video AI. ', link('Film it with the video AI', 'real'), ` ${time}`])
+          : el('p', { class: 'hint' }, [`${time} There is another way, in which the AI follows ${other.title} instead of ${way.title}.${fetches(other)} `, link('Film it that way', other.id),
+            ' Or without the video AI: your pictures on the moving 3D film, with sound, in about two minutes. ', link('Make that one', 'stage')]),
         voices(m, able),
         !m.take.heard && row(button('Put these words in', 'sound', { class: 'primary' })),
       ],

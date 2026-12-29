@@ -94,7 +94,7 @@ export class Someone {
     parent.add(this.root);
     const mat = (color, roughness = 0.7, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...more });
     const skin = new THREE.MeshPhysicalMaterial({ color: '#ffffff', map: face(this.look), roughness: 0.62, sheen: 0.3, sheenColor: new THREE.Color('#ff6a3c'), sheenRoughness: 0.5 });
-    const bare = new THREE.MeshPhysicalMaterial({ color: this.look.skin, roughness: 0.6, sheen: 0.3, sheenColor: new THREE.Color('#ff6a3c'), sheenRoughness: 0.5 });
+    const bare = new THREE.MeshPhysicalMaterial({ name: 'bare skin', color: this.look.skin, roughness: 0.6, sheen: 0.3, sheenColor: new THREE.Color('#ff6a3c'), sheenRoughness: 0.5 });
     const hair = mat(this.look.hair, 0.75);
     const put = (geometry, material, [x, y, z] = [0, 0, 0], on = this.root, [a, b, c] = [1, 1, 1]) => {
       const m = new THREE.Mesh(geometry, material);
@@ -148,6 +148,7 @@ export class Someone {
     this.neck.position.set(0, 0.44, 0);
     this.trunk.add(this.neck);
     const head = new THREE.Group();
+    head.userData.head = true;
     head.position.set(0, 0.185 * k, -0.02);
     head.scale.setScalar(k);
     this.neck.add(head);
@@ -172,6 +173,7 @@ export class Someone {
       m.name = 'head';
     }
     const nose = put(ball(0.05 * this.look.nose), bare.clone(), [0, -0.012, -0.2], head, [1, 0.92, 0.95]);
+    nose.material.name = 'nose';
     nose.material.color.lerp(new THREE.Color('#d0503c'), 0.34);
     for (const s of [-1, 1]) {
       const ear = put(ball(0.045), bare, [s * 0.176, -0.012, 0.018], head, [0.45, 1, 0.75]);
@@ -212,7 +214,8 @@ export class Someone {
       socket.traverse((m) => { if (m.isMesh) m.name = 'face'; });
       return eye;
     });
-    this.lips = new THREE.Mesh(new THREE.BufferGeometry(), mat('#a4543f', 0.55));
+    // Lips are skin too: by themselves they would be too small to tell what colour a painting gives them.
+    this.lips = new THREE.Mesh(new THREE.BufferGeometry(), mat('#a4543f', 0.55, { name: 'bare skin' }));
     this.lips.castShadow = false;
     this.lips.name = 'face'; // what looks different from one moment to the next, see paint.js
     this.inside = put(ball(1, 20), mat('#2a0c0a', 0.9), [0, -0.098, -0.165], head, [0.03, 0.01, 0.02]);

@@ -45,15 +45,17 @@ export const ROUGH = { width: 576, height: 1024 };
 const SMOOTH = 2; // the rough film has as many more pictures a second than the video model makes, so that it can be judged
 // The sizes that the video model films in. Both sides have to be multiples of 32.
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
-const KEEP = { roughs: 3, versions: 12, takes: 8 };
+const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
 const DIRECTED = 'opening-3';
 
 // How the video model is made to follow. addon: which file taught it that. guide: what it follows. pictures: how firmly it holds on to the
-// painted pictures on the way. The first picture of a film is always taken exactly as it is.
+// painted pictures on the way. The first picture of a film is always taken exactly as it is. stage: without the video model, the 3D stage
+// with the paintings on it is the film.
 const WAYS = {
-  real: { addon: 'real', guide: 'film', firm: 0.85, title: 'the rough film itself' },
-  depth: { addon: 'depth', guide: 'depth', firm: 1, title: 'how far away everything is' },
+  real: { addon: 'real', firm: 0.85, title: 'your pictures on the moving 3D film' },
+  depth: { addon: 'depth', firm: 1, title: 'how far away everything is' },
+  stage: { addon: null, title: 'no video AI' },
 };
 
 // ---------- What there is ----------
@@ -122,6 +124,7 @@ export function describeMeeting(project) {
     name: me.name, him: me.him, vehicle: me.vehicle,
     beats: beatsOf(me),
     rough: rough && { url: url(project, rough.film), seconds: rough.plan.seconds },
+    moving: rough && has(project, laidOf(project, pictures).moving) ? { url: url(project, laidOf(project, pictures).moving), seconds: rough.plan.seconds } : null,
     pictures: pictures.map((p) => ({ id: p.id, title: p.title, second: p.frame / FPS, url: url(project, p.file), now: p.version?.id ?? null, versions: p.fits.map((v) => v.id), ready: p.ready, moved: !!p.version && p.version.like < KEPT })),
     missing: pictures.filter((p) => !p.version).length,
     note: project.meeting?.note ?? '',
@@ -129,12 +132,12 @@ export function describeMeeting(project) {
     voice: { who: project.meeting?.voice?.who ?? 'none', own: has(project, project.meeting?.own), url: url(project, has(project, project.meeting?.voice?.file) ? project.meeting.voice.file : null), letters: actedLine(lineOf(project, me)).length },
     unspoken: project.meeting?.unspoken ?? null,
     way,
-    ways: Object.entries(WAYS).map(([id, w]) => ({ id, title: w.title, megabytes: megabytes(w.addon), have: hasAddon(w.addon) })),
+    ways: Object.entries(WAYS).map(([id, w]) => ({ id, title: w.title, megabytes: w.addon ? megabytes(w.addon) : 0, have: !w.addon || hasAddon(w.addon) })),
     take: take && { id: take.id, url: url(project, take.film), way: take.way, same: take.of === now, heard: take.sound === soundKey(project, me) && !(project.meeting.voice?.who === 'sean' && !project.meeting.voice.file), seconds: take.seconds },
     takes: takes.map((t) => t.id),
     // How often it was filmed from exactly these pictures and in this way, and how far one is that was stopped.
     tries: takes.filter((t) => t.of === now).length, most: TRIES,
-    begun: open ? Object.keys(open.pieces).length : 0, pieces: piecesOf(rough?.frames ?? 193).length,
+    begun: open ? Object.keys(open.pieces).length : 0, pieces: way === 'stage' ? 0 : piecesOf(rough?.frames ?? 193).length,
     // The first piece can be looked at while the next one is filmed, so that nobody waits for a film that begins wrong.
     first: open?.pieces['part-1'] && has(project, open.pieces['part-1'].file) ? { url: url(project, open.pieces['part-1'].file), seconds: open.pieces['part-1'].frames / FPS } : null,
   };
@@ -237,7 +240,7 @@ async function drawRough({ look, tell, draw, save }) {
 // ---------- The five pictures ----------
 // look: gives the project as it is now. save: changes project.meeting. paint: makes a picture, see painter in runs.js. again: paint this one
 // once more. next(n): called before each picture, with how many are still to come.
-export async function paintMeeting({ look, tell, draw, paint, save, again = null, next = () => {} }) {
+export async function paintMeeting({ look, tell, draw, paint, save, check = () => {}, again = null, next = () => {} }) {
   const rough = await drawRough({ look, tell, draw, save });
   if (again) {
     next(1 + missingPictures(look()), again);
@@ -248,6 +251,9 @@ export async function paintMeeting({ look, tell, draw, paint, save, again = null
     next(missingPictures(look()), id);
     await paintOne({ look, tell, paint, save, rough, id });
   }
+  next(0, null);
+  await matchPictures(look());
+  await showMoving({ look, tell, draw, check }).catch((err) => { check(); console.error(err); }); // the pictures are there all the same
 }
 async function paintOne({ look, tell, paint, save, rough, id }) {
   const project = look();
@@ -300,45 +306,73 @@ const picturesFrom = (file, { from, to }, target) => run(FFMPEG(), [...quiet, '-
 // The video model reads its own pictures again, so they stay as they are, also in which system their colours are written.
 const lossless = ['-c:v', 'ffv1'];
 
-// What the video model has to follow for these pictures, all of it. Returns the name of the film.
-async function guideFor({ look, tell, draw, save, take, pictures, check }) {
+// The rough film with the paintings on it: the page lays them onto the 3D stage, so the paint of the car, the wool and the light on the
+// grass move along with it. laid: 24 pictures a second, for the video model. moving: the same for somebody to look at, twice as many.
+const laidOf = (project, pictures = picturesOf(project)) => { const key = fingerprint('laid', roughOf(project)?.key ?? null, pictures.map((p) => p.version?.id ?? null)); return { key, laid: `laid-${key}.mp4`, moving: `moving-${key}.mp4` }; };
+async function layPictures({ look, tell, draw, check }) {
   const project = look();
-  const rough = project.meeting.roughs[take.rough];
-  if (take.way === 'depth') {
-    if (has(project, rough.depth)) return rough.depth;
-    const depth = `rough-depth-${take.rough}.mp4`;
-    await draw({ encounter: rough.plan, encounterKey: `${project.id} ${take.rough}`, ...ROUGH, fps: FPS, frames: rough.frames, mode: 'depth', png: true }, at(project, depth), 'Drawing how far away everything is',
-      ['-vf', 'scale=out_color_matrix=bt709:out_range=tv', ...await videoCodec('master'), ...COLOUR_TAGS]);
-    save((m) => { m.roughs[take.rough].depth = depth; });
-    return depth;
-  }
-  const name = `guide-${take.of}.mp4`;
-  if (has(project, name)) return name;
-  const part = `making-${name}`;
-  const more = `laid-${take.of}.mkv`;
-  const layers = pictures.map((p) => ({ frame: p.frame, stage: at(project, p.stage), painted: at(project, p.file), file: `layer-${take.of}-${p.id}.png` }));
+  const pictures = picturesOf(project);
+  const { key, laid } = laidOf(project, pictures);
+  if (has(project, laid)) return laid;
+  const rough = roughOf(project);
+  const [part, more] = [`making-${laid}`, `more-${key}.mkv`];
+  const layers = pictures.map((p) => ({ frame: p.frame, stage: at(project, p.stage), painted: at(project, p.file), file: `layer-${key}-${p.id}.png` }));
   const stage = { film: at(project, rough.film), flat: at(project, rough.flat), ...ROUGH, every: SMOOTH, moments: layers };
   try {
-    // The page lays the painted pictures onto the 3D stage, so the paint of the car, the wool and the light on the grass move along with it.
-    let laid = false;
+    let there = false;
     try {
       tell('Getting your pictures ready for the 3D stage');
       await leftOvers({ ...stage, large: PAINTED, moments: layers.map((l) => ({ ...l, target: at(project, l.file) })) });
       check();
-      await draw({ encounter: rough.plan, encounterKey: `${project.id} ${take.rough}`, ...ROUGH, fps: FPS, frames: rough.frames, mode: 'painted', png: true,
-        paintings: layers.map((l) => ({ at: l.frame / FPS, url: `/files/${project.id}/media/${l.file}` })) }, at(project, more), 'Laying your pictures onto the rough film', exactly);
-      laid = true;
+      await draw({ encounter: rough.plan, encounterKey: `${project.id} ${rough.key}`, ...ROUGH, fps: FPS, frames: rough.frames, mode: 'painted', png: true,
+        paintings: layers.map((l) => ({ at: l.frame / FPS, url: url(project, l.file) })) }, at(project, more), 'Laying your pictures onto the rough film', exactly);
+      there = true;
     } catch (err) {
       check(); // stopped by the person
-      console.error(err); // the colours alone still make a guide
+      console.error(err); // the colours alone are still something to go by
     }
     tell('Giving the rough film the colours of your pictures');
-    await likePainted({ ...stage, more: laid ? at(project, more) : null, target: at(project, part), fps: FPS, frames: rough.frames, check });
+    await likePainted({ ...stage, more: there ? at(project, more) : null, target: at(project, part), fps: FPS, frames: rough.frames, check });
+    fs.renameSync(at(project, part), at(project, laid));
   } finally {
-    for (const f of [more, ...layers.map((l) => l.file)]) fs.rmSync(at(project, f), { force: true });
+    for (const f of [part, more, ...layers.map((l) => l.file)]) fs.rmSync(at(project, f), { force: true });
   }
-  fs.renameSync(at(project, part), at(project, name));
-  return name;
+  // They can be made again at any time, so only the newest ones stay.
+  const all = fs.readdirSync(mediaDir(project.id)).filter((f) => /^laid-\w+\.mp4$/.test(f)).map((f) => ({ f, when: fs.statSync(at(project, f)).mtimeMs })).sort((a, b) => b.when - a.when);
+  for (const { f } of all.slice(KEEP.laid)) for (const old of [f, f.replace(/^laid/, 'moving')]) fs.rmSync(at(project, old), { force: true });
+  return laid;
+}
+// What the five pictures look like in motion, before anything is filmed.
+async function showMoving(tools) {
+  const { look, tell, check } = tools;
+  const project = look();
+  if (missingPictures(project)) return;
+  const { moving } = laidOf(project);
+  if (has(project, moving)) return;
+  const laid = await layPictures(tools);
+  check();
+  tell('Making the movement smooth');
+  const [even, part] = [`even-${moving}.mkv`, `making-${moving}`];
+  try {
+    const smooth = await smoothClip(at(project, laid), at(project, even), { times: 2 }).catch((err) => { console.error(err); return null; });
+    check();
+    await run(FFMPEG(), [...quiet, '-i', at(project, smooth?.drawn && has(project, even) ? even : laid), '-an', '-vf', `scale=out_color_matrix=bt709:out_range=tv:${EXACT},format=yuv420p`, ...await videoCodec('master'), ...COLOUR_TAGS, '-movflags', '+faststart', at(project, part)], { timeoutMs: 600000 });
+    fs.renameSync(at(project, part), at(project, moving));
+  } finally {
+    for (const f of [even, part]) fs.rmSync(at(project, f), { force: true });
+  }
+}
+// What the video model has to follow for these pictures, all of it. Returns the name of the film.
+async function guideFor({ look, tell, draw, save, take, check }) {
+  if (take.way !== 'depth') return layPictures({ look, tell, draw, check });
+  const project = look();
+  const rough = project.meeting.roughs[take.rough];
+  if (has(project, rough.depth)) return rough.depth;
+  const depth = `rough-depth-${take.rough}.mp4`;
+  await draw({ encounter: rough.plan, encounterKey: `${project.id} ${take.rough}`, ...ROUGH, fps: FPS, frames: rough.frames, mode: 'depth', png: true }, at(project, depth), 'Drawing how far away everything is',
+    ['-vf', 'scale=out_color_matrix=bt709:out_range=tv', ...await videoCodec('master'), ...COLOUR_TAGS]);
+  save((m) => { m.roughs[take.rough].depth = depth; });
+  return depth;
 }
 
 // follow(says, { prompt, seed, frames, plan(size) }, name) films one piece, see follower in runs.js. bring(id) fetches an add-on.
@@ -355,12 +389,12 @@ export async function filmMeeting({ look, tell, draw, bring, follow, save, speak
   }
   const keep = (edit) => { save((m) => { const t = m.takes.find((x) => x.id === take.id); if (t) edit(t); }); take = takesOf(look()).find((t) => t.id === take.id); };
   const way = WAYS[take.way];
-  await bring(way.addon);
-  const guide = await guideFor({ look, tell, draw, save, take, pictures, check });
+  if (way.addon) await bring(way.addon);
+  const guide = await guideFor({ look, tell, draw, save, take, check });
   project = look();
   const me = meetingOf(project);
   const { frames } = project.meeting.roughs[take.rough];
-  const pieces = piecesOf(frames);
+  const pieces = way.addon ? piecesOf(frames) : [];
   let size = Object.values(take.pieces)[0]?.size ?? null; // all pieces of a film in one size
   for (const [i, piece] of pieces.entries()) {
     if (take.pieces[piece.id]) continue;
@@ -397,7 +431,8 @@ export async function filmMeeting({ look, tell, draw, bring, follow, save, speak
   next(pieces.length, pieces.length);
   tell('Joining the film');
   const raw = `raw-${take.id}.mp4`;
-  await joinPieces(pieces.map((p) => ({ ...p, file: at(project, take.pieces[p.id].file) })), at(project, raw));
+  if (pieces.length) await joinPieces(pieces.map((p) => ({ ...p, file: at(project, take.pieces[p.id].file) })), at(project, raw));
+  else fs.copyFileSync(at(project, guide), at(project, raw));
   check();
   tell('Making the movement smooth');
   const even = `even-${take.id}.mkv`;
