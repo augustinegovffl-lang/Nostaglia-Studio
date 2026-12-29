@@ -9,7 +9,7 @@
 //   finish     what came out of it, in plain words, and what the next video learns from it
 //
 // In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
-import { MODES, startIn, withSetup } from '../modes.js';
+import { listModes, MODES, startIn, withSetup } from '../modes.js';
 import { copyAssets } from '../assets.js';
 import { pageIsOpen } from '../draw.js';
 import { currentPicture, mediaDir } from '../media.js';
@@ -44,6 +44,9 @@ export function newProject({ mode, idea, options = {}, setup = {}, title = null,
   if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('This kind of video can\'t be made alone yet.');
   const start = startIn({ mode, options, setup });
   start.options.look ||= CAN_MAKE[mode].look;
+  // On the page of a new video somebody picks the voice, and until then the town and the first person only show the words. Here nobody picks
+  // one, so the one that fits speaks, unless somebody saved their own usual settings for this kind without a voice.
+  if (!start.options.voice && !listModes().modes.find((m) => m.id === mode).changed) start.options.voice = 'first';
   const all = withSetup(sanitizeOptions(start.options), start.setup);
   if (all.voice === 'first') all.voice = voiceFor(kindOf({ options: all, setup: start.setup }));
   return store.saveProject({

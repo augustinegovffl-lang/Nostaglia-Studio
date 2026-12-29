@@ -16,11 +16,13 @@ const LINES = ['In this town, geese carry money.', 'So nobody runs.', 'My dad op
 const OPENINGS = ['In this town, a goose decides what you can buy.', 'In this town, you pay the geese or you walk home.'];
 fakeTools(dir, JSON.stringify({ title: 'Goose money', openings: OPENINGS, likes: ['geese'], shots: LINES.map((line) => ({ line: line.replace(/"(.*)"/, '\u201c$1\u201d') })) }));
 const { createServer } = await import('../server.js');
-const { pretend } = await import('../src/autopilot/guard.js');
+const { CAN_MAKE, pretend } = await import('../src/autopilot/guard.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { all, one } = await import('../src/autopilot/db.js');
-const { nextVideo } = await import('../src/autopilot/making.js');
+const { newProject, nextVideo } = await import('../src/autopilot/making.js');
+const { saveUsual } = await import('../src/modes.js');
 const store = await import('../src/storage.js');
+const { nameOf } = await import('../src/voices.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -77,8 +79,19 @@ test('a rule becomes a video in the look of the town, and the page draws it', as
   assert.equal(p.scenes.length + (p.later?.length ?? 0), LINES.length, 'a test shows the beginning, and the rest is kept');
   const [film] = p.exports;
   assert.ok(film.film && !film.preview && fs.existsSync(path.join(store.projectDir(video), 'exports', path.basename(film.file))));
+  // ElevenLabs is not connected here, so a free voice stepped in for the narrator of the town. Without one there would only be words on the screen.
+  assert.deepEqual([nameOf(p.options.voice), film.voice], ['Warren', { name: 'Samantha', free: true }]);
+  assert.ok(Math.abs(film.seen.loudness + 14) < 2, `a video with a narrator is as loud as others, and this one has ${film.seen.loudness} LUFS`);
   const { report } = await call('GET', `/api/projects/${video}/inspect`);
   assert.equal(report.mode, 'town');
+});
+
+test('somebody speaks in a new video of every kind, unless somebody saved their own settings for it without a voice', () => {
+  const who = (mode) => nameOf(newProject({ mode, idea: 'A rainy Saturday' }).options.voice);
+  assert.deepEqual(Object.keys(CAN_MAKE).map((mode) => [mode, who(mode)]), [['cartoon', 'Jade'], ['cinematic', 'Sawyer'], ['pov', 'Caleb'], ['town', 'Warren']]);
+  saveUsual('pov', { options: { voice: '' } });
+  assert.equal(who('pov'), '');
+  saveUsual('pov', null);
 });
 
 test('what makes no sense for a new video of the town is said before anything is written', async () => {
