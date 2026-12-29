@@ -362,9 +362,10 @@ export async function matchMood(picture, reference, target, { width, height, str
 // most: how many separate things may be new in the picture. What is painted beyond that, such as the hero a second time, is left out.
 // also: another picture of the same place, from when somebody wasn't there yet. What differs from the place there is taken from the
 // picture too, such as somebody who only changed the clothes, of whom nothing may be left out. Whatever else is new is left out.
+// face: where a face is in the place already, { x, y, w, h } as parts of the picture. Its head is then new as a whole, or not at all.
 // Returns { share, extra, beside }: how much of the picture is new, how many things were left out, and whether two figures seem to
 // stand side by side.
-export async function keepPlace(picture, place, target, { most = Infinity, also = null, size = USUAL } = {}) {
+export async function keepPlace(picture, place, target, { most = Infinity, also = null, face = null, size = USUAL } = {}) {
   const { width: W, height: H } = size;
   const [{ pixels, out }, behind, other] = await Promise.all([inLightOf(picture, place, size), read(place, size), also && read(also, size)]);
   const s = 4;
@@ -428,6 +429,7 @@ export async function keepPlace(picture, place, target, { most = Infinity, also 
   });
   // A wide edge goes with it, for what looks so much like the place that it wasn't noticed.
   const near = soften(hero, w, h, 14, 1).map((v) => (v > 0.002 ? 1 : 0));
+  if (face) wholeHead(near, out, behind, face, size);
   const share = near.reduce((sum, v) => sum + v, 0) / near.length;
   const around = soften(near, w, h, 3);
   // Only well inside the hero, or a pale edge would show.
@@ -439,11 +441,32 @@ export async function keepPlace(picture, place, target, { most = Infinity, also 
     const own = m ? between(inner, { width: w, height: h }, x, y, size) * 0.45 : 0;
     for (let c = 0; c < 3; c += 1) {
       const i = (y * W + x) * 3 + c;
-      mixed[i] = Math.round(behind[i] * (1 - m) + (out[i] * (1 - own) + pixels[i] * own) * m);
+      const mine = out[i] * (1 - own) + pixels[i] * own;
+      if (!m || m === 1) { mixed[i] = Math.round(m ? mine : behind[i]); continue; }
+      // The light goes over from one picture into the other in wide soft steps, and what is drawn in them at one line. In wide steps too,
+      // whatever was painted a little further on would be seen twice there.
+      const [now, was] = [a, b].map((soft) => between(soft[c], { width: w, height: h }, x, y, size));
+      const line = Math.min(1, Math.max(0, (m - 0.5) * 10 + 0.5));
+      mixed[i] = Math.min(255, Math.max(0, Math.round(was * (1 - m) + now * m + (behind[i] - was) * (1 - line) + (mine - now) * line)));
     }
   }
   await write(mixed, target, size);
   return { share, extra, beside };
+}
+
+// The model likes to paint a head a little further on, on a large picture by four pixels. Where the line between the two pictures would go
+// through the face, it goes around the whole head instead, where both look most alike, such as in the sky around a cap.
+function wholeHead(near, now, was, face, size) {
+  const [w, h] = [size.width / 4, size.height / 4];
+  const around = { x: (face.x + face.w / 2) * size.width, y: (face.y + face.h / 2) * size.height, wide: face.w * size.width, high: face.h * size.height };
+  const taken = [];
+  for (let y = Math.max(0, Math.ceil(face.y * h)); y < Math.min(h, (face.y + face.h) * h); y += 1) for (let x = Math.max(0, Math.ceil(face.x * w)); x < Math.min(w, (face.x + face.w) * w); x += 1) taken.push(near[y * w + x]);
+  if (!taken.includes(1) || !taken.includes(0)) return;
+  const { reach } = bestCut(now, was, around, size, { still: true });
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const [dx, dy] = [x * 4 + 2 - around.x, y * 4 + 2 - around.y];
+    if (Math.hypot(dx, dy) <= reach(dx, dy)) near[y * w + x] = 1;
+  }
 }
 
 // ---------- The same head ----------
@@ -518,9 +541,9 @@ function membrane({ width, height }, apart) {
 }
 
 // The line around the face on which the two pictures differ least. The new body may be a little further on or larger, so the head is also
-// tried in other places and sizes. Returns how far it moves, in pixels, and grows, how far the line is from the middle of the face in any
-// direction, and how much the pictures differ along it.
-function bestCut(now, was, { x: cx, y: cy, wide, high }, size) {
+// tried in other places and sizes, unless it should stay where it is (still). Returns how far it moves, in pixels, and grows, how far the
+// line is from the middle of the face in any direction, and how much the pictures differ along it.
+function bestCut(now, was, { x: cx, y: cy, wide, high }, size, { still = false } = {}) {
   const s = 4;
   const small = { width: size.width / s, height: size.height / s };
   const shrink = (pixels) => {
@@ -565,8 +588,8 @@ function bestCut(now, was, { x: cx, y: cy, wide, high }, size) {
   };
   // First in large steps, then in small ones around the best.
   const search = (from, scales, across, along) => scales.flatMap((k) => across.flatMap((x) => along.map((y) => cut(from.right + x * wide, from.down + y * high, from.scale + k)))).reduce((one, two) => (two.cost < one.cost ? two : one));
-  const rough = search({ right: 0, down: 0, scale: 1 }, [-0.08, -0.04, 0, 0.04, 0.08, 0.12], [-0.08, 0, 0.08], [-0.08, -0.04, 0, 0.04, 0.08]);
-  const found = search(rough, [-0.02, 0, 0.02], [-0.04, 0, 0.04], [-0.02, 0, 0.02]);
+  const rough = still ? null : search({ right: 0, down: 0, scale: 1 }, [-0.08, -0.04, 0, 0.04, 0.08, 0.12], [-0.08, 0, 0.08], [-0.08, -0.04, 0, 0.04, 0.08]);
+  const found = still ? cut(0, 0, 1) : search(rough, [-0.02, 0, 0.02], [-0.04, 0, 0.04], [-0.02, 0, 0.02]);
   const reach = (dx, dy) => {
     const r = Math.hypot(dx, dy) || 1;
     const [near, far] = range(dx / r, dy / r);
