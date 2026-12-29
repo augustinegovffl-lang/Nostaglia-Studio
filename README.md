@@ -113,6 +113,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 - **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again.
 - **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you. The same goes for experiments with your own videos, and for the rest of a story after its test.
 - **New videos are 8 seconds long** until you allow longer ones in the settings.
+- **My own characters** is one of its kinds of video. Whoever stands in your library plays, in one of three ways that you choose once in the settings, or anew for every video: your files moved, the video AI, or both together (see "Three ways to animate them" below). With your files, the app puts one of nine small meetings together by itself: who, where, in which light, what you say, and what the character does. With the video AI alone, it thinks up a small story, and paints and films it after your pictures. Somebody out of a game, and a photo of a real person, only play in a video that starts by itself when you ticked them for it.
 - **Copy it for Claude** (below every error, beside "What happened", and below a finished experiment) copies one text to paste into a chat: the version of the app, how long every picture, clip and step took on this Mac, what was wrong, who chose what, and the end of what the picture and video models wrote down. No key, no picture and no name of a folder is in it.
 - **What it learned** has a report for every day, what goes wrong most often, which repairs helped, how often you made the story that the app had chosen, and suggestions that you can take over. This is counting: no AI model is trained.
 
@@ -165,6 +166,8 @@ A face that is only a little off, Gemma notices better, so there both look. Two 
 ## The AI Lab
 
 **AI Lab** at the top makes two or three versions of the same few seconds in which exactly one thing is different: the first line, the voice, how it is said, the cutting, the sounds, the camera, the length of a scene (where nobody speaks), the style, how a character stays the same, or the ending of a finished video. What is the same in all of them is made only once. Take a new idea, or one of your videos, which stays as it is. Of a long finished video only the first seconds are compared, unless its ending is what is different, and the page says before how long it takes. Every version has the same voice: when a voice from ElevenLabs may not be asked for another line, a free one speaks in all of them.
+
+With **My own characters** the Lab puts a new meeting together, or takes a scene that you have finished, and animates it in the three ways: your files moved, the video AI, and both together.
 
 The first experiment is ready when you open the Lab for the first time, and one press makes it: a small story about a lonely scarecrow with three different first lines. The story came with the app, so nothing has to be written.
 
@@ -290,6 +293,21 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 - **Sound is there by itself:** the wind, the rain or the birds that fit the place, your own steps while you walk, and an engine that is turned on and drives off. Everything is a real recording, comes from the side where it stands and gets quieter further away. Choose another place, add one of about 150 recordings at a moment, use the sound of your own film, or switch it off. When only the sound changes, no picture is drawn again.
 - **What you say** in a scene is your own recording or a voice of the app, and it sounds as if you stand there. The preview plays all of it together.
 - **Everything stays separate.** The background and every character can be changed at any time. Every clip is kept as a version, and going back to one also brings back how the scene was built. **Save the layers** writes the characters with transparency and the background alone, for another program.
+
+### Three ways to animate them
+
+| Way | What moves | What to expect |
+| --- | --- | --- |
+| **Your own files, moved** | The scene builder, exactly as the scene says. No AI has any part in it | Nobody changes and nothing is made up. Works without any AI model |
+| **Animated by the AI** | The video AI gets the first picture of the scene, and is told in words what happens | Faces and bodies can move that a flat picture can't. It can surprise you, and somebody may change |
+| **Both together** | Your scene says where everybody is at the beginning and at the end of each clip, and the video AI films the way between the two pictures | The place, the look and the way are yours, the movement in between is the AI's |
+
+- **Compare it with the video AI** below a finished scene opens the AI Lab, which makes the same scene in all three ways: the same first picture, the same length, the same sounds. Your own scene is never touched.
+- **One file is enough.** The AI needs pictures of somebody, to know how they look. When you gave only a flat picture or a 3D file for the scenes, the app makes them out of it: on plain grey, a 3D figure from the front and a little from the side. They stand in your library then, and you can take them away or add better ones.
+- **What the scene says in words** is read off from where everybody stands and goes. What the app doesn't know, such as the look on a painted face, it leaves to the picture and doesn't make up.
+- **A real person is never animated by the AI.** Whoever is marked as one can only be moved as a file.
+- **The report knows both kinds.** In a scene of your own files it works out who slides, floats, stands inside somebody else or can't be seen, from where everything stands. What the AI filmed is looked at like any other clip.
+- How the video AI does with your own characters, nobody has seen yet: both of its ways were tried with stand-ins and wait for the Mac.
 
 A video keeps its own copy of the files it uses, so the library can change without touching it. What was tried only with plain test shapes, and what needs the real Mac: 3D files of real programs, the Mac's own way of finding what stands out, and full size (1080x1920, 48 pictures a second) at the speed of its graphics chip.
 
@@ -417,7 +435,7 @@ src/pack.js          Asks the original Python tools of the YouTube agent skill, 
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
                      (autopilot.sqlite). making.js: a video from the idea to the end. ideas.js and sparks.js:
                      where ideas come from. mend.js: repairs. learning.js and feedback.js: what
-                     worked, and what you said. taste.js: what you like, in ten things. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
+                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
 src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), how somebody changes them (points.js), and the test that Gemma takes before its opinion about a story counts (exam.js).
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
@@ -442,6 +460,8 @@ src/shelf.js         The library of somebody's own files: trays, originals, what
 src/imports.js       What kind of file it is, and the working copy that the page can draw: pictures one after another in one file
 src/cut-out.js       Takes the background away (scripts/cut_out.py, and scripts/cut_out.swift for what the Mac finds by itself)
 src/composite/       Scenes that are put together from own files: their clips, layers and versions, and what the page asks for
+src/animate/         The three ways to animate own characters. convert.js: a scene of own files becomes one that the video AI films, words.js: what happens
+                     in it, in words, looks.js: the pictures that the AI needs, made out of one file, meetings.js: the small meetings of the Autopilot
 src/motions.js       Movements: reading them out of a video, the library, comparing a clip with one
 src/guide.js         How a movement is shown to the video AI, and what is shown and what only told
 src/motion-test.js   The same eight seconds in three ways, side by side
@@ -496,12 +516,13 @@ public/              The page (HTML, CSS, plain JS, no build step)
   record-page.js     The window behind "What worked"
   tests-page.js      The window behind "Tests"
   autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video
-  taste-part.js      "Your taste" in the Autopilot's window
+  taste-part.js      "Your taste" in the Autopilot's window. own-part.js: the three ways, and who may play
   pilot-parts.js     What these pages have in common
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   shelf-page.js      The library's window, and brush.js for painting over a picture
   composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips
-                     (plan.js: what a scene is, moves.js: where everybody is when, light.js, check.js: what looks wrong)
+                     (plan.js: what a scene is, moves.js: where everybody is when, light.js, check.js: what looks wrong, meetings.js: nine meetings
+                     that the Autopilot can put together)
   figures/           3D files: which bone is what, the seven movements, hands, eyes, feelings
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
@@ -548,7 +569,7 @@ test/                node:test tests
 | GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
 | GET / POST | `/api/autopilot/sight` | What the app can check, and the three free tools for it. `{ what: 'get', tool: 'faces' \| 'things' \| 'body' }` fetches one, `{ what: 'stop' }` stops that |
 | PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
-| POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
+| POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`, and for `mode: "scenes"` also `{ way, star }`: `manual`, `ai` or `hybrid`, and who plays. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
 | GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |
 | GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
 | GET / POST | `/api/library` | Characters, vehicles, things and places. PUT `/api/library/:id` changes `{ name, type, tall }`, DELETE puts it aside, `/api/library/aside/:id` brings it back |
@@ -562,7 +583,7 @@ test/                node:test tests
 | POST | `/api/move/motions?name=` | Read a movement out of a reference video. `/api/move/motions/:id` reads (GET), renames or cuts (PUT `{ name, part }`) and deletes one |
 | POST | `/api/move/addon` | `{ id }`: fetch one free file for following a movement, only after somebody pressed the button that names its size |
 | POST | `/api/move/test` | The same eight seconds three times: `{ what }`: `start`, `stop`, `rate` with `{ id, about, stars }`, or `keep` with `{ id }` |
-| GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice }`. `/api/lab/variables` says what can be varied |
+| GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice, star }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |
 | GET / POST | `/api/projects/:id/inspect` | The report of a video, or a new check. POST `/api/projects/:id/repair` repairs what it found, and PUT `/api/projects/:id/feedback` takes `{ liked, rating, words, parts }` |
 | GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |

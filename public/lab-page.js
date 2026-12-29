@@ -6,8 +6,9 @@ import { badge, button, copier, creditsFor, hint, many, part, newWords, STAYS_OP
 const NONE = 'none';
 const STATE = { making: 'Being made', asking: 'Waits for you', paused: 'Paused', failed: 'Did not work', stopped: 'Stopped' };
 
-// api(url, { method, body }): asks the server. open(project): shows a video in the app. at: the experiment to show first.
-export function labWindow(box, { api, open, pilot, at = null }) {
+// api(url, { method, body }): asks the server. open(project): shows a video in the app. at: the experiment to show first. take: { base, variable },
+// a finished video that is chosen already, and what is to be compared in it.
+export function labWindow(box, { api, open, pilot, at = null, take = null }) {
   let data = null;
   let shown = at;
   let x = null; // the experiment that is shown
@@ -15,7 +16,8 @@ export function labWindow(box, { api, open, pilot, at = null }) {
   let videos = null; // finished videos that can be taken
   let busy = false;
   let more = false; // whether somebody has unfolded the other choices
-  const form = { with: 'idea', mode: 'cartoon', base: '', variable: null, idea: '', many: 3, count: 1, niche: '', audience: '', feeling: '', wish: '', look: '', quality: '', cast: '', tries: 3, minutes: '', paid: false, voice: true }; // voice: the one of somebody's plan, when there is one
+  let cantOpen = false; // or what can't be compared
+  const form = { with: 'idea', mode: 'cartoon', base: '', variable: null, idea: '', many: 3, count: 1, niche: '', audience: '', feeling: '', wish: '', look: '', quality: '', cast: '', tries: 3, minutes: '', paid: false, voice: true, madeUp: false, star: '', ...(take && { with: 'video', ...take }) }; // voice: the one of somebody's plan, when there is one
   const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
   const say = (err) => { failed.textContent = err.message; failed.hidden = false; };
   const act = (work) => async () => { if (busy) return; busy = true; failed.hidden = true; try { await work(); draw(); } catch (err) { say(err); } finally { busy = false; } };
@@ -26,49 +28,59 @@ export function labWindow(box, { api, open, pilot, at = null }) {
 
   // ---------- A new experiment ----------
   async function vary() {
-    const query = form.with === 'video' ? `base=${form.base}` : `mode=${form.mode}${form.look ? `&look=${form.look}` : ''}`;
+    const query = form.with === 'video' ? `base=${form.base}` : `mode=${form.mode}${form.look ? `&look=${form.look}` : ''}${form.star ? `&star=${form.star}` : ''}`;
+    idea.placeholder = data?.kinds.find((k) => k.id === form.mode)?.own ? 'What happens? For example "walks up to me". Or leave it empty' : 'Your idea, or leave it empty and the app thinks one up';
     if (form.with === 'video' && !form.base) { variables = []; return; }
     ({ variables } = await api(`/api/lab/variables?${query}&many=${form.many}${plan().ready && form.voice ? '&voice=1' : ''}`));
+    variables.sort((a, b) => !!a.not - !!b.not); // first what can be compared, then what can't, with the reason
     if (!variables.some((v) => v.id === form.variable && !v.not)) form.variable = variables.find((v) => !v.not)?.id ?? null;
   }
-  const change = (values) => act(async () => { Object.assign(form, values); await vary(); });
+  // Whoever is in another video may be somebody real again.
+  const change = (values) => act(async () => { Object.assign(form, 'base' in values && values.base !== form.base ? { madeUp: false } : {}, values); await vary(); });
   const begin = (body) => act(async () => { x = await api('/api/lab', { method: 'POST', body }); shown = x.id; form.idea = ''; idea.value = ''; });
   const idea = el('textarea', { rows: 2, maxLength: 600, placeholder: 'Your idea, or leave it empty and the app thinks one up', 'aria-label': 'Your idea', oninput: () => { form.idea = idea.value; } });
   const field = (label, key, placeholder) => el('label', {}, [label, el('input', { type: 'text', maxLength: 160, value: form[key], placeholder, oninput: (e) => { form[key] = e.target.value; } })]);
   const choose = (label, key, options, about = '') => el('label', {}, [label, el('select', { onchange: (e) => { if (['look', 'many'].includes(key)) change({ [key]: e.target.value })(); else form[key] = e.target.value; } }, options.map(([value, textContent]) => el('option', { value, textContent, selected: String(form[key]) === String(value) }))), about ? el('small', { textContent: about }) : null].filter(Boolean));
   // How long the versions are, and how long this Mac works on them.
   const howLong = (n, takes, usual) => `${n} versions of ${takes?.seconds ?? usual} seconds${takes?.part ? ', because only the beginning of your video is used' : ''}.${takes?.minutes ? ` This Mac needs about ${many(takes.minutes, 'minute')} for them.` : ''}`;
-  const fresh = part({ class: 'lab-new' }, (state, list, kinds, films, most, seconds, voice, claude) => {
+  const fresh = part({ class: 'lab-new' }, (state, list, kinds, films, most, seconds, voice, claude, players) => {
     const chip = (text, on, press) => button(text, press, { class: 'chip', 'aria-pressed': String(on) });
     const chosen = list.find((v) => v.id === state.variable);
+    const variable = (v) => el('label', { class: v.not ? 'locked' : '', title: v.not ?? '' }, [
+      el('input', { type: 'radio', name: 'variable', checked: v.id === state.variable, disabled: !!v.not, onchange: change({ variable: v.id }) }), el('span', {}, [el('strong', { textContent: v.name }), el('small', { textContent: v.not ?? v.about })]),
+    ]);
     const kind = kinds.find((k) => k.id === state.mode);
+    const own = state.with === 'idea' && !!kind?.own; // a meeting that is put together out of somebody's library
+    const [can, cant] = [list.filter((v) => !v.not), list.filter((v) => v.not)];
     const says = state.with === 'video' ? chosen?.says : null;
     return [
       el('h3', { textContent: 'What do you want to compare?' }),
       el('div', { class: 'row' }, [chip('A new idea', state.with === 'idea', change({ with: 'idea' })), chip('One of my videos', state.with === 'video', change({ with: 'video', base: form.base || films[0]?.project || '' }))]),
-      state.with === 'idea' ? el('div', { class: 'row' }, kinds.map((k) => chip(k.name, k.id === state.mode, change({ mode: k.id, look: '' })))) : films.length ? el('label', {}, ['Which video?', el('select', { onchange: (e) => change({ base: e.target.value })() }, films.map((v) => el('option', { value: v.project, textContent: `${v.title} (${v.modeName})`, selected: v.project === state.base })))]) : hint('There is no finished video yet.'),
+      state.with === 'idea' ? el('div', { class: 'row' }, kinds.map((k) => chip(k.name, k.id === state.mode, change({ mode: k.id, look: '', star: '' })))) : films.length ? el('label', {}, ['Which video?', el('select', { onchange: (e) => change({ base: e.target.value })() }, films.map((v) => el('option', { value: v.project, textContent: `${v.title} (${v.modeName})`, selected: v.project === state.base })))]) : hint('There is no finished video yet.'),
+      own && players.length > 1 ? el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Who plays' }, [chip('Whoever fits', !state.star, change({ star: '' })), ...players.map((p) => chip(p.name, p.id === state.star, change({ star: p.id })))]) : null,
       state.with === 'idea' ? idea : hint('Your video stays exactly as it is. The versions are copies.'),
       list.length ? el('h4', { textContent: 'The one thing that is different' }) : null,
-      el('div', { class: 'variables', role: 'radiogroup' }, list.map((v) => el('label', { class: v.not ? 'locked' : '', title: v.not ?? '' }, [
-        el('input', { type: 'radio', name: 'variable', checked: v.id === state.variable, disabled: !!v.not, onchange: change({ variable: v.id }) }), el('span', {}, [el('strong', { textContent: v.name }), el('small', { textContent: v.not ?? v.about })]),
-      ]))),
+      can.length ? el('div', { class: 'variables', role: 'radiogroup' }, can.map(variable)) : list.length ? el('p', { class: 'warn', textContent: own ? list.find((v) => v.id === 'way').not : 'Nothing can be compared in it right now.' }) : null,
+      cant.length ? el('details', { open: cantOpen, ontoggle: (e) => { cantOpen = e.target.open; } }, [el('summary', { textContent: `${many(cant.length, 'thing')} that can't be compared here, and why` }), el('div', { class: 'variables' }, cant.map(variable))]) : null,
       el('details', { open: more, ontoggle: (e) => { more = e.target.open; } }, [
         el('summary', { textContent: 'More choices, all optional' }),
         el('div', { class: 'fields' }, [
           choose('Versions', 'many', Array.from({ length: most - 1 }, (_, i) => [i + 2, `${i + 2} versions`])),
-          ...(state.with === 'idea' ? [
+          ...(state.with === 'idea' && !own ? [
             choose('Experiments', 'count', [1, 2, 3, 4, 5].map((n) => [n, many(n, 'experiment')]), 'More than one only without your own idea'), field('What it is about', 'niche', 'For example: animals'), field('Who it is for', 'audience', 'For example: people born in the 80s'), field('How it should feel at the end', 'feeling', 'For example: warm'),
             choose('Style', 'look', [['', 'The usual one'], ...(kind?.looks ?? []).map((l) => [l.id, l.name])]), choose('Characters from', 'cast', [['', 'New ones'], ...films.map((v) => [v.project, v.title])], 'They keep their look'), choose('Quality', 'quality', [['', 'The usual one'], ['draft', 'Quick draft']]),
           ] : []),
           choose('Tries for one scene', 'tries', [[1, '1 try'], [2, '2 tries'], [3, '3 tries']]), choose('Longest time', 'minutes', [['', 'As in the Autopilot'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours']]),
           claude ? choose('Who writes', 'paid', [[false, 'The free writer of this Mac'], [true, 'Claude, inside of the limit I set in the Autopilot']]) : null,
         ].filter(Boolean)),
-        state.with === 'idea' ? field('Anything else', 'wish', 'What the story should have in it') : null,
+        state.with === 'idea' && !own ? field('Anything else', 'wish', 'What the story should have in it') : null,
       ].filter(Boolean)),
       state.with === 'idea' ? voiceChips(voice, state.mode, state.voice, (on) => change({ voice: on })()) : null,
       says ? voiceChips({ ready: true, names: { now: says.name ?? 'the ones of my plan' } }, 'now', state.voice, (on) => change({ voice: on })()) : null,
+      // Only somebody can know this, so the app never assumes it.
+      chosen?.id === 'way' ? el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: state.madeUp, onchange: (e) => change({ madeUp: e.target.checked })() }), 'Nobody in this scene is a real person. The video AI never animates a real person.']) : null,
       el('div', { class: 'row' }, [
-        button('Start the experiment', () => begin({ ...form, base: form.with === 'video' ? form.base : null, idea: form.with === 'idea' ? form.idea : '', paid: String(form.paid) === 'true', voice: voice.ready && form.voice })(), { class: 'primary big', disabled: !chosen || !!chosen.not }),
+        button('Start the experiment', () => begin({ ...form, base: form.with === 'video' ? form.base : null, idea: form.with === 'idea' ? form.idea : '', paid: String(form.paid) === 'true', voice: voice.ready && form.voice })(), { class: 'primary big', disabled: !chosen || !!chosen.not || (chosen.id === 'way' && !state.madeUp) }),
         hint(`${howLong(state.many, chosen?.takes, seconds)} What is the same in all of them is made only once.${state.with === 'idea' ? ` ${voiceWords(voice, state.mode, state.voice, creditsFor(seconds, state.many))}${kind?.page && !state.look ? ` ${STAYS_OPEN}` : ''}` : says ? ` ${newWords(voice, chosen.id, state.voice, says)}` : ''}`),
       ]),
     ].filter(Boolean);
@@ -163,14 +175,14 @@ export function labWindow(box, { api, open, pilot, at = null }) {
     for (const p of [start, waiting, fresh, list]) p.node.hidden = !!shown || !p.node.hasChildNodes();
     other.hidden = !!shown;
     if (shown) return;
-    const first = data.experiments.length ? null : data.first;
+    const first = data.experiments.length || take ? null : data.first;
     // When there is one thing to do here, everything else is folded away. That is decided once, or it would close under somebody who is writing.
     if (folded === null) {
-      folded = !!first || data.experiments.some((e) => e.state === 'done' && e.mine === null);
+      folded = !take && (!!first || data.experiments.some((e) => e.state === 'done' && e.mine === null));
       [other.open, unfold.hidden] = [!folded, !folded];
     }
     start.show(first, plan());
-    fresh.show({ with: form.with, mode: form.mode, base: form.base, variable: form.variable, many: form.many, voice: form.voice, look: form.look }, variables, data.kinds, videos ?? [], data.most, data.seconds, plan(), data.claude);
+    fresh.show({ with: form.with, mode: form.mode, base: form.base, variable: form.variable, many: form.many, voice: form.voice, look: form.look, madeUp: form.madeUp || (form.with === 'idea' && data.own.madeUp), star: form.star }, variables, data.kinds, videos ?? [], data.most, data.seconds, plan(), data.claude, data.own.players);
     const all = data.experiments.map(({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job }) => ({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job: job && { error: job.error } }));
     waiting.show(all.filter(isOpen));
     list.show(all.filter((e) => !isOpen(e)), data.agreement, data.trust);

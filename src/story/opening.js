@@ -3,6 +3,8 @@ import { content, howMany, plain, sentence, shared, wordsIn } from '../productio
 import { KINDS } from './rules.js';
 
 const GREETS = /^(hi|hey|hello|welcome|today\b|this is (a|the|my) (story|video)|let me |here is |have you ever|did you know|imagine\b|once upon|there (was|once|lived)|one (day|morning|evening|night)\b|meet )/i;
+// The same where the viewer meets somebody. "Hey. Do I know you?" is said to whoever stands there, and "Hey guys" is not.
+const TO_VIEWERS = /^((hi|hey|hello|welcome)\b[\s,!.]*(guys|everybody|everyone|folks|friends|viewers|all\b|back\b|to (my|the|another)\b)|today,? (i|we)\b|this is (a|the|my) (story|video)|let me (tell|show) you (a|the|about|how|why|what)\b|here is (a|the|my) (story|video)|here is (how|why|what)\b|have you ever|did you know|imagine\b|once upon|there (was|lived)|one (day|morning|evening|night)\b|meet )/i;
 const EXPLAINS = /\b(because|so that|which means|that is why|that's why|the reason)\b/i;
 const EMPTY = /\b(amazing|incredible|insane|crazy|unbelievable|magical|epic|nice|great|beautiful|special|something|things?|stuff|wonderful)\b/i;
 const LOOKS_BACK = /\b(i (still )?remember|back then|years ago|when i was|when we were|used to|those days|my childhood|as a (kid|child)|takes me back|growing up)\b/i;
@@ -60,7 +62,7 @@ export const QUESTIONS = {
   // Nobody narrates. The viewer is there, looks first, and then says very little.
   gaming: [
     {
-      points: 2, sort: 'measured', serious: true, ask: ({ first }) => !isNarration(first) && !GREETS.test(first),
+      points: 2, sort: 'measured', serious: true, ask: ({ first }) => !isNarration(first) && !TO_VIEWERS.test(first),
       yes: 'It is said to somebody who is there.', no: 'It sounds like a narrator who looks back.', fix: 'Let the viewer speak to the character, here and now.',
     },
     {

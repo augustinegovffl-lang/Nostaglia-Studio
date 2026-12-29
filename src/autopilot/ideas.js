@@ -11,6 +11,7 @@ import { kindOf, kindsIn } from '../living.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { READY_PLANS } from '../production/ready.js';
 import { alike, content, howMany, plain, sentence } from '../production/words.js';
+import { nameIn } from '../library.js';
 import { READY } from '../ready-stories.js';
 import { RULES } from '../stories.js';
 
@@ -82,7 +83,32 @@ export const OWN_IDEAS = {
     'Every summer I drew my shadow on the same wall, and one year somebody else had drawn theirs beside it.',
   ],
   town: RULES.map((rule) => `In this town, ${rule}.`),
+  // With somebody's own character, whose name comes in the place of NAME. The two of them are alone, and nobody but me says a word.
+  scenes: [
+    'NAME sits alone at an old bus stop at night and holds a ticket for yesterday. When NAME sees me, NAME moves over on the bench.',
+    'I open my front door, and NAME stands there soaking wet and holds out the umbrella that I lost last week.',
+    'NAME stands in my kitchen at night with one hand in the cookie jar, freezes when the light goes on, and slowly offers me a cookie.',
+    'NAME stands in front of a snowman that has no nose, looks at me, and then at the carrot in my hand.',
+    'NAME sits in a rowing boat on dry sand and waits. When the first wave reaches the boat, NAME waves me in.',
+    'NAME stands in a museum between the statues and does not move. When I come close, one eye opens.',
+    'NAME stands on an empty platform with a bunch of flowers that dried long ago, and lifts it when I get off the train.',
+    'NAME sits on a park bench and guards one sandwich like a treasure. When I sit down, NAME pushes half of it over to me.',
+    'NAME sits at the bottom of an empty swimming pool with a towel and a swimming ring, and looks up at me full of hope when the first drop of rain falls.',
+    'NAME stands outside my window in the snow and breathes on the glass. When I put my hand on it, NAME puts a hand on the other side.',
+    'NAME sits in the last row of an empty cinema with two boxes of popcorn, sees me, and holds one of them out.',
+    'NAME hides behind a curtain, and both feet look out underneath. When I come closer, the feet turn away.',
+    'NAME stands in a tiny lift with a huge suitcase. When I look in, NAME squeezes against the wall to make room for me.',
+    'NAME sits on the old swing in my garden that has not moved for twenty years, and waits until somebody pushes.',
+    'NAME holds a fishing rod into a puddle on the road. When I stop to laugh, something pulls at the line.',
+    'NAME stands at the top of a slide, too scared to go, and looks down at me. When I hold my arms open, NAME smiles.',
+    'NAME has fallen asleep at my desk with my old teddy bear under one arm. When I pull up the blanket, NAME holds on tighter.',
+    'NAME holds a red balloon in front of a shut fairground gate, and every light is off. When I come, one light goes on behind NAME.',
+    'NAME sits alone at a long table that is laid for ten, with a paper hat on. When I pull out a chair, NAME jumps up.',
+    'NAME sits on the roof at night, wrapped in the blanket that I have missed for weeks, and lifts one corner of it for me.',
+    'NAME presses the button at a crossing in the middle of a field, where no car has ever come, and waits with me until it turns green.',
+  ],
 };
+const called = (text, name) => (name ? text.replaceAll('NAME', name) : text);
 
 // What pulls people into a video of this kind, what one sentence has to say, and what it must not do. given: with words that the app has drawn
 // (sparks.js). free: without them, because somebody asked for something of their own. two: in two sentences. Asked for one, Gemma left out
@@ -109,20 +135,27 @@ const SAYS = {
     given: 'You get a list of small things that people do without thinking. For each of them write one sentence that begins with "In this town," and says', free: 'Each sentence begins with "In this town," and is about another small thing that people do without thinking. It says',
     says: 'what happens every time somebody does it.', rules: ['What happens has nothing to do with the small thing. It is odd and funny, it is big enough to be in the way, and everybody can see it.', 'It gets more or bigger every time, so after a day the whole town is full of it.'],
   },
+  scenes: {
+    film: 'You think up very short vertical videos in which I meet a character called NAME. People stay and watch because they see at once that something about this meeting is odd or touching, and they want to know what NAME does next.',
+    given: 'You get a list, each time with an object and a place. For each of them write two short sentences', free: 'Each idea is about another object in another place, and has two short sentences:',
+    says: 'the first says where I find NAME and what is odd about it. The second says what I do or bring, and what NAME does then.', two: true,
+    rules: ['I am there myself, so write "I" and "me". Only NAME and I are there.', 'NAME does not speak. What NAME feels is seen in what NAME does.', 'The object is there from the first second on, and at the end something between NAME and me is different.'],
+  },
 };
 // The real Gemma goes on with whatever it reads last. So what it is asked to do always comes behind the list.
-export function ideasPrompt(mode, { count = 6, wish = '', given = null } = {}) {
-  const { film, given: from, free, says, rules, two = false } = SAYS[mode] ?? SAYS.cartoon;
+// name, looks: somebody's own character, and one sentence of what they wrote about them.
+export function ideasPrompt(mode, { count = 6, wish = '', given = null, name = '', looks = '' } = {}) {
+  const { film, given: from, free, says, rules, two = false } = JSON.parse(called(JSON.stringify(SAYS[mode] ?? SAYS.cartoon), JSON.stringify(name).slice(1, -1)));
   const each = two ? 'two sentences on one line' : 'one sentence';
   // The picture model draws somebody twice or puts strangers into a group far more often than anywhere else. In the town a crowd is no trouble.
-  const few = mode === 'town' ? [] : ['At most two are seen in it, and never a whole group.'];
+  const few = mode === 'town' || name ? [] : ['At most two are seen in it, and never a whole group.'];
   return {
     max_tokens: 60 + count * 60, temp: 0.9,
-    system: `${film}
+    system: `${film}${looks ? `\n\n${name}: ${looks}` : ''}
 
 ${given ? `${from}${/ says$/.test(from) ? '' : ':'}` : free} ${says}
 ${[...rules, ...few, two ? 'Two plain sentences for each, together with at most 30 words, in simple words.' : 'One plain sentence for each, with at most 26 words, in simple words.', 'Say exact, small things that a camera can show. Never write about feelings, lessons, friendship or dreams.',
-    'Everything is your own invention. No famous people, nobody from films, shows or games, and no brands.', 'Give nobody a name.'].map((r) => `- ${r}`).join('\n')}`,
+    'Everything is your own invention. No famous people, nobody from films, shows or games, and no brands.', name ? `The character is always called ${name}. Say nothing about how ${name} looks.` : 'Give nobody a name.'].map((r) => `- ${r}`).join('\n')}`,
     user: given ? `The list:\n${given.map((g, i) => `${i + 1}. ${g}`).join('\n')}\n\nNow write ${each} for each of these, numbered from 1 to ${given.length}, and nothing else.`
       : `${wish ? `The person who will watch them asked for this: ${wish}\nEvery idea has to fit this wish, and names one exact thing that shows it.\n\n` : ''}Now write ${count} ideas, ${each} each, numbered from 1 to ${count}, and nothing else.`,
   };
@@ -133,17 +166,18 @@ const VAGUE = /\b(adventure|journey|lesson|friendship|power of|importance of|tru
 const TROUBLE = /\b(but|not|no|never|only|must|has to|have to|had to|can't|cannot|won't|didn't|don't|until|without|too|last|lost|broken?|forgot(ten)?|stolen?|stole|wrong|nobody|before|because|except|alone|stuck|fell|gone|missing|late|early|afraid|secret|while|every)\b/i;
 
 // Why an idea is left out, in a few words, or null.
-export function whyNotIdea(text, { mode, known = [] } = {}) {
+export function whyNotIdea(text, { mode, known = [], name = '' } = {}) {
   const words = howMany(text);
   if (words < 6 || words > 40) return words < 6 ? 'It says too little.' : 'It is too long for one idea.';
-  if (SOMEBODY_ELSES.test(text)) return 'It uses a name that belongs to somebody else.';
+  if (name && !nameIn(name).test(text)) return `${name} is not in it.`;
+  if (SOMEBODY_ELSES.test(name ? text.replace(nameIn(name), '') : text)) return 'It uses a name that belongs to somebody else.';
   if (VAGUE.test(text)) return 'It is a theme, and nothing that a camera could show.';
   if (mode === 'town' && !/^in this town\b/i.test(text)) return 'It is no rule of the town.';
   if (known.some((k) => plain(k) === plain(text) || alike(k, text) >= 0.6)) return 'There is a video like this already.';
   return null;
 }
 // How much of a story is in one sentence: somebody, something that is in the way, and enough exact things. From 0 to 3.
-export const pointsOf = (text, mode) => (mode === 'pov' ? /\b(i|my|we|our)\b/i.test(text) : mode === 'town' || kindsIn(text).length > 0 || /\b\w+(er|or|ist|man|woman)\b/i.test(text) ? 1 : 0) * 1
+export const pointsOf = (text, mode) => (['pov', 'scenes'].includes(mode) ? /\b(i|my|we|our|me)\b/i.test(text) : mode === 'town' || kindsIn(text).length > 0 || /\b\w+(er|or|ist|man|woman)\b/i.test(text) ? 1 : 0) * 1
   + (TROUBLE.test(text) ? 1 : 0) + (content(text).size >= 6 ? 1 : 0);
 
 // Whether a whole group has to be in the picture: an orchestra, a flock, "nine sellers". Those are hard to paint, so they wait behind the others.
@@ -151,13 +185,13 @@ const GROUP = /\b(orchestra|band|choir|crowds?|audience|parade|army|teams?|class
 const FROM_FOUR = /\b(?:four|five|six|seven|eight|nine|ten|twelve|twenty|thirty|forty|fifty|(?:a |one )?hundred|[4-9]|[1-9]\d+)((?: [\p{L}'-]+){1,3})/giu;
 export const needsMany = (text, mode) => mode !== 'town' && !/\balone\b/i.test(text) && (GROUP.test(text) || [...String(text).matchAll(FROM_FOUR)].some(([, words]) => words.split(' ').some((w) => /(s|men|people|children|geese|mice|sheep)$/i.test(w) && kindOf(w.replace(/s$/, '')))));
 
-export function readIdeas(answer, { mode, known = [] } = {}) {
+export function readIdeas(answer, { mode, known = [], name = '' } = {}) {
   const [good, bad] = [[], []];
   // The second sentence of an idea may stand on a line of its own. What comes after an empty line is something else.
   const lines = String(answer ?? '').replace(/\r/g, '').replace(/([^\n])\n(?![ \t]*\n)(?![ \t*>-]*\d+[.):])/g, '$1 ');
   for (const [, line] of lines.matchAll(/^[ \t*>-]*\d+[.):][ \t]*(.+)$/gm)) {
     const text = sentence(line.replace(/[*_]+/g, '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/^["']|["']$/g, '').replace(/^idea:?\s*/i, '').trim());
-    const why = whyNotIdea(text, { mode, known: [...known, ...good.map((g) => g.text)] });
+    const why = whyNotIdea(text, { mode, name, known: [...known, ...good.map((g) => g.text)] });
     (why ? bad : good).push(why ? { text, why } : { text, points: pointsOf(text, mode), by: 'gemma', ...(needsMany(text, mode) && { many: true }) });
   }
   return { good, bad };
@@ -192,8 +226,8 @@ export const finishedIdeas = (mode, known = []) => notMade(finishedFor(mode), kn
 export const finishedTurn = (mode, known) => { const all = [...new Set(known.map(plain))]; const done = finishedFor(mode).filter((text) => all.includes(plain(text))).length; return done <= all.length - done; };
 
 // Ideas that came with the app and were not made before. again: after all of them it starts over, for when there is nothing else.
-export function ownIdeas(mode, known = [], { count = 5, from = 0, again = true } = {}) {
-  const all = OWN_IDEAS[mode] ?? OWN_IDEAS.cartoon;
+export function ownIdeas(mode, known = [], { count = 5, from = 0, again = true, name = '' } = {}) {
+  const all = (OWN_IDEAS[mode] ?? OWN_IDEAS.cartoon).map((text) => called(text, name));
   const fresh = notMade(all, known);
   const list = fresh.length || !again ? fresh : all;
   return list.map((_, i) => list[(i + from) % list.length]).slice(0, count).map((text) => ({ text, points: 3, by: 'app', ...(needsMany(text, mode) && { many: true }) }));

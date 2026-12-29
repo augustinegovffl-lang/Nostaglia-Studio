@@ -253,6 +253,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       ...w.mistakes.filter((id) => MISTAKES[id].choices).flatMap(more),
       starts,
       data().note ? el('textarea', { rows: 2, maxLength: 300, value: w.note, placeholder: 'In your own words, if you like: he has two tails', 'aria-label': 'What is wrong, in your own words', oninput: (e) => { const had = !!w.note.trim(); w.note = e.target.value; done.disabled = !w.mistakes.length && !w.note.trim(); if (had !== !!w.note.trim()) draw(); } })
+        // Whatever is in a picture of somebody's own files stands and moves as the scene says, so nothing gets better by making it again.
+        : data().own ? el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'Is it something in the picture? Your files stand and move as the scene says.' }), el('button', { type: 'button', textContent: 'Change this scene myself', onclick: () => openScene(s.id) })])
         : el('p', { class: 'hint' }, ['The director films it another way. ', el('button', { type: 'button', class: 'text', textContent: 'Choose the place, the people and the camera yourself', onclick: () => openScene(s.id) })]),
       el('div', { class: 'row' }, [done, el('button', { type: 'button', class: 'quiet', textContent: 'Cancel', onclick: () => { writing = null; draw(); } })]),
       el('p', { class: 'hint', textContent: 'The app looks for the reason first, and only makes that part again. Nothing starts until you press "Fix".' }),

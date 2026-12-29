@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { lacksForAi, WAYS } from '../animate/index.js';
 import { TEST_SECONDS } from '../beginning.js';
 import { claudeStatus, claudeWrites } from '../claude.js';
 import { drawsAlone } from '../drawer.js';
@@ -11,6 +12,7 @@ import { engineStatus } from '../local.js';
 import { swapUsed, usedMemory } from '../memory.js';
 import { dataDir } from '../storage.js';
 import { isThere, one, setting, setSetting } from './db.js';
+import { everybody, whyNotOwn } from './own.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export const GB = 2 ** 30;
@@ -28,10 +30,11 @@ export const MODES = {
 };
 // daily: finished pieces a day that it starts by itself. retries: how often a step that ran into an error is tried again. minutes: how long
 // one piece may be worked on. keepFree: gigabytes that always stay free. seconds: how long a piece is. long: whether a piece may be longer
-// than a test. dollars: what may be spent in a month. claude, voice: whether paid services may be asked at all.
+// than a test. dollars: what may be spent in a month. claude, voice: whether paid services may be asked at all. way, who: how somebody's own characters are
+// brought to life, and which of them play, see own.js. madeUp: somebody has said that none of them is a real person.
 export const USUAL = {
   mode: 'manual', daily: 2, retries: 3, minutes: 180, keepFree: 20, plugged: true, hours: null, seconds: 8, long: false, dollars: 0, claude: false, voice: false,
-  makes: ['cartoon', 'cinematic', 'pov'], wish: '', lab: true,
+  makes: ['cartoon', 'cinematic', 'pov'], wish: '', lab: true, way: 'manual', who: null, madeUp: false,
 };
 const MOST = { daily: 10, retries: 5, minutes: 720, keepFree: 500, dollars: 45 };
 const LEAST = { daily: 1, retries: 0, minutes: 10, keepFree: 5, dollars: 0 };
@@ -47,7 +50,7 @@ export function changeSettings(change) {
     if (change[key] === null || change[key] === '' || !Number.isFinite(n)) throw fail('Type a number.');
     next[key] = Math.min(most, Math.max(LEAST[key], key === 'dollars' ? Math.round(n * 100) / 100 : Math.round(n)));
   }
-  for (const key of ['plugged', 'long', 'claude', 'voice', 'lab']) if (change[key] !== undefined) next[key] = change[key] === true;
+  for (const key of ['plugged', 'long', 'claude', 'voice', 'lab', 'madeUp']) if (change[key] !== undefined) next[key] = change[key] === true;
   if (change.mode !== undefined) {
     if (!Object.hasOwn(MODES, change.mode)) throw fail('Choose one of the modes.');
     if (MODES[change.mode].locked) throw fail('Posting videos is not built and stays switched off.', 403);
@@ -63,6 +66,11 @@ export function changeSettings(change) {
     if (!makes.length) throw fail('Choose at least one kind of video.');
     next.makes = makes;
   }
+  if (change.way !== undefined) {
+    if (!Object.hasOwn(WAYS, change.way)) throw fail('Choose one of the three ways.');
+    next.way = change.way;
+  }
+  if (change.who !== undefined) { const all = everybody().map((p) => p.id); next.who = Array.isArray(change.who) ? all.filter((id) => change.who.includes(id)) : null; }
   if (change.wish !== undefined) next.wish = String(change.wish).replace(/\s+/g, ' ').trim().slice(0, 500);
   if (change.seconds !== undefined) next.seconds = Math.round(Number(change.seconds)) || TEST_SECONDS;
   // Without a yes to longer videos a piece is a test of a few seconds.
@@ -71,17 +79,26 @@ export function changeSettings(change) {
   return next;
 }
 // The kinds of video that it can make without a person. page: its pictures are drawn by a page and not painted, see draw.js. look: the style of a new one
-// when nobody chose another. The others have a usual one of their own, see modes.js.
-export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true, look: 'town' } };
+// when nobody chose another. The others have a usual one of their own, see modes.js. own: with somebody's own characters, see own.js. name: when it has
+// another one than the mode of the page.
+export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true, look: 'town' }, scenes: { own: true, name: 'My own characters' } };
+// Whether the page draws the pictures of it. Somebody's own files are drawn, unless the AI thinks the whole video up.
+export const drawnHere = (mode, way = settings().way) => CAN_MAKE[mode]?.page === true || (CAN_MAKE[mode]?.own === true && way !== 'ai');
 // Whether somebody has to leave the page open for it. Once the app has shown that it can draw by itself, nobody has to.
-export const needsPage = (mode) => CAN_MAKE[mode]?.page === true && drawsAlone() !== 'yes';
+export const needsPage = (mode, way) => drawnHere(mode, way) && drawsAlone() !== 'yes';
 
 // What this Mac needs for such a video and doesn't have, in one sentence, or null. written: its story is there already, so nobody writes one.
 // This is said before anything begins, or somebody would wait for an hour and then read that a story did not hold up.
 export async function whyNotHere(mode, { written = false, wants = {} } = {}) {
+  const now = settings();
+  const way = wants.way ?? now.way;
+  const own = CAN_MAKE[mode]?.own === true;
+  const nobody = own && whyNotOwn({ who: now.who, way, madeUp: now.madeUp || wants.madeUp === true, star: wants.star });
+  if (nobody) return nobody;
   const { missing, writer } = await engineStatus();
-  const lacks = CAN_MAKE[mode]?.page ? missing.filter((what) => what === 'FFmpeg') : [...missing];
-  if (!written && !writer && !(claudeWrites() && limitsFor(wants).but.includes('claude'))) lacks.push('the AI writer (Gemma 3)');
+  // What is put together from files needs no picture model and no writer. Filming it needs the video model.
+  const lacks = own && way === 'hybrid' ? await lacksForAi() : drawnHere(mode, way) ? missing.filter((what) => what === 'FFmpeg') : [...missing];
+  if (!written && !(own && way !== 'ai') && !writer && !(claudeWrites() && limitsFor(wants).but.includes('claude'))) lacks.push('the AI writer (Gemma 3)');
   return lacks.length ? `This can't be made yet. Missing on this Mac: ${lacks.join(', ')}.` : null;
 }
 

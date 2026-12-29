@@ -59,7 +59,7 @@ export function part(props, draw) {
 // which one it is and what it takes, before anybody presses anything. plan: { ready, left, names, silent }, see planVoice in
 // src/autopilot/index.js. versions: how many have to be spoken.
 const CREDITS = 18; // for a second of a video, with the directions for the voice
-export const STAYS_OPEN = 'Leave this page open meanwhile, because it draws the town.';
+export const STAYS_OPEN = 'Leave this page open meanwhile, because it draws the pictures.';
 export const creditsFor = (seconds, versions = 1) => Math.ceil((seconds * versions * CREDITS) / 50) * 50;
 const planTakes = (plan, credits) => `That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.`;
 export const voiceWords = (plan, mode, on, credits) => (plan.silent.includes(mode) ? 'Nobody speaks in it, only the words are on the screen. That is how you saved the settings for this kind of video.'

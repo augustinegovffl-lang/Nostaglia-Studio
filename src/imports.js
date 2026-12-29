@@ -451,7 +451,8 @@ export const thumbOf = async (before, target, filter = '') => {
 };
 // The same on plain grey, cut to what is in it. box: [x, y, w, h] in parts of the picture.
 export const onGrey = async (before, target, [x, y, w, h]) => {
-  const cut = `format=rgba,crop=max(8\\,iw*${w}):max(8\\,ih*${h}):iw*${x}:ih*${y},scale=1536:1536:force_original_aspect_ratio=decrease:flags=lanczos,pad=iw*1.12:ih*1.12:(ow-iw)/2:(oh-ih)/2:color=black@0`;
+  // rgba twice, because without the second one FFmpeg leaves the transparency out when it makes a picture larger, and everything around it gets black.
+  const cut = `format=rgba,crop=max(8\\,iw*${w}):max(8\\,ih*${h}):iw*${x}:ih*${y},scale=1536:1536:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=iw*1.12:ih*1.12:(ow-iw)/2:(oh-ih)/2:color=black@0`;
   const child = atMost(spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', ...before, '-filter_complex', `[0:v]${cut},split[a][b];[b]drawbox=t=fill:c=0x808080:replace=1,format=rgb24[grey];[grey][a]overlay=format=rgb`, '-frames:v', '1', target], { stdio: ['ignore', 'ignore', 'pipe'] }), 120000);
   await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(fail('That picture could not be read.')))); });
 };

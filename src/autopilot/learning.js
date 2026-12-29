@@ -5,14 +5,15 @@
 // suggestion with the numbers behind it, and which kind of video is made next. As long as there are only a few videos it says so.
 import { MODES } from '../modes.js';
 import { alike } from '../production/words.js';
-import { modeIn } from '../record.js';
+import { kindIn } from '../record.js';
 import * as store from '../storage.js';
 import { CHECKS } from '../inspect/catalogue.js';
 import { all, isThere, one } from './db.js';
 import { saidAbout } from './feedback.js';
+import { CAN_MAKE, settings } from './guard.js';
 
 const LEAST = 3; // From how many videos on something is more than chance.
-const nameOf = (mode) => MODES[mode]?.name ?? 'Other videos';
+const nameOf = (mode) => CAN_MAKE[mode === 'composite' ? 'scenes' : mode]?.name ?? MODES[mode]?.name ?? 'Other videos';
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const round = (n, by = 10) => Math.round(n * by) / by;
 
@@ -30,13 +31,13 @@ export function between(hit, of, z = 1.645) {
 // ---------- What was made before ----------
 // Every finished video with what is known about it, the newest first. Versions of an experiment are left out, or one story counts three times.
 export function finished({ mode = null } = {}) {
-  return store.listProjects().map(({ id }) => store.getProject(id)).filter((p) => p?.options && p.from !== 'lab' && (!mode || modeIn(p) === mode)).flatMap((p) => {
+  return store.listProjects().map(({ id }) => store.getProject(id)).filter((p) => p?.options && p.from !== 'lab' && (!mode || kindIn(p) === mode)).flatMap((p) => {
     const film = (p.exports ?? []).find((x) => x.film && !x.preview);
     if (!film) return [];
     const row = isThere() ? one('SELECT id, percent, band, critical FROM inspections WHERE project = ? AND file = ? ORDER BY at DESC', p.id, film.file) : null;
     const said = saidAbout(p.id, film.file);
     return [{
-      project: p.id, file: film.file, title: p.title, idea: p.idea ?? '', mode: modeIn(p), at: film.createdAt ?? p.updatedAt, inspection: row?.id ?? null, percent: row?.percent ?? null, stops: row?.critical ?? null,
+      project: p.id, file: film.file, title: p.title, idea: p.idea ?? '', mode: kindIn(p), at: film.createdAt ?? p.updatedAt, inspection: row?.id ?? null, percent: row?.percent ?? null, stops: row?.critical ?? null,
       liked: said.liked ?? p.verdict?.liked ?? null, rating: said.rating, words: said.words || p.verdict?.why || '', parts: said.parts, shape: p.story?.shape ?? null, look: p.options.look, pace: p.options.pace, voice: film.voice?.name ?? null,
     }];
   }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -51,14 +52,14 @@ export function recall({ mode, idea = '', most = 3 }) {
   return { liked: best(mine.filter((v) => opinion(v) >= 0.6)), failed: best(mine.filter((v) => opinion(v) < 0.45)), of: mine.length };
 }
 // Every idea that there is a video about, so that none is made twice.
-export const knownIdeas = (mode) => store.listProjects().map(({ id }) => store.getProject(id)).filter((p) => p?.options && modeIn(p) === mode).map((p) => p.idea || p.title).filter(Boolean);
+export const knownIdeas = (mode) => store.listProjects().map(({ id }) => store.getProject(id)).filter((p) => p?.options && kindIn(p) === mode).map((p) => p.idea || p.title).filter(Boolean);
 
 // ---------- What goes wrong again and again ----------
 // Only the newest look at every video counts, and only what was found before anything was repaired says how often it happens. So for a video
 // that was repaired it is the first look.
 export function recurring({ mode = null } = {}) {
   if (!isThere()) return { of: 0, faults: [] };
-  const rows = all('SELECT id, project, mode, report, at FROM inspections WHERE experiment IS NULL ORDER BY at').filter((r) => (!mode || r.mode === mode) && r.report?.findings);
+  const rows = all('SELECT id, project, mode, report, at FROM inspections WHERE experiment IS NULL ORDER BY at').filter((r) => (!mode || r.mode === mode || (mode === 'scenes' && r.mode === 'composite')) && r.report?.findings);
   const first = new Map();
   for (const r of rows) if (!first.has(r.project)) first.set(r.project, r);
   const of = first.size;
@@ -103,7 +104,7 @@ export function won({ mode = null } = {}) {
   if (!isThere()) return [];
   const count = {};
   for (const x of all("SELECT * FROM experiments WHERE state = 'done' ORDER BY at")) {
-    if (mode && x.wants?.mode !== mode) continue;
+    if (mode && x.wants?.mode !== mode && !(mode === 'scenes' && x.wants?.mode === 'composite')) continue;
     const best = x.mine ?? x.picked;
     if (!best) continue;
     for (const v of all('SELECT * FROM versions WHERE experiment = ?', x.id)) {
@@ -156,7 +157,8 @@ export function advice(mode = null) {
     });
   }
   for (const w of won({ mode }).filter((x) => x.yours >= 2 && x.n / x.of >= 0.6).slice(0, 4)) {
-    list.push({ id: `won-${w.variable}-${w.label}`, text: `"${w.label}" is what you choose most often.`, because: `It won ${round(w.n)} of ${round(w.of)} comparisons.`, ...(w.change?.options && { tip: 'Use it for every new video of this kind.', change: w.change.options }) });
+    list.push({ id: `won-${w.variable}-${w.label}`, text: `"${w.label}" is what you choose most often.`, because: `It won ${round(w.n)} of ${round(w.of)} comparisons.`, ...(w.change?.options && { tip: 'Use it for every new video of this kind.', change: w.change.options }),
+      ...(w.change?.way && w.change.way !== settings().way && { tip: 'Bring your own characters to life like this from now on.', change: { way: w.change.way } }) });
   }
   if (mode && of && of < LEAST) list.push({ id: 'few', text: `Only ${many(of, 'video')} of this kind ${of === 1 ? 'was' : 'were'} checked so far.`, because: 'That is too few to see a pattern.' });
   return list;

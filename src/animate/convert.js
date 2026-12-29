@@ -14,9 +14,9 @@ import { lookAtPicture } from '../look.js';
 import { currentSpeech, mediaDir, mediaOf, speechKey } from '../media.js';
 import { startIn } from '../modes.js';
 import { cleanFrame, setBase } from '../scene-maker.js';
-import { asReference } from '../shelf.js';
 import { newId } from '../storage.js';
 import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
+import { makeLooks } from './looks.js';
 import { inWords } from './words.js';
 
 const round = (n) => Math.round(n * 100) / 100;
@@ -88,10 +88,12 @@ export async function prepare(project, { check = () => {}, say = () => {}, made 
   for (const { asset, profile } of profilesIn(project)) {
     if (holder.uses.some((u) => u.id === profile.id)) continue;
     if (profile.pictures.length) { useProfile(holder, profile.id); continue; }
-    const file = `own-${asset}.png`;
-    try { await asReference(profile.id, asset, path.join(dir, file)); } catch (err) { if (!err.status) console.error(err); continue; } // a 3D file that nobody has opened yet has no picture
+    const own = profile.assets?.find((a) => a.id === asset);
+    if (!own) continue; // it has left the library since
+    let pictures;
+    try { pictures = await makeLooks(profile, own, dir, { check }); } catch (err) { check(); if (!err.status) console.error(err); continue; } // a 3D file that can't be drawn right now has no picture
     const { id, type, name, description, person, drawn, size } = profile;
-    holder.uses.push({ id, type, name, description, ...(person && { person }), ...(drawn && { drawn }), ...(size && { size }), pictures: [file] });
+    holder.uses.push({ id, type, name, description, ...(person && { person }), ...(drawn && { drawn }), ...(size && { size }), pictures });
   }
   // What is heard in it: real recordings of the place, the steps of the viewer, an engine. The clips get the same, so it stays the same place.
   say('Putting the sound together');

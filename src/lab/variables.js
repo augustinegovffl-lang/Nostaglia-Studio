@@ -102,11 +102,14 @@ export const voicesInOrder = (voices, now, kind) => {
   return [now, ...voices.filter((v) => v !== now)].filter(Boolean).sort((a, b) => last(a) - last(b));
 };
 
+const lacking = ({ lacks }) => (lacks?.length ? `The video AI can't work yet. Missing on this Mac: ${lacks.join(', ')}.` : null);
 // What makes no sense for a video, in one sentence, or null. more: { voices, acts, gemma, looks, kind, look }. project is null for a new idea:
 // then the kind of video and the style that it will get say what is known already, so that nobody finds out after the story is written.
 export function whyNotVary(id, project, more = {}) {
   const v = Object.hasOwn(VARIABLES, id) ? VARIABLES[id] : null;
   if (!v) return 'That can\'t be varied.';
+  // A meeting with somebody's own character that the app puts together itself. own: { why } when nobody could play in it.
+  if (!project && more.own) return id !== 'way' ? 'With a new meeting of your own characters only how it is animated is compared. For everything else take one of your finished videos.' : more.own.why ?? lacking(more);
   // The newer gaming film follows a 3D film that the page draws. It has no scenes of its own that could be changed.
   if (project?.meeting) return ONE_PIECE;
   if (v.whole && (v.locked || project?.later?.length)) return 'This only shows in a whole story, and for now the Lab makes tests of a few seconds.';
@@ -118,8 +121,8 @@ export function whyNotVary(id, project, more = {}) {
   if (v.silent && (!project || speaks(project))) return 'Where somebody speaks, every picture stays as long as its line. Try the cutting instead.';
   if (v.notFilm && LOOKS[project ? project.options.look : more.look]?.stage) return 'The page draws this kind of video itself, so this can\'t be varied.';
   if (v.own) {
-    if (!project) return 'This compares scenes that you put together from your own files. Take one of them as the base.';
-    const why = whyNotByAi(project) ?? (more.lacks?.length ? `The video AI can't work yet. Missing on this Mac: ${more.lacks.join(', ')}.` : null);
+    if (!project) return 'This is for your own characters. Choose them as the kind of video, or take a scene that you put together from your own files.';
+    const why = whyNotByAi(project) ?? lacking(more);
     if (why) return why;
   }
   if (project && isComposite(project.options) && (id === 'style' || id === 'length')) return id === 'style' ? 'Your own files are shown as they are, so there is no other style of them.' : 'How long this scene is belongs to the movement in it. Change it where you put it together.';
@@ -130,7 +133,7 @@ export function whyNotVary(id, project, more = {}) {
   if (!project) return null;
   // Only the newer way to put a video together knows a scene that is cut faster, or without its sounds.
   if (v.cutter && !directionOf(project)) return 'This video is put together in an older way, where this can\'t be changed.';
-  if (['voice', 'delivery', 'hook'].includes(id) && !speaks(project)) return 'Nobody says anything in this video.';
+  if (['voice', 'delivery', 'hook', 'ending'].includes(id) && !speaks(project)) return 'Nobody says anything in this video.';
   if (v.choices && choicesFor(id, project, more).length < 2) return 'There is nothing to compare in this video, because it is like that already.';
   return null;
 }

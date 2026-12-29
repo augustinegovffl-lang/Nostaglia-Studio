@@ -219,7 +219,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
     if (has('place') && plan?.place) next.visual = withSentence(next.visual, `The place is ${plan.place}, with exactly its own things, colours and light.`);
     if (note && !again) next.visual = await change(next.visual, note, 'picture');
     // A scene that begins on the last moment of the one before gets a picture of its own when its picture is wrong.
-    if (scene.follows && project.options.kind !== 'nostalgia') next.follows = false;
+    if (scene.follows && project.options.kind !== 'nostalgia') Object.assign(next, { follows: false, ...(scene.start === 'follow' && { start: 'words' }) });
   } else if (!said.edited && steps.has('clip')) {
     // The picture is right, so the clip only has to stay with it.
     if (has('twice') && who.length) next.motion = withSentence(next.motion, `Only ${list(who)} ${areSeveral(who) ? 'are' : 'is'} in the picture, from the first moment to the last.`);

@@ -543,7 +543,8 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .other-story { margin: 0.7rem 0; padding: 0.7rem 0.9rem; border: 1px solid var(--line); border-radius: 0.5rem; }
 .other-story ol { margin: 0.35rem 0 0.7rem; padding-left: 1.3rem; }
 .ask-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.7rem; margin: 0.6rem 0; }
-.ask-pictures label { position: relative; margin: 0; font-size: 0.82rem; cursor: pointer; }
+.ask-pictures > * { position: relative; margin: 0; font-size: 0.82rem; }
+.ask-pictures label { cursor: pointer; }
 .ask-pictures :is(img, .blank) { display: block; width: 100%; margin-bottom: 0.3rem; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
 .ask-pictures input { position: absolute; top: 0.45rem; right: 0.45rem; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--bad); }
 .ask-pictures label:has(:checked) :is(img, .blank) { outline: 3px solid var(--bad); outline-offset: -3px; }

@@ -1,0 +1,82 @@
+// A small library of somebody's own characters, for the tests: Moss is made of boxes and Pebble is a smaller one of the same kind, Elias and Fern are flat
+// drawings, Betsy is an old cart, and then there are a lamp and a hill. All of them are drawn here. The app runs beside it, with stand-ins for the AI models.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fakeComfy, fakeTools } from './fake-ai.js';
+import { cart, robot } from './figure-shapes.js';
+import { sandbox } from './helpers.js';
+
+const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
+export const noBrowser = !BROWSER && 'there is no browser here that could draw the scenes';
+const CLEAR = [0, 0, 0, 0];
+
+// answer: what the stand-in for the writer says. t: the tests of one file, so that everything is closed after them.
+export async function ownLibrary(t, answer = {}) {
+  const dir = sandbox();
+  if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
+  Object.assign(process.env, { NOSTALGIA_SCENES: '180x320x24x1', NOSTALGIA_PILOT_MS: '20', NOSTALGIA_PILOT_MINUTE_MS: '10' });
+  const tools = fakeTools(dir, JSON.stringify(answer));
+  tools.setEyes(Array(8).fill({ living: [{ who: 'robot', looks: 'red shirt', where: 'middle', size: 'large' }], things: ['yes'] }));
+  const comfy = await fakeComfy(dir);
+  const { createServer } = await import('../server.js');
+  const { pretend } = await import('../src/autopilot/guard.js');
+  const { one } = await import('../src/autopilot/db.js');
+  const { quiet } = await import('../src/autopilot/engine.js');
+  pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => { server.once('listening', r); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { server.close(); server.closeAllConnections(); comfy.close(); });
+
+  async function call(method, url, body, type = 'application/json') {
+    const res = await fetch(base + url, { method, headers: { 'content-type': type }, body: body instanceof Uint8Array ? body : body && JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  }
+  // The same, when it has to work. Gives what comes back.
+  async function ok(...asked) { const { status, body } = await call(...asked); assert.ok(status < 300, `${asked[0]} ${asked[1]}: ${status} ${body.error ?? ''}`); return body; }
+  // Waits until a piece of work is over, or asks something. Gives the row of the database.
+  const STILL = ['done', 'failed', 'stopped', 'paused', 'asking'];
+  const over = async (id) => { for (;;) { const job = one('SELECT * FROM jobs WHERE id = ?', id); if (STILL.includes(job.state)) { await quiet(); return job; } await new Promise((r) => { setTimeout(r, 20); }); } };
+
+  function painted(name, w, h, point) {
+    const pixels = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels.set(point(x, y), (y * w + x) * 4);
+    const file = path.join(dir, name);
+    assert.equal(spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-i', '-', '-frames:v', '1', file], { input: pixels }).status, 0);
+    return file;
+  }
+  const shape = (name, figure) => { const file = path.join(dir, name); fs.writeFileSync(file, figure.glb()); return file; };
+  // Brings a file, or the pictures of one movement, into the library as somebody does on the page. It is called like its file. Gives its id.
+  async function bring(files, type) {
+    const { id } = await ok('POST', '/api/library/trays', {});
+    for (const file of [files].flat()) await ok('POST', `/api/library/trays/${id}?name=${encodeURIComponent(path.basename(file))}`, fs.readFileSync(file), 'application/octet-stream');
+    const { problems, added } = await ok('PUT', `/api/library/trays/${id}`, { type });
+    assert.deepEqual(problems, []);
+    return added[0].profile;
+  }
+  // ball: where a ball flies, for somebody who throws one up again and again.
+  const doll = (coat, ball) => (x, y) => {
+    if (ball && Math.hypot(x - ball[0], y - ball[1]) < 11) return [220, 60, 50, 255];
+    const round = (cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
+    if (round(88, 85, 5, 6) || round(112, 85, 5, 6)) return [30, 30, 40, 255];
+    if (round(100, 85, 35, 41)) return [238, 196, 160, 255];
+    if (y > 122 && y < 280 && Math.abs(x - 100) < 31 + (y - 122) * 0.12) return [...coat, 255];
+    if (y >= 280 && y < 390 && Math.abs(Math.abs(x - 100) - 17) < 12) return [60, 66, 96, 255];
+    return CLEAR;
+  };
+  const makes = {
+    moss: () => bring(shape('Moss.glb', robot()), 'character'),
+    pebble: () => bring(shape('Pebble.glb', robot({ big: 0.6 })), 'character'),
+    elias: () => bring(painted('Elias.png', 200, 400, doll([60, 130, 80])), 'character'),
+    juggler: () => bring([0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = (i / 8) * 2 * Math.PI; return painted(`Kit_${i + 1}.png`, 200, 400, doll([150, 110, 50], [150 + 24 * Math.cos(a), 60 + 44 * Math.sin(a)])); }), 'character'),
+    fern: () => bring(painted('Fern.png', 200, 400, doll([60, 90, 170])), 'character'),
+    betsy: () => bring(shape('Betsy.glb', cart()), 'vehicle'),
+    lamp: () => bring(painted('Old lamp.png', 80, 240, (x, y) => (Math.hypot(x - 40, (y - 35) * 1.1) < 28 ? [250, 220, 140, 255] : Math.abs(x - 40) < 5 && y > 60 ? [60, 60, 70, 255] : CLEAR)), 'prop'),
+    hill: () => bring(painted('Hill.png', 540, 960, (x, y) => (y < 432 ? [110, 150, 210, 255] : Math.abs(x - 270) < 20 + (y - 432) / 3 ? [180, 140, 100, 255] : [70, 110, 60, 255])), 'place'),
+  };
+  // Two pictures that show how somebody looks, which the picture model needs. Nothing is in them but a colour.
+  const pictures = async (id) => { for (const c of [[200, 80, 60, 255], [190, 90, 70, 255]]) await ok('POST', `/api/library/${id}/pictures`, fs.readFileSync(painted('look.png', 400, 600, () => c)), 'image/png'); };
+  return { dir, tools, comfy, call, ok, over, painted, bring, pictures, add: async (...names) => { const ids = {}; for (const name of names) ids[name] = await makes[name](); return ids; } };
+}

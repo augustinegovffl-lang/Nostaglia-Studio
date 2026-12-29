@@ -15,7 +15,7 @@ const seconds = (v) => `${(Math.round(v * 10) / 10).toFixed(1)} s`;
 const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const STANDS = { character: 0.8, vehicle: 1, prop: 0, place: 0, style: 0 }; // of its height, how far one round of a walk goes, as a first guess
 
-// Fills box. hooks: { project(), run(), busy(), canMake(), api, base(), safely, changed(), flush(), takeAll(saved), startWork, shelf, voices(), voice }
+// Fills box. hooks: { project(), run(), busy(), canMake(), api, base(), safely, changed(), flush(), takeAll(saved), startWork, shelf, voices(), voice, compare() opens the AI Lab with this video }
 export function composerPage(box, hooks) {
   const { api, safely, changed, startWork } = hooks;
   let sceneId = null;
@@ -794,6 +794,7 @@ export function composerPage(box, hooks) {
       el('div', { class: 'row' }, [
         button(video ? 'Update my video' : 'Make my video', () => startWork({ kind: 'video' }), { class: `big${done || empty ? '' : ' primary'}`, disabled: busy || empty || done || !hooks.canMake() }),
         project().scenes.length > 1 ? button('Only this scene', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || own || !hooks.canMake() }) : null,
+        done ? button('Compare it with the video AI', () => hooks.compare(), { class: 'big', title: 'In the AI Lab: your files moved, the same scene animated by the video AI, and both together, next to each other' }) : null,
       ].filter(Boolean)),
     );
   }

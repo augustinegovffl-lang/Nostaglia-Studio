@@ -32,6 +32,17 @@ const OWN = {
   sliding: ['feet', 0.06, 3, 0.9], hurry: ['walking', 0.05, 3, 0.8], 'sudden jump': ['walking', 0, 1, 0.9], floating: ['floating', 0.05, 6, 0.6], sinking: ['floating', 0.05, 6, 0.8],
   collision: ['touch', 0.5, 3, 0.8], hidden: ['gone', 0, 1, 0.95], frozen: ['frozen', 0, 1, 0.9],
 };
+// When something new begins in such a scene, in seconds: somebody sets off, does something else, or looks different.
+export function newIn({ things }) {
+  const at = [];
+  for (const { keys, acts, from = 0 } of things) {
+    if (from > 0) at.push(from);
+    keys.forEach((k, i) => { const next = keys[i + 1]; if (next && Math.hypot(next.side - k.side, next.far - k.far) > 0.3) at.push(k.t); });
+    let was = acts;
+    for (const a of acts?.then ?? []) { if (['clip', 'feeling'].some((k) => JSON.stringify(a[k]) !== JSON.stringify(was[k]))) at.push(a.t); was = a; }
+  }
+  return at.sort((a, b) => a - b);
+}
 function ownMeasured(e, item) {
   const moments = e.scenes.reduce((n, x) => n + x.measured.moments, 0);
   const bad = {};

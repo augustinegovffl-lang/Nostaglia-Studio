@@ -15,11 +15,13 @@
 import { inFifties, lettersOf } from '../autopilot/credits.js';
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
-import { CAN_MAKE, limitsFor, whyNotHere } from '../autopilot/guard.js';
+import { CAN_MAKE, limitsFor, settings, whyNotHere } from '../autopilot/guard.js';
 import { newLines, projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
-import { lacksForAi, prepare, shorten } from '../animate/index.js';
+import { lacksForAi, shorten } from '../animate/index.js';
 import { onlyBeginning, secondsOf, TEST_SECONDS } from '../beginning.js';
+import { nameOf as modeName } from '../autopilot/learning.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
+import { OWN, readyForAi, whyNotOwn, whyNotThis } from '../autopilot/own.js';
 import { evidence, leastKnown, tasteVote } from '../autopilot/taste.js';
 import { canDraw } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
@@ -27,8 +29,8 @@ import { CHECKS } from '../inspect/catalogue.js';
 import { inspectionOf, inspectVideo, inWords } from '../inspect/index.js';
 import { BANDS } from '../inspect/score.js';
 import { writerModelDir } from '../local.js';
-import { currentClip, currentPicture, currentSpeech, needsSpeech } from '../media.js';
-import { modeOf, MODES, startIn } from '../modes.js';
+import { currentClip, currentPicture, currentSpeech } from '../media.js';
+import { modeOf, startIn } from '../modes.js';
 import { isNarrated } from '../narration.js';
 import { lengthFor } from '../production/editor.js';
 import { howMany, list } from '../production/words.js';
@@ -63,7 +65,8 @@ async function around(project, mode, wants = {}) {
   const can = (paid ? (VOICED[kind] ?? VOICED.custom).fits.map((name) => voices.find((v) => isEleven(v.name) && v.label.startsWith(`${name},`))).filter(Boolean) : voices.filter((v) => !isEleven(v.name))).map(asVoice);
   const now = project ? voiceNow(project) : null;
   const speaks = can.find((v) => v.voice === now) ?? (now && (paid || !isEleven(now)) ? { name: nameOf(now), voice: now } : can.find((v) => v.voice === spare));
-  return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: voicesInOrder(can, speaks, kind), looks: modeOf(mode)?.looks ?? [], kind, look: wants.options?.look || CAN_MAKE[mode]?.look, lacks: project && isComposite(project.options) ? await lacksForAi() : [] };
+  return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: voicesInOrder(can, speaks, kind), looks: modeOf(mode)?.looks ?? [], kind, look: wants.options?.look || CAN_MAKE[mode]?.look,
+    own: !project && mode === OWN ? { why: whyNotOwn({ who: settings().who, way: 'hybrid', madeUp: true, star: wants.star }) } : null, lacks: project ? isComposite(project.options) && await lacksForAi() : mode === OWN && await lacksForAi() };
 }
 // A finished video can be a minute long, and filming that three times would take hours. So its versions only have its first scenes, unless
 // its end is what is different. A film in one take is one piece, and somebody has said yes to each of its pictures, so it stays whole.
@@ -82,7 +85,7 @@ function whatItTakes(id, { project, mode, look, many }) {
   const [again, needs] = p ? [many - 1, { pictures: p.scenes.length, seconds: p.scenes.reduce((n, s) => n + s.durationSec, 0) }] : [many, TYPICAL];
   const once = p ? 0 : 1;
   // Drawing somebody's own files takes a few minutes at most, and nobody has counted them. Filming them takes long.
-  const minutes = id === 'way' ? roughMinutes({ pictures: 0, seconds: needs.seconds * again, quality: options.quality }) : isFilm(options) || isStage(options) || isComposite(options) ? null : roughMinutes({ pictures: needs.pictures * (shares ? once : again), seconds: needs.seconds * (shares === 'film' ? once : again), quality: options.quality });
+  const minutes = id === 'way' ? roughMinutes({ pictures: 0, seconds: (p ? needs.seconds : TEST_SECONDS) * (many - 1), quality: options.quality }) : isFilm(options) || isStage(options) || isComposite(options) ? null : roughMinutes({ pictures: needs.pictures * (shares ? once : again), seconds: needs.seconds * (shares === 'film' ? once : again), quality: options.quality });
   return { seconds: p ? Math.round(secondsOf(part ? { ...p, exports: [] } : p)) : TEST_SECONDS, part, minutes: minutes && minutes + AROUND };
 }
 const AROUND = 5; // minutes for the voice, joining the versions and looking at them
@@ -97,8 +100,8 @@ function saysAgain(id, project, many) {
   return { name: eleven ? nameOf(voiceNow(project)) : null, credits: inFifties((many - 1) * (writes ? LINE : lettersOf(spokenIn(p)))) };
 }
 // look: the style that somebody chose for a new idea. many: how many versions there will be.
-export async function variablesFor({ mode, project = null, voice = false, look = '', many = MOST }) {
-  const more = await around(project, mode, { voice, options: { look } });
+export async function variablesFor({ mode, project = null, voice = false, look = '', many = MOST, star = null }) {
+  const more = await around(project, mode, { voice, options: { look }, star });
   return Object.entries(VARIABLES).map(([id, { name, about, part }]) => { const not = whyNotVary(id, project, more); return { id, name, about, part, not, takes: not ? null : whatItTakes(id, { project, mode, look, many }), says: project && saysAgain(id, project, many) }; });
 }
 
@@ -112,7 +115,9 @@ export function firstExperiment() {
 
 // ---------- Starting one ----------
 // wants: { mode, variable, idea, base: the id of a finished video, many: 2 or 3, wish, niche, audience, feeling, options, cast, minutes, tries }
-export async function startExperiment(wants, { origin = 'person' } = {}) {
+export async function startExperiment(asked, { origin = 'person' } = {}) {
+  // A new meeting is put together so that it can be animated in all three ways, see autopilot/own.js.
+  const wants = !asked.base && asked.mode === OWN ? { ...asked, way: 'hybrid', madeUp: asked.madeUp === true || settings().madeUp } : asked;
   const { variable, base = null, many = 3 } = wants;
   if (variable === 'way' && wants.madeUp !== true) throw fail('Say first that nobody in this scene is a real person. The video AI never animates a real person.');
   const from = base && (store.getProject(base) ?? (() => { throw fail('This video is not there any more.', 404); })());
@@ -121,11 +126,11 @@ export async function startExperiment(wants, { origin = 'person' } = {}) {
   if (from && !from.scenes?.length) throw fail('This video has no scenes yet.');
   const why = whyNotVary(variable, from, await around(from, mode, wants));
   if (why) throw fail(why, 409);
-  const lacks = from ? null : await whyNotHere(mode, { written: !!openingsFor(wants), wants });
+  const lacks = from ? null : await whyNotHere(mode, { written: !!openingsFor(wants), wants }) ?? (mode === OWN ? whyNotThis({ ...wants, who: settings().who }) : null);
   if (lacks) throw fail(lacks, 409);
   const id = newId();
   const { name } = VARIABLES[variable];
-  const title = `${name}: ${from ? from.title : wants.idea ? storyName(wants.idea) ?? short(wants.idea) : MODES[mode].name}`;
+  const title = `${name}: ${from ? from.title : wants.idea ? storyName(wants.idea) ?? short(wants.idea) : modeName(mode)}`;
   const wish = [wants.niche && `It is about ${plain(wants.niche)}.`, wants.audience && `It is for ${plain(wants.audience)}.`, wants.feeling && `At the end it should feel ${plain(wants.feeling)}.`, wants.wish].filter(Boolean).join(' ').slice(0, 600);
   const kept = { ...wants, mode, wish, many: Math.min(MOST, Math.max(2, Math.round(Number(many)) || 2)), seconds: TEST_SECONDS };
   add('experiments', { id, at: now(), title, wants: kept, variable, state: 'making' });
@@ -211,35 +216,10 @@ const shared = {
       await mend(id, me, { see: seePictures(id, me), most: Math.min(2, wants.tries ?? 2), job: me.job.id, aside: false });
     }
     if (shares === 'film') await me.run(id, { kind: 'video' });
-    if (x.variable === 'way') await sameBeginning(id, me);
+    if (x.variable === 'way') await readyForAi(id, me, { madeUp: wants.madeUp === true });
     return { shares, lines };
   },
 };
-
-// The pictures that every version of a scene of own files begins with, whoever animates it, and the voice, which is the same recording in all of them.
-async function sameBeginning(id, me) {
-  const now = () => store.getProject(id);
-  if (now().scenes.some((s) => needsSpeech(now(), s))) {
-    try {
-      await me.run(id, { kind: 'voice' });
-    } catch (err) {
-      me.check();
-      if (!err.failed) throw err;
-      const { options, ...p } = now();
-      store.saveProject({ ...p, options: { ...options, voice: '' } });
-      me.note('The voice did not work, so nobody speaks in any of the versions.', { level: 'warn' });
-    }
-  }
-  if (now().animate) return;
-  const made = await me.think('Drawing the first pictures for the video AI', async (run, letBy) => {
-    const project = now();
-    await prepare(project, { check: letBy, say: (step) => { run.step = step; }, made: me.job.wants.madeUp === true });
-    return project.animate;
-  });
-  store.saveProject({ ...now(), animate: made });
-  const late = [...new Set(made.parts.filter((p) => !p.n).flatMap((p) => p.words.late))];
-  if (late.length) me.note(`${list(late)} ${late.length === 1 ? 'is' : 'are'} not in the first picture. So the video AI alone has to guess what ${late.length === 1 ? 'that' : 'they'} should look like.`, { level: 'warn' });
-}
 
 // Other first or last lines, by Gemma, or the ones that came with the first experiment. The best ones on paper take part, and the one that is
 // there now is always version A. Lines that the scene has no time for only come when there are no others.

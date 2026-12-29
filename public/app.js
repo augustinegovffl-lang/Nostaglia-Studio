@@ -346,7 +346,7 @@ const openTests = () => testsWindow($('#tests'), {
 });
 for (const id of ['#tests-open', '#tests-go']) $(id).addEventListener('click', openTests);
 // The Autopilot and the AI Lab open each other, but only one of them is open at a time.
-const openLab = (at = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at }); };
+const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
 const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(openProject), lab: openLab }); };
 // What the inspector says about the video that is open.
 const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, load: () => api(`${at}/inspect`), act: (what, body = {}) => api(`${at}/${what}`, { method: 'POST', body }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
@@ -1294,6 +1294,7 @@ const takeAll = (saved) => { project = saved; know(project.scenes); composer.ren
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
+  compare: () => openLab(null, { base: project.id, variable: 'way' }),
   // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
   voicePart(scene) {
     const state = project.shots?.[scene.id] ?? {};

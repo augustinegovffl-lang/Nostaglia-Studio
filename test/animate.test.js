@@ -157,7 +157,7 @@ test('what the video AI may not or can not animate is said before anything begin
   assert.deepEqual([can.way, can.camera], [null, null]);
   assert.match(can.style, /shown as they are/);
   assert.match(can.length, /belongs to the movement/);
-  assert.match(Object.fromEntries((await variablesFor({ mode: 'cartoon' })).map((v) => [v.id, v.not])).way, /Take one of them as the base/);
+  assert.match(Object.fromEntries((await variablesFor({ mode: 'cartoon' })).map((v) => [v.id, v.not])).way, /This is for your own characters/);
   // Exactly one thing is different each time, and nothing is made to find that out.
   const files = fs.readdirSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', own.id), { recursive: true }).length;
   assert.deepEqual(choicesFor('way', own).map((c) => c.label), ['Your own files, moved', 'Animated by the AI', 'Both together']);

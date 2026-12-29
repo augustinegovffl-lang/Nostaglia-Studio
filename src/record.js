@@ -16,6 +16,9 @@ const file = () => path.join(dataDir(), 'record.jsonl');
 const offFile = () => path.join(dataDir(), 'record-off.json');
 const MODE = { story: 'town', star: 'cartoon', nostalgia: 'gaming', scenes: 'scenes' };
 export const modeIn = (p) => p.setup?.base || (p.mode && !p.mode.startsWith('my-') ? p.mode : null) || MODE[p.options?.kind] || 'pov';
+// The same for what somebody likes and what is learned: a scene that they put together from their own files, and one that the AI models made of the same
+// characters, are one kind there.
+export const kindIn = (p) => { const mode = modeIn(p); return mode === 'composite' ? 'scenes' : mode; };
 
 // ---------- Writing it down ----------
 let known = null; // { from, size, events }, what was read last

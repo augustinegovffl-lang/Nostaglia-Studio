@@ -316,7 +316,9 @@ export function opening(e, rules = rulesFor(e.mode)) {
   const [shot] = e.shots ?? [];
   // When the first shot shows something else than its first picture. Of a report from before that was measured, only how much moved is known.
   const alive = !shot ? null : shot.news !== undefined ? shot.news : shot.own >= 6 ? Math.min(1, shot.to) : null;
-  const seen = [cut, alive].filter((v) => v !== null);
+  // Of somebody's own scenes the plan says when something begins, also when hardly anything changes in the picture.
+  const planned = e.own ? e.scenes.flatMap((s) => (s.begins ?? []).map((t) => s.from + t)) : [];
+  const seen = [cut, alive, ...planned].filter((v) => v !== null);
   return { word: e.words ? first : null, change: e.shots || e.cutsKnown ? (seen.length ? Math.min(...seen) : e.seen.seconds) : null, limit: rules.first };
 }
 export { plain as wordsOf };
