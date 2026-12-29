@@ -152,6 +152,16 @@ You watch the versions and choose first. Only then the app shows which one it wo
 
 Nothing is ever deleted by itself. Under **Autopilot**, **Videos**, the page says how much room your videos take. There you can delete the versions of finished experiments that neither you nor the app chose. What was learned from them stays.
 
+## Your taste
+
+Under **Autopilot**, **Your taste** shows what the app believes that you like, for each kind of video by itself, in ten things: camera work, realism, emotional intensity, animation, voice, storytelling, lighting, character appearance, editing speed and the overall style.
+
+- **Where it comes from.** Whenever you judge a finished video, the app writes down what that video was like: its look, how the camera moved, how strong the feelings were, who the main character was, how fast it was cut, how its story was built, and whether its light is warm or cool, bright or dim, which is measured in the file. What you like more often than the others wins. A press for one part of a video ("Say more" in its report has all ten) counts more than a thumb for the whole, and a choice in the AI Lab counts for the one thing that was different. Your words count too: "the voice sounds like a robot" is read as voice, bad. The report shows what was taken from them.
+- **What is done with it.** New videos get the look and the speed that you like at the first sign of it, because that is easy to see and easy to change. The writer is told about light, camera and feelings only when it is clear. Of several ideas those with your kind of main character come first, and in the AI Lab your taste is one more vote. An idea that names its own look, time of day or camera decides that itself. "What happened" of every video of the Autopilot says what it took from your taste.
+- **You have the last word.** Press what you like, and it wins over everything that was counted. Any video can be left out, for example when it was only a test.
+- Cinematic Gaming Nostalgia is shown there too, but its films are made in their own way, so nothing is changed in them yet.
+- It is counting, no AI model is trained (`src/autopilot/taste.js`).
+
 ## Who writes the script
 
 - **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it first thinks of five very different ways to tell a short idea. The best of them become three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. When Gemma has passed its test (see "The report of a video"), a story that nobody would watch to the end is only made when there is no other one: before that, it writes up to two more, and is told what was missing. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned. A story that you replace with a new one stays there too, up to three of them. It comes back as it was, only its pictures and clips have to be made again.
@@ -350,7 +360,7 @@ src/pack.js          Asks the original Python tools of the YouTube agent skill, 
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
                      (autopilot.sqlite). making.js: a video from the idea to the end. ideas.js and sparks.js:
                      where ideas come from. mend.js: repairs. learning.js and feedback.js: what
-                     worked, and what you said. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
+                     worked, and what you said. taste.js: what you like, in ten things. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
 src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), how somebody changes them (points.js), and the test that Gemma takes before its opinion about a story counts (exam.js).
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
@@ -416,7 +426,8 @@ public/              The page (HTML, CSS, plain JS, no build step)
   record-page.js     The window behind "What worked"
   tests-page.js      The window behind "Tests"
   autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video
-  pilot-parts.js     What these three have in common
+  taste-part.js      "Your taste" in the Autopilot's window
+  pilot-parts.js     What these pages have in common
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
@@ -460,6 +471,7 @@ test/                node:test tests
 | GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
 | PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
+| GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |
 | GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
 | GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |

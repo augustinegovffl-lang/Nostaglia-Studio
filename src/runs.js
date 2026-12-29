@@ -18,6 +18,7 @@ import { keepSizes, measureSizes } from './sizes.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
+import { tasteFor } from './autopilot/taste.js';
 import { lessons } from './learn.js';
 import { changeMotion, changePicture, changePlan, linesOnly, plainShots, tonesFor, writeShots } from './writer.js';
 import { beforeOf, lookAt, putRight, toFix } from './review.js';
@@ -669,7 +670,7 @@ async function write(run) {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
       again: project.scenes.length > 0,
       id: project.id, idea, count, options, episode, script, told, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
-      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...(project.wishes ?? []), ...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
+      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...(project.wishes ?? []), ...(script || mine ? [] : tasteFor(modeIn(project), { idea }).wishes), ...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
       watched: !run.auto, // the Autopilot reads its stories itself, and writes down what it thought of them, see autopilot/making.js
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { if (!run.stopping) run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.

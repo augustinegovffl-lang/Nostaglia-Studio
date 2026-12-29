@@ -15,13 +15,14 @@ import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
 import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
 import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
-import { PARTS_ASKED, tell } from './feedback.js';
+import { partsAsked, tell } from './feedback.js';
 import { CAN_MAKE, changeSettings, needsPage, settings, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
 import { letter } from './letter.js';
 import { canMend, faultsOf, toMend } from './mend.js';
 import { deleteSpare, describeRoom } from './room.js';
+import { catchUp, countVideo, describeTaste, state } from './taste.js';
 import { describeTeam } from './team.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -61,6 +62,13 @@ export async function autopilotRoute(m, [a, b], query, read) {
   }
   if (a === 'videos' && m === 'GET') return describeVideos();
   if (a === 'learned' && m === 'GET') return describeLearned();
+  if (a === 'taste' && m === 'GET') { catchUp(); return describeTaste(query.get('mode')); }
+  // What somebody says about their taste themselves, or a video that should not count for it.
+  if (a === 'taste' && m === 'PUT') {
+    const { mode, aspect, choice = null, project, file, counts } = await read();
+    if (project) countVideo(String(project), String(file ?? ''), counts === true); else state(String(mode), String(aspect), choice === null ? null : String(choice));
+    return describeTaste(mode);
+  }
   if (a === 'points' && m === 'GET') return describePoints();
   if (a === 'points' && m === 'PUT') { changePoints(await read()); return describePoints(); }
   if (a === 'room' && m === 'GET') return describeRoom();
@@ -148,7 +156,7 @@ function describeFor(project, file = null) {
   return {
     can: !!film, helpers: canInspect(), file: film?.file ?? null, report: describeInspection(row), team: describeTeam(project, { row, steps: ['video', 'whole'].includes(job?.kind) ? steps : null }), job: job && describeJob(job), // How many scenes a repair would make again. What was found in the story or the voice is not among them.
     mend: row && project.from !== 'lab' ? toMend(project, faultsOf(row)).length : 0,
-    asked: Object.entries(PARTS_ASKED).map(([id, name]) => ({ id, name })), later: project.later?.length ?? 0, long: settings().long, speaks: restBy(project),
+    asked: partsAsked(), later: project.later?.length ?? 0, long: settings().long, speaks: restBy(project),
   };
 }
 export async function projectRoute(m, project, what, query, read) {

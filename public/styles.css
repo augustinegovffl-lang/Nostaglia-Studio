@@ -672,3 +672,19 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .lab-versions .row.tight { gap: 0.3rem 1rem; flex-wrap: wrap; }
 .lab-one .row input { flex: 1; margin: 0; }
 @media (max-width: 900px) { .pilot-now, .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }
+
+/* Your taste */
+.taste > .row { flex-wrap: wrap; margin: 0.6rem 0; }
+.bare { list-style: none; margin: 0; padding: 0; }
+.aspects > li { padding: 0.75rem 0; border-top: 1px solid var(--line); max-width: 900px; }
+.aspects > li > p { margin: 0.3rem 0 0; }
+.aspects .row { flex-wrap: wrap; gap: 0.4rem; margin: 0.45rem 0 0; }
+.aspects .chip { font-size: 0.9rem; }
+.chip.guess { border-style: dashed; border-color: var(--accent); }
+.aspects .used { font-size: 0.92rem; }
+.examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; }
+.examples li { display: flex; gap: 0.75rem; padding: 0.6rem 0; }
+.examples li.off > :is(img, video, .blank) { opacity: 0.35; }
+.examples li > :is(img, video, .blank) { flex: none; width: 60px; height: 106px; aspect-ratio: auto; object-fit: cover; border-radius: 6px; }
+.examples p { margin: 0.15rem 0; }
+.examples .link { width: auto; padding: 0.1rem 0; }
