@@ -107,7 +107,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 **Autopilot** at the top makes videos while you do something else, also overnight. The Mac stays awake by itself as long as there is something to do: leave it plugged in and open, the screen may go dark. Everything stays on the Mac: it can't post anything, and there is no account to connect.
 
 - **Four ways to work.** In **Manual** you decide everything, and it makes only what you ask for. In **Copilot** it thinks up ideas and makes them, and waits for your OK after the idea, the story and the pictures. With the story it says who will speak it and, when that is a voice of your ElevenLabs plan, how many credits it takes. After a no it writes a new one, and the one that you sent back stays beside it, so you can still take it. With the pictures it shows a quick preview, with the voice, the sounds and the words, before anything is filmed. Tap a picture that is wrong, write what should be different, and only that one is painted again. In This Town the preview is the whole film, drawn small. In **Internal Autopilot** it thinks up, makes, checks and repairs videos alone and saves them. **Public Autopilot** is locked, because it isn't built.
-- **What it does for one video:** it looks up what worked and what went wrong before, thinks up ideas from a few words that it draws by itself (a crab, or a key in a closed cinema), compares the best of them with two of the app's own list (an idea that needs a whole group in the picture waits behind the others, because groups are hard to paint), writes, paints, films, checks the finished video, makes only the faulty scenes again, and keeps the better version. Each step is saved, so after a crash, a restart or a stop it goes on where it was. When you make a video yourself, that one comes first. Cinematic Gaming Nostalgia is not one of its kinds, because there you look at the pictures yourself before anything is filmed. In This Town is drawn by the page of the app, so such a video waits while the page is closed, and other videos are made in the meantime.
+- **What it does for one video:** it looks up what worked and what went wrong before, thinks up ideas from a few words that it draws by itself (a crab, or a key in a closed cinema), compares the best of them with two of the app's own list (an idea that needs a whole group in the picture waits behind the others, because groups are hard to paint), writes, paints, films, checks the finished video, makes only the faulty scenes again, and keeps the better version. Each step is saved, so after a crash, a restart or a stop it goes on where it was. When you make a video yourself, that one comes first. Cinematic Gaming Nostalgia is not one of its kinds, because there you look at the pictures yourself before anything is filmed. In This Town is a 3D scene that a browser draws. When no page of the app is open, the app opens a browser without a window for that, see "The Film town look". Only on a Mac where none can do it such a video waits until the page is open, and other videos are made in the meantime.
 - **Every second video is a story that is finished already,** as long as there are some left: those that came with the app, with a plan for every picture (see "Stories that are written already" above). Nobody has to write them, so they are also made when the free writer is missing. With a wish of yours it always writes a new one.
 - **It reads its own story before it paints anything,** like somebody who scrolls through videos. One that is only a list of pictures makes room for another: first one of the two others that were written with it, then the same idea told in another way, then another idea. Of three that nobody would watch it makes the best, and in Copilot you read what it thinks of it. An idea of yours always stays. This needs a writer that has passed its test, see "The report of a video" below.
 - **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again.
@@ -117,6 +117,15 @@ The app writes down everything it makes, in one file in its data folder, `record
 - **What it learned** has a report for every day, what goes wrong most often, which repairs helped, how often you made the story that the app had chosen, and suggestions that you can take over. This is counting: no AI model is trained.
 
 It needs Node 22 or newer, which the install line brings. With an older one the app works as before, without the Autopilot.
+
+## The test of this Mac
+
+Under **Autopilot**, **Test this Mac** is one button. The app then shows on this very Mac what it can do, and writes one report. It takes a good hour in which nobody has to do anything, costs nothing, and your own videos are not touched: the test drives a second copy of the app with a folder and an AI engine of its own.
+
+- **What it does:** it looks at what is installed, and uses every AI tool once. The Autopilot makes a video of 8 seconds by itself. In the middle of painting that copy of the app is ended as in a crash, and in the middle of filming the emergency stop is pressed. Mistakes are put into copies of the finished video on purpose (black, flashes, a picture that stands still, a cut that nobody planned, a zoomed still, no voice, far too quiet), and Gemma is shown the same man twice. One scene is broken, and only that one should be made again. The AI Lab makes two versions with one difference. An opinion is given, the app is closed and opened, and the next video has to begin with it. An In This Town video is made while no page is open, and every browser of this Mac shows how fast it can draw. At last it looks at the memory and the disk, and finds out how sharp this Mac can film.
+- **What comes out** is one line for each part, such as "Crash recovery: works", with what was seen. Files are compared and programs are counted. Nothing is taken from what the app believes about itself.
+- **Save the report for Claude** gives one file for the chat, with the pictures and the video of the test inside and every number behind it. No key, no name and none of your own videos is in it. **Copy it as text** is the short form.
+- A test that was stopped, or that ended because the Mac was shut down, goes on where it was. Whatever breaks off in one part doesn't end the others.
 
 ## The report of a video
 
@@ -151,7 +160,7 @@ Nothing is ever deleted by itself. Under **Autopilot**, **Videos**, the page say
 
 Either way the app reads the script before filming. When it is too short, repeats itself or leaves somebody out, the writer gets it back with what is wrong. A story that stays much too short is not filmed.
 
-Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes drawn by the page itself, so the page has to stay open while the app is filming. The other looks use the AI picture and video models.
+Film town, **Blocky 3D world** and **Cube 3D world** are real 3D scenes. The page draws them, or a browser without a window that the app opens by itself, see "The Film town look". The other looks use the AI picture and video models.
 
 ## Only on this Mac
 
@@ -190,6 +199,7 @@ A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad 
 - **The narrator comes first.** The app records the story, hears when every word is said, and only then films. Movements, cuts, captions and sounds follow the words.
 - **Change this shot** has a list for where, light, who, what they do, face, what they hold, how close, people around them, and the big moment. **Film it another way** asks the director for another idea, and **See it move** films one line.
 - **Episode settings** hold the numbers every new video starts with: about 70 seconds (65 to 75), 190 to 220 words, 15 to 25 camera shots, 4 to 6 funny moments, a high voice at 210 words a minute, and 1080×1920 at 30 pictures a second. Change them for all future videos in the new video form, or for one video on its own page. **Back to the standard** brings these numbers back.
+- **Nobody has to leave the page open.** The pictures are drawn by a browser, because that can use the graphics chip. When the page is closed, the app opens one without a window: Chrome, Edge, Brave, Chromium or Vivaldi if one is installed, or the engine of Safari that every Mac has inside. It has a folder of its own, so nothing of your own browser is used, and it is closed when nothing is left to draw. The app finds out which one can do it, takes the fastest, and from then on always draws that way. Until one has worked, or when none does, the page has to stay open, and the app says so.
 - There is no music unless you add some.
 
 ## Cinematic Gaming Nostalgia
@@ -345,6 +355,8 @@ src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and 
 src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), how somebody changes them (points.js), and the test that Gemma takes before its opinion about a story counts (exam.js).
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
 src/lab/             The AI Lab: what can be varied, the copies, how versions are compared, and the first experiment
+src/mactest/         The test of this Mac. stations.js: what is tried. second.js: the second copy of the app. faults.js: the mistakes that are put in.
+                     index.js: runs it, stops it, goes on. report.js: the file and the text
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
 src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints
@@ -385,7 +397,9 @@ src/sounds.js        Piano tune and the sounds of the big moments, all made in c
 src/comfy.js         Sends picture and clip jobs to ComfyUI
 src/local.js         Finds the AI tools, starts and stops ComfyUI
 src/media.js         Versions of each picture and clip, and what needs making again
-src/draw.js          Receives the 3D shots that the page draws, and saves them as clips
+src/draw.js          Receives the 3D shots that a page draws, and saves them as clips
+src/drawer.js        Opens a browser without a window that draws them while no page is open: which one can do it here, and what happens when it
+                     falls over. scripts/drawer-webkit.js does that with the engine of Safari
 src/film.js          Joins clips, voice, captions and music with FFmpeg
 src/storyboard.js    Options, prompts, validation and the built-in template
 src/budget.js        Estimates, hard cap, approvals, spend ledger
@@ -408,7 +422,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
   stage-words.js     Every choice a 3D shot can use, and its validation
-  blocks.js          Shot previews, and drawing shots for the video
+  blocks.js          Shot previews, and drawing shots for the video. drawer.html: the page without a window that only draws
   vendor/            three.js r188 (MIT licence) and the Montserrat font (SIL Open Font License)
 mac/                 Installer and the Desktop icon's launcher
 config/budget.json   Hard cap, prices, paid-generation switch
@@ -446,6 +460,7 @@ test/                node:test tests
 | GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
 | PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
+| GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
 | GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |
 | GET / POST | `/api/projects/:id/inspect` | The report of a video, or a new check. POST `/api/projects/:id/repair` repairs what it found, and PUT `/api/projects/:id/feedback` takes `{ liked, rating, words, parts }` |

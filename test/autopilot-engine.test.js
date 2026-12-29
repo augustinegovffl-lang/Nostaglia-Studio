@@ -273,6 +273,21 @@ test('the emergency stop ends everything at once, survives closing the app, and 
   log.length = 0;
 });
 
+test('whoever starts it again while the emergency stop is still ending the work finds that work going on', async () => {
+  let started = 0;
+  // It takes a moment until everything has ended, like a program that has to be closed.
+  does = { film: (me) => new Promise((resolve, reject) => { started += 1; const look = setInterval(() => { try { me.check(); } catch (err) { clearInterval(look); setTimeout(() => reject(err), 40); } }, 2); }) };
+  const id = engine.addJob({ kind: 'piece', title: 'Quick' });
+  await until(() => started);
+  await engine.stopEverything();
+  assert.equal(job(id).state, 'working');
+  does = {};
+  engine.turnOn(true);
+  await stateIs(id, 'done');
+  engine.turnOn(false);
+  log.length = 0;
+});
+
 test('a paused job waits for a person, and a stopped one is over', async () => {
   does = { film: (me) => new Promise((resolve, reject) => { const look = setInterval(() => { try { me.check(); } catch (err) { clearInterval(look); reject(err); } }, 2); }) };
   const id = engine.addJob({ kind: 'piece', title: 'Paused' });

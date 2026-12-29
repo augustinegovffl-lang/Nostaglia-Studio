@@ -140,6 +140,8 @@ export async function drawWhile(busy, api) {
       } catch (err) {
         if (err.fromServer) continue; // stopped, or another page took over
         console.error(err);
+        big?.close(); // whatever is wrong with it, the next shot gets a new one
+        big = null;
         await api(`/api/draw/${job.id}/failed?page=${page}`, { method: 'POST', body: { message: err.message } });
       }
     }
@@ -159,6 +161,7 @@ async function drawShot({ canvas, begin, measure, draw }, job, api) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
       draw(i, job);
+      if (canvas.getContext('webgl2')?.isContextLost()) throw new Error('the graphics chip has let go of it'); // it would be black
       pictures.push(await new Promise((resolve, reject) => {
         canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), type, 0.95);
       }));

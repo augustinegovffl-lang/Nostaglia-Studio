@@ -271,7 +271,7 @@ test('every second video is a story that is finished already, in the look that i
   };
   const [toys] = finishedIdeas('cinematic');
   const { p, gave, asked } = await upTo('story');
-  assert.deepEqual([gave.idea, p.idea, p.options.look, p.script?.by, p.scenes.length + p.later.length], [toys.text, toys.text, 'film3d', undefined, 6]);
+  assert.deepEqual([gave.idea, p.idea, p.options.look, p.script?.by, p.scenes.length + p.later.length], [toys.text, toys.text, 'film3d', 'app', 6]);
   assert.match(gave.why, /^Its story is finished already\./);
   assert.ok(gave.ideas.length > 3 && !asked.some((q) => /Write the plan, and then/.test(q)), 'the other ideas are there to choose from, and no story was written');
   // The next one is thought up here, and so is every one that somebody has a wish for.

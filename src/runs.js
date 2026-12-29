@@ -716,7 +716,7 @@ async function write(run) {
       p.options.place ||= written.people;
       written.people = '';
     }
-    if (written.by) p.script = { by: written.by, costUsd: (p.script?.costUsd || 0) + written.costUsd, ...(script && { lines: script }) };
+    if (written.by || written.ready) p.script = { by: written.by ?? 'app', costUsd: (p.script?.costUsd || 0) + (written.costUsd ?? 0), ...(script && { lines: script }) };
     if (story) p.toned = false;
     delete p.spare; // nobody has said a word of it, so the best free voice may step in
     if (told && written.by) p.drafts.is = run.draft; else if (written.drafts?.length > 1) p.drafts = { is: 0, all: written.drafts }; else if (!told) delete p.drafts;

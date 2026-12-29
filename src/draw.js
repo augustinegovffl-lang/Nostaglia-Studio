@@ -1,8 +1,10 @@
-// 3D shots are drawn by the app's own page, because the browser can use the Mac's graphics chip.
+// 3D shots are drawn by a page of the app, because the browser can use the Mac's graphics chip: by one that the app opens itself in a browser
+// without a window, see drawer.js, or by the one that somebody has open.
 // The page asks for a shot, sends its frames as JPEGs, or as PNGs when every colour has to stay exactly as it is, and FFmpeg turns them
 // into a clip here.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { drawerDrew, drawerFailed, drawerIsOpen, drawsAlone, isDrawer, knowsDrawing, openDrawer } from './drawer.js';
 import { atMost } from './ends.js';
 import { newId } from './storage.js';
 import { FILM, videoCodec } from './film.js';
@@ -25,6 +27,9 @@ const problem = (status, message) => Object.assign(new Error(message), { status 
 const GONE_MS = 5 * 60 * 1000;
 export const pageAsks = () => { asked = Date.now(); };
 export const pageIsOpen = () => Date.now() - asked < GONE_MS;
+// Whether a 3D film can be made right now.
+export const canDraw = () => pageIsOpen() || drawsAlone() !== 'no';
+const ALONE_MS = () => Number(process.env.NOSTALGIA_DRAWER_AFTER_MS) || 6000; // an open page takes a shot right away
 
 // Draw one shot. shot: { stage, cast, look, seconds }, or for the film look { episode, first, frames, width, height, fps, ... }
 // from src/town-episode.js, or for a meeting { encounter, encounterKey, frames, width, height, fps, ... } from src/encounter/film.js.
@@ -42,7 +47,9 @@ export async function drawClip({ measured = null, ...shot }, target, { check, on
       job.timer = setInterval(() => {
         try {
           check();
-          if (Date.now() - job.seen > GIVE_UP_MS()) throw Object.assign(new Error('The shots are drawn by this page, so it has to stay open.'), { page: true });
+          const quiet = Date.now() - job.seen;
+          if (!drawerIsOpen() && (job.page ? quiet > job.handover : drawsAlone() === 'yes' || quiet > ALONE_MS())) openDrawer(); // the page may have fallen asleep in the middle of it
+          if (quiet > GIVE_UP_MS()) throw Object.assign(new Error('The shots are drawn by this page, so it has to stay open.'), { page: true });
         } catch (err) {
           reject(err);
         }
@@ -59,10 +66,12 @@ export async function drawClip({ measured = null, ...shot }, target, { check, on
   }
 }
 
-function offer(page) {
+function offer(page, alone) {
   if (job?.got === job?.frames) return null; // nothing to draw, or FFmpeg is saving the last frames
+  if (alone && !isDrawer(page)) return null; // it was closed while it waited
+  if (!alone && (!job.page || isDrawer(job.page)) && drawsAlone() === 'yes') return null; // the app does it itself, and the open page has its hands free
   if ((job.page && job.page !== page && Date.now() - job.seen < job.handover)) return null;
-  Object.assign(job, { page, seen: Date.now(), got: 0 });
+  Object.assign(job, { page, seen: Date.now(), got: 0, first: null });
   // Always from the first frame, also when a page was reloaded halfway.
   job.ffmpeg?.kill('SIGKILL');
   const fps = String(job.public.fps);
@@ -75,7 +84,10 @@ function offer(page) {
   ffmpeg.on('error', mine.reject);
   ffmpeg.on('close', (code) => {
     if (mine.ffmpeg !== ffmpeg) return;
-    if (code === 0 && mine.got === mine.frames) mine.resolve();
+    if (code === 0 && mine.got === mine.frames) {
+      if (mine.first && mine.got > mine.first.got) drawerDrew(mine.page, { pictures: mine.got - mine.first.got, seconds: (mine.seen - mine.first.at) / 1000, width: mine.public.width, height: mine.public.height });
+      mine.resolve();
+    }
     else if (ffmpeg.late && !mine.again) {
       // It hung, which happens once in a few thousand times. The shot is drawn once more.
       Object.assign(mine, { again: true, got: 0, page: null, ffmpeg: null, seen: Date.now() });
@@ -88,10 +100,11 @@ function offer(page) {
 }
 
 // The page's question "is there anything to draw?". It is answered as soon as there is.
-// gone: a signal for when the page closes while it waits, so that no shot is given to a page that isn't there.
-export async function nextDrawing(page, gone) {
-  pageAsks();
-  const found = offer(page);
+// gone: a signal for when the page closes while it waits, so that no shot is given to a page that isn't there. alone: it is the page that
+// the app has opened itself, so nobody looks at it.
+export async function nextDrawing(page, gone, { alone = false } = {}) {
+  if (!alone) pageAsks();
+  const found = offer(page, alone);
   if (found) return found;
   await new Promise((resolve) => {
     const done = () => {
@@ -105,13 +118,14 @@ export async function nextDrawing(page, gone) {
     gone?.addEventListener('abort', done);
     waiting.push(done);
   });
-  return gone?.aborted ? null : offer(page);
+  return gone?.aborted ? null : offer(page, alone);
 }
 
 export async function takeFrames({ id, page, from, count, bytes }) {
   if (!job || job.id !== id || job.page !== page || job.got !== from || from + count > job.frames || !(count > 0)) throw problem(409, 'That shot is no longer being drawn.');
   job.got += count;
   job.seen = Date.now();
+  job.first ??= { at: job.seen, got: job.got }; // how fast it draws is counted from here on, without the time that the town takes to stand
   job.onProgress(job.got / job.frames);
   const { ffmpeg, frames, got } = job;
   if (!ffmpeg.stdin.write(bytes)) {
@@ -145,13 +159,19 @@ export function takeMeasured({ id, page, facts }) {
 }
 
 export function drawingFailed({ id, page, message }) {
-  if (job?.id === id && job.page === page) job.reject(new Error(`The browser could not draw this shot (${String(message).slice(0, 200)}). Try opening the app in Chrome or Safari.`));
+  if (job?.id !== id || job.page !== page || drawerFailed(page, String(message).slice(0, 200))) return;
+  job.reject(new Error(`The browser could not draw this shot (${String(message).slice(0, 200)}). Try opening the app in Chrome or Safari.`));
 }
 
 // The page was closed or reloaded, so another one can go on right away.
-export function pageLeft(page) {
-  asked = 0; // another one that is still open says so in a moment
+export function pageLeft(page, { alone = false } = {}) {
+  if (!alone) asked = 0; // another one that is still open says so in a moment
   if (job?.page !== page) return;
   job.page = null;
   for (const wake of waiting.splice(0)) wake();
 }
+knowsDrawing({
+  // The next browser gets its own time, and an open page may take the shot when there is none.
+  gone: (page) => { if (!job) return; if (drawsAlone() !== 'no') job.seen = Date.now(); if (page && job.page === page) job.page = null; for (const wake of waiting.splice(0)) wake(); },
+  seen: (page) => (page !== null && job?.page === page && job.got < job.frames ? job.seen : null),
+});

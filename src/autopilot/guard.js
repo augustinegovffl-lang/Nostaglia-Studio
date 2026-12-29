@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { TEST_SECONDS } from '../beginning.js';
 import { claudeStatus, claudeWrites } from '../claude.js';
+import { drawsAlone } from '../drawer.js';
 import { engineStatus } from '../local.js';
 import { swapUsed, usedMemory } from '../memory.js';
 import { dataDir } from '../storage.js';
@@ -69,9 +70,11 @@ export function changeSettings(change) {
   setSetting('settings', next);
   return next;
 }
-// The kinds of video that it can make without a person. page: its pictures are drawn by the open page of the app. look: the style of a new one
+// The kinds of video that it can make without a person. page: its pictures are drawn by a page and not painted, see draw.js. look: the style of a new one
 // when nobody chose another. The others have a usual one of their own, see modes.js.
 export const CAN_MAKE = { cartoon: {}, cinematic: {}, pov: {}, town: { page: true, look: 'town' } };
+// Whether somebody has to leave the page open for it. Once the app has shown that it can draw by itself, nobody has to.
+export const needsPage = (mode) => CAN_MAKE[mode]?.page === true && drawsAlone() !== 'yes';
 
 // What this Mac needs for such a video and doesn't have, in one sentence, or null. written: its story is there already, so nobody writes one.
 // This is said before anything begins, or somebody would wait for an hour and then read that a story did not hold up.

@@ -108,14 +108,17 @@ export function findingsIn(e, { story = null } = {}) {
   const black = dark.filter((p) => p.to - p.from > 0.8 && !toldDark(p));
   answers.black = black.length ? found(black.map((p) => item(p.from, `Hardly anything can be seen from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to, long: p.to - p.from, since: p.from - (sceneAt(p.from)?.from ?? 0) < 0.4 ? 'start' : 'later' })), 0.95)
     : fine(0.97, dark.length ? `It is dark for a moment at ${dark.map((p) => time(p.from)).join(' and ')} seconds.` : null);
-  const bright = seen.flashes.filter((at) => !near(seen.cuts, at, 0.15) && !near(e.changes ?? [], at, 0.4));
+  // At a cut that was planned, and while one picture melts into another, the light may change as it likes. A strong flash looks like a sudden
+  // cut as well, to FFmpeg and to what follows the camera. But after it the old picture is back, so there it is a flash and no cut.
+  const sudden = e.sudden ?? [];
+  const meant = seen.cuts.filter((c) => !seen.jumps.includes(c));
+  const bright = seen.flashes.filter((at) => !near(meant, at, 0.15) && !near((e.changes ?? []).filter((c) => !sudden.includes(c)), at, 0.4));
   const flashes = e.town ? flickers(bright) : bright;
   answers.flash = flashes.length ? found(flashes.map((at) => item(at, `It flashes at ${time(at)} seconds.`)), 0.8) : fine(0.9);
-  const jumps = seen.jumps.map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
+  const jumps = seen.jumps.filter((at) => !near(bright, at, 0.15)).map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
   // In a film without cuts, or right inside of a scene, a picture that melts into another one is a break that nobody planned.
   // Where nobody knows the planned cuts, a sudden one is taken for one of them.
-  const sudden = e.sudden ?? [];
-  const melts = (e.changes ?? []).filter((at) => (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
+  const melts = (e.changes ?? []).filter((at) => !(sudden.includes(at) && near(bright, at, 0.15)) && (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
   const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture ${sudden.includes(at) ? 'suddenly is' : 'melts into'} a different one${e.oneTake ? ', although this film is one long take' : sudden.includes(at) ? ', where no cut was planned' : ', without a cut'}.`));
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
   const drifts = scenes.filter((s) => s.seen && !s.still && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));

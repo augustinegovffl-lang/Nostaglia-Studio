@@ -26,7 +26,7 @@ for look in job["looks"]:
     if n == known.get("fails"):
         raise SystemExit("not enough memory")
     time.sleep(known.get("slow", 0))
-    scene = known["scenes"][n]
+    scene = known.get("by", {}).get(look["id"]) or known["scenes"][n]  # "by": the answer to one certain look
     for ask in look["asks"]:
         living = ask["id"] == "living"
         answer = json.dumps(scene["living"]) if living else scene.get("face", "Yes.") if ask["id"] == "face" else scene["things"][int(ask["id"].split(" ")[1])]

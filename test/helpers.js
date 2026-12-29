@@ -20,6 +20,7 @@ export function sandbox(budget = {}) {
   process.env.NOSTALGIA_DATA_DIR = path.join(dir, 'data');
   process.env.NOSTALGIA_BUDGET_CONFIG = config;
   process.env.NOSTALGIA_PRESET ??= 'ultrafast';
+  process.env.NOSTALGIA_DRAWER ??= 'off'; // no browser is opened, except where a test asks for one
   return dir;
 }
 

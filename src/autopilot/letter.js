@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { describeDrawer } from '../drawer.js';
 import { result as examResult } from '../inspect/exam.js';
 import { describeInspection, inspectionOf } from '../inspect/index.js';
 import { describeExperiment } from '../lab/index.js';
@@ -29,7 +30,7 @@ export function versionIn(text) {
   const [, commit, day] = /^([0-9a-f]{7,40}) (\d{4}-\d{2}-\d{2})\s*$/.exec(text) ?? [];
   return commit ? `${commit} of ${day}` : 'not known';
 }
-const version = () => { try { return versionIn(fs.readFileSync(new URL('../version.txt', import.meta.url), 'utf8')); } catch { return 'not known'; } };
+export const version = () => { try { return versionIn(fs.readFileSync(new URL('../version.txt', import.meta.url), 'utf8')); } catch { return 'not known'; } };
 const systemName = () => new Promise((resolve) => {
   if (process.platform !== 'darwin') { resolve(`${os.type()} ${os.release()}`); return; }
   execFile('/usr/bin/sw_vers', ['-productVersion'], { timeout: 4000 }, (err, out) => resolve(`macOS ${err ? os.release() : out.trim()}`));
@@ -38,6 +39,11 @@ const systemName = () => new Promise((resolve) => {
 const numbers = (list) => Object.entries(list).map(([id, n]) => `${id} ${n}`).join(', ');
 // How Gemma did in its test with known stories, and the limits that came out of it. With them somebody can tell from far away whether it judges well here.
 const testOf = () => { const t = canRemember() && isThere() && examResult(); return t ? ` In its test with known stories it noticed ${t.counted.found} of ${t.counted.bad} bad ones and was wrong about ${t.counted.wrong} of ${t.counted.good} good ones${t.answers.some((a) => a.times) ? `, with ${t.answers.filter((a) => a.times && a.right).length} of ${t.answers.filter((a) => a.times).length} that were judged here right, each counted ${t.answers.find((a) => a.times).times} times` : ''} (limits: ${numbers(Object.fromEntries(Object.entries(t.rules).map(([id, r]) => [id, r.limit]))) || 'none'}).` : ''; };
+// Whether In This Town can be drawn here while no page is open, and by which browser.
+const drawing = () => {
+  const tried = describeDrawer().filter((w) => w.at);
+  return tried.length ? `The town without an open page: ${tried.map((w) => `${w.name} ${w.drew ? `can, ${w.drew.each} pictures a second in ${w.drew.width}x${w.drew.height}` : w.ok ? 'was opened, and has not finished a scene yet' : `can't (${w.why})`}`).join('; ')}.` : '';
+};
 async function aboutHere() {
   const mac = await macNow();
   const pilot = () => {
@@ -52,6 +58,7 @@ async function aboutHere() {
     `${os.cpus()[0]?.model.trim() ?? os.arch()}, ${Math.round(mac.total / GB)} GB, ${await systemName()}, Node ${process.versions.node}. Memory: ${(mac.used / GB).toFixed(1)} GB in use${mac.pressure ? ` (${mac.pressure})` : ''}${mac.swap ? `, ${(mac.swap / GB).toFixed(1)} GB swapped out` : ''}. Disk: ${Math.floor(mac.free / GB)} GB free.${mac.plugged === false ? ' On battery.' : ''}`,
     `${canRemember() ? pilot() : 'The Autopilot needs a newer version of Node.'} ${writerModelDir() ? `Gemma is there.${testOf()}` : 'Gemma is not there.'}`,
     took.length ? `Usual times here: ${took.join(', ')}.` : 'Nothing was painted or filmed here yet.',
+    drawing(),
   ];
 }
 
