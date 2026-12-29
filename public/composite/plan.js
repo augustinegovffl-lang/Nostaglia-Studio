@@ -106,7 +106,8 @@ export function placeNew(scene, asset, { aspect = 9 / 16, name } = {}) {
   // About as large as one would look at them: a bit more than a third of the picture, but standing on ground that can be seen.
   const wanted = Math.max(highAt(view, tall, 1) / 0.38, highAt(view, wide, 1) / aspect / 0.55) + deep / 2;
   const least = toGround(view, 0.5, 0.95, aspect).far + deep / 2;
-  const most = toGround(view, 0.5, Math.min(0.97, view.horizon + 0.12), aspect).far + deep;
+  // Not almost at the horizon, unless it is so wide that it needs the room.
+  const most = Math.max(toGround(view, 0.5, Math.min(0.97, view.horizon + 0.12), aspect).far + deep, highAt(view, wide, 1) / aspect / 0.9 + deep / 2);
   const far = clamp(wanted, least, Math.max(least, most));
   // Beside whoever is there already, and as far as it goes with all of itself in the picture.
   const taken = scene.things.map((t) => ({ side: t.keys[0].side, half: t.tall * 0.2 }));

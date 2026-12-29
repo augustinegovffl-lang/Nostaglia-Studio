@@ -20,14 +20,17 @@ export function readPlace({ data, width, height }) {
     for (let y = b; y <= d; y += 1) for (let x = a; x <= c; x += 1) { for (let k = 0; k < 3; k += 1) sum[k] += light[(y * width + x) * 3 + k]; n += 1; }
     return sum.map((v) => v / Math.max(1, n));
   };
-  // Where most of the light comes from: the middle of the brightest twentieth of the picture.
+  // Where most of the light comes from: the middle of what is brighter than nine tenths of the picture, the brightest most of all. A small sun counts
+  // as much as a wide glow.
   const all = Array.from({ length: width * height }, (_, i) => bright([light[i * 3], light[i * 3 + 1], light[i * 3 + 2]]));
   const order = [...all].sort((a, b) => b - a);
-  const line = order[Math.floor(order.length * 0.05)];
+  const line = order[Math.floor(order.length * 0.1)];
   let [sx, sy, n] = [0, 0, 0];
-  all.forEach((v, i) => { if (v >= line) { sx += i % width; sy += Math.floor(i / width); n += 1; } });
+  all.forEach((v, i) => { const more = v - line; if (more > 0) { sx += ((i % width) + 0.5) * more; sy += (Math.floor(i / width) + 0.5) * more; n += more; } });
+  const top = order.slice(0, Math.max(1, Math.round(order.length * 0.03)));
   const middle = order[Math.floor(order.length / 2)];
-  return { part, mean: part(0, 0, 1, 1), lamp: { x: sx / n / width, y: sy / n / height, much: clamp((line / Math.max(1e-4, middle) - 1.5) / 6) } };
+  const lamp = n > 1e-6 ? { x: sx / n / width, y: sy / n / height } : { x: 0.5, y: 0.1 }; // the same everywhere: light from above
+  return { part, mean: part(0, 0, 1, 1), lamp: { ...lamp, much: clamp((top.reduce((s, v) => s + v, 0) / top.length / Math.max(1e-4, middle) - 1.5) / 6) } };
 }
 
 // Where the ground seems to end in a picture: the line, all across, at which most changes from above to below. A guess that somebody can move.
