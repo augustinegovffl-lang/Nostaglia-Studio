@@ -79,8 +79,15 @@ let drawing = false;
 // When the page is closed or loaded again, the next one can take over right away.
 window.addEventListener('pagehide', () => { if (drawing) navigator.sendBeacon(`/api/draw/left?page=${page}`, new Blob(['{}'], { type: 'application/json' })); });
 
-// Something that can draw any picture of a job: the whole episode in the film look, or the stage of the older 3D looks.
+// Something that can draw any picture of a job: the whole episode in the film look, a meeting seen through the viewer's own eyes, or the
+// stage of the older 3D looks.
 async function openStudio(job) {
+  if (job.encounter) {
+    const { createEncounter } = await import('./encounter/encounter.js');
+    const canvas = newCanvas();
+    const meeting = await createEncounter(canvas, job.encounter, { width: job.width, height: job.height });
+    return { canvas, draw: (i, { times, fps, mode, passes, shutter }) => meeting.draw(times ? times[i] : i / fps, { mode, passes, shutter }), close: () => meeting.close() };
+  }
   if (job.episode) {
     const { canvas, episode } = await openEpisode(job.episode, job);
     return { canvas, draw: (i, now) => episode.draw(now.first + i, now), close: () => episode.close() };
@@ -89,7 +96,7 @@ async function openStudio(job) {
   const stage = createStage(canvas, { theme: job.look, width: job.width, height: job.height });
   return { canvas, begin: (now) => stage.show(now.stage, now.cast, now.seconds), draw: (i, now) => stage.draw(i / now.fps), close: () => stage.close() };
 }
-const studioKey = (job) => (job.episode ? `${job.episodeKey} ${job.width}` : job.look);
+const studioKey = (job) => (job.encounter ? `${job.encounterKey} ${job.width}` : job.episode ? `${job.episodeKey} ${job.width}` : job.look);
 
 // Runs while a video is being made. Waiting happens on the server, because browsers slow down timers in hidden tabs.
 export async function drawWhile(busy, api) {
@@ -122,17 +129,18 @@ export async function drawWhile(busy, api) {
 
 async function drawShot({ canvas, begin, draw }, job, api) {
   begin?.(job);
+  const type = job.png ? 'image/png' : 'image/jpeg';
   let sending = null;
   for (let from = 0; from < job.frames; from += BATCH) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
       draw(i, job);
       pictures.push(await new Promise((resolve, reject) => {
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), 'image/jpeg', 0.95);
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), type, 0.95);
       }));
     }
     await sending; // send one batch while drawing the next
-    sending = api(`/api/draw/${job.id}/frames?page=${page}&from=${from}&count=${pictures.length}`, { method: 'POST', raw: new Blob(pictures), type: 'image/jpeg' });
+    sending = api(`/api/draw/${job.id}/frames?page=${page}&from=${from}&count=${pictures.length}`, { method: 'POST', raw: new Blob(pictures), type });
     sending.catch(() => {}); // reported by the await above or below
   }
   await sending;

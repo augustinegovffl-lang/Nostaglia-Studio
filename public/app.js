@@ -1,6 +1,7 @@
 // Nostalgia Studio front end. Plain JS, no build step.
 import { drawWhile, preview, readyPreview, readyStills, takeStills } from './blocks.js';
 import { $, el } from './dom.js';
+import { meetingPanel } from './meeting-page.js';
 import { aboutStory, inShort, settingsPanel, shotChoices } from './episode-page.js';
 import { actsByItself, assetBox, modeCards, saveBox, setupInShort, setupPanel, voiceGroups } from './mode-page.js';
 import { libraryPanel } from './library-page.js';
@@ -885,6 +886,7 @@ function refresh() {
   showSpeaker(busy);
   $('#pitch').closest('label').hidden = actsByItself(project.options.voice);
   if (project.options.kind === 'nostalgia') references.refresh(busy);
+  meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
   if (projectIsFilm()) refreshFilm(busy);
@@ -905,7 +907,7 @@ function refresh() {
 let folded = null; // the video whose rest was folded
 function foldRest() {
   const rest = $('#rest');
-  const own = !!project.oneTake;
+  const own = !!project.oneTake || !!project.meeting?.on;
   rest.classList.toggle('card', own);
   rest.classList.toggle('begins', !!project.inOneTake && !own);
   if (!own) { rest.open = true; folded = null; } else if (project.toApprove?.length || project.waiting) rest.open = true;
@@ -950,7 +952,7 @@ function refreshOneTake(busy, clips, video) {
   const [first, second] = [$('#make'), $('#make-pictures')];
   const begins = !project.oneTake;
   $('#parts-title').textContent = begins ? 'The first picture' : 'Your shots';
-  $('#actions').hidden = busy || project.toApprove?.length > 0 || (!begins && !clips && (project.exports || []).some((x) => x.film && x.key === project.filmKey));
+  $('#actions').hidden = busy || project.toApprove?.length > 0 || (project.meeting?.on && begins) || (!begins && !clips && (project.exports || []).some((x) => x.film && x.key === project.filmKey));
   $('#todo').textContent = begins ? 'Your story is written. The app makes one picture first. When you like it, the whole film grows out of it.'
     : 'The older way makes one clip for every picture and joins them. People and places can change from clip to clip.';
   first.textContent = begins ? 'Make the first picture' : 'Make a video the older way';
@@ -958,8 +960,9 @@ function refreshOneTake(busy, clips, video) {
   first.classList.toggle('primary', begins);
   first.disabled = busy || !canMake();
   second.hidden = true;
-  const file = project.oneTake?.finished ?? null;
-  renderFilm((project.exports || []).find((x) => x.file === file) ?? video);
+  const file = project.meeting?.on ? null : project.oneTake?.finished ?? null;
+  // What was made of a meeting is shown in its own panel.
+  renderFilm((project.exports || []).find((x) => x.file === file) ?? (video?.meeting ? (project.exports || []).find((x) => x.film && !x.meeting) : video));
   // It appears above the panel, so somebody who waited for it further down has to be brought there.
   if (file && lastFinished?.id === project.id && lastFinished.file !== file) $('#film').scrollIntoView({ block: 'start' });
   lastFinished = { id: project.id, file };
@@ -1037,7 +1040,7 @@ function renderFilm(video, full) {
   filmChange?.show(true, isActive(myRun()));
   $('#film').hidden = !video;
   // While a film in one take is being made, an earlier video is only kept at hand.
-  const earlier = !!project.oneTake && !project.oneTake.finished;
+  const earlier = !!project.meeting?.on || (!!project.oneTake && !project.oneTake.finished);
   const now = video && JSON.stringify([video.url, project.verdict, voiceWaits(video), earlier]);
   if (!video || shownFilm === now) return;
   shownFilm = now;
@@ -1149,6 +1152,10 @@ function showChecked() {
   const said = [counts.kept && `you kept ${counts.kept}`, counts.wrong && `${counts.wrong} ${counts.wrong === 1 ? 'needs' : 'need'} fixing`, counts.again && `${counts.again} ${counts.again === 1 ? 'was' : 'were'} made again and can be compared`].filter(Boolean).join(', ');
   checked.textContent = `${said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.'} ${gemmaSays(project.review)}`.trim();
 }
+const meeting = meetingPanel($('#meeting'), {
+  project: () => project, run: () => myRun(), fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
+  spoken: () => ({ connected: !!spoken?.ready && !spoken.onlyHere }),
+});
 const oneTake = takePanel($('#take'), {
   project: () => project, run: () => myRun(), versions: (busy) => versionPicker(project.scenes[0], 'picture', project.shots[project.scenes[0].id]?.pictures || [], busy),
   fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,

@@ -1106,6 +1106,23 @@
     ]
    }
   },
+  "starter": {
+   "file": "starter.flac",
+   "what": "a starter turns over an engine that doesn't catch",
+   "kind": "hit",
+   "seconds": 1.52,
+   "hit": 0.03,
+   "from": {
+    "freesound": 401558,
+    "title": "SFX_Car_Engine_Outside_Start.wav",
+    "by": "GiocoSound",
+    "cut": [
+     0.08,
+     0.48
+    ],
+    "made": "the part before the engine catches, stroke after stroke"
+   }
+  },
   "switch": {
    "file": "switch.flac",
    "what": "a big light switch",

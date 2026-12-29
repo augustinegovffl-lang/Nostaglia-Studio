@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
-import { canCopyFour, canEndOnPicture, CLIP_SIZES, clipGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
+import { canCopyFour, canEndOnPicture, canFollow, CLIP_SIZES, clipGraph, followGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
 import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy, workClock } from './local.js';
 import { drawClip } from './draw.js';
@@ -46,7 +46,11 @@ import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.j
 import { readDirection, reactionAt } from '../public/scene-words.js';
 import { inWords } from '../public/review-words.js';
 import { canListen, dressClip, listen, ownKey } from './own.js';
-import { canPerform } from './elevenlabs.js';
+import { canPerform, perform as sayWith } from './elevenlabs.js';
+import { bringAddon, megabytes } from './encounter/addons.js';
+import { checkMeeting, filmMeeting, missingPictures, paintMeeting, SIZES, soundMeeting } from './encounter/film.js';
+import { onlyWords } from './encounter/sound.js';
+import { piecesOf } from './encounter/story.js';
 import { onlyHere } from './alone.js';
 import { corrected, made as writeDown, modeIn, toldTo } from './record.js';
 
@@ -55,7 +59,8 @@ class Stopped extends Error {}
 // preview: a small, quick version of the whole video, for the film look only. take: one part of a film in one take, see src/one-take.js,
 // whose id comes as sceneId. fix: everything that somebody noted in the review, and then the video once more. sheet: the clean picture of
 // a character or a place, whose id comes as sceneId. look: the second pair of eyes goes through the scenes, see src/eyes.js.
-const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look'];
+// meeting: one step of a meeting that is seen through the viewer's own eyes, see src/encounter/film.js. The step comes as sceneId.
+const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look', 'meeting'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -127,6 +132,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
     throw Object.assign(new Error('That shot no longer exists.'), { status: 404 });
   }
   if (kind === 'take') checkTake(project, sceneId);
+  if (kind === 'meeting') checkMeeting(project, sceneId);
   if (kind === 'look' && !canLook()) throw Object.assign(new Error('The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
   if (kind === 'look' && !unseen(project).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
@@ -306,6 +312,7 @@ async function work(run) {
   if (run.kind === 'fix') await fix(run);
   if (isFilm(store.getProject(run.projectId).options)) return makeEpisode(run);
   if (run.kind === 'take') return filmTake(run);
+  if (run.kind === 'meeting') return meet(run);
   if (run.kind === 'sizes') return trySizes(run);
   if (run.kind === 'look') return lookCloser(run);
   if (run.kind === 'sheet') return redrawCharacter(run, needAsset(store.getProject(run.projectId), run.sceneId));
@@ -1432,6 +1439,135 @@ async function filmTake(run) {
   await addFilm(run, { file, target, seconds, warnings, plain, key: notDone(run) ? null : takeKey(project), now, take: parts, cuts: [], alone: onlyWorld(project) });
 }
 
+// ---------- A meeting, seen through the viewer's own eyes ----------
+// run.sceneId is the step: 'paint', 'again-' with the name of a picture, 'film' or 'sound'.
+async function meet(run) {
+  const step = run.sceneId;
+  const look = () => store.getProject(run.projectId);
+  const tell = (words) => { check(run)(); run.step = words; };
+  const save = (edit) => { change(run, (p) => { edit(p.meeting ??= {}); }); };
+  const before = look().meeting?.takes?.filter((t) => t.film).map((t) => t.film) ?? [];
+  // The open page draws, so it says how far it is. Nobody can know how long that takes before it was done once.
+  const draw = async (shot, target, says, codec) => {
+    run.step = says;
+    const started = workClock();
+    run.secondsLeft = null;
+    await drawClip(shot, target, { check: check(run), codec, onProgress: (part) => {
+      run.part = part * 0.9;
+      const passed = (workClock() - started) / 1000;
+      if (part > 0.15) { run.secondsLeft = (passed / part) * (1 - part); run.estimatedAt = Date.now(); }
+    } });
+    run.part = 0;
+    run.secondsLeft = null;
+  };
+  const speak = async (text, name) => {
+    const [heard, words] = [`${name}.mp3`, `${name}.wav`].map((f) => path.join(mediaDir(run.projectId), f));
+    try {
+      if (!fs.existsSync(words)) {
+        run.step = 'Recording the words';
+        if (!fs.existsSync(heard)) await sayWith(text, heard, (stop) => { run.kill = stop; }, undefined, { lively: 0.6 });
+        await onlyWords(heard, words);
+      }
+      change(run, (p) => { delete p.meeting.unspoken; });
+      return path.basename(words);
+    } catch (err) {
+      check(run)();
+      console.error(err.message);
+      change(run, (p) => { p.meeting.unspoken = err.message; }); // the film is made without the words, and the page says why
+      return null;
+    } finally {
+      run.kill = null;
+    }
+  };
+  const tools = { look, tell, draw, save, speak, check: check(run) };
+  if (step === 'paint' || step.startsWith('again-')) {
+    const again = step.startsWith('again-') ? step.slice(6) : null;
+    let painted = 0;
+    await paintMeeting({ ...tools, again, paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
+      next: (left, id) => { run.part = 0; run.done = painted; run.total = painted + left; painted += 1; run.workingOn = { sceneId: id, what: 'picture' }; estimatePictures(run, left); } });
+    return;
+  }
+  if (step === 'film') {
+    const many = piecesOf(SECONDS_8).length;
+    run.total = many + 1;
+    await filmMeeting({ ...tools,
+      bring: async (id) => {
+        run.step = `Getting the free add-on for the video AI (${megabytes(id)} MB, only once)`;
+        await bringAddon(id, { check: check(run), onProgress: (part) => { run.part = part * 0.9; } });
+        run.part = 0;
+      },
+      follow: follower(run),
+      next: (i) => { run.part = 0; run.done = i; run.workingOn = null; estimateMeeting(run, many - i); } });
+  } else await soundMeeting(tools);
+  // It stands with the other finished videos too, so that it is found and looked through like them.
+  const project = look();
+  const take = project.meeting.takes.find((t) => t.id === project.meeting.now);
+  if (!take || before.includes(take.film)) return;
+  const now = new Date().toISOString();
+  const file = `video-${now.replace(/[:.]/g, '-')}.mp4`;
+  const target = path.join(store.projectDir(project.id), 'exports', file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(path.join(mediaDir(project.id), take.film), target);
+  const speaks = !!project.meeting.voice?.file;
+  await addFilm(run, { file, target, seconds: take.seconds, warnings: [], plain: null, key: null, now, meeting: take.id, cuts: [], alone: !speaks });
+}
+const SECONDS_8 = 193; // pictures in the first scene
+const followed = ({ width }) => `follow-${width}`;
+const usualFollow = () => { const known = SIZES.map((s) => usual(followed(s))).find(Number.isFinite); return known ?? NaN; };
+const AFTER_MEETING = 60; // joining, smoothing and the sound, in seconds
+function estimateMeeting(run, pieces) {
+  const left = pieces * 101 * usualFollow() + AFTER_MEETING;
+  run.secondsLeft = Number.isFinite(left) ? left : null;
+  run.estimatedAt = Date.now();
+}
+// For the page, in minutes, or null as long as nobody can know.
+export const meetingMinutes = (project) => ({ paint: inMinutes(missingPictures(project) * usual('picture')), one: inMinutes(usual('picture')), film: inMinutes(SECONDS_8 * usualFollow() + AFTER_MEETING) });
+
+// Films one piece that follows a rough film, and keeps how. plan(size) gives what the node needs in that size. size: when the piece before
+// had one already.
+const follower = (run) => async (says, { id, prompt, seed, frames, plan, size, from }, name) => {
+  for (;;) {
+    const wanted = size ?? SIZES[run.small || failures() >= 2 ? SIZES.length - 1 : 0];
+    const largest = !size && wanted === SIZES[0];
+    run.workingOn = { sceneId: id, what: 'clip' };
+    const started = workClock();
+    let job;
+    run.kill = () => { if (ownsComfy()) stopComfy(); };
+    try {
+      const told = await plan(wanted);
+      await engineThatFollows(run);
+      await generate(run, async () => {
+        job = { ...followGraph({ prompt, seed, plan: told, ...wanted, frames }), from };
+        return { label: run.small ? `${says}, a bit smaller because the full size was too much for this Mac` : says, job };
+      }, path.join(mediaDir(run.projectId), name), { risky: largest ? followPatience(frames, wanted) : null });
+      remember(followed(wanted), (workClock() - started) / 1000 / frames);
+      return keepRecipe(run, id, 'clip', name, job);
+    } catch (err) {
+      check(run)();
+      if (!largest) throw err;
+      console.error(err);
+      run.small = true;
+    } finally {
+      run.kill = null;
+    }
+  }
+};
+// In seconds. The first time nobody knows how fast this Mac is.
+const followPatience = (frames, size) => { const usually = frames * usual(followed(size)); return Number.isFinite(usually) ? Math.min(45 * 60, 3 * usually + 180) : 40 * 60; };
+// An AI engine that was open before the app was updated doesn't know how to follow a film yet.
+async function engineThatFollows(run) {
+  if (!(await comfyRunning())) run.step = 'Starting the AI engine';
+  await ensureComfy(check(run));
+  if (await canFollow()) return;
+  if (ownsComfy()) {
+    run.step = 'Starting the AI engine again, so that it knows what is new';
+    await stopComfy();
+    await ensureComfy(check(run));
+    if (await canFollow()) return;
+  }
+  throw new Error('The AI engine (ComfyUI) that is open doesn\'t know yet how to follow a film. Quit ComfyUI, and press the button again. The app then starts it by itself.');
+}
+
 // The sharp size may be too much for a Mac that has a lot open. Then the clip is made in the usual size, and after two such times in a row
 // always. No Mac that is large enough needs longer than this for one sharp clip, in seconds.
 const patience = (seconds) => {
@@ -1765,9 +1901,9 @@ async function watchFilm(run, file, { cuts = null, size, speaks, alone }) {
     return undefined;
   }
 }
-// take: how many parts a film in one take is made of. starts, begins: when each scene begins; begins is for the town, whose lines are
+// take: how many parts a film in one take is made of. meeting: which take of a meeting it is. starts, begins: when each scene begins; begins is for the town, whose lines are
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time.
-async function addFilm(run, { take, starts, begins, cuts, speaks = false, alone = false, voice, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+async function addFilm(run, { take, meeting, starts, begins, cuts, speaks = false, alone = false, voice, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   const seen = await watchFilm(run, target, { cuts, size, speaks, alone });
   if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
   change(run, (p) => {
@@ -1775,11 +1911,11 @@ async function addFilm(run, { take, starts, begins, cuts, speaks = false, alone 
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
     for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(take && { take }), ...(seen && { seen }), createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(take && { take }), ...(meeting && { meeting }), ...(seen && { seen }), createdAt: now },
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ];
     for (const x of [...old, ...p.exports.splice(10)]) forgetVersion(p, x.file);
-    if (p.options.kind !== 'own' && !take) keepVersion(p, file);
+    if (p.options.kind !== 'own' && !take && !meeting) keepVersion(p, file);
   });
 }
 

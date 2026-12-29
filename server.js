@@ -21,7 +21,7 @@ import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, m
 import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
+import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, meetingMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
 import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } from './src/tests.js';
 import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
 import { byHand } from './src/repair.js';
@@ -43,6 +43,8 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
+import { changeMeeting, describeMeeting, ownVoice } from './src/encounter/film.js';
+import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +63,7 @@ const MIME = {
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
+  '.glb': 'model/gltf-binary',
 };
 // What the page is made of. A page that was open while the app was updated sees that it is an older one, and loads itself again.
 const VERSION = createHash('sha1').update(fs.readdirSync(PUBLIC, { recursive: true }).filter((f) => /\.(js|css|html)$/.test(f) && !f.startsWith('vendor')).sort()
@@ -152,7 +155,8 @@ function reviewOf(project) {
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
-  return { ...project, inOneTake: inOneTake(project), oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  const meeting = describeMeeting(project);
+  return { ...project, inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -689,6 +693,23 @@ async function handle(req, res) {
         const project = needProject(b);
         if (project.music) fs.rmSync(path.join(mediaDir(b), project.music.file), { force: true });
         project.music = music;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      // A meeting that is seen through the viewer's own eyes: which picture, which film, who says the words, or the older way.
+      if (b && c === 'meeting' && !d && m === 'PUT') {
+        const body = await readBody(req);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        const project = needProject(b);
+        changeMeeting(project, body);
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      if (b && c === 'meeting' && d === 'voice' && m === 'POST') {
+        const file = await takeUpload(req, b, { type: 'audio', name: `own-words-${Date.now()}.wav`, convert: async (raw, target) => {
+          const even = `${target}.even.wav`;
+          try { await cleanVoice(raw, even); await onlyWords(even, target); } finally { fs.rmSync(even, { force: true }); }
+        } });
+        const project = needProject(b);
+        ownVoice(project, file);
         return send(res, 200, view(store.saveProject(project)));
       }
       // The picture that the first scene starts from, sent before the scenes are written.

@@ -1,0 +1,102 @@
+// What the picture model and the video model are told about a meeting. Every sentence in here has a reason:
+//   - image 1 is a frame of the 3D stage, so the camera, the place and the size of everything are decided already. The words only say what
+//     each thing in view is made of.
+//   - only what is in view is named. Words about the sky, for a look at the ground, once painted a red blot into a corner.
+//   - the figure on the stage is called a placeholder, or the model keeps its face.
+//   - stubble is told as skin with a few dots. Told as "grey stubble", it became a dark mask, and told as hair, a thick beard.
+import { looksOf } from '../one-take-story.js';
+import { heroOf } from '../library.js';
+import { NO_TEXT } from '../storyboard.js';
+
+const capital = (t) => t[0].toUpperCase() + t.slice(1);
+const an = (t) => `${/^[aeiou]/i.test(t) ? 'an' : 'a'} ${t}`;
+
+// ---------- The people and the things ----------
+const STUBBLE = /[,;]?\s*(?:\band\s+|\bwith\s+)?(?:\ban?\s+)?(?:\b(?:light|short|grey|gray|dark|black|brown|red|ginger|blond|slight|some|a bit of|little)\s+)*\b(?:stubble|stubbly(?: (?:beard|chin|jaw|cheeks))?|unshaven)\b/gi;
+const hasStubble = (text) => /\b(stubbl\w*|unshaven)\b/i.test(text ?? '');
+// What the hero looks like, without what is told in another way.
+function looks(project) {
+  const said = looksOf(project, { seated: true });
+  return said ? said.replace(STUBBLE, '').replace(/^[\s,;]+/, '') : null;
+}
+// The jaw of a man is where the picture model likes to invent things.
+function jaw(project, me) {
+  if (!hasStubble(me.words) && !hasStubble(project.meeting?.note)) return null;
+  return `${capital(me.his)} jaw has the same warm skin colour as ${me.his} cheeks, with only a few tiny, sparse dark dots on it, as two days after shaving.`;
+}
+// How the hero is told to the picture model. image: which picture shows him, or null.
+function heroWords(project, me, image, does) {
+  const drawn = heroOf(project)?.drawn;
+  const said = looks(project);
+  return [
+    `The figure in image 1 is only a placeholder. In its place, on the same spot, just as large, in the same pose and turned the same way, is ${image ? `the character from image ${image}` : me.who}${said ? `: ${said}` : ''}.`,
+    jaw(project, me),
+    drawn ? `${capital(me.he)} stays a hand-drawn figure in a real place.`
+      : `${capital(me.he)} is a three-dimensional figure as in a big animation film, with real cloth, real skin and real hair and no drawn outlines, and ${me.he} belongs into the real evening light around ${me.him}.`,
+    does,
+  ].filter(Boolean).join(' ');
+}
+const LAYOUT = 'Image 1 is a rough 3D layout of a film frame, seen through the eyes of somebody who is there. Keep its camera, the place and the size of everything in it, and paint it as a real photograph with real materials, sharp and full of fine detail.';
+// The sun is said to be outside the picture, or one is painted onto a hill, somewhere else in every picture. The clouds are named, or they go.
+const EVENING = 'It is a late evening under a deep red sunset sky. Long, torn clouds burn in crimson and orange, exactly where they are in image 1. The sun itself stays outside the picture, far to the right: its low, warm orange light rolls over everything it touches, and the shadows are long and soft, exactly as bright or dark as in image 1.';
+const LOW_SUN = 'The last warm light of the evening comes in low from the right, glows in the tips of the grass and on the hand, and the shadows are long and soft, exactly as bright or dark as in image 1.';
+const HAND = 'a real human hand with five fingers, natural skin, short nails and fine creases';
+const CLEAN = `No film grain, no blur. A clean, sharp picture. ${NO_TEXT}`;
+const LAND = 'Around it are real rolling hills with real, dry, waving evening grass.';
+
+// The car as somebody described it, without the person's own name for it. It is always as old and dusty as a car that somebody is stranded in.
+const carWords = (me) => {
+  const said = (me.about ?? '').split(/[.;]/)[0].replace(/^\s*(an?|the)\s+/i, '').replace(/^(small|big|little|large|old|open|dusty)\s+(?=\p{L}+\s)/iu, '$1, ').trim();
+  return said ? `an old, dusty, ${said}` : `an old, dusty, open ${me.kind}`;
+};
+
+// ---------- The five pictures ----------
+// refs: which pictures go along behind image 1, in this order: 'hero' (the person's own clean picture of him), 'first' (the first picture of
+// the video, which was accepted for the look of the place and the car) or the id of a moment that is painted already.
+const WANTS = { know: ['hero', 'first'], ask: ['hero', 'know'], see: ['hero', 'know'], walk: ['see'], glance: [] };
+export const wantsOf = (id) => WANTS[id];
+
+// has: the refs that there really are, in order. note: what somebody wants to be different.
+export function paintWords(project, me, id, { has = [], note = '' } = {}) {
+  const nth = (what) => { const i = has.indexOf(what); return i < 0 ? null : i + 2; };
+  const [hero, other] = [nth('hero'), has.map((x, i) => (x === 'hero' ? null : i + 2)).find(Boolean) ?? null];
+  const car = carWords(me);
+  const same = other && (has[other - 2] === 'first'
+    ? `Image ${other} shows how the ${me.kind}, the hills and the sky look: take their paint, their parts and their colours from it, but not its camera and not how large they are.`
+    : `Image ${other} is another frame of the same film: it is the same ${me.kind} with the same paint and the same dust, the same character, the same land and the same light. Take only their look from it, never its camera or a pose.`);
+  const drop = hero ? `Leave out the background of image ${hero}.` : null;
+  const wish = note ? `${capital(note.trim().replace(/[.!?]*$/, ''))}.` : null;
+  const one = `There is one character and one ${me.kind} in the picture.`;
+  const words = {
+    know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.`), same, LAND, EVENING, one, wish, drop, CLEAN],
+    ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, which is one plain sheet of painted metal. ${capital(me.his)} head hangs down over the steering wheel, tired and alone, and ${me.he} hasn't noticed anybody yet.`),
+      `In front, at the bottom right, the viewer's own right hand comes up, half open, as if to ask something: ${HAND}, with the cuff of a dark olive canvas jacket.`, same, LAND, EVENING, `There is one character, one ${me.kind} and one hand of the viewer in the picture.`, wish, drop, CLEAN],
+    see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), `A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, same, LAND, EVENING, one, wish, drop, CLEAN],
+    walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${HAND}, relaxed and empty. Further away stands ${car}, and somebody sits in it.`,
+      other ? `${same} The figure in the ${me.kind} is the character from image ${other}, just as small as in image 1.` : heroWords(project, me, null, null), EVENING, wish, CLEAN],
+    glance: () => [LAYOUT, `Somebody walks and looks down at his own feet. The narrow footpath is real, dry, trodden earth with small stones, and beside it stands real, dry evening grass, every blade sharp. At the left edge the walker's own left hand swings forward: ${HAND}, relaxed and empty. At the bottom the walker's own right leg in blue jeans with a real dark canvas shoe with white laces and a white rubber toe steps on the path. The picture shows only the ground.`, LOW_SUN, CLEAN],
+  };
+  return words[id]().filter(Boolean).join(' ');
+}
+
+// ---------- The film ----------
+// What the video model is told. Where everybody goes and what they do is in the rough film that it follows, so the words tell what everything
+// is made of, and what can be heard is made by the app. way: 'real', for the add-on that turns a rough film into a real one, and 'depth'
+// for the one that reads how far away everything is.
+export function filmWords(project, me, piece, { way = 'real', note = '' } = {}) {
+  const said = looks(project);
+  const drawn = heroOf(project)?.drawn;
+  const first = piece.from === 0;
+  const begin = way === 'real' ? '3DREAL. Make it photorealistic. ' : '';
+  const him = `${capital(me.who)} is ${drawn ? 'a hand-drawn' : 'a three-dimensional'} animation film character${said ? `: ${said}` : ''}. ${jaw(project, me) ?? ''}`.trim();
+  const car = carWords(me);
+  return begin + [
+    'A single continuous first-person shot through the eyes of somebody who walks through open hills in the last, deep red light of the evening.',
+    first ? `The walk goes along a narrow path of dry, trodden earth with small stones, between dry evening grass. The walker's own bare hands swing past, empty and relaxed, with real skin, fine creases and short nails. The view drops to the ground for a moment: a leg in blue jeans and a dark canvas shoe with white laces step on the path. Then the view lifts to ${car} on a dirt road.`
+      : `The steps get slower and stop beside ${car}. The walker's own right hand comes up at the bottom of the view, half open, with real skin, fine creases and the cuff of a dark olive canvas jacket.`,
+    him,
+    first ? `${capital(me.he)} sits at the wheel, turns the key and looks down.` : `${capital(me.his)} head hangs over the steering wheel. Then ${me.he} hears something, looks up straight into the camera, ${me.his} eyebrows rise, and ${me.he} begins to smile.`,
+    note ? `${capital(note.trim().replace(/[.!?]*$/, ''))}.` : null,
+    'Everything around is real: scratched metal and dust on the paint, single blades of grass in the wind, a burning sky over rolling hills, low orange sunlight and long soft shadows. The camera moves like the head of somebody who walks. Smooth, natural movement, sharp and full of fine detail.',
+  ].filter(Boolean).join(' ');
+}

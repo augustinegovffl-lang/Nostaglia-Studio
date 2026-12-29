@@ -1,5 +1,6 @@
 // 3D shots are drawn by the app's own page, because the browser can use the Mac's graphics chip.
-// The page asks for a shot, sends its frames as JPEGs, and FFmpeg turns them into a clip here.
+// The page asks for a shot, sends its frames as JPEGs, or as PNGs when every colour has to stay exactly as it is, and FFmpeg turns them
+// into a clip here.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { newId } from './storage.js';
@@ -17,7 +18,8 @@ let waiting = []; // pages asking for work
 const problem = (status, message) => Object.assign(new Error(message), { status });
 
 // Draw one shot. shot: { stage, cast, look, seconds }, or for the film look { episode, first, frames, width, height, fps, ... }
-// from src/town-episode.js. codec: how FFmpeg saves it. onProgress gets a number from 0 to 1.
+// from src/town-episode.js, or for a meeting { encounter, encounterKey, frames, width, height, fps, ... } from src/encounter/film.js.
+// png: whether the pictures come as PNGs. codec: how FFmpeg saves it. onProgress gets a number from 0 to 1.
 export async function drawClip(shot, target, { check, onProgress, codec }) {
   codec ||= [...await videoCodec(), '-pix_fmt', 'yuv420p'];
   const whole = { ...FILM, ...shot };
@@ -25,7 +27,7 @@ export async function drawClip(shot, target, { check, onProgress, codec }) {
   try {
     await new Promise((resolve, reject) => {
       job = {
-        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, resolve, reject,
+        id: newId(), public: whole, target, codec, frames, got: 0, page: null, seen: Date.now(), handover: shot.episode || shot.encounter ? FILM_HANDOVER_MS : HANDOVER_MS, ffmpeg: null, onProgress, resolve, reject,
       };
       job.timer = setInterval(() => {
         try {
@@ -54,7 +56,7 @@ function offer(page) {
   // Always from the first frame, also when a page was reloaded halfway.
   job.ffmpeg?.kill('SIGKILL');
   const fps = String(job.public.fps);
-  const ffmpeg = spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'mjpeg', '-framerate', fps, '-i', '-',
+  const ffmpeg = spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', ...(job.public.png ? ['-f', 'image2pipe', '-c:v', 'png'] : ['-f', 'mjpeg']), '-framerate', fps, '-i', '-',
     ...job.codec, '-r', fps, job.target], { stdio: ['pipe', 'ignore', 'pipe'] });
   const mine = job;
   let err = '';
