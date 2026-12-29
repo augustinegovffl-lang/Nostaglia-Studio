@@ -124,7 +124,7 @@ const FLOWS = { cut: 0.3, blink: 0.2, melt: 0.6 }; // how long a scene is still 
 // shots, in their order: { file, still, seconds, voice, spoken, words, parts, rest, text, place, camera, nudge, show, stands, loud }
 //   file     the clip, or the picture of a still scene       seconds  how long a still scene was planned
 //   voice    the file of its line, "spoken" seconds long     words    when every word of it is said, or parts, when every sentence is
-//   show     where somebody wants the words: "higher" or "off"
+//   show     where somebody wants the words: "higher" or "off"      hush     whether only the voice is heard, not the clip
 //   stands   how long the clip stands before it moves        loud     how loud the sound of the clip is, when it is known
 // edit: the cutting rules of this kind of video, see production/direction.js. tune: "piano" plays the app's own when there is no music.
 // Returns { warnings, plain, starts, seconds, cuts }.
@@ -135,7 +135,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
   const warnings = [];
   try {
     const codec = await videoCodec('final');
-    const files = await Promise.all(shots.map((s) => (s.still ? { seconds: s.seconds, audio: false } : probe(s.file))));
+    const files = await Promise.all(shots.map(async (s) => (s.still ? { seconds: s.seconds, audio: false } : { ...await probe(s.file), ...(s.hush && { audio: false }) })));
     const cuts = cutOf(shots.map((s, i) => ({ ...s, clip: files[i].seconds })), edit, { quick });
     const total = cuts.reduce((n, c) => n + c.seconds, 0);
 

@@ -23,7 +23,7 @@ import { risksOf } from './production/animation.js';
 import { framing, moving, MOVES } from './production/camera.js';
 import { inspect } from './production/index.js';
 import { bare, list, sentence } from './production/words.js';
-import { causeOf, isStuck, stepsOf } from './repair.js';
+import { causeOf, heardIn, isStuck, stepsOf } from './repair.js';
 import { eyesSoFar, said as writeDown } from './record.js';
 import { castOf } from './scene-maker.js';
 import { isFilm, isStage } from './storyboard.js';
@@ -52,7 +52,10 @@ export const toFix = (project) => project.scenes.filter((s) => project.review?.[
 const canBeWrong = (project, scene) => mistakesFor({
   film: isFilm(project.options), stage: isStage(project.options), captions: project.options.captions && hasWords(scene),
   talks: !!project.options.voice && !isNarrated(project.options) && hasWords(scene) && !project.media?.[scene.id]?.recording,
+  heard: !!directionOf(project)?.edit && !isHushed(scene) && !isStill(project, scene) && currentClip(project, scene)?.seen?.sound !== null,
 });
+// Somebody said that the sound of this scene is wrong, so only the voice is heard in it.
+const isHushed = (scene) => scene.edit?.sound === 'off';
 
 // said: { state: 'kept' | 'wrong' | 'open' | 'more', mistakes, choices, note, from, old }.
 //   from   'start' when the scene is wrong from its first moment on, 'later' when it begins right
@@ -79,8 +82,12 @@ export function say(project, scene, { state, mistakes = [], choices = {}, note =
     return project;
   }
   if (state !== 'wrong') throw fail(400, 'Choose "Keep" or say what is wrong.');
-  const wrong = canBeWrong(project, scene).filter((id) => Array.isArray(mistakes) && mistakes.includes(id));
   const text = isStage(project.options) ? '' : String(note ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const can = canBeWrong(project, scene);
+  const wrong = can.filter((id) => Array.isArray(mistakes) && mistakes.includes(id));
+  // Somebody who writes that it crackles does not have to press the button for it as well.
+  const heard = heardIn(text, can);
+  if (can.includes(heard) && !wrong.includes(heard) && (heard === 'sound' || !wrong.length)) wrong.push(heard);
   if (!wrong.length && !text) throw fail(400, 'Choose what is wrong first.');
   const chosen = Object.fromEntries(wrong.filter((id) => Object.hasOwn(MISTAKES[id].choices ?? {}, choices?.[id])).map((id) => [id, choices[id]]));
   // When it is still wrong after it was made again, the next try begins somewhere else.
@@ -142,8 +149,16 @@ function takeBack(project, scene, before) {
 const withSentence = (text, more) => (more && !text.toLowerCase().includes(more.toLowerCase().replace(/[.]$/, '')) ? `${more} ${text}`.trim() : text);
 const NEARER = { closer: { wide: 'medium', medium: 'close', close: 'close' }, further: { close: 'medium', medium: 'wide', wide: 'wide' } };
 const SIZES = ['wide', 'medium', 'close'];
+// What somebody wrote about the voice, as a direction for it. A complaint is turned around: who hears a robot wants more life in it, and the
+// robot is never handed on.
+const TURNED = {
+  livelier: /\b(robot\w*|flat|monoton\w*|bor(ed|ing)|(one|same) tone|lifeless|reading)\b/i, slower: /\b(too fast|rush\w*|slower|slow down)\b/i,
+  calmer: /\b(too loud|shout\w*|scream\w*|too (much|excited))\b/i,
+};
+const WISH = /\b(should|must|needs? to|has to|more|less|please|say it|as if|like (he|she|it|they|somebody|someone) )/i;
+const asked = (note) => SAID[Object.keys(TURNED).find((id) => TURNED[id].test(note))] ?? (WISH.test(note) ? note.slice(0, 80) : null);
 const howToSay = (scene, { mistakes, choices, note }, steps) => (mistakes.includes('voice') ? {
-  ...(SAID[choices.voice] ? { say: SAID[choices.voice] } : steps.size === 1 && note ? { say: note.slice(0, 80) } : {}),
+  ...(SAID[choices.voice] ? { say: SAID[choices.voice] } : steps.size === 1 && asked(note) ? { say: asked(note) } : {}),
   take: (scene.edit?.take ?? 0) + 1, // the same words once more, never the recording that was wrong
 } : null);
 
@@ -201,6 +216,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
     next.edit.take = how.take;
     if (how.say) next.say = how.say;
   }
+  if (has('sound')) next.edit.sound = 'off';
   if (has('words')) next.edit.words = choices.words ?? 'higher';
   if (has('cut')) next.edit.cut = Math.max(-3, Math.min(3, (next.edit.cut ?? 0) + (choices.cut === 'longer' ? 1 : -1)));
   if (!Object.keys(next.edit).length) delete next.edit;
@@ -307,7 +323,7 @@ export function describeReview(project) {
     const clip = clipOf(project, scene);
     return {
       id: scene.id, state, made: isMade, ...(changed && { changed }), picture: url(files.picture), clip: url(files.clip), moments: url(clip?.seen?.moments), seconds: clip?.seen?.seconds ?? null,
-      voice: isFilm(project.options) ? null : url(currentSpeech(project, scene)?.file), film: inFilm(scene, files), can: canBeWrong(project, scene),
+      voice: isFilm(project.options) ? null : url(currentSpeech(project, scene)?.file), ...(isHushed(scene) && { hushed: true }), film: inFilm(scene, files), can: canBeWrong(project, scene),
       ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0 }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }),
       ...(cause && { cause: { step: cause.step, why: cause.why } }),
       before: state === 'again' && before ? { picture: url(before.picture), clip: url(before.clip), voice: url(before.speech?.file), words: before.scene.narration } : null,

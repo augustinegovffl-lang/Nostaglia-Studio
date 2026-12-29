@@ -12,7 +12,7 @@ const tools = fakeTools(dir, 'no');
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { getProject, saveProject } = await import('../src/storage.js');
-const { byHand, causeOf, hardFaults, isStuck, stepsOf } = await import('../src/repair.js');
+const { byHand, causeOf, hardFaults, heardIn, isStuck, stepsOf } = await import('../src/repair.js');
 const { TRIES } = await import('../src/tries.js');
 const { sanitizeOptions } = await import('../src/storyboard.js');
 const server = createServer().listen(0, '127.0.0.1');
@@ -53,6 +53,21 @@ test('the reason follows from what is wrong, and from when it goes wrong', () =>
   assert.equal(why(p, { mistakes: ['move'], from: 'start' }).step, 'picture');
   assert.deepEqual([why(p, { mistakes: ['voice'] }).step, why(p, { mistakes: ['words', 'cut'] }).step], ['voice', 'cut']);
   assert.deepEqual([...stepsOf(why(p, { mistakes: ['voice'] }), { mistakes: ['voice'] })], ['voice'], 'nothing is drawn or filmed');
+});
+
+test('what somebody writes about the voice or the sound never costs a good picture', () => {
+  const all = ['look', 'twice', 'place', 'frame', 'move', 'sound', 'voice', 'words', 'cut'];
+  const heard = (note, can = all) => heardIn(note, can);
+  // Augustin's own words about the first gaming test and about the moon video.
+  assert.equal(heard('Sound is broken.'), 'sound');
+  assert.equal(heard('It\'s like when he sighs, and you can hear like a cracking noise, like a glitching noise.'), 'sound');
+  assert.equal(heard('I think the voice sounds like a robot'), 'voice');
+  assert.equal(heard('the voice sounds like a robot', ['look', 'sound']), 'sound', 'the app says nothing in this video, so the clip does');
+  for (const note of ['he walks too fast', 'his hat is red', 'he has two tails', 'the egg cracks open']) assert.equal(heard(note), null, note);
+  const p = film([plan()]);
+  assert.deepEqual([why(p, { mistakes: ['sound'], note: 'it crackles' }).step, why(p, { mistakes: ['voice'], note: 'he should sound tired' }).step], ['cut', 'voice']);
+  assert.equal(why(p, { mistakes: ['sound'], note: 'it crackles, and he has two tails' }).step, 'picture', 'both are put right');
+  assert.equal(why(p, { note: 'there is a loud noise' }).step, 'clip', 'where the app can\'t take the sound out');
 });
 
 test('a character who looks wrong in more than one scene is drawn again first', () => {

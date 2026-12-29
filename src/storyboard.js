@@ -164,11 +164,11 @@ export const blankStoryboard = (idea, count) => sanitizeScenes(Array.from({ leng
 
 export const sceneTotal = (n) => clampInt(n, LIMITS.minScenes, LIMITS.maxScenes, 5);
 
-// words: where they stand in this scene, or not at all. cut: how many steps longer (or shorter) it stays. take: how often its line was
-// said again.
+// words: where they stand in this scene, or not at all. sound: "off" when only the voice is heard in it. cut: how many steps longer (or
+// shorter) it stays. take: how often its line was said again.
 function cleanEdit(edit) {
   const [cut, take] = [Math.round(Number(edit?.cut)) || 0, Math.round(Number(edit?.take)) || 0];
-  const out = { ...(['higher', 'off'].includes(edit?.words) && { words: edit.words }), ...(cut && { cut: Math.max(-3, Math.min(3, cut)) }), ...(take > 0 && { take: Math.min(99, take) }) };
+  const out = { ...(['higher', 'off'].includes(edit?.words) && { words: edit.words }), ...(edit?.sound === 'off' && { sound: 'off' }), ...(cut && { cut: Math.max(-3, Math.min(3, cut)) }), ...(take > 0 && { take: Math.min(99, take) }) };
   return Object.keys(out).length ? out : null;
 }
 

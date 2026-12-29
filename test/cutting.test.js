@@ -220,6 +220,19 @@ test('the sound of the clips is never made louder, only quieter', { timeout: 600
   assert.ok((await film('clicks')).peak < -10);
 });
 
+test('a scene whose sound is wrong goes on without it, and it does not come in from the scene before either', { timeout: 60000 }, async () => {
+  clip('rain.mp4', '0x607080', 3, 0.3);
+  const target = at('hushed.mp4');
+  const shot = { file: at('rain.mp4'), text: '', place: 'a' };
+  const { starts, seconds } = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, shots: [{ ...shot, hush: true }, shot, { ...shot, hush: true }] });
+  const { sound } = await measure(target, { cuts: starts.slice(1) });
+  // Nothing is heard in the first and in the last scene, but the one in the middle may fade out into the last.
+  assert.equal(sound.silent.length, 2, JSON.stringify(sound.silent));
+  near(sound.silent[0].to, starts[1], 0.1);
+  near(sound.silent[1].from, starts[2] + 0.15, 0.2);
+  near(sound.silent[1].to, seconds, 0.1);
+});
+
 test('a video that lost its sound is noticed, whether somebody speaks in it or not', async () => {
   const [silent, still] = ['no-track.mp4', 'nothing-to-hear.mp4'].map((f) => path.join(dir, f));
   const picture = ['-f', 'lavfi', '-i', 'testsrc2=s=108x192:r=30:d=3'];

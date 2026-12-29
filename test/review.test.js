@@ -169,6 +169,23 @@ test('a line is said again with a direction, and the scene keeps its picture and
   assert.equal(asked.length, 0, 'the old line is not paid for again');
 });
 
+test('a clip that crackles goes on without its own sound, and keeps its picture and its movement', async () => {
+  const before = files(p);
+  assert.ok(p.review.scenes[1].can.includes('sound'));
+  // Nobody has to find the right button: what somebody writes about it is understood.
+  p = await say(id, { sceneId: scenes[1], state: 'wrong', note: 'Sound is broken. It\'s like crackling.' });
+  assert.deepEqual([p.review.scenes[1].mistakes, p.review.scenes[1].cause], [['sound'], { step: 'cut', why: 'Only the sound is wrong, so this scene goes on without it.' }]);
+  comfy.log.length = 0;
+  p = await does(id, { kind: 'fix' });
+  assert.equal(comfy.log.length, 0);
+  assert.deepEqual(files(p), before);
+  assert.deepEqual([p.scenes[1].edit, p.review.scenes[1].hushed, p.exports[0].key], [{ sound: 'off' }, true, p.filmKey]);
+  assert.ok(!p.review.scenes[1].can.includes('sound'), 'there is no other sound left in it');
+  p = await say(id, { sceneId: scenes[1], state: 'kept', old: true });
+  assert.deepEqual([p.scenes[1].edit, p.review.scenes[1].hushed], [undefined, undefined], 'and it comes back when somebody wants it');
+  p = await does(id, { kind: 'video' });
+});
+
 test('what only the editing decides needs no picture and no clip', async () => {
   p = await say(id, { sceneId: scenes[3], state: 'wrong', mistakes: ['words', 'cut'], choices: { words: 'off', cut: 'longer' } });
   comfy.log.length = 0;
@@ -244,5 +261,6 @@ test('nothing was ever kept without somebody saying so', () => {
 test('what can be wrong depends on how a video is made', () => {
   assert.deepEqual(mistakesFor({ talks: true, captions: true }), ['look', 'twice', 'place', 'frame', 'move', 'voice', 'words', 'cut']);
   assert.deepEqual(mistakesFor({ film: true, stage: true, talks: true, captions: true }), ['frame', 'move', 'voice']);
+  assert.ok(mistakesFor({ heard: true }).includes('sound'), 'only where the app can take out the sound of a clip');
   assert.deepEqual(mistakesFor({ stage: true, talks: false, captions: true }), ['words', 'cut']);
 });

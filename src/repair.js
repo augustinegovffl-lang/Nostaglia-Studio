@@ -22,6 +22,19 @@ import { TRIES } from './tries.js';
 const EXPLAINS = { twice: ['planner', 'consistency'], look: ['consistency'], place: ['planner', 'consistency', 'continuity'], frame: ['camera'], move: ['planner', 'animation', 'continuity'] };
 // A note without a mistake is about the picture, unless it is about a movement.
 const ABOUT_MOVING = /\b(mov\w+|walks?|runs?|jumps?|turns?|falls?|fast(er)?|slow(er|ly)?|speed|still|stands?|shak\w+|wobbl\w+|slid\w+|float\w*|mouth|lips|blink\w*|wav(es|ing))\b/i;
+// What somebody writes can also be about what is heard. Words for what is seen say that it is not only about that.
+const NOISE = /\b(nois(e|es|y)|crackl\w*|(crack|glitch|click|popp?)ing (sound|noise)s?|hiss(es|ing)?|buzz(es|ing)?|static|audio)\b/i;
+const VOICE = /\b(voices?|narrator|speaks?|talks?|robot(ic)?|accent|whispers?|sounds (like|so|too|very|really|flat|boring)|should sound)\b/i;
+const SOUND = /\b(sounds?|hear|heard)\b/i;
+const SEEN = /\b(face|eyes?|nose|ears?|mouth|lips|hair|head|hands?|fingers?|arms?|legs?|feet|paws?|tails?|clothes|shirt|hat|colou?rs?|picture|looks|twice|two|three|missing|disappears?|vanish\w*|gone|dark|bright|blurry|background|walks?|runs?|jumps?)\b/i;
+// The mistake that somebody described without pressing its button: "voice", "sound" or null. can: everything that can be wrong with the scene.
+export function heardIn(note, can) {
+  if (NOISE.test(note)) return 'sound';
+  if (can.includes('voice') && VOICE.test(note)) return SEEN.test(note) ? null : 'voice';
+  return VOICE.test(note) || SOUND.test(note) ? 'sound' : null;
+}
+// Whether a note says anything about the picture or the movement. chosen: something else was chosen, so the note belongs to that.
+const isAboutPicture = (note, chosen) => !!note && (SEEN.test(note) || (!chosen && !heardIn(note, [])));
 const NOT_ENOUGH = { sheet: 'A new picture of them', words: 'Another plan for the scene', picture: 'A new picture', clip: 'Another clip' };
 
 const inIt = (scene, asset) => ` ${scene.visual.toLowerCase()} `.includes(asset.name.toLowerCase());
@@ -62,7 +75,12 @@ function badPlan(project, scene, mistakes, from) {
 // Gives { step, why }, for a sheet with the id of the character or place. keeps: the picture is right, so only what moves is planned again.
 export function causeOf(project, scene, { mistakes = [], note = '', from = null, tried = [], edited = null }) {
   const seen = mistakes.filter((id) => ['picture', 'clip'].includes(MISTAKES[id].again));
-  if (!seen.length && !note) return mistakes.some((id) => MISTAKES[id].again === 'voice') ? { step: 'voice', why: 'Only the voice is wrong.' } : { step: 'cut', why: 'Only the editing is wrong.' };
+  if (!seen.length && !isAboutPicture(note, mistakes.length > 0)) {
+    if (mistakes.some((id) => MISTAKES[id].again === 'voice')) return { step: 'voice', why: 'Only the voice is wrong.' };
+    // Where the app can't take out the sound of a clip, only another clip has another one.
+    if (!mistakes.length) return { step: 'clip', why: 'The sound comes from the video model, together with the clip.' };
+    return { step: 'cut', why: mistakes.includes('sound') ? 'Only the sound is wrong, so this scene goes on without it.' : 'Only the editing is wrong.' };
+  }
   if (isStage(project.options)) return { step: 'words', why: 'The page draws exactly what the director decides, so the director has to film it in another way.' };
   if (edited) return edited === 'clip' ? { step: 'clip', why: 'You changed how it moves.' } : edited === 'own' ? { step: 'clip', why: 'It has your own picture now, and that has to move.' } : { step: 'picture', why: 'You changed what the scene shows.' };
   const moves = seen.length ? seen.every((id) => MISTAKES[id].again === 'clip') : ABOUT_MOVING.test(note);

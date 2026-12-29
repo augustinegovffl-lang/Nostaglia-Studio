@@ -40,8 +40,9 @@ function scenePlayer() {
   video.addEventListener('seeked', () => { if (!part || video.currentTime >= part.from - 0.1) box.classList.remove('waiting'); });
   return {
     box,
-    show({ film, clip, picture, moments }, { start = true } = {}) {
+    show({ film, clip, picture, moments, hushed }, { start = true } = {}) {
       const url = film?.url ?? clip;
+      video.muted = !film && !!hushed; // the finished video leaves its sound out as well
       [video.hidden, still.hidden, sign.hidden] = [!url, !!url, !url];
       box.disabled = !url;
       if (!url) { video.pause(); if (picture) still.src = picture; return; }
@@ -264,7 +265,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     const i = position(s.id);
     const { title, narration } = project().scenes[i];
     const beside = s.state === 'again' && s.before ? versions(s) : null;
-    const wants = beside ? '' : JSON.stringify([s.id, s.film, s.clip, s.picture]);
+    const wants = beside ? '' : JSON.stringify([s.id, s.film, s.clip, s.picture, s.hushed]);
     if (beside) player.stop();
     else if (wants !== playing) player.show(s, { start: !!playing || at !== null });
     playing = wants;
