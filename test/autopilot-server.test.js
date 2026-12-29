@@ -66,7 +66,7 @@ test('Copilot asks after the idea, the story and the pictures, a no sends it bac
   assert.equal((await call('PUT', '/autopilot/on', { on: true })).on, true);
   let now = await until(asks('idea-ok'));
   let [job] = now.jobs;
-  assert.deepEqual([job.asks.idea, job.asks.ideas.length, now.needs[0].what], [IDEAS[1], 3, 'answer']);
+  assert.deepEqual([job.asks.idea, job.asks.ideas.length, now.needs[0].what], [IDEAS[1], 5, 'answer'], 'its own three, and two that came with the app');
   assert.equal((await call('GET', '/status')).pilot.waits, 1);
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true, pick: IDEAS[0] });
   now = await until(asks('story-ok'));
