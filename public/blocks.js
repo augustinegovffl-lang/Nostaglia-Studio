@@ -86,7 +86,18 @@ async function openStudio(job) {
     const { createEncounter } = await import('./encounter/encounter.js');
     const canvas = newCanvas();
     const meeting = await createEncounter(canvas, job.encounter, { width: job.width, height: job.height });
-    return { canvas, draw: (i, { times, fps, mode, passes, shutter }) => meeting.draw(times ? times[i] : i / fps, { mode, passes, shutter }), close: () => meeting.close() };
+    let laid = ''; // which painted pictures are laid onto the stage
+    return {
+      canvas,
+      async begin({ paintings }) {
+        const wanted = JSON.stringify(paintings ?? '');
+        if (!paintings || wanted === laid) return;
+        await meeting.bring(paintings);
+        laid = wanted;
+      },
+      draw: (i, { times, fps, mode, passes, shutter }) => meeting.draw(times ? times[i] : i / fps, { mode, passes, shutter }),
+      close: () => meeting.close(),
+    };
   }
   if (job.episode) {
     const { canvas, episode } = await openEpisode(job.episode, job);
@@ -128,7 +139,7 @@ export async function drawWhile(busy, api) {
 }
 
 async function drawShot({ canvas, begin, draw }, job, api) {
-  begin?.(job);
+  await begin?.(job);
   const type = job.png ? 'image/png' : 'image/jpeg';
   let sending = null;
   for (let from = 0; from < job.frames; from += BATCH) {

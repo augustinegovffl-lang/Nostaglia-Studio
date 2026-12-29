@@ -23,6 +23,18 @@ function looks(project) {
   const said = looksOf(project, { seated: true });
   return said ? said.replace(STUBBLE, '').replace(/^[\s,;]+/, '') : null;
 }
+// The same from far away: only what can be seen there. Told that a head of 25 points has a big nose and blue eyes, the painter made one huge eye.
+const FACE = /\b(nose|eyes?|eyed|eyebrows?|brows?|lashes|mouth|lips?|smile|smiling|teeth|cheeks?|freckles?|freckled|face|faced|jaw|chin|ears?|beard|bearded|moustache|wrinkles?|look|glasses|shoes?|boots|sneakers|jeans|trousers|pants)\b/i;
+function fromAfar(project, me) {
+  const all = looks(project) ?? '';
+  // "a small green robot with a hat" says what it is by itself.
+  const it = /^\s*an?\s+(?!.*\b(?:man|woman|boy|girl|guy|lady|fellow)\b)([^,]{2,40}?)(?=\s*(?:,|\bwith\b|\bin\b|$))/i.exec(all)?.[1];
+  const what = it ?? me.who.replace(/^the cartoon\s+/, '');
+  const rest = all.replace(/^\s*an?\s+[^,]*?(?:\b(?:man|woman|boy|girl|guy|lady|fellow)\b|(?=,|\bwith\b|\bin\b|$))[\s,]*(?:(?:with|in|who has|who wears|wearing)\b)?\s*/i, '');
+  const kept = rest.split(/,\s*|\s+and\s+(?=an?\s)/).flatMap((t) => (FACE.test(t) ? t.split(/\s+and\s+/) : [t])).map((t) => t.replace(/^and\s+/, '').trim()).filter((t) => t && !FACE.test(t));
+  const has = kept.length > 1 ? `${kept.slice(0, -1).join(', ')} and ${kept.at(-1)}` : kept[0];
+  return `a small ${what.replace(/^(small|little|tiny)\s+/i, '')}${has ? ` with ${has}` : ''}`;
+}
 // The jaw of a man is where the picture model likes to invent things.
 function jaw(project, me) {
   if (!hasStubble(me.words) && !hasStubble(project.meeting?.note)) return null;
@@ -45,17 +57,18 @@ const LAYOUT = 'Image 1 is a rough 3D layout of a film frame, seen through the e
 // other picture. The clouds are named, or they go.
 const EVENING = 'It is a late evening under a deep red sky, with long, torn clouds in crimson and orange, exactly where they are in image 1. Low, warm orange light falls in from the right side and rolls over everything it touches, and the shadows are long and soft, exactly as bright or dark as in image 1.';
 const LOW_SUN = 'The last warm light of the evening comes in low from the right, glows in the tips of the grass and on the hand, and the shadows are long and soft, exactly as bright or dark as in image 1.';
-const HAND = 'a real human hand with five fingers, natural skin, short nails and fine creases';
+const HAND = 'a real, photographed human hand with five fingers, fine pores, thin veins, small folds over the knuckles and short nails';
 const CLEAN = `No film grain, no blur. A clean, sharp picture. ${NO_TEXT}`;
 const LAND = 'Around it are real rolling hills with real, dry, waving evening grass.';
 
-// The car as somebody described it, without the person's own name for it. Told as "old, dusty" it got rust and chipped paint.
+// The car as somebody described it, without the person's own name for it. Without a word about dust or age: "old, dusty" made rust and
+// chipped paint, and also "slightly dusty" laid grey dust over half a door.
 const carWords = (me) => {
-  const said = (me.about ?? '').split(/[.;]/)[0].replace(/^\s*(an?|the)\s+/i, '').replace(/^(small|big|little|large|old|open|dusty)\s+(?=\p{L}+\s)/iu, '$1, ').trim();
-  return said ? `a slightly dusty, ${said}` : `a slightly dusty, open ${me.kind}`;
+  const said = (me.about ?? '').split(/[.;]/)[0].replace(/^\s*(an?|the)\s+/i, '').replace(/^(small|big|little|large|open)\s+(?=\p{L}+\s)/iu, '$1, ').replace(/^((old|dusty|rusty|dirty)[\s,]+)+/i, '').trim();
+  return an(said || `open ${me.colour ? `${me.colour} ` : ''}${me.kind}`);
 };
 // Fenders that nobody names become dark, rusty pipes. From further away the windscreen is named too, or it becomes a white, frosted pane.
-const paintOf = (me) => `The ${me.kind}'s doors, bonnet and round fenders all have the same smooth paint.`;
+const paintOf = (me) => `The ${me.kind}'s doors, bonnet and round fenders all have the same smooth, clean paint.`;
 
 // ---------- The five pictures ----------
 // Whether the person's own clean picture of the hero goes along as image 2. In the other two he is tiny or not there at all.
@@ -88,8 +101,8 @@ export function paintWords(project, me, id, { shown = false, note = '' } = {}) {
     ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door. ${capital(me.his)} head hangs down over the steering wheel, tired and alone, and ${me.he} hasn't noticed anybody yet.`), paintOf(me),
       `In front, at the bottom right, the viewer's own right hand comes up, half open, as if to ask something: ${HAND}, with the cuff of a dark olive canvas jacket.`, LAND, EVENING, `There is one character, one ${me.kind} and one hand of the viewer in the picture.`, wish, drop, CLEAN],
     see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paintOf(me), `Its windscreen is clear glass, and the grass shows through it. A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
-    walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${HAND}, relaxed and empty. Further away stands ${car}, and somebody sits in it.`,
-      heroWords(project, me, null, null), EVENING, wish, CLEAN],
+    walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${HAND}, relaxed and empty. Further away stands ${car}.`, paintOf(me),
+      `${capital(fromAfar(project, me))} sits in it at the wheel, seen from the side exactly as in image 1, with ${me.his} head bowed.`, EVENING, one, wish, CLEAN],
     glance: () => [LAYOUT, `Somebody walks and looks down at his own feet. The narrow footpath is real, dry, trodden earth with small stones, and beside it stands real, dry evening grass, every blade sharp. At the left edge the walker's own left hand swings forward: ${HAND}, relaxed and empty. At the bottom the walker's own right leg in blue jeans with a real dark canvas shoe with white laces and a white rubber toe steps on the path. The picture shows only the ground.`, LOW_SUN, wish, CLEAN],
   };
   return words[id]().filter(Boolean).join(' ');
@@ -113,6 +126,6 @@ export function filmWords(project, me, piece, { way = 'real', note = '' } = {}) 
     him,
     first ? `${capital(me.he)} sits at the wheel, turns the key and looks down.` : `${capital(me.his)} head hangs over the steering wheel. Then ${me.he} hears something, looks up straight into the camera, ${me.his} eyebrows rise, and ${me.he} begins to smile.`,
     asSentence(note),
-    'Everything around is real: smooth metal with a little dust on the paint, single blades of grass in the wind, a burning evening sky over rolling hills, low orange light and long soft shadows. The camera moves like the head of somebody who walks. Smooth, natural movement, sharp and full of fine detail.',
+    'Everything around is real: smooth, clean metal, single blades of grass in the wind, a burning evening sky over rolling hills, low orange light and long soft shadows. The camera moves like the head of somebody who walks. Smooth, natural movement, sharp and full of fine detail.',
   ].filter(Boolean).join(' ');
 }

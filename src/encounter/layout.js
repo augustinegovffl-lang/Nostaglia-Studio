@@ -6,8 +6,9 @@ import { FFMPEG } from '../video.js';
 
 const [W, H] = [90, 160];
 const SHIFT = 4;
-// Measured on frames of the stage and what was painted on them: the same view reaches 0.6 and more, another one stays below 0.35.
-export const KEPT = 0.45;
+// Measured on frames of the stage and what was painted on them: the same view reaches 0.5 to 0.8, another one stays below 0.35. A second,
+// smaller car inside the first one can't be told apart like this (0.53), that is for the person to see.
+export const KEPT = 0.42;
 
 async function edges(file) {
   const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-vf', `scale=${W}:${H}:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer', maxBuffer: 1 << 24 });

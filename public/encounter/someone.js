@@ -208,12 +208,16 @@ export class Someone {
       };
       const brow = put(new THREE.CapsuleGeometry(0.0095, 0.056, 6, 14), hair, [0, 0.06, -0.043], socket, [1, 1, 0.8]);
       brow.rotation.z = Math.PI / 2;
-      return { s, socket, turn, upper: lid(true), lower: lid(false), brow, spark };
+      const eye = { s, socket, turn, upper: lid(true), lower: lid(false), brow, spark };
+      socket.traverse((m) => { if (m.isMesh) m.name = 'face'; });
+      return eye;
     });
     this.lips = new THREE.Mesh(new THREE.BufferGeometry(), mat('#a4543f', 0.55));
     this.lips.castShadow = false;
+    this.lips.name = 'face'; // what looks different from one moment to the next, see paint.js
     this.inside = put(ball(1, 20), mat('#2a0c0a', 0.9), [0, -0.098, -0.165], head, [0.03, 0.01, 0.02]);
     this.inside.castShadow = false;
+    this.inside.name = 'face';
     head.add(this.lips);
 
     // ---------- Cap and hair in front ----------

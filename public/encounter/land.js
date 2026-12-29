@@ -254,6 +254,24 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
   // ---------- Grass ----------
   const time = { value: 0 };
   const legs = { value: [new THREE.Vector3(0, -9, 0), new THREE.Vector3(0, -9, 0)] }; // where somebody walks, the grass gives way
+  // How the wind and somebody's legs bend a blade. Whoever draws the grass in another way needs the same, see paint.js.
+  const wind = {
+    uniforms: { time, legs },
+    words: 'attribute float high; uniform float time; uniform vec3 legs[2];',
+    bend: `{
+          vec3 o = instanceMatrix[3].xyz;
+          float gust = sin(time*1.1 + o.x*.32 + o.z*.21)*.5 + sin(time*2.3 + o.x*.9 - o.z*.6)*.3 + sin(time*4.9 + o.x*3.1 + o.z*2.7)*.2;
+          float bend = high*high*(.045 + .055*gust);
+          transformed.x += bend;
+          transformed.z += bend*.4;
+          for (int i = 0; i < 2; i++) {
+            vec2 away = o.xz - legs[i].xz; // a whole tuft gives way to one side, or its blades are stretched across the foot
+            float close = 1. - smoothstep(.05, .34, length(away));
+            transformed.xz += normalize(away + 1e-4) * close*close*.13*high;
+            transformed.y -= close*close*.07*high*high;
+          }
+        }`,
+  };
   const blades = (seedOf, count, tall, wideAt) => {
     const r = chance(seedOf);
     const [p, n, c, k, ix] = [[], [], [], [], []];
@@ -299,29 +317,16 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
   const toSun = new THREE.Vector3(...mood.sun.from).normalize();
   const green = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
   green.onBeforeCompile = (s) => {
-    s.uniforms.time = time;
-    s.uniforms.legs = legs;
+    Object.assign(s.uniforms, wind.uniforms);
     s.uniforms.toSun = { value: toSun };
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float high; uniform float time; uniform vec3 legs[2]; varying float up_; varying vec3 at_;')
+      .replace('#include <common>', `#include <common>\n${wind.words} varying float up_; varying vec3 at_;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         up_ = high;
-        {
-          vec3 o = instanceMatrix[3].xyz;
-          float gust = sin(time*1.1 + o.x*.32 + o.z*.21)*.5 + sin(time*2.3 + o.x*.9 - o.z*.6)*.3 + sin(time*4.9 + o.x*3.1 + o.z*2.7)*.2;
-          float bend = high*high*(.045 + .055*gust);
-          transformed.x += bend;
-          transformed.z += bend*.4;
-          for (int i = 0; i < 2; i++) {
-            vec2 away = o.xz + transformed.xz - legs[i].xz;
-            float close = 1. - smoothstep(.05, .34, length(away));
-            transformed.xz += normalize(away + 1e-4) * close*close*.13*high;
-            transformed.y -= close*close*.07*high*high;
-          }
-          at_ = o + transformed;
-        }`,
+        ${wind.bend}
+        at_ = instanceMatrix[3].xyz + transformed;`,
       );
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float up_; varying vec3 at_; uniform vec3 toSun;')
@@ -430,5 +435,6 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
     dome,
     ground,
     flatGround,
+    wind,
   };
 }

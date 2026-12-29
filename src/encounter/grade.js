@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { COLOUR_TAGS, quiet, videoCodec } from '../film.js';
 import { FFMPEG } from '../video.js';
 
-// Which part a colour of the flat film stands for, see numbered in public/encounter/encounter.js. 0 is the sky.
+// Which part a colour of the flat film stands for, see numbered in public/encounter/encounter.js. 0 is the sky. Blue is glass in front of it.
 export const partOf = (red, green) => (red >> 5) | ((green >> 5) << 3);
 const PARTS = 64;
 const ENOUGH = 120; // points of a part that a painting has to show, or the paintings before and after it tell how it looks
@@ -16,6 +16,11 @@ const MARGIN = 3; // points along an edge that don't count, because the painting
 
 const EXACTLY = 'accurate_rnd+full_chroma_int';
 const single = async (args) => (await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer', maxBuffer: 2 ** 28 })).stdout;
+const save = (pixels, target, width, height) => new Promise((resolve, reject) => {
+  const child = execFile(FFMPEG(), [...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], (err) => (err ? reject(err) : resolve()));
+  child.stdin.on('error', () => {}); // the end of the program tells what went wrong
+  child.stdin.end(Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength));
+});
 // The single pictures of a film with these numbers, one after the other.
 const some = (film, numbers, { width, height }, flags) => single(['-i', film, '-vf', `select='${numbers.map((n) => `eq(n\\,${n})`).join('+')}',scale=${width}:${height}:flags=${flags}`, '-fps_mode', 'passthrough']);
 
@@ -39,7 +44,8 @@ function measure(picture, inner) {
     return { n: n[p], mean, spread: mean.map((m, c) => Math.sqrt(Math.max(0, square[p * 3 + c] / n[p] - m * m))) };
   });
 }
-// Every point's part, or 255 for points at an edge.
+const GLASS = 100;
+// Every point's part, or 255 for points at an edge or behind glass.
 function innerParts(flat, { width, height }) {
   const part = new Uint8Array(width * height);
   for (let i = 0; i < part.length; i += 1) part[i] = partOf(flat[i * 3], flat[i * 3 + 1]);
@@ -48,7 +54,7 @@ function innerParts(flat, { width, height }) {
     for (let x = MARGIN; x < width - MARGIN; x += 1) {
       const i = y * width + x;
       const p = part[i];
-      if (part[i - MARGIN] === p && part[i + MARGIN] === p && part[i - MARGIN * width] === p && part[i + MARGIN * width] === p) inner[i] = p;
+      if (part[i - MARGIN] === p && part[i + MARGIN] === p && part[i - MARGIN * width] === p && part[i + MARGIN * width] === p && flat[i * 3 + 2] < GLASS) inner[i] = p;
     }
   return inner;
 }
@@ -311,11 +317,7 @@ export async function match({ flat, pictures, width, height }) {
         made[at + c] = k ? mine * (1 - k) + (sky[n + c] + (sky[n + 3 + c] - sky[n + c]) * (l % 1)) * k : mine;
       }
     }
-    await new Promise((resolve, reject) => {
-      const child = execFile(FFMPEG(), [...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', p.target], (err) => (err ? reject(err) : resolve()));
-      child.stdin.on('error', () => {}); // the end of the program tells what went wrong
-      child.stdin.end(Buffer.from(made.buffer));
-    });
+    await save(made, p.target, width, height);
   }
   return changed;
 }
@@ -340,9 +342,117 @@ async function* pictures(film, filter, bytes) {
   }
 }
 
-// film: the rough film, of which every `every`-th picture counts. flat: the same moments in flat colours, one for every part.
-// moments: [{ frame, painted }], the painted pictures and which picture of the flat film each of them shows.
-export async function likePainted({ film, flat, moments, target, width, height, fps, every = 1, frames, check = () => {} }) {
+// ---------- What the paintings have more than the stage ----------
+// The colours alone don't bring the light on the grass, the wool of the cap and the folds of a face into the rough film. So the page lays
+// what is left of each painting onto the stage itself, see public/encounter/paint.js. This makes the pictures for it, four times as wide:
+// what has to be added, as 128 + half of it; how much this painting is to be trusted at a place; the first one again for the ground, but
+// soft and also behind the things that stand on it; and the first one again for the things, but clean up to their edges.
+const NOTHING = 128;
+// A point at the edge of two parts is a mixture of both, and neither the colours nor the painting of one of them are right for it. That
+// leaves a thin dark line around everything, so these points take what is around them.
+export function tidy(picture, flat, width) {
+  const many = flat.length / 3;
+  const same = (i, j) => flat[i * 3] === flat[j * 3] && flat[i * 3 + 1] === flat[j * 3 + 1];
+  const edges = [];
+  for (let i = width + 1; i < many - width - 1; i += 1) if (!same(i, i + 1) || !same(i, i - 1) || !same(i, i + width) || !same(i, i - width)) edges.push(i);
+  const is = new Uint8Array(many);
+  for (const i of edges) is[i] = 1;
+  const soft = new Uint8ClampedArray(edges.length * 3);
+  const around = [[-width - 1, 1], [-width, 2], [-width + 1, 1], [-1, 2], [1, 2], [width - 1, 1], [width, 2], [width + 1, 1]];
+  for (const [n, i] of edges.entries()) for (let c = 0; c < 3; c += 1) {
+    let [sum, all] = [picture[i * 3 + c], 1];
+    for (const [d, k] of around) { const w = is[i + d] ? k * 0.25 : k; sum += picture[(i + d) * 3 + c] * w; all += w; }
+    soft[n * 3 + c] = sum / all;
+  }
+  for (const [n, i] of edges.entries()) for (let c = 0; c < 3; c += 1) picture[i * 3 + c] = soft[n * 3 + c];
+  return picture;
+}
+// Close to the edge of a part a painting may already show its neighbour. There every part goes on as it is further inside.
+function filled(planes, part, inner, width) {
+  const all = planes.map((p) => Float32Array.from(p));
+  const known = Uint8Array.from(inner, (p) => (p === 255 ? 0 : 1));
+  let open = [];
+  for (let i = width; i < part.length - width; i += 1) if (!known[i] && part[i] > GROUND) open.push(i);
+  for (let round = 0; round < 7 && open.length; round += 1) {
+    const now = [];
+    const later = [];
+    for (const i of open) {
+      const from = [i - 1, i + 1, i - width, i + width, i - width - 1, i - width + 1, i + width - 1, i + width + 1].filter((j) => known[j] && part[j] === part[i]);
+      if (!from.length) later.push(i);
+      else now.push([i, all.map((p) => from.reduce((sum, j) => sum + p[j], 0) / from.length)]);
+    }
+    for (const [i, value] of now) { value.forEach((v, c) => { all[c][i] = v; }); known[i] = 1; }
+    open = later;
+  }
+  return all;
+}
+// Whose part it is, by the numbers in public/encounter/encounter.js, and how far around it the others are doubted, for a picture 720 wide:
+// a painted hand never covers exactly the same as the one on the stage, and what it covers must not stay on the door behind it.
+const OWNERS = [[4, 19, 8], [20, 47, 12], [48, 55, 44], [56, 62, 12]];
+async function leftOver({ stage, painted, flat, table, target, width, height }) {
+  const size = { width, height };
+  const [rough, wanted] = await Promise.all([stage, painted].map((file) => single(['-i', file, '-vf', `scale=${width}:${height}:flags=bicubic+${EXACTLY}`, '-frames:v', '1'])));
+  const made = recolour(rough, flat, table, width);
+  const many = width * height;
+  const part = Uint8Array.from({ length: many }, (_, i) => partOf(flat[i * 3], flat[i * 3 + 1]));
+  const land = (i) => part[i] !== SKY && part[i] <= GROUND;
+  const more = [0, 1, 2].map((c) => Float32Array.from({ length: many }, (_, i) => wanted[i * 3 + c] - made[i * 3 + c]));
+
+  const sure = soften(Float32Array.from(innerParts(flat, size), (p) => (p === 255 ? 0 : 1)), width, height, 2);
+  for (let i = 0; i < many; i += 1) sure[i] = (land(i) ? 1 : Math.max(0, sure[i] * 1.6 - 0.6)) * (flat[i * 3 + 2] < GLASS ? 1 : 0.1);
+  for (const [first, last, reach] of OWNERS) {
+    const here = Float32Array.from(part, (p) => (p >= first && p <= last ? 1 : 0));
+    if (!here.includes(1)) continue;
+    for (const [ground, wide] of [[false, reach], [true, Math.max(reach, 24)]]) {
+      const near = soften(Float32Array.from(here), width, height, Math.round((wide * width) / 720));
+      for (let i = 0; i < many; i += 1) if (!here[i] && land(i) === ground) sure[i] *= 1 - Math.min(1, near[i] * 2.4);
+    }
+  }
+
+  // The path for itself, and meadow and hills together. Beside them it goes on as it is at their edge.
+  const soft = [0, 1, 2].map(() => new Float32Array(many));
+  const over = new Float32Array(many);
+  for (const kinds of [[1], [2, 3]]) {
+    const own = (i) => kinds.includes(part[i]);
+    const here = Float32Array.from({ length: many }, (_, i) => (own(i) && sure[i] > 0.5 ? 1 : 0));
+    if (!here.includes(1)) continue;
+    for (const [reach, trust] of [[Math.round(width / 60), 1], [Math.round(width / 9), 0.02]]) {
+      const weight = soften(Float32Array.from(here), width, height, reach);
+      const planes = more.map((plane) => soften(plane.map((v, i) => v * here[i]), width, height, reach));
+      for (let i = 0; i < many; i += 1) {
+        const k = (land(i) && !own(i) ? 0 : 1) * trust * weight[i];
+        over[i] += k;
+        for (let c = 0; c < 3; c += 1) soft[c][i] += k * (planes[c][i] / Math.max(1e-6, weight[i]));
+      }
+    }
+  }
+  const clean = filled(more, part, innerParts(flat, size), width);
+  const wide = new Uint8ClampedArray(many * 12).fill(NOTHING);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    const at = (y * width * 4 + x) * 3;
+    for (let c = 0; c < 3; c += 1) {
+      if (part[i] !== SKY) wide[at + c] = NOTHING + more[c][i] / 2;
+      wide[at + width * 3 + c] = 255 * sure[i];
+      if (over[i] > 0) wide[at + width * 6 + c] = NOTHING + soft[c][i] / over[i] / 2;
+      if (part[i] !== SKY) wide[at + width * 9 + c] = NOTHING + clean[c][i] / 2;
+    }
+  }
+  await save(wide, target, width * 4, height);
+}
+
+// The pictures for the page to lay onto the stage, one for each moment: [{ frame, stage, painted, target }].
+export async function leftOvers({ film, flat, moments, width, height, every = 1, large }) {
+  const changes = await changesFor({ film, flat, moments, width, height, every });
+  const flats = await some(flat, [...new Set(moments.map((m) => m.frame))].sort((a, b) => a - b), large, 'neighbor');
+  const frames = [...new Set(moments.map((m) => m.frame))].sort((a, b) => a - b);
+  const bytes = large.width * large.height * 3;
+  for (const m of moments) {
+    const n = frames.indexOf(m.frame);
+    await leftOver({ ...m, flat: flats.subarray(n * bytes, (n + 1) * bytes), table: tableAt(changes, m.frame), ...large });
+  }
+}
+async function changesFor({ film, flat, moments, width, height, every }) {
   const size = { width, height };
   const bytes = width * height * 3;
   const steps = [...moments].sort((a, b) => a.frame - b.frame);
@@ -352,7 +462,15 @@ export async function likePainted({ film, flat, moments, target, width, height, 
     Promise.all(steps.map((m) => single(['-i', m.painted, '-vf', `scale=${width}:${height}:flags=area+${EXACTLY}`, '-frames:v', '1']))),
   ]);
   const nth = (all, i) => all.subarray(i * bytes, (i + 1) * bytes);
-  const changes = changesOf(steps.map((m, i) => ({ frame: m.frame, stage: nth(stages, i), flat: nth(flats, i), painted: painted[i] })), size);
+  return changesOf(steps.map((m, i) => ({ frame: m.frame, stage: nth(stages, i), flat: nth(flats, i), painted: painted[i] })), size);
+}
+
+// film: the rough film, of which every `every`-th picture counts. flat: the same moments in flat colours, one for every part.
+// moments: [{ frame, painted }], the painted pictures and which picture of the flat film each of them shows.
+// more: what the page made of leftOvers for each of these moments, or null when there is nothing like that.
+export async function likePainted({ film, flat, more = null, moments, target, width, height, fps, every = 1, frames, check = () => {} }) {
+  const bytes = width * height * 3;
+  const changes = await changesFor({ film, flat, moments, width, height, every });
 
   const out = spawn(FFMPEG(), [...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-framerate', String(fps), '-i', '-',
     '-vf', `scale=out_color_matrix=bt709:out_range=tv:flags=${EXACTLY},format=yuv420p`, ...await videoCodec('master'), ...COLOUR_TAGS, target], { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -365,6 +483,7 @@ export async function likePainted({ film, flat, moments, target, width, height, 
   });
   done.catch(() => {}); // awaited below
   const flatPictures = pictures(flat, `scale=${width}:${height}:flags=neighbor`, bytes);
+  const morePictures = more && pictures(more, `scale=${width}:${height}:flags=bilinear+${EXACTLY}`, bytes);
   let table;
   let frame = 0;
   try {
@@ -374,7 +493,13 @@ export async function likePainted({ film, flat, moments, target, width, height, 
       const { value: part, done: over } = await flatPictures.next();
       if (over) break;
       table = tableAt(changes, frame, table);
-      const made = Buffer.from(recolour(picture, part, table, width).buffer);
+      const colours = recolour(picture, part, table, width);
+      const on = morePictures && await morePictures.next();
+      if (on && !on.done) {
+        for (let i = 0; i < bytes; i += 1) colours[i] += (on.value[i] - NOTHING) * 2;
+        tidy(colours, part, width);
+      }
+      const made = Buffer.from(colours.buffer);
       if (!out.stdin.write(made)) await Promise.race([new Promise((resolve) => { out.stdin.once('drain', resolve); }), done]);
       frame += 1;
     }
@@ -385,6 +510,7 @@ export async function likePainted({ film, flat, moments, target, width, height, 
     throw err;
   } finally {
     await flatPictures.return();
+    await morePictures?.return();
   }
   if (frame !== frames) throw new Error('The rough film is shorter than it should be.');
 }

@@ -29,7 +29,7 @@ import { seedFor } from '../take.js';
 import { TRIES } from '../tries.js';
 import { FFMPEG, run } from '../video.js';
 import { ADDONS, addonFile, hasAddon, megabytes } from './addons.js';
-import { likePainted, match } from './grade.js';
+import { leftOvers, likePainted, match } from './grade.js';
 import { KEPT, sameView } from './layout.js';
 import { encounterSound } from './sound.js';
 import { beatsOf, firstWords, FPS, meetingOf, MOMENTS, ORDER, piecesOf, sceneOf } from './story.js';
@@ -47,7 +47,7 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-2';
+const DIRECTED = 'opening-3';
 
 // How the video model is made to follow. addon: which file taught it that. guide: what it follows. pictures: how firmly it holds on to the
 // painted pictures on the way. The first picture of a film is always taken exactly as it is.
@@ -314,10 +314,29 @@ async function guideFor({ look, tell, draw, save, take, pictures, check }) {
   }
   const name = `guide-${take.of}.mp4`;
   if (has(project, name)) return name;
-  tell('Giving the rough film the colours of your pictures');
   const part = `making-${name}`;
-  await likePainted({ film: at(project, rough.film), flat: at(project, rough.flat), target: at(project, part), ...ROUGH, fps: FPS, every: SMOOTH, frames: rough.frames, check,
-    moments: pictures.map((p) => ({ frame: p.frame, painted: at(project, p.file) })) });
+  const more = `laid-${take.of}.mkv`;
+  const layers = pictures.map((p) => ({ frame: p.frame, stage: at(project, p.stage), painted: at(project, p.file), file: `layer-${take.of}-${p.id}.png` }));
+  const stage = { film: at(project, rough.film), flat: at(project, rough.flat), ...ROUGH, every: SMOOTH, moments: layers };
+  try {
+    // The page lays the painted pictures onto the 3D stage, so the paint of the car, the wool and the light on the grass move along with it.
+    let laid = false;
+    try {
+      tell('Getting your pictures ready for the 3D stage');
+      await leftOvers({ ...stage, large: PAINTED, moments: layers.map((l) => ({ ...l, target: at(project, l.file) })) });
+      check();
+      await draw({ encounter: rough.plan, encounterKey: `${project.id} ${take.rough}`, ...ROUGH, fps: FPS, frames: rough.frames, mode: 'painted', png: true,
+        paintings: layers.map((l) => ({ at: l.frame / FPS, url: `/files/${project.id}/media/${l.file}` })) }, at(project, more), 'Laying your pictures onto the rough film', exactly);
+      laid = true;
+    } catch (err) {
+      check(); // stopped by the person
+      console.error(err); // the colours alone still make a guide
+    }
+    tell('Giving the rough film the colours of your pictures');
+    await likePainted({ ...stage, more: laid ? at(project, more) : null, target: at(project, part), fps: FPS, frames: rough.frames, check });
+  } finally {
+    for (const f of [more, ...layers.map((l) => l.file)]) fs.rmSync(at(project, f), { force: true });
+  }
   fs.renameSync(at(project, part), at(project, name));
   return name;
 }

@@ -8,6 +8,7 @@ import { EVENING, makeLand } from './land.js';
 import { CAR, makeCar } from './car.js';
 import { BELOW, GRIP, makeCan, SPOUT } from './can.js';
 import { HANDS, mixPose } from './hand.js';
+import { makePaint } from './paint.js';
 import { Someone, planActs } from './someone.js';
 import { clamp, ease, mix, planLooks, planWalk, reachEase } from './walk.js';
 import { carAt } from './where.js';
@@ -65,6 +66,8 @@ const flatOf = (tint) =>
 // The number of a part as a colour, far enough from the others to be told apart. The server reads it with partOf in src/encounter/grade.js.
 const numbered = (n) => new THREE.Vector3(((n & 7) * 32 + 16) / 255, ((n >> 3) * 32 + 16) / 255, 0);
 export const WHO = { land: 1, car: 2, someone: 3, viewer: 4, can: 5 };
+// Which numbers the parts of each of them get. The server goes by SOMEONE in src/encounter/grade.js.
+const FROM = { car: [4, 19], someone: [20, 47], viewer: [48, 55], can: [56, 62] };
 
 export async function createEncounter(canvas, plan, { width = 540, height = 960, grass = 1, sunMap = 2048, skyMap = 512 } = {}) {
   await loadHands();
@@ -277,7 +280,7 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
 
   const plain = depthOf();
   // The flat materials of the two views that only tell what is where. who: whose it is. parts: every material for itself, so that skin,
-  // cloth, paint and path can be told apart. Glass is left out, because what is behind it counts.
+  // cloth, paint and path can be told apart. What is behind glass counts, and where glass is in front of it there is blue in the colour.
   const owners = [[land.group, 'land'], [car?.root, 'car'], [man?.root, 'someone'], [viewer.object, 'viewer'], [can?.root, 'can']].filter(([o]) => o);
   const clear = (m) => m.transparent && m.opacity < 0.5;
   const flats = {
@@ -288,18 +291,23 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
     parts: () => {
       const land_ = land.flatGround([1, 2, 3].map(numbered));
       const stones = flatOf(numbered(1));
-      const made = new Map(); // the same denim on two people counts as two things, and both hands of somebody as one
+      const mine = {}; // the same denim on two people counts as two things, and both hands of somebody as one
       return (mesh, m, name) => {
         if (name === 'land') return mesh === land.ground ? land_ : stones;
         const key = `${name} ${m.name || m.uuid}`;
-        if (!made.has(key)) made.set(key, flatOf(numbered(Math.min(63, 4 + made.size))));
-        return made.get(key);
+        const [first, last] = FROM[name];
+        const many = (mine[name] ??= new Map());
+        if (!many.has(key)) many.set(key, flatOf(numbered(Math.min(last, first + many.size))));
+        return many.get(key);
       };
     },
   };
   const ready = {};
+  const pane = new THREE.MeshBasicMaterial({ color: 0x0000ff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  let paint = null; // the painted pictures, once they were brought
 
-  // mode: 'picture', 'depth' (how far away everything is), 'who' (whose it is) or 'parts' (what it is made of).
+  // mode: 'picture', 'depth' (how far away everything is), 'who' (whose it is), 'parts' (what it is made of) or 'painted' (what the painted
+  // pictures have more than the stage, laid onto everything, see paint.js).
   // from: another camera, { from: [x, y, z], to: [x, y, z] }, for looking at it from outside.
   function draw(t, { mode = 'picture', passes = 8, shutter = 1 / 72, from, to, fov, withGrass = true, focus } = {}) {
     if (from) {
@@ -316,6 +324,7 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
       film.draw(t, { scene, camera: eye, passes, shutter, lights, update: put, aperture: focus ? 0.006 : 0, focus: focus || 10 });
       return canvas;
     }
+    if (mode === 'painted') { paint.draw(t); return canvas; }
     put(t);
     const r = film.renderer;
     const [sky, fog, shadows] = [land.dome.visible, scene.fog, r.shadowMap.enabled];
@@ -333,7 +342,9 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
       const whose = new Map();
       for (const [o, name] of owners) o.traverse((m) => { if (m.isMesh) whose.set(m, name); });
       for (const [mesh, name] of whose) {
-        if (mesh.name === 'grass' || mesh === land.dome || clear([mesh.material].flat()[0])) set(mesh, 'visible', false);
+        const glass = clear([mesh.material].flat()[0]);
+        if (glass && mode === 'parts') set(mesh, 'material', pane);
+        else if (mesh.name === 'grass' || mesh === land.dome || glass) set(mesh, 'visible', false);
         else set(mesh, 'material', Array.isArray(mesh.material) ? mesh.material.map((m) => flat(mesh, m, name)) : flat(mesh, mesh.material, name));
       }
     }
@@ -354,6 +365,11 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
     seconds,
     walk,
     draw,
+    // pictures: [{ at: seconds, url }], what leftOver in src/encounter/grade.js made of the paintings. They have to be there before 'painted'.
+    async bring(pictures) {
+      paint ??= makePaint({ r: film.renderer, scene, camera, put, owners, land, clear });
+      await paint.bring(pictures);
+    },
     // What is where at a moment, for sound, tests and the memory of the scene.
     facts(t) {
       put(t);

@@ -18,7 +18,7 @@ const { meetingOf, MOMENTS, ORDER, piecesOf, sceneOf, standIn } = await import('
 const { filmWords, paintWords, wantsHero, wishFor } = await import('../src/encounter/words.js');
 const { actedLine, changeMeeting, describeMeeting, joinPieces, picturesOf } = await import('../src/encounter/film.js');
 const { ADDONS, addonFile } = await import('../src/encounter/addons.js');
-const { likePainted, match } = await import('../src/encounter/grade.js');
+const { leftOvers, likePainted, match } = await import('../src/encounter/grade.js');
 const { KEPT, sameView } = await import('../src/encounter/layout.js');
 const { onlyWords } = await import('../src/encounter/sound.js');
 const { logSize, stepsDone } = await import('../src/local.js');
@@ -109,14 +109,22 @@ test('every picture is told only what is in it, and Bill has stubble and no bear
   for (const id of ORDER) {
     const words = paintWords(hill, me, id, { shown: true });
     assert.doesNotMatch(words, /undefined|null|\bbeard\b|grey stubble|gray stubble|HERO|viewer's left|image 3/i, id);
-    assert.ok(words.length < 1900, `${id} is short enough, also with a long wish: ${words.length}`);
+    assert.ok(words.length < 1960, `${id} is short enough, also with a long wish: ${words.length}`);
     assert.match(words, /^Image 1 is a rough 3D layout/);
-    assert.equal(/sparse dark dots/.test(words), id !== 'glance', `${id} and the stubble`);
+    assert.equal(/sparse dark dots/.test(words), !['glance', 'walk'].includes(id), `${id} and the stubble`);
+    assert.doesNotMatch(words, /\b(dust|dusty|old jeep|rust|worn paint)\b/i, `${id}: such words make rust and chipped paint`);
     assert.equal(/character from image 2/.test(words), wantsHero(id), `${id} and his picture`);
     assert.equal(/sky/.test(words), id !== 'glance', `${id} and the sky`);
     assert.doesNotMatch(words, /\bcan\b/, `${id} and the can`);
   }
   assert.doesNotMatch(paintWords(hill, me, 'know'), /image 2/, 'without a picture of the hero');
+  // From far away nobody has a nose, or he is painted with a face as large as his door.
+  const far = paintWords(hill, me, 'walk');
+  assert.match(far, /A small man with red cap worn backwards with a tuft of brown hair sticking out and red plaid shirt sits in it at the wheel/);
+  assert.doesNotMatch(far, /nose|half-closed|his eyes|jaw|jeans|sneakers/i);
+  const other = (description) => { const p = { ...hill, uses: [{ ...hill.uses[0], description }, hill.uses[1]] }; return paintWords(p, meetingOf(p), 'walk'); };
+  assert.match(other('a girl with two black braids, a yellow raincoat and freckles'), /A small girl with two black braids and a yellow raincoat sits/);
+  assert.match(other('a robot'), /A small robot sits/);
   assert.match(paintWords(hill, me, 'know', { shown: true, note: 'his stubble is lighter' }), / His stubble is lighter\./);
   // A wish only goes to the pictures in which it can be seen.
   const seen = (note) => ORDER.filter((id) => wishFor(id, note, 'Bill'));
@@ -160,6 +168,38 @@ test('the rough film gets the colours of the paintings, part by part, and goes f
   near(colourAt(at('g-out.mp4'), 4, 0.1, 0.9), rgb(PAINTED.path), 5, 'the path');
   near(colourAt(at('g-out.mp4'), 12, 0.5, 0.5), rgb('0x48143a'), 6, 'halfway between two paintings');
   near(colourAt(at('g-out.mp4'), 20, 0.5, 0.5), rgb('0x301060'), 5, 'the car in the last painting');
+});
+test('what a painting has more than the stage is laid on, and only that', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  // Everything as in the test before, but the painter gave the car a scratch, and there is a pane of glass over a part of the sky.
+  const flat = layers({ sky: code(0), path: code(1), car: code(4) });
+  ff(...layers(STAGE).slice(0, 2), '-i', `${layers(STAGE)[3]}:r=24:d=1`, ...layers(STAGE).slice(4), '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-film.mkv'));
+  ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=1`, ...flat.slice(4, 5), `${flat[5]},drawbox=0:${RH * 0.6}:${RW * 0.2}:${RH * 0.2}:0x3010ff:fill`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-flat.mkv'));
+  ff(...layers(STAGE, w, h), '-frames:v', '1', at('l-stage.png'));
+  const scratch = `drawbox=${w * 0.45}:${h * 0.5}:${w * 0.1}:${h * 0.05}:0xa0a0a0:fill`;
+  const painted = layers(PAINTED, w, h);
+  ff(...painted.slice(0, 5), `${painted[5]},${scratch}`, '-frames:v', '1', at('l-painted.png'));
+  const moments = [{ frame: 6, stage: at('l-stage.png'), painted: at('l-painted.png'), target: at('l-more.png') }];
+  const stage = { film: at('l-film.mkv'), flat: at('l-flat.mkv'), width: RW, height: RH, moments };
+  await leftOvers({ ...stage, large: { width: w, height: h } });
+  // Four pictures beside each other: what to add, how sure that is, the ground softly, the things up to their edges.
+  const spot = (n, x, y) => [...raw(at('l-more.png'), `crop=8:8:${Math.round((n + x) * w) - 4}:${Math.round(y * h) - 4},scale=1:1:flags=area`).subarray(0, 3)];
+  near(spot(0, 0.1, 0.1), [128, 128, 128], 1, 'nothing is added to the sky');
+  near(spot(0, 0.35, 0.45), [126, 126, 126], 6, 'nearly nothing to the car');
+  assert.ok(spot(0, 0.5, 0.525)[1] > 180, `but the scratch: ${spot(0, 0.5, 0.525)}`);
+  assert.ok(spot(1, 0.5, 0.6)[0] > 240 && spot(1, 0.05, 0.7)[0] < 40, 'what is behind glass is doubted');
+  assert.ok(Math.abs(spot(2, 0.5, 0.6)[1] - 128) < 8, 'the ground goes on behind the car, without its scratch');
+
+  // The page lays it on, and here everything stands still, so the film gets the scratch where the painting has it.
+  ff('-loop', '1', '-r', '24', '-t', '1', '-i', at('l-more.png'), '-vf', `crop=${w}:${h}:0:0`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-laid.mkv'));
+  for (const [more, wanted] of [[at('l-laid.mkv'), rgb('0xa0a0a0')], [null, null]]) {
+    await likePainted({ ...stage, more, target: at('l-out.mp4'), fps: 24, frames: 24 });
+    const [car, scratched] = [colourAt(at('l-out.mp4'), 6, 0.35, 0.45), colourAt(at('l-out.mp4'), 6, 0.5, 0.525)];
+    near(car, rgb(PAINTED.car), 8, 'the car');
+    if (wanted) near(scratched, wanted, 6, 'the scratch');
+    else near(scratched, car, 3, 'without the page only the colours come along');
+  }
 });
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);
@@ -225,7 +265,9 @@ const PAGE = {
   picture: (w, h, exact) => (exact ? png(layers(STAGE, w, h), path.join(dir, 'page.png')) : png([...layers(STAGE, w, h), '-q:v', '2'], path.join(dir, 'page.jpg'))),
   parts: (w, h) => png(layers({ sky: code(0), path: code(1), car: code(4) }, w, h), path.join(dir, 'parts.png')),
   depth: (w, h) => png(layers({ sky: '0x000000', path: '0x606060', car: '0xa0a0a0' }, w, h), path.join(dir, 'depth.png')),
+  painted: (w, h) => png(['-f', 'lavfi', '-i', `color=0x808080:s=${w}x${h}`], path.join(dir, 'painted.png')),
 };
+let blank = false; // a page that can't lay the paintings on
 let drawn = [];
 const gone = new AbortController();
 const page = (async () => {
@@ -233,6 +275,8 @@ const page = (async () => {
     const { drawing } = await (await fetch(`${base}/api/draw?page=p`, { signal: gone.signal })).json();
     if (!drawing) continue;
     drawn.push(drawing);
+    if (drawing.paintings) for (const p of drawing.paintings) p.bytes = (await (await fetch(base + p.url)).arrayBuffer()).byteLength;
+    if (blank && drawing.paintings) { await call('POST', `/api/draw/${drawing.id}/failed?page=p`, { message: 'no graphics' }); continue; }
     const one = PAGE[drawing.mode](drawing.width, drawing.height, drawing.png);
     for (let from = 0; from < drawing.frames; from += 24) {
       const count = Math.min(24, drawing.frames - from);
@@ -305,9 +349,13 @@ test('from the rough film to eight finished seconds', async () => {
   assert.equal(m.missing, 0);
   look = PAINTED;
 
-  // Filmed in two pieces, the second one going on from the end of the first.
+  // The page lays the paintings onto the stage, each at its own moment. Filmed in two pieces, the second one going on from the end of the first.
+  drawn = [];
   run = await work(id, 'film');
   assert.equal(run.status, 'done', run.error);
+  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['painted', 576, 24, 193, true]]);
+  assert.deepEqual(drawn[0].paintings.map((p) => Math.round(p.at * 24)), [0, 25, 70, 148, 192]);
+  assert.ok(drawn[0].paintings.every((p) => p.bytes > 1000), 'the page can load them');
   assert.deepEqual(told.map((t) => [t.width, t.height, t.num_frames, t.guide.frames, t.before?.frames ?? null]), [[576, 1024, 97, 97, null], [576, 1024, 105, 105, 9]]);
   assert.deepEqual(told.map((t) => t.plan.pictures.map(([, frame, firm]) => [frame, firm])), [[[0, 1], [25, 0.85], [70, 0.85]], [[60, 0.85], [104, 0.85]]]);
   assert.ok(told.every((t) => t.plan.loras[0][0] === addonFile('real') && /^3DREAL/.test(t.prompt)));
@@ -322,7 +370,7 @@ test('from the rough film to eight finished seconds', async () => {
   assert.deepEqual([about.find((s) => s.width).width, about.find((s) => s.width).height], [1080, 1920]);
   assert.equal(p.exports[0].film, true);
   assert.ok(p.exports[0].meeting === m.take.id && p.exports[0].seen);
-  assert.ok(!fs.readdirSync(path.dirname(film)).some((f) => /^(cut|end|air|sound|making)-/.test(f)), 'nothing is left lying around');
+  assert.ok(!fs.readdirSync(path.dirname(film)).some((f) => /^(cut|end|air|sound|making|laid|layer)-/.test(f)), 'nothing is left lying around');
 
   // Other words, in somebody's own voice: only the sound is made again.
   const wav = path.join(dir, 'me.wav');
@@ -390,10 +438,12 @@ test('a film that was stopped goes on with the piece that is missing', async () 
   const id = await create();
   assert.equal((await work(id, 'paint')).status, 'done');
   told = [];
+  blank = true; // the colours alone are enough to go on
   const film = comfy.film;
   comfy.film = (inputs, target, given) => { film(inputs, target, given); if (told.length === 1) comfy.failNext = 'the Mac fell asleep'; return true; };
   let run = await work(id, 'film');
   comfy.film = film;
+  blank = false;
   assert.equal(run.status, 'failed');
   assert.match(run.error, /fell asleep/);
   let { meeting: m } = await get(id);

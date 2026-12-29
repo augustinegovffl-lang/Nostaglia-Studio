@@ -171,7 +171,8 @@ function skinPictures(m, { size = 768, tone = [196, 138, 104] } = {}) {
       b -= near * 9;
       const lines = f.knuckle ? 0.35 : 1;
       for (const o of top ? [-0.0024, 0, 0.0021] : [0]) {
-        const cut = Math.exp(-(((q.z - o + 0.0006 * Math.sin(q.x * 900)) / 0.00042) ** 2)) * near * lines;
+        // Soft and not quite straight. Drawn as sharp waves, they stay drawn waves in every painting made from it.
+        const cut = Math.exp(-(((q.z - o + 0.0002 * Math.sin(q.x * 480 + o * 2000)) / 0.00062) ** 2)) * near * lines * 0.55;
         r -= 34 * cut;
         gr -= 32 * cut;
         b -= 28 * cut;

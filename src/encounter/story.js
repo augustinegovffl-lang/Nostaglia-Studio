@@ -64,9 +64,11 @@ export function meetingOf(project) {
   const words = `${hero?.description ?? project.options.people ?? ''}`;
   const about = `${profile?.description ?? ''}. ${first}`;
   const kind = OPEN_CAR.exec(vehicle)?.[0] ?? OPEN_CAR.exec(profile?.description ?? '')?.[0] ?? 'jeep';
+  const paint = before(about, `${vehicle.replace(/[^\p{L}\d ]/gu, '.')}|${OPEN_CAR.source.slice(3, -3)}`, TINTS) ?? before(about, 'paint', TINTS);
   return {
     ...cast, name: cast.name ?? null, words, vehicle: vehicle.toLowerCase(), kind: /^(vehicle)$/i.test(kind) ? 'car' : kind.toLowerCase(), about: profile?.description ?? null,
-    looks: { someone: standIn(words), car: { paint: before(about, `${vehicle.replace(/[^\p{L}\d ]/gu, '.')}|${OPEN_CAR.source.slice(3, -3)}`, TINTS) ?? before(about, 'paint', TINTS) ?? TINTS.red } },
+    colour: Object.keys(TINTS).find((name) => TINTS[name] === paint) ?? null,
+    looks: { someone: standIn(words), car: { paint: paint ?? TINTS.red } },
   };
 }
 
