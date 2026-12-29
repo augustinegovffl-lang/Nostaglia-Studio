@@ -12,6 +12,7 @@
 //
 // In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
 import { hasPreview, listModes, MODES, startIn, withSetup } from '../modes.js';
+import { understand } from '../../public/understand.js';
 import { copyAssets } from '../assets.js';
 import { lasts, onlyBeginning, putRestBack, TEST_SECONDS } from '../beginning.js';
 import { pageIsOpen } from '../draw.js';
@@ -37,7 +38,7 @@ import { BANDS, SURE } from '../inspect/score.js';
 import { inFifties, lettersOf } from './credits.js';
 import { register } from './engine.js';
 import { CAN_MAKE } from './guard.js';
-import { ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
+import { finishedIdeas, finishedTurn, ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
 import { draw } from './sparks.js';
 import { REPAIR } from './jobs.js';
 import { advice, knownIdeas, nextMode, recall, wishesFor } from './learning.js';
@@ -46,6 +47,10 @@ import { mend, seePictures } from './mend.js';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export const projectOf = (me) => store.getProject(me.job.project ?? '') ?? (() => { throw me.final('This video is not there any more.'); })();
 const change = (id, work) => { const p = store.getProject(id); if (!p) throw fail('This video is not there any more.', 404); work(p); return store.saveProject(p); };
+
+// "A claymation short about a cat": somebody who says that wants to see clay, see understand.js. Nothing else is read out of an idea here, because
+// "a clown must be silent until noon" is no wish for a video without a voice.
+const lookIn = (idea, mode) => { const { look } = understand(idea, { modes: listModes().modes.filter((m) => m.id === mode) }).options; return look ? { look } : {}; };
 
 const inShort = (idea) => (idea.length > 48 ? `${idea.slice(0, 45)}...` : idea);
 // The settings that a new video of this kind gets here: { mode, options, setup, episode }, see startIn in modes.js. Its voice is "" when nobody
@@ -174,7 +179,9 @@ export const ideas = {
     if (!ranked.length) {
       const all = [...known, ...used];
       const own = (more) => ownIdeas(mode, all, { from: known.length + me.turns(), ...more });
-      ({ ranked, left } = !writerModelDir() ? { ranked: own(), left: [] } : await me.think(`Thinking up ideas for ${MODES[mode].name}`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
+      // Without a writer only the stories that are finished already can be made.
+      const finished = wish || mine.length ? [] : finishedIdeas(mode, all);
+      ({ ranked, left } = !writerModelDir() ? { ranked: [...finished, ...own()], left: [] } : await me.think(`Thinking up ideas for ${MODES[mode].name}`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
         // When nobody has asked for something special, the app draws a few words, and the writer thinks up what goes wrong with them.
         const asked = [wish, ...mine].filter(Boolean).join('. ');
         const { good, bad } = readIdeas(await free.ask(ideasPrompt(mode, { wish: asked, given: asked ? null : draw(mode, 6, { known: all }) })), { mode, known: all });
@@ -183,6 +190,7 @@ export const ideas = {
         const some = good.length >= 3 ? [...good, ...(asked ? [] : own({ count: 2, again: false }))] : [...good, ...own({ count: 3 })];
         return { ranked: await rankIdeas(some, free.ask, { check: letBy }), left: bad };
       })));
+      if (finished.length && writerModelDir() && finishedTurn(mode, all)) ranked = [finished[0], ...ranked];
     }
     const [first] = ranked;
     me.set({ wants: { ...me.job.wants, ranked, used: [...used, first.text], took: undefined } });
@@ -209,7 +217,7 @@ export const story = {
     if (old && old.idea !== idea && !old.exports?.length) change(old.id, (p) => { Object.assign(p, { idea, title: inShort(idea), scenes: [] }); delete p.story; delete p.later; });
     else if (!old || old.idea !== idea) {
       // Longer than a test, it is as long as somebody asked for. A test is the beginning of a story of the usual length.
-      const { id, title } = newProject({ mode, idea, options, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
+      const { id, title } = newProject({ mode, idea, options: { ...lookIn(idea, mode), ...options }, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
       if (me.job.wants.cast) change(id, (p) => bringCast(p, store.getProject(me.job.wants.cast)));
       me.set({ project: id, title });
     }

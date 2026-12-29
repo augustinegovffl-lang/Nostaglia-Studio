@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sandbox } from './helpers.js';
+import { madeAll, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 
 const dir = sandbox();
+const finished = await madeAll('cartoon'); // the eyes of this test know nobody but Otto
 const LINES = ['Nobody had told Otto that the race ended four hours ago.', 'Otto only wants to cross one finish line, just once.', 'But the broom man is already rolling up the finish line.', 'So Otto holds on to the ribbon and gets rolled up with it.', 'He lets go, crashes into the prizes and wears the gold cup.', 'The whole crowd starts chasing the cup, right behind him.', 'Now there is a race again, and Otto is leading it.', 'Otto crosses the line first, backwards, and the winner calls it a tie.'];
 const IDEAS = ['A moth is the new keeper of a lighthouse, but he only ever looks at the lamp.', 'A snail enters a race because the prize is a house, and he already carries one on his back.', 'A goose has to guard a bakery all night, although she can smell nothing else than bread.'];
 const tools = fakeTools(dir, JSON.stringify({
@@ -58,7 +59,7 @@ test('killed while it paints and killed again while it films, it goes on by itse
   await open();
   const now = await until((n) => n.done.length);
   assert.deepEqual([now.done.length, now.done[0].state, now.done[0].kind], [1, 'done', 'video'], JSON.stringify(now.jobs));
-  const videos = Object.values(await call('GET', '/projects')).filter((p) => p?.id);
+  const videos = Object.values(await call('GET', '/projects')).filter((p) => p?.id && !finished.includes(p.id));
   assert.deepEqual(videos.map((p) => p.title), ['The Last Runner'], 'one video, and none that was only begun');
   const p = await call('GET', `/projects/${videos[0].id}`);
   assert.deepEqual([p.scenes.length, p.exports.filter((x) => x.film).length], [2, 1]);

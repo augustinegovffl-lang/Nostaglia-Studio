@@ -4,12 +4,14 @@
 // no good story comes out of it.
 //
 // Gemma copies whatever stands in a question as an example. So there is none in it, and it is not told what was made before either: that is
-// taken out afterwards. When Gemma isn't there, one of the ideas below is taken. They came with the app, and some of them always take part, so
-// that a good one is there even when Gemma had a dull day.
+// taken out afterwards. The ideas below came with the app, and some of them always take part, so that a good one is there even when Gemma had a
+// dull day. And some stories are finished already, with every scene. Every second video is one of those, as long as there are some left.
 import { choiceCounts, CHOSE } from '../inspect/catalogue.js';
 import { kindOf, kindsIn } from '../living.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
+import { READY_PLANS } from '../production/ready.js';
 import { alike, content, howMany, plain, sentence } from '../production/words.js';
+import { READY } from '../ready-stories.js';
 import { RULES } from '../stories.js';
 
 export const OWN_IDEAS = {
@@ -179,13 +181,20 @@ export async function rankIdeas(ideas, ask, { check = () => {}, most = 5, counte
   }
   return [...all.sort((a, b) => b.won - a.won || b.points - a.points), ...ideas.filter((i) => !all.some((x) => x.text === i.text)).map((i) => ({ ...i, won: 0, of: 0 }))];
 }
-export const whyFirst = ({ won, of, points, by }) => (of ? `Gemma would rather watch it than the others ${won % 1 ? 'about ' : ''}${Math.floor(won)} of ${of} times. ${CHOSE.idea ? `In a test it chose the better one of two ideas ${CHOSE.idea.right} of ${CHOSE.idea.of} times.` : 'That is only an impression of a small model.'}`
+export const whyFirst = ({ won, of, points, by, finished }) => (finished ? 'Its story is finished already. It came with the app, and every second video is one of those, as long as there are some left.' : of ? `Gemma would rather watch it than the others ${won % 1 ? 'about ' : ''}${Math.floor(won)} of ${of} times. ${CHOSE.idea ? `In a test it chose the better one of two ideas ${CHOSE.idea.right} of ${CHOSE.idea.of} times.` : 'That is only an impression of a small model.'}`
   : by === 'app' ? 'It comes from the list of ideas that came with the app.' : `It says ${['little', 'one', 'two', 'all three'][points]} of the things that a story needs: somebody, something in the way, and what a camera can see.`);
+
+const notMade = (list, known) => list.filter((text) => !known.some((k) => plain(k) === plain(text) || alike(k, text) >= 0.6));
+// The stories that nobody has to write any more, and that were not made here yet: [{ text, points, by, finished }]. They need no writer.
+const finishedFor = (mode) => (mode === 'town' ? Object.keys(READY).map((rule) => `In this town, ${rule}.`) : READY_PLANS.filter((p) => p.mode === mode).map((p) => p.idea));
+export const finishedIdeas = (mode, known = []) => notMade(finishedFor(mode), known).map((text) => ({ text, points: 3, by: 'app', finished: true }));
+// Whether the next video is one of them: as long as there are not more of them than of the others.
+export const finishedTurn = (mode, known) => { const all = [...new Set(known.map(plain))]; const done = finishedFor(mode).filter((text) => all.includes(plain(text))).length; return done <= all.length - done; };
 
 // Ideas that came with the app and were not made before. again: after all of them it starts over, for when there is nothing else.
 export function ownIdeas(mode, known = [], { count = 5, from = 0, again = true } = {}) {
   const all = OWN_IDEAS[mode] ?? OWN_IDEAS.cartoon;
-  const fresh = all.filter((text) => !known.some((k) => plain(k) === plain(text) || alike(k, text) >= 0.6));
+  const fresh = notMade(all, known);
   const list = fresh.length || !again ? fresh : all;
   return list.map((_, i) => list[(i + from) % list.length]).slice(0, count).map((text) => ({ text, points: 3, by: 'app', ...(needsMany(text, mode) && { many: true }) }));
 }

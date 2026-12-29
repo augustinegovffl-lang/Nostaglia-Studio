@@ -2,7 +2,7 @@
 // one, and of three such stories the best is taken. A story that somebody else wrote is not asked about.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sandbox } from './helpers.js';
+import { madeAll, sandbox } from './helpers.js';
 import { fakeTools } from './fake-ai.js';
 
 const dir = sandbox();
@@ -33,6 +33,7 @@ const { QUESTIONS } = await import('../src/inspect/worth.js');
 const { READY_PLANS } = await import('../src/production/ready.js');
 await import('../src/autopilot/index.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
+await madeAll('cartoon');
 const told = (id) => all('SELECT text FROM events WHERE job = ? ORDER BY id', id).map((e) => e.text);
 const until = async (what) => { for (const end = Date.now() + 120000; !what();) { assert.ok(Date.now() < end, 'it stands still'); await new Promise((r) => { setTimeout(r, 5); }); } };
 const stepOf = (id, name) => one('SELECT * FROM steps WHERE job = ? AND name = ?', id, name);
@@ -69,8 +70,8 @@ test('a story that is only a list of pictures makes room for another one, and th
 });
 
 test('one that was written with it and that somebody would watch is taken first, because then nothing has to be written again', async () => {
-  const { id, p, lines, gave, asked, wants } = await write({}, 1, { together: true });
-  assert.deepEqual([lines, p.title, p.drafts.is, p.tried, gave.worth.yes, wants.used.length], [linesOf(1), 'The Ribbon', 1, undefined, true, 1]);
+  const { id, p, lines, gave, asked } = await write({ idea: 'A snail enters a race because the prize is a house.' }, 1, { together: true });
+  assert.deepEqual([lines, p.title, p.drafts.is, p.tried, gave.worth.yes], [linesOf(1), 'The Ribbon', 1, undefined, true]);
   assert.ok(told(id).includes(`Gemma would not watch "The Last Runner" to the end, because ${QUESTIONS.list.why}. It would watch "The Ribbon", which was written for the same idea, so that one is made.`), told(id).join('\n'));
   assert.deepEqual([dullOnes(id), about(asked), asked.some((q) => q.includes(QUESTIONS.list.wish))], [0, 6, false], 'the third one is not read any more');
   // When nobody would watch any of the three, all three were read, and only then the writer writes again.

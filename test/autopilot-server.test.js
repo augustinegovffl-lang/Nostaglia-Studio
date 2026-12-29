@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { sandbox } from './helpers.js';
+import { madeAll, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 import { fakeEleven, KEY } from './fake-eleven.js';
 
@@ -62,7 +62,10 @@ test('nothing is there before somebody uses it, and it starts nothing in Manual 
 });
 
 let video;
+let finished = []; // The stories that came with the app, as if they had been made already. The eyes of this test know nobody but Otto.
+const videos = async () => Object.values(await call('GET', '/projects')).filter((p) => p.id && !finished.includes(p.id));
 test('Copilot asks after the idea, the story and the pictures, a no sends it back, and the finished video waits for a word', async () => {
+  finished = await madeAll('cartoon');
   await call('PUT', '/autopilot/settings', { mode: 'copilot', makes: ['cartoon'], dollars: 0 });
   assert.equal((await call('PUT', '/autopilot/on', { on: true })).on, true);
   let now = await until(asks('idea-ok'));
@@ -182,7 +185,7 @@ test('an experiment from the page: its versions are not in the list of videos, a
   await quiet();
   const x = await call('GET', `/lab/${begun.id}`);
   assert.deepEqual([x.state, x.told, x.picked, x.versions.length, x.versions.every((v) => v.url && v.percent === null)], ['done', false, null, 2, true]);
-  assert.deepEqual(Object.values(await call('GET', '/projects')).filter((p) => p.id).map((p) => p.id), [video]);
+  assert.deepEqual((await videos()).map((p) => p.id), [video]);
   // The text for Claude keeps the choice of the app to itself as long as the page does.
   const letter = async () => (await call('GET', `/autopilot/letter?experiment=${begun.id}`)).text;
   const before = await letter();
@@ -197,7 +200,7 @@ test('an experiment from the page: its versions are not in the list of videos, a
   // The one that somebody likes becomes a video like every other, and the rest stay in the lab.
   const kept = await call('PUT', `/lab/${begun.id}`, { keep: x.versions[1].id });
   assert.deepEqual(kept.versions.map((v) => v.taken), [false, true]);
-  const listed = Object.values(await call('GET', '/projects')).filter((p) => p.id);
+  const listed = await videos();
   assert.deepEqual(listed.map((p) => [p.id, p.title]).sort(), [[video, 'The Last Runner'], [x.versions[1].project, 'The Last Runner']].sort());
   assert.equal((await call('PUT', `/lab/${begun.id}`, { keep: 'nothing' })).status, 404);
   assert.equal((await call('POST', '/lab', { mode: 'cartoon', variable: 'structure' })).status, 409);

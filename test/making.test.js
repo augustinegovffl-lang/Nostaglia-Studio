@@ -1,7 +1,7 @@
 // A video from an idea to a checked result, without anybody in between. Stand-ins write, paint and film. Everything else is the real app.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sandbox } from './helpers.js';
+import { madeAll, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 
 const dir = sandbox();
@@ -17,11 +17,11 @@ const snail = (lines = LINES, more = {}) => JSON.stringify({
 });
 const tools = fakeTools(dir, snail());
 const comfy = await fakeComfy(dir);
-const { getProject, listProjects } = await import('../src/storage.js');
+const { getProject, listProjects, saveProject } = await import('../src/storage.js');
 const { all, one } = await import('../src/autopilot/db.js');
-const { addJob, answer, describeEngine, quiet, turnOn } = await import('../src/autopilot/engine.js');
+const { addJob, answer, describeEngine, quiet, stopJob, turnOn } = await import('../src/autopilot/engine.js');
 const { changeSettings, pretend, settings, whyNotHere } = await import('../src/autopilot/guard.js');
-const { ideasPrompt, needsMany, ownIdeas, OWN_IDEAS, rankIdeas, readIdeas, whyNotIdea } = await import('../src/autopilot/ideas.js');
+const { finishedIdeas, finishedTurn, ideasPrompt, needsMany, ownIdeas, OWN_IDEAS, rankIdeas, readIdeas, whyNotIdea } = await import('../src/autopilot/ideas.js');
 const { draw, SPARKS } = await import('../src/autopilot/sparks.js');
 const { kindOf } = await import('../src/living.js');
 const { newLines, nextVideo, whyNotStory } = await import('../src/autopilot/making.js');
@@ -30,6 +30,7 @@ const { describeTeam, TEAM } = await import('../src/autopilot/team.js');
 await import('../src/autopilot/index.js'); // says what comes next when nothing waits
 const { inspectionOf } = await import('../src/inspect/index.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
+const { length: before } = await madeAll('cartoon');
 test.after(() => comfy.close());
 const job = async (id, states = ['done', 'failed', 'stopped', 'paused', 'asking']) => { for (;;) { const j = one('SELECT * FROM jobs WHERE id = ?', id); if (states.includes(j.state)) { await quiet(); return j; } await new Promise((r) => { setTimeout(r, 20); }); } };
 const told = (id) => all('SELECT text FROM events WHERE job = ? ORDER BY id', id).map((e) => e.text);
@@ -155,7 +156,7 @@ test('a story that does not hold up is written again with what is wrong, and aft
   assert.deepEqual(j.wants.used.length, 2);
   assert.notEqual(j.wants.used[0], j.wants.used[1]);
   assert.equal(getProject(j.project).idea, j.wants.used[1]);
-  assert.equal(listProjects().length, 2, 'no empty video is left behind');
+  assert.equal(listProjects().length, before + 2, 'no empty video is left behind');
   const wishes = tools.asked().filter((q) => /Write a plan, and then|plan, and then/.test(q));
   assert.ok(wishes.length > 3);
 });
@@ -253,4 +254,29 @@ test('the rest of the story is made when somebody asks for the whole video', asy
   assert.deepEqual([now.scenes.length, now.later], [before.scenes.length + before.later.length, undefined]);
   assert.deepEqual(now.scenes.slice(0, 2).map((s) => now.media[s.id].clip), before.scenes.map((s) => before.media[s.id].clip), 'what was there is not made again');
   assert.ok(now.exports[0].durationSec > before.exports[0].durationSec + 4);
+});
+
+test('every second video is a story that is finished already, in the look that its idea names, and nobody has to write it', async () => {
+  const [first, second] = finishedIdeas('pov').map((i) => i.text);
+  const other = 'My uncle hid a goose in the bathtub.';
+  assert.deepEqual([[], [first], [first, other], [first, first, second, other]].map((known) => finishedTurn('pov', known)), [true, false, true, false]);
+  assert.deepEqual([finishedIdeas('pov', [first])[0].text, Object.keys(OWN_IDEAS).every((mode) => finishedIdeas(mode).length >= 5)], [second, true]);
+  const upTo = async (step, wants) => {
+    tools.asked();
+    const id = addJob({ kind: 'video', title: 'New', wants: { mode: 'cinematic', ...wants } });
+    await until(() => ['done', 'failed'].includes(one('SELECT state FROM steps WHERE job = ? AND name = ?', id, step)?.state));
+    stopJob(id);
+    await quiet();
+    return { p: getProject(one('SELECT project FROM jobs WHERE id = ?', id).project ?? ''), gave: one('SELECT gave FROM steps WHERE job = ? AND name = ?', id, 'ideas').gave, asked: tools.asked() };
+  };
+  const [toys] = finishedIdeas('cinematic');
+  const { p, gave, asked } = await upTo('story');
+  assert.deepEqual([gave.idea, p.idea, p.options.look, p.script?.by, p.scenes.length + p.later.length], [toys.text, toys.text, 'film3d', undefined, 6]);
+  assert.match(gave.why, /^Its story is finished already\./);
+  assert.ok(gave.ideas.length > 3 && !asked.some((q) => /Write the plan, and then/.test(q)), 'the other ideas are there to choose from, and no story was written');
+  // The next one is thought up here, and so is every one that somebody has a wish for.
+  const own = (i) => !finishedIdeas('cinematic').some(({ text }) => text === i);
+  assert.ok(own((await upTo('ideas')).gave.idea));
+  saveProject({ ...p, idea: other });
+  assert.ok(own((await upTo('ideas', { wish: 'something with a train' })).gave.idea));
 });
