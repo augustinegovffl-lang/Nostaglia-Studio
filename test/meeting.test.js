@@ -206,10 +206,12 @@ test('what a painting has more than the stage is laid on, and only that', async 
 
   // The viewer's hand, part 48, is in front of the car, and the painter gave it a dark shadow on the car beside it.
   const hand = (c, W, H) => `drawbox=${W * 0.45}:${H * 0.45}:${W * 0.1}:${H * 0.12}:${c}:fill`;
-  ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=1`, ...flat.slice(4, 5), `${flat[5]},${hand(code(48), RW, RH)}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-flat-2.mkv'));
+  // And somebody's cap, part 22, was painted a little to the right, so the sky lies on its left edge.
+  const cap = (c, W, H, off = 0) => `drawbox=${W * 0.1 + off}:${H * 0.2}:${W * 0.1}:${H * 0.06}:${c}:fill`;
+  ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=1`, ...flat.slice(4, 5), `${flat[5]},${hand(code(48), RW, RH)},${cap(code(22), RW, RH)}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-flat-2.mkv'));
   const rough = layers(STAGE, w, h);
-  ff(...rough.slice(0, 5), `${rough[5]},${hand('0xb06040', w, h)}`, '-frames:v', '1', at('l-stage-2.png'));
-  ff(...painted.slice(0, 5), `${painted[5]},drawbox=${w * 0.38}:${h * 0.45}:${w * 0.07}:${h * 0.12}:0x080204:fill,${hand('0xe0c0a0', w, h)},drawbox=${w * 0.45}:${h * 0.55}:${w * 0.1}:3:0x906850:fill,drawbox=${w * 0.45}:${h * 0.45}:${w * 0.02}:${h * 0.08}:0x60ffd0:fill`, '-frames:v', '1', at('l-painted-2.png'));
+  ff(...rough.slice(0, 5), `${rough[5]},${hand('0xb06040', w, h)},${cap('0x202060', w, h)}`, '-frames:v', '1', at('l-stage-2.png'));
+  ff(...painted.slice(0, 5), `${painted[5]},${cap('0x3050b0', w, h, 10)},drawbox=${w * 0.38}:${h * 0.45}:${w * 0.07}:${h * 0.12}:0x080204:fill,${hand('0xe0c0a0', w, h)},drawbox=${w * 0.45}:${h * 0.55}:${w * 0.1}:3:0x906850:fill,drawbox=${w * 0.45}:${h * 0.45}:${w * 0.02}:${h * 0.08}:0x60ffd0:fill`, '-frames:v', '1', at('l-painted-2.png'));
   await leftOvers({ ...stage, flat: at('l-flat-2.mkv'), moments: [{ frame: 6, stage: at('l-stage-2.png'), painted: at('l-painted-2.png'), target: at('l-more-2.png') }], large: { width: w, height: h } });
   const usual = spot(0, 0.65, 0.65, 'l-more-2.png');
   near(spot(0, 0.41, 0.51, 'l-more-2.png'), usual, 4, 'no shadow of the hand stays on the car');
@@ -224,6 +226,8 @@ test('what a painting has more than the stage is laid on, and only that', async 
   }
   near(spot(5, 0.5, 0.48, 'l-more-2.png'), [128, 128, 128], 3, 'but not the light that lay on it');
   near(spot(5, 0.65, 0.65, 'l-more-2.png'), [128, 128, 128], 1, 'and nothing of the car');
+  const left = [...raw(at('l-more-2.png'), `crop=6:20:${3 * w + Math.round(w * 0.1) + 1}:${Math.round(h * 0.23)},scale=1:1:flags=area`).subarray(0, 3)];
+  near(left, spot(3, 0.15, 0.23, 'l-more-2.png'), 4, 'the sky that was painted on the edge of the cap does not travel along on it');
 });
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);

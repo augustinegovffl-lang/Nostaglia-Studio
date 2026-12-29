@@ -99,7 +99,7 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, mine = fals
         float amount = max(own, smoothstep(${round || speaks ? '.22, .6' : '.1, .4'}, facing) * like);
         colour[k] = mix(vec3(${NOTHING}), full, amount);
         weight[k] = much * step(1e-5, rim) * seen * max(own, max(.02, sure) * max(.05, like) * mix(.12, 1., close * close) * smoothstep(.03, .35, facing));
-        inner[k] = rim;`}
+        inner[k] = rim * max(own, smoothstep(0., .8, sure)); // and beside what stood in front of it then it ends as softly as at its border`}
       }
       void main() {
         ${each((k) => `lay(${k}, picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${speaks || round || mine ? `like${k}` : '1.'}, ${moves ? `at${k}` : 'vec4(at, 1.)'});`)}

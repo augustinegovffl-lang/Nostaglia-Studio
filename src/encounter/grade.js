@@ -450,7 +450,7 @@ function filled(planes, part, inner, width) {
   const known = Uint8Array.from(inner, (p) => (p === 255 ? 0 : 1));
   let open = [];
   for (let i = width; i < part.length - width; i += 1) if (!known[i] && part[i] > GROUND) open.push(i);
-  for (let round = 0; round < 7 && open.length; round += 1) {
+  for (let round = 0; round < 24 && open.length; round += 1) {
     const now = [];
     const later = [];
     for (const i of open) {
@@ -485,10 +485,37 @@ function farFrom(here, width, height) {
 }
 // Whose part it is, by the numbers in public/encounter/encounter.js, and how far around it the others are doubted, for a picture 720 wide:
 // what is painted never covers exactly the same as on the stage.
-const OWNERS = [[4, 19, 8], [20, 47, 12], [56, 62, 12]];
+const OWNERS = [[4, 19, 20], [20, 47, 20], [56, 62, 20]];
 const GRASS = 0.25;
 const FOLD = 20; // so much darker or lighter than the skin around it is a fold in a hand at most, from 0 to 255
 const VIEWER = [48, 55]; // the viewer's own hands, sleeves, legs and shoes
+// The painter never draws a thing exactly where the stage has it. So a bobble that was painted a little to the side leaves a piece of the hill
+// where the stage has its bobble, and it would travel along on it. Such a point looks like what is beside the thing, and not like the thing.
+function strays({ part, wanted, made, width, height }) {
+  const many = width * height;
+  const found = new Float32Array(many);
+  const reach = Math.max(2, Math.round(width / 60));
+  for (const [first, last] of [...OWNERS, VIEWER]) {
+    const is = (i) => part[i] >= first && part[i] <= last;
+    const beside = Float32Array.from({ length: many }, (_, i) => (is(i) ? 0 : 1));
+    if (!beside.includes(0)) continue;
+    const share = soften(Float32Array.from(beside), width, height, reach);
+    const outer = [0, 1, 2].map((c) => soften(beside.map((v, i) => v * wanted[i * 3 + c]), width, height, reach));
+    for (let i = 0; i < many; i += 1) {
+      if (!is(i) || share[i] < 0.02) continue;
+      let [own, other, between] = [0, 0, 0];
+      for (let c = 0; c < 3; c += 1) {
+        const [there, here] = [outer[c][i] / share[i], made[i * 3 + c]];
+        own += (wanted[i * 3 + c] - here) ** 2;
+        other += (wanted[i * 3 + c] - there) ** 2;
+        between += (here - there) ** 2;
+      }
+      if (between > 40 ** 2 && other < own / 3) found[i] = 1;
+    }
+  }
+  return soften(found, width, height, 1).map((v) => (v > 0.1 ? 1 : 0));
+}
+
 async function leftOver({ stage, painted, flat, table, target, width, height }) {
   const size = { width, height };
   const [rough, wanted] = await Promise.all([stage, painted].map((file) => single(['-i', file, '-vf', `scale=${width}:${height}:flags=bicubic+${EXACTLY}`, '-frames:v', '1'])));
@@ -499,17 +526,26 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   const isIn = ([first, last]) => Float32Array.from(part, (p) => (p >= first && p <= last ? 1 : 0));
   const more = [0, 1, 2].map((c) => Float32Array.from({ length: many }, (_, i) => wanted[i * 3 + c] - made[i * 3 + c]));
 
-  const sure = soften(Float32Array.from(innerParts(flat, size), (p) => (p === 255 ? 0 : 1)), width, height, 2);
+  const inner = innerParts(flat, size);
+  strays({ part, wanted, made, width, height }).forEach((v, i) => { if (v) inner[i] = 255; });
+  const sure = soften(Float32Array.from(inner, (p) => (p === 255 ? 0 : 1)), width, height, 2);
   // Grass moves in the wind, so the painted blades of a meadow only fit in their very moment. The path lies still.
-  for (let i = 0; i < many; i += 1) sure[i] = (land(i) ? (part[i] === 1 ? 1 : GRASS) : Math.max(0, sure[i] * 1.6 - 0.6)) * (flat[i * 3 + 2] < GLASS ? 1 : 0.1);
+  // open: the same without the edges of the parts themselves, for the pictures that are clean up to these.
+  const open = new Float32Array(many);
+  for (let i = 0; i < many; i += 1) {
+    open[i] = (land(i) ? (part[i] === 1 ? 1 : GRASS) : 1) * (flat[i * 3 + 2] < GLASS ? 1 : 0.1);
+    sure[i] = land(i) ? open[i] : open[i] * Math.max(0, sure[i] * 1.6 - 0.6);
+  }
   for (const [first, last, reach] of OWNERS) {
     const here = isIn([first, last]);
     if (!here.includes(1)) continue;
     const far = farFrom(here, width, height);
     const [from, on] = [6, reach].map((v) => (v * width) / 720);
     for (let i = 0; i < many; i += 1) {
-      const to = land(i) ? Math.max(on, width / 30) : on;
-      if (!here[i]) sure[i] *= Math.min(1, Math.max(0, (far[i] - from) / (to - from))) ** 1.6;
+      if (here[i]) continue;
+      const k = Math.min(1, Math.max(0, (far[i] - from) / ((land(i) ? Math.max(on, width / 30) : on) - from))) ** 1.6;
+      sure[i] *= k;
+      open[i] *= k;
     }
   }
   // What is seen of a kind, spread softly over where it isn't seen: closest first, and from further away only where nothing is close.
@@ -601,7 +637,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
     if (!it) continue;
     for (let i = 0; i < many; i += 1) { over[i] += it.over[i]; for (let c = 0; c < 3; c += 1) soft[c][i] += it.sums[c][i]; }
   }
-  const clean = filled(more, part, innerParts(flat, size), width);
+  const clean = filled(more, part, inner, width);
   // Painted eyes and lips never have exactly the same outline as those of the stage. When they move, the skin around them has to be plain,
   // so it goes on there as it is further away: around the mouth always, around the eyes in the picture without the viewer.
   const plain = clean.map((plane) => Float32Array.from(plane));
@@ -645,7 +681,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
     const i = y * width + x;
     const at = (n) => (y * width * WIDE + n * width + x) * 3;
     wide[at(1)] = 255 * sure[i];
-    wide[at(1) + 1] = 255 * (sure[i] * (1 - near[i]) + near[i]); // as sure as beside it, or the hand's shape would still be seen
+    wide[at(1) + 1] = 255 * ((land(i) ? sure : open)[i] * (1 - near[i]) + near[i]); // as sure as beside it, or the hand's shape would still be seen
     wide[at(1) + 2] = 255 * near[i];
     for (let c = 0; c < 3; c += 1) {
       if (over[i] > 0) wide[at(2) + c] = NOTHING + soft[c][i] / over[i] / 2;
