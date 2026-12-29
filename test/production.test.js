@@ -238,6 +238,7 @@ test('of several stories the one is made that somebody who hears only their line
     const [steps, read] = [[], []];
     const ask = async (prompt, take) => {
       if (/storyboard/.test(prompt.user)) return { story: take(boards), found: [] };
+      if (/five different ways/.test(prompt.user)) return { story: [], found: [] }; // see angles.test.js
       n += 1;
       if (fails.includes(n)) throw new Error('out of memory');
       return { story: take(drafts[n]), found: bad.includes(n) ? [{ text: 'wrong' }] : [] };
@@ -254,7 +255,7 @@ test('of several stories the one is made that somebody who hears only their line
   };
   for (const likes of ['calls it a tie', 'gives him the cup', 'carries him home']) for (const sure of [true, false]) assert.match((await ending(likes, { sure })).last, new RegExp(likes));
   const { steps, read } = await ending('gives him the cup');
-  assert.deepEqual(steps, ['Writing story 1 of 3', 'Writing story 2 of 3', 'Writing story 3 of 3', 'Choosing the best story', 'Planning the scenes']);
+  assert.deepEqual(steps, ['Thinking of five ways to tell it', 'Writing story 1 of 3', 'Writing story 2 of 3', 'Writing story 3 of 3', 'Choosing the best story', 'Planning the scenes']);
   assert.equal(read.length, 6, 'every two of them, once in each order');
   assert.ok(read[0].indexOf('calls it a tie') < read[0].indexOf('gives him the cup') && read[1].indexOf('calls it a tie') > read[1].indexOf('gives him the cup'));
   assert.doesNotMatch(read[0], /Want:|surprised, happy/, 'without the plans');
@@ -860,6 +861,9 @@ const SNAIL = {
   ].map(([line, picture, motion, scene]) => ({ title: '', line, picture, motion, scene })),
 };
 
+// What the free writer was asked since the last time, without the question for five ways to tell the idea. It has none here, unless a test gives it some.
+const wasAsked = () => tools.asked().filter((q) => !/five very different ways/.test(q));
+
 test('a planned video keeps its story, and every scene knows how it starts and ends', async () => {
   tools.setAnswer(JSON.stringify(SNAIL));
   tools.asked();
@@ -868,7 +872,7 @@ test('a planned video keeps its story, and every scene knows how it starts and e
   assert.equal(run.status, 'done', run.error);
   assert.equal(p.notice, null);
   assert.deepEqual([p.title, p.story.who.name, p.story.want, p.story.found], ['The Last Runner', 'Otto', 'to cross one finish line, just once', []]);
-  const asked = tools.asked();
+  const asked = wasAsked();
   assert.equal(asked.length, 13, 'three stories, each told to somebody who listens, every two of them in both orders, and the storyboard');
   assert.equal(tools.loaded(), 1, 'the model stays loaded for all of them');
   assert.doesNotMatch(asked[1], /finish line, just once/, 'whoever listens never sees the plan');
@@ -905,7 +909,7 @@ test('the next video of the same kind is built in another way, and so is a new s
   await call('POST', `/api/projects/${p.id}/runs`, { kind: 'write' });
   for (;;) { const run = (await call('GET', '/api/status')).runs.find((r) => r.projectId === p.id && ['queued', 'running'].includes(r.status)); if (!run) break; await new Promise((r) => setTimeout(r, 25)); }
   assert.equal((await call('GET', `/api/projects/${p.id}`)).story.shape, 'three');
-  assert.match(tools.asked()[0], /- Task: what the main character has to do three times/);
+  assert.match(wasAsked()[0], /- Task: what the main character has to do three times/);
   const film = await made({ idea: 'A snail wants to win a race', mode: 'cinematic', setup: { seconds: 20 }, options: { voice: '' }, then: 'write' });
   assert.equal(film.p.story.shape, 'question', 'another kind of video has its own ways');
 });
@@ -933,7 +937,7 @@ test('a writer that stops after the plan gets it back and writes the lines for i
   tools.setAnswer(JSON.stringify({ ...SNAIL, halfway: true }));
   tools.asked();
   const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
-  const asked = tools.asked();
+  const asked = wasAsked();
   assert.equal(asked.length, 16, 'three times the plan, its lines and somebody who listens, then the choice in pairs and the storyboard');
   assert.match(asked[1], /The plan is finished and stays as it is:\nTitle: The Last Runner\nWho: Otto = [^]*\n\nNow write exactly 4 lines for it/);
   assert.doesNotMatch(asked[1], /Write the plan/, 'or it writes the plan once more');
@@ -966,12 +970,29 @@ test('a story can be about the idea in other words, and one about something else
   assert.deepEqual([found.map((f) => /not about the idea any more/.test(f.text ?? f)), about, plans], [[true], undefined, 6]);
 });
 
+test('the free writer thinks of five ways to tell an idea first, and its stories tell the ones that are liked', async () => {
+  const ways = [
+    'Nobody has the heart to tell the snail that the race is over, so they roll the finish line back out.', 'Grandma holds the clock, and she only starts it when her snail arrives.',
+    'The snail starts one day early and falls asleep on the finish line.', 'By an old rule, whoever comes last may choose the next race.', 'The snail carries the lamp for all the others, so he always comes last.',
+  ];
+  tools.setAnswer(JSON.stringify({ ...SNAIL, ways, likes: ['Grandma', 'lamp'] }));
+  tools.asked();
+  const { p } = await made({ idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
+  const asked = tools.asked();
+  assert.match(asked[0], /five very different ways[^]*Idea: A snail wants to win a race\n\nWrite five different ways/);
+  assert.equal(asked.filter((q) => /^Video A: /m.test(q)).length, 20, 'every two of them, in both orders');
+  assert.deepEqual(asked.filter((q) => /Write the plan, and then/.test(q)).map((q) => /\nIdea: (.*)\n\nWrite the plan/.exec(q)[1]), [ways[1], ways[4], ways[1]].map((way) => `A snail wants to win a race. ${way}`));
+  assert.equal(p.idea, 'A snail wants to win a race');
+  assert.deepEqual(p.story.found, []);
+  assert.equal(tools.loaded() > 0, true);
+});
+
 test('after Stop the writer is asked nothing more', async () => {
   tools.setAnswer(JSON.stringify(SNAIL));
   tools.asked();
   const p = await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'write' });
   const runNow = async () => (await call('GET', '/api/status')).runs.find((r) => r.projectId === p.id);
-  while (!(await runNow())?.step?.startsWith('Writing story 1')) await new Promise((r) => { setTimeout(r, 10); });
+  while (!(await runNow())?.step?.startsWith('Thinking of five ways')) await new Promise((r) => { setTimeout(r, 10); });
   await call('POST', `/api/projects/${p.id}/stop`);
   while (['queued', 'running'].includes((await runNow()).status)) await new Promise((r) => { setTimeout(r, 10); });
   assert.equal((await runNow()).status, 'stopped');

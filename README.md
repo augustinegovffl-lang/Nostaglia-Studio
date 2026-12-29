@@ -29,7 +29,7 @@ Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom Creation go throug
 
 | Stage | What it settles |
 | --- | --- |
-| Creative director | Who it is about, what they want, what stands in the way, how it ends |
+| Creative director | With the free writer, five ways to tell the idea, of which only the best become stories. Then who it is about, what they want, what stands in the way, how it ends |
 | Screenwriter | Whole sentences that can be said in the time of a scene, each with a direction for the voice |
 | Storyboard planner | How every scene begins and ends, who is in it and where things are |
 | Character and place keeper | One clean picture of everybody and of every empty place, which all scenes copy |
@@ -140,7 +140,7 @@ Nothing is ever deleted by itself. Under **Autopilot**, **Videos**, the page say
 
 ## Who writes the script
 
-- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it writes three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned.
+- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it first thinks of five very different ways to tell a short idea. The best of them become three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned.
 - **Claude** writes better stories and costs money, roughly 10 cents a script. Choose **Script writer** at the top right and paste a key from the Claude Console. The key is tried once and kept in a file on the Mac that only you can read. A script never costs more than 25 cents, and everything stops at a monthly limit, $5 to start with. The page shows what each script cost.
 - With Claude on, your idea, your settings and the words of stories you liked are sent to Anthropic. Pictures, videos and voice never are.
 

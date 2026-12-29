@@ -212,13 +212,13 @@ const toChoose = (stories) => stories.map((s, n) => `Story ${LETTERS[n]}\n${s.li
 // pairs of stories, one of them clearly better, Gemma found the better one 41 times this way. Its word alone was the same in both orders
 // for 22 of them, and right for 20.
 export const pairPrompt = (a, b) => ({ which: ['A', 'B'], max_tokens: 1, temp: 0, system: chooser('two', 'Answer with one letter, A or B, and nothing else.'), user: toChoose([a, b]) });
-// How much each story is liked next to all the others, or null when the writer can't say how sure it is.
-async function inPairs(stories, listen) {
-  const points = stories.map(() => 0);
-  for (let a = 0; a < stories.length; a += 1) {
-    for (let b = a + 1; b < stories.length; b += 1) {
+// How much each of them is liked next to all the others, or null when the writer can't say how sure it is. of(a, b): the question about two.
+export async function inPairs(all, listen, of = pairPrompt) {
+  const points = all.map(() => 0);
+  for (let a = 0; a < all.length; a += 1) {
+    for (let b = a + 1; b < all.length; b += 1) {
       for (const [x, y] of [[a, b], [b, a]]) {
-        const sure = await listen(pairPrompt(stories[x], stories[y]));
+        const sure = await listen(of(all[x], all[y]));
         if (!Array.isArray(sure) || sure.length !== 2 || !sure.every(Number.isFinite)) return null;
         points[x] += sure[0] - sure[1];
         points[y] += sure[1] - sure[0];

@@ -24,7 +24,8 @@ class Part:
     # How sure it is of the first word: of two stories it always likes the one that it reads first, and otherwise it is sure of what it says.
     def __init__(self, text):
         self.text = text
-        self.logprobs = {"A": Sure(-0.1), "B": Sure(-2.4), **{word: Sure(-0.1 if text.startswith(word) else -2.4) for word in ("1", "2", "Yes", "yes", "No", "no")}}
+        said = "B" if text == "B" else "A"
+        self.logprobs = {word: Sure(-0.1 if (said == word if word in "AB" else text.startswith(word)) else -2.4) for word in ("A", "B", "1", "2", "Yes", "yes", "No", "no")}
 
 
 def load(model):
@@ -51,8 +52,13 @@ def answer(prompt, text):
     if "Write a plan" in prompt:  # a town story: first only its lines
         lines = re.findall(r'"line":"([^"]*)"', text)
         return "\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
+    if "only one of them is made" in prompt and "\nVideo B: " in prompt:  # which of two ways to tell an idea: the one with a word from "likes" in it
+        one, two = [any(word in way for word in (read(text) or {}).get("likes", [])) for way in prompt.split("Video A: ")[1].split("\nVideo B: ")]
+        return "B" if two and not one else "A"
     if "only one of them is made" in prompt:  # which of several stories is the best: the one that is read first
         return "Order: " + ", ".join(re.findall(r"^Story ([A-H])$", prompt, re.M)) + "\nWhy: its end is a surprise"
+    if "you find five very different ways" in prompt:  # "ways" in the answer: how the idea could be told
+        return "\n".join(f"{n}. {way}" for n, way in enumerate((read(text) or {}).get("ways", []), 1)) or "I have no idea."
     if "You think up very short vertical videos" in prompt:  # "ideas" in the answer: what it thinks up
         return "\n".join(f"{n}. {idea}" for n, idea in enumerate((read(text) or {}).get("ideas", []), 1)) or "I have no idea."
     if "You write the first line of short vertical videos" in prompt:  # "openings" in the answer

@@ -279,10 +279,11 @@ export function writerBrief(setup, options, assets = []) {
   const { each } = planShots(setup, options);
   const direction = directionOf({ options, setup });
   const cast = assets.filter((a) => a.kind === 'character');
-  const wishes = [
-    ['The characters', setup.characters], ['The style', setup.animation], ['The places', setup.places], ['The camera', setup.camera], ['The story', setup.story],
-  ].filter(([, text]) => text).map(([name, text]) => `- ${name}: ${text}`);
-  if (options.narrator && setup.narration) wishes.push(`- How the narrator sounds: ${setup.narration}`);
-  if (cast.length) wishes.push(`- Use these characters, and write their names exactly like this every time they are seen: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`);
-  return { mode: setup.base, what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, direction, ...sentenceIn(each || 5, options.pace, direction?.talk), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
+  const parts = [['The characters', 'characters'], ['The style', 'animation'], ['The places', 'places'], ['The camera', 'camera'], ['The story', 'story']].filter(([, key]) => setup[key]);
+  const inWords = ([name, key]) => `- ${name}: ${setup[key]}`;
+  const names = cast.length ? [`- Use these characters, and write their names exactly like this every time they are seen: ${cast.map((a) => (a.description ? `${a.name} (${a.description})` : a.name)).join('; ')}.`] : [];
+  const wishes = [...parts.map(inWords), ...(options.narrator && setup.narration ? [`- How the narrator sounds: ${setup.narration}`] : []), ...names];
+  // Of these, what somebody wrote themselves about what happens. The rest every video of this kind has in common.
+  const own = [...parts.filter(([, key]) => ['characters', 'places', 'story'].includes(key) && setup[key] !== MODES[setup.base]?.setup[key]).map(inWords), ...names];
+  return { mode: setup.base, what, remembers, seconds: each || 5, words: options.narrator ? 7 : words(each || 5), silent: isSilent(options), voice: setup.narration, wishes, own, direction, ...sentenceIn(each || 5, options.pace, direction?.talk), cast: cast.map((a) => ({ name: a.name, looks: a.description })) };
 }

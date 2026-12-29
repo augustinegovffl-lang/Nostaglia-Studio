@@ -5,6 +5,7 @@
 import { jsonIn, objectsOf } from '../answers.js';
 import { cleanYear, sanitizeScenes, styleWords, yearIn } from '../storyboard.js';
 import { animation, camera, consistency, continuity, director, planner, screenwriter } from './index.js';
+import { waysToTell } from './angles.js';
 import { aboutPrompt, OFF } from './director.js';
 import { motionOf } from './animation.js';
 import { direct } from './camera.js';
@@ -22,9 +23,10 @@ const everybody = (story) => [story.who, ...story.others].filter(Boolean);
 // listen(prompt): asks somebody else once and gives the answer as text, or null. Can be left out.
 // drafts: how many stories are written before one is chosen. One when left out.
 // stopped(): whether somebody pressed Stop. onStep(text): what is done now. Both can be left out.
-async function writeStory({ idea, count, options, brief, people, learned, shape }, { ask, listen, drafts = 1 }) {
+// way: one of the ways to tell the idea, see angles.js. Can be left out.
+async function writeStory({ idea, count, options, brief, people, learned, shape, way }, { ask, listen, drafts = 1 }) {
   const { firstPerson } = options;
-  const prompt = storyPrompt({ idea, count, firstPerson, brief, shape });
+  const prompt = storyPrompt({ idea: way ? `${sentence(idea)} ${way}` : idea, count, firstPerson, brief, shape });
   if (learned.length) prompt.user = `${learned.join('\n')}\n\n${prompt.user}`;
   return ask({ ...prompt, max_tokens: 500 + count * 60 }, (answer) => readScript(answer, count, shape), async (story) => {
     const lost = people.filter((name) => ![...everybody(story).map((p) => p.name), ...story.lines.map((l) => l.text)].some((text) => same(text, name)));
@@ -43,6 +45,20 @@ async function writeStory({ idea, count, options, brief, people, learned, shape 
     return story.heard ? checkListener(story.heard, story.lines, story) : found.filter((f) => f.text !== OFF);
   }, drafts > 1 ? 2 : undefined); // With more stories to come, one that falls short is written again only once.
 }
+
+// Only for a writer that writes several stories anyway, because a good one finds its way by itself. An idea of many words has one already.
+async function waysFor({ idea, brief, options: { firstPerson } }, { ask, listen, drafts = 1, stopped = () => false, onStep }) {
+  if (drafts < 2 || !listen || idea.trim().split(/\s+/).length > LONG) return [];
+  onStep?.('Thinking of five ways to tell it');
+  try {
+    return await waysToTell({ idea, brief, firstPerson }, { ask, listen });
+  } catch (err) {
+    if (stopped()) throw err;
+    console.error(`No ways to tell it: ${err.message}`);
+    return []; // then the stories are written from the idea alone
+  }
+}
+const LONG = 40; // words
 
 // The storyboard as the model wrote it. One slip in a long answer doesn't cost the other scenes.
 const boardIn = (answer) => jsonIn(answer) ?? {
@@ -87,7 +103,10 @@ async function planScenes({ options, brief, story, careful, year }, { ask, spare
 // the story, notes in the storyboard. drafts: this story and the others that were written with it, as they can be told again.
 export async function planVideo(job, tools) {
   const { idea, options: { firstPerson, captions, year: set }, brief } = job;
-  const { story, found, others: rest = [] } = job.told ? { story: structuredClone(job.told), found: [] } : await bestOf(() => writeStory({ people: [], learned: [], shape: 'plan', ...job }, tools), tools);
+  const ways = job.told ? [] : await waysFor(job, tools);
+  let n = -1; // Every draft tells the idea in another way, as far as there are good ones.
+  const write = () => { n += 1; return writeStory({ people: [], learned: [], shape: 'plan', ...job, way: ways[n % ways.length] }, tools); };
+  const { story, found, others: rest = [] } = job.told ? { story: structuredClone(job.told), found: [] } : await bestOf(write, tools);
   const drafts = job.told ? undefined : [structuredClone(story), ...rest];
   tools.onStep?.('Planning the scenes');
   // Somebody's own words about their character count more than what the writer made of them.
