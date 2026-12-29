@@ -325,6 +325,8 @@ async function memory(t) {
   const there = async () => { const v = (await second.call('GET', '/api/autopilot/videos')).videos.find((x) => x.project === project); const { report } = await second.call('GET', `/api/projects/${project}/inspect`); return { listed: !!v, liked: report?.said?.liked ?? v?.liked ?? null, rating: report?.said?.rating ?? v?.rating ?? null }; };
   const before = await there();
   t.note('Your opinion is written down', before.listed && (before.liked === true || before.liked === 1), 'A thumb up, 9 points and a sentence.');
+  const film = (await second.call('GET', `/api/autopilot/taste?mode=${MODE}`)).liked?.find((v) => v.project === project);
+  t.note('It has seen what that video was like', !!film?.is.length, film ? `For your taste it wrote down: ${film.is.map((i) => i.says).join(', ')}.` : 'It is not among the videos that you like.');
   const closed = await second.close();
   t.note('The app closes cleanly', closed, closed ? 'It was closed as a person would.' : 'It did not close by itself within 20 seconds.');
   await second.open(t.check);

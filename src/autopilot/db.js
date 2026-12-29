@@ -37,9 +37,12 @@ const STEPS_UP = [`
   CREATE TABLE comparisons (id INTEGER PRIMARY KEY, at TEXT NOT NULL, experiment TEXT NOT NULL, aspect TEXT NOT NULL, by_whom TEXT NOT NULL, first TEXT NOT NULL, second TEXT NOT NULL, chose TEXT, sure REAL, why TEXT) STRICT;
   CREATE TABLE feedback (id INTEGER PRIMARY KEY, at TEXT NOT NULL, project TEXT, file TEXT, scene TEXT, experiment TEXT, mode TEXT, kind TEXT NOT NULL, value REAL, words TEXT, about TEXT, score REAL) STRICT;
   CREATE TABLE usage (id INTEGER PRIMARY KEY, at TEXT NOT NULL, job TEXT, step TEXT NOT NULL, seconds REAL NOT NULL, memory REAL, swap REAL, disk REAL, credits REAL NOT NULL DEFAULT 0, dollars REAL NOT NULL DEFAULT 0) STRICT;
+`, `
+  CREATE TABLE likeness (id INTEGER PRIMARY KEY, at TEXT NOT NULL, project TEXT NOT NULL, file TEXT NOT NULL, mode TEXT NOT NULL, title TEXT, traits TEXT NOT NULL, off INTEGER NOT NULL DEFAULT 0, UNIQUE (project, file)) STRICT;
+  CREATE TABLE taste (id INTEGER PRIMARY KEY, at TEXT NOT NULL, mode TEXT NOT NULL, aspect TEXT NOT NULL, choice TEXT NOT NULL, UNIQUE (mode, aspect)) STRICT;
 `];
 // What is kept as text and is really something with parts.
-const PARTS = new Set(['wants', 'result', 'gave', 'more', 'report', 'before', 'after', 'story', 'reasons', 'change', 'weak', 'about']);
+const PARTS = new Set(['wants', 'result', 'gave', 'more', 'report', 'before', 'after', 'story', 'reasons', 'change', 'weak', 'about', 'traits']);
 
 // Node has it since version 22. Before that the app works as always, only without the Autopilot.
 const sqlite = () => process.getBuiltinModule?.('node:sqlite') ?? null;

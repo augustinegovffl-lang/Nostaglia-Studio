@@ -18,6 +18,7 @@ import { all, canRemember, isThere, one } from './db.js';
 import { describeEngine, nameOfKind, stepsOf } from './engine.js';
 import { GB, macNow, MODES, settings, spentThisMonth } from './guard.js';
 import { nameOf } from './learning.js';
+import { tasteLines } from './taste.js';
 
 const MOST = 16000; // letters, so that it fits into one message
 const mins = (s) => (s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1)} min`);
@@ -174,6 +175,7 @@ export async function letter({ experiment = null } = {}) {
     await aboutHere(),
     ...[...new Set([...first, ...tests])].map((id) => safely('AN EXPERIMENT', () => experimentPart(id, told))),
     safely('THE WHOLE APP', byHand),
+    safely('YOUR TASTE', () => ['WHAT YOU LIKE, as the app has counted it', ...tasteLines()]),
     ...jobs.map((job) => safely(`"${job.title}"`, () => jobPart(job, told))),
     ['WHAT WENT WRONG, the newest first', ...know("SELECT at, level, text, more FROM events WHERE level IN ('warn', 'bad') ORDER BY id DESC LIMIT 15").map(eventLine)],
     safely('THE LOG OF THE APP', () => logOf('THE LOG OF THE APP, its end', 'app.log', 12)),

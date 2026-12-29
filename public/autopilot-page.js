@@ -6,8 +6,9 @@ import { pointsPart } from './points-part.js';
 import { macTest, testCard } from './mac-test-page.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
+import { tastePart } from './taste-part.js';
 
-const TABS = { now: 'Now', videos: 'Videos', learned: 'What it learned', test: 'Test this Mac', settings: 'Settings' };
+const TABS = { now: 'Now', videos: 'Videos', learned: 'What it learned', taste: 'Your taste', test: 'Test this Mac', settings: 'Settings' };
 const WHO = { person: 'You asked for it', pilot: 'Its own idea' };
 const STATE = { waiting: 'Waits for its turn', paused: 'Paused', failed: 'Did not work', asking: 'Waits for you' };
 const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
@@ -324,13 +325,14 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
 
   const testing = macTest({ api });
   const card = testCard(() => goTo('test'));
-  const goTo = (id) => { tab = id; shown = null; draw(); if (id === 'test') testing.look(data?.mac); body.scrollTop = 0; };
+  const taste = tastePart(api, { open: go });
+  const goTo = (id) => { tab = id; shown = null; draw(); if (id === 'test') testing.look(data?.mac); if (id === 'taste') taste.load(); body.scrollTop = 0; };
   const points = pointsPart({ api, changed: () => { videos = null; learned = null; } });
 
   // ---------- All of it ----------
   const nowTab = el('div', { class: 'pilot-now' }, [el('div', {}, [needs.node, card.node, work.node, queue.node, make.node]), el('div', {}, [side.node, log.node])]);
   const page = part({ class: 'pilot-page' }, (at) => ({ videos: videosTab, learned: learnedTab }[at]?.() ?? null));
-  const body = el('div', { class: 'pilot-body' }, [failed, nowTab, page.node, testing.node, settings.node, points.node]);
+  const body = el('div', { class: 'pilot-body' }, [failed, nowTab, page.node, taste.node, testing.node, settings.node, points.node]);
   const roughly = (s) => (s ? long(s) : null); // so that the page is not drawn again every two seconds
   function draw() {
     if (!data) return;
@@ -342,6 +344,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     tabs.show(tab, data.needs.length);
     nowTab.hidden = tab !== 'now';
     testing.node.hidden = tab !== 'test';
+    taste.node.hidden = tab !== 'taste';
     settings.node.hidden = tab !== 'settings';
     points.node.hidden = tab !== 'settings';
     page.node.hidden = !['videos', 'learned'].includes(tab);
@@ -355,7 +358,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       const round = (n) => (n ? Math.round(n / 2 ** 30) * 2 ** 30 : n);
       side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode, s.voice, creditsFor(s.long ? s.seconds : 8), !!working, s.plugged);
       log.show(data.events, problems, allEvents);
-    } else if (tab === 'test') return;
+    } else if (['test', 'taste'].includes(tab)) return;
     else if (tab === 'settings') { settings.show(s, data.kinds, data.budget); settings.node.hidden = false; } else {
       const fresh = done.map((d) => d.id).join();
       if (fresh !== doneBefore) { doneBefore = fresh; videos = null; learned = null; room = null; }

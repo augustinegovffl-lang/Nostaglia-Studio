@@ -19,6 +19,7 @@ import { CAN_MAKE, limitsFor, whyNotHere } from '../autopilot/guard.js';
 import { newLines, projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
 import { onlyBeginning, secondsOf, TEST_SECONDS } from '../beginning.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
+import { evidence, leastKnown, tasteVote } from '../autopilot/taste.js';
 import { canDraw } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
 import { CHECKS } from '../inspect/catalogue.js';
@@ -345,7 +346,8 @@ const compare = {
     const there = versionsOf(x.id).filter((v) => !v.error).map((v) => ({ ...v, row: inspectionOf(v.inspection) }));
     const pairs = pairsOf(there);
     const what = { hook: 'opening', ending: 'story' }[x.variable] ?? null;
-    const votes = pairs.flatMap(([a, b]) => votesOf(a, b).map((v) => ({ ...v, first: a.id, second: b.id })));
+    const liked = evidence();
+    const votes = pairs.flatMap(([a, b]) => [...votesOf(a, b), tasteVote(x.variable, x.wants.mode, a, b, { from: liked })].filter(Boolean).map((v) => ({ ...v, first: a.id, second: b.id })));
     if (what && writerModelDir()) {
       await me.think('Gemma compares the versions', (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
         const said = [];
@@ -467,7 +469,9 @@ export async function nextExperiment() {
     const weak = weakStory(row).some((f) => f.id === 'hook') ? 'hook' : null;
     const parts = row.report.score.parts.filter((p) => p.of > 0 && TRY[p.id]).sort((a, b) => a.points / a.of - b.points / b.of).map((p) => TRY[p.id]);
     const more = await around(project, modeIn(project));
-    const can = [weak, ...parts].filter((v) => v && !whyNotVary(v, project, more));
+    // What somebody has already said clearly needs no experiment, and where nothing is weak it is what is least known about their taste.
+    const open = leastKnown(modeIn(project));
+    const can = [...new Set([weak, ...parts.filter((v) => !['pace', 'camera', 'hook'].includes(v) || open.includes(v)), ...open])].filter((v) => v && !whyNotVary(v, project, more));
     const variable = can.find((v) => v !== enough) ?? can[0];
     if (variable) return { base: project.id, variable, many: 2 };
   }

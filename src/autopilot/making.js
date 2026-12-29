@@ -44,6 +44,7 @@ import { draw } from './sparks.js';
 import { REPAIR } from './jobs.js';
 import { advice, knownIdeas, nextMode, recall, wishesFor } from './learning.js';
 import { mend, seePictures } from './mend.js';
+import { mainIn, tasteFor } from './taste.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export const projectOf = (me) => store.getProject(me.job.project ?? '') ?? (() => { throw me.final('This video is not there any more.'); })();
@@ -52,6 +53,12 @@ const change = (id, work) => { const p = store.getProject(id); if (!p) throw fai
 // "A claymation short about a cat": somebody who says that wants to see clay, see understand.js. Nothing else is read out of an idea here, because
 // "a clown must be silent until noon" is no wish for a video without a voice.
 const lookIn = (idea, mode) => { const { look } = understand(idea, { modes: listModes().modes.filter((m) => m.id === mode) }).options; return look ? { look } : {}; };
+
+// What this person likes, as settings for a new video, see taste.js. The usual settings that they saved themselves for this kind of video count more
+// than what the app has counted, and less than what they said about their taste.
+const likedOptions = (mode, idea) => { const { options, how } = tasteFor(mode, { idea }); const own = listModes().modes.find((m) => m.id === mode)?.changed; return Object.fromEntries(Object.entries(options).filter(([id]) => !own || how[id] === 'said')); };
+// How well an idea fits what they like: who it is about, and the look that it names.
+const fits = (taste, mode) => ({ text }) => (taste.main && mainIn(text) === taste.main ? 1 : 0) + (taste.options.look && lookIn(text, mode).look === taste.options.look ? 1 : 0);
 
 const inShort = (idea) => (idea.length > 48 ? `${idea.slice(0, 45)}...` : idea);
 // The settings that a new video of this kind gets here: { mode, options, setup, episode }, see startIn in modes.js. Its voice is "" when nobody
@@ -160,8 +167,10 @@ export const research = {
     const { liked, failed, of } = recall({ mode, idea });
     const { wishes, because } = wishesFor(mode);
     const brief = (v) => ({ project: v.project, title: v.title, percent: v.percent, words: v.words, close: v.close });
+    const taste = tasteFor(mode, { idea }).because.map((b) => ({ name: b.name, text: b.text }));
     if (because.length) me.note(`Taken along from earlier videos: ${because.join(' ')}`);
-    return { liked: liked.map(brief), failed: failed.map(brief), judged: of, wishes, because, known: knownIdeas(mode), advice: advice(mode).map(({ text, because: why }) => ({ text, because: why })) };
+    if (taste.length) me.note(`From your taste: ${taste.map((t) => t.text).join(' ')}`);
+    return { liked: liked.map(brief), failed: failed.map(brief), judged: of, wishes, because, taste, known: knownIdeas(mode), advice: advice(mode).map(({ text, because: why }) => ({ text, because: why })) };
   },
 };
 
@@ -181,7 +190,9 @@ export const ideas = {
       const all = [...known, ...used];
       const own = (more) => ownIdeas(mode, all, { from: known.length + me.turns(), ...more });
       // Without a writer only the stories that are finished already can be made.
-      const finished = wish || mine.length ? [] : finishedIdeas(mode, all);
+      // What this person likes decides between those that are equally good, but not when they asked for something themselves.
+      const like = wish || mine.length ? () => 0 : fits(tasteFor(mode), mode);
+      const finished = wish || mine.length ? [] : finishedIdeas(mode, all).sort((a, b) => like(b) - like(a));
       ({ ranked, left } = !writerModelDir() ? { ranked: [...finished, ...own()], left: [] } : await me.think(`Thinking up ideas for ${MODES[mode].name}`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
         // When nobody has asked for something special, the app draws a few words, and the writer thinks up what goes wrong with them.
         const asked = [wish, ...mine].filter(Boolean).join('. ');
@@ -189,7 +200,8 @@ export const ideas = {
         letBy();
         // Two that came with the app take part as well, so there is always something good to compare with. But not when somebody asked for something.
         const some = good.length >= 3 ? [...good, ...(asked ? [] : own({ count: 2, again: false }))] : [...good, ...own({ count: 3 })];
-        return { ranked: await rankIdeas(some, free.ask, { check: letBy }), left: bad };
+        const by = (i) => i.won + (i.many ? 0 : like(i));
+        return { ranked: (await rankIdeas(some, free.ask, { check: letBy })).sort((a, b) => (b.of > 0) - (a.of > 0) || by(b) - by(a)), left: bad };
       })));
       if (finished.length && writerModelDir() && finishedTurn(mode, all)) ranked = [finished[0], ...ranked];
     }
@@ -218,7 +230,7 @@ export const story = {
     if (old && old.idea !== idea && !old.exports?.length) change(old.id, (p) => { Object.assign(p, { idea, title: inShort(idea), scenes: [] }); delete p.story; delete p.later; delete p.before; });
     else if (!old || old.idea !== idea) {
       // Longer than a test, it is as long as somebody asked for. A test is the beginning of a story of the usual length.
-      const { id, title } = newProject({ mode, idea, options: { ...lookIn(idea, mode), ...options }, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
+      const { id, title } = newProject({ mode, idea, options: { ...likedOptions(mode, idea), ...lookIn(idea, mode), ...options }, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
       if (me.job.wants.cast) change(id, (p) => bringCast(p, store.getProject(me.job.wants.cast)));
       me.set({ project: id, title });
     }
