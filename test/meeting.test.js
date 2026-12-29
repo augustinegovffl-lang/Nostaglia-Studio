@@ -776,3 +776,11 @@ test('a recording is cut down to its words', async () => {
   const long = await onlyWords(a, b);
   assert.ok(long > 1 && long < 1.35, String(long));
 });
+test('a name that the voice said twice is heard once', async () => {
+  const [a, b] = ['twice-in.wav', 'twice-out.wav'].map((n) => path.join(dir, n));
+  // "Wait", "Bill?" and once more "Bill?", as Sean said it in the film of 29 December 2026
+  ff('-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*220*t)*(between(t,0.4,0.7)+between(t,1.35,1.7)+between(t,2.4,2.8))':d=3.4", a);
+  const text = '[quietly, unsure] Wait... [softly, hopeful] Bill?';
+  const [as, once] = [await onlyWords(a, b), await onlyWords(a, b, { text })];
+  assert.ok(as > 2.4 && once > 1.3 && once < 1.75, `${as} and ${once}`);
+});

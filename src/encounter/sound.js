@@ -4,6 +4,7 @@ import path from 'node:path';
 import { whereabouts } from '../../public/encounter/where.js';
 import { around } from '../around.js';
 import { decode, filter, library, limit, RATE, shape, SOUNDS, writeWav } from '../mix.js';
+import { tooMuch, without } from '../said.js';
 
 const db = (v) => 10 ** (v / 20);
 const smooth = (v) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
@@ -103,8 +104,9 @@ export async function encounterSound(plan, target, { peak = -2, wind = WIND } = 
 }
 
 // Cuts a recording of somebody who says something down to the words, so that they are heard exactly when they should be.
-export async function onlyWords(source, target) {
-  const x = await decode(source);
+export async function onlyWords(source, target, { text = '', letters = [], listened = [] } = {}) {
+  const all = await decode(source);
+  const x = text ? without(all, tooMuch(all, { text, letters, listened })) : all; // a word that the voice said twice is heard once
   const step = Math.round(0.02 * RATE);
   const loud = Array.from({ length: Math.max(1, Math.floor(x.length / step)) }, (_, i) => level(x.subarray(i * step, (i + 1) * step)));
   const least = Math.max(-58, Math.max(...loud) - 32);

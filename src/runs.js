@@ -38,14 +38,14 @@ import { addAim, addTake, changeTake, checkTake, filmPart, finishOlder, inOneTak
 import { finishPicture, layHeld, makePart, SECOND, seedFor, takePicture, TIDY } from './take.js';
 import { currentPart, inTake, missingParts, neededParts, partNamed, partsFor, prepareRefs, setPart, toApprove } from './parts.js';
 import { matchLight } from './pixels.js';
-import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly, spreadLines } from './narration.js';
+import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly, spreadLines, wordsFromLetters } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
 import { isScenes, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
 import { readDirection, reactionAt } from '../public/scene-words.js';
 import { inWords } from '../public/review-words.js';
-import { canListen, dressClip, listen, ownKey } from './own.js';
+import { canListen, dressClip, hear, listen, ownKey } from './own.js';
 import { canPerform, perform as sayWith } from './elevenlabs.js';
 import { bringAddon, megabytes } from './encounter/addons.js';
 import { checkMeeting, filmMeeting, missingPictures, paintMeeting, SIZES, soundMeeting } from './encounter/film.js';
@@ -1556,12 +1556,15 @@ async function meet(run) {
     }
   };
   const speak = async (text, name) => {
-    const [heard, words] = [`${name}.mp3`, `${name}.wav`].map((f) => path.join(mediaDir(run.projectId), f));
+    const [heard, letters, words] = [`${name}.mp3`, `${name}.json`, `${name}-once.wav`].map((f) => path.join(mediaDir(run.projectId), f));
     try {
       if (!fs.existsSync(words)) {
         run.step = 'Recording the words';
-        if (!fs.existsSync(heard)) await sayWith(text, heard, (stop) => { run.kill = stop; }, undefined, { lively: 0.6 });
-        await onlyWords(heard, words);
+        if (!fs.existsSync(heard)) await sayWith(text, heard, (stop) => { run.kill = stop; }, undefined, { lively: 0.6, notes: letters });
+        // A voice that acts sometimes says the last word twice, so somebody listens before it goes into the film.
+        const listened = canListen() ? await hear(heard, path.join(mediaDir(run.projectId), `${name}-hear`), (child) => { run.kill = () => child.kill('SIGKILL'); }).catch(() => []) : [];
+        check(run)();
+        await onlyWords(heard, words, { text, letters: wordsFromLetters(store.readJson(letters, {})), listened });
       }
       change(run, (p) => { delete p.meeting.unspoken; });
       return path.basename(words);
