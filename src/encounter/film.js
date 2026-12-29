@@ -48,7 +48,7 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-10';
+const DIRECTED = 'opening-11';
 // Changes when the painted pictures are matched, or laid onto the stage, in another way. Then only that is done anew.
 const LAID = 'laid-3';
 
@@ -217,7 +217,7 @@ async function drawRough({ look, tell, draw, save }) {
   fs.mkdirSync(mediaDir(project.id), { recursive: true });
   const names = { film: `rough-${key}.mp4`, flat: `rough-parts-${key}.mkv`, stills: `rough-stills-${key}.mkv` };
   const stage = { encounter: plan, encounterKey: `${project.id} ${key}`, shutter: 0 };
-  await draw({ ...stage, ...ROUGH, fps: FPS * SMOOTH, frames: (frames - 1) * SMOOTH + 1, mode: 'picture', passes: 6 }, at(project, names.film), 'Drawing the rough film', [...await videoCodec('master'), ...COLOURS]);
+  await draw({ ...stage, ...ROUGH, fps: FPS * SMOOTH, frames: (frames - 1) * SMOOTH + 1, mode: 'picture', passes: 6, png: true }, at(project, names.film), 'Drawing the rough film', [...await videoCodec('master'), ...COLOURS]);
   await draw({ ...stage, ...ROUGH, fps: FPS, frames, mode: 'parts', png: true }, at(project, names.flat), 'Drawing what is where', exactly);
   await draw({ ...stage, ...PAINTED, fps: 1, times: MOMENTS.map((m) => m.frame / FPS), frames: MOMENTS.length, mode: 'picture', passes: 12, glass: false, png: true }, at(project, names.stills), 'Drawing the five moments', exactly);
   tell('Getting the five moments ready');

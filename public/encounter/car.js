@@ -154,7 +154,7 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
     for (let i = -1; i <= 1; i += 1) put(round(0.012, 0.5, 0.006, 0.002), gap, [0.425, 1.06, z + i * 0.11], body, [0, 0, -0.2]);
   }
   // the dashboard: a round dial for the fuel, so that its needle can be seen
-  put(new THREE.CylinderGeometry(0.055, 0.055, 0.012, 28), plain('#e8dcc4', 0.6), [-0.29, 1.02, 0.36], body, [0, 0, Math.PI / 2 - 0.25]);
+  put(new THREE.CylinderGeometry(0.055, 0.055, 0.012, 28), plain('#7d715d', 0.6), [-0.29, 1.02, 0.36], body, [0, 0, Math.PI / 2 - 0.25]);
   const needle = put(round(0.004, 0.045, 0.006, 0.001), plain('#d02a16', 0.5), [-0.282, 1.03, 0.36]);
   // ---------- The windscreen ----------
   const tilt = 0.4;

@@ -193,11 +193,26 @@ export class Someone {
       const ear = put(ball(0.045), bare, [s * 0.176, -0.012, 0.018], head, [0.45, 1, 0.75]);
       ear.rotation.y = s * 0.35;
       put(ball(0.026), mat('#a85c44'), [s * 0.193, -0.012, 0.008], head, [0.3, 1, 0.7]);
-      // hair at the temples and behind the ears
-      put(ball(0.05), hair, [s * 0.155, 0.062, 0.06], head, [0.5, 1.3, 1.05]);
-      put(ball(0.03), hair, [s * 0.1625, 0.078, -0.03], head, [0.28, 1.95, 0.6]);
     }
-    put(ball(0.13), hair, [0, -0.015, 0.075], head, [1.12, 0.9, 0.95]);
+    {
+      // The hair is the head once more, a little larger, and lies below the skin where there is none. It goes from the temples over the ears and
+      // down behind them, and without a cap over the top. In one piece, so that no skin is left in it: the picture model paints hair there.
+      const g = new THREE.SphereGeometry(1, 144, 72);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i += 1) {
+        const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+        const around = Math.atan2(Math.abs(x), -z); // 0 in front, a quarter turn at the ears
+        const line = mix(1.32, 1.02, ease((y - 0.08) / 0.5)) + 0.62 * ease((0.3 - y) / 0.16); // where it begins at this height
+        const top = this.look.cap ? 0 : ease((y - 0.5) / 0.12);
+        const much = Math.max(top, ease((around - line) / 0.16) * ease((y + 0.62) / 0.16));
+        const lock = 0.35 * Math.sin(around * 46 + y * 5) + 0.2 * Math.sin(around * 83 - y * 9);
+        const k = mix(0.94, 1.055 + 0.05 * top + 0.012 * lock * (1 - y * top), much);
+        const [a, b, c] = shaped(x, y, z);
+        p.setXYZ(i, a * k, b * mix(0.4 + 0.6 * k, k, top), c * k);
+      }
+      g.computeVertexNormals();
+      put(g, hair, [0, 0, 0], head);
+    }
 
     // ---------- Eyes, brows, mouth ----------
     const white = new THREE.MeshPhysicalMaterial({ color: '#f1ebe2', roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -223,11 +238,15 @@ export class Someone {
         m.userData.up = up;
         return m;
       };
+      const [upper, lower] = [lid(true), lid(false)];
+      // The edge of the upper lid is darker. Without it an eye that is closed would only be a ball.
+      const edge = put(new THREE.TorusGeometry(0.0493, 0.0014, 6, 48), mat('#4a2015', 0.8, { name: 'edge of a lid' }), [0, 0, 0], upper);
+      edge.rotation.x = Math.PI / 2;
       const brow = put(new THREE.CapsuleGeometry(0.0095, 0.064, 6, 14), hair, [0, 0.06, -0.029], socket, [1, 1, 0.8]);
       brow.rotation.set(0, -s * 0.3, Math.PI / 2); // along the forehead
-      const eye = { s, socket, turn, upper: lid(true), lower: lid(false), brow, spark };
+      const eye = { s, socket, turn, upper, lower, brow, spark };
       socket.traverse((m) => { if (m.isMesh) m.name = 'face'; });
-      for (const m of [eye.upper, eye.lower]) m.userData.shuts = true; // what makes an eye look larger or smaller
+      for (const m of [upper, lower, edge]) m.userData.shuts = true; // what makes an eye look larger or smaller
       brow.userData.brow = true;
       return eye;
     });
@@ -275,7 +294,7 @@ export class Someone {
       const way = this.look.capBack ? 1 : -1;
       const brim = put(shade, felt, [0, way > 0 ? -0.012 : 0.004, way * 0.16], cap, [1, 1, 0.92]);
       brim.rotation.set(0, way > 0 ? -Math.PI / 2 : Math.PI / 2, way > 0 ? -0.1 : -0.32, 'YXZ'); // a little down, away from the head
-    } else put(new THREE.SphereGeometry(0.19, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2 + 0.2), hair, [0, 0, 0.005], cap, [1, 0.85, 1.04]);
+    }
     for (const [x, y, long, thick, turn] of [[-0.052, 0.112, 0.1, 0.013, 0.3], [-0.034, 0.115, 0.118, 0.015, 0.12], [-0.014, 0.117, 0.122, 0.015, -0.02], [0.006, 0.117, 0.11, 0.014, -0.2], [0.024, 0.114, 0.09, 0.012, -0.4], [0.04, 0.11, 0.07, 0.01, -0.6]]) {
       const way = (u) => V(x + (0.012 + 0.058 * u) * u * (long / 0.1), y + 0.02 * Math.sin(u * 2.9) - 0.034 * u * u * (long / 0.1), -0.158 - 0.034 * Math.sin(u * 2.2) + 0.006 * u);
       const lock = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([0, 0.25, 0.5, 0.75, 1].map(way)), 16, thick, 10);
@@ -356,12 +375,12 @@ export class Someone {
     this.trunk.rotation.set(-(lean + 0.5 * drift(t * 0.7, 2)) * RAD, -twist * RAD, tilt * RAD);
     this.trunk.scale.set(chest, 1 + 0.006 * air * breath, chest);
     this.neck.rotation.set(((head.pitch || 0) + 0.8 * drift(t * 0.9, 4)) * RAD, -((head.yaw || 0) + 0.9 * drift(t * 0.7, 6)) * RAD, -((head.roll || 0) + 0.7 * drift(t * 0.6, 8)) * RAD, 'YXZ');
-    const shut = clamp(blink);
+    const shut = clamp(blink * 1.1);
     for (const e of this.eyes) {
       e.turn.rotation.set((eyes.pitch || 0) * RAD, -((eyes.yaw || 0) - e.s * 6) * RAD, 0, 'YXZ');
       // Two half shells, like a visor: the edge of the upper one goes up as the eye opens, the lower one a little down.
       const open = f.lid * (1 - shut) - 0.02;
-      e.upper.rotation.x = mix(-15, 40, clamp(open, 0, 1.15)) * RAD;
+      e.upper.rotation.x = (mix(-15, 40, clamp(open, 0, 1.15)) - 4 * ease((shut - 0.8) / 0.2)) * RAD; // closed, it lies over the lower one
       e.spark.visible = open > 0.55;
       e.lower.rotation.x = Math.PI - mix(14, 40, clamp(open * 0.95 - 0.38 * Math.max(0, f.smile))) * RAD;
       e.brow.position.y = 0.0555 + 0.012 * f.brow - 0.006 * shut;

@@ -6,6 +6,8 @@ import { direct, memoryAt, BEATS } from '../public/encounter/memory.js';
 import { actOut, inView } from '../public/encounter/acting.js';
 import { whereabouts, carAt } from '../public/encounter/where.js';
 import { planWalk } from '../public/encounter/walk.js';
+import { ShaderChunk } from '../public/vendor/three/three.module.js';
+import { softer } from '../public/encounter/shadows.js';
 import { meetingOf, opening, whole } from '../src/encounter/story.js';
 
 const project = {
@@ -129,4 +131,12 @@ test('whoever turns on the spot sets one foot after the other, and no foot slide
     last = now;
   }
   assert.equal(both, 0, 'one foot is always on the ground');
+});
+test('a soft shadow is looked at twelve times instead of five, in the way three.js does it now', () => {
+  const usual = ShaderChunk.shadowmap_pars_fragment;
+  const soft = softer(usual);
+  assert.equal(usual.match(/vogelDiskSample\( \d, 5, phi \)/g).length, 5, 'three.js still takes five');
+  assert.ok(!/vogelDiskSample\( \d, 5, phi \)/.test(soft) && /look < 12;/.test(soft), 'and the stage twelve');
+  assert.equal(soft.match(/[{(]/g).length, soft.match(/[})]/g).length, 'every bracket is closed');
+  assert.equal(softer('something else'), 'something else');
 });

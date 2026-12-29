@@ -9,6 +9,7 @@ import { CAR, makeCar } from './car.js';
 import { BELOW, GRIP, makeCan, SPOUT } from './can.js';
 import { HANDS, mixPose } from './hand.js';
 import { makePaint, stageOf } from './paint.js';
+import { softer } from './shadows.js';
 import { Someone, planActs } from './someone.js';
 import { clamp, ease, mix, planLooks, planWalk, reachEase } from './walk.js';
 import { makeWays } from './ways.js';
@@ -66,6 +67,8 @@ const flatOf = (tint) =>
   });
 // The number of a part as a colour, far enough from the others to be told apart. The server reads it with partOf in src/encounter/grade.js.
 const numbered = (n, blue = 0) => new THREE.Vector3(((n & 7) * 32 + 16) / 255, ((n >> 3) * 32 + 16) / 255, blue / 255);
+const SHADOWS = 'shadowmap_pars_fragment';
+const usualShadows = THREE.ShaderChunk[SHADOWS];
 // Blue on somebody's head, and on what moves in a face, so that a cap can be told from a shirt, and an eye from the skin around it. Glass gives far
 // more.
 const [HEAD, EYES, BROWS, MOUTH] = [8, 56, 72, 88];
@@ -334,7 +337,12 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
     if (mode === 'picture') {
       const w = walk.at(t);
       lights.frame([mix(w.x, cx, 0.5), 0, mix(w.z, cz, 0.5)], 3 + 0.62 * Math.hypot(w.x - cx, w.z - cz));
-      film.draw(t, { scene, camera: eye, passes, shutter, lights, update: put, aperture: focus ? 0.006 : 0, focus: focus || 10 });
+      THREE.ShaderChunk[SHADOWS] = softer(usualShadows); // only while the stage is drawn, other films keep theirs
+      try {
+        film.draw(t, { scene, camera: eye, passes, shutter, lights, update: put, aperture: focus ? 0.006 : 0, focus: focus || 10 });
+      } finally {
+        THREE.ShaderChunk[SHADOWS] = usualShadows;
+      }
       return canvas;
     }
     if (mode === 'painted') { paint.draw(t); return canvas; }
