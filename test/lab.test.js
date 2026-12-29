@@ -27,7 +27,7 @@ const { inspectionOf } = await import('../src/inspect/index.js');
 const { chooseVersion, describeExperiment, describeLab, keepVersion, nextExperiment, showChoice, startExperiment, variablesFor } = await import('../src/lab/index.js');
 const { decide, pairsOf, trustIn, votesOf } = await import('../src/lab/compare.js');
 const { copyOf } = await import('../src/lab/copies.js');
-const { choicesFor, differences, VARIABLES } = await import('../src/lab/variables.js');
+const { choicesFor, differences, VARIABLES, voicesInOrder } = await import('../src/lab/variables.js');
 const { howMany } = await import('../src/production/words.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 test.after(() => comfy.close());
@@ -116,6 +116,14 @@ test('one version that can not be made does not cost the others', async () => {
   assert.equal(x.versions.filter((v) => v.error).length, 1);
   assert.equal(x.versions.filter((v) => v.url).length, 2);
   assert.deepEqual(new Set(x.versions.flatMap((v) => v.differs)), new Set(['the style']));
+});
+
+test('voices are tried in a good order: the one that speaks now first, and the older town narrator last, except in the town', () => {
+  const [narrator, heart, bella] = ['Town narrator', 'Heart (free)', 'Bella (free)'].map((voice) => ({ name: voice, voice }));
+  assert.deepEqual(voicesInOrder([narrator, heart, bella], bella, 'cartoon'), [bella, heart, narrator]);
+  assert.deepEqual(voicesInOrder([narrator, heart, bella], narrator, 'town'), [narrator, heart, bella]);
+  assert.deepEqual(voicesInOrder([narrator, heart], narrator, 'cartoon'), [narrator, heart], 'the one that speaks now is always version A');
+  assert.deepEqual(voicesInOrder([narrator], undefined, 'cinematic'), [narrator]);
 });
 
 test('every change is exactly one difference', async () => {

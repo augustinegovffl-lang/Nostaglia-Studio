@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { claudeStatus } from '../claude.js';
 import { canPerform, elevenStatus } from '../elevenlabs.js';
-import { RULES } from '../inspect/index.js';
-import { BANDS, USUAL_LIMITS } from '../inspect/score.js';
+import { limitsOf, RULES } from '../inspect/index.js';
+import { BANDS } from '../inspect/score.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { list } from '../production/words.js';
@@ -160,7 +160,7 @@ export function describeVideos() {
     const picture = project.scenes?.[0] && currentPicture(project, project.scenes[0])?.file;
     return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, url: film.url, picture: urlOf(v.project, picture), seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
   });
-  return { videos, history: history(RULES).map((h) => ({ ...h, modeName: nameOf(h.mode) })), good: USUAL_LIMITS.small ?? 80, changed: beforeAndAfter() };
+  return { videos, history: history(RULES).map((h) => ({ ...h, modeName: nameOf(h.mode) })), good: limitsOf().small, changed: beforeAndAfter() };
 }
 // Scenes that were made again and got better, next to how they were.
 export function beforeAndAfter(most = 12) {

@@ -60,12 +60,31 @@ export const COUNTED = {
 // The same for one single picture instead of three moments of a clip, which is how a scene is looked at before it is filmed. It finds about
 // as much, and it is wrong more often.
 export const COUNTED_ONE = { who: { found: 20, bad: 22, wrong: 4, good: 24 }, gone: { found: 12, bad: 17, wrong: 1, good: 36 } };
-export const countedFor = (id, { one = false } = {}) => { const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? null); };
+// What Gemma says about a story after hearing only its words, counted with scripts/count_judge.mjs on finished stories that were damaged on
+// purpose: with a dull first line, without their end, or with their lines in another order. null: nobody has counted it yet, so it is an
+// impression and is shown as one.
+export const JUDGED = { hook: null, story: null, ending: null, feeling: null };
+// How often the undamaged one of two texts won, of all the times that it chose the same one in both orders: { right, of }. opening: two first
+// lines. story: all of the words.
+export const CHOSE = { opening: null, story: null };
+export const countedFor = (id, { one = false } = {}) => { const name = ['twice', 'stranger'].includes(id) ? 'who' : id; return (one && COUNTED_ONE[name]) || (COUNTED[name] ?? JUDGED[name] ?? null); };
 // How sure an answer of a counted check is, from 0 to 1, for an even mix of good and bad scenes. One more of each is added, so that a small
 // number of scenes never makes it certain.
 export function sureOf(id, state, how) {
   const c = countedFor(id, how);
-  if (!c) return null;
-  const [hit, slip] = [(c.found + 1) / (c.bad + 2), (c.wrong + 1) / (c.good + 2)];
+  return c && certain(c, state);
+}
+function certain({ found, bad, wrong, good }, state) {
+  const [hit, slip] = [(found + 1) / (bad + 2), (wrong + 1) / (good + 2)];
   return Math.round((state === 'found' ? hit / (hit + slip) : (1 - slip) / (1 - slip + 1 - hit)) * 100) / 100;
 }
+// The same for an answer about a story. usual: how sure it is said to be as long as nobody has counted it. Null when it is wrong so often
+// that it may give no points, take none and call nothing a fault.
+const LEAST = 0.62;
+export function judgedSure(id, state, usual, counted = JUDGED) {
+  if (!counted[id]) return usual;
+  const sure = certain(counted[id], state);
+  return sure >= LEAST ? sure : null;
+}
+// How much a choice between two texts counts, from 0 for no better than a coin to 1 for always right, or 1 as long as nobody has counted it.
+export const choiceCounts = (what, counted = CHOSE) => (counted[what] ? Math.max(0, Math.round((2 * (counted[what].right + 1) / (counted[what].of + 2) - 1) * 100) / 100) : 1);

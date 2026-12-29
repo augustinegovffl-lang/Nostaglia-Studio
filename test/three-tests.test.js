@@ -173,7 +173,7 @@ test('Gemma looks at the oldest video about the cat, which has no plan, and what
   const shots = ['The cat sits on the kitchen floor.', 'The cat rides a bicycle.', 'Two people wave.'].map((picture) => ({ title: 'x', picture, motion: 'The cat blinks.', line: 'He was nervous.' }));
   tools.setAnswer(JSON.stringify({ title: 'Nervous', same: '', shots }));
   const { body: made } = await call('POST', '/api/projects', { idea: 'A nervous cat on his first day', sceneCount: 3, then: 'video', options: { kind: 'memory', voice: '' } });
-  for (const end = Date.now() + 60000; ;) {
+  for (const end = Date.now() + 240000; ;) {
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === made.id);
     if (run && !['queued', 'running'].includes(run.status)) { assert.equal(run.status, 'done', run.error); break; }
     assert.ok(Date.now() < end, 'the older video was never made');

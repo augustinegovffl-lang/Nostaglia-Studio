@@ -11,6 +11,7 @@ import { directionOf, isSilent } from '../modes.js';
 import { motionOf } from '../production/animation.js';
 import { howMany } from '../production/words.js';
 import { LIMITS, LOOKS } from '../storyboard.js';
+import { NARRATOR } from '../voice.js';
 import { SAID } from '../../public/review-words.js';
 
 const AS_IT_IS = { label: 'As it is', change: {} };
@@ -67,6 +68,13 @@ export function roomFor(id, project, lines = []) {
   const scene = writes === 'openings' ? spoken[0] : spoken.at(-1);
   return { [scene.id]: Math.max(1, round(Math.max(0, ...lines.map(howMany)) / howMany(scene.narration), 100)) };
 }
+
+// The voices in the order in which they are tried: the one that speaks now, then the others. The older narrator was chosen for the town and
+// sounds like a robot anywhere else, so there he is the last one.
+export const voicesInOrder = (voices, now, kind) => {
+  const last = (v) => kind !== 'town' && v !== now && v.voice === NARRATOR;
+  return [now, ...voices.filter((v) => v !== now)].filter(Boolean).sort((a, b) => last(a) - last(b));
+};
 
 // What makes no sense for a video, in one sentence, or null. more: { voices, acts, gemma, looks }
 export function whyNotVary(id, project, more = {}) {

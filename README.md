@@ -105,7 +105,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 **Autopilot** at the top makes videos while you do something else, also overnight, as long as the Mac is awake. Everything stays on the Mac: it can't post anything, and there is no account to connect.
 
 - **Four ways to work.** In **Manual** you decide everything, and it makes only what you ask for. In **Copilot** it thinks up ideas and makes them, and waits for your OK after the idea, the story and the pictures. In **Internal Autopilot** it thinks up, makes, checks and repairs videos alone and saves them. **Public Autopilot** is locked, because it isn't built.
-- **What it does for one video:** it looks up what worked and what went wrong before, thinks up three ideas and compares them, writes, paints, films, checks the finished video, makes only the faulty scenes again, and keeps the better version. Each step is saved, so after a crash, a restart or a stop it goes on where it was. When you make a video yourself, that one comes first.
+- **What it does for one video:** it looks up what worked and what went wrong before, thinks up three ideas and compares them, writes, paints, films, checks the finished video, makes only the faulty scenes again, and keeps the better version. Each step is saved, so after a crash, a restart or a stop it goes on where it was. When you make a video yourself, that one comes first. Cinematic Gaming Nostalgia is not one of its kinds, because there you look at the pictures yourself before anything is filmed.
 - **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again.
 - **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you.
 - **New videos are 8 seconds long** until you allow longer ones in the settings.
@@ -117,9 +117,10 @@ It needs Node 22 or newer, which the install line brings. With an older one the 
 
 When a video is finished, **Let the app check all of it** (or the Autopilot, by itself) goes through 32 things that can be wrong, from somebody who is there twice to a weak ending. Some are measured in the finished file, some are Gemma's impression, some only you can judge, and the report says which is which and how sure it is.
 
-- **100 points,** with other weights for each kind of video. Points are only given for what was really checked. The rest is shown as "not checked", and when that is most of the video there is no number at all.
+- **100 points,** with other weights for each kind of video. Points are only given for what was really checked. The rest is shown as "not checked", and when that is most of the video there is no number at all. In the settings of the Autopilot you can change how much each part counts for a kind of video, and what the points mean. Then every report is counted again.
 - **A serious mistake counts more than any points.** A video with a doubled character doesn't pass, however good the rest is.
 - **What you say counts most:** a thumb, a number, a word, or good and bad for the beginning, the story, the feeling, the voice, the look and the sound. The app keeps count of how far off it is from you, and says so.
+- **What Gemma thinks of a story** counts as much as it was right on stories whose mistake was known (`node scripts/count_judge.mjs out.jsonl` counts that on the Mac). Until that is counted it is an impression, and the report calls it one.
 - The points say how well a video is made. They never say how many people will watch it.
 
 Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. Hands, legs, sliding feet and how somebody walks are not checked by anything yet, and the report says so.
@@ -324,7 +325,7 @@ src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and 
                      (autopilot.sqlite). making.js: a video from the idea to the end. mend.js: repairs. learning.js and feedback.js: what
                      worked, and what you said. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
-src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, and the points (score.js)
+src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), and how somebody changes them (points.js)
 src/lab/             The AI Lab: what can be varied, the copies, how versions are compared, and the first experiment
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
@@ -381,6 +382,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   tests-page.js      The window behind "Tests"
   autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video
   pilot-parts.js     What these three have in common
+  points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
@@ -420,8 +422,8 @@ test/                node:test tests
 | POST | `/api/script` | What the words of a script show: `{ mode, text, seconds, title, cover }` |
 | POST | `/api/script/openings` | Other first lines for it, by the free writer |
 | GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
-| GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29` and `/inspections/:id` |
-| PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything |
+| GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
+| PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
 | GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |

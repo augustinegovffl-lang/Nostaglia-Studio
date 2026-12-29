@@ -838,7 +838,7 @@ async function shutDown() {
 export function createServer() {
   openLine();
   begin();
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       const status = err.status || (/not found|already running|no scenes|required/i.test(err.message) ? 400 : 500);
       if (status >= 500) console.error(err);
@@ -846,6 +846,10 @@ export function createServer() {
       else res.end();
     });
   });
+  // A connection to the page is usually closed after five quiet seconds. When the computer is so busy that this happens late, a press on a
+  // button meets a door that is just closing, and fails. Nobody else talks to this app, so its door stays open.
+  server.keepAliveTimeout = 600000;
+  return server;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

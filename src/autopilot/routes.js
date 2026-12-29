@@ -2,6 +2,7 @@
 // sent as it is, or throws an error with a sentence for the page. Where there is nothing under an address it gives undefined.
 import { listModes, MODES, saveUsual } from '../modes.js';
 import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
+import { changePoints, describePoints } from '../inspect/points.js';
 import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
 import * as store from '../storage.js';
 import { LOOKS } from '../storyboard.js';
@@ -47,6 +48,8 @@ export async function autopilotRoute(m, [a, b], query, read) {
   }
   if (a === 'videos' && m === 'GET') return describeVideos();
   if (a === 'learned' && m === 'GET') return describeLearned();
+  if (a === 'points' && m === 'GET') return describePoints();
+  if (a === 'points' && m === 'PUT') { changePoints(await read()); return describePoints(); }
   if (a === 'room' && m === 'GET') return describeRoom();
   if (a === 'room' && b === 'spare' && m === 'DELETE') return deleteSpare();
   // A suggestion that somebody wants for every new video of this kind. Nothing else in its settings is touched.

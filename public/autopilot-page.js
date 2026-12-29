@@ -2,6 +2,7 @@
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
 import { badge, button, creditsFor, gb, hint, long, many, meters, part, size, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { pointsPart } from './points-part.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
 
@@ -257,6 +258,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
           el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: !!s.hours, onchange: (e) => set({ hours: e.target.checked ? hours : null }) }), el('span', { textContent: 'Only at these hours' })]), el('div', { class: 'row' }, [time('from'), 'to', time('to')]),
           number('Always leave free on the disk', 'keepFree', { min: 5, max: 500, after: 'GB' })]),
         el('fieldset', {}, [el('legend', { textContent: 'What' }), ...kinds.map((k) => el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: s.makes.includes(k.id), onchange: (e) => set({ makes: e.target.checked ? [...s.makes, k.id] : s.makes.filter((x) => x !== k.id) }) }), el('span', {}, [k.name, k.page ? el('small', { textContent: 'Needs this page open, because it draws the town' }) : null].filter(Boolean))])),
+          hint('Cinematic Gaming Nostalgia is not in this list, because there you look at the pictures yourself before anything is filmed.'),
           el('label', {}, ['A wish for all of them', el('input', { type: 'text', maxLength: 500, value: s.wish, placeholder: 'For example: animals, set in the 90s', onchange: (e) => set({ wish: e.target.value }) })])]),
         el('fieldset', {}, [el('legend', { textContent: 'Money' }), hint('Nothing is spent as long as these are off.'),
           tick('Use the voices of your ElevenLabs plan', 'voice', budget.voice.ready ? 'Only credits that your plan includes' : 'ElevenLabs is not connected yet, see "Voices"', { disabled: !budget.voice.ready && !s.voice }),
@@ -270,10 +272,12 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     ];
   });
 
+  const points = pointsPart({ api, changed: () => { videos = null; learned = null; } });
+
   // ---------- All of it ----------
   const nowTab = el('div', { class: 'pilot-now' }, [el('div', {}, [needs.node, work.node, queue.node, make.node]), el('div', {}, [side.node, log.node])]);
   const page = part({ class: 'pilot-page' }, (at) => ({ videos: videosTab, learned: learnedTab }[at]?.() ?? null));
-  const body = el('div', { class: 'pilot-body' }, [failed, nowTab, page.node, settings.node]);
+  const body = el('div', { class: 'pilot-body' }, [failed, nowTab, page.node, settings.node, points.node]);
   const roughly = (s) => (s ? long(s) : null); // so that the page is not drawn again every two seconds
   function draw() {
     if (!data) return;
@@ -285,6 +289,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     tabs.show(tab, data.needs.length);
     nowTab.hidden = tab !== 'now';
     settings.node.hidden = tab !== 'settings';
+    points.node.hidden = tab !== 'settings';
     page.node.hidden = !['videos', 'learned'].includes(tab);
     if (tab === 'now') {
       needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })));

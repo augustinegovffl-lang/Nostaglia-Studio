@@ -3,6 +3,7 @@
 // never pretends that the other 59 were fine.
 //
 // The points say how well a video keeps to the rules of its kind, here on this Mac. They say nothing about how many people will watch it.
+import { judgedSure } from './catalogue.js';
 import { rulesFor, PARTS } from './rules.js';
 
 const share = (n) => Math.min(1, Math.max(0, n));
@@ -21,15 +22,17 @@ const byRules = (e, part, text) => {
   const bad = p.evidence.filter((x) => x.good === false);
   return { share: p.points / p.of, sure: p.sure, why: bad.length ? bad.map((x) => x.text).slice(0, 2).join(' ') : text };
 };
+// What Gemma says about the story. When it was counted that it is wrong too often, it counts like something that nobody has looked at.
+const judged = (id, share, usual, why) => { const sure = judgedSure(id, share >= 0.5 ? 'fine' : 'found', usual); return sure === null ? null : { share, sure, why }; };
 const CRITERIA = [
-  ['hook', 'words', 4, 'The first line', (e, f, story) => (story?.curious ? { share: story.curious.points / story.curious.of, sure: 0.4, why: `Gemma would stay for this line instead of ${story.curious.points} of ${story.curious.of} others, from dull to strong.` } : null)],
+  ['hook', 'words', 4, 'The first line', (e, f, story) => (story?.curious ? judged('hook', story.curious.points / story.curious.of, 0.4, `Gemma would stay for this line instead of ${story.curious.points} of ${story.curious.of} others, from dull to strong.`) : null)],
   ['hook', 'script', 3, 'What an opening needs', (e) => byRules(e, 'hook', 'The rules for first lines find no fault in it. That does not prove that anybody stays.')],
   ['hook', 'start', 2, 'It starts right away', (e, f, story, r) => { const { word } = e.opening; return word === null ? null : { share: word <= r.first ? 1 : share(1 - (word - r.first) / 2), sure: 0.95, why: `The first word comes after ${round(word)} seconds.` }; }],
   ['hook', 'change', 2, 'Something happens at once', (e, f, story, r) => { const { change } = e.opening; return change === null ? null : { share: change <= r.change ? 1 : share(1 - (change - r.change) / 3), sure: 0.8, why: change >= e.seen.seconds ? 'Nothing new is seen in the whole video.' : `Something new is seen after ${round(change)} seconds.` }; }],
   ['hook', 'person', 4, 'It makes you curious', (e) => said(e, 'hook')],
-  ['story', 'clear', 5, 'It can be followed', (e, f, story) => (story?.listener ? { share: 1 - story.listener.missing.length / story.listener.of, sure: 0.6, why: story.listener.missing.length ? `Whoever only hears it can't say ${story.listener.missing.join(' or ')}.` : 'Whoever only hears it knows what it is about.' } : null)],
-  ['story', 'bored', 1, 'Nobody wants to scroll on', (e, f, story) => (story?.listener ? { share: share(1 - story.listener.bored.length / Math.max(1, story.heard.length) * 2), sure: 0.4, why: story.listener.bored.length ? `Gemma got bored at ${story.listener.bored.length} of ${story.heard.length} lines.` : 'Gemma got bored at no line.' } : null)],
-  ['story', 'ending', 3, 'It ends well', (e, f, story) => (story?.ending ? { share: story.ending.yes ? 1 : 0, sure: 0.4, why: `Gemma says: ${story.ending.why}.` } : null)],
+  ['story', 'clear', 5, 'It can be followed', (e, f, story) => (story?.listener ? judged('story', 1 - story.listener.missing.length / story.listener.of, 0.6, story.listener.missing.length ? `Whoever only hears it can't say ${story.listener.missing.join(' or ')}.` : 'Whoever only hears it knows what it is about.') : null)],
+  ['story', 'bored', 1, 'Nobody wants to scroll on', (e, f, story) => (story?.listener ? judged('story', share(1 - story.listener.bored.length / Math.max(1, story.heard.length) * 2), 0.4, story.listener.bored.length ? `Gemma got bored at ${story.listener.bored.length} of ${story.heard.length} lines.` : 'Gemma got bored at no line.') : null)],
+  ['story', 'ending', 3, 'It ends well', (e, f, story) => (story?.ending ? judged('ending', story.ending.yes ? 1 : 0, 0.4, `Gemma says: ${story.ending.why}.`) : null)],
   ['story', 'script', 2, 'It is built like a story', (e) => byRules(e, 'story', 'The lines follow from each other, and the end uses what was there before. Whether it is a good story, words alone can\'t show.')],
   ['story', 'plan', 1, 'Everything in it fits together', (e, f) => clean(f.owner, 0.5, 'Nothing changes hands without a reason in the plan.')],
   ['story', 'person', 3, 'You like the story', (e) => said(e, 'story')],
@@ -39,7 +42,7 @@ const CRITERIA = [
   ['character', 'once', 5, 'Everybody is there once', (e, f) => both(f.twice, f.stranger, 'Gemma counted everybody once.')],
   ['character', 'same', 3, 'Faces and clothes stay', (e, f) => both(f.face, f.clothes, 'Gemma saw the same faces and clothes.')],
   ['character', 'things', 2, 'Everything planned is there', (e, f) => clean(f.gone, 0.7, 'Gemma found everything that was planned.')],
-  ['feeling', 'left', 4, 'It leaves the wanted feeling', (e, f, story) => (story?.feeling && story.feeling.same !== null ? { share: story.feeling.same ? 1 : 0, sure: 0.3, why: `Gemma is left with "${story.feeling.left}", and "${story.feeling.wanted}" was wanted.` } : null)],
+  ['feeling', 'left', 4, 'It leaves the wanted feeling', (e, f, story) => (story?.feeling && story.feeling.same !== null ? judged('feeling', story.feeling.same ? 1 : 0, 0.3, `Gemma is left with "${story.feeling.left}", and "${story.feeling.wanted}" was wanted.`) : null)],
   ['feeling', 'person', 6, 'It touches you', (e) => said(e, 'feeling')],
   ['voice', 'clear', 4, 'Every word is heard right', (e, f) => (f.said.right === undefined ? (f.said.state === 'found' ? { share: 0, sure: f.said.sure, why: f.said.items[0].text } : null) : { share: share((f.said.right - 0.6) / 0.35), sure: 0.7, why: `${Math.round(f.said.right * 100)} of 100 words were heard as they are written.` })],
   ['voice', 'fits', 2, 'It fits the pictures', (e, f) => clean(f.timing, 0.75, 'Every line is said over its own picture.')],

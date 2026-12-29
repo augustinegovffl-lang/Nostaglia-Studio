@@ -9,7 +9,7 @@ import { ffmpeg } from './fake-ai.js';
 
 const dir = sandbox();
 process.env.NOSTALGIA_LOCAL_DIR = path.join(dir, 'local');
-const { CHECKS, countedFor, sureOf } = await import('../src/inspect/catalogue.js');
+const { CHECKS, choiceCounts, countedFor, JUDGED, judgedSure, sureOf } = await import('../src/inspect/catalogue.js');
 const { findingsIn, nextToEachOther, opening } = await import('../src/inspect/findings.js');
 const { lookAtFile } = await import('../src/inspect/gather.js');
 const { heardLines, judgeStory, prefers, sameFeeling, yesOrNo } = await import('../src/inspect/judge.js');
@@ -132,6 +132,34 @@ test('how sure a check is comes from scenes that were counted, and a few of them
   assert.ok(sureOf('twice', 'found') > 0.8 && sureOf('twice', 'found') < 1);
   assert.ok(sureOf('clothes', 'fine') < 0.65, 'it overlooks most changed clothes, so "fine" says little');
   assert.equal(countedFor('hands'), null);
+});
+
+test('what Gemma says about a story counts only as much as it was right when that was counted', () => {
+  // Good at it: found 9 of 10 cut endings, and one false alarm in 10.
+  const good = { ending: { found: 9, bad: 10, wrong: 1, good: 10 } };
+  assert.ok(judgedSure('ending', 'found', 0.4, good) > 0.8 && judgedSure('ending', 'fine', 0.4, good) > 0.8);
+  // No better than a coin, or never a fault found: its word is not worth a point.
+  assert.equal(judgedSure('ending', 'found', 0.4, { ending: { found: 5, bad: 10, wrong: 5, good: 10 } }), null);
+  assert.equal(judgedSure('ending', 'fine', 0.4, { ending: { found: 0, bad: 10, wrong: 0, good: 10 } }), null);
+  assert.equal(judgedSure('ending', 'fine', 0.4, { ending: null }), 0.4, 'nobody has counted it yet');
+  assert.deepEqual([choiceCounts('story', { story: null }), choiceCounts('story', { story: { right: 5, of: 10 } }), choiceCounts('story', { story: { right: 2, of: 10 } })], [1, 0, 0]);
+  assert.ok(choiceCounts('story', { story: { right: 10, of: 10 } }) > 0.8);
+  // In a report: no points, no fault and no "fine" from an opinion that is wrong too often.
+  const before = { ...JUDGED };
+  try {
+    const e = video();
+    const bad = { ...STORY, ending: { yes: false, why: 'it just stops' }, curious: { points: 0, of: 4, yes: false, why: 'dull' }, listener: { answers: {}, of: 4, missing: ['who it is about'], bored: [] } };
+    const guess = { found: 1, bad: 10, wrong: 1, good: 10 };
+    Object.assign(JUDGED, { hook: guess, story: guess, ending: guess, feeling: guess });
+    const f = findingsIn(e, { story: bad });
+    assert.deepEqual([f.hook, f.story, f.ending].map((x) => x.state), ['open', 'open', 'open']);
+    assert.ok([f.hook, f.story, f.ending].every((x) => /wrong about this too often/.test(x.how)), JSON.stringify(f.ending));
+    const none = scoreOf(e, f, { story: bad });
+    assert.deepEqual(['hook', 'story'].flatMap((id) => none.parts.find((p) => p.id === id).criteria.filter((c) => ['words', 'clear', 'bored', 'ending'].includes(c.id)).map((c) => c.of)), [0, 0, 0, 0], 'like something that nobody has looked at');
+    Object.assign(JUDGED, { hook: null, story: null, ending: { found: 10, bad: 10, wrong: 0, good: 10 }, feeling: null });
+    const sure = findingsIn(e, { story: bad });
+    assert.deepEqual([sure.ending.state, sure.ending.sure > 0.85, sure.story.state], ['found', true, 'found']);
+  } finally { Object.assign(JUDGED, before); }
 });
 
 test('only what was looked at gives points, and one critical fault outweighs all of them', () => {

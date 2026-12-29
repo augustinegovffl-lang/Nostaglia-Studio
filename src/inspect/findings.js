@@ -9,7 +9,7 @@
 //   since   'start' when the picture that the scene begins with is wrong already, 'later' when it goes wrong while it moves
 //   wants   what a person would press for it in the review, see public/review-words.js
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
-import { CHECKS, SEEN_AS, sureOf } from './catalogue.js';
+import { CHECKS, judgedSure, SEEN_AS, sureOf } from './catalogue.js';
 import { rulesFor } from './rules.js';
 
 const round = (n, by = 10) => Math.round(n * by) / by;
@@ -212,14 +212,18 @@ export function findingsIn(e, { story = null } = {}) {
 
   // ---------- What it tells ----------
   const facts = opening(e, rules);
+  // An opinion that is wrong too often, as was counted, calls nothing a fault and nothing fine.
+  const TOO_OFTEN = 'Gemma was asked, but in tests it was wrong about this too often.';
+  const curious = story?.curious && { ...story.curious, sure: judgedSure('hook', story.curious.yes ? 'fine' : 'found', story.curious.yes ? 0.35 : 0.45) };
   const slow = [
     ...(facts.word !== null && facts.word > rules.first ? [item(0, `The first word comes only after ${time(facts.word)} seconds.`)] : []),
     ...(facts.change !== null && facts.change > rules.change ? [item(0, `Nothing new is seen in the first ${time(facts.change)} seconds.`)] : []),
-    ...(story?.curious?.yes === false ? [item(0, `Gemma would not stay after the first line: ${story.curious.why}`)] : []),
+    ...(curious?.yes === false && curious.sure !== null ? [item(0, `Gemma would not stay after the first line: ${curious.why}`)] : []),
     ...(e.script?.findings ?? []).filter((x) => x.part === 'hook' && x.serious).map((x) => item(0, x.text, { fix: x.fix })),
   ];
   const counted = (facts.word !== null && facts.word > rules.first) || (facts.change !== null && facts.change > rules.change);
-  answers.hook = slow.length ? found(slow, counted ? 0.7 : 0.45) : story?.curious ? fine(0.35, 'Gemma would stay after the first line. Whether real viewers would, nobody can know before it is shown.') : open('Only when it begins was measured. Whether it makes anybody curious was not judged.');
+  answers.hook = slow.length ? found(slow, counted ? 0.7 : curious?.yes === false && curious.sure ? curious.sure : 0.45) : curious?.yes && curious.sure !== null ? fine(curious.sure, 'Gemma would stay after the first line. Whether real viewers would, nobody can know before it is shown.')
+    : open(`Only when it begins was measured. ${curious ? TOO_OFTEN : 'Whether it makes anybody curious was not judged.'}`);
   // Far too many or too few words, or the same lines twice. That is counted, and no picture makes up for it.
   const cant = e.script?.stop ? [item(null, e.script.why)] : [];
   if (!story?.listener) {
@@ -227,8 +231,10 @@ export function findingsIn(e, { story = null } = {}) {
     answers.ending = open(story?.why ?? 'Nobody has judged the story yet.');
   } else {
     const { missing, bored } = story.listener;
-    answers.story = missing.length || cant.length ? found([...cant, ...missing.map((what) => item(null, `Somebody who only heard the words could not say ${what}.`))], cant.length ? 0.8 : 0.6) : fine(0.6, bored.length ? `Gemma got bored at ${bored.length === 1 ? 'one line' : `${bored.length} lines`}.` : null);
-    answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : story.ending.yes ? fine(0.4) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], 0.4);
+    const [heard, end] = [judgedSure('story', missing.length ? 'found' : 'fine', 0.6), story.ending && judgedSure('ending', story.ending.yes ? 'fine' : 'found', 0.4)];
+    const lost = heard === null ? [] : missing.map((what) => item(null, `Somebody who only heard the words could not say ${what}.`));
+    answers.story = lost.length || cant.length ? found([...cant, ...lost], cant.length ? 0.8 : heard) : heard === null ? open(TOO_OFTEN) : fine(heard, bored.length ? `Gemma got bored at ${bored.length === 1 ? 'one line' : `${bored.length} lines`}.` : null);
+    answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : end === null ? open(TOO_OFTEN) : story.ending.yes ? fine(end) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], end);
   }
 
   // ---------- What only a person can tell ----------

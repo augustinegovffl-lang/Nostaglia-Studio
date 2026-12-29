@@ -578,6 +578,8 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .pilot-settings .row input { width: auto; }
 .with-unit { display: flex; align-items: center; gap: 0.5rem; }
 .with-unit input { width: 6rem; }
+.points { max-width: 760px; }
+.points-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0 1.2rem; margin: 0.3rem 0 0.8rem; }
 .inspected { display: grid; grid-template-columns: min(230px, 34%) minmax(0, 1fr); gap: 1.4rem; align-items: start; margin: 0.8rem 0 1.2rem; }
 .seen :is(video, .blank) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: #000; }
 .score { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.8rem; }

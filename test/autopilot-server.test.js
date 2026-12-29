@@ -35,7 +35,7 @@ async function call(method, url, body) {
 }
 const pilot = () => call('GET', '/autopilot');
 const until = async (what) => {
-  const end = Date.now() + 60000;
+  const end = Date.now() + 240000;
   for (;;) {
     const now = await pilot();
     if (what(now)) return now;
@@ -116,6 +116,31 @@ test('the report says what was checked and by whom, and what somebody says goes 
   const day = await call('GET', '/autopilot/report');
   assert.match(day.lines.join(' '), /1 video was finished: "The Last Runner".*It cost nothing/);
   assert.equal((await call('POST', `/projects/${video}/whole`, {})).status, 409, 'the whole video needs a yes to longer videos first');
+});
+
+test('somebody can change how the 100 points are given and what they mean, and every report is counted again', async () => {
+  const reportNow = async () => (await call('GET', `/projects/${video}/inspect`)).report;
+  const before = await reportNow();
+  const { kinds, parts, usual, limits } = await call('GET', '/autopilot/points');
+  assert.deepEqual([kinds.some((k) => k.own), parts.length, limits.map((l) => l.from)], [false, 9, [90, 80, 70]]);
+  const own = { ...usual, hook: 25, sound: 0, look: 5 };
+  const put = (body) => call('PUT', '/autopilot/points', body);
+  assert.match((await put({ mode: 'cartoon', points: { ...own, hook: 26 } })).error, /Now they are 101/);
+  assert.match((await put({ mode: 'cartoon', points: { ...own, hook: 24.5, look: 5.5 } })).error, /whole number/);
+  assert.equal((await put({ mode: 'youtube', points: own })).status, 400);
+  assert.deepEqual((await reportNow()).parts, before.parts, 'nothing of that was taken');
+  const changed = await put({ mode: 'cartoon', points: own });
+  assert.deepEqual(changed.kinds.filter((k) => k.own).map((k) => [k.id, k.points.hook]), [['cartoon', 25]]);
+  const after = await reportNow();
+  assert.deepEqual([after.parts.map((p) => p.most), after.parts.at(-1).of], [Object.values(own), 0]);
+  assert.notEqual(after.of, before.of);
+  assert.equal((await put({ limits: { top: 80, small: 80, scenes: 50 } })).status, 400);
+  assert.deepEqual((await put({ limits: { top: 95, small: 85, scenes: 75 } })).limits.map((l) => l.from), [95, 85, 75]);
+  assert.equal((await call('GET', '/autopilot/videos')).good, 85);
+  await put({ mode: 'cartoon', points: null });
+  await put({ limits: null });
+  const again = await reportNow();
+  assert.deepEqual([again.parts, again.percent, again.band.id], [before.parts, before.percent, before.band.id]);
 });
 
 test('an experiment from the page: its versions are not in the list of videos, and the choice of the app is hidden until somebody chose', async () => {

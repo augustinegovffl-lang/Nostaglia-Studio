@@ -7,7 +7,7 @@
 // A vote counts as much as it is sure, and as often as it agreed with the person before. When there is no clear difference it says so.
 import { all, isThere } from '../autopilot/db.js';
 import { PARTS } from '../inspect/rules.js';
-import { CHECKS } from '../inspect/catalogue.js';
+import { CHECKS, choiceCounts } from '../inspect/catalogue.js';
 import { heardLines, prefers, WHOLE } from '../inspect/judge.js';
 
 const round = (n, by = 100) => Math.round(n * by) / by;
@@ -60,7 +60,7 @@ export async function wordsVote(one, two, ask, what) {
   const text = (lines) => (what === 'opening' ? `"${lines[0] ?? ''}"` : lines.join(' '));
   if (!a.length || !b.length || text(a) === text(b)) return null;
   const better = await prefers(ask, WHOLE[what], text(a), text(b));
-  return { aspect: BY_WORDS, by: 'gemma', chose: better === 'a' ? one.id : better === 'b' ? two.id : null, weight: better ? 0.6 : 0, why: better ? `Gemma would rather go on with ${text(better === 'a' ? a : b).slice(0, 160)}, whichever it hears first.` : 'Gemma only likes better what it hears first, so it can\'t tell.' };
+  return { aspect: BY_WORDS, by: 'gemma', chose: better === 'a' ? one.id : better === 'b' ? two.id : null, weight: better ? round(0.6 * choiceCounts(what)) : 0, why: better ? `Gemma would rather go on with ${text(better === 'a' ? a : b).slice(0, 160)}, whichever it hears first.` : 'Gemma only likes better what it hears first, so it can\'t tell.' };
 }
 
 // Every pair once, in a random order and with a random one first. chance: gives numbers from 0 to 1.

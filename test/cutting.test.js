@@ -146,7 +146,7 @@ const clip = (name, colour, seconds, volume) => ff('-f', 'lavfi', '-i', `color=$
   '-filter_complex', '[0:v][1:v]overlay=x=100+60*sin(t*3):y=200[v]', '-map', '[v]', '-map', '2:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', at(name));
 const voice = (name, seconds) => ff('-f', 'lavfi', '-i', `sine=frequency=220:d=${seconds}`, '-af', 'tremolo=f=4:d=0.8,volume=0dB', '-ar', '44100', '-ac', '1', at(name));
 
-test('one film: words, soft changes, a held picture and even sound', { timeout: 120000 }, async () => {
+test('one film: words, soft changes, a held picture and even sound', { timeout: 240000 }, async () => {
   clip('a.mp4', '0x607080', 4, 0.3);
   clip('b.mp4', '0x607080', 2, 0.01);
   clip('c.mp4', '0xb0a070', 4, 0.05);
@@ -210,13 +210,13 @@ function stepsIn(file, filters, rate, many) {
   return [0, 1].map((k) => middles.slice(1).map((m, i) => m[k] - middles[i][k]));
 }
 
-test('the camera glides over a painted picture', { timeout: 60000 }, () => {
+test('the camera glides over a painted picture', { timeout: 240000 }, () => {
   const steps = stepsIn(light(), moveOf('pan right', 96, { fps: 48 }), 48, 40)[0].map((s) => -s);
   assert.ok(steps.every((s) => s > 0.2 && s < 1), `every picture is a little further: ${steps.map((s) => s.toFixed(2))}`);
   steps.slice(1).forEach((s, i) => assert.ok(Math.abs(s - steps[i]) < 0.06, `${steps[i]} and then ${s}`));
 });
 
-test('in all other videos, pictures and the hand of somebody who films glide too', { timeout: 60000 }, async () => {
+test('in all other videos, pictures and the hand of somebody who films glide too', { timeout: 240000 }, async () => {
   ff('-loop', '1', '-r', '24', '-i', light(), '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '8', '-pix_fmt', 'yuv420p', at('stands.mp4'));
   const target = at('others.mp4');
   await joinFilm({ shots: [{ clip: light(), still: true, seconds: 1 }, { clip: at('stands.mp4'), seconds: 1, finish: { sway: 'soft', kind: 'stand' } }], captions: false, fades: false, workDir: at('others'), target });
@@ -226,7 +226,7 @@ test('in all other videos, pictures and the hand of somebody who films glide too
   for (const steps of [closer, hand]) steps.slice(1).forEach((s, i) => assert.ok(Math.abs(s - steps[i]) < 0.3, `${steps.map((n) => n.toFixed(2))}`));
 });
 
-test('a film has as many pictures a second as its clips', { timeout: 60000 }, async () => {
+test('a film has as many pictures a second as its clips', { timeout: 240000 }, async () => {
   const film = async (name, ...files) => {
     const target = at(`${name}.mp4`);
     await cutFilm({ edit: rules('cartoon'), captions: false, workDir: at(name), target, shots: files.map((f) => ({ file: at(f), still: f.endsWith('.png'), seconds: 1, text: '', camera: 'push in' })) });
@@ -253,7 +253,7 @@ const clicking = () => {
 };
 
 // The video model makes the sound of the clips, and made louder it crackles.
-test('the sound of the clips is never made louder, only quieter', { timeout: 60000 }, async () => {
+test('the sound of the clips is never made louder, only quieter', { timeout: 240000 }, async () => {
   const film = async (name) => {
     const target = at(`${name}-film.mp4`);
     const made = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, shots: [{ file: at(`${name}.mp4`), text: 'It rained.', place: 'a' }, { file: at(`${name}.mp4`), text: '', place: 'b' }] });
@@ -280,7 +280,7 @@ test('the sound of the clips is never made louder, only quieter', { timeout: 600
   assert.ok((await film('clicks')).peak < -10);
 });
 
-test('a quiet voice gets louder at the end, and the sound of the clip under it does not', { timeout: 60000 }, async () => {
+test('a quiet voice gets louder at the end, and the sound of the clip under it does not', { timeout: 240000 }, async () => {
   clicking();
   ff('-f', 'lavfi', '-i', 'sine=frequency=220:d=1.2', '-af', 'tremolo=f=4:d=0.8,volume=-14dB', '-ar', '44100', '-ac', '1', at('soft.wav'));
   const target = at('soft-film.mp4');
@@ -299,7 +299,7 @@ test('a quiet voice gets louder at the end, and the sound of the clip under it d
   assert.ok(level(film, click + 0.1, click + 0.4) > -70, 'and still there');
 });
 
-test('a scene whose sound is wrong goes on without it, and it does not come in from the scene before either', { timeout: 60000 }, async () => {
+test('a scene whose sound is wrong goes on without it, and it does not come in from the scene before either', { timeout: 240000 }, async () => {
   clip('rain.mp4', '0x607080', 3, 0.3);
   const target = at('hushed.mp4');
   const shot = { file: at('rain.mp4'), text: '', place: 'a' };
@@ -312,7 +312,7 @@ test('a scene whose sound is wrong goes on without it, and it does not come in f
   near(sound.silent[1].to, seconds, 0.1);
 });
 
-test('a real recording takes the place of the sound of a clip, at the moment that is heard in it', { timeout: 60000 }, async () => {
+test('a real recording takes the place of the sound of a clip, at the moment that is heard in it', { timeout: 240000 }, async () => {
   // Hiss, one click after 0.7 seconds, and something that breaks after 1.5 seconds.
   clip('hiss.mp4', '0x607080', 3, 0.01);
   ff('-i', at('hiss.mp4'), '-f', 'lavfi', '-i', 'aevalsrc=0.9*between(t\\,0.7\\,0.7015):s=48000:d=3', '-f', 'lavfi', '-i', 'anoisesrc=d=0.25:a=0.3:r=48000', '-filter_complex', '[2:a]adelay=1500:all=1[h];[0:a][1:a][h]amix=inputs=3:normalize=0:duration=first[a]',

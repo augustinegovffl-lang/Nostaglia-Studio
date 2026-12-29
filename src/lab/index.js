@@ -37,7 +37,7 @@ import { withWriter } from '../writer.js';
 import { aspectName, BY_WORDS, decide, pairsOf, trustIn, votesOf, wordsVote } from './compare.js';
 import { copyOf } from './copies.js';
 import { FIRST, openingsFor } from './first.js';
-import { choicesFor, differences, roomFor, VARIABLES, whyNotVary } from './variables.js';
+import { choicesFor, differences, roomFor, VARIABLES, voicesInOrder, whyNotVary } from './variables.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -58,7 +58,7 @@ async function around(project, mode, wants) {
   const can = (paid ? (VOICED[kind] ?? VOICED.custom).fits.map((name) => voices.find((v) => isEleven(v.name) && v.label.startsWith(`${name},`))).filter(Boolean) : voices.filter((v) => !isEleven(v.name))).map(asVoice);
   const now = project ? voiceNow(project) : null;
   const speaks = can.find((v) => v.voice === now) ?? (now && (paid || !isEleven(now)) ? { name: nameOf(now), voice: now } : can.find((v) => v.voice === spare));
-  return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: [speaks, ...can.filter((v) => v !== speaks)].filter(Boolean), looks: modeOf(mode)?.looks ?? [] };
+  return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: voicesInOrder(can, speaks, kind), looks: modeOf(mode)?.looks ?? [] };
 }
 export async function variablesFor({ mode, project = null, voice = false }) {
   const more = await around(project, mode, { voice });

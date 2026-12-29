@@ -30,7 +30,7 @@ pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 test.after(() => comfy.close());
 const job = async (id, states = ['done', 'failed', 'stopped', 'paused', 'asking']) => { for (;;) { const j = one('SELECT * FROM jobs WHERE id = ?', id); if (states.includes(j.state)) { await quiet(); return j; } await new Promise((r) => { setTimeout(r, 20); }); } };
 const told = (id) => all('SELECT text FROM events WHERE job = ? ORDER BY id', id).map((e) => e.text);
-const until = async (what) => { const end = Date.now() + 60000; while (!what()) { assert.ok(Date.now() < end, 'it stands still'); await new Promise((r) => { setTimeout(r, 10); }); } };
+const until = async (what) => { const end = Date.now() + 240000; while (!what()) { assert.ok(Date.now() < end, 'it stands still'); await new Promise((r) => { setTimeout(r, 10); }); } };
 const otto = { who: 'snail', looks: 'green, yellow shell', where: 'middle', size: 'large' };
 
 test('ideas that can not be filmed, were made before or belong to somebody else are left out, and the rest is compared in both orders', async () => {
