@@ -439,7 +439,7 @@ async function finish({ project, parts, part, raw, file, seconds, gives, tone, b
   const [even, sound] = [`even-${raw}.mkv`, `sound-${raw}.wav`].map((f) => at(project, f));
   try {
     tell('Making the movement smooth');
-    const found = await smoothClip(at(project, raw), even, { times: 2 });
+    const found = await smoothClip(at(project, raw), even, { times: 2, walks: part.walks });
     const { closer = null, ...smooth } = found ?? {};
     const drawn = smooth.drawn > 0;
     const fps = drawn ? FILM.fps * 2 : FILM.fps;

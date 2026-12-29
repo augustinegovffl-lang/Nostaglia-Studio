@@ -98,6 +98,31 @@ test('how much closer everything comes is measured, whatever else moves', { skip
   assert.ok(Math.abs(closer.at(-1) - 1.47) < 0.06 && closer.every((z, i) => !i || z > closer[i - 1]), JSON.stringify(closer));
 });
 
+test('a camera that hardly moves at first and rushes at the end walks at an even pace, in the same time', { skip: !able && 'this computer has no OpenCV 5' }, async () => {
+  const [wall, clip, even] = [path.join(dir, 'way.png'), path.join(dir, 'walk.mp4'), path.join(dir, 'walk.mkv')];
+  ff('-f', 'lavfi', '-i', `color=0x304050:s=${W * 4}x${H * 4}`, '-vf', "geq=lum='110+60*sin(X/23)*cos(Y/31)+30*sin(X/7+Y/11)':cb='120+20*sin(Y/90)':cr=140", '-frames:v', '1', wall);
+  // For the first second nothing comes closer, and in the last half everything becomes nearly twice as large.
+  const zoom = "(1+pow(max(0,n-24)/72,3))";
+  ff('-loop', '1', '-r', '24', '-i', wall, '-vf', `scale=w='trunc(${W * 2}*${zoom}/2)*2':h='trunc(${H * 2}*${zoom}/2)*2':eval=frame,crop=${W * 2}:${H * 2},scale=${W}:${H}:flags=area,format=yuv420p`, '-frames:v', '97', '-crf', '10', clip);
+  const closest = (list) => Math.max(...list.slice(1).map((v, i) => v / list[i]));
+  const before = await smoothClip(clip, even, { times: 2 });
+  const found = await smoothClip(clip, even, { times: 2, walks: true });
+  assert.ok(before.closer.at(-1) > 1.75 && closest(before.closer) > 1.08, String(before.closer));
+  assert.ok(found.closer.at(-1) > 1.75 && closest(found.closer) < 1.065, String(found.closer));
+  // Somebody who walks comes to a stop.
+  assert.ok(found.closer.at(-1) / found.closer.at(-2) < closest(found.closer) - 0.005, String(found.closer));
+  const { fps, seconds } = await probe(even);
+  assert.deepEqual([fps, Math.round(seconds * fps)], [48, 193]);
+  // It starts and ends on the same pictures as before, because the clips around it do too.
+  const at = (file, n) => spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${n}),scale=48:80:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-']).stdout;
+  for (const [a, b] of [[0, 0], [96, 192]]) {
+    const [one, other] = [at(clip, a), at(even, b)];
+    assert.ok(one.length === 3840 && one.every((v, i) => Math.abs(v - other[i]) < 6), `picture ${b}`);
+  }
+  // A camera that stands still is left alone.
+  assert.equal((await smoothClip(rolls('standing', 24), even, { walks: true })).drawn, 0);
+});
+
 test('when the drawing fails altogether, the clip stays as it is, and the page can still say that it stutters', { skip: !able && 'this computer has no OpenCV 5' }, async () => {
   fs.writeFileSync(narratorPython(), '#!/bin/sh\njob=$(cat)\ncase "$job" in *rife*) kill -9 $$ ;; esac\nprintf %s "$job" | python3 "$@"\n', { mode: 0o755 });
   const clip = rolls('crash', 12);
