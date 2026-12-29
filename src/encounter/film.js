@@ -48,7 +48,9 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-7';
+const DIRECTED = 'opening-9';
+// Changes when the painted pictures are matched, or laid onto the stage, in another way. Then only that is done anew.
+const LAID = 'laid-2';
 
 // How the video model is made to follow. addon: which file taught it that. guide: what it follows. pictures: how firmly it holds on to the
 // painted pictures on the way. The first picture of a film is always taken exactly as it is. stage: without the video model, the 3D stage
@@ -86,7 +88,7 @@ export function picturesOf(project, me = meetingOf(project)) {
     return { ...moment, of, ready: !!rough, fits, version: fits.find((v) => v.id === saved.now) ?? fits.at(-1) ?? null, stage: rough?.stills[id] ?? null };
   });
   // They all meet in the middle in their colours, see matchPictures, so each matched one belongs to these five.
-  const five = fingerprint('the middle', list.map((p) => p.version?.id ?? null));
+  const five = fingerprint(LAID, 'the middle', list.map((p) => p.version?.id ?? null));
   for (const p of list) {
     if (!p.version) continue;
     p.matched = `match-${p.id}-${five}.png`;
@@ -306,7 +308,7 @@ const lossless = ['-c:v', 'ffv1'];
 
 // The rough film with the paintings on it: the page lays them onto the 3D stage, so the paint of the car, the wool and the light on the
 // grass move along with it. laid: 24 pictures a second, for the video model. moving: the same for somebody to look at, twice as many.
-const laidOf = (project, pictures = picturesOf(project)) => { const key = fingerprint('laid', roughOf(project)?.key ?? null, pictures.map((p) => p.version?.id ?? null)); return { key, laid: `laid-${key}.mp4`, moving: `moving-${key}.mp4` }; };
+const laidOf = (project, pictures = picturesOf(project)) => { const key = fingerprint(LAID, roughOf(project)?.key ?? null, pictures.map((p) => p.version?.id ?? null)); return { key, laid: `laid-${key}.mp4`, moving: `moving-${key}.mp4` }; };
 async function layPictures({ look, tell, draw, check }) {
   const project = look();
   const pictures = picturesOf(project);

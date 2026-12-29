@@ -275,6 +275,68 @@ test('a brow keeps the hair of the painted one also when that lies higher, and l
   near(row(3, -4), row(3, 60), 3, 'later there is only skin');
   near(row(3, 8), row(3, 60), 3, 'behind the brow too');
 });
+test('a painted eye that lies beside that of the stage is brought to it, and a dark brow becomes that of the stage', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  const box = (x, y, wide, high, c) => `drawbox=${x}:${y}:${wide}:${high}:${c}:fill`;
+  // A face, part 21, with hair, part 22. In it an eye with a coloured middle, and above it a brow of the same hair. off: how far to the right and
+  // up the painter had them.
+  const face = ([skin, hair, white, iris, brow], [x, y] = [0, 0]) => [box(216, 256, 288, 230, skin), box(216, 256, 288, 30, hair), box(300 + x, 370 - y, 60, 36, white), box(304 + x, 382 - y, 22, 22, iris), box(296 + x, 336 - y, 64, 12, brow)].join(',');
+  const one = (name, colours, how, off) => { const a = layers(colours, w, h); ff(...a.slice(0, 5), `${a[5]},${face(how, off)}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
+  const blue = (n, value) => `${code(n).slice(0, -2)}${value}`;
+  one('b-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, [code(21), code(22), blue(30, '40'), blue(31, '40'), blue(22, '48')]);
+  one('b-stage.png', STAGE, ['0xa05030', '0x602010', '0xc09890', '0x503850', '0x602010']);
+  const colours = ['0xd0a080', '0xc07828', '0xf0f0f0', '0x2050c0', '0x583018'];
+  const done = async (name, off) => {
+    one(`b-${name}.png`, PAINTED, colours, off);
+    await match({ flat: at('b-flat.mkv'), width: w, height: h, pictures: [{ frame: 0, stage: at('b-stage.png'), painted: at(`b-${name}.png`), target: at(`b-${name}-out.png`) }] });
+    return (x, y, file = `b-${name}-out.png`) => [...raw(at(file), `crop=4:4:${x - 2}:${y - 2},scale=1:1:flags=area`).subarray(0, 3)];
+  };
+  const skin = rgb(colours[0]);
+  const beside = await done('beside', [30, 24]);
+  near(beside(315, 393), rgb(colours[3]), 12, 'the iris is where the stage has it');
+  near(beside(345, 380), rgb(colours[2]), 12, 'and the white of the eye');
+  for (const [x, y, what] of [[375, 355, 'eye'], [335, 312, 'brow'], [380, 312, 'end of the brow']]) near(beside(x, y), skin, 6, `where the painted ${what} was, there is skin`);
+  near(beside(325, 342), rgb(colours[1]), 8, 'the brow is where the stage has it, and has the colour of his hair');
+  // One that lies where it belongs stays exactly as it was painted.
+  const right = await done('right', [0, 0]);
+  for (const [x, y] of [[315, 393], [345, 380], [325, 342], [335, 312], [250, 420]]) near(right(x, y), right(x, y, 'b-right.png'), 2, `nothing changes at ${x}, ${y}`);
+});
+test('a sleeve that is painted wider than on the stage leaves nothing on the car', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  const sleeve = (c, more = 0) => `drawbox=${340 - more}:${620 - more}:${90 + more}:${150 + more}:${c}:fill`;
+  const one = (name, colours, more) => { const a = layers(colours, w, h); ff(...a.slice(0, 5), `${a[5]},${more}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
+  one('s-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, sleeve(code(48)));
+  one('s-stage.png', STAGE, sleeve('0x504020'));
+  one('s-film.mkv', STAGE, sleeve('0x504020'));
+  one('s-painted.png', PAINTED, sleeve('0x90a040', 40));
+  await leftOvers({ film: at('s-film.mkv'), flat: at('s-flat.mkv'), width: RW, height: RH, moments: [{ frame: 0, stage: at('s-stage.png'), painted: at('s-painted.png'), target: at('s-more.png') }], large: { width: w, height: h } });
+  const spot = (n, x, y) => [...raw(at('s-more.png'), `crop=6:6:${n * w + x - 3}:${y - 3},scale=1:1:flags=area`).subarray(0, 3)];
+  for (const [x, y] of [[306, 700], [320, 600], [400, 586], [380, 700]]) near(spot(4, x, y), spot(4, 500, 700), 3, `the car goes on at ${x}, ${y}`);
+});
+test('the light on somebody stays behind when he turns, what was painted in the wrong place is left out, and his skin never becomes white', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  const box = (x, y, wide, high, c) => `drawbox=${x}:${y}:${wide}:${high}:${c}:fill`;
+  // A face, part 21, hair, part 22, and a cap, part 35.
+  const somebody = ([skin, hair, cap], ...more) => [box(216, 286, 288, 200, skin), box(216, 226, 288, 60, hair), box(216, 120, 288, 106, cap), ...more].join(',');
+  const one = (name, colours, more) => { const a = layers(colours, w, h); ff(...a.slice(0, 5), `${a[5]},${more}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
+  one('t-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, somebody([code(21), code(22), code(35)]));
+  // The sun of the stage makes a part of his cheek white. The painter let the evening light fall onto the right half of the cap, and painted
+  // the cap over the hair on the left.
+  const rough = somebody(['0xa05030', '0x903010', '0x202060'], box(430, 380, 50, 60, '0xfff8f0'));
+  for (const name of ['t-stage.png', 't-film.mkv']) one(name, STAGE, rough);
+  one('t-painted.png', PAINTED, somebody(['0xd0a080', '0xc07828', '0x3050b0'], box(360, 120, 144, 106, '0xa0a0b8'), box(216, 226, 100, 60, '0x3050b0')));
+  const all = { film: at('t-film.mkv'), flat: at('t-flat.mkv'), width: w, height: h, moments: [{ frame: 0, stage: at('t-stage.png'), painted: at('t-painted.png'), target: at('t-more.png') }] };
+  await leftOvers({ ...all, large: { width: w, height: h } });
+  const spot = (n, x, y) => [...raw(at('t-more.png'), `crop=6:6:${n * w + x - 3}:${y - 3},scale=1:1:flags=area`).subarray(0, 3)];
+  assert.ok(spot(4, 460, 170)[0] > spot(4, 260, 170)[0] + 40, 'the light on the cap is known');
+  near(spot(6, 460, 170), spot(6, 260, 170), 3, 'but it does not travel along with him');
+  near(spot(4, 260, 256), spot(4, 460, 256), 8, 'no cap where his hair is');
+  await likePainted({ ...all, target: at('t-out.mp4'), fps: 24, frames: 1 });
+  near(colourAt(at('t-out.mp4'), 0, 455 / w, 410 / h), rgb('0xd0a080'), 12, 'his cheek in the sun');
+});
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);
   // Pictures 0 and 4 of the flat film show the same parts. In the second painting everything is a third darker, and there is a hand, part 5.
