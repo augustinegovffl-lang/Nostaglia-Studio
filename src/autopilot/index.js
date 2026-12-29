@@ -1,0 +1,182 @@
+// The Autopilot as a whole: every kind of work that it knows, what it does next by itself, and what its page shows. The server only talks to
+// this file and to routes.js.
+import fs from 'node:fs';
+import path from 'node:path';
+import { claudeStatus } from '../claude.js';
+import { elevenStatus } from '../elevenlabs.js';
+import { RULES } from '../inspect/index.js';
+import { BANDS, USUAL_LIMITS } from '../inspect/score.js';
+import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
+import { currentPicture, mediaDir } from '../media.js';
+import { list } from '../production/words.js';
+import * as store from '../storage.js';
+import { all, canRemember, isThere, note, one } from './db.js';
+import * as engine from './engine.js';
+import { agreement, howFar } from './feedback.js';
+import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth } from './guard.js';
+import './jobs.js';
+import { advice, finished, helped, history, nameOf, recurring, won } from './learning.js';
+import { nextVideo } from './making.js';
+import { notDone } from './mend.js';
+import { sentBack, TEAM } from './team.js';
+
+// ---------- What it does next when nobody asked for anything ----------
+// First a video, and then it tries something out with it: one thing is changed in the part that was weakest, and both are laid next to each
+// other. In Copilot mode it starts no experiments, because there a person says what is made.
+export async function whatNext(now) {
+  const last = one("SELECT kind FROM jobs WHERE origin = 'pilot' ORDER BY made DESC, place DESC LIMIT 1")?.kind;
+  if (now.lab && now.mode === 'internal' && last === 'video') {
+    const next = await nextExperiment();
+    if (next) {
+      try { return (await startExperiment(next, { origin: 'pilot' })).job; } catch (err) { if (!err.status) throw err; note(`No experiment right now: ${err.message}`); }
+    }
+  }
+  return nextVideo(now);
+}
+engine.whenIdle(whatNext);
+
+// ---------- When the app starts and closes ----------
+// The app has to open, whatever is wrong with the memory of the Autopilot.
+export function begin() {
+  try {
+    engine.begin();
+    if (canRemember() && isThere()) notDone();
+  } catch (err) {
+    console.error('The Autopilot could not start:', err);
+  }
+}
+export const end = () => { try { engine.end(); } catch (err) { console.error(err); } };
+
+// ---------- One job, for the page ----------
+const urlOf = (project, file) => (file && fs.existsSync(path.join(mediaDir(project), file)) ? `/files/${project}/media/${file}` : null);
+// How long each step of a kind of work usually takes on this Mac, from the last ten times.
+const usually = (kind) => {
+  const took = {};
+  for (const { step, seconds } of all('SELECT step, seconds FROM usage WHERE step LIKE ? ORDER BY id DESC LIMIT 200', `${kind}/%`)) (took[step.slice(kind.length + 1)] ??= []).push(seconds);
+  return Object.fromEntries(Object.entries(took).map(([step, list]) => { const last = list.slice(0, 10); return [step, last.reduce((n, s) => n + s, 0) / last.length]; }));
+};
+const HEAVY = ['story', 'pictures', 'film', 'make']; // without a number for these there is no honest guess
+export function describeJob(job) {
+  const rows = new Map(all('SELECT * FROM steps WHERE job = ?', job.id).map((s) => [s.name, s]));
+  const copilot = settings().mode === 'copilot';
+  const steps = engine.stepsOf(job.kind).filter(({ id, asks }) => {
+    const gave = rows.get(id)?.gave;
+    return !gave?.left && !(asks && (gave ? gave.by !== 'person' : !copilot && job.step !== id));
+  }).map(({ id, name, asks }) => ({ id, name, asks, state: job.state === 'asking' && job.step === id ? 'asking' : rows.get(id)?.state ?? 'waiting', tries: rows.get(id)?.tries ?? 0 }));
+  const at = steps.findIndex((s) => s.id === job.step);
+  // What is left: the usual time of every step that is not done, without what the one that is running has used already.
+  let left = null;
+  if (['working', 'waiting', 'asking'].includes(job.state)) {
+    const usual = usually(job.kind);
+    const open = steps.filter((s) => !s.asks && s.state !== 'done');
+    if (open.length && open.every((s) => usual[s.id] !== undefined || !HEAVY.includes(s.id))) {
+      const running = rows.get(job.step);
+      const gone = running?.state === 'working' ? (Date.now() - Date.parse(running.began)) / 1000 : 0;
+      left = Math.max(30, Math.round(open.reduce((n, s) => n + (s.id === job.step ? Math.max(0, (usual[s.id] ?? 0) - gone) : usual[s.id] ?? 0), 0)));
+    }
+  }
+  return {
+    id: job.id, kind: job.kind, kindName: engine.nameOfKind(job.kind), title: job.title, state: job.state, origin: job.origin, note: job.note, error: job.error, steps, at: at < 0 ? null : at + 1, stepName: steps[at]?.name ?? null, left,
+    made: job.made, began: job.began, ended: job.ended, worked: Math.round(job.worked), later: job.later, project: job.project && store.getProject(job.project) ? job.project : null, experiment: job.experiment, result: job.result, asks: asksOf(job),
+  };
+}
+// Everything that somebody needs to answer, so that they don't have to look for it.
+function asksOf(job) {
+  if (job.state !== 'asking') return null;
+  const gave = (name) => one('SELECT gave FROM steps WHERE job = ? AND name = ?', job.id, name)?.gave ?? {};
+  const project = job.project && store.getProject(job.project);
+  const asks = { step: job.step, text: job.note };
+  if (job.step === 'idea-ok') return { ...asks, idea: gave('ideas').idea, ideas: (gave('ideas').ideas ?? []).slice(0, 6).map(({ text }) => text) };
+  if (!project) return asks;
+  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: s.visual ?? '', later: i >= project.scenes.length })), script: gave('story').script ?? null };
+  if (job.step === 'pictures-ok') return { ...asks, pictures: project.scenes.map((s, i) => { const p = currentPicture(project, s); return { n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; }) };
+  return asks;
+}
+
+// ---------- What waits for a person ----------
+const DAY = 86400000;
+function needs(jobs) {
+  const since = new Date(Date.now() - 14 * DAY).toISOString();
+  const needed = [];
+  for (const j of jobs.filter((x) => x.state === 'asking')) needed.push({ what: 'answer', job: j.id, title: j.title, text: j.note });
+  for (const x of all("SELECT id, title FROM experiments WHERE state = 'done' AND mine IS NULL AND at >= ? ORDER BY at DESC", since)) needed.push({ what: 'choose', experiment: x.id, title: x.title, text: 'The versions are ready. Which one do you like best?' });
+  for (const j of jobs.filter((x) => x.state === 'failed' && x.ended >= since)) needed.push({ what: 'failed', job: j.id, title: j.title, text: j.error });
+  const seen = new Set();
+  for (const j of all("SELECT id, project, title, kind, result FROM jobs WHERE state = 'done' AND project IS NOT NULL AND ended >= ? ORDER BY ended DESC LIMIT 30", since)) {
+    if (seen.has(j.project)) continue;
+    seen.add(j.project);
+    const project = store.getProject(j.project);
+    if (!project) continue;
+    const stuck = project.scenes.flatMap((s, i) => (project.review?.[s.id]?.by === 'autopilot' && project.review[s.id].state === 'wrong' ? [i + 1] : []));
+    if (stuck.length && j.result?.stuck?.length) needed.push({ what: 'stuck', project: j.project, title: project.title, text: `${stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(stuck.map(String))} ${stuck.length === 1 ? 'was' : 'were'} made again three times and ${stuck.length === 1 ? 'is' : 'are'} still not right.` });
+    else if (j.kind === 'video' && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: 'Is it any good? What you say counts for the next one.' });
+  }
+  return needed;
+}
+
+// ---------- The page ----------
+let mac = { at: 0, now: null };
+async function macSoon() {
+  if (Date.now() - mac.at > 4000) mac = { at: Date.now(), now: await macNow() };
+  return mac.now;
+}
+const LIVE = "('working', 'asking', 'waiting', 'paused', 'failed')";
+export async function describeAutopilot() {
+  const modes = Object.entries(MODES).map(([id, m]) => ({ id, name: m.name, about: m.about, locked: m.locked === true }));
+  if (!canRemember()) return { can: false, why: 'The Autopilot needs a newer version of Node. Paste the install line once more to get it.', modes };
+  const there = isThere();
+  const live = there ? all(`SELECT * FROM jobs WHERE state IN ${LIVE} ORDER BY state = 'working' DESC, state = 'asking' DESC, state = 'waiting' DESC, (origin = 'person') DESC, place`) : [];
+  const now = settings();
+  const spent = spentThisMonth();
+  const claude = claudeStatus();
+  const eleven = elevenStatus();
+  const biggest = there ? one('SELECT max(memory) AS memory FROM (SELECT memory FROM usage ORDER BY id DESC LIMIT 60)').memory : null;
+  return {
+    can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
+    done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, percent: j.result?.percent ?? null, band: BANDS[j.result?.band]?.name ?? null })) : [],
+    events: there ? all('SELECT e.id, e.at, e.level, e.text, e.job, j.title FROM events e LEFT JOIN jobs j ON j.id = e.job ORDER BY e.id DESC LIMIT 80') : [],
+    mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: CAN_MAKE[id].page === true })),
+    budget: { dollars: spent.dollars, most: now.claude ? now.dollars : 0, credits: Math.round(spent.credits), plan: eleven.credits, claude: { ready: claude.hasKey, each: claude.usualUsd, most: claude.mostUsd }, voice: { ready: eleven.ready }, onlyHere: claude.onlyHere },
+  };
+}
+// The few words about it that stand beside the list of videos, asked for every two seconds.
+export function inShort() {
+  if (!canRemember() || !isThere()) return null;
+  const { on, emergency, working } = engine.describeEngine();
+  const waits = one("SELECT count(*) AS n FROM jobs WHERE state = 'asking'").n + one("SELECT count(*) AS n FROM experiments WHERE state = 'done' AND mine IS NULL AND at >= ?", new Date(Date.now() - 14 * DAY).toISOString()).n;
+  return { on: on && settings().mode !== 'manual', emergency: !!emergency, working: working ? one('SELECT title FROM jobs WHERE id = ?', working.id)?.title ?? null : null, waits };
+}
+
+// ---------- Finished videos ----------
+export function describeVideos() {
+  const videos = finished().map((v) => {
+    const project = store.getProject(v.project);
+    const film = project.exports.find((x) => x.file === v.file);
+    const row = v.inspection ? one('SELECT band, by_rules FROM inspections WHERE id = ?', v.inspection) : null;
+    return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, url: film.url, seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
+  });
+  return { videos, history: history(RULES).map((h) => ({ ...h, modeName: nameOf(h.mode) })), good: USUAL_LIMITS.small ?? 80, changed: beforeAndAfter() };
+}
+// Scenes that were made again and got better, next to how they were.
+export function beforeAndAfter(most = 12) {
+  if (!isThere()) return [];
+  const side = (project, files) => { const clip = urlOf(project, files?.clip); const picture = urlOf(project, files?.picture); return clip || picture ? { clip, picture } : null; };
+  return all("SELECT * FROM repairs WHERE outcome IN ('fixed', 'better') ORDER BY at DESC LIMIT 60").flatMap((r) => {
+    const project = store.getProject(r.project);
+    const [before, after] = project ? [side(r.project, r.before), side(r.project, r.after)] : [];
+    return before && after ? [{ id: r.id, at: r.at, project: r.project, title: project.title, n: r.n, what: r.what, why: r.why, outcome: r.outcome, try: r.try, before, after }] : [];
+  }).slice(0, most);
+}
+
+// ---------- What it has learned ----------
+export function describeLearned() {
+  const lab = describeLab();
+  const few = finished();
+  return {
+    advice: Object.keys(CAN_MAKE).flatMap((mode) => advice(mode).map((a) => ({ ...a, mode, modeName: nameOf(mode) }))),
+    faults: recurring(), helped: helped().slice(0, 8), won: won().slice(0, 8), judged: few.filter((v) => v.liked !== null || v.rating !== null).length, videos: few.length,
+    agreement: agreement(), far: howFar(), lab: { agreement: lab.agreement, trust: lab.trust, disagreements: lab.disagreements }, sentBack: sentBack(),
+    team: TEAM.map(({ id, name, gets, gives, model }) => ({ id, name, gets, gives, model })),
+  };
+}
+export { GB };

@@ -1,0 +1,148 @@
+// The Autopilot and the AI Lab as their pages use them: only over the server, from the first yes to what somebody says about the video.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sandbox } from './helpers.js';
+import { fakeComfy, fakeTools } from './fake-ai.js';
+
+const dir = sandbox();
+process.env.NOSTALGIA_PILOT_MS = '20';
+process.env.NOSTALGIA_PILOT_MINUTE_MS = '10';
+const IDEAS = ['A snail enters a race because the prize is a house, and he already carries one on his back.', 'A moth is the new keeper of a lighthouse, but he only ever looks at the lamp.', 'A goose has to guard a bakery all night, although she can smell nothing else than bread.'];
+const LINES = ['Nobody had told Otto that the race ended four hours ago.', 'Otto only wants to cross one finish line, just once.', 'But the broom man is already rolling up the finish line.', 'So Otto holds on to the ribbon and gets rolled up with it.', 'He lets go, crashes into the prizes and wears the gold cup.', 'The whole crowd wants its cup back, and starts to chase him.', 'The broom man rolls the finish line out again to stop them.', 'Otto crosses it first, backwards, and the winner calls it a tie.'];
+const tools = fakeTools(dir, JSON.stringify({
+  title: 'The Last Runner', who: ['Otto = a tiny green snail with a cracked yellow shell and a blue headband'], ideas: IDEAS, likes: ['moth'], openings: ['The finish line left at noon, and nobody told Otto.'],
+  plan: { Want: 'to cross one finish line, just once', Obstacle: 'a broom man rolls up the finish line', Worse: 'he crashes into the prizes and wears the gold cup', Turn: 'the crowd chases its cup, so the race goes on', Ending: 'Otto crosses the line first, backwards' },
+  places: [{ name: 'the finish line', looks: 'a grassy hill with a white line across the path, two wooden posts and orange evening light' }],
+  shots: LINES.map((line, n) => ({ line, picture: `Otto sits on the hill, view ${n}.`, motion: `Otto stretches his neck, ${n}.`, scene: { who: ['Otto'], things: n ? [] : [{ what: 'a flag', where: 'on the left' }], size: ['wide', 'close', 'medium'][n % 3] }, say: ['curious', 'worried', 'fast', 'deadpan'][n % 4] })),
+}));
+tools.setEyes(Array(8).fill({ living: [{ who: 'snail', looks: 'green, yellow shell', where: 'middle', size: 'large' }], things: ['yes'] }));
+const comfy = await fakeComfy(dir);
+const { createServer } = await import('../server.js');
+const { pretend } = await import('../src/autopilot/guard.js');
+const { quiet } = await import('../src/autopilot/engine.js');
+pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal', used: 9 * 2 ** 30, total: 24 * 2 ** 30 });
+const server = createServer().listen(0, '127.0.0.1');
+await new Promise((r) => { server.once('listening', r); });
+test.after(async () => { server.close(); await comfy.close(); });
+async function call(method, url, body) {
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api${url}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, ...await res.json() };
+}
+const pilot = () => call('GET', '/autopilot');
+const until = async (what) => {
+  const end = Date.now() + 60000;
+  for (;;) {
+    const now = await pilot();
+    if (what(now)) return now;
+    const bad = now.jobs.find((j) => j.state === 'failed');
+    assert.ok(!bad && Date.now() < end, bad?.error ?? `it stands still: ${JSON.stringify([now.on, now.waiting, now.working, now.jobs.map((j) => [j.title, j.state, j.stepName, j.note]), now.events.slice(0, 6).map((e) => e.text)])}`);
+    await new Promise((r) => { setTimeout(r, 60); });
+  }
+};
+const asks = (step) => (now) => now.jobs[0]?.asks?.step === step;
+
+test('nothing is there before somebody uses it, and it starts nothing in Manual mode', async () => {
+  const now = await pilot();
+  assert.deepEqual([now.can, now.on, now.settings.mode, now.jobs, now.needs, now.events, now.budget.most], [true, false, 'manual', [], [], [], 0]);
+  assert.deepEqual(now.modes.map((m) => [m.id, m.locked]), [['manual', false], ['copilot', false], ['internal', false], ['public', true]]);
+  assert.equal((await call('GET', '/status')).pilot, null, 'and the app writes no file for it');
+  assert.equal((await call('PUT', '/autopilot/on', { on: true })).status, 409);
+  assert.equal((await call('PUT', '/autopilot/settings', { mode: 'public' })).status, 403);
+  assert.equal((await call('PUT', '/autopilot/settings', { daily: 'many' })).status, 400);
+  assert.equal((await call('PUT', '/autopilot/settings', { dollars: 500 })).settings.dollars, 45, 'never more than was agreed');
+  assert.equal((await call('GET', '/autopilot/nothing')).status, 404);
+  assert.equal((await call('PUT', '/autopilot/jobs/nobody', { what: 'pause' })).status, 404);
+});
+
+let video;
+test('Copilot asks after the idea, the story and the pictures, a no sends it back, and the finished video waits for a word', async () => {
+  await call('PUT', '/autopilot/settings', { mode: 'copilot', makes: ['cartoon'], dollars: 0 });
+  assert.equal((await call('PUT', '/autopilot/on', { on: true })).on, true);
+  let now = await until(asks('idea-ok'));
+  let [job] = now.jobs;
+  assert.deepEqual([job.asks.idea, job.asks.ideas.length, now.needs[0].what], [IDEAS[1], 3, 'answer']);
+  assert.equal((await call('GET', '/status')).pilot.waits, 1);
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true, pick: IDEAS[0] });
+  now = await until(asks('story-ok'));
+  [job] = now.jobs;
+  assert.deepEqual([job.asks.lines.length, job.asks.lines[0].says, job.asks.lines.filter((l) => !l.later).length], [8, LINES[0], 2]);
+  const { project: id } = job;
+  assert.equal((await call('GET', `/projects/${id}`)).idea, IDEAS[0], 'the idea that was chosen');
+  assert.equal((await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, words: 'Let the flag fall over' })).status, 200);
+  now = await until(asks('story-ok'));
+  assert.ok(now.events.some((e) => e.text.includes('Let the flag fall over')));
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true });
+  now = await until(asks('pictures-ok'));
+  assert.ok(now.jobs[0].asks.pictures.every((p) => p.url));
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true });
+  now = await until((n) => n.done.length);
+  await call('PUT', '/autopilot/on', { on: false });
+  await quiet();
+  assert.deepEqual([now.done[0].state, now.done[0].project, now.done[0].percent > 0], ['done', id, true]);
+  now = await pilot();
+  assert.deepEqual(now.needs.filter((n) => n.what === 'judge').map((n) => n.project), [id]);
+  video = id;
+});
+
+test('the report says what was checked and by whom, and what somebody says goes into it', async () => {
+  const { report, team, mend, ...more } = await call('GET', `/projects/${video}/inspect`);
+  assert.ok(report, JSON.stringify(more));
+  assert.equal(report.groups.flatMap((g) => g.all).length, 32);
+  assert.ok(report.of < 100 && report.percent > 0 && report.points <= report.of, 'points only for what was looked at');
+  assert.deepEqual([team.length, mend], [13, true]);
+  assert.equal((await call('GET', `/autopilot/inspections/${report.id}`)).id, report.id);
+  const told = await call('PUT', `/projects/${video}/feedback`, { liked: false, rating: 4, words: 'It has no plot', parts: { hook: true, story: false } });
+  assert.deepEqual([told.report.said.liked, told.report.said.rating, told.report.said.words, told.report.said.parts], [false, 4, 'It has no plot', { hook: true, story: false }]);
+  assert.ok(told.report.of > report.of, 'what you say about a part counts for its points');
+  assert.equal((await pilot()).needs.filter((n) => n.what === 'judge').length, 0);
+  assert.equal((await call('GET', `/projects/${video}`)).verdict.liked, false, 'and the page of the video shows the same');
+  // The other way round: a thumb on the page of the video is heard by the Autopilot.
+  await call('PUT', `/projects/${video}/verdict`, { liked: true });
+  assert.equal((await call('GET', `/projects/${video}/inspect`)).report.said.liked, true);
+  assert.equal((await call('PUT', `/projects/${video}/feedback`, { rating: 40 })).status, 400);
+  const { videos, history, good } = await call('GET', '/autopilot/videos');
+  assert.deepEqual([videos.length, videos[0].from, videos[0].rating, history.length, good], [1, 'autopilot', 4, 1, 80]);
+  const learned = await call('GET', '/autopilot/learned');
+  assert.deepEqual([learned.judged, learned.videos, learned.team.length], [1, 1, 13]);
+  const day = await call('GET', '/autopilot/report');
+  assert.match(day.lines.join(' '), /1 video was finished: "The Last Runner".*It cost nothing/);
+  assert.equal((await call('POST', `/projects/${video}/whole`, {})).status, 409, 'the whole video needs a yes to longer videos first');
+});
+
+test('an experiment from the page: its versions are not in the list of videos, and the choice of the app is hidden until somebody chose', async () => {
+  const { variables } = await call('GET', `/lab/variables?base=${video}`);
+  assert.equal(variables.find((v) => v.id === 'camera').not, null);
+  const begun = await call('POST', '/lab', { base: video, variable: 'camera', many: 2 });
+  assert.deepEqual([begun.status, begun.state, begun.started], [200, 'making', 1]);
+  await until((n) => n.needs.some((x) => x.what === 'choose'));
+  await quiet();
+  const x = await call('GET', `/lab/${begun.id}`);
+  assert.deepEqual([x.state, x.told, x.picked, x.versions.length, x.versions.every((v) => v.url && v.percent === null)], ['done', false, null, 2, true]);
+  assert.deepEqual(Object.values(await call('GET', '/projects')).filter((p) => p.id).map((p) => p.id), [video]);
+  const chosen = await call('PUT', `/lab/${begun.id}`, { choose: x.versions[1].id, words: 'Calmer' });
+  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0], [true, 'B', true]);
+  assert.equal((await call('GET', '/lab')).experiments.length, 1);
+  assert.equal((await call('PUT', `/lab/${begun.id}`, {})).status, 400);
+  assert.equal((await call('POST', '/lab', { mode: 'cartoon', variable: 'structure' })).status, 409);
+});
+
+test('the emergency stop ends everything at once, and a person can go on where it was', async () => {
+  for (const j of (await pilot()).jobs) await call('PUT', `/autopilot/jobs/${j.id}`, { what: 'stop' });
+  comfy.log.length = 0;
+  // Nobody is asked whether they like their own idea.
+  await call('POST', '/autopilot/jobs', { mode: 'cartoon', idea: IDEAS[2] });
+  const { jobs: [own] } = await until(asks('story-ok'));
+  assert.ok(!own.steps.some((s) => s.id === 'idea-ok'));
+  await call('PUT', '/autopilot/settings', { mode: 'manual' });
+  await call('PUT', `/autopilot/jobs/${own.id}`, { what: 'answer', yes: true });
+  await until(() => comfy.log.length > 0);
+  let now = await call('POST', '/autopilot/emergency', {});
+  assert.ok(now.emergency && !now.on);
+  await quiet();
+  now = await pilot();
+  assert.deepEqual([now.jobs[0].state, now.working], ['paused', null]);
+  assert.match(now.jobs[0].note, /Emergency stop/);
+  await call('PUT', `/autopilot/jobs/${now.jobs[0].id}`, { what: 'go-on' });
+  now = await until((n) => n.done.some((d) => d.title !== 'The Last Runner' || d.project !== video) && !n.jobs.length);
+  assert.equal(now.emergency, null);
+});

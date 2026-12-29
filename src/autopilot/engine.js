@@ -23,7 +23,7 @@ const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 //   skip   whether this job doesn't need the step
 const kinds = {};
 export const register = (kind, about) => { kinds[kind] = about; };
-let thinksUp = async () => null; // gives the next job when nothing waits: { kind, title, wants }, or null
+let thinksUp = async () => null; // gives the next job when nothing waits: { kind, title, wants }, the id of one that it has added, or null
 export const whenIdle = (think) => { thinksUp = think; };
 
 // ---------- The state of the engine ----------
@@ -126,7 +126,7 @@ async function nextJob() {
   const { daily } = settings();
   if (madeToday() >= daily) { waiting = { what: 'day', text: `${daily === 1 ? 'The one piece' : `All ${daily} pieces`} for today ${daily === 1 ? 'is' : 'are'} made. It goes on after midnight.` }; return null; }
   const next = await thinksUp(settings());
-  return next ? jobOf(addJob({ ...next, origin: 'pilot' })) : null;
+  return next ? jobOf(typeof next === 'string' ? next : addJob({ ...next, origin: 'pilot' })) : null;
 }
 
 // ---------- Working on a job ----------
@@ -202,7 +202,7 @@ function rests(me, halt, { atOnce = false } = {}) {
 async function doStep(me, step) {
   const before = stepOf(me.id, step.id);
   me.step = step.id;
-  if (step.skip?.(handsOf(me, step))) return setStep(me.id, step.id, { state: 'done', ended: now() });
+  if (step.skip?.(handsOf(me, step))) return setStep(me.id, step.id, { state: 'done', gave: { left: true }, ended: now() });
   if (step.asks && settings().mode !== 'copilot') return setStep(me.id, step.id, { state: 'done', gave: { yes: true, by: 'autopilot' }, ended: now() });
   setStep(me.id, step.id, { state: 'working', began: before?.began ?? now(), tries: before?.tries ?? 0, error: null });
   edit('jobs', me.id, { step: step.id, note: step.says ?? step.name });
@@ -226,6 +226,8 @@ async function doStep(me, step) {
 // ---------- What a step can do ----------
 function handsOf(me, step) {
   const check = () => { if (me.halt) throw me.halt; };
+  // Somebody may want one job to use only what is free, whatever the settings allow.
+  const limits = () => limitsNow(jobOf(me.id)?.wants.free ? { dollars: 0, claude: false, voice: false } : undefined);
   // Whatever comes back from the line of runs, a stop there is no error here.
   const orHalt = async (work) => {
     try {
@@ -251,16 +253,16 @@ function handsOf(me, step) {
     turns: (name = step.id) => turnsOf(me.id, name),
     // by: 'person' or 'step', when only one of the two counts.
     wishes: (name = step.id, by = null) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name && (!by || w.by === by)).map((w) => w.text),
-    limits: () => limitsNow(),
+    limits,
     cost: ({ dollars = 0, credits = 0 }) => { me.cost = { dollars: (me.cost?.dollars ?? 0) + dollars, credits: (me.cost?.credits ?? 0) + credits }; },
     // Has a video worked on. Somebody else may still be busy with it.
     async run(projectId, job) {
       while (activeRun(projectId)) { check(); await new Promise((r) => { setTimeout(r, Math.min(400, every())); }); }
       check();
-      return orHalt(runFor(projectId, { ...job, auto: me.id, limits: limitsNow() }));
+      return orHalt(runFor(projectId, { ...job, auto: me.id, limits: limits() }));
     },
     // Has one of the AI models think, or something else that needs the whole Mac, outside of a video.
-    think: (title, work, more) => { check(); return orHalt(takeTurn({ title, auto: me.id, limits: limitsNow(), ...more }, work)); },
+    think: (title, work, more) => { check(); return orHalt(takeTurn({ title, auto: me.id, limits: limits(), ...more }, work)); },
     // Goes back to an earlier step, with a reason for it. No step is done more often than anything else that this Mac makes, see tries.js.
     canGoBack: (name) => turnsOf(me.id, name) + 1 < TRIES,
     back(name, wish) { throw new Back(name, wish); },
@@ -334,6 +336,7 @@ export function answer(id, { yes, words = '', pick = null }) {
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
   if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick }, ended: now() });
   else sendBack(job, step.back ?? step.id, said, 'person');
+  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
@@ -355,5 +358,6 @@ export function describeEngine() {
   return { on: isOn(), emergency: emergency(), working: doing ? { id: doing.id, step: doing.step, stopping: !!doing.halt, run: run ? { step: run.step, done: run.done, total: run.total, secondsLeft: run.secondsLeft, projectId: run.projectId } : null } : null, waiting };
 }
 export const stepsOf = (kind) => (kinds[kind]?.steps ?? []).map(({ id, name, asks }) => ({ id, name, asks: !!asks }));
+export const nameOfKind = (kind) => kinds[kind]?.name ?? kind;
 // For the tests: waits until nothing is being worked on.
 export async function quiet() { while (busy || doing) await new Promise((r) => { setTimeout(r, 5); }); }

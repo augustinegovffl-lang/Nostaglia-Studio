@@ -47,7 +47,7 @@ export function listProjects() {
     .filter(isValidId)
     .map((id) => readJson(path.join(root, id, 'project.json'), null))
     .filter(Boolean)
-    .map(({ id, title, idea, updatedAt }) => ({ id, title, idea, updatedAt }))
+    .map(({ id, title, idea, updatedAt, from }) => ({ id, title, idea, updatedAt, ...(from && { from }) })) // from: 'autopilot' or 'lab', when no person started it
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 

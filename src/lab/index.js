@@ -85,7 +85,7 @@ const short = (text) => (text.length > 60 ? `${text.slice(0, 57)}...` : text);
 
 // ---------- The steps ----------
 const given = (me) => !!me.job.wants.base;
-const unlessGiven = (step) => ({ ...step, skip: given });
+const unlessGiven = (step) => ({ ...step, skip: (me) => given(me) || !!step.skip?.(me) });
 const drawn = (project) => isFilm(project.options) || isStage(project.options);
 
 const shared = {

@@ -19,7 +19,7 @@ export const GB = 2 ** 30;
 // public     there is nothing behind it, and it can't be switched on
 export const MODES = {
   manual: { name: 'Manual', about: 'You decide everything. The Autopilot starts nothing by itself.' },
-  copilot: { name: 'Copilot', about: 'The app suggests and makes, and waits for your OK after the idea, the story, the pictures and the video.' },
+  copilot: { name: 'Copilot', about: 'The app suggests and makes, and waits for your OK after the idea, the story and the pictures.' },
   internal: { name: 'Internal Autopilot', about: 'The app thinks up, makes, checks and repairs videos alone, and saves them only on this Mac.' },
   public: { name: 'Public Autopilot', about: 'Posting to YouTube, Instagram or TikTok. Not built, and locked.', locked: true },
 };

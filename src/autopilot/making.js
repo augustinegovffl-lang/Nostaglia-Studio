@@ -10,7 +10,8 @@
 //
 // In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
 import { MODES, startIn, withSetup } from '../modes.js';
-import { currentPicture } from '../media.js';
+import { copyAssets } from '../assets.js';
+import { currentPicture, mediaDir } from '../media.js';
 import { howMany, list } from '../production/words.js';
 import * as store from '../storage.js';
 import { isFilm, isStage, sanitizeOptions } from '../storyboard.js';
@@ -24,7 +25,7 @@ import { CHECKS } from '../inspect/catalogue.js';
 import { inspectionOf } from '../inspect/index.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { BANDS } from '../inspect/score.js';
-import { register, whenIdle } from './engine.js';
+import { register } from './engine.js';
 import { CAN_MAKE, TEST_SECONDS } from './guard.js';
 import { ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
 import { REPAIR } from './jobs.js';
@@ -45,6 +46,13 @@ export function newProject({ mode, idea, options = {}, setup = {}, title = null,
   return store.saveProject({
     id: store.newId(), title: title ?? inShort(idea), idea, options: all, ...(start.setup && { setup: start.setup }), scenes: [], cast: {}, mode: start.mode, ...(isFilm(all) && { episode: start.episode ?? episodeSettings().mine }), exports: [], from, createdAt: new Date().toISOString(),
   });
+}
+
+// The characters of another video, so that they look the same in a new one. Whoever the writer thought up for that video brings along the
+// clean picture that was drawn of them, and counts as somebody's own from then on.
+export function bringCast(project, from) {
+  const who = (from?.assets ?? []).filter((a) => a.kind === 'character' && (a.file || a.made));
+  if (who.length) project.assets = [...(project.assets ?? []), ...copyAssets(who.map(({ written, ...a }) => ({ ...a, file: a.file ?? a.made.file })), mediaDir(from.id), mediaDir(project.id))];
 }
 
 // ---------- The story, before anything is painted ----------
@@ -139,6 +147,7 @@ export const ideas = {
 };
 export const ideaOk = {
   id: 'idea-ok', name: 'Your OK for the idea', back: 'ideas',
+  skip: (me) => !!me.job.wants.idea, // nobody has to say yes to their own idea
   asks: (me) => { const { idea, why } = me.gave('ideas'); return `Shall this one be made? ${idea} ${why}`; },
 };
 
@@ -156,6 +165,7 @@ export const story = {
     else if (!old || old.idea !== idea) {
       // Longer than a test, it is as long as somebody asked for. A test is the beginning of a story of the usual length.
       const { id, title } = newProject({ mode, idea, options, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
+      if (me.job.wants.cast) change(id, (p) => bringCast(p, store.getProject(me.job.wants.cast)));
       me.set({ project: id, title });
     }
     const { project: id } = me.job;
@@ -259,9 +269,8 @@ register('whole', {
   steps: [{ id: 'rest', name: 'Take the rest of the story', does: (me) => { const p = projectOf(me); if (p.later?.length) change(p.id, putRestBack); return { scenes: projectOf(me).scenes.length }; } }, ...MAKING],
 });
 
-// What the Autopilot does next when nobody asked for anything.
+// What the Autopilot makes next when nobody asked for anything, see index.js.
 export function nextVideo({ makes, wish, seconds, long }) {
   const { mode, why } = nextMode(makes);
   return { kind: 'video', title: `A new video: ${MODES[mode].name}`, wants: { mode, wish, seconds: long ? seconds : TEST_SECONDS, why } };
 }
-whenIdle((now) => nextVideo(now));

@@ -47,6 +47,9 @@ import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, fo
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
+import { begin, end, inShort } from './src/autopilot/index.js';
+import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
+import { heardVerdict } from './src/autopilot/feedback.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -252,7 +255,12 @@ async function handle(req, res) {
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
 
-    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere() });
+    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere(), pilot: inShort() });
+    // The Autopilot and the AI Lab, see src/autopilot/routes.js.
+    if (a === 'autopilot' || a === 'lab') {
+      const said = await (a === 'lab' ? labRoute : autopilotRoute)(m, parts.slice(2), url.searchParams, () => readBody(req));
+      if (said !== undefined) return send(res, 200, said);
+    }
     // The videos that wait for their turn, and those that were not finished when the app closed.
     if (a === 'queue' && m === 'POST') {
       const { what, projectId } = await readBody(req);
@@ -394,7 +402,8 @@ async function handle(req, res) {
     }
 
     if (a === 'projects') {
-      if (!b && m === 'GET') return send(res, 200, store.listProjects());
+      // The versions of an experiment stay in the AI Lab.
+      if (!b && m === 'GET') return send(res, 200, store.listProjects().filter((p) => p.from !== 'lab'));
       if (!b && m === 'POST') {
         const body = await readBody(req);
         // "Use my script exactly": the lines are the person's own, and nobody writes them again.
@@ -492,7 +501,13 @@ async function handle(req, res) {
         const project = needProject(b);
         judge(project, body);
         record.judged(project, body);
-        return send(res, 200, view(store.saveProject(project)));
+        store.saveProject(project);
+        heardVerdict(project, body);
+        return send(res, 200, view(project));
+      }
+      if (b && PROJECT_ROUTES.includes(c)) {
+        const said = await projectRoute(m, needProject(b), c, url.searchParams, () => readBody(req));
+        if (said !== undefined) return send(res, 200, said);
       }
       if (b && c === 'runs' && m === 'POST') {
         const body = await readBody(req);
@@ -813,6 +828,7 @@ let closing = false;
 async function shutDown() {
   if (closing) return;
   closing = true;
+  end();
   closeLine();
   stopAll();
   await stopComfy();
@@ -821,6 +837,7 @@ async function shutDown() {
 
 export function createServer() {
   openLine();
+  begin();
   return http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       const status = err.status || (/not found|already running|no scenes|required/i.test(err.message) ? 400 : 500);
