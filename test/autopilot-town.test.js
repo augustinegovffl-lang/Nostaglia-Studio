@@ -179,7 +179,8 @@ test('in Copilot mode a town video is drawn small first, a no has another story 
   const mine = (n) => [...n.jobs, ...n.done].find((j) => j.id === id);
   const asked = async (step) => mine(await until((n) => mine(n)?.asks?.step === step));
   const say = (body) => call('PUT', `/api/autopilot/jobs/${id}`, { what: 'answer', ...body });
-  await asked('story-ok');
+  const story = (await asked('story-ok')).asks;
+  assert.deepEqual([story.paints, story.text], [false, 'After your yes it is drawn small, and you see and hear it before it is drawn in full size.']);
   await say({ yes: true });
   const { asks, project } = await asked('pictures-ok');
   assert.deepEqual([asks.pictures, /\.mp4$/.test(asks.preview)], [[], true], 'there are no painted pictures in the town');

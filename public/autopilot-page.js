@@ -63,12 +63,12 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         hint('The first one is the one that Gemma would rather watch.'), answers(job, 'Write this story', 'Think up other ones', { with: () => ({ pick }) }),
       ];
     },
-    'story-ok': (job, { lines, script }) => [
+    'story-ok': (job, { lines, script, paints, text }) => [
       el('h3', { textContent: `Is this story good? "${job.title}"` }),
       el('ol', { class: 'story-lines' }, lines.map((l) => el('li', { class: l.later ? 'later' : '' }, [el('p', { textContent: l.says || 'Nobody speaks' }), hint(l.shows)]))),
       lines.some((l) => l.later) ? hint('Only the bright lines are made now. The rest stays written, for when you want the whole video.') : null,
       script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
-      answers(job, 'Paint the pictures', 'Write it again'),
+      hint(text), answers(job, paints ? 'Paint the pictures' : 'Show me a preview', 'Write it again'),
     ],
     'pictures-ok': (job, { pictures = [], preview, text }) => {
       const title = el('h3', { textContent: `${preview ? 'Is this a good video?' : 'Shall these pictures be filmed?'} "${job.title}"` });

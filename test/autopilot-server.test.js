@@ -71,7 +71,7 @@ test('Copilot asks after the idea, the story and the pictures, a no sends it bac
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true, pick: IDEAS[0] });
   now = await until(asks('story-ok'));
   [job] = now.jobs;
-  assert.deepEqual([job.asks.lines.length, job.asks.lines[0].says, job.asks.lines.filter((l) => !l.later).length], [8, LINES[0], 2]);
+  assert.deepEqual([job.asks.lines.length, job.asks.lines[0], job.asks.lines.filter((l) => !l.later).length], [8, { n: 1, says: LINES[0], shows: 'Otto sits on the hill, view 0. Otto stretches his neck, 0.', later: false }, 2], 'what can be seen, in short words');
   const { project: id } = job;
   assert.equal((await call('GET', `/projects/${id}`)).idea, IDEAS[0], 'the idea that was chosen');
   assert.equal((await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, words: 'Let the flag fall over' })).status, 200);
@@ -227,7 +227,18 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   // A line that somebody noted is not said again by a free voice on the way.
   await call('POST', `/projects/${spoken.id}/review`, { sceneId: whole.scenes[1].id, state: 'wrong', mistakes: ['voice'] });
   assert.match((await call('POST', `/projects/${spoken.id}/repair`, {})).error, /^You noted the voice of scene 2\. Jade from your ElevenLabs plan says it/);
-  await call('PUT', '/autopilot/settings', { long: false });
+  await call('PUT', '/autopilot/settings', { long: false, mode: 'copilot' });
+  // In Copilot mode every new story says who will speak it and what that takes, before somebody says yes to it.
+  await call('POST', '/autopilot/jobs', { mode: 'cartoon', idea: IDEAS[1], voice: true });
+  const { id, asks: read } = (await until(asks('story-ok'))).jobs[0];
+  const [, says, credits] = read.text.match(/^After your yes the pictures are painted, and you see and hear a quick preview before anything is filmed\. (\w+) from your ElevenLabs plan speaks it\. That takes about (\d+) of the credits it includes, and no money\.$/) ?? assert.fail(read.text);
+  eleven.asked.length = 0;
+  await call('PUT', `/autopilot/jobs/${id}`, { what: 'answer', yes: true });
+  await until(asks('pictures-ok'));
+  assert.deepEqual([says, read.paints, eleven.asked.length], ['Jade', true, 1]);
+  assert.ok(eleven.asked[0].text.length <= Number(credits), `it said ${credits}, and it took ${eleven.asked[0].text.length}`);
+  await call('PUT', `/autopilot/jobs/${id}`, { what: 'stop' });
+  await quiet();
   await call('PUT', '/voices', { key: '' });
   await call('PUT', '/autopilot/settings', { mode: 'copilot' });
   eleven.close();

@@ -12,6 +12,7 @@
 import { hasPreview, listModes, MODES, startIn, withSetup } from '../modes.js';
 import { copyAssets } from '../assets.js';
 import { pageIsOpen } from '../draw.js';
+import { canPerform } from '../elevenlabs.js';
 import { currentClip, currentPicture, filmKey, mediaDir } from '../media.js';
 import { lengthFor } from '../production/editor.js';
 import { alike, howMany, list, plain } from '../production/words.js';
@@ -23,13 +24,14 @@ import { isFilm, isQuick, isStage, sanitizeOptions } from '../storyboard.js';
 import { checkScript, forWriter, KINDS, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
 import { episodeSettings, lineCount } from '../town-episode.js';
 import { TRIES } from '../tries.js';
-import { kindOf, voiceFor } from '../voices.js';
+import { isEleven, kindOf, nameOf, voiceFor } from '../voices.js';
 import { withWriter } from '../writer.js';
 import { writerModelDir } from '../local.js';
 import { CHECKS } from '../inspect/catalogue.js';
 import { inspectionOf, inWords } from '../inspect/index.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { BANDS } from '../inspect/score.js';
+import { inFifties, lettersOf } from './credits.js';
 import { register } from './engine.js';
 import { CAN_MAKE, TEST_SECONDS } from './guard.js';
 import { ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
@@ -243,12 +245,20 @@ export const story = {
     return { tries: my.round + 1, opening: opening.took, openings: opening.tried, script: after && { points: points(after), of: outOf(after), findings: after.findings.map((f) => f.text), unverified: after.unverified }, scenes: now.scenes.length, whole: now.scenes.length + (now.later?.length ?? 0) };
   },
 };
+// Who speaks it, when that is a voice of somebody's plan. It stands at every story that is written, because a new one is said from its first line on.
+const speaker = (me, project) => (me.may('voice') && canPerform() && isEleven(project.options.voice) && !project.spare
+  ? ` ${nameOf(project.options.voice)} from your ElevenLabs plan speaks it. That takes about ${inFifties(lettersOf(project.scenes.filter((s) => s.narration.trim())))} of the credits it includes, and no money.` : '');
 export const storyOk = {
   id: 'story-ok', name: 'Your OK for the story', back: 'story',
-  asks: (me) => { const { scenes, whole } = me.gave('story'); return `The story is written.${whole > scenes ? ` Only its first ${scenes === 1 ? 'scene' : `${scenes} scenes`} of ${whole} are made for now.` : ''} Read it, and say whether the pictures may be painted.`; },
+  asks: (me) => {
+    const project = projectOf(me);
+    const next = !painted(project) ? 'it is drawn small, and you see and hear it before it is drawn in full size'
+      : `the pictures are painted, and you see ${hasPreview(project) ? 'and hear a quick preview' : 'them'} before anything is filmed`;
+    return `After your yes ${next}.${speaker(me, project)}`;
+  },
 };
 
-const painted = (project) => !isFilm(project.options) && !isStage(project.options);
+export const painted = (project) => !isFilm(project.options) && !isStage(project.options);
 const pictures = {
   id: 'pictures', name: 'Paint the pictures', says: 'Painting the pictures',
   async does(me) {
