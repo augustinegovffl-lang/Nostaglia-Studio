@@ -299,7 +299,7 @@ function lookClosely(project, scene, i) {
 // The pictures that a scene should look like: its star or its hero, its other characters and its place.
 function likeWhat(project, scene, url) {
   if (isStage(project.options)) return [];
-  const text = ` ${scene.visual.toLowerCase()} `;
+  const text = ` ${(scene.visual ?? '').toLowerCase()} `;
   const star = currentStar(project);
   const own = project.options.kind === 'nostalgia' ? usedIn(project, scene) : isScenes(project.options) ? castOf(project, scene) : [];
   return [
