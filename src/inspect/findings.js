@@ -8,10 +8,14 @@
 // A moment also says what helps to put it right, see src/autopilot/mend.js:
 //   since   'start' when the picture that the scene begins with is wrong already, 'later' when it goes wrong while it moves
 //   wants   what a person would press for it in the review, see public/review-words.js
+import { inMegabytes } from '../bring.js';
 import { flickers } from '../checks.js';
+import { hintsIn } from '../eyes.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
+import { readNumbers } from '../sight/index.js';
+import { bytesOf, hasTool, TOOLS } from '../sight/tools.js';
 import { cutList } from '../story/index.js';
-import { CHECKS, judgedSure, SEEN_AS, sureOf } from './catalogue.js';
+import { CHECKS, judgedSure, MEASURED, SEEN_AS, sureOf } from './catalogue.js';
 import { rulesFor } from './rules.js';
 import { measuredIn } from './stage.js';
 
@@ -76,17 +80,33 @@ export function findingsIn(e, { story = null } = {}) {
   const speech = heard.length >= 4;
   const answers = {};
 
-  // ---------- What Gemma saw in the scenes ----------
+  // ---------- What was seen in the scenes ----------
+  // Measured by a tool when it is here, see src/sight/index.js, and judged by Gemma.
   const looked = scenes.filter((s) => s.eyes);
   // When its first picture was looked at before filming, that tells best whether the fault was there from the start.
-  const since = (s, h) => { const then = s.began ? (s.began.hints.some((b) => SEEN_AS[b.what] === SEEN_AS[h.what]) ? 'start' : 'later') : h.since; return then ? { since: then } : {}; };
-  const eyes = (id) => {
-    if (!looked.length) return open(e.oneTake || e.town ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
-    const items = looked.flatMap((s) => s.eyes.hints.filter((h) => SEEN_AS[h.what] === id).map((h) => ({ text: h.text, at: round(s.from, 100), scene: s.id, n: s.n, ...since(s, h) })));
-    const of = looked.length < scenes.length ? `Gemma looked at ${looked.length} of ${scenes.length} scenes.` : null;
-    return items.length ? { ...found(items, sureOf(id, 'found')), ...(of && { how: of }) } : fine(sureOf(id, 'fine'), of);
+  const since = (s, h) => { const then = s.began ? (hintsIn({ eyes: s.began, sight: s.began.sight }).some((b) => SEEN_AS[b.what] === SEEN_AS[h.what]) ? 'start' : 'later') : h.since; return then ? { since: then } : {}; };
+  const inScenes = (id) => {
+    const { tool = null, what = null, only = null, most = 1 } = MEASURED[id] ?? {};
+    const byGemma = CHECKS[id].by === 'eyes';
+    const items = scenes.flatMap((s) => hintsIn(s).filter((h) => SEEN_AS[h.what] === id).map((h) => ({ text: h.text, at: round(s.from + Math.min(h.at ?? 0, s.to - s.from), 100), scene: s.id, n: s.n, ...since(s, h), ...(h.by && { by: h.by }) })));
+    const told = what ? scenes.flatMap((s) => readNumbers(s.sight).filter((r) => r.what === what)) : [];
+    const known = told.filter((r) => r.state !== 'unsure');
+    const of = byGemma && looked.length && looked.length < scenes.length ? `Gemma looked at ${looked.length} of ${scenes.length} scenes.` : null;
+    if (items.length) {
+      // Of two that found something, the one that was right more often in the tests says how sure it is.
+      const best = items.map((i) => ({ by: i.by ?? null, sure: sureOf(id, 'found', { by: i.by ?? null }) ?? 0.7 })).sort((x, y) => y.sure - x.sure)[0];
+      return { ...found(items, best.sure), ...(best.by && { by: 'ruler', counted: best.by }), ...(of && { how: of }) };
+    }
+    if (known.length) {
+      const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by: what === 'face' ? 'other' : what }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine') ?? 0 : 0));
+      return { ...fine(sure, [`Measured in ${known.length} of ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'}.`, only, looked.length && byGemma ? 'Gemma looked as well.' : null].filter(Boolean).join(' ')), by: 'ruler' };
+    }
+    if (byGemma) return looked.length ? fine(sureOf(id, 'fine'), of) : open(e.oneTake || e.town ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
+    if (e.town || e.oneTake) return open(LOOK); // these are not looked at scene by scene, so no tool would change that
+    if (hasTool(tool)) return open(told.length ? told[0].text : 'It was not measured in this video yet.');
+    return { ...open(`Without a tool nothing on this Mac can tell this, so it is for you to look at. The free tool "${TOOLS[tool].name}" (${inMegabytes(bytesOf(tool))}) can measure it.`), tool };
   };
-  for (const id of ['twice', 'stranger', 'face', 'clothes', 'gone']) answers[id] = eyes(id);
+  for (const id of ['twice', 'stranger', 'face', 'clothes', 'gone', 'morph', 'feet', 'walking']) answers[id] = inScenes(id);
 
   // ---------- The plan ----------
   answers.owner = e.plan === undefined || e.plan === null ? open('There is no plan of who holds what for this video.')
@@ -274,16 +294,19 @@ export function findingsIn(e, { story = null } = {}) {
   const kept = said.filter((s) => s.review.state === 'kept');
   for (const [id, { by, mistake }] of Object.entries(CHECKS)) {
     const wrong = said.filter((s) => s.review.state === 'wrong' && s.review.by !== 'autopilot' && s.review.mistakes?.includes(mistake));
-    if (by === 'person') {
-      answers[id] = wrong.length && ['move', 'place'].includes(mistake) ? { ...found(wrong.map((s) => item(s.from, `You said that something is wrong in scene ${s.n}${s.review.note ? `: "${s.review.note}"` : '.'}`)), 0.9), said: true }
-        : scenes.length && kept.length === scenes.length ? { ...fine(1, 'You kept every scene.'), said: true } : answers[id] ?? open(LOOK);
-    } else if (by === 'eyes' && scenes.length && kept.length && answers[id].state === 'found') {
-      // Whoever kept a scene has seen it, so Gemma was wrong about it.
+    const eyesOnly = ['person', 'tool'].includes(by);
+    if (eyesOnly && wrong.length && ['move', 'place'].includes(mistake)) {
+      answers[id] = { ...found(wrong.map((s) => item(s.from, `You said that something is wrong in scene ${s.n}${s.review.note ? `: "${s.review.note}"` : '.'}`)), 0.9), said: true, by: 'person' };
+    } else if (eyesOnly && scenes.length && kept.length === scenes.length) answers[id] = { ...fine(1, 'You kept every scene.'), said: true, by: 'person' };
+    else if (eyesOnly || by === 'eyes') {
+      answers[id] ??= open(LOOK);
+      if (!scenes.length || !kept.length || answers[id].state !== 'found') continue;
+      // Whoever kept a scene has seen it, so Gemma or the tool was wrong about it.
       const left = answers[id].items.filter((i) => !kept.some((s) => s.id === i.scene));
-      if (left.length < answers[id].items.length) answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, 'You kept the scenes that Gemma was not sure about.'), said: true };
+      if (left.length < answers[id].items.length) answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, `You kept the scenes that ${answers[id].counted || by === 'person' ? 'the app' : 'Gemma'} was not sure about.`), said: true };
     }
   }
-  return Object.fromEntries(Object.entries(CHECKS).map(([id, c]) => [id, { id, name: c.name, by: c.by, part: c.part, stops: !!c.stops && answers[id].state === 'found', ...answers[id] }]));
+  return Object.fromEntries(Object.entries(CHECKS).map(([id, c]) => [id, { id, name: c.name, by: c.by === 'tool' ? 'person' : c.by, part: c.part, stops: !!c.stops && answers[id].state === 'found', ...answers[id] }]));
 }
 
 // When the first word is heard and when something new is seen, in seconds, or null. A slow zoom is nothing new.

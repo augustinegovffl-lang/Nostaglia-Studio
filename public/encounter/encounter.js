@@ -8,9 +8,10 @@ import { EVENING, makeLand } from './land.js';
 import { CAR, makeCar } from './car.js';
 import { BELOW, GRIP, makeCan, SPOUT } from './can.js';
 import { HANDS, mixPose } from './hand.js';
-import { makePaint } from './paint.js';
+import { makePaint, stageOf } from './paint.js';
 import { Someone, planActs } from './someone.js';
 import { clamp, ease, mix, planLooks, planWalk, reachEase } from './walk.js';
+import { makeWays } from './ways.js';
 import { carAt } from './where.js';
 
 const RAD = Math.PI / 180;
@@ -65,7 +66,10 @@ const flatOf = (tint) =>
   });
 // The number of a part as a colour, far enough from the others to be told apart. The server reads it with partOf in src/encounter/grade.js.
 const numbered = (n, blue = 0) => new THREE.Vector3(((n & 7) * 32 + 16) / 255, ((n >> 3) * 32 + 16) / 255, blue / 255);
-const [EYES, BROWS, MOUTH] = [56, 72, 88]; // blue on what moves in a face, so that the skin around it can be told from it. Glass gives far more.
+// Blue on somebody's head, and on what moves in a face, so that a cap can be told from a shirt, and an eye from the skin around it. Glass gives far
+// more.
+const [HEAD, EYES, BROWS, MOUTH] = [8, 56, 72, 88];
+const onHead = (mesh) => { for (let o = mesh; o; o = o.parent) if (o.userData.head) return true; return false; };
 export const WHO = { land: 1, car: 2, someone: 3, viewer: 4, can: 5 };
 // Which numbers the parts of each of them get. The server goes by SOMEONE in src/encounter/grade.js.
 const FROM = { car: [4, 19], someone: [20, 47], viewer: [48, 55], can: [56, 62] };
@@ -302,20 +306,22 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
         const many = (mine[name] ??= new Map());
         if (!many.has(key)) many.set(key, { n: Math.min(last, first + many.size) });
         const part = many.get(key);
-        const blue = mesh.name === 'face' ? (mesh.userData.mouth ? MOUTH : mesh.userData.brow ? BROWS : EYES) : 0;
+        const blue = mesh.name === 'face' ? (mesh.userData.mouth ? MOUTH : mesh.userData.brow ? BROWS : EYES) : onHead(mesh) ? HEAD : 0;
         return (part[blue] ??= flatOf(numbered(part.n, blue)));
       };
     },
   };
   const ready = {};
   const pane = new THREE.MeshBasicMaterial({ color: 0x0000ff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const all = () => ({ r: film.renderer, scene, camera, put, land, clear, ...stageOf({ r: film.renderer, scene, owners, land }) });
   let paint = null; // the painted pictures, once they were brought
+  let ways = null;
 
-  // mode: 'picture', 'depth' (how far away everything is), 'who' (whose it is), 'parts' (what it is made of) or 'painted' (what the painted
-  // pictures have more than the stage, laid onto everything, see paint.js).
+  // mode: 'picture', 'depth' (how far away everything is), 'who' (whose it is), 'parts' (what it is made of), 'painted' (what the painted
+  // pictures have more than the stage, laid onto everything, see paint.js) or 'ways' (where everything was at the moment other, see ways.js).
   // glass: false leaves the panes out. The picture model paints a pane that it sees as a white board, and an open frame as clear glass.
   // from: another camera, { from: [x, y, z], to: [x, y, z] }, for looking at it from outside.
-  function draw(t, { mode = 'picture', passes = 8, shutter = 1 / 72, from, to, fov, withGrass = true, focus, glass = true } = {}) {
+  function draw(t, { mode = 'picture', passes = 8, shutter = 1 / 72, from, to, fov, withGrass = true, focus, glass = true, other } = {}) {
     if (from) {
       outside.position.set(...from);
       outside.lookAt(...(to || [0, 1, 0]));
@@ -332,6 +338,7 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
       return canvas;
     }
     if (mode === 'painted') { paint.draw(t); return canvas; }
+    if (mode === 'ways') { (ways ??= makeWays(all()))(t, other); return canvas; }
     put(t);
     const r = film.renderer;
     const [sky, fog, shadows] = [land.dome.visible, scene.fog, r.shadowMap.enabled];
@@ -374,7 +381,7 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
     draw,
     // pictures: [{ at: seconds, url }], what leftOver in src/encounter/grade.js made of the paintings. They have to be there before 'painted'.
     async bring(pictures) {
-      paint ??= makePaint({ r: film.renderer, scene, camera, put, owners, land, clear });
+      paint ??= makePaint(all());
       await paint.bring(pictures);
     },
     // What is where at a moment, for sound, tests and the memory of the scene.

@@ -130,8 +130,10 @@ test('one take for the whole story, every line with its direction, and every sce
   let { p } = await finished(id);
   assert.notEqual(p.exports[0].key, p.filmKey, 'the right voice can be had now, so the video can be made again');
   plan.busy = 1; // asked too fast once
+  plan.again = 'all'; // every last word is said twice, but written once
   let run;
   ({ run, p } = await again(id));
+  delete plan.again;
   assert.equal(run.status, 'done', run.error);
   assert.equal(asked.length, 1);
   assert.equal(asked[0].text, SNAIL.shots.map((s) => `[${s.say}] ${s.line}`).join('\n'));
@@ -145,6 +147,8 @@ test('one take for the whole story, every line with its direction, and every sce
     assert.ok(s.words.every((w, n) => w.end > w.start && (!n || w.start >= s.words[n - 1].end - 0.001)) && s.words.at(-1).end <= s.seconds + 0.001);
     assert.ok(Math.abs(seconds(soundOf(p, i)) - s.seconds) < 0.02);
     assert.ok(s.rest >= 0.06 && s.rest <= 0.4, `the voice's own pause: ${s.rest}`);
+    // A breath belongs to the line after it. An echo of the last word would make a line at least 0.5 s longer.
+    assert.ok(s.seconds - s.words.at(-1).end < 0.3 && s.words[0].start < 0.75, `nothing but the line and a breath: ${s.words[0].start}, ${s.words.at(-1).end} of ${s.seconds}`);
   });
 });
 

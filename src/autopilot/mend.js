@@ -9,7 +9,7 @@
 // It works the same way on pictures before they are filmed, and on a finished video: see() says what is wrong with every scene right now.
 import { CHECKS, SEEN_AS, sureOf } from '../inspect/catalogue.js';
 import { filmIn, inspectionOf, inspectVideo } from '../inspect/index.js';
-import { canLook, isForEyes, unseen } from '../eyes.js';
+import { hintsIn, isForEyes, leftToSee } from '../eyes.js';
 import { currentPicture, isStill } from '../media.js';
 import { inOneTake } from '../one-take.js';
 import { modeIn } from '../record.js';
@@ -50,12 +50,12 @@ export const seeFilm = (projectId, hands, more = {}) => async (like) => {
 // Only the pictures, before anything is filmed. That takes much less time than a clip, and a clip can only be as good as its picture.
 export const seePictures = (projectId, hands) => async () => {
   const look = () => store.getProject(projectId) ?? (() => { throw fail('This video is not there any more.', 404); })();
-  if (canLook() && unseen(look(), { pictures: true }).length) await hands.run(projectId, { kind: 'look', only: true });
+  if (leftToSee(look(), { pictures: true }).size) await hands.run(projectId, { kind: 'look', only: true });
   const project = look();
   const faults = {};
   for (const s of isForEyes(project) ? project.scenes : []) {
-    const hints = currentPicture(project, s)?.eyes?.hints ?? [];
-    if (hints.length) faults[s.id] = hints.map((h) => ({ id: SEEN_AS[h.what], text: h.text, since: 'start', wants: null, sure: sureOf(SEEN_AS[h.what], 'found', { one: true }), stops: CHECKS[SEEN_AS[h.what]].stops === true }));
+    const hints = hintsIn(currentPicture(project, s));
+    if (hints.length) faults[s.id] = hints.map((h) => ({ id: SEEN_AS[h.what], text: h.text, since: 'start', wants: null, sure: sureOf(SEEN_AS[h.what], 'found', { one: true, by: h.by }), stops: CHECKS[SEEN_AS[h.what]].stops === true }));
   }
   return { id: null, faults };
 };

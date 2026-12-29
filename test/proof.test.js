@@ -35,6 +35,13 @@ test('the last column says what the test of this Mac has found out, and a failur
   for (const state of ['waiting', 'working']) assert.equal(said({ state, notes }), null);
 });
 
+test('what only one sentence of a station is about takes nothing else from there', () => {
+  const said = (...notes) => row('move', [{ id: 'inspect', state: 'ok', notes: [{ name: 'Mistakes that can be measured', ok: true, says: '7 of 7 were found.' }, ...notes] }]).here;
+  assert.equal(said(), null);
+  assert.deepEqual(said({ name: 'Faces, things and steps are measured', ok: null, says: 'None of the three free tools is here.' }), { state: 'left', says: 'None of the three free tools is here.' });
+  assert.equal(said({ name: 'Faces, things and steps are measured', ok: false, says: 'But it did not find his red bucket.' }).state, 'bad');
+});
+
 test('each part points to a station that there is, and to a sentence that it writes down', () => {
   const written = read('../src/mactest/stations.js');
   for (const p of PARTS.filter((x) => x.station)) {

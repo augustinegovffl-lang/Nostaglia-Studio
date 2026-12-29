@@ -89,7 +89,7 @@ file that a video platform gave out, and says nothing without one.
 
 **Check it scene by scene** plays every scene and lets you keep it or say what is wrong with it. Nothing counts as good because it was made: only you can keep a scene, and a kept scene stays as it is, whatever changes around it.
 
-- **What the app measures:** darkness, frozen or flashing pictures, jumps, colours that change, length, size and loudness. It says so in plain words, and says what only eyes can judge: who should be there, where things are, how the scene ends.
+- **What the app measures:** darkness, frozen or flashing pictures, jumps, colours that change, length, size and loudness, and with three free tools also faces, things and steps, see [Measuring instead of guessing](#measuring-instead-of-guessing). It says so in plain words, and says what only eyes can judge: who should be there, where things are, how the scene ends.
 - **When something is wrong,** press what it is, or write it. The app looks for the likely reason first and makes only that part again: the clean picture of a character, the plan of the scene, its picture, its clip, one line of the voice, or the cut. After three tries it stops and asks you (`src/repair.js`, `src/tries.js`).
 - **Before and after** play next to each other, and you take the better one. Earlier videos can be compared and brought back whole.
 - **Gemma's hints.** The free writer can also see a little, and the installed files already hold what it needs. When a video is finished and nobody has started anything else for a minute, it goes through the scenes by itself, and it makes room as soon as you start something. It looks at three moments of every clip and says who and what is in them. The app compares that with the plan of the scene, so Gemma never hears what should be there. Whoever it sees is asked for once more, alone, because it makes up small animals in dark pictures. The head of a person who is there alone is cut out and laid next to the one from the clean picture. What most moments agree on is shown as a hint, and the scene gets a question mark. It keeps, rejects and repairs nothing, and the app counts how often it was right from what you say about the same scenes (`src/eyes.js`). Tried on one moment of 39 scenes from three older videos, with the same model in another packing, it noticed all 18 scenes with somebody twice or a stranger in them, with 3 false alarms in 18 good ones, and 10 of 15 missing things, with 1 false alarm in 24. It noticed 5 of 7 changed faces, with no false alarm in 15. It can't judge hands and legs.
@@ -100,7 +100,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 
 ## Three short tests
 
-**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
+**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. **Make only this one** below a test makes it by itself, also the one that waits. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
 
 ## The Autopilot
 
@@ -139,9 +139,26 @@ When a video is finished, **Let the app check all of it** (or the Autopilot, by 
 - **Would anybody watch it to the end?** Before Gemma may say that, it takes a test on this Mac, once, as soon as its opinion is needed: three short questions about each of 27 stories that somebody knows. Seventeen are finished stories of the app, eight are only lists of pictures without a plot, and two are older videos that the person who watched them didn't like. When it can tell them apart, a story that it would not watch to the end is called too weak, however beautiful the pictures are, unless you say that you like it. When it can't, nothing rests on its opinion. A story that you call good or bad in the report of a video joins the test and counts as much as three of the others, so the limit moves to where you draw it. "What it learned" shows how the test went (`src/inspect/worth.js`, `exam.js`).
 - The points say how well a video is made. They never say how many people will watch it.
 
-Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. In a painted video, hands, legs, sliding feet and how somebody walks are not checked by anything yet, and the report says so.
+Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. Hands, and whether they really hold what they touch, are not checked by anything in a painted video, and the report says so. Faces, steps and sliding feet can be measured, see below.
 
 **In This Town** is drawn out of a 3D scene, so there the page measures it while it draws: whether a foot slides, somebody floats or sinks in, two people stand in each other, somebody freezes, or words lie on a face. Of 35 such faults that were put into finished scenes on purpose it found all 35, with no false alarm in 139 scenes without one. The faults were large enough to be seen; smaller ones are not mentioned. When the Autopilot repairs such a scene, the director of the town tries another idea, and it is measured again.
+
+### Measuring instead of guessing
+
+Gemma is one opinion. So before it is asked, the app measures in every scene whatever can be measured (`src/sight/`, `scripts/sight/`). The colours of clothes need nothing for that. For the rest there are three free tools of others, each with one button under **Autopilot**, **What it can check**. A tool is fetched only after that press, from one pinned version whose sum is checked, and it runs only on this Mac, in the OpenCV that the app has anyway. Without a tool, the report says that nobody looked at it. What was measured shows up in the review, in the report and its points, and in what the Autopilot repairs. It is a hint as well: it keeps nothing and rejects nothing.
+
+Every tool was counted before it came in, on 29 December 2026, on another computer:
+
+| What | Tool | Found | Wrong alarms | Counted on |
+| --- | --- | --- | --- | --- |
+| Somebody else in one scene of a video | Faces, 63 MB (SFace, DINOv2) | 91 of 100, or 72 of 100 while there are no other scenes to compare with | 2 of 100, or 0 | 2,000 made-up videos of five characters: a clean picture, three to six right scenes, up to two with somebody of a similar kind |
+| A face that turns into another one in a clip | Faces | 312 of 320 | 1 of 26 | Clips into which another face was put halfway, and the same clips without it. The wrong one has a cut in it |
+| Clothes in another colour | none | 365 of 365 | 1 of 106 | The same clothes in another colour, and in another light. A shirt that only loses its pattern is not noticed |
+| Something planned is missing | Things, 618 MB (OWLv2) | 11 of 12 | 0 of 20 | The scenes of two older videos. Gemma found 8 of them, with 1 wrong alarm |
+| Feet that slide | Steps, 331 MB (YOLOX, RTMW) | 82 of 100 at 0.4 body heights a second, 96 at 0.6, 59 at 0.3 | 1 of 58 | 70 clips of people who walk in real films, of which 58 could be followed, and the same ones with a slide put in |
+| Legs that don't take turns | Steps | 17 of 18 | 0 of 23 | Those that are seen from the side, and the same ones with both legs made to move as one |
+
+A face that is only a little off, Gemma notices better, so there both look. Two tools that find hands were tried as well. They find a hand, but don't notice one finger too many. So hands, strange poses and what a hand really holds stay with you. On new videos all of this will be a little worse than here.
 
 ## The AI Lab
 
@@ -165,7 +182,7 @@ Under **Autopilot**, **Your taste** shows what the app believes that you like, f
 
 ## Who writes the script
 
-- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it first thinks of five very different ways to tell a short idea. The best of them become three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned. A story that you replace with a new one stays there too, up to three of them. It comes back as it was, only its pictures and clips have to be made again.
+- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it first thinks of five very different ways to tell a short idea. The best of them become three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. When Gemma has passed its test (see "The report of a video"), a story that nobody would watch to the end is only made when there is no other one: before that, it writes up to two more, and is told what was missing. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned. A story that you replace with a new one stays there too, up to three of them. It comes back as it was, only its pictures and clips have to be made again.
 - **Claude** writes better stories and costs money, roughly 10 cents a script. Choose **Script writer** at the top right and paste a key from the Claude Console. The key is tried once and kept in a file on the Mac that only you can read. A script never costs more than 25 cents, and everything stops at a monthly limit, $5 to start with. The page shows what each script cost.
 - With Claude on, your idea, your settings and the words of stories you liked are sent to Anthropic. Pictures, videos and voice never are.
 
@@ -188,7 +205,7 @@ Nothing holds the line up for ever. Every small program that the app starts has 
 Every kind of video has a voice of its own from ElevenLabs, so nobody has to choose one: Warren for In This Town, Jade for Cartoon Shorts, Sawyer for Cinematic Shorts, Caleb for First-Person POV, Sean for Cinematic Gaming Nostalgia, and Darian for the rest. All but Sean were picked from their descriptions and not by ear, so press **Voices** at the top right, listen, and choose another one for any kind. In This Town, Cartoon Shorts, Cinematic Shorts and First-Person POV are told by their voice from the start. Under **Choose everything yourself** any video can have a voice, or only words on screen.
 
 - **Connecting:** paste a key there that may use Text to Speech and read Voices and User. It is tried once and kept in a file on the Mac that only you can read. Voices you added on the ElevenLabs website can be chosen too.
-- **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again.
+- **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again. Now and then a voice says its last word twice. The app leaves out what nobody wrote, and that costs nothing.
 - **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100, and one of In This Town about 1,700, because somebody talks all the time. Pressing **Stop** while somebody speaks doesn't waste them: the recording still arrives, and the next try uses it.
 - Only the words of the story and their directions are sent to ElevenLabs.
 - **When it can't be asked**, a free voice of the Mac says the whole video, and the video says so and why. Make it again later, and the right voice speaks.
@@ -382,6 +399,9 @@ src/mactest/         The test of this Mac. stations.js: what is tried. second.js
                      index.js: runs it, stops it, goes on. report.js: the file and the text. proof.js: what is proven about each part, and by what
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
+src/sight/           What is measured in the scenes: what the numbers mean, and the three free tools that are fetched after a press
+scripts/sight/       The programs that measure: faces and clothes, things, steps
+src/bring.js         Fetches one free file, checks its sum, and goes on where it stopped
 src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints
 src/tests.js         The three short tests
 src/sizes.js         How sharp this Mac can film
@@ -407,6 +427,7 @@ src/recorded.js      Puts recordings together into the sound of a film, each on 
 src/clip-check.js    Watches a finished clip for strangers, jumps, wrong clothes and a changed hero (scripts/look_at_clip.py finds the faces)
 src/smooth.js        Finds pictures in a clip that come too early or too late, and has them drawn anew (scripts/smooth_clip.py)
 src/hand.js          Lays the viewer's hand and steps over a finished clip, and keeps its light the same as in the picture
+src/figures3d.js     Reads a 3D file (GLB or GLTF) without a browser: what is in it, what is missing, and why it can't be used
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
 src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
 src/voices.js        Which voice speaks in which kind of video, and what happens when it can't
@@ -450,6 +471,8 @@ public/              The page (HTML, CSS, plain JS, no build step)
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
   stage-words.js     Every choice a 3D shot can use, and its validation
+  figures/           Characters and things out of somebody's own 3D files. figure3d.js gives an object for a 3D scene and moves it, moves3d.js walks a
+                     skeleton that has no movement of its own, file3d.js reads the file
   blocks.js          Shot previews, and drawing shots for the video. drawer.html: the page without a window that only draws
   vendor/            three.js r188 (MIT licence) and the Montserrat font (SIL Open Font License)
 mac/                 Installer and the Desktop icon's launcher
@@ -487,6 +510,7 @@ test/                node:test tests
 | POST | `/api/script/openings` | Other first lines for it, by the free writer |
 | GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
 | GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
+| GET / POST | `/api/autopilot/sight` | What the app can check, and the three free tools for it. `{ what: 'get', tool: 'faces' \| 'things' \| 'body' }` fetches one, `{ what: 'stop' }` stops that |
 | PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
 | GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |

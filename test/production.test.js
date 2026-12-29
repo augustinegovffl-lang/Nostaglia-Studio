@@ -14,7 +14,7 @@ const { createServer } = await import('../server.js');
 const { STAGES, inspect } = await import('../src/production/index.js');
 const { exampleFor } = await import('../src/production/examples.js');
 const { default: director, readPerson } = await import('../src/production/director.js');
-const { default: screenwriter, checkListener, listenerPrompt, readListener, readScript, storyPrompt } = await import('../src/production/screenwriter.js');
+const { default: screenwriter, bestOf, checkListener, listenerPrompt, readListener, readScript, storyPrompt } = await import('../src/production/screenwriter.js');
 const { default: planner, boardPrompt, cleanPlan, endToday, pictureOf, readBoard } = await import('../src/production/planner.js');
 const { directionFor, DIRECTIONS, JOBS, jobsFor, shapeFor, SHAPES } = await import('../src/production/direction.js');
 const { jumpsInTime, toldWhen } = await import('../src/production/tense.js');
@@ -106,6 +106,22 @@ test('the idea decides how a story is built, and two in a row are not built alik
   assert.deepEqual([[], ['plan'], ['mistake', 'plan'], ['three', 'mistake', 'plan'], ['plan', 'three', 'mistake', 'plan']].map((used) => shapeFor(idea, cartoon, { used })), ['plan', 'mistake', 'three', 'plan', 'mistake']);
   // Whoever asks for a new story gets another one, also when the idea fits only the old one.
   assert.notEqual(shapeFor('A penguin has his first day as a lifeguard', cartoon, { not: 'three' }), 'three');
+});
+
+test('the question for a story offers a few names, for every idea other ones', () => {
+  const offered = (idea, mode = 'cartoon', assets = []) => {
+    const { options, setup } = startIn({ mode });
+    const { system } = storyPrompt({ idea, count: 8, firstPerson: options.firstPerson, brief: writerBrief(setup, options, assets) });
+    return /Write a name, for example (\w+), (\w+), (\w+) or (\w+), then "="/.exec(system)?.slice(1) ?? [];
+  };
+  const [cat, robot] = ['My cat steals teeth', 'A robot bakes bread'].map((idea) => offered(idea));
+  assert.deepEqual([new Set(cat).size, cat, cat.filter((n) => robot.includes(n))], [4, offered('My cat steals teeth'), []]);
+  assert.equal(offered('My cat steals teeth', 'cinematic').filter((n) => cat.includes(n)).length, 0, 'a quiet film has other names');
+  // Whoever takes a name from the example in the question gets the story back, so none of those may be offered.
+  const taken = Object.keys(SHAPES).flatMap((shape) => [...exampleFor({ shape }).answer.matchAll(/^(?:Who|Also): (\w+)/gm)].map(([, n]) => n));
+  for (let i = 0; i < 300; i += 1) for (const mode of ['cartoon', 'cinematic']) assert.deepEqual(offered(`idea ${i}`, mode).filter((n) => taken.includes(n)), []);
+  assert.deepEqual(offered('My cat steals teeth', 'pov'), [], 'a memory is about my brother, or somebody whom only the writer knows');
+  assert.deepEqual(offered('My cat steals teeth', 'cartoon', [{ kind: 'character', name: 'Mimi', description: 'a white cat' }]), [], 'somebody has chosen who is in it');
 });
 
 test('the writer and the storyboard artist hear only what counts for this kind of video', () => {
@@ -268,6 +284,49 @@ test('of several stories the one is made that somebody who hears only their line
   assert.match((await ending('gives him the cup', { bad: [0, 1, 2] })).last, /gives him the cup/);
   assert.match((await ending('carries him home', { fails: [1] })).last, /calls it a tie/, 'what is there is enough');
   await assert.rejects(ending('calls it a tie', { fails: [0] }), /out of memory/);
+});
+
+test('a story that nobody would watch is only made when there is no other one, and then others are written first', async () => {
+  // likes: how much each story is liked next to the others. dull: the ones that nobody would watch, with what they lack and how close they came.
+  const choose = async (all, { dull = {}, drafts = 3 } = {}) => {
+    const [wishes, steps] = [[], []];
+    const write = async (wish) => { wishes.push(wish); const [text, found = []] = all[wishes.length - 1]; return { story: { lines: [{ text }] }, found }; };
+    const listen = async ({ user }) => { const [a, b] = user.split('\n\n').map((t) => Number(t.match(/\d+$/)[0])); return [a, b]; };
+    const watch = async ([text]) => (dull === null ? null : dull[text] ? { yes: false, points: dull[text][1], wish: dull[text][0] } : { yes: true, points: 0.9 });
+    const { story, found, others, ...rest } = await bestOf(write, { drafts, listen, watch, onStep: (s) => steps.push(s) });
+    assert.deepEqual(rest, {}, 'what was thought of it does not become a part of the story');
+    return { made: story.lines[0].text, others: others.map((o) => o.lines[0].text), wishes: wishes.filter(Boolean), steps };
+  };
+  const [wrong, short] = [{ text: 'wrong' }, { text: 'short', short: true }];
+  // It is liked best, but somebody would scroll on. A small fault counts less than that.
+  const one = await choose([['goose 9'], ['snail 1', [wrong]], ['moth 5']], { dull: { 'goose 9': ['more', 0.3], 'moth 5': ['less', 0.1] } });
+  assert.deepEqual([one.made, one.others, one.wishes], ['snail 1', ['goose 9', 'moth 5'], []]);
+  // Nobody would watch any of them, so another one is written, and it is told what the best of them lacked.
+  const four = await choose([['goose 9'], ['snail 1'], ['moth 5'], ['bat 2']], { dull: { 'goose 9': ['a plot', 0.2], 'snail 1': ['an end', 0.4], 'moth 5': ['a hero', 0.1] } });
+  assert.deepEqual([four.made, four.wishes, four.others.length], ['bat 2', ['an end'], 3]);
+  assert.deepEqual(four.steps, ['Writing story 1 of 3', 'Writing story 2 of 3', 'Writing story 3 of 3', 'Reading the stories like a viewer', 'Writing another one, because nobody would watch these to the end']);
+  // It doesn't go on for ever. In the end the one is made that is liked best.
+  const none = await choose([['goose 1'], ['snail 2'], ['moth 9'], ['bat 4'], ['cow 5'], ['pig 6']], { dull: Object.fromEntries(['goose 1', 'snail 2', 'moth 9', 'bat 4', 'cow 5', 'pig 6'].map((t) => [t, ['x', 0]])) });
+  assert.deepEqual([none.made, none.others.length, none.wishes.length], ['moth 9', 4, 2]);
+  // Nobody can say it, or there is only one story.
+  assert.equal((await choose([['goose 1'], ['snail 2'], ['moth 9']], { dull: null })).made, 'moth 9');
+  assert.deepEqual((await choose([['goose 1']], { drafts: 1, dull: { 'goose 1': ['x', 0] } })).steps, ['Writing the story']);
+  // What can't be filmed is worse than any number of small faults, and nobody is asked about it.
+  assert.equal((await choose([['goose 9', [short]], ['snail 1', [wrong, wrong]], ['moth 5', [short]]])).made, 'snail 1');
+
+  // In a whole plan the writer reads what was missing before it reads the idea.
+  const { idea, answer } = exampleFor({});
+  const { setup, options } = startIn({ mode: 'cartoon', options: {} });
+  const asked = [];
+  const ask = async (prompt, take) => {
+    if (/storyboard/.test(prompt.user)) return { story: take(JSON.stringify({ scenes: Array.from({ length: 8 }, (_, i) => ({ line: i + 1, place: 'the hill', who: ['Otto'], start: `Otto sits on step ${i}.` })) })), found: [] };
+    if (/five different ways/.test(prompt.user)) return { story: [], found: [] };
+    asked.push(prompt.user);
+    return { story: take(answer), found: [] };
+  };
+  const watch = async () => (asked.length < 4 ? { yes: false, points: 0, wish: 'Somebody has to want one thing.' } : { yes: true, points: 1 });
+  await planVideo({ idea, count: 8, options, brief: writerBrief(setup, options), learned: ['No dogs.'] }, { ask, listen: async () => null, watch, drafts: 3 });
+  assert.deepEqual(asked.map((user) => user.split('\n\n')[0]), ['No dogs.', 'No dogs.', 'No dogs.', 'No dogs.\nSomebody has to want one thing.']);
 });
 
 test('what a small model carries over from the examples in its prompts is caught', () => {
@@ -717,6 +776,54 @@ test('the picture names everybody once and says who else is not there', () => {
   assert.match(pictureOf(plan({ who: ['Otto', 'Clara'], size: 'close' })), /Only Otto and Clara are in the picture, .*of Otto and Clara, whose faces are large and easy to read\. The faces are in the upper half/);
 });
 
+test('a thing that the words of a picture name is not named as a second one', () => {
+  const words = (what, start, where = 'in one of his hands') => pictureOf(plan({ start, things: [{ what, where }] })).split(/ (?:Only|There is only) /)[0];
+  const holds = 'Otto holds a lantern in the rain.';
+  for (const what of ['a lantern', 'the lantern', 'his lantern', 'lantern']) assert.equal(words(what, holds), holds, what);
+  // How it looks is still told, but as the same one.
+  assert.equal(words('a small yellow lantern', holds), `${holds} The small yellow lantern is in one of his hands.`);
+  assert.equal(words('his old lantern', holds), `${holds} His old lantern is in one of his hands.`);
+  assert.equal(words('hot dogs', 'Dogs fly through the air.', 'in the air'), 'Dogs fly through the air. The hot dogs are in the air.');
+  assert.equal(words('a small yellow lantern', holds, ''), holds);
+  assert.equal(words('a small yellow lantern', 'Otto walks in the rain.'), 'Otto walks in the rain. A small yellow lantern in one of his hands.');
+  assert.equal(words('a TV', 'Otto sits in the kitchen.', 'on the wall'), 'Otto sits in the kitchen. A TV on the wall.');
+  assert.equal(words('a TV', 'Otto sits in front of a TV.', 'on the wall'), 'Otto sits in front of a TV.');
+  // Others of the same kind are more than the one in his hand.
+  const carries = 'Otto carries a suitcase down the stairs.';
+  assert.equal(words('another suitcase', carries, 'by the door'), `${carries} Another suitcase by the door.`);
+  assert.equal(words('two suitcases', carries, 'by the door'), `${carries} Two suitcases by the door.`);
+  assert.equal(words('two suitcases', 'Otto has a suitcase in each hand.', 'in his hands'), 'Otto has a suitcase in each hand.');
+  assert.equal(words('two suitcases', 'Otto drops two heavy suitcases.', 'on the floor'), 'Otto drops two heavy suitcases.');
+  assert.equal(words('a door that stands open', 'Otto walks towards a door.', 'at the end of the hall'), 'Otto walks towards a door. The door that stands open is at the end of the hall.');
+});
+
+test('whoever stands far behind the others is small in the picture', () => {
+  const words = (start, who = ['Otto', 'Clara']) => pictureOf(plan({ start, who, size: 'medium' }));
+  for (const start of ['Otto waits. Clara stands far away on the right.', 'Otto waits. Far behind him in the dark stands Clara.', 'Otto waits. On the other side of the river stands Clara.', 'Otto waits. Clara sits alone in the background.', 'Otto waits. In the background, Clara is asleep in her chair.', 'Clara waits on the other side of the river, and Otto holds the letter.']) {
+    assert.match(words(start), /Medium shot: Otto takes up about two thirds of the height of the picture\. Clara is far away and much smaller\./, start);
+  }
+  // What somebody looks at far away says nothing about them, and somebody has to be near.
+  for (const start of ['Otto waits. Clara looks at a light far away.', 'Otto waits. Clara stands behind him.', 'Otto and Clara stand far away on the hill.', 'Clara is not far away from Otto.', 'Clara\'s house is far away on the hill. Otto waits.',
+    'Clara points at a ship that is far away. Otto waits.', 'Otto waves to Clara in the distance.', 'In the distance Clara sees a light. Otto waits.', 'Otto waits. Clara is looking far away.']) {
+    assert.match(words(start), /Medium shot: Otto and Clara take up about two thirds of the height of the picture\. The faces/, start);
+  }
+  assert.match(words('Otto stands far away on the hill.', ['Otto']), /Medium shot: Otto takes up/);
+});
+
+test('a face that nobody can see is not described', () => {
+  const words = (start, who = ['Otto']) => pictureOf(plan({ start, who, feeling: 'sad', size: 'close' }));
+  for (const start of ['Otto stands on the dock, seen from behind.', 'Otto stands at the stove with his back to me.', 'Otto has a pot over his whole head.', 'Otto buries his face in his hands.']) {
+    assert.doesNotMatch(words(start), /face shows|whose face|The face/, start);
+    assert.match(words(start), /Close-up of Otto\. The head is in the upper half/);
+  }
+  for (const start of ['Otto sits with his back against the wall.', 'Otto holds an umbrella over his head.', 'Light shines out from behind Otto.']) assert.match(words(start), /The face shows: sad\. .*whose face is large/, start);
+  // Of two, it counts who the face belongs to.
+  assert.match(words('Otto looks at Clara. Clara is seen from behind.', ['Otto', 'Clara']), /The face of Otto shows: sad/);
+  assert.doesNotMatch(words('Otto and Clara sit on a bench, seen from behind.', ['Otto', 'Clara']), /face/);
+  for (const start of ['Clara, seen from behind, watches Otto.', 'Otto pulls at Clara, who hides her face.']) assert.match(words(start, ['Otto', 'Clara']), /The face of Otto shows: sad/, start);
+  assert.doesNotMatch(words('Otto kneels beside Clara with his back to us.', ['Otto', 'Clara']), /face/);
+});
+
 test('somebody in a crowd is there once, and the crowd may stay', () => {
   const seen = pictureOf(plan({ who: ['Mrs. Plum'], start: 'Mrs. Plum stands in her living room. Forty cats sit on the sofa behind her.' }));
   assert.match(seen, /There is only one Mrs\. Plum\./);
@@ -861,8 +968,9 @@ const SNAIL = {
   ].map(([line, picture, motion, scene]) => ({ title: '', line, picture, motion, scene })),
 };
 
-// What the free writer was asked since the last time, without the question for five ways to tell the idea. It has none here, unless a test gives it some.
-const wasAsked = () => tools.asked().filter((q) => !/five very different ways/.test(q));
+// What the free writer was asked since the last time, without the question for five ways to tell the idea (it has none here, unless a test gives it some)
+// and without the test that it takes before its first story, see viewer.test.js.
+const wasAsked = () => tools.asked().filter((q) => !/five very different ways|You hear the words of one video\./.test(q));
 
 test('a planned video keeps its story, and every scene knows how it starts and ends', async () => {
   tools.setAnswer(JSON.stringify(SNAIL));

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { claudeStatus } from '../claude.js';
 import { pageAsks } from '../draw.js';
 import { canPerform, elevenStatus } from '../elevenlabs.js';
+import { hintsIn } from '../eyes.js';
 import { describeExam } from '../inspect/exam.js';
 import { limitsOf, RULES } from '../inspect/index.js';
 import { BANDS } from '../inspect/score.js';
@@ -104,7 +105,7 @@ function asksOf(job) {
   if (!project) return asks;
   if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project) };
   if (job.step === 'pictures-ok') {
-    const pictures = project.scenes.map((s, i) => { const p = currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; });
+    const pictures = project.scenes.map((s, i) => { const p = currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: hintsIn(p).map((h) => h.text) }; });
     return { ...asks, preview: previewOf(project)?.url ?? null, pictures: pictures.some((p) => p.url) ? pictures : [] }; // the town has none
   }
   return asks;

@@ -1,5 +1,6 @@
 // "In this town" stories: a town with one strange rule, told fast and funny by a kid.
 import { cleanCast, WORDS } from '../public/stage-words.js';
+import { howItSounds } from './delivery.js';
 import { READY } from './ready-stories.js';
 import { LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 
@@ -186,7 +187,7 @@ export function readTones(answer, lines) {
   const tones = lines.map(() => '');
   const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   for (const [, n, text] of String(answer ?? '').matchAll(/^[ \t>*#-]*(\d+)[.):][ \t*]*(.+)$/gm)) {
-    const say = short(text.replace(/[[\](){}"“”*_]/g, '').replace(/[.;:]+\s*$/, '').replace(/\s+/g, ' ').trim().toLowerCase());
+    const say = howItSounds(short(text.replace(/[[\](){}"“”*_]/g, '').replace(/[.;:]+\s*$/, '').replace(/\s+/g, ' ').trim().toLowerCase()));
     // Some answers only say the line once more.
     if (lines[n - 1] && say && !letters(lines[n - 1]).startsWith(letters(say))) tones[n - 1] = say;
   }

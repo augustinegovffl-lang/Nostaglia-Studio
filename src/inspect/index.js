@@ -1,5 +1,5 @@
 // The inspector. It looks at a finished video in four steps, and never at how it was meant to be until the end:
-//   1. Gemma looks at every scene that it has not seen yet, see src/eyes.js
+//   1. every scene that nobody has looked at yet is measured and shown to Gemma, see src/sight/index.js and src/eyes.js
 //   2. the finished file is measured, see gather.js
 //   3. Gemma hears the story once, from the words that are really heard, see judge.js
 //   4. all of it is laid next to the plan: what was found, how sure that is, and the 100 points, see findings.js and score.js
@@ -8,8 +8,9 @@
 import path from 'node:path';
 import { add, all, edit, newId, now, one, setting } from '../autopilot/db.js';
 import { howFar, opinionOf, saidAbout } from '../autopilot/feedback.js';
-import { canLook, isForEyes, unseen } from '../eyes.js';
+import { isForEyes, leftToSee } from '../eyes.js';
 import { writerModelDir } from '../local.js';
+import { hasTool } from '../sight/tools.js';
 import * as store from '../storage.js';
 import { checkScript, VERSION as SCRIPT_RULES } from '../story/index.js';
 import { withWriter } from '../writer.js';
@@ -23,7 +24,7 @@ import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
-const OWN_RULES = 5;
+const OWN_RULES = 6;
 export const RULES = OWN_RULES * 1e8 + Number(SCRIPT_RULES.replace(/\D/g, ''));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -46,7 +47,7 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const look = () => { const project = store.getProject(projectId); if (!project) throw fail('This video is not there any more.', 404); return project; };
   const { file: name } = filmIn(look(), file);
 
-  if (canLook() && unseen(look()).length) await time('eyes', () => hands.run(projectId, { kind: 'look' }));
+  if (leftToSee(look()).size) await time('eyes', () => hands.run(projectId, { kind: 'look' }));
   const film = filmIn(look(), name);
   const planned = plannedFor(look(), film);
   const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
@@ -113,7 +114,7 @@ export function describeInspection(row, { whole = true } = {}) {
   return {
     ...brief, seconds: Math.round(row.seconds), took, long: evidence.seen.seconds, criteria: score.parts.map((p) => ({ id: p.id, name: p.name, most: p.most, points: p.points, of: p.of, sure: p.sure, all: p.criteria })), open: score.open,
     groups: Object.entries(GROUPS).map(([by, name]) => ({
-      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = f.by === 'eyes' && countedFor(f.id); return { ...KEEP(f), counted: c ? { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } : null }; }),
+      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = (f.counted || f.by === 'eyes') && countedFor(f.id, { by: f.counted ?? null }); return { ...KEEP(f), tool: f.tool && !hasTool(f.tool) ? f.tool : null, counted: c ? { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } : null }; }),
     })),
     heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
   };

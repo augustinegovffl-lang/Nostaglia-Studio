@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SAID } from '../public/review-words.js';
-import { delivery, gently, magicWord, moodOf, split } from '../src/delivery.js';
+import { delivery, gently, howItSounds, magicWord, moodOf, split } from '../src/delivery.js';
+import { READY_PLANS } from '../src/production/ready.js';
+import { readScript } from '../src/production/screenwriter.js';
+import { READY, readyScenes } from '../src/ready-stories.js';
 
 test('the word in quotes in the first line is the magic word', () => {
   assert.equal(magicWord('In this town, every time you say "huss," a new kid pops out.'), 'huss');
@@ -47,6 +50,14 @@ test('a direction from the writer decides how a line is said, also by a voice th
   assert.ok(line('fast').speed > line('dry').speed && line('dry').speed > line('whispering').speed);
   assert.deepEqual(line(''), line('whispering'), 'the line before the end is quiet by itself');
   assert.ok(line('yelling').gain > 0, 'but not when the writer wants it loud');
+});
+
+// The first four are from stories of the real Gemma. A voice that acts out "[rummaging]" would make the noise.
+test('a note about what is seen in the picture is no way of saying a line', () => {
+  assert.deepEqual(['wet', 'sparkling', 'rummaging', 'blocked', 'proud', 'very, very quiet', 'relaxed, chewing', undefined].map((say) => howItSounds(say)), ['', '', '', '', 'proud', 'very, very quiet', 'relaxed, chewing', '']);
+  const written = [...READY_PLANS.flatMap((p) => readScript(p.story, p.count, p.shape).lines), ...Object.keys(READY).flatMap(readyScenes)].map((l) => l.say).filter(Boolean);
+  assert.ok(written.length > 500);
+  assert.deepEqual(written.filter((say) => howItSounds(say) !== say), [], 'the finished stories have only notes for the voice');
 });
 
 test('what somebody asks for in the review is heard, also from a free voice', () => {
