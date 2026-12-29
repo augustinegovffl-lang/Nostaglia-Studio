@@ -65,13 +65,22 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, mine = fals
         vec2 uv = q.xy / q.w * .5 + .5;
         vec2 inside = min(uv, 1. - uv);
         float rim = smoothstep(0., edge, min(inside.x, inside.y) + .0008);
-        // Behind something else at that moment, or in front of the eyes as now?
-        float d = texture2D(deep, uv).r;
-        float over = q.w - near * far / (far - d * (far - near));
         // How far apart two points of the same surface can be within one point of that picture, and a little more at its own moment.
         float slack = (.003 + q.w * (.0004 + .0009 * sqrt(max(0., 1. - facing * facing)) / max(facing, .05))) * (1. + 3. * own);
+        // Behind something else at that moment, or in front of the eyes as now? Asked of the four points around it, or it would end in steps.
+        vec2 size = vec2(textureSize(deep, 0));
+        vec2 grid = uv * size - .5;
+        vec2 part = fract(grid);
+        float seen = 0.;
+        for (int i = 0; i < 4; i++) {
+          vec2 next = vec2(i == 1 || i == 3 ? 1. : 0., i > 1 ? 1. : 0.);
+          float d = texture2D(deep, (floor(grid) + .5 + next) / size).r;
+          float over = q.w - near * far / (far - d * (far - near));
+          vec2 share = mix(1. - part, part, next);
+          seen += share.x * share.y * (1. - smoothstep(1., 2., over / slack));
+        }
         // What is seen in the very moment of the painting was seen then.
-        float seen = max(1. - smoothstep(1., 2., over / slack), smoothstep(.9, 1., own));
+        seen = max(seen, smoothstep(.9, 1., own));
         // Painted from further away than it is seen now, it is less sharp.
         float close = min(1., length(here - cameraPosition) / max(length(p - eye), .01));
         vec2 at = vec2(clamp(uv.x, .0007, .9993) / ${WIDE}., clamp(uv.y, .0004, .9996));
@@ -98,8 +107,8 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, mine = fals
         // painting only fits as long as they are nearly as they were.
         float amount = max(own, smoothstep(${round || speaks ? '.22, .6' : '.1, .4'}, facing) * like);
         colour[k] = mix(vec3(${NOTHING}), full, amount);
-        weight[k] = much * step(1e-5, rim) * seen * max(own, max(.02, sure) * max(.05, like) * mix(.12, 1., close * close) * smoothstep(.03, .35, facing));
-        inner[k] = rim * max(own, smoothstep(0., .8, sure)); // and beside what stood in front of it then it ends as softly as at its border`}
+        weight[k] = much * step(1e-5, rim * seen) * max(own, max(.02, sure) * max(.05, like) * mix(.12, 1., close * close) * smoothstep(.03, .35, facing));
+        inner[k] = rim * seen * max(own, smoothstep(0., .8, sure)); // beside what stood in front of it then it ends as softly as at its border`}
       }
       void main() {
         ${each((k) => `lay(${k}, picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${speaks || round || mine ? `like${k}` : '1.'}, ${moves ? `at${k}` : 'vec4(at, 1.)'});`)}
