@@ -291,6 +291,16 @@ test('in a real file it tells a zoomed picture from a moving one, sees where one
   // Somebody comes in from the side, slowly, and nothing else moves. From one picture to the next that is hardly anything.
   const walks = path.join(dir, 'walks.mp4');
   ffmpeg('-loop', '1', '-t', '4', '-r', '24', '-i', wall, '-f', 'lavfi', '-i', 'color=0xe0b020:s=170x460:r=24:d=4', '-filter_complex', `[0:v]scale=${W}:${H},setsar=1[a];[a][1:v]overlay=x='-170+90*t':y=300:shortest=1[v]`, '-map', '[v]', '-pix_fmt', 'yuv420p', '-crf', '16', walks);
+  const look = async (name, from) => { const file = path.join(dir, name); ffmpeg(...from, '-pix_fmt', 'yuv420p', '-crf', '16', file); return lookAtFile(file, { cuts: [] }); };
   const [shot] = (await lookAtFile(walks, { cuts: [] })).shots;
   assert.ok(shot.own < 6 && shot.news > 0.5 && shot.news < 2.5, JSON.stringify(shot));
+  // Coming up out of the dark is no news either, and hides no picture that stands still.
+  const [faded] = (await look('faded.mp4', ['-loop', '1', '-t', '4', '-r', '24', '-i', wall, '-vf', `zoompan=z='1+0.08*on/24':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${W}x${H}:fps=24,setsar=1,fade=in:d=0.5`])).shots;
+  assert.ok(faded.news === null && faded.flat > 0.7 && faded.from === 0, JSON.stringify(faded));
+  // A cut that nobody announced is found, also between pictures of the same colours, and somebody who runs past is none.
+  const [here, there] = [7, 11].map((seed) => { const picture = path.join(dir, `place-${seed}.png`); ffmpeg('-f', 'lavfi', '-i', 'color=0x607080:s=36x64', '-vf', `format=yuv444p,noise=c0s=100:c0f=u:all_seed=${seed},scale=${W}:${H}:flags=bicubic,setsar=1`, '-frames:v', '1', picture); return picture; });
+  const cut = await look('cut.mp4', ['-loop', '1', '-t', '2', '-r', '24', '-i', here, '-loop', '1', '-t', '2', '-r', '24', '-i', there, '-filter_complex', '[0:v][1:v]concat=n=2:v=1[v]', '-map', '[v]']);
+  assert.deepEqual([cut.changes, cut.sudden, cut.shots.length], [[2], [2], 2]);
+  const runs = await look('runs.mp4', ['-loop', '1', '-t', '3', '-r', '24', '-i', here, '-f', 'lavfi', '-i', 'color=0xf0f0f0:s=330x600:r=24:d=3', '-filter_complex', "[0:v][1:v]overlay=x='-330+760*(t-1)':y=120:shortest=1[v]", '-map', '[v]']);
+  assert.deepEqual([runs.changes, runs.sudden, runs.shots.length], [[], [], 1]);
 });
