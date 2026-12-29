@@ -216,7 +216,7 @@ test('Gemma only hears what is really said, and everything that is compared is a
   const asked = [];
   // One that always likes what comes first proves nothing.
   assert.equal(await prefers(async (q) => { asked.push(q.user); return '1'; }, 'Which?', 'a', 'b'), null);
-  assert.deepEqual(asked, ['Video 1: a\nVideo 2: b', 'Video 1: b\nVideo 2: a']);
+  assert.deepEqual(asked.map((q) => q.split('\n\n')), [['Video 1: a\nVideo 2: b', 'Which? Answer with one number, 1 or 2.'], ['Video 1: b\nVideo 2: a', 'Which? Answer with one number, 1 or 2.']]);
   assert.equal(await prefers(async (q) => (q.user.startsWith('Video 1: b') ? '1' : 'Video 2'), 'Which?', 'a', 'b'), 'b');
   const e = video();
   assert.deepEqual(heardLines(e), LINES);
@@ -234,6 +234,8 @@ test('Gemma only hears what is really said, and everything that is compared is a
   assert.ok(said.curious.of === 4 && said.curious.points >= 0);
   assert.deepEqual([said.listener.missing.length, said.listener.bored, said.ending.yes, said.feeling.same], [1, [2], true, true]);
   assert.ok(questions.every((q) => !q.user.includes('the stairs"') || !/plan|script/i.test(q.user)));
+  // The real Gemma goes on with whatever it reads last, so that is never the story.
+  assert.ok(questions.filter((q) => /Answer with one/.test(q.system)).every((q) => /\? Answer with one (word|number)[^\n]*$/.test(q.user)));
   assert.equal((await judgeStory(e, ask({ stops: 'Yes' }), {})).ending, undefined, 'two answers that do not fit together are no answer');
   const short = await judgeStory(e, ask(), { test: true });
   assert.deepEqual([short.ending, short.listener.missing], [undefined, []], 'a few seconds of a longer story need no end');

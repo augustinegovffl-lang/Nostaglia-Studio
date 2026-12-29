@@ -1,11 +1,13 @@
 // Where the ideas for new videos come from. Gemma writes a handful for one kind of video, the app throws out what can't be filmed, what was
 // made before and what belongs to somebody else, and then the ideas are laid next to each other, two at a time. The one that is chosen most
-// often is made first. The others stay in the list, for when no good story comes out of it.
+// often is made first, as long as nobody has counted that Gemma can't tell a good idea from a dull one. The others stay in the list, for when
+// no good story comes out of it.
 //
 // Gemma copies whatever stands in a question as an example. So there is none in it, and it is not told what was made before either: that is
-// taken out afterwards. When Gemma isn't there, or nothing useful came back, one of the ideas below is taken. They came with the app.
+// taken out afterwards. When Gemma isn't there, one of the ideas below is taken. They came with the app, and some of them always take part, so
+// that a good one is there even when Gemma had a dull day.
+import { choiceCounts, CHOSE } from '../inspect/catalogue.js';
 import { kindsIn } from '../living.js';
-import { rulesFor } from '../inspect/rules.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { alike, content, howMany, plain, sentence } from '../production/words.js';
 import { RULES } from '../stories.js';
@@ -20,6 +22,18 @@ export const OWN_IDEAS = {
     'A little cloud who is afraid of heights has to rain on the top of a mountain before noon.',
     'A pigeon has to deliver a very important letter, but he can\'t read and is too proud to say so.',
     'A baker mouse has ten minutes to finish a wedding cake, and the cat has come early to pick it up.',
+    'A crab enters a running race, but the track goes straight ahead.',
+    'A small dragon works in a library, and he is allergic to dust.',
+    'A beaver has to guard a wooden bridge until morning, and nobody has thought of his dinner.',
+    'A rooster moves into a house full of night nurses, and he has promised to be quiet at sunrise.',
+    'A hedgehog wants to hug his grandmother at the station, and everybody on the platform takes a step back.',
+    'A sloth delivers his first pizza, and the customer opens the door with a stopwatch in her hand.',
+    'A snowman starts his first day in a bakery, and the only free place is next to the oven.',
+    'An octopus has to play all the instruments of the town band alone, and the concert starts in one minute.',
+    'A knight has to sneak past a sleeping king, and his armour squeaks with every step.',
+    'An owl has taken the day shift at a school, and the children bet on when he falls asleep.',
+    'A giraffe has rented the cheapest room in town, and it is under the stairs.',
+    'A skunk stands in a full lift with nine perfume sellers, and he has the hiccups.',
   ],
   cinematic: [
     'A watchmaker gets the same broken watch every year on the same day, and this year somebody else brings it.',
@@ -30,6 +44,18 @@ export const OWN_IDEAS = {
     'A piano tuner finds a folded note inside an old piano, written to whoever repairs it.',
     'A night train stops at a station that is on no map, and one man gets off as if he lived there.',
     'A cinema shows its last film to one old woman, and she knows every word of it by heart.',
+    'A museum guard counts the people in a painting every night, and tonight there is one less.',
+    'A baker puts one loaf on the windowsill every morning, and for the first time in twenty years it is still there.',
+    'A bus driver sees the same passenger at every stop, each time with a little more snow on his coat.',
+    'A tailor gets a coat to mend, and in its pocket he finds a note in his own handwriting.',
+    'A telephone box in the middle of a field rings every evening at six, and tonight a farmer picks it up.',
+    'A woman rents a room by the sea, and a photograph on the wall shows her at this very window.',
+    'A clockmaker sets the town clock every night, and every morning it is four minutes slow again.',
+    'A lift stops at a floor that the house does not have, and somebody waits there with a suitcase.',
+    'An old man waters one plastic flower every day, until one morning it has a new leaf.',
+    'A lighthouse keeper writes down every ship, and tonight one passes that he wrote down forty years ago.',
+    'A girl throws a letter in a bottle into the sea, and the next morning there is an answer in the same bottle.',
+    'A projectionist finds a roll of film with the date of tomorrow on it.',
   ],
   pov: [
     'My grandfather let me steer the tractor every summer, and one evening he did not put his hands back on the wheel.',
@@ -40,32 +66,61 @@ export const OWN_IDEAS = {
     'My brother always was the goalkeeper because he said he liked it, and at his wedding I found out why.',
     'The ice cream van came at four o\'clock every day, and on the last day of summer it stopped in front of our house.',
     'My mother marked our height on the kitchen door every birthday, and one year she had to stand on a chair.',
+    'My brother and I had one pair of skates, so each of us learned to skate on one leg.',
+    'Every Sunday my grandfather cut one apple into four pieces, also when there were only three of us.',
+    'Our neighbour let us ring his doorbell and run away every day, and one day he opened before we had pressed it.',
+    'The man from the corner shop wrote down everything I owed him, and when he closed the shop he gave me the notebook.',
+    'My father always let the telephone ring three times, and one night he ran.',
+    'We raced our bikes to the red letter box every day, and on the last day my best friend let me win.',
+    'My sister and I built a tent out of the same blue blanket every winter, until she took the blanket with her.',
+    'My uncle could repair every radio in our street, except the one in his own kitchen.',
+    'My grandmother counted the stairs out loud every evening, and one evening she stopped one number early.',
+    'We filled a jar with coins for a trip to the sea, and when it was full my father put it on the counter of a garage.',
+    'My mother hummed one song whenever she drove us home, and last week it played in a supermarket.',
+    'Every summer I drew my shadow on the same wall, and one year somebody else had drawn theirs beside it.',
   ],
   town: RULES.map((rule) => `In this town, ${rule}.`),
 };
 
-// What every idea of a kind has to say. The rest of what this kind lives from comes from inspect/rules.js.
+// What pulls people into a video of this kind, what one sentence has to say, and what it must not do. given: with words that the app has drawn
+// (sparks.js). free: without them, because somebody asked for something of their own.
 const SAYS = {
-  town: 'Every idea is one strange rule of a small town and begins with "In this town,". It is a rule that somebody can break by accident, that can be seen in a picture, and that gets worse and worse. Everybody in the town thinks it is normal.',
-  cartoon: 'Every sentence says who it is about, what this one wants or has to do today, and what is already going wrong with it. It is about animals, people or things that are alive.',
-  cinematic: 'Every sentence says who it is about, which single object matters, and which question the viewer wants answered. It is quiet and serious, and could really happen, or nearly.',
-  pov: 'Every sentence is told by somebody who remembers it, as "I", "my" or "we". It says what this child did again and again with somebody they loved, and what was different on one single day.',
+  cartoon: {
+    film: 'You think up very short vertical videos, as cartoons. In each of them somebody has a job or a task today that is almost impossible for them, because of what they are. People stay and watch because they want to see how this one manages it all the same.',
+    given: 'You get a list of heroes. For each of them write one sentence', free: 'Each sentence is about another hero, an animal, a person or a thing that is alive. It says',
+    says: 'who it is, which job or task this one has today, and what is already going wrong because of what they are.',
+    rules: ['Take the job or the task that this hero fits worst of all. It is a surprise, and never something that such an animal does anyway, such as looking for food.', 'It has to work out today, and the sentence says until when or for whom.'],
+  },
+  cinematic: {
+    film: 'You think up very short vertical videos, as quiet little films. In each of them an object is somewhere where it can\'t be, or comes back when it should be long gone. People stay and watch because they want to know why. It could really happen, or nearly.',
+    given: 'You get a list, each time with an object and a place. For each of them write one sentence', free: 'Each sentence is about another object in another place. It says',
+    says: 'who finds or brings the object there, what about it can\'t be true, and what this person has to do now.', rules: [],
+  },
+  pov: {
+    film: 'You think up very short vertical videos in which somebody remembers their childhood, as "I", "my" or "we". People stay and listen because it sounds as if it had really happened, and because one day everything was different.',
+    given: 'You get a list, each time with a person and a thing. For each of them write one sentence', free: 'Each sentence is about another person and another thing. It says',
+    says: 'what the child and this person did with the thing again and again, and what was different on one single day.', rules: ['What was different is something that somebody did or that was gone, and it makes people want to know why.'],
+  },
+  town: {
+    film: 'You think up very short vertical videos about the strange rules of a small town. Everybody who lives there thinks the rule is completely normal. People stay and watch because they want to see what happens when somebody forgets it.',
+    given: 'You get a list of small things that people do without thinking. For each of them write one sentence that begins with "In this town," and says', free: 'Each sentence begins with "In this town," and is about another small thing that people do without thinking. It says',
+    says: 'what happens every time somebody does it.', rules: ['What happens has nothing to do with the small thing. It is odd and funny, it is big enough to be in the way, and everybody can see it.', 'It gets more or bigger every time, so after a day the whole town is full of it.'],
+  },
 };
-export const ideasPrompt = (mode, { count = 6, wish = '' } = {}) => ({
-  max_tokens: 60 + count * 60, temp: 0.9,
-  system: `You think up very short vertical videos. ${SAYS[mode] ?? SAYS.cartoon}
+// The real Gemma goes on with whatever it reads last. So what it is asked to do always comes behind the list.
+export function ideasPrompt(mode, { count = 6, wish = '', given = null } = {}) {
+  const { film, given: from, free, says, rules } = SAYS[mode] ?? SAYS.cartoon;
+  return {
+    max_tokens: 60 + count * 60, temp: 0.9,
+    system: `${film}
 
-What this kind of video needs: ${rulesFor(mode).needs.join('. ')}.
-
-- One plain sentence for each idea, with at most 25 words.
-- Every idea has somebody else in it, another place and another problem.
-- Say exact, small things that a camera can show. Never write about feelings, lessons, friendship or dreams.
-- Everything is your own invention. No famous people, nobody from films, shows or games, and no brands.
-- Give nobody a name.
-
-Write only the ${count} sentences, numbered from 1 to ${count}.`,
-  user: `${wish ? `The person who will watch them asked for this: ${wish}\n\n` : ''}Write ${count} ideas.`,
-});
+${given ? `${from}${/ says$/.test(from) ? '' : ':'}` : free} ${says}
+${[...rules, 'One plain sentence for each, with at most 26 words, in simple words.', 'Say exact, small things that a camera can show. Never write about feelings, lessons, friendship or dreams.',
+    'Everything is your own invention. No famous people, nobody from films, shows or games, and no brands.', 'Give nobody a name.'].map((r) => `- ${r}`).join('\n')}`,
+    user: given ? `The list:\n${given.map((g, i) => `${i + 1}. ${g}`).join('\n')}\n\nNow write one sentence for each of these, numbered from 1 to ${given.length}, and nothing else.`
+      : `${wish ? `The person who will watch them asked for this: ${wish}\n\n` : ''}Now write ${count} sentences, numbered from 1 to ${count}, and nothing else.`,
+  };
+}
 
 const SOMEBODY_ELSES = /\b(mario|luigi|sonic|pikachu|pok[eé]mon|minecraft|roblox|fortnite|zelda|shrek|batman|superman|spider-?man|hulk|marvel|disney|pixar|harry potter|hogwarts|star wars|jedi|darth|barbie|lego|nintendo|playstation|xbox|coca-?cola|mcdonald'?s|netflix|youtube|tiktok|instagram|google|amazon|tesla|spongebob|peppa|bluey|garfield|mickey|elsa|simba|nemo|godzilla|king kong|elon|trump|biden|putin|beyonc[eé]|messi|ronaldo|hill climb)\b/i;
 const VAGUE = /\b(adventure|journey|lesson|friendship|power of|importance of|true self|magical|dreams? (of|come)|follow(s|ing)? (his|her|their) (heart|dream)|learns? (that|to|the)|various|believe in)\b/i;
@@ -97,10 +152,11 @@ export function readIdeas(answer, { mode, known = [] } = {}) {
 
 // Every idea against every other one, in both orders, because Gemma likes better whatever it reads first. ask: the free writer, or null.
 // Gives the ideas with the best one first: [{ text, points, by, won, of }].
-export async function rankIdeas(ideas, ask, { check = () => {}, most = 5 } = {}) {
-  // The strongest on paper take part. More than a handful would take minutes and change little.
-  const all = [...ideas].sort((a, b) => b.points - a.points).slice(0, most).map((i) => ({ ...i, won: 0, of: 0 }));
-  if (ask) {
+export async function rankIdeas(ideas, ask, { check = () => {}, most = 5, counted = CHOSE } = {}) {
+  // The strongest on paper take part, and two that came with the app. More than a handful would take minutes and change little.
+  const own = ideas.filter((i) => i.by === 'app').slice(0, 2);
+  const all = [...own, ...ideas.filter((i) => !own.includes(i)).sort((a, b) => b.points - a.points).slice(0, most - own.length)].map((i) => ({ ...i, won: 0, of: 0 }));
+  if (ask && choiceCounts('idea', counted) > 0) {
     for (let a = 0; a < all.length; a += 1) for (let b = a + 1; b < all.length; b += 1) {
       check();
       const better = await prefers(ask, WHOLE.idea, all[a].text, all[b].text, { name: 'Video' });
@@ -110,13 +166,13 @@ export async function rankIdeas(ideas, ask, { check = () => {}, most = 5 } = {})
   }
   return [...all.sort((a, b) => b.won - a.won || b.points - a.points), ...ideas.filter((i) => !all.some((x) => x.text === i.text)).map((i) => ({ ...i, won: 0, of: 0 }))];
 }
-export const whyFirst = ({ won, of, points, by }) => (of ? `Gemma would rather watch it than the others ${won % 1 ? 'about ' : ''}${Math.floor(won)} of ${of} times. That is only an impression of a small model.`
+export const whyFirst = ({ won, of, points, by }) => (of ? `Gemma would rather watch it than the others ${won % 1 ? 'about ' : ''}${Math.floor(won)} of ${of} times. ${CHOSE.idea ? `In a test it chose the better one of two ideas ${CHOSE.idea.right} of ${CHOSE.idea.of} times.` : 'That is only an impression of a small model.'}`
   : by === 'app' ? 'It comes from the list of ideas that came with the app.' : `It says ${['little', 'one', 'two', 'all three'][points]} of the things that a story needs: somebody, something in the way, and what a camera can see.`);
 
-// One of the ideas that came with the app, which was not made before. After all of them it starts over.
-export function ownIdeas(mode, known = [], { count = 5, from = 0 } = {}) {
+// Ideas that came with the app and were not made before. again: after all of them it starts over, for when there is nothing else.
+export function ownIdeas(mode, known = [], { count = 5, from = 0, again = true } = {}) {
   const all = OWN_IDEAS[mode] ?? OWN_IDEAS.cartoon;
   const fresh = all.filter((text) => !known.some((k) => plain(k) === plain(text) || alike(k, text) >= 0.6));
-  const list = fresh.length ? fresh : all;
+  const list = fresh.length || !again ? fresh : all;
   return list.map((_, i) => list[(i + from) % list.length]).slice(0, count).map((text) => ({ text, points: 3, by: 'app' }));
 }

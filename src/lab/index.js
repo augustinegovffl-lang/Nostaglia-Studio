@@ -16,7 +16,7 @@ import { inFifties, lettersOf } from '../autopilot/credits.js';
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
 import { CAN_MAKE, limitsFor, TEST_SECONDS, whyNotHere } from '../autopilot/guard.js';
-import { onlyBeginning, projectOf, research, ideas, ideaOk, secondsOf, story, storyOk, weakStory } from '../autopilot/making.js';
+import { newLines, onlyBeginning, projectOf, research, ideas, ideaOk, secondsOf, story, storyOk, weakStory } from '../autopilot/making.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
 import { pageIsOpen } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
@@ -191,7 +191,7 @@ const shared = {
     // What can't be compared in this story is said before anything is painted, and not after an hour.
     const why = whyNotVary(x.variable, projectOf(me), await around(projectOf(me), modeIn(projectOf(me)), wants));
     if (why) throw me.final(why);
-    const { lines } = me.kept ?? me.keep({ lines: writes ? await writeLines(me, projectOf(me), writes) : [] });
+    const { lines } = me.kept ?? me.keep({ lines: writes ? await writeLines(me, projectOf(me), writes, x.wants.many - 1) : [] });
     if (writes && !lines.length) throw me.final('Gemma did not write another line that could be used. Start it once more.');
     const ours = projectOf(me);
     if (writes && wants.base && await speaksFree(ours, wants)) me.note(`Every version is spoken by a free voice, because ${notAsked(wants)}. ${ONE_VOICE}`);
@@ -210,17 +210,25 @@ const shared = {
 
 // Other first or last lines, by Gemma, or the ones that came with the first experiment. The best ones on paper take part, and the one that is
 // there now is always version A. Lines that the scene has no time for only come when there are no others.
+// The real Gemma goes on with whatever it reads last. With the numbered story there it wrote the whole story once more, 4 of 4 times. With the
+// story first and what is wanted behind it, it wrote what was asked for, 6 of 6 times.
 const ENDINGS = (lines, count) => ({
   max_tokens: 60 + count * 40, temp: 0.9,
-  system: `You write the last line of very short stories. You get a finished story. Write ${count} other last lines for it. Everything before the last line stays exactly as it is.
+  system: `You write the last line of very short stories.
+
+A finished story goes like this:
+${lines.slice(0, -1).map((l) => `- ${l}`).join('\n')}
+
+It ends with this line:
+"${lines.at(-1)}"`,
+  user: `Write ${count} other last lines for this story. Each of them takes the place of "${lines.at(-1)}", and right before it comes "${lines.at(-2) ?? lines[0]}" So it has to be true for this story, with nobody and nothing in it that the story does not have.
 - Each shows what is different now, as one thing that can be seen or heard. Never say what it means.
 - Each uses something that was there from the beginning.
 - At most 14 words, easy to say out loud.
 
-Answer with the numbered lines and nothing else.`,
-  user: `The story:\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`,
+Answer with ${count} lines, numbered 1 to ${count}, and nothing else. Do not write the rest of the story again.`,
 });
-async function writeLines(me, project, what) {
+async function writeLines(me, project, what, many) {
   const scenes = spokenIn(project);
   const ready = what === 'openings' && openingsFor({ idea: project.idea, first: scenes[0].narration });
   if (ready) return ready;
@@ -228,11 +236,15 @@ async function writeLines(me, project, what) {
   const fitting = (texts) => [...texts.filter((t) => howMany(t) <= most), ...texts.filter((t) => howMany(t) > most)];
   const whole = [...scenes, ...(project.later ?? [])].map((s) => s.narration).filter((t) => t?.trim());
   const script = { mode: modeIn(project), lines: whole, seconds: project.scenes.reduce((n, s) => n + s.durationSec, 0) + (project.later ?? []).reduce((n, s) => n + s.durationSec, 0) };
-  return me.think(what === 'openings' ? 'Writing other first lines' : 'Writing other last lines', (run) => withWriter((stop) => { run.kill = stop; }, async (free) => {
-    const written = readOpenings(await free.ask(what === 'openings' ? openingPrompt({ ...script, count: 6 }) : ENDINGS(whole, 6)), 8);
-    const old = what === 'openings' ? whole[0] : whole.at(-1);
-    const fresh = written.filter((t) => t.toLowerCase() !== old.toLowerCase());
-    return fitting(what === 'openings' ? rankOpenings(script, fresh).filter((o) => !o.now).map((o) => o.text) : fresh);
+  return me.think(what === 'openings' ? 'Writing other first lines' : 'Writing other last lines', (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
+    let found = [];
+    // It is asked once more when there are too few of them that can be used.
+    for (let n = 0; n < 2 && found.length < many; n += 1) {
+      if (n) letBy();
+      const fresh = newLines([...found, ...readOpenings(await free.ask(what === 'openings' ? openingPrompt({ ...script, count: 6 }) : ENDINGS(whole, 6)), 8)], whole);
+      found = what === 'openings' ? rankOpenings(script, fresh).filter((o) => !o.now).map((o) => o.text) : fresh;
+    }
+    return fitting(found);
   }));
 }
 const versions = {

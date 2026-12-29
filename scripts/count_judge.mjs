@@ -5,11 +5,12 @@
 //
 // Five finished stories of this app are damaged in three ways: with a dull first line, without their end, and with their lines in another
 // order. Then it is asked what the inspector and the AI Lab ask, about the good and about the damaged ones, and about five weak first lines.
-// That is about 165 short questions.
+// At the end it chooses between ideas of the app and dull ones that it wrote itself. That is about 190 short questions.
 // words.json: { videos: [{ id, mode, lines }] }, what is heard in finished videos, which are judged on top of that (12 questions each).
 // Every answer is written into out.jsonl right away, and a second start goes on where the first one stopped.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { OWN_IDEAS } from '../src/autopilot/ideas.js';
 import { heardLines, judgeStory, prefers, WHOLE } from '../src/inspect/judge.js';
 import { ladderFor } from '../src/inspect/rules.js';
 import { READY } from '../src/ready-stories.js';
@@ -30,6 +31,16 @@ function mixed(lines, seed) {
 }
 const DULL = [ladderFor('town')[0], 'In this town, there is a rule that many people find unusual, and today I will tell you everything about it.'];
 const WEAK = [...DULL, 'This is a story about a small town and the people who live in it.', 'Hello everybody, today we have a very interesting story about a town.', 'Let me tell you about a mayor who did something unusual one day.'];
+// What the real Gemma wrote when it was only asked for "ideas". They are called dull here because nothing in them makes anybody curious.
+const DULL_IDEAS = {
+  cartoon: ['The gecko wants a juicy fly for breakfast, but clumsily knocks over a stack of colorful pebbles.', 'The sunflower needs more sunlight today, so it strains towards a tall building, blocking the window.',
+    'The goldfish desires a new bubble stone, and accidentally releases all the water from its bowl.', 'The houseplant must absorb more moisture, and its roots tangle further with the terracotta pot.',
+    'The robin wishes to find a worm for its chick, but startles it away with a sudden hop.', 'The earthworm needs to reach the surface, and gets stuck halfway in a discarded plastic cup.'],
+  cinematic: ['The woman examines a chipped ceramic mug, wondering if she should replace it with a new one.', 'A boy traces the worn edges of a single, grey river stone, questioning where it came from.',
+    'The elderly man carefully polishes a brass key, searching for the lock it once opened.', 'A young woman holds a faded blue button, wanting to know what garment it belonged to.',
+    'The mechanic turns a small, rusted bolt, asking if it will hold the engine together.', 'A gardener gently touches a smooth, round river pebble, thinking about where it will sit.'],
+};
+const ideas = Object.entries(DULL_IDEAS).flatMap(([mode, dull]) => dull.map((text, n) => ({ key: `${mode} idea ${n + 1}`, good: OWN_IDEAS[mode][n], dull: text })));
 const stories = Object.values(READY).map((lines, n) => ({
   id: `town-${n + 1}`, lines, cut: lines.slice(0, Math.round(lines.length * 0.7)), dull: [DULL[0], ...lines.slice(1)], mixed: [lines[0], ...mixed(lines.slice(1), n + 7)],
 }));
@@ -67,6 +78,7 @@ await withWriter((how) => { stop = how; }, async (free) => {
     for (const how of ['cut', 'dull', 'mixed']) await once(`${s.id} next to ${how}`, async () => ({ wants: 'a', got: await prefers(ask, WHOLE.story, `\n${s.lines.join('\n')}`, `\n${s[how].join('\n')}`, { name: 'Story' }) }));
   }
   for (const [n, line] of WEAK.entries()) await once(`weak first line ${n + 1}`, async () => ({ line, story: await judgeStory(film([line]), ask, { only: ['curious'] }) }));
+  for (const { key, good, dull } of ideas) await once(key, async () => ({ wants: 'a', good, dull, got: await prefers(ask, WHOLE.idea, good, dull) }));
   for (const v of extra ? JSON.parse(fs.readFileSync(extra, 'utf8')).videos : []) await once(`video ${v.id}`, async () => ({ story: await judgeStory(film(v.lines, v.mode), ask, { feeling: v.feeling ?? null }) }));
 });
 clearInterval(watch);
@@ -87,6 +99,8 @@ count('Understands a good story', get('whole'), (r) => r.story.listener?.missing
 count('Is lost when the lines are mixed', get('mixed'), (r) => (r.story.listener?.missing.length ?? 1) > 0);
 count('Is left with the wanted feeling', get('whole'), (r) => r.story.feeling?.same === true);
 for (const how of ['cut', 'dull', 'mixed']) count(`Prefers the whole story to the one that is ${how}`, get(`next to ${how}`), (r) => r.got === 'a');
+const twoIdeas = ideas.map(({ key }) => known.get(key)).filter(Boolean);
+count('Prefers an idea of the app to a dull one', twoIdeas, (r) => r.got === 'a');
 // What goes into src/inspect/catalogue.js. It overlooked a fault, or it saw one where there is none.
 const both = (bad, good, is) => ({ found: bad.filter(is).length, bad: bad.length, wrong: good.filter(is).length, good: good.length });
 const chose = (list) => ({ right: list.filter((r) => r.got === 'a').length, of: list.filter((r) => r.got).length, asked: list.length });
@@ -94,7 +108,7 @@ console.log('JUDGED', JSON.stringify({
   hook: both(weak, get('whole'), (r) => r.story.curious?.yes === false), story: both(get('mixed'), get('whole'), (r) => (r.story.listener?.missing.length ?? 0) > 0),
   ending: both(get('cut').filter((r) => r.story.ending), get('whole').filter((r) => r.story.ending), (r) => r.story.ending.yes === false),
 }));
-console.log('CHOSE', JSON.stringify({ opening: chose([...get('opening 1'), ...get('opening 2')]), story: chose(['cut', 'dull', 'mixed'].flatMap((how) => get(`next to ${how}`))) }));
+console.log('CHOSE', JSON.stringify({ opening: chose([...get('opening 1'), ...get('opening 2')]), story: chose(['cut', 'dull', 'mixed'].flatMap((how) => get(`next to ${how}`))), idea: chose(twoIdeas) }));
 const summary = { asked, minutes: Math.round((Date.now() - began) / 6000) / 10, memory: `${Math.round(most * 10) / 10} GB` };
 console.log(JSON.stringify(summary));
 write({ summary });

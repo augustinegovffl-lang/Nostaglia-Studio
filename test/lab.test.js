@@ -221,7 +221,7 @@ test('another ending for a finished video: only its last line is different, and 
   const whole = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
   delete whole.later;
   saveProject(whole);
-  tools.setAnswer(JSON.stringify({ ...JSON.parse(SNAIL), endings: ['So he took the finish line home as a scarf.', 'And the ribbon is still his.', whole.scenes.at(-1).narration] }));
+  tools.setAnswer(JSON.stringify({ ...JSON.parse(SNAIL), endings: [whole.scenes.at(-1).narration, `${whole.scenes.at(-2).narration} So he took the finish line home as a scarf.`, whole.scenes[0].narration, 'And the ribbon is still his.'] }));
   const from = comfy.log.length;
   const { id, job } = await startExperiment({ base: whole.id, variable: 'ending', many: 3 });
   const j = await over(job);

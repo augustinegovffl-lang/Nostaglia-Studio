@@ -3,7 +3,8 @@
 // its own work. These are opinions of a small model, so they count as judged and not as measured, and how sure they are is said.
 //
 // Whatever it reads first it likes more, so everything that is compared is asked in both orders. And it says yes to most questions, so it is
-// never asked whether something is good, but which of two it would rather go on with.
+// never asked whether something is good, but which of two it would rather go on with. Whatever it reads last it goes on with: after the lines
+// of a story it writes more of them. So every question stands behind what it is about, once more.
 import { linesOf } from '../own.js';
 import { shapeOf } from '../production/direction.js';
 import { listenerPrompt, readListener } from '../production/screenwriter.js';
@@ -30,7 +31,8 @@ export function heardLines(e) {
 
 // Which of two texts it would rather go on with, asked in both orders: 'a', 'b', or null when it only likes whatever comes first.
 export async function prefers(ask, system, a, b, { name = 'Video', most = 4 } = {}) {
-  const one = async (first, second) => which(await ask({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}`, max_tokens: most, temp: 0 }));
+  const asks = /[^.?!]+\?\s*$/.exec(system)?.[0].trim() ?? 'Which one is it?';
+  const one = async (first, second) => which(await ask({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}\n\n${asks} Answer with one number, 1 or 2.`, max_tokens: most, temp: 0 }));
   const [x, y] = [await one(a, b), await one(b, a)];
   if (x === '1' && y === '2') return 'a';
   if (x === '2' && y === '1') return 'b';
@@ -68,15 +70,15 @@ export async function judgeStory(e, ask, { story = null, test = false, feeling =
 
   if (only.includes('ending') && !test && lines.length > 2) {
     check();
-    const all = lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
-    const ends = yesOrNo(await ask({ system: 'You hear a short story. Is something different at the end than it was at the beginning, because of what happened in between? Answer with one word, yes or no.', user: all, max_tokens: 4, temp: 0 }));
-    const stops = yesOrNo(await ask({ system: 'You hear a short story. Does it just stop in the middle, so that the end is missing? Answer with one word, yes or no.', user: all, max_tokens: 4, temp: 0 }));
+    const about = async (question) => yesOrNo(await ask({ system: `You hear a short story. ${question} Answer with one word, yes or no.`, user: `The story:\n${lines.map((l) => `- ${l}`).join('\n')}\n\n${question} Answer with one word, yes or no.`, max_tokens: 4, temp: 0 }));
+    const ends = await about('Is something different at the end than it was at the beginning, because of what happened in between?');
+    const stops = await about('Does it just stop in the middle, so that the end is missing?');
     // Only when both answers say the same it counts.
     if (ends !== null && stops !== null && ends !== stops) said.ending = { yes: ends, why: ends ? 'something is different at the end' : 'it just stops, and nothing has changed' };
   }
   if (feeling && only.includes('feeling')) {
     check();
-    const left = String(await ask({ system: 'You hear a short story. Which feeling does it leave behind in you? Answer with one word.', user: lines.join('\n'), max_tokens: 6, temp: 0 })).toLowerCase().match(/[a-z]+/)?.[0] ?? null;
+    const left = String(await ask({ system: 'You hear a short story. Which feeling does it leave behind in you? Answer with one word.', user: `The story:\n${lines.join('\n')}\n\nWhich feeling does it leave behind in you? Answer with one word.`, max_tokens: 6, temp: 0 })).toLowerCase().match(/[a-z]+/)?.[0] ?? null;
     said.feeling = left && { wanted: feeling, left, same: sameFeeling(left, feeling) };
   }
   return said;
