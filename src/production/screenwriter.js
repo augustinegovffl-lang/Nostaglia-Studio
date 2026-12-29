@@ -2,6 +2,7 @@
 // Gets the plan and the number of scenes. Gives for every scene its line, what the line does for the story, and how it is said.
 import { FIRST, jobsFor, SHAPES, shapeOf, tellJobs } from './direction.js';
 import { exampleFor } from './examples.js';
+import { namesFor } from './names.js';
 import { planRules, readStory } from './director.js';
 import { jumpsInTime } from './tense.js';
 import { alike, content, fault, howMany, list, plain, shared } from './words.js';
@@ -21,7 +22,7 @@ ${example.answer.replace(/\n\n(?=1\. )/, '\n\nLines:\n')}
 
 Why it works: ${shape.works} Every line happens because of the line before it, so you could put "so" or "but" between them, and never "and then". The last line could not have been guessed.
 
-${planRules({ firstPerson, shape })}
+${planRules({ firstPerson, shape, names: firstPerson || remembers || brief.cast?.length ? [] : namesFor(idea, { quiet: brief.mode === 'cinematic' }) })}
 
 The lines:
 - ${tellJobs(count, shape)}

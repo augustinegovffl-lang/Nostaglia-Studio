@@ -108,6 +108,22 @@ test('the idea decides how a story is built, and two in a row are not built alik
   assert.notEqual(shapeFor('A penguin has his first day as a lifeguard', cartoon, { not: 'three' }), 'three');
 });
 
+test('the question for a story offers a few names, for every idea other ones', () => {
+  const offered = (idea, mode = 'cartoon', assets = []) => {
+    const { options, setup } = startIn({ mode });
+    const { system } = storyPrompt({ idea, count: 8, firstPerson: options.firstPerson, brief: writerBrief(setup, options, assets) });
+    return /Write a name, for example (\w+), (\w+), (\w+) or (\w+), then "="/.exec(system)?.slice(1) ?? [];
+  };
+  const [cat, robot] = ['My cat steals teeth', 'A robot bakes bread'].map((idea) => offered(idea));
+  assert.deepEqual([new Set(cat).size, cat, cat.filter((n) => robot.includes(n))], [4, offered('My cat steals teeth'), []]);
+  assert.equal(offered('My cat steals teeth', 'cinematic').filter((n) => cat.includes(n)).length, 0, 'a quiet film has other names');
+  // Whoever takes a name from the example in the question gets the story back, so none of those may be offered.
+  const taken = Object.keys(SHAPES).flatMap((shape) => [...exampleFor({ shape }).answer.matchAll(/^(?:Who|Also): (\w+)/gm)].map(([, n]) => n));
+  for (let i = 0; i < 300; i += 1) for (const mode of ['cartoon', 'cinematic']) assert.deepEqual(offered(`idea ${i}`, mode).filter((n) => taken.includes(n)), []);
+  assert.deepEqual(offered('My cat steals teeth', 'pov'), [], 'a memory is about my brother, or somebody whom only the writer knows');
+  assert.deepEqual(offered('My cat steals teeth', 'cartoon', [{ kind: 'character', name: 'Mimi', description: 'a white cat' }]), [], 'somebody has chosen who is in it');
+});
+
 test('the writer and the storyboard artist hear only what counts for this kind of video', () => {
   const asked = (mode, shape) => {
     const { options, setup } = startIn({ mode });
