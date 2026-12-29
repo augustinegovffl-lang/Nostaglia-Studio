@@ -212,6 +212,7 @@ export class Someone {
       brow.rotation.z = Math.PI / 2;
       const eye = { s, socket, turn, upper: lid(true), lower: lid(false), brow, spark };
       socket.traverse((m) => { if (m.isMesh) m.name = 'face'; });
+      for (const m of [eye.upper, eye.lower, brow]) m.userData.shuts = true; // what makes an eye look larger or smaller
       return eye;
     });
     // Lips are skin too: by themselves they would be too small to tell what colour a painting gives them.
@@ -221,6 +222,7 @@ export class Someone {
     this.inside = put(ball(1, 20), mat('#2a0c0a', 0.9), [0, -0.098, -0.165], head, [0.03, 0.01, 0.02]);
     this.inside.castShadow = false;
     this.inside.name = 'face';
+    for (const m of [this.lips, this.inside]) m.userData.mouth = true;
     head.add(this.lips);
 
     // ---------- Cap and hair in front ----------

@@ -47,7 +47,7 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-3';
+const DIRECTED = 'opening-4';
 
 // How the video model is made to follow. addon: which file taught it that. guide: what it follows. pictures: how firmly it holds on to the
 // painted pictures on the way. The first picture of a film is always taken exactly as it is. stage: without the video model, the 3D stage
@@ -84,13 +84,11 @@ export function picturesOf(project, me = meetingOf(project)) {
     const fits = rough ? (saved?.versions ?? []).filter((v) => fingerprint(v.of) === fingerprint(of) && has(project, v.file)) : [];
     return { ...moment, of, ready: !!rough, fits, version: fits.find((v) => v.id === saved.now) ?? fits.at(-1) ?? null, stage: rough?.stills[id] ?? null };
   });
-  // The first one that was painted says how everything looks, and the others are matched to it, see matchPictures.
-  let before = 'one sky';
-  for (const id of ORDER) {
-    const p = list.find((x) => x.id === id);
+  // They all meet in the middle in their colours, see matchPictures, so each matched one belongs to these five.
+  const five = fingerprint('the middle', list.map((p) => p.version?.id ?? null));
+  for (const p of list) {
     if (!p.version) continue;
-    before = fingerprint(before, p.version.id);
-    p.matched = `match-${id}-${before}.png`;
+    p.matched = `match-${p.id}-${five}.png`;
     p.file = has(project, p.matched) ? p.matched : p.version.file;
   }
   return list;
@@ -281,7 +279,6 @@ async function paintOne({ look, tell, paint, save, rough, id }) {
     saved.now = best.id;
     while (saved.versions.length > KEEP.versions) fs.rmSync(at(project, saved.versions.shift().file), { force: true });
   });
-  await matchPictures(look());
 }
 // The picture model decides anew every time how red the paint is, how bright the grass and where the clouds are. In the film one picture turns
 // into the next, so the same thing has to look the same in all of them. Made again whenever another version is chosen.

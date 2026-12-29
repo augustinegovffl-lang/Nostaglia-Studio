@@ -183,8 +183,9 @@ test('what a painting has more than the stage is laid on, and only that', async 
   const moments = [{ frame: 6, stage: at('l-stage.png'), painted: at('l-painted.png'), target: at('l-more.png') }];
   const stage = { film: at('l-film.mkv'), flat: at('l-flat.mkv'), width: RW, height: RH, moments };
   await leftOvers({ ...stage, large: { width: w, height: h } });
-  // Four pictures beside each other: what to add, how sure that is, the ground softly, the things up to their edges.
-  const spot = (n, x, y) => [...raw(at('l-more.png'), `crop=8:8:${Math.round((n + x) * w) - 4}:${Math.round(y * h) - 4},scale=1:1:flags=area`).subarray(0, 3)];
+  // Five pictures beside each other: what to add, how sure that is, the ground softly, the things up to their edges, and once more without
+  // the viewer.
+  const spot = (n, x, y, file = 'l-more.png') => [...raw(at(file), `crop=8:8:${Math.round((n + x) * w) - 4}:${Math.round(y * h) - 4},scale=1:1:flags=area`).subarray(0, 3)];
   near(spot(0, 0.1, 0.1), [128, 128, 128], 1, 'nothing is added to the sky');
   near(spot(0, 0.35, 0.45), [126, 126, 126], 6, 'nearly nothing to the car');
   assert.ok(spot(0, 0.5, 0.525)[1] > 180, `but the scratch: ${spot(0, 0.5, 0.525)}`);
@@ -200,6 +201,18 @@ test('what a painting has more than the stage is laid on, and only that', async 
     if (wanted) near(scratched, wanted, 6, 'the scratch');
     else near(scratched, car, 3, 'without the page only the colours come along');
   }
+
+  // The viewer's hand, part 48, is in front of the car, and the painter gave it a dark shadow on the car beside it.
+  const hand = (c, W, H) => `drawbox=${W * 0.45}:${H * 0.45}:${W * 0.1}:${H * 0.12}:${c}:fill`;
+  ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=1`, ...flat.slice(4, 5), `${flat[5]},${hand(code(48), RW, RH)}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-flat-2.mkv'));
+  const rough = layers(STAGE, w, h);
+  ff(...rough.slice(0, 5), `${rough[5]},${hand('0xb06040', w, h)}`, '-frames:v', '1', at('l-stage-2.png'));
+  ff(...painted.slice(0, 5), `${painted[5]},drawbox=${w * 0.38}:${h * 0.45}:${w * 0.07}:${h * 0.12}:0x080204:fill,${hand('0xe0c0a0', w, h)}`, '-frames:v', '1', at('l-painted-2.png'));
+  await leftOvers({ ...stage, flat: at('l-flat-2.mkv'), moments: [{ frame: 6, stage: at('l-stage-2.png'), painted: at('l-painted-2.png'), target: at('l-more-2.png') }], large: { width: w, height: h } });
+  const usual = spot(0, 0.65, 0.65, 'l-more-2.png');
+  near(spot(0, 0.41, 0.51, 'l-more-2.png'), usual, 4, 'no shadow of the hand stays on the car');
+  near(spot(4, 0.5, 0.51, 'l-more-2.png'), usual, 4, 'and behind the hand it goes on as beside it');
+  assert.ok(spot(1, 0.5, 0.51, 'l-more-2.png')[2] > 250 && spot(1, 0.65, 0.65, 'l-more-2.png')[2] < 5, 'and it is known where the hand is');
 });
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);
@@ -213,11 +226,14 @@ test('the same thing gets the same colour in all pictures, and what no other one
   draw('m-s1.png', STAGE, hand('0xb06040'));
   draw('m-p0.png', PAINTED);
   draw('m-p1.png', Object.fromEntries(Object.entries(PAINTED).map(([k, v]) => [k, less(v)])), hand('0x806050'));
-  const changed = await match({ flat: at('m-flat.mkv'), width: 720, height: 1280, pictures: [{ frame: 0, stage: at('m-s0.png'), painted: at('m-p0.png'), target: null }, { frame: 4, stage: at('m-s1.png'), painted: at('m-p1.png'), target: at('m-out.png') }] });
-  assert.ok(changed[0] === 0 && changed[1] > 0.25);
-  near(colourAt(at('m-out.png'), 0, 0.5, 0.5), rgb(PAINTED.car), 4, 'the car');
-  near(colourAt(at('m-out.png'), 0, 0.1, 0.1), rgb(PAINTED.sky), 4, 'the sky');
-  near(colourAt(at('m-out.png'), 0, 0.15, 0.92), rgb('0x806050').map((v) => v * 1.38), 12, 'the hand');
+  const changed = await match({ flat: at('m-flat.mkv'), width: 720, height: 1280, pictures: [{ frame: 0, stage: at('m-s0.png'), painted: at('m-p0.png'), target: at('m-one.png') }, { frame: 4, stage: at('m-s1.png'), painted: at('m-p1.png'), target: at('m-two.png') }] });
+  assert.ok(changed.every((v) => v > 0.1 && v < 0.25), `both change a little: ${changed}`);
+  const half = (hex) => rgb(hex).map((v) => v * 0.85);
+  for (const file of ['m-one.png', 'm-two.png']) {
+    near(colourAt(at(file), 0, 0.5, 0.5), half(PAINTED.car), 4, 'the car in the middle between both');
+    near(colourAt(at(file), 0, 0.1, 0.1), rgb(PAINTED.sky), 4, 'one sky');
+  }
+  near(colourAt(at('m-two.png'), 0, 0.15, 0.92), rgb('0x806050').map((v) => v * 1.2), 12, 'the hand');
 });
 test('every picture gets the sky of the stage in the colours of the painting, without the sun that nobody asked for', async () => {
   const at = (n) => path.join(dir, n);
@@ -332,7 +348,7 @@ test('from the rough film to eight finished seconds', async () => {
   assert.equal(paints.length, 5);
   assert.match(paints[0].prompt, /has just recognized an old friend/);
   assert.match(paints[4].prompt, /looks down at his own feet/);
-  assert.ok(m.pictures.every((p) => /match-/.test(p.url)), 'they are matched to the first one, and all have the same sky');
+  assert.ok(m.pictures.every((p) => /match-/.test(p.url)), 'they are matched to each other, and all have the same sky');
 
   // One of them once more. The others stay, but go by its colours now, and the way back is the same again.
   look = { ...PAINTED, car: '0x204060' };

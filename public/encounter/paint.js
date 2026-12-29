@@ -2,10 +2,12 @@
 // a painting stays on its tree while somebody walks past it, and between two paintings one goes over into the other on the things themselves.
 //
 // What is laid on is not the painting but what it has more than the stage in its colours, see leftOver in src/encounter/grade.js: a picture
-// four times as wide. First what has to be added, as 128 + half of it. Then how much it is to be trusted there, because close to an edge the
-// painting may lie a point or two beside the stage. Then the first one again for path and meadow, but soft: single blades of grass are other
-// ones in every painting, and away from its own moment only the light on them is taken along. Then the first one again for everything else,
-// clean up to its edges. What no painting shows stays grey, so nothing is added.
+// five times as wide. First what has to be added, as 128 + half of it. Then how much it is to be trusted there, because close to an edge the
+// painting may lie a point or two beside the stage: red for what is seen, green for what is behind the viewer's own hands and legs, and blue
+// is how close these are. Then the first one again for path and meadow, but soft: single blades of grass are other ones in every painting,
+// and away from its own moment only the light on them is taken along. Then the first one again for everything else, clean up to its edges.
+// And then once more as if the viewer had no body, so that a hand that moves on leaves no hole in the door behind it. What no painting shows
+// stays grey, so nothing is added.
 import * as THREE from 'three';
 
 const NOTHING = 0.50196; // 128 of 255
@@ -14,7 +16,10 @@ const ENOUGH = 0.0004;
 const OWN = 0.25; // seconds before and after its moment in which a painting is true up to its last edge
 const smooth = (u) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c); };
 
-const glsl = (keys, { moves = false, ground = false, speaks = false, before = '', bend = '' }) => {
+const WIDE = 5; // so many pictures beside each other
+// mine: the viewer's own hands and legs, which are in front of everything else.
+// round: somebody's head and body. Their edges shine in the evening, and that light doesn't turn along with them.
+const glsl = (keys, { moves = false, ground = false, speaks = false, mine = false, round = false, before = '', bend = '' }) => {
   const each = (line) => Array.from({ length: keys }, (_, k) => line(k)).join('\n');
   return {
     vertexShader: `
@@ -45,11 +50,14 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, before = ''
     fragmentShader: `
       ${moves ? each((k) => `varying vec4 at${k};`) : 'varying vec3 at;'}
       varying vec3 here;
-      ${each((k) => `uniform sampler2D picture${k}, deep${k}; uniform mat4 view${k}; uniform vec3 eye${k}; uniform float much${k}, own${k}, edge${k}${speaks ? `, like${k}` : ''};`)}
+      ${each((k) => `uniform sampler2D picture${k}, deep${k}; uniform mat4 view${k}; uniform vec3 eye${k}; uniform float much${k}, own${k}, edge${k}${speaks || round ? `, like${k}` : ''};`)}
       uniform float near, far;
-      vec4 sum = vec4(0.);
+      vec3 colour[${keys}];
+      float weight[${keys}], inner[${keys}];
       // own: how near this is to the moment of the painting, where it is true up to its last edge. edge: how soft its border is here.
-      void lay(sampler2D picture, sampler2D deep, mat4 view, vec3 eye, float much, float own, float edge, float like, vec4 at_) {
+      void lay(int k, sampler2D picture, sampler2D deep, mat4 view, vec3 eye, float much, float own, float edge, float like, vec4 at_) {
+        weight[k] = 0.;
+        inner[k] = 0.;
         vec3 p = at_.xyz;
         vec4 q = view * vec4(p, 1.);
         float facing = ${moves ? 'at_.w' : 'abs(dot(normalize(cross(dFdx(p), dFdy(p)) + 1e-12), normalize(eye - p)))'}; // how much the surface faced the eyes then
@@ -66,22 +74,48 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, before = ''
         float seen = max(1. - smoothstep(1., 2., over / slack), smoothstep(.9, 1., own));
         // Painted from further away than it is seen now, it is less sharp.
         float close = min(1., length(here - cameraPosition) / max(length(p - eye), .01));
-        vec2 at = vec2(clamp(uv.x, .0007, .9993) / 4., clamp(uv.y, .0004, .9996));
+        vec2 at = vec2(clamp(uv.x, .0007, .9993) / ${WIDE}., clamp(uv.y, .0004, .9996));
         vec3 full = texture2D(picture, at).rgb;
-        float sure = texture2D(picture, at + vec2(.25, 0.)).r;
+        vec3 trust = texture2D(picture, at + vec2(${1 / WIDE}, 0.)).rgb;
+        float sure = trust.${mine ? 'r' : 'g'};
+        ${mine ? '' : `// Beside the viewer's hand the painting is only true in its very moment. Then the hand moves on, and what was behind it is plain.
+        own *= mix(1., smoothstep(.96, 1., own), trust.b);`}
         ${ground ? `
-        vec3 soft = texture2D(picture, at + vec2(.5, 0.)).rgb;
-        float sharp = seen * rim * max(own, sure * smoothstep(.45, .85, close));
-        sum += vec4(mix(soft, full, sharp), 1.) * much * mix(.12, 1., close * close) * mix(.25, 1., sure) * exp(-9. * length(max(-inside, 0.)));` : `
-        full = mix(texture2D(picture, at + vec2(.75, 0.)).rgb, full, own);
+        vec3 soft = texture2D(picture, at + vec2(${2 / WIDE}, 0.)).rgb;
+        colour[k] = mix(soft, full, seen * rim * max(own, sure * smoothstep(.45, .85, close)));
+        weight[k] = much * mix(.12, 1., close * close) * mix(.25, 1., sure) * exp(-9. * length(max(-inside, 0.)));
+        inner[k] = 1.;` : `
+        vec3 plain = texture2D(picture, at + vec2(${(mine ? 3 : 4) / WIDE}, 0.)).rgb;
+        ${round ? `// Painted eyes are a little larger than those of the stage. The skin around them only shows that as long as they stay as they are.
+        plain = mix(plain, texture2D(picture, at + vec2(${3 / WIDE}, 0.)).rgb, like * (1. - trust.b));
+        like = 1.;` : ''}
+        full = mix(plain, full, own);
         // What was only seen from the side is smeared, so there is less of it. Eyes and lips are other ones with every look and word, so a
         // painting only fits as long as they are nearly as they were.
-        float amount = max(own, smoothstep(.1, .4, facing) * like);
-        sum += vec4(mix(vec3(${NOTHING}), full, amount), 1.) * much * rim * seen * max(own, max(.02, sure) * max(.05, like) * mix(.12, 1., close * close) * smoothstep(.03, .35, facing));`}
+        float amount = max(own, smoothstep(${round || speaks ? '.22, .6' : '.1, .4'}, facing) * like);
+        colour[k] = mix(vec3(${NOTHING}), full, amount);
+        weight[k] = much * step(1e-5, rim) * seen * max(own, max(.02, sure) * max(.05, like) * mix(.12, 1., close * close) * smoothstep(.03, .35, facing));
+        inner[k] = rim;`}
       }
       void main() {
-        ${each((k) => `lay(picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${speaks ? `like${k}` : '1.'}, ${moves ? `at${k}` : 'vec4(at, 1.)'});`)}
-        gl_FragColor = vec4(mix(vec3(${NOTHING}), sum.rgb / max(sum.a, 1e-6), min(1., sum.a / ${ENOUGH})), 1.);
+        ${each((k) => `lay(${k}, picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${speaks || round ? `like${k}` : '1.'}, ${moves ? `at${k}` : 'vec4(at, 1.)'});`)}
+        float all = 0.;
+        for (int k = 0; k < ${keys}; k++) all += weight[k];
+        // At its border a painting goes over softly into what the others show of this place, or into nothing.
+        float rest = 1., others = .02;
+        for (int k = 0; k < ${keys}; k++) {
+          weight[k] /= max(all, 1e-6);
+          rest -= weight[k] * inner[k];
+          others += weight[k] * pow(inner[k], 8.);
+        }
+        vec3 sum = vec3(0.);
+        float share = 0.;
+        for (int k = 0; k < ${keys}; k++) {
+          float s = weight[k] * inner[k] + rest * weight[k] * pow(inner[k], 8.) / others;
+          sum += colour[k] * s;
+          share += s;
+        }
+        gl_FragColor = vec4(mix(vec3(${NOTHING}), sum + vec3(${NOTHING}) * (1. - share), min(1., all / ${ENOUGH})), 1.);
       }
     `,
   };
@@ -141,13 +175,17 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
   function faceOf(mesh) {
     if (!faces.has(mesh)) faces.set(mesh, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...uniforms, ...Object.fromEntries(keys.map((_, k) => [`like${k}`, { value: 0 }])) }, ...glsl(keys.length, { moves: true, speaks: true }) }));
     const material = faces.get(mesh);
-    const now = isThere(mesh) ? cornersOf(mesh) : null;
-    look.get(mesh).forEach((then, k) => { material.uniforms[`like${k}`].value = now && then ? 1 - smooth((Math.max(...then.map((c, i) => c.distanceTo(now[i]))) - 0.004) / 0.008) : 0; });
+    likeThen(mesh).forEach((like, k) => { material.uniforms[`like${k}`].value = like; });
     return material;
+  }
+  // How much it looks now as it did at the moment of each painting, from 0 to 1.
+  function likeThen(mesh) {
+    const now = isThere(mesh) ? cornersOf(mesh) : null;
+    return look.get(mesh).map((then) => (now && then ? 1 - smooth((Math.max(...then.map((c, i) => c.distanceTo(now[i]))) - 0.004) / 0.008) : 0));
   }
 
   function forget() {
-    for (const k of keys) { k.picture.dispose(); k.target.depthTexture.dispose(); k.target.dispose(); }
+    for (const k of keys) { k.picture.dispose(); for (const target of [k.target, k.behind]) { target.depthTexture.dispose(); target.dispose(); } }
     for (const g of dressed.values()) g.made.dispose();
     for (const m of [...Object.values(materials ?? {}), ...faces.values()]) m.dispose();
     [keys, was, dressed, materials, look, faces] = [[], new Map(), new Map(), null, new Map(), new Map()];
@@ -162,12 +200,16 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
       picture.minFilter = THREE.LinearFilter; // smaller copies would mix the four pictures at their edges
       picture.generateMipmaps = false;
       picture.needsUpdate = true;
-      const [w, h] = [Math.round(images[k].width / 4), images[k].height];
-      const target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true });
-      target.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-      return { at, picture, target };
+      const [w, h] = [Math.round(images[k].width / WIDE), images[k].height];
+      const [target, behind] = [0, 1].map(() => {
+        const made = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true });
+        made.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+        return made;
+      });
+      return { at, picture, target, behind }; // behind: how far away everything is without the viewer's own body
     });
     const v = new THREE.Vector3();
+    const body = {};
     for (const [k, key] of keys.entries()) {
       put(key.at);
       scene.updateMatrixWorld(true);
@@ -188,16 +230,21 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
           was.get(mesh)[k] = new THREE.BufferAttribute(facingOf(places, mesh.geometry, key.eye), 4);
           if (mesh.name === 'face') look.set(mesh, [...(look.get(mesh) ?? []), there ? cornersOf(mesh) : null]);
         }
-        r.setRenderTarget(key.target);
-        r.clear();
-        r.render(scene, camera);
+        for (const target of [key.target, key.behind]) {
+          if (target === key.behind) for (const [mesh, name] of whose()) if (name === 'viewer') set(mesh, 'visible', false);
+          r.setRenderTarget(target);
+          r.clear();
+          r.render(scene, camera);
+        }
         r.setRenderTarget(null);
       });
-      Object.assign(uniforms, { [`picture${k}`]: { value: key.picture }, [`deep${k}`]: { value: key.target.depthTexture }, [`view${k}`]: { value: key.view }, [`eye${k}`]: { value: key.eye }, [`much${k}`]: { value: 0 }, [`own${k}`]: { value: 0 }, [`edge${k}`]: { value: 0.1 } });
+      body[`deep${k}`] = { value: key.target.depthTexture };
+      Object.assign(uniforms, { [`picture${k}`]: { value: key.picture }, [`deep${k}`]: { value: key.behind.depthTexture }, [`view${k}`]: { value: key.view }, [`eye${k}`]: { value: key.eye }, [`much${k}`]: { value: 0 }, [`own${k}`]: { value: 0 }, [`edge${k}`]: { value: 0.1 } });
     }
     Object.assign(uniforms, { near: { value: camera.near }, far: { value: camera.far } });
     const material = (how, more = {}) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...uniforms, ...more }, ...glsl(keys.length, how) });
-    materials = { things: material({ moves: true }), ground: material({ ground: true }), grass: material({ ground: true, before: land.wind.words, bend: land.wind.bend }, land.wind.uniforms) };
+    const open = Object.fromEntries(keys.map((_, k) => [`like${k}`, { value: 0 }])); // the eyes, for the skin around them
+    materials = { things: material({ moves: true }), someone: material({ moves: true, round: true }, open), viewer: material({ moves: true, mine: true }, body), ground: material({ ground: true }), grass: material({ ground: true, before: land.wind.words, bend: land.wind.bend }, land.wind.uniforms) };
   }
 
   // The same mesh with the places from then. The mouth is a new geometry for every face, so it is looked at each time.
@@ -225,7 +272,7 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
       const moved = movedSince(keys[k]);
       uniforms[`much${k}`].value = Math.max(ALWAYS, k === a ? 1 - s : k === b ? s : 0);
       uniforms[`own${k}`].value = (1 - smooth(Math.abs(t - keys[k].at) / OWN)) * (1 - smooth(moved / 0.03));
-      uniforms[`edge${k}`].value = Math.min(0.12, Math.max(0.001, moved * 1.5));
+      uniforms[`edge${k}`].value = Math.min(0.16, Math.max(0.001, moved * 2));
     }
   }
   // How far the view has moved since then, as a part of the picture.
@@ -248,10 +295,12 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
     camera.clearViewOffset();
     camera.updateMatrixWorld();
     weigh(t);
+    const lids = [...look.keys()].filter((mesh) => mesh.userData.shuts).map(likeThen);
+    keys.forEach((_, k) => { materials.someone.uniforms[`like${k}`].value = lids.length ? Math.min(...lids.map((l) => l[k])) : 1; });
     only((set) => {
       for (const [mesh, name] of whose()) {
         if (clear([mesh.material].flat()[0])) { set(mesh, 'visible', false); continue; }
-        const made = name === 'land' ? materials[mesh.name === 'grass' ? 'grass' : 'ground'] : mesh.name === 'face' ? faceOf(mesh) : materials.things;
+        const made = name === 'land' ? materials[mesh.name === 'grass' ? 'grass' : 'ground'] : mesh.name === 'face' ? faceOf(mesh) : materials[name] ?? materials.things;
         set(mesh, 'material', Array.isArray(mesh.material) ? mesh.material.map(() => made) : made);
         if (name !== 'land') set(mesh, 'geometry', withPlaces(mesh));
       }

@@ -64,7 +64,8 @@ const flatOf = (tint) =>
     fragmentShader: 'uniform vec3 tint; void main() { gl_FragColor = vec4(tint, 1.); }',
   });
 // The number of a part as a colour, far enough from the others to be told apart. The server reads it with partOf in src/encounter/grade.js.
-const numbered = (n) => new THREE.Vector3(((n & 7) * 32 + 16) / 255, ((n >> 3) * 32 + 16) / 255, 0);
+const numbered = (n, blue = 0) => new THREE.Vector3(((n & 7) * 32 + 16) / 255, ((n >> 3) * 32 + 16) / 255, blue / 255);
+const [EYES, MOUTH] = [64, 88]; // blue on what moves in a face, so that the skin around it can be told from it. Glass gives far more.
 export const WHO = { land: 1, car: 2, someone: 3, viewer: 4, can: 5 };
 // Which numbers the parts of each of them get. The server goes by SOMEONE in src/encounter/grade.js.
 const FROM = { car: [4, 19], someone: [20, 47], viewer: [48, 55], can: [56, 62] };
@@ -297,8 +298,10 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
         const key = `${name} ${m.name || m.uuid}`;
         const [first, last] = FROM[name];
         const many = (mine[name] ??= new Map());
-        if (!many.has(key)) many.set(key, flatOf(numbered(Math.min(last, first + many.size))));
-        return many.get(key);
+        if (!many.has(key)) many.set(key, { n: Math.min(last, first + many.size) });
+        const part = many.get(key);
+        const blue = mesh.name === 'face' ? (mesh.userData.mouth ? MOUTH : EYES) : 0;
+        return (part[blue] ??= flatOf(numbered(part.n, blue)));
       };
     },
   };
