@@ -327,12 +327,16 @@ export function ownHands(visual, who = []) {
   const both = mine.some((m) => /^\S* (?:hand|fist)s\b/.test(m) || /^(other|second) /.test(m) || /\bin the other\b(?! \p{L})/u.test(m)) || (mine.some((m) => m.startsWith('left ')) && mine.some((m) => m.startsWith('right ')));
   return both ? 2 : 1;
 }
+const LEGS = /\b(shoes?|boots?|sneakers?|slippers?|sandals|feet|foot|legs?|trousers|socks?)\b/i;
+const MY_LEGS = new RegExp(`\\bmy\\b[^.!?]*${LEGS.source}`, 'i');
 // sleeve: what the viewer wears in this story, see sleeveOf in production/planner.js. Without a plan it is only some sleeve.
 function pointOfView(options, visual, who, sleeve) {
   if (!options.firstPerson) return '';
   // Half-seen hands come out misshapen, so they are shown clearly or not named at all. After "the viewer's legs are never seen", two knees
   // stood in the picture.
   const count = ownHands(visual, who);
+  // Told whose eyes these are, the picture model made the shoes of somebody else, under a blanket, the viewer's own, or added those as well.
+  if (!count && who?.length === 0 && LEGS.test(visual) && !MY_LEGS.test(visual)) return '';
   if (count && sleeve) {
     const worn = sleeve === BARE ? (count === 1 ? 'a bare forearm' : 'bare forearms') : `${sleeve} at ${count === 1 ? 'the' : 'each'} wrist`;
     const [come, are] = count === 1 ? ['hand comes', 'a real, photographed hand'] : ['two hands come', 'real, photographed hands'];

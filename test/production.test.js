@@ -450,6 +450,15 @@ test('in a first-person picture, only the hands of the viewer count as theirs', 
   for (const text of ['I hold a fan of cards in my two small hands.', 'My left hand holds the bowl and my right hand the spoon.', 'One hand holds the rope, my other hand the lamp.', 'A bucket in one hand and a spade in the other.']) assert.match(words(text), /viewer's own hands are in .* and sleeves at the wrists\./, text);
 });
 
+// Two black shoes under the edge of a blanket became the viewer's own legs, or were there twice.
+test('when only the shoes of somebody else are seen, the picture AI is not told whose eyes these are', async () => {
+  const { picturePrompt } = await import('../src/storyboard.js');
+  const words = (visual, who = []) => picturePrompt({ visual, plan: { who, things: [] } }, { kind: 'idea', look: 'film', firstPerson: true });
+  for (const text of ['Under the edge of a blanket stand two big black shoes.', 'Grandpa\'s old boots stand beside the back door.', 'The ends of grey trousers can be seen under the curtain. My sister\'s laugh is everywhere.']) assert.ok(!/First-person view/.test(words(text)), text);
+  for (const text of ['My two small bare feet are stretched out towards the television.', 'My small hand ties the laces of the old boots.', 'The old red phone stands on its table.']) assert.match(words(text), /^First-person view/, text);
+  assert.match(words('Tim wears one white shoe and one grey sock.', ['Tim']), /^First-person view/, 'with somebody whole in it, it is never mistaken');
+});
+
 // "a boy in a blue suit and a lady in a" was all that was left of a photograph with three people.
 test('nothing in a finished story is too long, and what is too long is never cut in the middle of a word', async () => {
   const { READY_PLANS } = await import('../src/production/ready.js');

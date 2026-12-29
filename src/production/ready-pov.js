@@ -339,7 +339,7 @@ Feeling: like a secret, then quiet, and then very warm
         {
           line: 3, place: 'inside the fort', who: [],
           things: [{ what: 'two big black leather shoes', where: 'on the brown carpet, right behind the edge of the striped blanket' }],
-          start: 'I look out from the floor of the fort, under the edge of a striped blanket. Right in front of me, two big black leather shoes and the ends of dark grey trousers stand on the brown carpet outside.',
+          start: 'A striped blanket hangs down like a curtain from the top of the picture. Under its lower edge, on the brown carpet right behind it, stand the two big black leather shoes of a grown man who waits on the other side of the blanket, and only the ends of his dark grey trousers can be seen above them.',
           action: 'One of the two big black shoes taps softly on the carpet.', end: 'Both black shoes stand still and wait.',
           size: 'close', camera: 'still', why: 'we only ever saw his shoes from down there', feeling: '', sound: 'slow footsteps',
         },
