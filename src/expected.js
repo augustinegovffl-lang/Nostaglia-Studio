@@ -78,10 +78,11 @@ function ownIn(project, scene) {
   const rest = cast.reduce((t, u) => t.replace(nameIn(u.name), ' '), text);
   const others = named(rest).filter(({ looks }) => another(looks, rest) || !(kinds.includes(kindOf(looks)) || (kinds.includes(null) && kindOf(looks) === 'person')));
   const theirs = theirPicture(project, scene);
-  const things = theirs?.asIs ? [] : cast.filter((u) => u.type !== 'character').slice(0, FEW).map((u) => [yours(u.name), u]);
+  // Without a picture of a thing nobody could tell whether its words are understood, so it isn't looked for.
+  const things = theirs?.asIs ? [] : cast.filter((u) => u.type !== 'character' && u.pictures?.length).slice(0, FEW).map((u) => [yours(u.name), u]);
   const [one] = who;
   // A photo of a real person becomes a made-up character, who looks different on purpose.
-  const real = one && project.uses.find((u) => u.name === one.name)?.person;
+  const { person: real, pictures = [] } = project.uses.find((u) => u.name === one?.name) ?? {};
   const media = (file) => path.join(mediaDir(project.id), file);
   const people = theirs || MANY.test(text) || who.some((p) => howManyAre(p.name, p.looks)) ? null : [...who, ...others];
   return {
@@ -89,6 +90,6 @@ function ownIn(project, scene) {
     things: things.map(([name]) => name),
     own: Object.fromEntries(things.map(([name, u]) => [name, { says: wordsFor(u), picture: media(u.pictures[0]) }])),
     loose: false,
-    alone: one && who.length === 1 && !others.length && !real && !theirs?.asIs && !theirs?.face && [null, 'person'].includes(one.kind) ? { name: one.name, model: project.uses.find((u) => u.name === one.name).pictures.map(media), own: true } : null,
+    alone: one && who.length === 1 && !others.length && !real && !theirs?.asIs && !theirs?.face && [null, 'person'].includes(one.kind) ? { name: one.name, ...(pictures.length > 0 && { model: pictures.map(media), own: true }) } : null,
   };
 }

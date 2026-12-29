@@ -59,6 +59,8 @@ test('in the scene editor the library and the words of a scene say who should be
   assert.equal(named(who([MOSS], 'An empty bench in the rain.')), 'Moss', 'the main character is in every scene');
   assert.equal(named(who([MOSS], 'An empty bench in the rain.', { direct: { who: 'nobody' } })), '', 'unless somebody said that nobody is');
   assert.equal(who([{ ...ELIAS, person: true }], 'Elias stands there.').alone, null, 'whoever was made out of a photo looks different on purpose');
+  const bare = who([{ ...MOSS, pictures: [] }, { ...BETSY, pictures: [] }], 'Moss sits on a bench, and Betsy stands behind Moss.');
+  assert.deepEqual([named(bare), bare.things, bare.own, bare.alone], ['Moss', [], {}, { name: 'Moss' }], 'without a picture there is nothing to compare with');
 });
 test('somebody\'s own thing is looked for in words that others know too', () => {
   const words = (name, description) => wordsFor({ name, description });

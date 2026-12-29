@@ -311,12 +311,13 @@ function lookClosely(project, scene, i) {
 const ownIn = (project, scene) => (project.options.kind === 'nostalgia' ? usedIn(project, scene) : isScenes(project.options) ? castOf(project, scene) : []);
 // The same for a scene without a plan, in which somebody's own characters are.
 function ownClosely(project, scene) {
-  const own = ownIn(project, scene).filter((u) => !['place', 'style'].includes(u.type)).map((u) => u.name);
-  if (!own.length) return [];
+  const theirs = ownIn(project, scene).filter((u) => !['place', 'style'].includes(u.type));
+  if (!theirs.length) return [];
+  const own = theirs.filter((u) => u.pictures?.length).map((u) => u.name);
   const { people } = expectedIn(project, scene);
   return [
     people && (people.length ? `${onceEach(people.map((p) => p.name)).replace(/\.$/, '')}, and nobody else.` : 'Nobody is in it.'),
-    `${sentence(list(own)).replace(/\.$/, '')} ${own.length > 1 ? 'look' : 'looks'} the same as in your ${own.length > 1 ? 'pictures' : 'picture'}.`,
+    own.length > 0 && `${sentence(list(own)).replace(/\.$/, '')} ${own.length > 1 ? 'look' : 'looks'} the same as in your ${own.length > 1 ? 'pictures' : 'picture'}.`,
   ].filter(Boolean);
 }
 // The pictures that a scene should look like: its star or its hero, its other characters and its place.
