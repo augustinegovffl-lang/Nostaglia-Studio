@@ -75,6 +75,17 @@ test('Without the add-on a scene says so, and nothing is fetched', async () => {
   assert.equal(body.motions.length, 11);
 });
 
+test('The Lab compares how a movement is given, and changes nothing else', async () => {
+  const { applyChange, choicesFor, differences, whyNotVary } = await import('../src/lab/variables.js');
+  const project = { options: { kind: 'scenes', look: 'real' }, scenes: [{ id: 'a', motion: 'x', visual: 'y', durationSec: 5, guide: { id: 'walk', way: 'real', much: 1 } }, { id: 'b', motion: 'x', visual: 'y', durationSec: 5 }] };
+  const [now, words] = choicesFor('guide', project);
+  assert.deepEqual([now.label, words.label], ['Shown as a rough 3D film', 'Only words']);
+  const other = applyChange(structuredClone(project), words.change);
+  assert.equal(differences(project, other).length, 1);
+  assert.deepEqual([other.scenes[0].guide.way, other.scenes[1].guide], ['words', undefined]);
+  assert.match(whyNotVary('guide', { ...project, scenes: [project.scenes[1]] }), /follow a movement/);
+});
+
 test('What worked is counted for every way', () => {
   keepWorked({ clip: 'a', motion: 'reach', way: 'depth', score: 0.8 });
   keepWorked({ clip: 'b', motion: 'reach', way: 'depth', score: 0.6, liked: true });
