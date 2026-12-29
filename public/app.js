@@ -1312,19 +1312,18 @@ const composer = composerPage($('#composer'), {
 });
 async function newComposite(what = {}) {
   await flushSave();
-  const made = await api('/api/composites', { method: 'POST', body: { title: 'My own scene', ...what } });
+  const made = await api('/api/composites', { method: 'POST', body: { title: 'My own scene', again: true, ...what } });
   await openProject(made.id);
 }
-$('#new-composite').addEventListener('click', safely(() => newComposite()));
 $('#shelf-open').addEventListener('click', safely(() => shelf.open()));
-// guide: the movement that its first scene follows, or null.
+// guide: the movement that its first scene follows, or null. again: an empty one that nobody has touched is opened instead of one more.
 const newScenes = safely(async (guide = null) => {
-  const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, options: { kind: 'scenes' } } });
+  const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, again: true, options: { kind: 'scenes' } } });
   if (guide) await api(`/api/projects/${created.id}`, { method: 'PUT', body: { scenes: created.scenes.map((s, i) => (i ? s : { ...s, guide })) } });
   await openProject(created.id);
 });
-$('#new-scenes').addEventListener('click', () => newScenes());
-for (const id of ['#move-open', '#new-move']) $(id).addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: () => shelf.open() }));
+// One button for the three ways to animate: with one's own files, with the video AI, or both.
+$('#animate').addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: safely(() => newComposite()) }));
 
 // ---------- One shot ----------
 const NAMES = {
