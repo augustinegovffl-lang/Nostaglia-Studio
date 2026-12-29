@@ -42,11 +42,12 @@ export function result() {
   return last?.exam === EXAM && last.who === writer() ? last : null;
 }
 // Gives the result, and takes the test first when there is none. Null from a writer that can't say how sure it is. No story is asked about twice, so
-// after somebody has judged another one only that one is new.
+// after somebody has judged another one only that one is new, and a test that was interrupted goes on where it was.
 export async function takeExam(ask, { check = () => {}, say = () => {} } = {}) {
   const before = result();
   const stories = storiesNow();
-  const had = new Map((before?.answers ?? []).map((a) => [a.id, a]));
+  const half = setting('exam-half');
+  const had = new Map((before?.answers ?? (half?.exam === EXAM && half.who === writer() ? half.answers : [])).map((a) => [a.id, a]));
   if (before && stories.length === had.size && stories.every((s) => had.get(s.id)?.good === s.good)) return before;
   const answers = [];
   for (const [n, { id, good, times, lines }] of stories.entries()) {
@@ -54,7 +55,9 @@ export async function takeExam(ask, { check = () => {}, say = () => {} } = {}) {
     const sure = had.get(id)?.sure ?? await askAbout(ask, lines, { check });
     if (!sure) return null;
     answers.push({ id, good, ...(times && { times }), sure });
+    if (!before && !had.has(id)) setSetting('exam-half', { exam: EXAM, who: writer(), answers });
   }
+  if (!before) setSetting('exam-half', null);
   const { right, ...learned } = learnFrom(answers);
   return setSetting('exam', { exam: EXAM, who: writer(), at: now(), ...learned, answers: answers.map((a, i) => ({ ...a, right: right[i] })) });
 }

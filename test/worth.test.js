@@ -61,9 +61,13 @@ test('Gemma takes its test once on every Mac, and its opinion counts as much as 
   assert.equal(await takeExam(async ({ which }) => (which ? null : 'Yes')), null);
   assert.equal(setting('exam'), null, 'a writer that can\'t say how sure it is has not taken it');
 
+  // The app is closed in the middle of it. Then it goes on with the story that it was at.
   const [asked, said] = [[], []];
+  await assert.rejects(takeExam(knows(0, asked), { say: (text) => said.push(text), check: () => { if (asked.length === 31) throw new Error('stop'); } }), /stop/);
+  assert.equal(result(), null);
   const marks = await takeExam(knows(0, asked), { say: (text) => said.push(text) });
-  assert.deepEqual([asked.length, said.length, said[0]], [81, 27, 'Gemma takes a test first, story 1 of 27. That happens only once']);
+  assert.deepEqual([asked.length, said.length, said[0], said[11]], [82, 28, 'Gemma takes a test first, story 1 of 27. That happens only once', said[10]]);
+  assert.equal(setting('exam-half'), null);
   assert.deepEqual([Object.keys(marks.rules), marks.counted], [['list', 'because'], { found: 10, bad: 10, wrong: 0, good: 17 }]);
   const asks = [];
   const flat = await wouldWatch(knows(0, asks), stories.find((s) => !s.good).lines);
