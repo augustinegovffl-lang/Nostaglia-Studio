@@ -1,0 +1,144 @@
+// From a scene of somebody's own files to clips of the video model. The app draws the pictures between which it films, exactly as they are in the
+// scene, and says in words what happens, see words.js. What comes out is an ordinary video of the scene editor, so everything that can be done with
+// one of those can be done with it as well: the review, one clip once more, another movement.
+//
+// The scene that it was made from is never touched, because this only ever works on a copy.
+import fs from 'node:fs';
+import path from 'node:path';
+import { cleanScene } from '../../public/composite/plan.js';
+import { secondsOf, stillAt } from '../composite/film.js';
+import { listProfiles, useProfile } from '../library.js';
+import { lookAtPicture } from '../look.js';
+import { mediaDir, mediaOf, speechKey } from '../media.js';
+import { startIn } from '../modes.js';
+import { cleanFrame, setBase } from '../scene-maker.js';
+import { asReference } from '../shelf.js';
+import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
+import { inWords } from './words.js';
+
+const round = (n) => Math.round(n * 100) / 100;
+const short = (id) => id.replaceAll('-', '').slice(0, 8);
+
+// ---------- How long ----------
+// A clip can only be so long, so a longer scene becomes several that go on from each other: [{ from, to }].
+export const cutIn = (seconds, most = LIMITS.maxDuration) => { const n = Math.max(1, Math.ceil(seconds / most - 0.02)); return Array.from({ length: n }, (_, i) => ({ from: round((seconds * i) / n), to: round((seconds * (i + 1)) / n) })); };
+// Leaves only the first seconds of a video of own files. A walk of the viewer goes on at the same speed, and not the whole way in less time.
+const LEAST = 2; // seconds: less of a scene than that is no scene
+export function shorten(project, seconds) {
+  let left = seconds;
+  const keeps = [];
+  for (const s of project.scenes) {
+    const long = secondsOf(s);
+    if (left < LEAST && keeps.length) break;
+    if (long > left + 0.05) {
+      const c = cleanScene(s.composite);
+      const { camera } = c;
+      const go = camera.go ?? { walk: 1.5, push: 1 }[camera.kind];
+      if (go !== undefined) camera.go = round((go * left) / long);
+      if (camera.kind === 'turn') camera.b = round((camera.a ?? -8) + (((camera.b ?? 8) - (camera.a ?? -8)) * left) / long);
+      s.composite = cleanScene({ ...c, seconds: left });
+      s.durationSec = left;
+    }
+    keeps.push(s);
+    left = round(left - secondsOf(s));
+  }
+  if (keeps.length < project.scenes.length) project.later = project.scenes.slice(keeps.length);
+  project.scenes = keeps;
+  return project;
+}
+
+// ---------- What it needs ----------
+const profilesIn = (project) => { const all = new Map(listProfiles().map((p) => [p.id, p])); return [...new Set(project.scenes.flatMap((s) => (s.composite?.things ?? []).map((t) => t.asset)))].map((asset) => ({ asset, profile: all.get(project.kit?.[asset]?.from?.id) })).filter((x) => x.profile); };
+export const realIn = (project) => profilesIn(project).find((x) => x.profile.person)?.profile ?? null;
+const placeOf = (project, scene) => { const from = project.kit?.[scene.composite.background.asset]?.from; const p = from && listProfiles().find((x) => x.id === from.id); return p ? p.description || p.name : ''; };
+
+// Every clip that the video model will film: [{ scene, from, to, first, last, words }]. first and last: the files of its two pictures.
+function partsOf(project) {
+  const described = Object.fromEntries(listProfiles().map((p) => [p.id, p.description]));
+  return project.scenes.flatMap((s) => {
+    const c = cleanScene(s.composite);
+    return cutIn(c.seconds).map(({ from, to }, i, all) => ({ scene: s.id, n: i, of: all.length, from, to, first: `whole-${short(s.id)}-${i}.png`, last: `whole-${short(s.id)}-${i + 1}.png`, words: inWords(project, c, { from, to, described, place: placeOf(project, s) }) }));
+  });
+}
+// Draws the pictures, and brings along how everybody looks. It is kept with the video until that is turned into one for the video model. This needs
+// the whole Mac, so whoever calls it has waited for their turn, see takeTurn in runs.js. made: somebody has said that nobody in it is a real person.
+export async function prepare(project, { check = () => {}, say = () => {}, made = false } = {}) {
+  const dir = mediaDir(project.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const parts = partsOf(project);
+  const faces = {};
+  const wanted = [...new Map(parts.flatMap((p) => [[p.first, { scene: p.scene, at: p.from }], [p.last, { scene: p.scene, at: p.to }]]))];
+  for (const [i, [file, { scene, at }]] of wanted.entries()) {
+    check();
+    say(`Drawing picture ${i + 1} of ${wanted.length} for the video AI`);
+    if (!fs.existsSync(path.join(dir, file))) {
+      // Whoever stops it in the middle of a picture leaves no half of one behind.
+      const half = path.join(dir, `half-${file}`);
+      await stillAt(project, at, half, { sceneId: scene, check });
+      fs.renameSync(half, path.join(dir, file));
+    }
+    // When nobody can look at the picture, it counts as one of somebody real, to be on the safe side.
+    faces[file] = (await lookAtPicture(path.join(dir, file)))?.face !== false;
+  }
+  // How everybody looks: the pictures of the library, or one out of the file that stands in the scene.
+  const holder = { id: project.id, uses: [] };
+  for (const { asset, profile } of profilesIn(project)) {
+    if (holder.uses.some((u) => u.id === profile.id)) continue;
+    if (profile.pictures.length) { useProfile(holder, profile.id); continue; }
+    const file = `own-${asset}.png`;
+    try { await asReference(profile.id, asset, path.join(dir, file)); } catch (err) { if (!err.status) console.error(err); continue; } // a 3D file that nobody has opened yet has no picture
+    const { id, type, name, description, person, drawn, size } = profile;
+    holder.uses.push({ id, type, name, description, ...(person && { person }), ...(drawn && { drawn }), ...(size && { size }), pictures: [file] });
+  }
+  project.animate = { parts, faces, uses: holder.uses, made };
+  return project.animate;
+}
+
+// ---------- Into a video of the scene editor ----------
+// way: 'ai' begins with the first picture and is told the rest in words. 'hybrid' has to end every clip on the picture in which everybody stands
+// where the scene says. dry: only what would be different, without touching a file.
+export function letTheAi(project, way, { dry = false } = {}) {
+  if (!isComposite(project.options)) return project;
+  const { parts, faces, uses, made } = project.animate ?? { parts: partsOf(project), faces: {}, uses: [], made: false };
+  const old = new Map(project.scenes.map((s) => [s.id, s]));
+  const spoke = project.media ?? {};
+  const { options, setup } = startIn({ mode: 'scenes', options: { kind: 'scenes', look: 'real' } });
+  const { voice, captions, pitch } = project.options;
+  // The pictures come out of one scene, so nothing about their light has to be evened out, and no other camera is laid over it.
+  project.options = sanitizeOptions({ ...options, voice, captions, pitch, even: false, sway: 'none', finish: false });
+  Object.assign(project, { mode: 'scenes', setup, media: {}, uses, animated: way });
+  project.scenes = sanitizeScenes(parts.map((p) => {
+    const s = old.get(p.scene);
+    const says = s.sayAt ?? 0.5;
+    const speaks = s.narration?.trim() && says >= p.from && (says < p.to || p.n === p.of - 1);
+    return {
+      id: p.n ? undefined : s.id, title: p.n ? `${s.title}, part ${p.n + 1}` : s.title, narration: speaks ? s.narration : '', ...(speaks && { sayAt: round(says - p.from) }), say: s.say,
+      visual: p.words.visual, motion: p.words.motion, direct: p.words.direct, durationSec: round(p.to - p.from), start: p.n ? 'follow' : 'mine', ...(way === 'hybrid' && { end: 'mine' }),
+      // A clip of the video model has a sound of its own, and a drawn scene has none.
+      edit: { ...s.edit, sound: 'off' },
+    };
+  }));
+  delete project.animate;
+  delete project.kit;
+  if (dry) return project;
+  const dir = mediaDir(project.id);
+  project.scenes.forEach((scene, i) => {
+    const p = parts[i];
+    const m = mediaOf(project, scene.id);
+    if (!p.n) {
+      const crop = p.first.replace('whole-', 'base-');
+      fs.copyFileSync(path.join(dir, p.first), path.join(dir, crop));
+      setBase(project, scene, { whole: p.first, crop, frame: cleanFrame(), face: faces[p.first] !== false, ...(made && { made: true }) });
+    }
+    if (way === 'hybrid') {
+      const file = p.last.replace('whole-', 'goal-');
+      fs.copyFileSync(path.join(dir, p.last), path.join(dir, file));
+      m.goal = { file, face: faces[p.last] !== false, ...(made && { made: true }) };
+    }
+    // What was said for the scene is said by the same recording here.
+    const { speech, recording } = spoke[p.scene] ?? {};
+    if (scene.narration && recording) m.recording = recording;
+    if (scene.narration && speech) m.speech = { ...speech, key: speechKey(project, scene) };
+  });
+  return project;
+}

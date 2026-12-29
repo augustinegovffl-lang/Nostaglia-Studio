@@ -384,7 +384,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
         picture += `[b${n}];[b${n}][${add('-i', w.file)}:v]overlay=0:0:enable='gte(t,${w.start.toFixed(3)})*lt(t,${w.end.toFixed(3)})'`;
       });
       const filters = [`${picture},trim=duration=${seconds},${[...fades, NEWER].join(',')}[v]`];
-      const natural = clip.audio ? '0:a' : `${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a`;
+      const natural = clip.audio && !shot.mute ? '0:a' : `${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a`;
       const flowsOn = !!shots[i + 1]?.after;
       const fadeOut = clip.audio && !flowsOn ? `,afade=t=out:st=${Math.max(0, Math.min(clip.seconds, seconds) - 0.08).toFixed(3)}:d=0.08` : '';
       filters.push(`[${natural}]aresample=48000,aformat=channel_layouts=stereo,volume=${speech ? 0.3 : 0.9}${skip ? `,atrim=start=${skip.toFixed(4)},asetpts=PTS-STARTPTS` : ''},afade=t=in:d=${shot.after ? '0.6:curve=qsin' : 0.05}${fadeOut},apad,atrim=duration=${seconds}[n]`);

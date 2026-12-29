@@ -1,0 +1,167 @@
+// A scene that somebody has put together from their own files, told in words, so that the video model can film it. Everything that is said here is
+// read off from where everything stands and how it goes, see public/composite/plan.js. Nothing is made up, and what the app doesn't know, such as the
+// look on a face in a flat picture, is left to the picture: "as in the first picture".
+//
+// It gives what the scene editor needs for a scene, see src/direct.js: visual (the first picture, with the names of the library), motion (what
+// happens, in words that a video model knows) and direct (how it is acted, and what the viewer does).
+import { facingAt, seenAt, thingAt, toPictureFrom, highAt, eyesAt } from '../../public/composite/moves.js';
+import { cleanDirect } from '../../public/scene-words.js';
+
+const ASPECT = 9 / 16;
+const WENT = 0.3; // metres: whoever goes less than that stays where they are
+const TALL = 1.35; // metres a second for each metre that somebody is tall: faster than that nobody walks, see check.js
+
+const kindOf = (kit, thing) => kit?.[thing.asset]?.from?.type ?? 'prop';
+export const nameOf = (kit, thing) => kit?.[thing.asset]?.from?.name ?? thing.name;
+const capital = (t) => t[0].toUpperCase() + t.slice(1);
+
+// ---------- What somebody does ----------
+// What a movement of a 3D file is called says what it shows, when it is one of these. Anything else, such as "Take 001", says nothing.
+//   [the name, what is said about it, the choice of the scene editor that means the same]
+const DOES = [
+  [/\bwav(e|es|ing)\b/i, 'waves with one hand', 'wave'], [/\bnod/i, 'nods slowly', 'nod'], [/\breach/i, 'reaches one hand out towards the camera', 'reach'], [/\bpoint/i, 'points at something further away', 'points'],
+  [/\bjump/i, 'jumps', 'jumps'], [/\bkneel|crouch/i, 'kneels down', null], [/\bdanc/i, 'dances', null], [/\bclap/i, 'claps', null], [/\bbow(s|ing)?\b/i, 'bows', null], [/\bcheer/i, 'cheers with both arms up', null],
+  [/\bsteering wheel|\bdriv(e|es|ing)\b/i, 'sits with both hands on the steering wheel', 'sits there'], [/\bsit/i, 'sits there and breathes', 'sits there'], [/\bsleep|\blying|\blies\b/i, 'lies there and breathes', 'sits there'],
+];
+const doing = (label) => DOES.find(([is]) => is.test(label ?? '')) ?? null;
+const RUNS = /\brun|jog|sprint/i;
+// The part of its acts that counts at a moment: what it does from the beginning, and what it was told to do later.
+const actsAt = (thing, t) => ({ ...thing.acts, ...(thing.acts?.then ?? []).filter((k) => k.t <= t + 1e-6).reduce((all, k) => ({ ...all, ...k }), {}) });
+const labelOf = (kit, thing, clip) => kit?.[thing.asset]?.figure?.clips?.find((c) => c.name === clip)?.label ?? clip;
+// A feeling out of a 3D file as the scene editor calls it.
+const FEELS = { happy: 'happy', sad: 'sad', surprised: 'surprised', scared: 'worried' };
+function feelingAt(thing, t) {
+  const [top] = Object.entries(actsAt(thing, t).feeling ?? {}).filter(([, much]) => much > 0.25).sort((a, b) => b[1] - a[1]);
+  return FEELS[top?.[0]] ?? 'same';
+}
+
+// ---------- Where somebody goes ----------
+// The way of a thing during a part of the scene, seen by the viewer who stands there: { side, far, long, speed, starts, stops }.
+function wayOf(thing, from, to) {
+  const [a, b] = [thingAt(thing, from), thingAt(thing, to)];
+  const [side, far] = [b.side - a.side, b.far - a.far];
+  const long = b.gone - a.gone;
+  let [starts, stops] = [from, to];
+  const steps = 24;
+  const at = (i) => from + ((to - from) * i) / steps;
+  const moving = Array.from({ length: steps }, (_, i) => thingAt(thing, at(i + 1)).gone - thingAt(thing, at(i)).gone > long / steps / 6);
+  if (moving.includes(true)) { starts = at(moving.indexOf(true)); stops = at(moving.lastIndexOf(true) + 1); }
+  return { side, far, long, goes: Math.hypot(side, far) >= WENT, speed: stops > starts ? long / (stops - starts) : 0, starts, stops };
+}
+// Which way that looks to whoever stands there and watches.
+function whither({ side, far }) {
+  const across = side > 0 ? 'from the left to the right' : 'from the right to the left';
+  const along = far < 0 ? 'towards the camera' : 'away from the camera';
+  if (Math.abs(side) > 1.6 * Math.abs(far)) return across;
+  if (Math.abs(far) > 1.6 * Math.abs(side)) return along;
+  return `${across}, ${far < 0 ? 'coming closer' : 'getting smaller'}`;
+}
+const goes = (kit, thing, way) => {
+  const kind = kindOf(kit, thing);
+  if (kind === 'vehicle') return 'drives';
+  if (kit?.[thing.asset]?.wheels?.length || kit?.[thing.asset]?.figure?.can?.roll) return 'rolls';
+  if (kind !== 'character') return 'moves';
+  return RUNS.test(labelOf(kit, thing, actsAt(thing, way.starts + 0.05).walk) ?? '') || way.speed > TALL * thing.tall ? 'runs' : 'walks';
+};
+
+// Everything that one of them does between two moments, as the parts of a sentence without its subject: ["walks towards the camera", "stops"].
+function deeds(kit, thing, from, to) {
+  const all = [];
+  const way = wayOf(thing, from, to);
+  const clips = [{ t: from, clip: actsAt(thing, from).clip }, ...(thing.acts?.then ?? []).filter((k) => k.t > from + 0.05 && k.t < to - 0.2 && k.clip).map(({ t, clip }) => ({ t, clip }))];
+  if (way.goes) {
+    all.push({ t: way.starts, text: `${goes(kit, thing, way)} ${whither(way)}` });
+    if (way.stops < to - 0.4) all.push({ t: way.stops, text: 'stops' });
+  }
+  for (const { t, clip } of clips) {
+    const what = doing(labelOf(kit, thing, clip));
+    // While it goes somewhere it walks, whatever else it was told to do.
+    if (what && !(way.goes && t >= way.starts - 0.05 && t < way.stops - 0.2)) all.push({ t, text: what[1], body: what[2] });
+  }
+  return { way, all: all.sort((a, b) => a.t - b.t).filter((d, i, list) => d.text !== list[i - 1]?.text) };
+}
+const listed = (parts) => (parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(', ')} and then ${parts.at(-1)}`);
+
+// ---------- What the viewer does ----------
+export function cameraIn(camera, from, to, seconds) {
+  const [a, b] = [eyesAt(camera, from, seconds), eyesAt(camera, to, seconds)];
+  const [z, y, yaw] = [b.z - a.z, b.y - a.y, b.yaw - a.yaw];
+  if (z >= 0.35) return camera.kind === 'push' ? 'lean' : 'walk';
+  if (z <= -0.35) return 'back';
+  if (y <= -0.3) return 'kneel';
+  if (Math.abs(yaw) >= 6) return 'over';
+  return 'stand';
+}
+
+// ---------- What is where ----------
+const WHERE = [[0.36, 'on the left'], [0.64, 'in front of me'], [Infinity, 'on the right']];
+const metres = (far) => (far < 1.3 ? 'an arm\'s length away' : `about ${Math.round(far)} metres away`);
+function placed(scene, thing, t) {
+  const at = thingAt(thing, t);
+  const eyes = eyesAt(scene.camera, t, scene.seconds);
+  const p = toPictureFrom(scene.view, eyes, at, ASPECT);
+  const top = p.y - highAt(scene.view, at.tall, Math.max(0.35, p.away));
+  return { ...at, x: p.x, high: Math.min(1, p.y) - Math.max(0, top), away: Math.max(0.35, p.away), there: seenAt(thing, t) > 0.5 && p.x > -0.05 && p.x < 1.05 && p.y > 0 && top < 1 && at.far - eyes.z > 0.2 };
+}
+const stands = (kit, thing, t) => (/sits/.test(doing(labelOf(kit, thing, actsAt(thing, t).clip))?.[1] ?? '') ? 'sits' : kindOf(kit, thing) === 'prop' ? 'is' : 'stands');
+
+// How something is called for the video model, which doesn't know the names of the library. described: { [profile id]: its description }.
+const RIDES = /\b(car|van|bus|truck|jeep|lorry|tractor|boat|ship|train|tram|plane|bike|bicycle|scooter|motorbike|motorcycle|cart|wagon|taxi|sled|sledge|rocket|balloon|carriage|trailer)\b/i;
+const NTH = ['the character', 'the second character', 'the third character', 'the other character'];
+function callers(kit, things, described) {
+  let n = 0;
+  return new Map(things.map((thing) => {
+    if (kindOf(kit, thing) === 'character') return [thing.id, NTH[Math.min(n++, NTH.length - 1)]];
+    // "An old blue van with a dent, about as long as two cars" is the old blue van.
+    const words = (described[kit?.[thing.asset]?.from?.id] ?? '').split(/[.,;:]|\s(?:with|that|which|in|on|from|of|for|about)\s/i)[0].trim().replace(/^(an?|the|my|one)\s+/i, '').split(/\s+/).slice(0, 6).join(' ');
+    // Many things are called what they are, such as "Oil lamp". A vehicle often has a name that only its owner knows.
+    const name = nameOf(kit, thing);
+    return [thing.id, `the ${(words || (kindOf(kit, thing) === 'vehicle' && !RIDES.test(name) ? 'vehicle' : name)).toLowerCase()}`];
+  }));
+}
+
+// ---------- All of it ----------
+// video: { kit }. scene: a cleaned composite. from, to: the part of it that one clip shows, in seconds. described: see callers.
+export function inWords({ kit }, scene, { from = 0, to = scene.seconds, described = {}, place = '' } = {}) {
+  const middle = (from + to) / 2;
+  const there = scene.things.map((thing) => ({ thing, at: placed(scene, thing, from), later: placed(scene, thing, middle), end: placed(scene, thing, to - 0.01) })).filter(({ at, later, end }) => at.there || later.there || end.there);
+  // Whoever is largest in the picture is the one that it is about.
+  const large = (x) => Math.max(x.at.there ? x.at.high : 0, x.later.there ? x.later.high : 0, x.end.there ? x.end.high : 0);
+  const characters = there.filter(({ thing }) => kindOf(kit, thing) === 'character').sort((a, b) => large(b) - large(a));
+  const others = there.filter(({ thing }) => kindOf(kit, thing) !== 'character').sort((a, b) => large(b) - large(a));
+  const [main] = characters;
+  const called = callers(kit, [...characters, ...others].map((x) => x.thing), described);
+
+  const seen = [...characters, ...others].filter((x) => x.at.there).map(({ thing, at }) => {
+    const where = WHERE.find(([most]) => at.x < most)[1];
+    return `${capital(nameOf(kit, thing))} ${stands(kit, thing, from)} ${where}, ${metres(at.away)}.`;
+  });
+  const visual = [...(seen.length ? seen : ['Nobody is in the picture yet.']), place && `The place: ${place.replace(/[.\s]+$/, '')}.`].filter(Boolean).join(' ');
+
+  const said = [];
+  let direct = { who: main ? kit?.[main.thing.asset]?.from?.id ?? '' : 'nobody', face: 'calm', then: 'calm', body: 'still' };
+  for (const { thing } of [...characters, ...others]) {
+    const { way, all } = deeds(kit, thing, from, to);
+    const who = called.get(thing.id);
+    if (thing !== main?.thing) {
+      if (all.length) said.push(`${capital(who)} ${listed(all.map((d) => d.text))}.`);
+      else if (kindOf(kit, thing) === 'character') said.push(`${capital(who)} stays where it is and breathes.`);
+      continue;
+    }
+    // One simple thing that the scene editor has its own words for, or else exactly what happens, one after the other.
+    const [only] = all;
+    const walksUp = way.goes && Math.abs(way.far) > 1.6 * Math.abs(way.side) && all.every((d) => d.t <= way.stops + 0.01);
+    if (!all.length) direct.body = 'still';
+    else if (walksUp) direct.body = way.far > 0 ? 'leaves' : goes(kit, thing, way) === 'runs' ? 'runs' : 'closer';
+    else if (all.length === 1 && only.body && only.body !== 'sits there') direct.body = only.body;
+    else { direct.body = 'told'; said.unshift(`${capital(who)} ${listed(all.map((d) => d.text))}.`); }
+    const [face, then] = [feelingAt(thing, from), feelingAt(thing, to - 0.05)];
+    const changes = (thing.acts?.then ?? []).find((k) => k.feeling && k.t > from + 0.05 && k.t < to);
+    direct = { ...direct, face, then, eyes: actsAt(thing, from).watch ? 'me' : 'same', ...(changes && face !== then && { at: changes.t - from }) };
+    // Somebody who isn't told to look anywhere looks where the figure is turned: towards the viewer, unless it is turned away.
+    if (direct.eyes === 'same' && kit?.[thing.asset]?.figure && Math.abs(facingAt(thing, from)) < 25 && !way.goes) direct.eyes = 'me';
+  }
+  // late: who only comes into the picture later. A video model that sees the first picture alone can't know how they look.
+  const late = there.filter((x) => !x.at.there).map(({ thing }) => nameOf(kit, thing));
+  return { visual, motion: said.join(' '), direct: cleanDirect({ ...direct, camera: cameraIn(scene.camera, from, to, scene.seconds) }), late };
+}

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { currentClip, currentPicture, chooseVersion, mediaDir } from '../media.js';
 import * as store from '../storage.js';
+import { isComposite } from '../storyboard.js';
 import { applyChange } from './variables.js';
 
 // On a Mac a copied file takes no room until one of the two is changed.
@@ -25,5 +26,7 @@ export function copyOf(base, { title, change = {}, lab = null }) {
     if (file && now(copy, copy.scenes[i])?.file !== file) chooseVersion(copy, copy.scenes[i], kind, file);
   }
   applyChange(copy, change);
+  // The files that a scene of somebody's own is put together from.
+  if (isComposite(copy.options)) copyFolder(path.join(store.projectDir(base.id), 'kit'), path.join(store.projectDir(id), 'kit'));
   return store.saveProject(copy);
 }

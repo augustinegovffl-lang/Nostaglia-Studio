@@ -93,15 +93,16 @@ export function sceneClipPrompt(scene, options) {
   const at = reactionAt(scene);
   const alone = d.who === 'nobody';
   const talk = scene.motion.trim();
-  const acts = d.body === 'still' && d.then === d.face ? `${BODIES.still.clip}` : null;
+  const told = !BODIES[d.body].clip; // the movement stands in motion, in somebody's own words
+  const held = d.then === d.face && (told || d.body === 'still'); // one look from the first picture to the last
   return [
     'Animate the starting image exactly as it appears, as one continuous first-person shot without cuts.',
     scene.guide ? needMotion(scene.guide.id).says : CAMERAS[d.camera].clip,
     options.camera && sentence(options.camera),
     !alone && 'The character keeps exactly the same face, body proportions, clothes, colours and art style from the first frame to the last, blinks and breathes.',
-    !alone && (acts ? `The character ${acts}, with ${FACES[d.face].clip}, and ${EYES[d.eyes].clip}.` : [
-      at >= 1 && `At first, the character has ${FACES[d.face].picture}, listens and hardly moves.`,
-      `${at >= 1 ? `After about ${seconds(at)}, the face changes to` : 'Right away, the face changes to'} ${FACES[d.then].clip}. The character ${BODIES[d.body].clip}, and ${EYES[d.eyes].clip}.`,
+    !alone && (held ? `The character ${told ? 'has' : `${BODIES.still.clip}, with`} ${FACES[d.face].clip}, and ${EYES[d.eyes].clip}.` : [
+      at >= 1 && `At first, the character has ${FACES[d.face].shown ? FACES[d.face].clip : FACES[d.face].picture}${told ? '' : ', listens and hardly moves'}.`,
+      `${at >= 1 ? `After about ${seconds(at)}, the face changes to` : 'Right away, the face changes to'} ${FACES[d.then].clip}. The character ${told ? '' : `${BODIES[d.body].clip}, and `}${EYES[d.eyes].clip}.`,
     ].filter(Boolean).join(' ')),
     !alone && STRENGTHS[d.strength].clip,
     !(scene.guide && needMotion(scene.guide.id).hand) && HANDS[d.hands].clip,
@@ -122,7 +123,7 @@ export const placeByReaction = (scenes) => (lines, clips) => {
   let scene = 0;
   let free = 0;
   const at = lines.map((voice, i) => {
-    const start = voice ? Math.max(scene + voiceAt(scenes[i], voice), free) : null;
+    const start = voice ? Math.max(scene + (scenes[i].sayAt ?? voiceAt(scenes[i], voice)), free) : null; // sayAt: somebody has set it, see placeAsSet
     if (voice) free = start + voice + REST;
     scene += clips[i];
     return start;
@@ -148,7 +149,7 @@ export const placeAsSet = (scenes) => (lines, clips) => {
 };
 
 // ---------- Writing ----------
-const listed = (all) => Object.entries(all).map(([id, c]) => `${id} (${(c.label ?? c).toLowerCase()})`).join(', ');
+const listed = (all) => Object.entries(all).filter(([, c]) => !c.shown).map(([id, c]) => `${id} (${(c.label ?? c).toLowerCase()})`).join(', ');
 export function sceneWriterPrompt({ idea, count, seconds: each, uses = [], opening = false, words = 0, brief }) {
   const system = `You write short vertical videos in which the viewer meets a character. The viewer sees everything through their own eyes. A video is a row of ${each} second AI clips. A picture model makes the opening picture of a clip, then a video model makes it move.
 

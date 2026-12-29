@@ -206,8 +206,9 @@ export function sanitizeScenes(scenes) {
       follows: s?.follows === true, // starts on the last frame of the shot before it, as one long take
       // Only in the scene editor: where the starting picture comes from, and how the scene is acted.
       ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct), ...(cleanGuide(s.guide) && { guide: cleanGuide(s.guide) }), ...(s.end === 'mine' && { end: 'mine' }) }), // guide: the movement that it follows. end: it ends on a picture of its own
+      ...((s?.start || s?.composite) && Number.isFinite(s.sayAt) && { sayAt: clampNum(s.sayAt, 0, 60, 0.5) }), // when its words begin
       still: s?.still === true, // a picture that the app zooms, instead of a clip
-      ...(s?.composite && { composite: cleanScene(s.composite), ...(Number.isFinite(s.sayAt) && { sayAt: clampNum(s.sayAt, 0, 60, 0.5) }) }), // what is put together in it, see public/composite/plan.js, and when its words begin
+      ...(s?.composite && { composite: cleanScene(s.composite) }), // what is put together in it, see public/composite/plan.js
       // Only when somebody set them: the exact words for the picture model, the seed, and which supplied pictures it copies.
       ...(text(s?.prompt, LIMITS.maxPrompt) && { prompt: text(s.prompt, LIMITS.maxPrompt) }),
       ...(cleanSeed(s?.seed) !== null && { seed: cleanSeed(s.seed) }),
