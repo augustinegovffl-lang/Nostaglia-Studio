@@ -101,7 +101,7 @@ test('words on the screen and the voice are measured where they are', () => {
   const wrong = video({ words: [...heard('The house tried to marry a banana up the stairs', 0.3, 0.25), ...heard(LINES[1], 3.3), ...heard(LINES[2], 6.3)] });
   const said = findingsIn(wrong, { story: STORY }).said;
   assert.deepEqual([said.state, said.items.map((i) => i.text)], ['found', ['"mouse" sounded like "house".', '"carry" sounded like "marry".', '"piano" sounded like "banana".']]);
-  const late = video({ words: [...heard(LINES[0], 0.3, 0.42), ...heard(LINES[1], 4.4), ...heard(LINES[2], 7.2)] });
+  const late = video({ words: [...heard(LINES[0], 0.3, 0.42), ...heard(LINES[1], 4.4, 0.2), ...heard(LINES[2], 7.2)] });
   assert.deepEqual(findingsIn(late).timing.items.map((i) => i.n), [1], 'the words of the first scene go on into the second');
 });
 
