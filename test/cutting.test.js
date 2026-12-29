@@ -14,6 +14,7 @@ const { cutOf, SHORTEST, spreadWords, wordsOnScreen } = await import('../src/pro
 const { DIRECTIONS } = await import('../src/production/direction.js');
 const { cutFilm, evenWhites, heightFor, loudnessOf, moveOf, whiteOf } = await import('../src/cutting.js');
 const { filmProblems, measure } = await import('../src/checks.js');
+const { decode, RATE } = await import('../src/mix.js');
 const rules = (mode) => DIRECTIONS[mode].edit;
 const near = (a, b, by, why) => assert.ok(Math.abs(a - b) <= by, `${why ?? ''} ${a} is not ${b}`);
 
@@ -224,13 +225,30 @@ test('a scene whose sound is wrong goes on without it, and it does not come in f
   clip('rain.mp4', '0x607080', 3, 0.3);
   const target = at('hushed.mp4');
   const shot = { file: at('rain.mp4'), text: '', place: 'a' };
-  const { starts, seconds } = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, shots: [{ ...shot, hush: true }, shot, { ...shot, hush: true }] });
+  const { starts, seconds } = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, shots: [{ ...shot, hush: 'all' }, shot, { ...shot, hush: 'clip' }] });
   const { sound } = await measure(target, { cuts: starts.slice(1) });
   // Nothing is heard in the first and in the last scene, but the one in the middle may fade out into the last.
   assert.equal(sound.silent.length, 2, JSON.stringify(sound.silent));
   near(sound.silent[0].to, starts[1], 0.1);
   near(sound.silent[1].from, starts[2] + 0.15, 0.2);
   near(sound.silent[1].to, seconds, 0.1);
+});
+
+test('a real recording takes the place of the sound of a clip, at the moment that is heard in it', { timeout: 60000 }, async () => {
+  // Hiss, one click after 0.7 seconds, and something that breaks after 1.5 seconds.
+  clip('hiss.mp4', '0x607080', 3, 0.01);
+  ff('-i', at('hiss.mp4'), '-f', 'lavfi', '-i', 'aevalsrc=0.9*between(t\\,0.7\\,0.7015):s=48000:d=3', '-f', 'lavfi', '-i', 'anoisesrc=d=0.25:a=0.3:r=48000', '-filter_complex', '[2:a]adelay=1500:all=1[h];[0:a][1:a][h]amix=inputs=3:normalize=0:duration=first[a]',
+    '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', at('breaks.mkv'));
+  const target = at('recorded.mp4');
+  const shot = { file: at('breaks.mkv'), text: '', place: 'a' };
+  const sounds = { names: 'glass that shatters', does: 'The cup falls.', looks: 'the kitchen. a small kitchen' };
+  const made = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, shots: [{ ...shot, sounds }, shot] });
+  assert.deepEqual([made.warnings, made.sounds], [[], [{ own: false, play: ['glass-1'] }, { own: true, play: [] }]]);
+  const heard = await decode(target);
+  const peak = (from, seconds = 0.5) => 20 * Math.log10(heard.subarray(from * RATE, (from + seconds) * RATE).reduce((most, v) => Math.max(most, Math.abs(v)), 1e-6));
+  assert.ok(peak(0.5) < -60, `the click is gone with the sound of the clip: ${peak(0.5)}`);
+  assert.ok(peak(1.4) > -22 && peak(1.4) < -4, `the glass breaks: ${peak(1.4)}`);
+  assert.ok(peak(made.starts[1] + 0.5) > -30, `the next scene has no plan, so its clip is still heard: ${peak(made.starts[1] + 0.5)}`);
 });
 
 test('a video that lost its sound is noticed, whether somebody speaks in it or not', async () => {

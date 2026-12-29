@@ -1,6 +1,7 @@
 // Stage 8, the sound and narration director. Every line gets a direction, all lines are said in one take, and the take is measured:
 // a voice that never changes is the first thing that makes people leave.
-// Gets the lines and the voice for this kind of video. Gives the recorded lines with the time of every word.
+// Gets the lines and the voice for this kind of video. Gives the recorded lines with the time of every word. What else is heard, real
+// recordings of what the plan of a scene names, is chosen in src/heard.js when the film is joined.
 import { fault, howMany, scenesAt } from './words.js';
 
 const PACE = { slowest: 1.5, fastest: 4.4 }; // words a second that somebody can still follow
@@ -10,8 +11,8 @@ export const FLAT = { loudness: 1.2, pace: 0.09 };
 export default {
   id: 'sound',
   name: 'Sound and narration director',
-  gets: 'the lines, how each is said, and the voice for this kind of video',
-  gives: 'every line in one natural take, with the time of every word',
+  gets: 'the lines, how each is said, the voice for this kind of video, and what should be heard in every scene',
+  gives: 'every line in one natural take, with the time of every word, and real recordings of the other sounds',
   input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim()) }),
   output: (project, { takes = [] } = {}) => (takes.some(Boolean) ? takes : null),
   check({ lines }, takes) {

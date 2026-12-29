@@ -1630,12 +1630,17 @@ function aboutVoice(run, project) {
   return [];
 }
 const notDone = (run) => !!run.unspoken || run.instead?.chosen === false;
+// What the plan of a scene wants to be heard, what happens there and how the place looks, see recordingsIn in heard.js.
+const soundsOfPlan = (project, { sound, action, things = [], place }) => ({
+  names: sound, does: [action, ...things.map((t) => t.what)].filter(Boolean).join('. '), looks: [place, project.assets?.find((a) => a.kind === 'place' && a.name === place)?.description].filter(Boolean).join('. '),
+});
 // One scene for cutFilm: its clip or picture, its line, and what the storyboard and the review say about it.
 function shotOf(project, scene, file) {
   const speech = currentSpeech(project, scene);
   const { seen } = currentClip(project, scene) ?? {};
   return {
-    file, still: isStill(project, scene), seconds: scene.durationSec, text: spokenOnly(scene.narration), place: scene.plan?.place, camera: scene.plan?.camera, nudge: scene.edit?.cut, show: scene.edit?.words, hush: scene.edit?.sound === 'off',
+    file, still: isStill(project, scene), seconds: scene.durationSec, text: spokenOnly(scene.narration), place: scene.plan?.place, camera: scene.plan?.camera, nudge: scene.edit?.cut, show: scene.edit?.words,
+    hush: { real: 'clip', off: 'all' }[scene.edit?.sound], ...(scene.plan && !scene.mine && { sounds: soundsOfPlan(project, scene.plan) }),
     ...(speech && { voice: path.join(mediaDir(project.id), speech.file), spoken: speech.seconds, words: speech.words, parts: speech.parts, rest: speech.rest }),
     ...(seen && !seen.failed && { stands: seen.wakes, loud: seen.sound?.loudness }),
   };
@@ -1671,7 +1676,7 @@ async function join(run) {
       run.step = i < clips.length ? `Joining shot ${i + 1} of ${clips.length}` : 'Finishing the sound';
     },
   };
-  const { warnings, seconds, plain, starts } = edit ? await cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]))) }) : await joinFilm({
+  const { warnings, seconds, plain, starts, sounds } = edit ? await cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]))) }) : await joinFilm({
     ...how,
     ...((narrated || scened) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: scened ? placeByReaction(project.scenes) : placeLines, captions: scened } }),
     shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), still: isStill(project, scene), ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
@@ -1680,7 +1685,7 @@ async function join(run) {
   });
   if (project.scenes.some((s) => needsSpeech(project, s))) warnings.push('The voice did not work, so some shots have no spoken words.');
   warnings.push(...aboutVoice(run, project), ...(narrated ? [] : steppedIn(project)));
-  await addFilm(run, { file, target, seconds, warnings, plain, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i] })), cuts: starts.slice(1), speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), voice: narrated ? null : speakerIn(project) });
+  await addFilm(run, { file, target, seconds, warnings, plain, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: sounds[i] }) })), cuts: starts.slice(1), speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), voice: narrated ? null : speakerIn(project) });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.

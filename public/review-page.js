@@ -178,6 +178,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     s.measured === null ? el('p', { class: 'hint', textContent: 'Being measured now.' })
       : s.measured.length ? el('ul', { class: 'plain-list found' }, s.measured.map((textContent) => el('li', { textContent })))
         : el('p', { class: 'hint', textContent: s.clip ? 'Nothing is too dark, frozen, flashing or jumping. That doesn\'t mean the scene is good.' : 'A picture can\'t be measured. Only you can say if it is right.' }),
+    ...(s.heard.length ? [el('h3', { textContent: 'What you hear besides the voice' }), el('p', { class: 'hint', textContent: `Real recordings: ${s.heard.join(', ')}.${s.clip ? ` The sound that the video AI made itself is ${s.hushed ? 'left out' : 'very quiet under them'}.` : ''}` })] : []),
     ...like(s),
   ];
   const noted = (s) => [...(s.mistakes ?? []).map((id) => { const { label, choices } = MISTAKES[id]; const more = choices?.[s.choices?.[id]]; return more ? `${label}: ${more.toLowerCase()}` : label; }), s.note && `\u201c${s.note}\u201d`].filter(Boolean).join('. ');

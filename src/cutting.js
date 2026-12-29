@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, NEWER, ONLY_WORLD, output, probe, quiet, underVoice, videoCodec } from './film.js';
 import { narratorPython, pythonPath } from './local.js';
+import { recordingsIn } from './heard.js';
 import { findFaces } from './look.js';
+import { layRecordings } from './recorded.js';
 import { cutOf, spreadWords, wordsOnScreen } from './production/editor.js';
 import { writeTune } from './sounds.js';
 import { FFMPEG, run } from './video.js';
@@ -124,10 +126,11 @@ const FLOWS = { cut: 0.3, blink: 0.2, melt: 0.6 }; // how long a scene is still 
 // shots, in their order: { file, still, seconds, voice, spoken, words, parts, rest, text, place, camera, nudge, show, stands, loud }
 //   file     the clip, or the picture of a still scene       seconds  how long a still scene was planned
 //   voice    the file of its line, "spoken" seconds long     words    when every word of it is said, or parts, when every sentence is
-//   show     where somebody wants the words: "higher" or "off"      hush     whether only the voice is heard, not the clip
-//   stands   how long the clip stands before it moves        loud     how loud the sound of the clip is, when it is known
+//   show     where somebody wants the words: "higher" or "off"      loud     how loud the sound of the clip is, when it is known
+//   stands   how long the clip stands before it moves        sounds   what the plan wants to be heard, see recordingsIn in heard.js
+//   hush     what is not heard: "clip", its own sound, or "all", so that only the voice is left
 // edit: the cutting rules of this kind of video, see production/direction.js. tune: "piano" plays the app's own when there is no music.
-// Returns { warnings, plain, starts, seconds, cuts }.
+// Returns { warnings, plain, starts, seconds, cuts, sounds }, with sounds: for every scene { own, play }, see recordingsIn.
 export async function cutFilm({ shots, edit, quick = false, captions = true, music = null, tune = 'none', musicLevel = 'quiet', workDir, target, plain = null, onStep = () => {} }) {
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(workDir, { recursive: true });
@@ -135,9 +138,25 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
   const warnings = [];
   try {
     const codec = await videoCodec('final');
-    const files = await Promise.all(shots.map(async (s) => (s.still ? { seconds: s.seconds, audio: false } : { ...await probe(s.file), ...(s.hush && { audio: false }) })));
+    const files = await Promise.all(shots.map(async (s) => (s.still ? { seconds: s.seconds, audio: false } : await probe(s.file))));
+    const own = files.map((f, i) => f.audio && !shots[i].hush); // whether the clip's own sound is in the film
     const cuts = cutOf(shots.map((s, i) => ({ ...s, clip: files[i].seconds })), edit, { quick });
     const total = cuts.reduce((n, c) => n + c.seconds, 0);
+
+    // ---------- What is heard besides the voice ----------
+    let real = null;
+    if (shots.some((s) => s.sounds)) {
+      try {
+        const said = (await Promise.all(shots.map((s) => (s.voice ? loudnessOf(s.voice) : null)))).filter((l) => l !== null);
+        real = await recordingsIn(shots.map((s, i) => ({ ...s, silent: !files[i].audio })), cuts, { voice: said.length ? middle(said) : null });
+        if (real.loops.length + real.hits.length) await layRecordings({ seconds: total, loops: real.loops, hits: real.hits, target: path.join(workDir, 'real.wav') });
+      } catch (err) {
+        console.error(err); // then the clips keep their own sound
+        real = null;
+      }
+    }
+    const recorded = !!real && real.loops.length + real.hits.length > 0;
+    real?.scenes.forEach((s, i) => { own[i] &&= s.own; });
 
     // ---------- What is said, when it is seen, and where ----------
     const speaks = shots.map((s) => captions && s.show !== 'off' && !!s.text);
@@ -168,7 +187,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
     const places = shots.map((s) => s.place ?? null);
     const several = places.some((p, i) => p && places.indexOf(p) !== i);
     const tints = several ? evenWhites(await Promise.all(shots.map((s, i) => whiteIn(s.file, s.still ? 0 : cuts[i].from))), places) : [];
-    const louds = await Promise.all(shots.map((s, i) => (files[i].audio ? s.loud ?? loudnessOf(s.file) : null)));
+    const louds = await Promise.all(shots.map((s, i) => (own[i] ? s.loud ?? loudnessOf(s.file) : null)));
     const worlds = shots.map((s, i) => { const { loud, peak } = s.voice ? WORLD.under : WORLD.alone; return `volume=${gainFor(louds[i], loud).toFixed(1)}dB,alimiter=limit=${peak}:attack=1:release=40:level=false`; });
 
     for (const [i, shot] of shots.entries()) {
@@ -225,8 +244,8 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
       filters.push(`[${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]atrim=duration=${fixed(seconds)}[silence]`);
       mix.push('[silence]');
       const flows = Math.min(FLOWS[into] ?? 0, seconds / 2);
-      const under = i > 0 && files[i - 1].audio && flows > 0;
-      if (files[i].audio) heard(0, from, seconds, worlds[i], `afade=t=in:d=${under ? flows : 0.05}:curve=qsin`, 'own');
+      const under = i > 0 && own[i - 1] && flows > 0;
+      if (own[i]) heard(0, from, seconds, worlds[i], `afade=t=in:d=${under ? flows : 0.05}:curve=qsin`, 'own');
       if (under) heard(add('-i', shots[i - 1].file), cuts[i - 1].from + cuts[i - 1].seconds, flows, worlds[i - 1], `afade=t=out:d=${fixed(flows)}:curve=qsin`, 'before');
       if (shot.voice) {
         filters.push(`[${add('-i', shot.voice)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(voiceAt * 1000)}:all=1,apad,atrim=duration=${fixed(seconds)}[voice]`);
@@ -245,18 +264,20 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const finish = async (withMusic, file) => {
       const mixed = `mixed-${withMusic ? 1 : 0}.wav`;
-      await run(FFMPEG(), [...quiet, ...parts, ...(withMusic ? ['-stream_loop', '-1', '-i', music, '-filter_complex', `[0:a]anull[all];${underVoice({ voice: '[all]', music: '[1:a]', level: musicLevel, seconds: total })}${ends}[a]`, '-map', '[a]'] : ['-map', '0:a', '-af', `anull${ends}`]), '-c:a', 'pcm_f32le', mixed], { cwd: workDir, timeoutMs: 600000 });
+      const heard = [recorded ? ['-i', 'real.wav'] : [], withMusic ? ['-stream_loop', '-1', '-i', music] : []];
+      const all = recorded ? '[0:a][1:a]amix=inputs=2:normalize=0:duration=first[all]' : '[0:a]anull[all]';
+      await run(FFMPEG(), [...quiet, ...parts, ...heard.flat(), '-filter_complex', `${all};${withMusic ? underVoice({ voice: '[all]', music: `[${recorded ? 2 : 1}:a]`, level: musicLevel, seconds: total }) : '[all]anull'}${ends}[a]`, '-map', '[a]', '-c:a', 'pcm_f32le', mixed], { cwd: workDir, timeoutMs: 600000 });
       // One gain for the whole film, so a whisper stays a whisper. Only the highest peaks are held back.
       const loud = await loudnessOf(path.join(workDir, mixed));
       const [wants, most] = withMusic || shots.some((s) => s.voice) ? [LIKE_OTHERS, 24] : [ONLY_WORLD, 0];
       const gain = loud === null || loud < -65 ? 0 : Math.max(-20, Math.min(most, wants - loud));
-      if (!most && !music && loud !== null && loud < ONLY_WORLD - 6) warnings.push('This video is quiet. Only the sounds of the clips are in it, and louder they would crackle, because the video AI makes them. With a voice or your own music there is more to hear.');
+      if (!most && !music && !recorded && loud !== null && loud < ONLY_WORLD - 6) warnings.push('This video is quiet. Only the sounds of the clips are in it, and louder they would crackle, because the video AI makes them. With a voice or your own music there is more to hear.');
       await run(FFMPEG(), [...quiet, ...parts, '-i', mixed, '-map', '0:v', '-map', '1:a', '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:attack=3:release=60:level=false`, ...FINISH, '-ar', '48000', '-t', fixed(total), file], { cwd: workDir, timeoutMs: 600000 });
     };
     await finish(!!music, target);
     // The same video without the music, for adding a song in TikTok or YouTube while posting.
     if (music && plain) await finish(false, plain);
-    return { warnings, plain: !!(music && plain), starts: cuts.map((c) => Math.round(c.start * 100) / 100), seconds: Math.round(total * 10) / 10, cuts };
+    return { warnings, plain: !!(music && plain), starts: cuts.map((c) => Math.round(c.start * 100) / 100), seconds: Math.round(total * 10) / 10, cuts, sounds: real?.scenes ?? null };
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

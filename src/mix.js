@@ -9,7 +9,7 @@ import { clockOf } from '../public/film/timing.js';
 import { FFMPEG } from './video.js';
 
 export const RATE = 48000;
-const SOUNDS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'town', 'sounds');
+export const SOUNDS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'town', 'sounds');
 export const library = () => JSON.parse(fs.readFileSync(path.join(SOUNDS, 'library.json'), 'utf8')).sounds;
 const db = (v) => 10 ** (v / 20);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));

@@ -15,6 +15,7 @@ import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
 import { canLook, hintsOf, isForEyes, unseen, wasRight } from './eyes.js';
 import { quiet } from './film.js';
+import { inWords as soundsInWords, recordingsFor } from './heard.js';
 import { usedIn } from './library.js';
 import { directionOf } from './modes.js';
 import { chooseVersion, currentClip, currentPicture, currentSpeech, currentStar, filmKey, hasWords, isStill, mediaDir, mediaOf } from './media.js';
@@ -52,10 +53,13 @@ export const toFix = (project) => project.scenes.filter((s) => project.review?.[
 const canBeWrong = (project, scene) => mistakesFor({
   film: isFilm(project.options), stage: isStage(project.options), captions: project.options.captions && hasWords(scene),
   talks: !!project.options.voice && !isNarrated(project.options) && hasWords(scene) && !project.media?.[scene.id]?.recording,
-  heard: !!directionOf(project)?.edit && !isHushed(scene) && !isStill(project, scene) && currentClip(project, scene)?.seen?.sound !== null,
+  heard: !!directionOf(project)?.edit && scene.edit?.sound !== 'off' && (soundOf(project, scene)?.play.length > 0 || (!isHushed(project, scene) && !isStill(project, scene) && currentClip(project, scene)?.seen?.sound !== null)),
 });
-// Somebody said that the sound of this scene is wrong, so only the voice is heard in it.
-const isHushed = (scene) => scene.edit?.sound === 'off';
+// What is heard of a scene in the newest video besides the voice: { own, play }, whether its clip is, and which recordings are. Null when
+// nobody knows it yet.
+const soundOf = (project, scene) => (project.exports ?? []).find((x) => x.film && x.starts)?.starts.find((s) => s.id === scene.id)?.heard ?? null;
+// Whether the own sound of a clip is left out: because somebody said that it is wrong, or because recordings took its place.
+const isHushed = (project, scene) => !!scene.edit?.sound || soundOf(project, scene)?.own === false;
 
 // said: { state: 'kept' | 'wrong' | 'open' | 'more', mistakes, choices, note, from, old }.
 //   from   'start' when the scene is wrong from its first moment on, 'later' when it begins right
@@ -216,7 +220,8 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
     next.edit.take = how.take;
     if (how.say) next.say = how.say;
   }
-  if (has('sound')) next.edit.sound = 'off';
+  // First recordings take the place of the clip's own sound. When they are what is wrong, only the voice is left.
+  if (has('sound')) next.edit.sound = !isHushed(project, scene) && recordingsFor(scene.plan?.sound, scene.plan?.action).play.length ? 'real' : 'off';
   if (has('words')) next.edit.words = choices.words ?? 'higher';
   if (has('cut')) next.edit.cut = Math.max(-3, Math.min(3, (next.edit.cut ?? 0) + (choices.cut === 'longer' ? 1 : -1)));
   if (!Object.keys(next.edit).length) delete next.edit;
@@ -323,7 +328,7 @@ export function describeReview(project) {
     const clip = clipOf(project, scene);
     return {
       id: scene.id, state, made: isMade, ...(changed && { changed }), picture: url(files.picture), clip: url(files.clip), moments: url(clip?.seen?.moments), seconds: clip?.seen?.seconds ?? null,
-      voice: isFilm(project.options) ? null : url(currentSpeech(project, scene)?.file), ...(isHushed(scene) && { hushed: true }), film: inFilm(scene, files), can: canBeWrong(project, scene),
+      voice: isFilm(project.options) ? null : url(currentSpeech(project, scene)?.file), ...(isHushed(project, scene) && { hushed: true }), heard: soundsInWords(soundOf(project, scene)?.play ?? []), film: inFilm(scene, files), can: canBeWrong(project, scene),
       ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0 }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }),
       ...(cause && { cause: { step: cause.step, why: cause.why } }),
       before: state === 'again' && before ? { picture: url(before.picture), clip: url(before.clip), voice: url(before.speech?.file), words: before.scene.narration } : null,

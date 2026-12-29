@@ -32,7 +32,7 @@ const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- 
 - "camera": ${moves.map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
 - "why": why the scene is this close or why the camera moves, in a few words.
 - "feeling": what the face shows at the start, in one or two words.
-- "sound": what we hear from the action, in a few words. No speech and no music.`;
+- "sound": the one thing in the scene that makes a sound, and what it does, in two to six words. No speech, no music, and no humming, buzzing or static.`;
 
 // What the example in the prompt shows. A small model likes to carry it over into its own storyboard.
 const EXAMPLE = { place: 'the finish line', looks: 'a grassy hill with a white line across the path, two wooden posts and low orange evening light from the left', thing: 'a folded white ribbon' };

@@ -53,6 +53,8 @@ Each kind of video is directed in its own way, in `src/production/direction.js`,
 
 The example of the nervous delivery cat on the start page brings a finished story along (`src/production/ready.js`). Asking for new shots writes a new one.
 
+**Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder.
+
 ## Checking a video scene by scene
 
 **Check it scene by scene** plays every scene and lets you keep it or say what is wrong with it. Nothing counts as good because it was made: only you can keep a scene, and a kept scene stays as it is, whatever changes around it.
@@ -244,6 +246,7 @@ src/writer.js        Idea to shots, with the local Gemma 3 model
 src/production/      The ten stages of a story, each with its input, output and check
 src/modes.js         The kinds of video, with their settings
 src/assets.js        The clean pictures of characters and places, and what every picture is copied from
+src/heard.js         Which real recording is heard in a planned scene, when, and how loud
 src/cutting.js       Cuts a planned video: camera moves, changes of place, words off faces, even colours and sound
 src/review.js        What somebody said about every scene, and what is made again because of it
 src/repair.js        The likely reason of a mistake, and where to begin again

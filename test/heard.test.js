@@ -1,0 +1,109 @@
+// Recordings of real things in the place of the sound that the video model makes up: which one, when, and how loud. The sounds are cut
+// and measured by the real FFmpeg.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+
+const dir = sandbox();
+const { behind, hitIn, inWords, recordingsFor, recordingsIn, USED } = await import('../src/heard.js');
+const { library, SOUNDS } = await import('../src/mix.js');
+const { withoutNoise } = await import('../src/production/words.js');
+const at = (name) => path.join(dir, name);
+const names = (text, does) => recordingsFor(text, does).play.map((p) => p.names[0]);
+
+test('every recording that can be asked for is there, was given away by its maker, and says what it is', () => {
+  const all = library();
+  for (const name of USED) {
+    assert.ok(all[name], `${name} is not in the library`);
+    assert.ok(all[name].what && all[name].from, name);
+    assert.ok(fs.statSync(path.join(SOUNDS, all[name].file)).size > 1000, name);
+  }
+  assert.equal(inWords(['clock', 'gone']).length, 1);
+});
+
+test('what writers ask for becomes a recording', () => {
+  // The first ones were written by the free writer on this computer, the others are in the ready stories.
+  for (const [text, wanted] of Object.entries({
+    'splash': 'splash-2', 'gentle creak': 'creak-wood', 'footsteps on wood': 'steps-wood', 'brush on wood': 'scrub', 'quiet breathing': 'breath', 'humming voices': 'murmur', 'gentle rain': 'rain-soft', 'soft wind': 'wind-soft',
+    'soft sigh': 'sigh', 'lapping water': 'water-lap', 'dripping water': 'drip', 'rustling leaf': 'leaves', 'soft scraping': 'scrape', 'glass that clinks softly': 'clink', 'a clock that ticks': 'clock', 'one pair of hands that claps': 'claps',
+    'glass that shatters on the floor': 'glass-1', 'a phone rings in the distance': 'phone', 'steps on dry leaves': 'steps-leaves', 'the engine coughs to life': 'engine-start', 'a man coughs': 'cough', 'nothing but the wind': 'wind-soft', 'thunder': 'thunder',
+  })) assert.deepEqual([names(text), recordingsFor(text).all], [[wanted], true], text);
+  // Two sounds, and a word that is about the thing before it.
+  assert.deepEqual(names('glass that slides over cloth, and then shatters'), ['slide-glass', 'glass-1']);
+  assert.deepEqual(names('a small engine, and glass that breaks far away'), ['engine', 'glass-1']);
+  // What pops is said by what happens.
+  assert.deepEqual([names('loud pop'), names('loud pop', 'The bubble gum bursts over his nose.')], [['pop'], ['balloon-pop']]);
+  // How it sounds decides how loud it is.
+  const louder = (text) => recordingsFor(text).play.at(-1).louder;
+  assert.ok(louder('a car horn, far away') < louder('a soft car horn') && louder('a soft car horn') < louder('a car horn') && louder('a car horn') < louder('a loud car horn'));
+});
+
+test('silence is silence, a hum is not missed, and what nobody recorded stays with the clip', () => {
+  for (const text of ['silence', 'Complete silence.', 'nothing', 'silent pop']) assert.deepEqual(recordingsFor(text), { play: [], silent: true, all: true }, text);
+  for (const text of ['humming electricity', 'whirring projector', 'crackling', 'static', '']) assert.deepEqual(recordingsFor(text), { play: [], silent: false, all: true }, text);
+  for (const text of ['a soft paw on wood', 'soft cloth on glass', 'a kettle whistles', 'rain, and a kettle that whistles']) assert.equal(recordingsFor(text).all, false, text);
+  // The video model isn't told about noise either.
+  assert.deepEqual(['humming electricity', 'rain and a buzzing lamp', 'crackling, a door that slams', 'soft wind'].map(withoutNoise), ['', 'rain', 'a door that slams', 'soft wind']);
+});
+
+test('a place outside has its own quiet background, and a room has none', () => {
+  assert.deepEqual(behind('the old dock. a small wooden dock on a grey lake'), ['water-lap', 'birds']);
+  assert.deepEqual(behind('the hill. a grassy hill at night, under the stars'), ['crickets']);
+  assert.deepEqual(behind('the street. a wet street with closed shops, one lamp in the night'), ['street', 'crickets']);
+  assert.deepEqual(behind('the beach at dawn'), ['waves']);
+  assert.deepEqual(behind('a rainy bus stop beside a road'), ['rain-soft']);
+  assert.deepEqual(behind('the café. a small busy café with round tables'), ['murmur']);
+  for (const inside of ['the empty cinema. rows of worn red seats', 'the kitchen. a yellow kitchen with a window to the garden', 'the empty café', '']) assert.deepEqual(behind(inside), [], inside);
+});
+
+// Four seconds of hiss with two clicks, as the video model makes them, and a glass that breaks after 1.4 seconds, or none.
+function sound(name, { glass }) {
+  const hiss = ['-f', 'lavfi', '-i', 'anoisesrc=d=4:a=0.004:c=pink:r=48000:seed=3', '-f', 'lavfi', '-i', "aevalsrc='0.5*between(t,0.6,0.602)+0.4*between(t,2.9,2.9015)':d=4:s=48000"];
+  execFileSync('ffmpeg', ['-v', 'error', '-y', ...hiss, ...(glass ? ['-i', path.join(SOUNDS, library()['glass-1'].file)] : []), '-filter_complex',
+    glass ? '[2]adelay=1400,volume=0.25[g];[0][1][g]amix=inputs=3:normalize=0:duration=first' : '[0][1]amix=inputs=2:normalize=0:duration=first', at(name)]);
+  return at(name);
+}
+const breaks = sound('breaks.wav', { glass: true });
+const clicks = sound('clicks.wav', { glass: false });
+
+test('the moment of a hit is found in the sound of a clip, and a click is not taken for one', async () => {
+  const moment = await hitIn(breaks);
+  assert.ok(Math.abs(moment - 1.41) < 0.04, String(moment));
+  assert.ok(Math.abs(await hitIn(breaks, { from: 1, seconds: 2 }) - 0.41) < 0.04, 'counted from where the clip begins in the film');
+  assert.equal(await hitIn(clicks), null);
+});
+
+const cuts = [0, 1, 2, 3].map((i) => ({ start: i * 3, seconds: 3, from: 0, voiceAt: 0.15 }));
+const scene = (wanted, more = {}) => ({ file: breaks, spoken: 1.8, sounds: { names: wanted, does: '', looks: 'the hill. a grassy hill' }, ...more });
+
+test('what breaks is heard when it breaks, and nothing takes its place when nobody knows the moment', async () => {
+  const { hits, scenes } = await recordingsIn([scene('glass that slides over cloth, and then shatters'), scene('glass that shatters', { file: clicks }), scene('a soft sigh', { file: clicks }), scene('glass that shatters', { still: true })], cuts, { voice: -18 });
+  const [slide, glass, sigh, still] = hits;
+  assert.deepEqual(hits.map((h) => h.name), ['slide-glass', 'glass-1', 'sigh', 'glass-1']);
+  assert.ok(Math.abs(glass.at - 1.41) < 0.04);
+  const begins = slide.at - library()['slide-glass'].hit;
+  assert.ok(Math.abs(begins + slide.lasts - glass.at) < 0.02, 'the glass slides until it breaks');
+  assert.deepEqual(scenes.map((s) => s.own), [false, true, false, false], 'where the moment is not known, the clip keeps its own quiet sound');
+  assert.ok(sigh.at > 6 + 0.15 + 1.8, 'a sigh is an answer to the line');
+  assert.ok(still.at > 9 && still.at < 9.6, 'a picture shows it from its first moment on');
+});
+
+test('what goes on behind several scenes does not start again, and steps back behind the voice', async () => {
+  const four = [scene('birds'), scene('soft wind'), scene('silence'), scene('soft wind', { spoken: 0 })];
+  const { loops, scenes } = await recordingsIn(four, cuts, { voice: -18 });
+  assert.deepEqual(loops.map((l) => [l.name, l.from, l.to]), [['birds', 0, 6], ['wind-soft', 3, 6], ['wind-soft', 9, 12], ['birds', 9, 12]]);
+  assert.deepEqual(scenes.map((s) => s.play), [['birds'], ['wind-soft', 'birds'], [], ['wind-soft', 'birds']]);
+  assert.ok(scenes.every((s) => !s.own), 'no sound of the video model is left');
+  assert.ok(loops[2].gain > loops[1].gain, 'where nobody speaks it may be a little louder');
+  const quieter = await recordingsIn(four, cuts, { voice: -28 });
+  assert.ok(Math.abs(loops[1].gain - quieter.loops[1].gain - 10) < 0.2, 'a quiet voice has a quiet world');
+});
+
+test('somebody who does not want the sound of a clip gets only recordings, and after that only the voice', async () => {
+  const { hits, loops, scenes } = await recordingsIn([scene('a soft paw on wood', { hush: 'clip' }), scene('glass that shatters', { hush: 'clip' }), scene('glass that shatters', { hush: 'all' }), { file: breaks, spoken: 1 }], cuts, { voice: -18 });
+  assert.deepEqual(scenes, [{ own: false, play: ['birds'] }, { own: false, play: ['glass-3', 'birds'] }, { own: false, play: [] }, { own: true, play: [] }]);
+  assert.deepEqual([hits.length, loops.length, loops[0].to], [1, 1, 6]);
+});

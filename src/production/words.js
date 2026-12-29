@@ -46,6 +46,10 @@ export const whatIs = (looks) => (String(looks ?? '').split(/[,.;:]/).map((p) =>
 // "the broom man" without his article, for "exactly one broom man".
 export const bare = (name) => String(name).replace(/^(the|a|an|my) /i, '');
 
+// What a video model makes a noise of, and what nobody misses: "a humming light, rain" is only rain.
+export const NOISE = /\b(static|hiss\w*|hum(s|ming)?|buzz\w*|whirr?\w*|crackl\w*|dron(e|es|ing)|electric\w*|fluorescent|noise)\b/i;
+export const withoutNoise = (sound) => String(sound ?? '').split(/\s*[,;]\s*(?:and )?|\s+and\s+/i).filter((p) => p && !NOISE.test(p)).join(', ');
+
 // "scene 3", or "scenes 1, 2 and 5". at: the numbers from 0.
 export const scenesAt = (at) => `scene${at.length > 1 ? 's' : ''} ${list(at.map((i) => String(i + 1)))}`;
 
