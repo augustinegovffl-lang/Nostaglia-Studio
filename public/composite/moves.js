@@ -119,7 +119,7 @@ export const CAMERAS = {
   turn: 'You look from one side to the other',
   own: 'My own way',
 };
-const STEP = 0.72; // metres
+export const STEP = 0.72; // metres that one step of the viewer takes
 export function eyesAt(camera, t, seconds) {
   const { kind = 'still', much = 1 } = camera ?? {};
   const p = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };

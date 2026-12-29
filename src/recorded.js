@@ -26,9 +26,10 @@ export const dull = (x, channels, hz) => {
 // hits:  [{ name, at, gain, pan, pitch, lasts, soft }]  one sound, whose loudest moment is heard at second `at`. pan: -1 left to 1 right.
 //                                                 lasts: the seconds after which it has faded out. soft: above how many Hz it gets
 //                                                 quieter and quieter, such as a step on grass
+// ready: [{ sides, at, gain }]                    a sound that is already there for both ears, such as something that drives past
 // The names are those of town/sounds/library.json, gains are in dB. Nothing is made louder afterwards, only what would be too loud quieter.
 // Returns the highest peak in dB.
-export async function layRecordings({ seconds, loops = [], hits = [], target, peak = -3 }) {
+export async function layRecordings({ seconds, loops = [], hits = [], ready = [], target, peak = -3 }) {
   const all = library();
   const n = Math.round(seconds * RATE);
   const mix = [new Float32Array(n), new Float32Array(n)];
@@ -70,6 +71,11 @@ export async function layRecordings({ seconds, loops = [], hits = [], target, pe
         mix[c][i] += (x[k * channels + s] * (k + 1 - p) + x[(k + 1) * channels + s] * (p - k)) * sides[c] * much;
       }
     }
+  }
+  for (const { sides, at = 0, gain = 0 } of ready) {
+    const begin = Math.round(at * RATE);
+    const much = db(gain);
+    for (const c of [0, 1]) for (let i = Math.max(0, -begin); i < sides[c].length && begin + i < n; i += 1) mix[c][begin + i] += sides[c][i] * much;
   }
   return 20 * Math.log10(writeWav(target, limit(mix, db(peak))) + 1e-9);
 }

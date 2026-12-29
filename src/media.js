@@ -237,14 +237,14 @@ export const filmKey = (project, { preview = false } = {}) => (isFilm(project.op
   ...(isScenes(project.options) ? [project.options.even, project.options.sway, project.options.finish, project.scenes.map((s) => [s.direct.nudge, s.direct.when, s.direct.at, s.direct.elsewhere])] : []), ...(project.options.pace ? [project.options.pace] : []), !project.music && project.options.tune, project.options.musicLevel, project.music?.file, ...(needsTake(project) ? ['a better take'] : []),
 ));
 
+const said = (voice, url) => voice && { url: url(voice), seconds: voice.seconds };
 // What the scene editor shows on top of that: the person's own picture, who is copied, and the voice of the line.
 function describeScene(project, scene, url) {
   const { base, goal } = mediaOf(project, scene.id);
-  const voice = currentSpeech(project, scene);
   return {
     base: base ? { url: url({ file: base.whole }), frame: base.frame, face: base.face, made: base.made === true } : null,
     uses: castOf(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })),
-    voice: voice && { url: url(voice), seconds: voice.seconds },
+    voice: said(currentSpeech(project, scene), url),
     still: isStill(project, scene),
     goal: goal ? { url: url(goal), face: goal.face, made: goal.made === true } : null,
     followed: currentClip(project, scene)?.followed ?? null,
@@ -272,6 +272,7 @@ export function describeMedia(project) {
       made: { picture: picture?.made, clip: still ? undefined : clip?.made },
       uses: project.options.kind === 'nostalgia' ? usedIn(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })) : [],
       ...(isScenes(project.options) && describeScene(project, scene, url)),
+      ...(composed && { voice: said(currentSpeech(project, scene), url) }),
       waits: project.options.kind !== 'nostalgia' && !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
       clips: composed ? m.clips.map((v) => ({ file: v.file, current: v === clip, url: url(v), createdAt: v.createdAt })) : stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),

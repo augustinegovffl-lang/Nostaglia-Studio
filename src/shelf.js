@@ -345,7 +345,7 @@ export function copyAsset(projectDir, profileId, id) {
   const { away, cuts, ...asset } = needAsset(profile, id);
   const [from, to] = [assetDir(profileId, id), kitDir(projectDir, id)];
   fs.mkdirSync(to, { recursive: true });
-  const wanted = [...(asset.whole ? [asset.whole] : ['picture', 'model'].includes(asset.kind) && !asset.shown ? asset.original.map((o) => o.file) : []), asset.shown, asset.made?.file, asset.made?.list, asset.thumb].filter(Boolean);
+  const wanted = [...(asset.whole ? [asset.whole] : ['picture', 'model'].includes(asset.kind) && !asset.shown ? asset.original.map((o) => o.file) : []), asset.shown, asset.made?.file, asset.made?.list, asset.thumb, ...(asset.speaks ? [asset.original[0].file] : [])].filter(Boolean);
   for (const file of wanted) if (!fs.existsSync(path.join(to, file))) fs.copyFileSync(path.join(from, file), path.join(to, file), fs.constants.COPYFILE_FICLONE);
   return { ...describe(asset), from: { id: profile.id, name: profile.name, type: profile.type }, tall: profile.tall ?? USUAL_TALL[profile.type] };
 }

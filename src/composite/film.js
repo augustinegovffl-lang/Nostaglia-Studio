@@ -16,6 +16,7 @@ import { addVersion, mediaDir, mediaOf } from '../shot-files.js';
 import { copyAsset, kitDir } from '../shelf.js';
 import { newId, projectDir, saveProject } from '../storage.js';
 import { fingerprint, isComposite, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
+import { soundKey } from './sound.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 // width, height, pictures a second, and how many moments each picture is the average of, so that what moves is soft where it moves. Twice the
@@ -30,14 +31,15 @@ export function bringAsset(project, profileId, assetId, { again = false } = {}) 
   return project.kit[assetId];
 }
 // A film that no profile has, such as a clip that a video model made. It becomes a background like any other.
-export async function bringFilm(project, file, { name = 'Film' } = {}) {
+// hushed: its own sound is only heard when somebody asks for it, because the ones that a video model makes crackle.
+export async function bringFilm(project, file, { name = 'Film', hushed = true } = {}) {
   const id = newId().slice(0, 8);
   const dir = kitDir(projectDir(project.id), id);
   fs.mkdirSync(dir, { recursive: true });
   const kept = `original-${path.basename(file).replace(/[^\w.-]+/g, '-')}`;
   fs.copyFileSync(file, path.join(dir, kept), fs.constants.COPYFILE_FICLONE);
   const found = await readClip(path.join(dir, kept), { dir, name: 'made' });
-  project.kit = { ...project.kit, [id]: { id, kind: 'clip', name, original: [{ file: kept, name: path.basename(file), bytes: fs.statSync(file).size }], loop: 'once', ...found } };
+  project.kit = { ...project.kit, [id]: { id, kind: 'clip', name, original: [{ file: kept, name: path.basename(file), bytes: fs.statSync(file).size }], loop: 'once', ...found, ...(found.speaks && hushed && { hushed: true }) } };
   return project.kit[id];
 }
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
@@ -89,7 +91,9 @@ export function whyNotHere(project, scene) {
 // ---------- Drawing it ----------
 export const secondsOf = (scene) => scene.composite?.seconds ?? scene.durationSec;
 const filesOf = (project, { background, things }) => [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => { const a = project.kit?.[id]; return a && [id, a.made?.file ?? a.whole ?? a.original[0].file, a.box, a.foot, a.loop, a.wheels, a.eyes, a.parts]; });
-export const compositeKey = (project, scene) => fingerprint('composite 1', cleanScene(scene.composite), filesOf(project, cleanScene(scene.composite)));
+// What is seen, without what is heard: when only the sound is another one, nothing has to be drawn again.
+export const drawnKey = (project, scene) => { const { sound, ...c } = cleanScene(scene.composite); return fingerprint('composite 1', { ...c, things: c.things.map(({ sound: _, ...t }) => t) }, filesOf(project, c)); };
+export const compositeKey = (project, scene) => fingerprint(drawnKey(project, scene), soundKey(project, scene));
 const jobOf = (project, scene) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: plan, compositionKey: `${project.id} ${scene.id}` }; };
 
 // only: 'things' for everybody without the background, with transparency, and 'place' for the background alone.
@@ -122,7 +126,7 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
 // over and every one can be brought back.
 export const madeWith = (project, scene) => ({ way: 'manual', settings: structuredClone(cleanScene(scene.composite)), kit: Object.fromEntries(filesOf(project, cleanScene(scene.composite)).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }])) });
 export function keepClip(project, scene, version, needed) {
-  addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), ...version }, needed);
+  addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);
 }
 // Back to the way a scene was when one of its films was made.
 export function bringVersionBack(project, scene, file) {
@@ -150,6 +154,7 @@ export async function paintFront(project, scene, { old = null, keep = null, away
   return { file, box, foot: { x: foot.x, y: foot.y } };
 }
 const FRONT = /^front-[\w-]+\.png$/;
+const HEARD = /^sound-[\w-]+\.wav$/; // of the preview, and quickly made again
 // Files that no scene and no version of one needs any more. What somebody is painting right now is younger than a day.
 export function dropUnusedKit(project) {
   const used = new Set();
@@ -157,7 +162,7 @@ export function dropUnusedKit(project) {
   for (const s of project.scenes) see(s.composite);
   for (const m of Object.values(project.media ?? {})) for (const v of m.clips) see(v.settings);
   const dir = mediaDir(project.id);
-  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (FRONT.test(f) && !used.has(f) && Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > 24 * 3600000) fs.rmSync(path.join(dir, f), { force: true });
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if ((FRONT.test(f) || HEARD.test(f)) && !used.has(f) && Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > 24 * 3600000) fs.rmSync(path.join(dir, f), { force: true });
   for (const id of Object.keys(project.kit ?? {})) if (!used.has(id)) { fs.rmSync(kitDir(projectDir(project.id), id), { recursive: true, force: true }); delete project.kit[id]; }
 }
 export { isComposite };

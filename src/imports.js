@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atMost } from './ends.js';
-import { output } from './film.js';
+import { output, probe } from './film.js';
 import { FFMPEG } from './video.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -355,7 +355,8 @@ export async function readClip(file, { dir, name, fps = null }) {
   const box = found.alpha ? inPoints(found.box, film.width, film.height) : [0, 0, film.width, film.height];
   const filter = found.alpha ? cropTo(box) : `scale=in_color_matrix=${film.matrix}:out_color_matrix=bt601:out_range=full,format=yuvj420p`;
   const made = await keepMovement({ args: [...film.before, '-vf', filter], dir, name, seconds: fps ? [1 / fps] : film.seconds, whole: [film.width, film.height], box, solid: !found.alpha });
-  return { width: film.width, height: film.height, ...found, made, frames: made.count, seconds: total(film.seconds, made.count, fps) };
+  const { audio } = await probe(file).catch(() => ({}));
+  return { width: film.width, height: film.height, ...found, made, frames: made.count, seconds: total(film.seconds, made.count, fps), ...(audio && { speaks: true }) };
 }
 const total = (seconds, count, fps) => Math.round((fps ? count / fps : Array.from({ length: count }, (_, i) => seconds[i] ?? seconds.at(-1)).reduce((a, b) => a + b, 0)) * 1000) / 1000;
 

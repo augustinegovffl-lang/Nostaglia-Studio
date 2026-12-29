@@ -1294,6 +1294,21 @@ const takeAll = (saved) => { project = saved; know(project.scenes); composer.ren
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
+  // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
+  voicePart(scene) {
+    const state = project.shots?.[scene.id] ?? {};
+    const { voice } = project.options;
+    if (!scene.narration?.trim() && !state.recording) return [];
+    const who = el('select', { 'aria-label': 'Who says it', onchange: (e) => { project.options.voice = e.target.value; $('#voice').value = e.target.value; changed(); refresh(); } }, [el('option', { value: '', textContent: 'Nobody yet' }), ...Object.entries(voiceGroups(voices)).map(([label, list]) => el('optgroup', { label }, list.map(([value, textContent]) => el('option', { value, textContent, selected: value === voice }))))]);
+    return [
+      ...(state.recording ? [el('p', { class: 'hint', textContent: 'Your own voice says this.' })] : [el('label', {}, ['Who says it', who])]),
+      el('div', { class: 'row' }, [
+        ...(state.voice && !state.recording ? [el('audio', { src: state.voice.url, controls: true, preload: 'metadata' })] : []),
+        ...(voice && !state.voice && !state.recording ? [el('button', { textContent: 'Make the voice now', disabled: isActive(myRun()), title: actsByItself(voice) ? 'Uses credits of your ElevenLabs plan, if it is connected' : 'A free voice on this Mac', onclick: () => startWork({ kind: 'voice' }) })] : []),
+        ...voiceControls(scene, state.recording),
+      ]),
+    ];
+  },
 });
 async function newComposite(what = {}) {
   await flushSave();

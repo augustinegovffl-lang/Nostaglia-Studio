@@ -25,6 +25,7 @@ const { guessHorizon, guessLight, readPlace } = await import('../public/composit
 const { eyesAt, facingAt, FAR, goingAt, highAt, phaseAt, thingAt, toGround, toGroundFrom, toPicture, toPictureFrom } = await import('../public/composite/moves.js');
 const { blankScene, cleanScene, farOf, placeNew, planOf, usualActs } = await import('../public/composite/plan.js');
 const { narratorPython } = await import('../src/local.js');
+const { decode, RATE } = await import('../src/mix.js');
 if (eyes.status === 0) { fs.mkdirSync(path.dirname(narratorPython()), { recursive: true }); fs.symlinkSync(eyes.stdout.trim(), narratorPython()); }
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -199,11 +200,13 @@ test('a video of own files is an ordinary video, and the files themselves stay a
   c.things[1].acts.then = [{ t: 1, clip: 'Nod', feeling: { sad: 0.7 } }];
   c.things[2].keys = [{ t: 0, side: -1, far: 7 }, { t: 2, side: -1, far: 5 }];
   c.things[0].to = 1;
+  c.sound = { place: 'birds', loud: 0.8, hits: [{ id: 'h1', t: 1, name: 'door-slam' }] };
   assert.equal((await call('PUT', `/api/projects/${film.id}`, { part: true, scenes: [{ id: scene, composite: c }] })).status, 200);
   await step('scene', { after: scene });
   assert.equal(film.scenes.length, 2);
   const next = film.scenes[1].composite;
   assert.deepEqual(next.things.map((t) => t.name), ['Boxes', 'Cart'], 'who was gone stays away');
+  assert.deepEqual(next.sound, { place: 'birds', loud: 0.8 }, 'the birds go on, and the door doesn\'t slam a second time');
   assert.deepEqual(next.things[0].keys, [{ t: 0, side: 0.4, far: 4 }]);
   assert.deepEqual([next.things[0].acts.clip, next.things[0].acts.feeling, next.things[0].acts.then], ['Nod', { sad: 0.7 }, undefined]);
   near(next.things[1].look.facing, 0, 1e-6, 'it stands as it drove');
@@ -350,6 +353,21 @@ test('the finished video, and going back to an earlier one', { skip: BROWSER ? f
   const back = await call('POST', `/api/projects/${made.id}/composite/back`, { scene, file: one.file });
   assert.deepEqual(back.body.scenes[0].composite.things[0].keys, was);
   assert.equal(back.body.media[scene].clip, one.file);
+  // Only the sound is another one, and the viewer says something with their own voice: no picture is drawn again for that.
+  const at = (kind, file) => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', made.id, kind, file);
+  const pictures = (file) => spawnSync(FF, ['-v', 'error', '-i', file, '-map', '0:v', '-c', 'copy', '-f', 'md5', '-'], { encoding: 'utf8' }).stdout;
+  const loud = async (file, from, to) => { const x = await decode(file); let sum = 0; for (let i = Math.round(from * RATE); i < to * RATE; i += 1) sum += x[i] ** 2; return 10 * Math.log10(sum / ((to - from) * RATE) + 1e-12); };
+  const voice = spawnSync(FF, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=0.4,volume=0.8', '-f', 'wav', '-'], { maxBuffer: 1e8 }).stdout;
+  assert.ok((await call('POST', `/api/projects/${made.id}/shots/${scene}/recording`, voice, 'audio/wav')).status < 300);
+  await call('PUT', `/api/projects/${made.id}`, { part: true, scenes: [{ id: scene, composite: { ...back.body.scenes[0].composite, sound: { place: 'rain' } } }] });
+  const heard = await run();
+  const last = heard.media[scene].clips.at(-1);
+  assert.equal(heard.media[scene].clips.length, 3);
+  assert.equal(pictures(at('media', last.file)), pictures(at('media', one.file)));
+  assert.ok(await loud(at('media', last.file), 0.2, 0.8) > -45, 'the rain is heard in the clip');
+  const film_ = at('exports', heard.exports[0].file);
+  assert.ok(await loud(film_, 0.55, 0.85) > await loud(film_, 0.05, 0.4) + 6, 'and the voice in the video, half a second into it');
+  assert.ok(heard.shots[scene].voice.url.endsWith('.wav') && heard.shots[scene].recording);
 });
 
 test('the numbers of the viewer: nobody stands still, and a walk is a walk', () => {

@@ -48,7 +48,8 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
-import { changeComposite, newComposite, whatStandsInFront } from './src/composite/routes.js';
+import { changeComposite, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
+import { playable, recordings } from './src/composite/sound.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
@@ -479,6 +480,12 @@ async function handle(req, res) {
 
     // A video of the person's own characters and things, put together by hand, see src/composite.
     if (a === 'composites' && !b && m === 'POST') return send(res, 201, view(await newComposite(await readBody(req))));
+    // The recordings of real sounds that the app has, to choose one for a scene, and one of them to listen to.
+    if (a === 'recordings' && m === 'GET') {
+      if (!b) return send(res, 200, recordings());
+      const file = await playable(b);
+      return serveFile(req, res, file, path.dirname(file));
+    }
 
     if (a === 'projects') {
       // The versions of an experiment stay in the AI Lab.
@@ -594,6 +601,7 @@ async function handle(req, res) {
         store.saveProject(project);
         return send(res, 202, startRun(b, { ...body, count: linesFor(project, body.sceneCount ?? (project.scenes.length || 5)) }));
       }
+      if (b && c === 'composite' && d === 'sound' && m === 'GET') return send(res, 200, await soundNow(b, url.searchParams.get('scene')));
       if (b && c === 'composite' && d && m === 'POST') {
         needProject(b);
         if (d === 'front') {
