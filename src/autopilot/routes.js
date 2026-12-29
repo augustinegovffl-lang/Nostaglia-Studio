@@ -12,6 +12,7 @@ import { PARTS_ASKED, tell } from './feedback.js';
 import { CAN_MAKE, changeSettings, settings, TEST_SECONDS } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
+import { letter } from './letter.js';
 import { canMend, faultsOf, toMend } from './mend.js';
 import { deleteSpare, describeRoom } from './room.js';
 import { describeTeam } from './team.js';
@@ -66,6 +67,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
     if (Number.isNaN(at.getTime())) throw fail('This day is not in the calendar.');
     return report(at);
   }
+  if (a === 'letter' && m === 'GET') return { text: await letter({ experiment: query.get('experiment') }) };
   if (a === 'inspections' && b && m === 'GET') return describeInspection(isThere() ? inspectionOf(b) : null) ?? (() => { throw fail('This report is not there any more.', 404); })();
   return undefined;
 }

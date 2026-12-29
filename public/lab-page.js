@@ -1,7 +1,7 @@
 // The window of the AI Lab: the same video in two or three versions in which exactly one thing is different. Somebody watches them and chooses
 // before the page says what the app thinks, and where the two do not agree is kept.
 import { el } from './dom.js';
-import { badge, button, creditsFor, hint, many, part, STAYS_OPEN, together, track, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, copier, creditsFor, hint, many, part, STAYS_OPEN, together, track, voiceChips, voiceWords, when } from './pilot-parts.js';
 
 const NONE = 'none';
 const STATE = { making: 'Being made', asking: 'Waits for you', paused: 'Paused', failed: 'Did not work', stopped: 'Stopped' };
@@ -136,6 +136,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
       el('div', { class: 'row' }, [button('Play all together', () => together(films)), now.mine === null ? null : button('Choose again', act(async () => { x = await put(now.id, { choose: null }); }), { class: 'quiet' })].filter(Boolean)),
       now.mine === null ? el('div', { class: 'row' }, versions.filter((v) => v.url).map((v) => button(`${v.letter} is best`, pick(v.id)))) : null,
       hint('Points and reasons are the opinion of the app. They say nothing about how many people would watch it.'),
+      copier(async () => (await api(`/api/autopilot/letter?experiment=${now.id}`)).text),
     ];
     return [...head, films, ...verdict.filter(Boolean)];
   });

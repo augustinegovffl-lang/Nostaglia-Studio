@@ -568,6 +568,9 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .pilot-log .warn { border-color: var(--orange); color: inherit; }
 .pilot-log .bad { border-color: var(--bad); }
 .pilot-log .tick { margin: 0; font-size: 0.82rem; }
+.copier { margin-top: 0.9rem; }
+.copier .hint { margin-top: 0.35rem; }
+.copier textarea { width: 100%; font-size: 0.8rem; }
 .pilot-page > :is(h3, .meters, details) { max-width: 760px; }
 #pilot .pilot-page > h3:not(:first-child) { margin-top: 1.5rem; }
 .advice li { padding: 0.5rem 0; border-top: 1px solid var(--line); max-width: 760px; }
@@ -639,5 +642,6 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .lab-versions :is(video, .blank) { display: block; width: auto; height: min(56vh, 620px); max-width: 100%; aspect-ratio: 9 / 16; object-fit: contain; border-radius: 8px; background: #000; }
 .lab-versions .mine video { box-shadow: 0 0 0 2px var(--accent); }
 .lab-versions p { margin: 0.4rem 0; }
+.lab-versions .row.tight { gap: 0.3rem 1rem; flex-wrap: wrap; }
 .lab-one .row input { flex: 1; margin: 0; }
 @media (max-width: 900px) { .pilot-now, .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }

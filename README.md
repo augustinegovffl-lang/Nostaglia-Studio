@@ -109,6 +109,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 - **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again.
 - **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you.
 - **New videos are 8 seconds long** until you allow longer ones in the settings.
+- **Copy it for Claude** (below every error, beside "What happened", and below a finished experiment) copies one text to paste into a chat: the version of the app, how long every picture, clip and step took on this Mac, what was wrong, who chose what, and the end of what the picture and video models wrote down. No key, no picture and no name of a folder is in it.
 - **What it learned** has a report for every day, what goes wrong most often, which repairs helped, and suggestions that you can take over. This is counting: no AI model is trained.
 
 It needs Node 22 or newer, which the install line brings. With an older one the app works as before, without the Autopilot.

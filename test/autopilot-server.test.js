@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
@@ -153,8 +154,15 @@ test('an experiment from the page: its versions are not in the list of videos, a
   const x = await call('GET', `/lab/${begun.id}`);
   assert.deepEqual([x.state, x.told, x.picked, x.versions.length, x.versions.every((v) => v.url && v.percent === null)], ['done', false, null, 2, true]);
   assert.deepEqual(Object.values(await call('GET', '/projects')).filter((p) => p.id).map((p) => p.id), [video]);
+  // The text for Claude keeps the choice of the app to itself as long as the page does.
+  const letter = async () => (await call('GET', `/autopilot/letter?experiment=${begun.id}`)).text;
+  const before = await letter();
+  assert.match(before, /EXPERIMENT ".+" \(.+\), Cartoon Shorts, .+, done\n {2}A: /);
+  assert.match(before, /Nobody has chosen yet/);
+  assert.doesNotMatch(before, /The app chose/);
   const chosen = await call('PUT', `/lab/${begun.id}`, { choose: x.versions[1].id, words: 'Calmer' });
   assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 55], [true, 'B', true, true]);
+  assert.match(await letter(), /You chose B\. The app chose .+\n {2}You wrote: "Calmer"/);
   assert.equal((await call('GET', '/lab')).experiments.length, 1);
   assert.equal((await call('PUT', `/lab/${begun.id}`, {})).status, 400);
   // The one that somebody likes becomes a video like every other, and the rest stay in the lab.
@@ -180,6 +188,12 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   assert.equal(eleven.asked.length, 1, 'only the second one asked for it');
   assert.ok(free.spare && !free.voiceCredits && !spoken.spare && spoken.voiceCredits > 0, JSON.stringify([free.spare, free.voiceCredits, spoken.spare, spoken.voiceCredits]));
   assert.equal((await pilot()).budget.credits, spoken.voiceCredits);
+  // What happened, as one text for the chat with Claude: with the voice and what it took, and without the key or the name of a folder.
+  const { text: told } = await call('GET', '/autopilot/letter');
+  assert.match(told, /Said by Jade: Nobody had told Otto/);
+  assert.match(told, /IN THE WHOLE APP, in the last day\n(.+\n)* {2}picture.*: \d+, \d+ s each/);
+  assert.match(told, new RegExp(`and ${Math.round((await pilot()).budget.credits)} credits`));
+  assert.ok(![KEY, 'sk_', os.homedir()].some((x) => told.includes(x)) && told.length < 14001, told);
   await call('PUT', '/voices', { key: '' });
   await call('PUT', '/autopilot/settings', { mode: 'copilot' });
   eleven.close();

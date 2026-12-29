@@ -14,6 +14,30 @@ export function when(at) {
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
 }
+// Copies a text that has to be fetched first. A page may only copy right when somebody presses, and for that Safari takes a promise of the text.
+// Where nothing may be copied, the text is shown, so that somebody can do it by hand.
+export function copier(load, text = 'Copy it for Claude') {
+  const says = hint('Times, faults and choices, to paste into the chat with Claude. No key and no picture is in it.');
+  const box = el('div', { class: 'copier' });
+  const press = button(text, async () => {
+    press.disabled = true;
+    const coming = load();
+    try {
+      if (window.ClipboardItem && navigator.clipboard?.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': coming.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+      else await navigator.clipboard.writeText(await coming);
+      says.textContent = 'Copied. Paste it into the chat with Claude.';
+    } catch {
+      try {
+        const area = el('textarea', { readOnly: true, rows: 8, value: await coming, 'aria-label': 'What happened on this Mac' });
+        box.replaceChildren(hint('Press Command and C to copy it, and paste it into the chat with Claude.'), area);
+        area.focus(); area.select();
+      } catch (err) { says.textContent = err.message; }
+    }
+    press.disabled = false;
+  });
+  box.append(press, says);
+  return box;
+}
 export const badge = (text, kind = '') => el('span', { class: `badge ${kind}`, textContent: text });
 
 // A part of a page that is only drawn again when something in it has changed. So no button goes away under somebody's finger, and nothing
