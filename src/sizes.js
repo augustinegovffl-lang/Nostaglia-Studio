@@ -42,7 +42,7 @@ export const sizeForNew = () => { const { use } = sizesHere(); return use && use
 // it is in the finished video, or the numbers could not be compared.
 export async function detailIn(file) {
   const lines = await output(FFMPEG(), ['-v', 'error', '-i', file, '-an', '-vf', 'scale=1080:1920:flags=lanczos,format=gray,convolution=0 -1 0 -1 4 -1 0 -1 0:0 -1 0 -1 4 -1 0 -1 0:0 -1 0 -1 4 -1 0 -1 0:0 -1 0 -1 4 -1 0 -1 0,signalstats,metadata=mode=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-']);
-  const all = [...lines.matchAll(/YAVG=([\d.e-]+)/g)].map((m) => Number(m[1]));
+  const all = [...lines.matchAll(/YAVG=([\d.]+(?:e[-+]?\d+)?)/g)].map((m) => Number(m[1]));
   return all.length ? all.reduce((n, v) => n + v, 0) / all.length : 0;
 }
 

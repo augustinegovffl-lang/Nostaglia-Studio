@@ -128,7 +128,7 @@ export function lightOf(file) {
     child.once('error', () => { clearTimeout(timer); done(null); });
     child.once('close', () => {
       clearTimeout(timer);
-      const mean = (name) => { const all = [...text.matchAll(new RegExp(`signalstats\\.${name}=([\\d.e-]+)`, 'g'))].map((m) => Number(m[1])); return all.length ? all.reduce((n, x) => n + x, 0) / all.length : null; };
+      const mean = (name) => { const all = [...text.matchAll(new RegExp(`signalstats\\.${name}=([\\d.]+(?:e[-+]?\\d+)?)`, 'g'))].map((m) => Number(m[1])); return all.length ? all.reduce((n, x) => n + x, 0) / all.length : null; };
       const [y, u, v] = ['YAVG', 'UAVG', 'VAVG'].map(mean);
       done(y === null ? null : { is: `${v - u >= WARM ? 'warm' : 'cool'} ${y >= BRIGHT ? 'bright' : 'dim'}`, bright: Math.round(y), warm: Math.round(v - u) });
     });

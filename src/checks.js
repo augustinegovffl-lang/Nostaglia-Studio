@@ -29,8 +29,8 @@ function framesIn(text) {
   for (const line of text.split('\n')) {
     const time = line.match(/pts_time:([\d.]+)/);
     if (time) { frames.push({ at: Number(time[1]) }); continue; }
-    // A picture in which one single dot is a little lighter differs by 1.73611e-05, and not by 1.7.
-    const [, key, value] = line.match(/^lavfi\.(?:signalstats|scd)\.(\w+)=(-?[\d.]+(?:e[-+]?\d+)?)/) ?? [];
+    // A number close to nothing comes as 5.2e-05. That is a picture that stands still, and not one that moves by 5.2.
+    const [, key, value] = line.match(/^lavfi\.(?:signalstats|scd)\.(\w+)=([-\d.]+(?:e[-+]?\d+)?)/) ?? [];
     if (key) frames.at(-1)[{ score: 'jump', YAVG: 'light', YHIGH: 'bright', UAVG: 'u', VAVG: 'v', YDIF: 'moves' }[key] ?? key] = Number(value);
   }
   return frames;
@@ -84,7 +84,7 @@ export async function measure(file, { cuts = [] } = {}) {
   const away = (key) => mean(last.map((f) => f[key])) - mean(first.map((f) => f[key]));
   const colour = (some) => Object.fromEntries(['light', 'u', 'v'].map((key) => [key, round(mean(some.map((f) => f[key])), 10)]));
   const number = (name) => { const m = [...err.matchAll(new RegExp(`${name}:\\s+(-?[\\d.]+|-inf) (?:LUFS|dBFS)`, 'g'))].at(-1)?.[1]; return m === undefined ? null : Number(m.replace('-inf', '-99')); };
-  const quiet = [...err.matchAll(/silence_start: (-?[\d.]+)[\s\S]*?silence_end: ([\d.]+)/g)].map(([, from, to]) => ({ from: round(Math.max(0, Number(from))), to: round(Number(to)) }));
+  const quiet = [...err.matchAll(/silence_start: (-?[\d.]+(?:e[-+]?\d+)?)[\s\S]*?silence_end: ([\d.]+)/g)].map(([, from, to]) => ({ from: round(Math.max(0, Number(from))), to: round(Number(to)) }));
   return {
     seconds: round(seconds), width, height, cuts: jumps.map((at) => round(at)),
     dark: stretches(frames, (f) => f.light < DARK.all && f.bright < DARK.brightest, 0.25),

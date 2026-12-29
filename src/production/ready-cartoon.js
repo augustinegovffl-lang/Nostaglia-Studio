@@ -28,7 +28,7 @@ Ending: She orders ten vases a day, and the shop hires another cat
       places: [
         { name: 'the delivery van', looks: 'a quiet street with a small old-fashioned mint green delivery van, beside a glass shop whose window under a striped awning is full of glass vases, in warm morning light from the left' },
         { name: 'the hallway', looks: 'a narrow hallway with green striped wallpaper, a small round wooden table, a wooden chair and bright daylight from an open door on the left' },
-        { name: 'the driver\'s cabin', looks: 'the front of a small mint green delivery van, seen through its wide windshield: two brown seats, a thin steering wheel, an open side window on the right and a quiet empty street behind it' },
+        { name: 'the driver\'s cabin', looks: 'the cab of a small delivery van with mint green walls and a mint green roof, seen from the dashboard: in the middle a brown driver\'s seat with a large black steering wheel in front of it, on the right a brown passenger seat beside a wide open side window, and a sunny street outside the windows' },
         { name: 'the living room', looks: 'a cosy living room with a big flowery sofa, a round table with a white lace cloth, a standing lamp and soft light from a window on the right' },
       ],
       others: [{ name: 'the new cat', looks: `a tiny grey kitten with huge blue eyes and ${CAP}` }],
@@ -56,29 +56,29 @@ Ending: She orders ten vases a day, and the shop hires another cat
         },
         {
           line: 4, place: 'the driver\'s cabin', who: ['Biscuit'],
-          things: [{ what: 'a second glass vase', where: 'on the seat next to Biscuit, with a seat belt across it' }],
-          start: 'Seen from the front through the windshield, Biscuit sits at the steering wheel and looks at the road. On the seat next to him stands a second glass vase with a seat belt across it, right beside the open side window.',
+          things: [{ what: 'a tall thin glass vase', where: 'on the seat next to Biscuit, with a seat belt across it' }],
+          start: 'Biscuit is the driver. He sits behind the large black steering wheel, holds it with both front paws and looks at the road with an innocent face. His passenger is a tall thin glass vase. It stands on the cushion of the other seat, beside the open side window, and a wide black seat belt runs across the middle of the vase.',
           action: 'Biscuit\'s paw pushes the vase out of the open side window.', end: 'The seat next to him is empty, and the seat belt swings.',
-          size: 'wide', camera: 'still', why: 'the whole van, so that everybody sees the empty street and the vase that wears a seat belt', feeling: 'innocent', sound: 'a small engine, and glass that breaks far away',
+          size: 'wide', camera: 'still', why: 'both seats are in view, so that everybody sees the vase that wears a seat belt', feeling: 'innocent', sound: 'a small engine, and glass that breaks far away',
         },
         {
           line: 5, place: 'the living room', who: ['Biscuit'],
-          things: [{ what: 'the last glass vase', where: 'in the middle of the round table with the white lace cloth' }],
-          start: 'Biscuit sits at the round table with the white lace cloth. Both of his front paws are tucked away under his belly, and he looks at the last glass vase in the middle of the table with sweat on his forehead.',
+          things: [{ what: 'the last tall thin glass vase', where: 'in the middle of the round table with the white lace cloth' }],
+          start: 'Biscuit sits at the round table with the white lace cloth. Both of his front paws are tucked away under his belly, and he looks at the last tall thin glass vase in the middle of the table with sweat on his forehead.',
           action: 'Biscuit presses his mouth together and rocks a little on his paws.', end: 'His nose comes closer to the vase.',
           size: 'medium', camera: 'still', why: 'the paws under his belly have to be seen', feeling: 'very determined', sound: 'a clock that ticks',
         },
         {
           line: 6, place: 'the living room', who: ['Biscuit'],
-          things: [{ what: 'the last glass vase', where: 'at the edge of the round table, against Biscuit\'s nose' }],
-          start: 'Biscuit leans far over the round table with his front paws still under his belly. His pink nose touches the last glass vase, which stands at the edge of the lace cloth.',
+          things: [{ what: 'the last tall thin glass vase', where: 'at the edge of the round table, against Biscuit\'s nose' }],
+          start: 'On the round table, at the edge of the white lace cloth, stands the last tall thin glass vase. Biscuit leans over the table with both of his arms behind his back, and his pink nose touches the vase.',
           action: 'Biscuit slowly pushes the vase over the edge with his nose.', end: 'His nose rests on the empty edge of the table.',
           size: 'close', camera: 'push in', why: 'closer, because it all depends on this nose', feeling: 'ashamed', sound: 'glass that slides over cloth, and then shatters',
         },
         {
           line: 7, place: 'the living room', who: ['Mrs. Plum'],
-          things: [{ what: 'broken glass', where: 'on the carpet in front of Mrs. Plum' }, { what: 'forty cats of every colour', where: 'on the sofa, the shelves, the lamp and the curtain rail behind Mrs. Plum' }],
-          start: 'Mrs. Plum stands in her living room with a wide smile and her hands apart. Forty cats of every colour sit close together on the sofa, the shelves and the curtain rail behind her, and all of them look at the broken glass on the carpet.',
+          things: [{ what: 'broken glass', where: 'on the carpet in front of Mrs. Plum' }, { what: 'forty cats', where: 'on the big flowery sofa and on the back of it, all around Mrs. Plum' }],
+          start: 'Mrs. Plum sits in the middle of the big flowery sofa and laughs with a wide smile, with her hands apart. All around her, on the seat and on the back of the sofa, forty cats sit close together, black, white, grey, ginger and striped ones. In front of the sofa lies broken glass on the carpet, and all the cats look at it.',
           action: 'Mrs. Plum claps her hands.', end: 'Mrs. Plum beams, and all the cats lean forward.',
           size: 'wide', camera: 'still', why: 'all the cats have to fit into the picture', feeling: 'delighted', sound: 'one pair of hands that claps',
         },
@@ -546,7 +546,7 @@ Feeling: brave and funny, and then warm
     count: 8,
     story: `Title: Just to Check It
 Who: Norbert = a small round penguin with a black back, a white belly, a short orange beak, big round eyes, short orange feet, a red cap and a silver whistle on a red string around his neck
-Also: the boy = a small boy with wet brown hair, round blue swimming goggles and a yellow duck swim ring around his belly
+Also: the boy = a small boy with wet brown hair, round blue swimming goggles, a white swim shirt, blue swimming trunks and a yellow duck swim ring around his belly
 Want: Norbert wants to be a good lifeguard on his first day, and a good lifeguard never leaves his chair
 Obstacle: Right beside his chair stands a big yellow slide, and nobody told him about it
 Worse: He goes down once to check it, and by noon he has checked it forty-one times
