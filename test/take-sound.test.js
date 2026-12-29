@@ -51,6 +51,22 @@ test('steps are only heard while somebody walks, and the can only as long as it 
   assert.ok(steps.slice(1).every((h, i) => h.name !== steps[i].name));
 });
 
+test('nothing in the sound of a walk crunches or clicks', async () => {
+  const [walk, alone, sharp] = ['walk.wav', 'soft.wav', 'sharp.wav'].map(file);
+  const above = (from) => { const r = spawnSync('ffmpeg', ['-hide_banner', '-i', from, '-af', 'highpass=f=4000,highpass=f=4000,volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }); return ['mean', 'max'].map((v) => Number(new RegExp(`${v}_volume: (-?[\\d.]+)`).exec(r.stderr)[1])); };
+  const parts = [{ seconds: 5, walk: { from: 0.4, to: 4.6, every: 0.66 }, carries: true }, { seconds: 5, carries: true, gives: 2 }];
+  const { hits } = soundOf(parts);
+  const steps = hits.filter((h) => h.name.startsWith('step'));
+  // The steps as they are heard, against the recordings as they are: what crunches is gone, and the steps themselves are still there.
+  await layRecordings({ seconds: 6, hits: steps, target: alone });
+  await layRecordings({ seconds: 6, hits: steps.map(({ soft, ...h }) => h), target: sharp });
+  assert.ok(above(alone)[0] < above(sharp)[0] - 15, `${above(alone)} against ${above(sharp)}`);
+  const [low, was] = await Promise.all([alone, sharp].map(async (f) => level(await decode(f))));
+  assert.ok(was - low < 8, `${low} against ${was}`);
+  await takeSound(parts, walk);
+  assert.ok(above(walk)[1] < -24, `the sharpest moment has ${above(walk)[1]} dB`);
+});
+
 test('recordings flow on without a seam or a click, and nothing is too loud', async () => {
   const [one, two, all] = ['one.wav', 'two.wav', 'all.wav'].map(file);
   const loop = { name: 'wind-soft', gain: -5 };

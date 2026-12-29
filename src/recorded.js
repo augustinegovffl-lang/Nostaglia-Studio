@@ -10,10 +10,17 @@ const [SOFT, OUT] = [0.3, 0.25]; // how long a background takes to come and go, 
 // seconds: how long the sound is, to the sample.
 // loops: [{ name, gain, at, to, from }]           a background from second `at` to second `to` of the film, or all the time. from: where in
 //                                                 the recording it begins, so that a clip can go on from the one before
-// hits:  [{ name, at, gain, pan, pitch, lasts }]  one sound, whose loudest moment is heard at second `at`. pan: -1 left to 1 right.
-//                                                 lasts: the seconds after which it has faded out
+// hits:  [{ name, at, gain, pan, pitch, lasts, soft }]  one sound, whose loudest moment is heard at second `at`. pan: -1 left to 1 right.
+//                                                 lasts: the seconds after which it has faded out. soft: above how many Hz it gets
+//                                                 quieter and quieter, such as a step on grass
 // The names are those of town/sounds/library.json, gains are in dB. Nothing is made louder afterwards, only what would be too loud quieter.
 // Returns the highest peak in dB.
+const dull = (x, channels, hz) => {
+  const out = Float32Array.from(x);
+  const much = 1 - Math.exp((-2 * Math.PI * hz) / RATE);
+  for (let twice = 0; twice < 2; twice += 1) for (let c = 0; c < channels; c += 1) for (let i = c, v = 0; i < out.length; i += channels) { v += (out[i] - v) * much; out[i] = v; }
+  return out;
+};
 export async function layRecordings({ seconds, loops = [], hits = [], target, peak = -3 }) {
   const all = library();
   const n = Math.round(seconds * RATE);
@@ -38,8 +45,9 @@ export async function layRecordings({ seconds, loops = [], hits = [], target, pe
       for (const c of [0, 1]) mix[c][i] += x[((start + i - begin + c * apart) % long) * channels + (channels > 1 ? c : 0)] * much;
     }
   }
-  for (const { name, at, gain = 0, pan = 0, pitch = 1, lasts = Infinity } of hits) {
-    const { x, channels } = await load(name);
+  for (const { name, at, gain = 0, pan = 0, pitch = 1, lasts = Infinity, soft = null } of hits) {
+    const { x: sharp, channels } = await load(name);
+    const x = soft ? dull(sharp, channels, soft) : sharp;
     const long = x.length / channels;
     const begin = at - all[name].hit / pitch;
     const sides = [Math.cos(((pan + 1) * Math.PI) / 4), Math.sin(((pan + 1) * Math.PI) / 4)].map((v) => v * Math.SQRT2 * db(gain));
