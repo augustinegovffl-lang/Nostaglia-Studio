@@ -32,11 +32,11 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
 
   // ---------- The top: what it does right now, and the two switches ----------
   const top = part({ class: 'pilot-top' }, ({ on, emergency, working, waiting, mode, title, stopping }) => {
-    const [text, kind] = emergency ? ['Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [waiting.text, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
+    const [text, kind] = emergency ? ['Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [`${waiting.text}${waiting.what === 'hours' && waiting.awake ? ' This Mac stays awake until then.' : ''}`, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
     return [
       el('h2', { textContent: 'Nostalgia Autopilot' }), el('span', { class: `badge ${kind}`, role: 'status', textContent: text }),
       el('span', { class: 'gap' }),
-      mode === 'manual' ? null : on ? button('Stop after this clip', act('/on', { on: false })) : button(emergency ? 'Start again' : 'Start the Autopilot', act('/on', { on: true }), { class: 'primary' }),
+      mode === 'manual' ? null : on ? button(working ? 'Stop after this clip' : 'Stop the Autopilot', act('/on', { on: false })) : button(emergency ? 'Start again' : 'Start the Autopilot', act('/on', { on: true }), { class: 'primary' }),
       button('Emergency stop', act('/emergency', {}, 'POST'), { class: 'danger', disabled: !!emergency, title: 'Ends everything of the Autopilot right now, also a clip that is half finished. What is made stays.' }),
       button('Close', () => box.close(), { class: 'quiet' }),
     ];
@@ -134,13 +134,13 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'What kind of video' }, kinds.map((k) => button(k.name, () => { kind = k.id; draw(); }, { class: 'chip', 'aria-pressed': String(k.id === now.kind) }))),
     own, voiceChips(plan, now.kind, now.speaks, (on) => { speaks = on; draw(); }),
     el('div', { class: 'row' }, [
-      button('Make it', async () => { const idea = own.value; await act('/jobs', { mode: kind, idea, voice: plan.ready && speaks }, 'POST')(); if (failed.hidden) own.value = ''; }, { class: 'primary' }),
+      button('Make it', async () => { const idea = own.value; await act('/jobs', { mode: kind, idea, voice: plan.ready && speaks }, 'POST')(); if (failed.hidden) own.value = ''; }, now.bright ? { class: 'primary' } : {}),
       hint(`${seconds} seconds long. It is written, painted, filmed, checked and repaired by itself.${copilot ? ' On the way it asks for your OK.' : ''} ${voiceWords(plan, now.kind, now.speaks, creditsFor(seconds))}${kinds.find((k) => k.id === now.kind)?.page ? ` ${STAYS_OPEN}` : ''}`),
     ]),
   ].filter(Boolean));
 
   // ---------- Now: the side ----------
-  const side = part({ class: 'pilot-side' }, (mac, budget, made, daily, mode, allowed, credits) => [
+  const side = part({ class: 'pilot-side' }, (mac, budget, made, daily, mode, allowed, credits, busy, plugged) => [
     el('h3', { textContent: 'Today' }),
     hint(mode === 'manual' ? 'In Manual mode it makes only what you ask for.' : `${made} of at most ${many(daily, 'piece')} made.`),
     el('h3', { textContent: 'This Mac' }),
@@ -149,6 +149,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       ...(mac.disk ? [{ name: 'Disk', share: Math.min(1, 1 - mac.free / mac.disk), text: `${gb(mac.free)} free` }] : []),
     ], { label: 'This Mac' }),
     hint([mac.pressure === 'full' ? 'The memory is full.' : mac.pressure === 'tight' ? 'The memory is nearly full.' : '', mac.plugged === false ? `On battery${mac.charge ? `, ${mac.charge}%` : ''}.` : mac.plugged ? 'Plugged in.' : '', mac.biggest ? `The most it needed lately: ${gb(mac.biggest)}.` : ''].filter(Boolean).join(' ')),
+    busy || mode !== 'manual' ? hint(`While it works, this Mac stays awake by itself. Leave it ${plugged ? 'plugged in and ' : ''}open. The screen may go dark.`) : null,
     el('h3', { textContent: 'Money this month' }),
     hint(budget.most ? `${dollars(budget.dollars)} of at most ${dollars(budget.most)}.` : `${dollars(budget.dollars)}. Nothing that costs money is allowed.`),
     budget.credits ? hint(`${budget.credits.toLocaleString('en-US')} credits of your ElevenLabs plan.`) : null,
@@ -307,9 +308,9 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })));
       work.show(now ? { ...now, left: roughly(now.left), worked: 0 } : null, working?.run ? { ...working.run, secondsLeft: roughly(working.run.secondsLeft) } : null);
       queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && j.id !== working?.id).map(({ id, title, state, note, left }) => ({ id, title, state, note, left: roughly(left) })));
-      kind ??= data.kinds[0].id; make.show(data.kinds, s.long ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks });
+      kind ??= data.kinds[0].id; make.show(data.kinds, s.long ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks, bright: (s.mode === 'manual' || data.on) && !data.needs.length });
       const round = (n) => (n ? Math.round(n / 2 ** 30) * 2 ** 30 : n);
-      side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode, s.voice, creditsFor(s.long ? s.seconds : 8));
+      side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode, s.voice, creditsFor(s.long ? s.seconds : 8), !!working, s.plugged);
       log.show(data.events, problems, allEvents);
     } else if (tab === 'settings') { settings.show(s, data.kinds, data.budget); settings.node.hidden = false; } else {
       const fresh = done.map((d) => d.id).join();

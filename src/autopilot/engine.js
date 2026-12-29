@@ -26,7 +26,8 @@ const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 //   skip   whether this job doesn't need the step
 const kinds = {};
 export const register = (kind, about) => { kinds[kind] = about; };
-let thinksUp = async () => null; // gives the next job when nothing waits: { kind, title, wants }, the id of one that it has added, or null
+// Gives the next job when nothing waits: { kind, title, wants }, the id of one that it has added, { lacks } with what this Mac needs for it, or null.
+let thinksUp = async () => null;
 export const whenIdle = (think) => { thinksUp = think; };
 
 // ---------- The state of the engine ----------
@@ -37,7 +38,7 @@ class Back extends Error { constructor(step, wish) { super(wish); Object.assign(
 let doing = null; // { id, step, halt, run }: the job that is being worked on
 let busy = false;
 let timer = null;
-let waiting = null; // { what, text }: why nothing happens although something could
+let waiting = null; // { what, text, awake }: why nothing happens although something could. awake: it goes on by itself after a while
 let closing = false;
 
 export const isOn = () => setting('on', false) === true;
@@ -106,9 +107,17 @@ async function turn() {
     if (!closing) note(`The Autopilot ran into something: ${err.message}`, { level: 'bad' });
   } finally {
     busy = false;
-    keepAwake(false, 'autopilot');
+    keepAwake(goesOn(), 'autopilot');
     if (!closing && isThere() && !emergency()) soon(every());
   }
+}
+// Whether it goes on by itself in a while: it tries again after an error, the memory gets free, or its hours begin. Until then the Mac doesn't
+// fall asleep, or one small error in the night would be the end of it.
+function goesOn() {
+  if (closing || !isThere() || emergency()) return false;
+  if (waiting?.awake) return true;
+  const mine = isOn() && settings().mode !== 'manual';
+  return all("SELECT origin FROM jobs WHERE state = 'waiting' AND later > ? AND coalesce(note, '') <> ?", now(), NO_PAGE).some((job) => mine || job.origin === 'person');
 }
 // The next job that may be worked on, or null. What a person started themselves is made before what the Autopilot thought up, and also when
 // the Autopilot is off or has made enough for today.
@@ -118,8 +127,9 @@ async function nextJob() {
   const mine = isOn() && settings().mode !== 'manual';
   const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => (job.origin === 'person' || mine) && (job.note !== NO_PAGE || pageIsOpen()));
   if (!ready.length && !mine) return null;
-  const why = whyWait(settings(), await macNow());
-  if (why) { waiting = why; return null; }
+  const mac = await macNow();
+  const why = whyWait(settings(), mac);
+  if (why) { waiting = { ...why, awake: ['memory', 'hours'].includes(why.what) && mac.plugged !== false }; return null; }
   if (ready.length) {
     const begun = ready.find((job) => job.began) ?? ready[0];
     return begun;
@@ -129,6 +139,7 @@ async function nextJob() {
   const { daily } = settings();
   if (madeToday() >= daily) { waiting = { what: 'day', text: `${daily === 1 ? 'The one piece' : `All ${daily} pieces`} for today ${daily === 1 ? 'is' : 'are'} made. It goes on after midnight.` }; return null; }
   const next = await thinksUp(settings());
+  if (next?.lacks) { waiting = { what: 'tools', text: next.lacks }; return null; }
   return next ? jobOf(typeof next === 'string' ? next : addJob({ ...next, origin: 'pilot' })) : null;
 }
 

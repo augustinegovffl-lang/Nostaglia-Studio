@@ -78,6 +78,11 @@ test('faults in the picture and the sound are found, with the moment and the sce
   assert.equal(stateOf(video({ changes: [3.1] })).jump, 'fine', 'right at a cut');
   assert.equal(stateOf(video({ changes: [3.9], melts: true })).jump, 'fine', 'in a film whose places melt into each other');
   assert.deepEqual(text(video({ oneTake: true, cuts: [], scenes: [], changes: [4.4] }), 'jump'), ['-: At 4.4 seconds the picture melts into a different one, although this film is one long take.']);
+  assert.deepEqual(text(video({ oneTake: true, cuts: [], scenes: [], changes: [4.4], sudden: [4.4] }), 'jump'), ['-: At 4.4 seconds the picture suddenly is a different one, although this film is one long take.']);
+  assert.deepEqual(text(video({ changes: [4.4], sudden: [4.4] }), 'jump'), ['2: At 4.4 seconds the picture suddenly is a different one, where no cut was planned.']);
+  assert.equal(stateOf(video({ cutsKnown: false, cuts: null, changes: [4.4], sudden: [4.4] })).jump, 'fine', 'where nobody knows the cuts, it is one of them');
+  assert.equal(stateOf(seen({ flashes: [4.2] })).flash, 'found');
+  assert.deepEqual([[4.2], [2, 4.2, 6.4], [4.1, 4.3, 4.5]].map((flashes) => stateOf({ ...seen({ flashes }), town: true }).flash), ['fine', 'fine', 'found'], 'in the town somebody takes a photo, and only flickering is a fault');
   assert.equal(stateOf(seen({ sound: null })).mute, 'found');
   assert.equal(findingsIn(seen({ sound: null })).mute.stops, true);
   assert.equal(stateOf(video({ words: [] })).mute, 'found', 'somebody should speak');
@@ -199,6 +204,11 @@ test('each kind of video is measured with its own numbers', () => {
   const pace = (mode) => scoreOf({ ...slow, mode }, findingsIn({ ...slow, mode }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm');
   assert.ok(pace('town').points < pace('cinematic').points, 'what is calm in a film is slow in a town');
   assert.equal(scoreOf({ ...slow, mode: 'gaming', oneTake: true }, findingsIn({ ...slow, mode: 'gaming', oneTake: true }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm').of, 0, 'one long take has no cuts to count');
+  // Somebody walks up to a camera that stands still: that is seen, although little moves from one picture to the next.
+  const take = (more) => { const e = video({ mode: 'gaming', oneTake: true, words: null, speaks: false, captions: false, scenes: [], cuts: [], seen: { ...video().seen, seconds: 5, cuts: [] }, shots: [{ from: 0, to: 5, zoom: 1, slide: 0, own: 5, most: 12, flat: 0.2, sure: 1, ...more }] }); return [e.opening.change, findingsIn(e).hook.items.map((i) => i.text)]; };
+  assert.deepEqual(take({ news: 1.42 }), [1.42, []]);
+  assert.deepEqual(take({ news: null }), [5, ['Nothing new is seen in the first 5 seconds.']]);
+  assert.deepEqual(take({}), take({ news: null }), 'a report from before that was measured keeps what it said');
 });
 
 test('Gemma only hears what is really said, and everything that is compared is asked in both orders', async () => {
@@ -277,4 +287,20 @@ test('in a real file it tells a zoomed picture from a moving one, sees where one
   assert.ok(e.moments.filter((m) => m.words.some((w) => w.letters >= 8 && Math.abs(w.y - 564 / H) < 0.02)).length > e.moments.length * 0.8, 'the row of letters is found');
   const f = findingsIn({ ...e, mode: 'cartoon', scenes: [], speaks: false, captions: true, cuts: [3], plan: null, opening: opening({ ...e, mode: 'cartoon' }) });
   assert.deepEqual([f.zoom.state, f.jump.state, f.small.state, f.mute.state], ['found', 'found', 'fine', 'fine'], JSON.stringify([f.zoom, f.jump, f.small]));
+  assert.equal(e.shots[0].news, null, 'coming closer to a picture shows nothing new');
+  // Somebody comes in from the side, slowly, and nothing else moves. From one picture to the next that is hardly anything.
+  const walks = path.join(dir, 'walks.mp4');
+  ffmpeg('-loop', '1', '-t', '4', '-r', '24', '-i', wall, '-f', 'lavfi', '-i', 'color=0xe0b020:s=170x460:r=24:d=4', '-filter_complex', `[0:v]scale=${W}:${H},setsar=1[a];[a][1:v]overlay=x='-170+90*t':y=300:shortest=1[v]`, '-map', '[v]', '-pix_fmt', 'yuv420p', '-crf', '16', walks);
+  const look = async (name, from) => { const file = path.join(dir, name); ffmpeg(...from, '-pix_fmt', 'yuv420p', '-crf', '16', file); return lookAtFile(file, { cuts: [] }); };
+  const [shot] = (await lookAtFile(walks, { cuts: [] })).shots;
+  assert.ok(shot.own < 6 && shot.news > 0.5 && shot.news < 2.5, JSON.stringify(shot));
+  // Coming up out of the dark is no news either, and hides no picture that stands still.
+  const [faded] = (await look('faded.mp4', ['-loop', '1', '-t', '4', '-r', '24', '-i', wall, '-vf', `zoompan=z='1+0.08*on/24':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${W}x${H}:fps=24,setsar=1,fade=in:d=0.5`])).shots;
+  assert.ok(faded.news === null && faded.flat > 0.7 && faded.from === 0, JSON.stringify(faded));
+  // A cut that nobody announced is found, also between pictures of the same colours, and somebody who runs past is none.
+  const [here, there] = [7, 11].map((seed) => { const picture = path.join(dir, `place-${seed}.png`); ffmpeg('-f', 'lavfi', '-i', 'color=0x607080:s=36x64', '-vf', `format=yuv444p,noise=c0s=100:c0f=u:all_seed=${seed},scale=${W}:${H}:flags=bicubic,setsar=1`, '-frames:v', '1', picture); return picture; });
+  const cut = await look('cut.mp4', ['-loop', '1', '-t', '2', '-r', '24', '-i', here, '-loop', '1', '-t', '2', '-r', '24', '-i', there, '-filter_complex', '[0:v][1:v]concat=n=2:v=1[v]', '-map', '[v]']);
+  assert.deepEqual([cut.changes, cut.sudden, cut.shots.length], [[2], [2], 2]);
+  const runs = await look('runs.mp4', ['-loop', '1', '-t', '3', '-r', '24', '-i', here, '-f', 'lavfi', '-i', 'color=0xf0f0f0:s=330x600:r=24:d=3', '-filter_complex', "[0:v][1:v]overlay=x='-330+760*(t-1)':y=120:shortest=1[v]", '-map', '[v]']);
+  assert.deepEqual([runs.changes, runs.sudden, runs.shots.length], [[], [], 1]);
 });

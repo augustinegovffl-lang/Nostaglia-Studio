@@ -104,10 +104,10 @@ export function reportWindow(box, { title, load, act, say }) {
   let was = '';
   const body = el('div');
   const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
-  const go = (what) => async () => { failed.hidden = true; try { show(await act(what)); } catch (err) { failed.textContent = err.message; failed.hidden = false; } };
+  const go = (what, more) => async () => { failed.hidden = true; try { show(await act(what, more)); } catch (err) { failed.textContent = err.message; failed.hidden = false; } };
   function show(now) {
-    const { report, job, can, mend, later, long: may } = now;
-    const state = JSON.stringify([report?.id, report?.said, report?.percent, job?.id, job?.state, job?.note, job?.at, can]);
+    const { report, job, can, mend, later, long: may, speaks } = now;
+    const state = JSON.stringify([report?.id, report?.said, report?.percent, job?.id, job?.state, job?.note, job?.at, can, speaks]);
     if (state === was) return;
     was = state;
     const working = job && ['working', 'waiting'].includes(job.state);
@@ -117,8 +117,9 @@ export function reportWindow(box, { title, load, act, say }) {
       can && !report && !working ? el('div', { class: 'row' }, [button('Check this video', go('inspect'), { class: 'primary big' }), hint('32 checks. Nothing in the video is changed, and it costs nothing.')]) : null,
       report && !working ? el('div', { class: 'row' }, [
         mend ? button(`Repair ${many(mend, 'scene')}`, go('repair'), { class: 'primary' }) : null, button('Check it again', go('inspect')),
-        later && may ? button('Make the whole video', go('whole')) : null,
+        ...(!later || !may ? [] : speaks ? [button(`Make the whole video, spoken by ${speaks.name}`, go('whole', { voice: true })), button('Make it with the free voice', go('whole', { voice: false }))] : [button('Make the whole video', go('whole'))]),
       ].filter(Boolean)) : null,
+      report && !working && later && may && speaks ? hint(`${speaks.name} takes about ${speaks.credits} of the credits that your ElevenLabs plan includes, and no money. With the free voice, that one says the whole video.`) : null,
       report && !working && mend ? hint('A repair makes only the faulty scenes again, at most three times each. Scenes that you kept are never touched, and the version from before stays.') : null,
       later && !may ? hint(`This is a test with the beginning of the story. ${many(later, 'scene')} more ${later === 1 ? 'is' : 'are'} written, and longer videos are switched off in the Autopilot.`) : null,
       report ? reportView(now, { say: async (what) => { const next = await say(what); was = ''; show(next); return next.report.said; } }) : null,

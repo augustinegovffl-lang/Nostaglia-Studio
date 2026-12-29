@@ -95,16 +95,18 @@ export async function measure(file, { cuts = [] } = {}) {
 }
 
 // ---------- What is wrong with it ----------
+// Light that comes and goes three times within a second. That is no camera and no lightning any more, and it hurts to look at.
+export const flickers = (flashes) => flashes.filter((at) => flashes.filter((b) => Math.abs(b - at) <= 1).length > 2);
 // What a measured clip has that nobody asked for: [{ what, ... }], in words with inWords() of public/review-words.js.
 //   seconds   how long it should be
 //   moves     whether something is supposed to move
-//   drawn     a clip that the page drew. It may cut inside, and nothing in it runs away.
+//   drawn     a clip that the page drew. It may cut inside, nothing in it runs away, and it flashes once when a photo is taken.
 export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } = {}) {
   const found = [
     ...seen.dark.map((p) => ({ what: 'dark', ...p })),
     ...seen.frozen.filter(() => moves).map((p) => ({ what: 'frozen', ...p })),
     ...(drawn ? [] : seen.jumps.map((at) => ({ what: 'jump', at }))),
-    ...seen.flashes.map((at) => ({ what: 'flash', at })),
+    ...(drawn ? flickers(seen.flashes) : seen.flashes).map((at) => ({ what: 'flash', at })),
   ];
   if (moves && !seen.frozen.length && seen.moves < 0.35) found.push({ what: 'still' });
   if (!drawn && (seen.drift.colour > 5 || Math.abs(seen.drift.light) > 25)) found.push({ what: 'colours' });

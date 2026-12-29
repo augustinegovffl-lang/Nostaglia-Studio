@@ -25,6 +25,7 @@ const { pretend } = await import('../src/autopilot/guard.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { setSetting } = await import('../src/autopilot/db.js');
 const { workOutAgain } = await import('../src/inspect/index.js');
+const { saveUsual } = await import('../src/modes.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal', used: 9 * 2 ** 30, total: 24 * 2 ** 30 });
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => { server.once('listening', r); });
@@ -171,6 +172,11 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   await call('PUT', '/voices', { key: KEY });
   const { budget, settings } = await pilot();
   assert.deepEqual([budget.voice.ready, budget.voice.names.cartoon, budget.voice.left, settings.voice], [true, 'Jade', 100000, false]);
+  // Whoever saved settings of their own for a kind of video, with another voice or with none, reads that and not who would fit.
+  saveUsual('cinematic', { options: { voice: 'Samantha' } });
+  saveUsual('pov', { options: { voice: '' } });
+  assert.deepEqual([(await pilot()).budget.voice.names, (await call('GET', '/lab')).voice.silent], [{ cartoon: 'Jade', cinematic: null, pov: null, town: 'Warren' }, ['pov']]);
+  for (const mode of ['cinematic', 'pov']) saveUsual(mode, null);
   const voiceIn = async (query) => (await call('GET', `/lab/variables?mode=cartoon${query}`)).variables.find((v) => v.id === 'voice').not;
   assert.match(await voiceIn(''), /only one voice/);
   assert.equal(await voiceIn('&voice=1'), null, 'its other voices can be compared then');
@@ -180,6 +186,20 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   assert.equal(eleven.asked.length, 1, 'only the second one asked for it');
   assert.ok(free.spare && !free.voiceCredits && !spoken.spare && spoken.voiceCredits > 0, JSON.stringify([free.spare, free.voiceCredits, spoken.spare, spoken.voiceCredits]));
   assert.equal((await pilot()).budget.credits, spoken.voiceCredits);
+  // The rest of a story: the page says who would say it and what that takes, and the answer counts whatever the settings say.
+  await call('PUT', '/autopilot/settings', { long: true });
+  const [{ speaks, later }, other] = [await call('GET', `/projects/${spoken.id}/inspect`), await call('GET', `/projects/${free.id}/inspect`)];
+  assert.ok(speaks.name === 'Jade' && later === spoken.later.length && speaks.credits > 50 && other.speaks.credits >= speaks.credits, JSON.stringify([speaks, other.speaks]));
+  const finished = async (video, body) => { const before = (await pilot()).done.length; const r = await call('POST', `/projects/${video.id}/whole`, body); assert.ok(r.job, r.error); await until((n) => n.done.length > before); await quiet(); return call('GET', `/projects/${video.id}`); };
+  eleven.asked.length = 0;
+  const whole = await finished(spoken, { voice: true });
+  const took = eleven.asked.reduce((n, a) => n + a.text.length, 0);
+  assert.deepEqual([whole.scenes.length, whole.later, whole.spare, new Set(whole.scenes.map((s) => whole.media[s.id].speech.by)).size], [spoken.scenes.length + later, undefined, undefined, 1]);
+  assert.ok(took > 0 && took <= speaks.credits, `the page said ${speaks.credits}, and it took ${took}`);
+  // A line that somebody noted is not said again by a free voice on the way.
+  await call('POST', `/projects/${spoken.id}/review`, { sceneId: whole.scenes[1].id, state: 'wrong', mistakes: ['voice'] });
+  assert.match((await call('POST', `/projects/${spoken.id}/repair`, {})).error, /^You noted the voice of scene 2\. Jade from your ElevenLabs plan says it/);
+  await call('PUT', '/autopilot/settings', { long: false });
   await call('PUT', '/voices', { key: '' });
   await call('PUT', '/autopilot/settings', { mode: 'copilot' });
   eleven.close();

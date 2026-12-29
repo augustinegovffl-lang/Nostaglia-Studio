@@ -25,12 +25,18 @@ export function part(props, draw) {
 }
 
 // Which voice speaks: the one of somebody's own ElevenLabs plan that fits this kind of video, or the free one of this Mac. The page always says
-// which one it is and what it takes, before anybody presses anything. plan: { ready, left, names }. versions: how many have to be spoken.
+// which one it is and what it takes, before anybody presses anything. plan: { ready, left, names, silent }, see planVoice in
+// src/autopilot/index.js. versions: how many have to be spoken.
 const CREDITS = 18; // for a second of a video, with the directions for the voice
 export const STAYS_OPEN = 'Leave this page open meanwhile, because it draws the town.';
 export const creditsFor = (seconds, versions = 1) => Math.ceil((seconds * versions * CREDITS) / 50) * 50;
-export const voiceWords = (plan, mode, on, credits) => (!plan.ready ? 'The free voice of this Mac speaks. For a better one, connect ElevenLabs under "Voices".' : on ? `${plan.names[mode]} from your ElevenLabs plan speaks. That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.` : 'The free voice of this Mac speaks. It uses no credits.');
-export const voiceChips = (plan, mode, on, set) => (plan.ready ? el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Who speaks' }, [[true, `Voice: ${plan.names[mode]}`], [false, 'Free voice']].map(([value, text]) => button(text, () => set(value), { class: 'chip', 'aria-pressed': String(on === value) }))) : null);
+const planTakes = (plan, credits) => `That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.`;
+export const voiceWords = (plan, mode, on, credits) => (plan.silent.includes(mode) ? 'Nobody speaks in it, only the words are on the screen. That is how you saved the settings for this kind of video.'
+  : !plan.ready ? 'The free voice of this Mac speaks. For a better one, connect ElevenLabs under "Voices".' : on && plan.names[mode] ? `${plan.names[mode]} from your ElevenLabs plan speaks. ${planTakes(plan, credits)}` : 'The free voice of this Mac speaks. It uses no credits.');
+// The same for the versions of a finished video. says: who has to say something new, see saysAgain in src/lab/index.js.
+export const newWords = (plan, id, on, { name, credits }) => (id === 'voice' ? (on ? `The other voices come from your ElevenLabs plan. ${planTakes(plan, credits)}` : 'Only the free voices of this Mac are compared. They use no credits.')
+  : on ? `${name} from your ElevenLabs plan says what is new. ${planTakes(plan, credits)}` : 'The free voice of this Mac speaks in every version, because two voices would be a second difference. It uses no credits.');
+export const voiceChips = (plan, mode, on, set) => (plan.ready && plan.names[mode] ? el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Who speaks' }, [[true, `Voice: ${plan.names[mode]}`], [false, 'Free voice']].map(([value, text]) => button(text, () => set(value), { class: 'chip', 'aria-pressed': String(on === value) }))) : null);
 
 // The steps of a job as one thin line, with the name of the one that is worked on.
 export function track(steps, at) {

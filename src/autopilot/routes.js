@@ -1,15 +1,19 @@
 // What the pages of the Autopilot, the AI Lab and the report of a video ask the server for. Every one of these gives something that can be
 // sent as it is, or throws an error with a sentence for the page. Where there is nothing under an address it gives undefined.
 import { listModes, MODES, saveUsual } from '../modes.js';
+import { canPerform } from '../elevenlabs.js';
 import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
 import { changePoints, describePoints } from '../inspect/points.js';
 import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
+import { list } from '../production/words.js';
 import * as store from '../storage.js';
 import { LOOKS } from '../storyboard.js';
+import { isEleven, nameOf as voiceName, voiceNow } from '../voices.js';
+import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
 import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
 import { PARTS_ASKED, tell } from './feedback.js';
-import { CAN_MAKE, changeSettings, settings, TEST_SECONDS } from './guard.js';
+import { CAN_MAKE, changeSettings, settings, TEST_SECONDS, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
 import { canMend, faultsOf, toMend } from './mend.js';
@@ -35,6 +39,8 @@ export async function autopilotRoute(m, [a, b], query, read) {
   if (a === 'jobs' && !b && m === 'POST') {
     const { mode, idea, wish, free, voice } = await read();
     if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
+    const lacks = await whyNotHere(mode, { wants: { free: free === true } });
+    if (lacks) throw fail(lacks, 409);
     const own = text(idea, 600);
     addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${MODES[mode].name}`, wants: { mode, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
     return describeAutopilot();
@@ -79,7 +85,7 @@ export async function labRoute(m, [a, b], query, read) {
     const base = query.get('base') && store.getProject(query.get('base'));
     const mode = query.get('mode');
     if (!base && !Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
-    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, project: base || null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '' }) };
+    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, project: base || null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '', many: number(query.get('many'), 2, MOST) ?? MOST }) };
   }
   if (!a && m === 'POST') {
     const body = await read();
@@ -110,6 +116,13 @@ export async function labRoute(m, [a, b], query, read) {
 // What stands after /api/projects/<id>: the report of one video, its repair, and what somebody says about it.
 export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole'];
 const jobFor = (id) => (isThere() ? one("SELECT * FROM jobs WHERE project = ? AND state IN ('working', 'waiting', 'asking', 'paused') ORDER BY state = 'working' DESC, made DESC", id) : null);
+// Who says the rest of a story whose beginning was made as a test, when that is a voice of somebody's plan.
+function restBy(project) {
+  if (!project.later?.length || !isEleven(project.options.voice) || !canPerform()) return null;
+  const spoken = (scenes) => scenes.filter((s) => s.narration.trim());
+  const all = spoken([...project.scenes, ...project.later]);
+  return { name: voiceName(project.options.voice), credits: inFifties(lettersOf(all, project.spare ? all : spoken(project.later))) };
+}
 function describeFor(project, file = null) {
   const film = (project.exports ?? []).some((x) => x.film && !x.preview) ? filmIn(project, file) : null;
   const row = film && isThere() ? newestFor(project.id, film.file) : null;
@@ -118,7 +131,7 @@ function describeFor(project, file = null) {
   return {
     can: !!film, helpers: canInspect(), file: film?.file ?? null, report: describeInspection(row), team: describeTeam(project, { row, steps: ['video', 'whole'].includes(job?.kind) ? steps : null }), job: job && describeJob(job), // How many scenes a repair would make again. What was found in the story or the voice is not among them.
     mend: row && project.from !== 'lab' ? toMend(project, faultsOf(row)).length : 0,
-    asked: Object.entries(PARTS_ASKED).map(([id, name]) => ({ id, name })), later: project.later?.length ?? 0, long: settings().long,
+    asked: Object.entries(PARTS_ASKED).map(([id, name]) => ({ id, name })), later: project.later?.length ?? 0, long: settings().long, speaks: restBy(project),
   };
 }
 export async function projectRoute(m, project, what, query, read) {
@@ -136,17 +149,20 @@ export async function projectRoute(m, project, what, query, read) {
     const { paid } = await read();
     busy();
     if (!canMend(project)) throw fail('This kind of video is repaired in its own review.', 409);
+    // A line that a person noted is said again. Here the voice of their plan may not be asked for it, and then a free one would say all of them.
+    const lines = project.scenes.flatMap((s, i) => { const r = project.review?.[s.id]; return r?.state === 'wrong' && r.by !== 'autopilot' && r.mistakes?.includes('voice') ? [String(i + 1)] : []; });
+    if (lines.length && isEleven(voiceNow(project)) && !(paid && canPerform())) throw fail(`You noted the voice of ${lines.length > 1 ? 'scenes' : 'scene'} ${list(lines)}. ${voiceName(voiceNow(project))} from your ElevenLabs plan says it, so have that made again in the review first.`, 409);
     filmIn(project);
     addJob({ kind: 'repair', title: `Repair: ${title}`, project: id, wants: { free: paid !== true } });
     return describeFor(store.getProject(id));
   }
   // The rest of a story whose beginning was made as a test.
   if (what === 'whole' && m === 'POST') {
-    await read();
+    const { voice } = await read();
     busy();
     if (!project.later?.length) throw fail('This video is whole already.', 409);
     if (!settings().long) throw fail('Longer videos are switched off. You can allow them in the settings of the Autopilot when you like the tests.', 409);
-    addJob({ kind: 'whole', title, project: id });
+    addJob({ kind: 'whole', title, project: id, wants: voice === true ? { voice } : voice === false ? { free: true } : {} });
     return describeFor(store.getProject(id));
   }
   if (what === 'feedback' && m === 'PUT') {

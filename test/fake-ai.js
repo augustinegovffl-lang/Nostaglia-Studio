@@ -47,6 +47,7 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
   const [asked, loaded] = ['asked.txt', 'loaded.txt'].map((f) => path.join(modules, f));
   return {
     setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text),
+    fallOver: (times) => fs.writeFileSync(path.join(modules, 'falls.txt'), String(times)),
     // scenes: for every scene that is looked at, in their order: { living: [{ who, looks, size }], things: ['yes', …] }.
     setEyes: (scenes, more = {}) => fs.writeFileSync(eyes, JSON.stringify({ scenes, ...more })),
     looked: () => fs.readFileSync(`${eyes}.job`, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),

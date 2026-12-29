@@ -39,18 +39,23 @@ export const projectOf = (me) => store.getProject(me.job.project ?? '') ?? (() =
 const change = (id, work) => { const p = store.getProject(id); if (!p) throw fail('This video is not there any more.', 404); work(p); return store.saveProject(p); };
 
 const inShort = (idea) => (idea.length > 48 ? `${idea.slice(0, 45)}...` : idea);
-// A new video in the settings of its kind, with nothing in it yet. from: 'autopilot' or 'lab', so that the list of videos can tell.
-export function newProject({ mode, idea, options = {}, setup = {}, title = null, from = 'autopilot' }) {
+// The settings that a new video of this kind gets here: { mode, options, setup, episode }, see startIn in modes.js. Its voice is "" when nobody
+// speaks. On the page of a new video somebody picks the voice, and until then the town and the first person only show the words. Here nobody
+// picks one, so the one that fits speaks, unless somebody saved their own usual settings for this kind without a voice.
+export function settingsIn({ mode, options = {}, setup = {} }) {
   if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('This kind of video can\'t be made alone yet.');
   const start = startIn({ mode, options, setup });
   start.options.look ||= CAN_MAKE[mode].look;
-  // On the page of a new video somebody picks the voice, and until then the town and the first person only show the words. Here nobody picks
-  // one, so the one that fits speaks, unless somebody saved their own usual settings for this kind without a voice.
   if (!start.options.voice && !listModes().modes.find((m) => m.id === mode).changed) start.options.voice = 'first';
   const all = withSetup(sanitizeOptions(start.options), start.setup);
   if (all.voice === 'first') all.voice = voiceFor(kindOf({ options: all, setup: start.setup }));
+  return { ...start, options: all };
+}
+// A new video with these settings and nothing in it yet. from: 'autopilot' or 'lab', so that the list of videos can tell.
+export function newProject({ mode, idea, options, setup, title = null, from = 'autopilot' }) {
+  const start = settingsIn({ mode, options, setup });
   return store.saveProject({
-    id: store.newId(), title: title ?? inShort(idea), idea, options: all, ...(start.setup && { setup: start.setup }), scenes: [], cast: {}, mode: start.mode, ...(isFilm(all) && { episode: start.episode ?? episodeSettings().mine }), exports: [], from, createdAt: new Date().toISOString(),
+    id: store.newId(), title: title ?? inShort(idea), idea, options: start.options, ...(start.setup && { setup: start.setup }), scenes: [], cast: {}, mode: start.mode, ...(isFilm(start.options) && { episode: start.episode ?? episodeSettings().mine }), exports: [], from, createdAt: new Date().toISOString(),
   });
 }
 
@@ -77,6 +82,9 @@ export function whyNotStory(project, wrote = {}) {
   return check?.stop ? [check.why, ...forWriter(check).map((f) => f.text)] : [];
 }
 
+// The writer itself fell over, or it is gone. That says nothing about the story, so it is tried again after a while, like every other error.
+const FELL = /^the AI writer (stopped|\(Gemma 3\) was not found)/;
+
 // Other first lines, when the one of the story does little of what a first line has to do. The rest of the story stays as it is.
 // Gives { tried, took } or null when there was nothing to win.
 async function betterOpening(me, project) {
@@ -102,14 +110,17 @@ const cutTo = (project, s) => {
   return lengthFor(howMany(s.narration) / (KINDS[setup?.base ?? mode] ?? KINDS.custom).speaks);
 };
 // A test only shows the first seconds of a story. The rest of it is kept with the video, and is made when somebody asks for it.
-export function onlyBeginning(project, seconds) {
+// least: how many scenes there are in any case.
+export function onlyBeginning(project, seconds, { least = 1 } = {}) {
   let at = 0;
   const off = project.scenes.map((s) => { at += cutTo(project, s); return Math.abs(at - seconds); });
-  const n = off.indexOf(Math.min(...off)) + 1; // so many scenes come closest to it
+  const n = Math.min(project.scenes.length, Math.max(least, off.indexOf(Math.min(...off)) + 1)); // so many scenes come closest to it
   if (!n || n === project.scenes.length) return;
   project.later = project.scenes.slice(n);
   project.scenes = project.scenes.slice(0, n);
 }
+// How long the finished video is, or about how long it will be.
+export const secondsOf = (project) => project.exports?.find((x) => x.film && !x.preview)?.durationSec ?? project.scenes.reduce((n, s) => n + cutTo(project, s), 0);
 export function putRestBack(project) {
   if (!project.later?.length) throw fail('This video is whole already.', 409);
   project.scenes = [...project.scenes, ...project.later];
@@ -188,6 +199,7 @@ export const story = {
       change(id, (p) => { p.wishes = [...(wish ? [`The person who watches it asked for this: ${wish}`] : []), ...wishes, ...me.wishes('story'), ...my.told]; delete p.later; });
       const project = store.getProject(id);
       const wrote = await me.run(id, { kind: 'write', count: isFilm(project.options) ? lineCount(project.episode) : 6 });
+      if (wrote?.short && FELL.test(wrote.why ?? '')) throw Object.assign(new Error(`The story could not be written, because ${wrote.why}.`), { final: !writerModelDir() });
       const faults = whyNotStory(store.getProject(id), wrote);
       if (!faults.length) { my = me.keep({ ...my, done: true }); break; }
       me.note(`Story ${my.round + 1} does not hold up: ${faults.slice(0, 3).join(' ')}`, { level: 'warn' });

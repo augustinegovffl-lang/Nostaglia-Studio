@@ -24,6 +24,12 @@ def load(model):
 
 
 def stream_generate(model, tokenizer, prompt, **k):
+    falls = os.path.join(HERE, "falls.txt")  # how often it still falls over in the middle of an answer
+    left = int(open(falls).read()) if os.path.exists(falls) else 0
+    if left:
+        with open(falls, "w") as f:
+            f.write(str(left - 1))
+        raise MemoryError("not enough memory")
     with open(os.path.join(HERE, "answer.txt")) as f:
         text = f.read()
     with open(os.path.join(HERE, "asked.txt"), "a") as f:

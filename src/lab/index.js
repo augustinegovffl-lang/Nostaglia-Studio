@@ -12,11 +12,11 @@
 //
 // The person who watches them chooses before they see what the app thinks. When the two do not agree, that is kept, and those votes of the
 // app that were wrong count less the next time.
+import { inFifties, lettersOf } from '../autopilot/credits.js';
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
-import { limitsFor, TEST_SECONDS } from '../autopilot/guard.js';
-import { CAN_MAKE } from '../autopilot/guard.js';
-import { projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
+import { CAN_MAKE, limitsFor, TEST_SECONDS, whyNotHere } from '../autopilot/guard.js';
+import { onlyBeginning, projectOf, research, ideas, ideaOk, secondsOf, story, storyOk, weakStory } from '../autopilot/making.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
 import { pageIsOpen } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
@@ -26,6 +26,7 @@ import { BANDS } from '../inspect/score.js';
 import { writerModelDir } from '../local.js';
 import { currentClip, currentPicture, currentSpeech } from '../media.js';
 import { modeOf, MODES, startIn } from '../modes.js';
+import { isNarrated } from '../narration.js';
 import { lengthFor } from '../production/editor.js';
 import { howMany, list } from '../production/words.js';
 import { modeIn } from '../record.js';
@@ -33,7 +34,7 @@ import * as store from '../storage.js';
 import { roughMinutes } from '../runs.js';
 import { isFilm, isStage, LIMITS, sanitizeOptions } from '../storyboard.js';
 import { openingPrompt, rankOpenings, readOpenings } from '../story/index.js';
-import { isEleven, kindOf, nameOf, spareVoice, VOICED, voiceChoices, voiceNow } from '../voices.js';
+import { isEleven, kindOf, nameOf, spareVoice, VOICED, voiceChoices, voiceNow, whyNot } from '../voices.js';
 import { withWriter } from '../writer.js';
 import { aspectName, BY_WORDS, decide, pairsOf, trustIn, votesOf, wordsVote } from './compare.js';
 import { copyOf } from './copies.js';
@@ -61,10 +62,40 @@ async function around(project, mode, wants = {}) {
   const speaks = can.find((v) => v.voice === now) ?? (now && (paid || !isEleven(now)) ? { name: nameOf(now), voice: now } : can.find((v) => v.voice === spare));
   return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: voicesInOrder(can, speaks, kind), looks: modeOf(mode)?.looks ?? [], kind, look: wants.options?.look || CAN_MAKE[mode]?.look };
 }
-// look: the style that somebody chose for a new idea.
-export async function variablesFor({ mode, project = null, voice = false, look = '' }) {
+// A finished video can be a minute long, and filming that three times would take hours. So its versions only have its first scenes, unless
+// its end is what is different. A film in one take is one piece, and somebody has said yes to each of its pictures, so it stays whole.
+const onlyBegins = (project, id) => !VARIABLES[id].whole && project.options.kind !== 'nostalgia' && secondsOf(project) > TEST_SECONDS * 1.6;
+const FEWEST = 2; // scenes, or there would be no cut to compare
+function begins(project) { onlyBeginning(project, TEST_SECONDS, { least: FEWEST }); return project; }
+// What it takes: { seconds: how long each version is, part: whether that is only the beginning, minutes: about how long this Mac works on all of
+// them, or null where nobody knows }.
+const TYPICAL = { pictures: 6, seconds: 10 }; // two characters, a place and three scenes, and what is filmed of them
+function whatItTakes(id, { project, mode, look, many }) {
+  const { shares } = VARIABLES[id];
+  const part = !!project && onlyBegins(project, id);
+  const p = part ? begins(structuredClone(project)) : project;
+  const { options } = p ?? { options: sanitizeOptions(startIn({ mode, options: { look: look || CAN_MAKE[mode]?.look } }).options) };
+  // Of a finished video one version is there already.
+  const [again, needs] = p ? [many - 1, { pictures: p.scenes.length, seconds: p.scenes.reduce((n, s) => n + s.durationSec, 0) }] : [many, TYPICAL];
+  const once = p ? 0 : 1;
+  const minutes = isFilm(options) || isStage(options) ? null : roughMinutes({ pictures: needs.pictures * (shares ? once : again), seconds: needs.seconds * (shares === 'film' ? once : again), quality: options.quality });
+  return { seconds: p ? Math.round(secondsOf(part ? { ...p, exports: [] } : p)) : TEST_SECONDS, part, minutes: minutes && minutes + AROUND };
+}
+const AROUND = 5; // minutes for the voice, joining the versions and looking at them
+// What a voice of somebody's plan would have to say for the versions of one of their videos: { name, credits }, or null when no word is new or
+// a free voice speaks. This doesn't ask whether she may, because the page asks exactly that.
+const LINE = 90; // letters of another first or last line, with the direction for the voice
+function saysAgain(id, project, many) {
+  const { writes, part } = VARIABLES[id];
+  const eleven = isEleven(voiceNow(project));
+  if (!canPerform() || !spokenIn(project).length || !(writes || part === 'voice') || (id !== 'voice' && !eleven)) return null;
+  const p = onlyBegins(project, id) ? begins(structuredClone(project)) : project;
+  return { name: eleven ? nameOf(voiceNow(project)) : null, credits: inFifties((many - 1) * (writes ? LINE : lettersOf(spokenIn(p)))) };
+}
+// look: the style that somebody chose for a new idea. many: how many versions there will be.
+export async function variablesFor({ mode, project = null, voice = false, look = '', many = MOST }) {
   const more = await around(project, mode, { voice, options: { look } });
-  return Object.entries(VARIABLES).map(([id, { name, about, part }]) => ({ id, name, about, part, not: whyNotVary(id, project, more) }));
+  return Object.entries(VARIABLES).map(([id, { name, about, part }]) => { const not = whyNotVary(id, project, more); return { id, name, about, part, not, takes: not ? null : whatItTakes(id, { project, mode, look, many }), says: project && saysAgain(id, project, many) }; });
 }
 
 // The one that comes finished with the app, for the page. minutes: about how long this Mac takes, or null before its first picture and clip.
@@ -72,7 +103,7 @@ export function firstExperiment() {
   const { needs, ...first } = FIRST;
   const { quality } = sanitizeOptions(startIn({ mode: first.mode, options: { look: first.look } }).options);
   const minutes = roughMinutes({ ...needs, quality });
-  return { ...first, minutes: minutes && minutes + 5 }; // the voice, joining three videos and looking at them
+  return { ...first, minutes: minutes && minutes + AROUND };
 }
 
 // ---------- Starting one ----------
@@ -85,6 +116,8 @@ export async function startExperiment(wants, { origin = 'person' } = {}) {
   if (from && !from.scenes?.length) throw fail('This video has no scenes yet.');
   const why = whyNotVary(variable, from, await around(from, mode, wants));
   if (why) throw fail(why, 409);
+  const lacks = from ? null : await whyNotHere(mode, { written: !!openingsFor(wants), wants });
+  if (lacks) throw fail(lacks, 409);
   const id = newId();
   const { name } = VARIABLES[variable];
   const title = `${name}: ${from ? from.title : wants.idea ? short(wants.idea) : MODES[mode].name}`;
@@ -117,14 +150,43 @@ function timeFor(project, scene) {
   return ((currentClip(project, scene) ? scene.durationSec : LIMITS.maxDuration) - AIR) * (said ? howMany(scene.narration) / said : WORDS);
 }
 
+// Another first or last line has to be said. When the voice of this video may not be asked for it, a free one would say all of that version,
+// and the one that stays as it is would keep the better voice. So then a free one says everything in all of them. Gives whether that is so.
+const ONE_VOICE = 'Two voices would be a second difference.';
+// Why no voice from ElevenLabs may be asked here, or null.
+const notAsked = (wants) => { const { but, why } = limitsFor(wants); return !canPerform() ? whyNot() : but.includes('voice') ? null : why; };
+const steppedIn = (p) => (isEleven(p.options.voice) ? p.spare ?? null : null);
+async function speaksFree(p, wants) {
+  const why = notAsked(wants);
+  if (!why) return false;
+  if (isNarrated(p.options)) {
+    const by = p.scenes.map((s) => p.media?.[s.id]?.take).filter(Boolean).map((t) => t.by || 'sean');
+    if (!by.includes('sean')) return false;
+    for (const s of p.scenes) delete p.media?.[s.id]?.take;
+    return true;
+  }
+  if (!isEleven(voiceNow(p))) return false;
+  p.spare = { voice: await spareVoice(), why };
+  return true;
+}
+
 const shared = {
   id: 'shared', name: 'Make what stays the same', says: 'Making what is the same in every version',
   async does(me) {
     const { wants } = me.job;
-    // A video of somebody's own is copied first, so that nothing in it is touched.
-    if (wants.base && !me.job.project) me.set({ project: copyOf(store.getProject(wants.base) ?? (() => { throw me.final('The video for this experiment is not there any more.'); })(), { title: 'What the versions have in common', lab: { experiment: me.job.experiment } }).id });
-    const { id } = projectOf(me);
     const x = mine(me);
+    // A video of somebody's own is copied first, so that nothing in it is touched.
+    if (wants.base && !me.job.project) {
+      const base = store.getProject(wants.base);
+      if (!base) throw me.final('The video for this experiment is not there any more.');
+      const copy = copyOf(base, { title: 'What the versions have in common', lab: { experiment: x.id } });
+      if (onlyBegins(base, x.variable)) {
+        store.saveProject(begins(copy));
+        if (copy.later) me.note(`Only the beginning of "${base.title}" is compared, its first ${copy.scenes.length} scenes.`);
+      }
+      me.set({ project: copy.id });
+    }
+    const { id } = projectOf(me);
     const { shares, writes } = VARIABLES[x.variable];
     // What can't be compared in this story is said before anything is painted, and not after an hour.
     const why = whyNotVary(x.variable, projectOf(me), await around(projectOf(me), modeIn(projectOf(me)), wants));
@@ -132,6 +194,7 @@ const shared = {
     const { lines } = me.kept ?? me.keep({ lines: writes ? await writeLines(me, projectOf(me), writes) : [] });
     if (writes && !lines.length) throw me.final('Gemma did not write another line that could be used. Start it once more.');
     const ours = projectOf(me);
+    if (writes && wants.base && await speaksFree(ours, wants)) me.note(`Every version is spoken by a free voice, because ${notAsked(wants)}. ${ONE_VOICE}`);
     const room = roomFor(x.variable, ours, lines.slice(0, x.wants.many - 1));
     makeRoom(ours, room);
     store.saveProject({ ...ours, from: 'lab', lab: { experiment: x.id, room } });
@@ -198,6 +261,7 @@ const make = {
   id: 'make', name: 'Make every version', says: 'Making the versions',
   async does(me) {
     const x = mine(me);
+    const save = (part) => me.keep({ ...me.kept, ...part });
     let done = me.kept?.done ?? [];
     const work = async (what, does) => {
       for (const v of versionsOf(x.id)) {
@@ -212,12 +276,28 @@ const make = {
           edit('versions', v.id, { error: err.message });
           me.note(`Version ${v.letter} could not be made: ${err.message}`, { level: 'warn' });
         }
-        done = me.keep({ done: [...done, `${what} ${v.id}`] }).done;
+        done = save({ done: [...done, `${what} ${v.id}`] }).done;
       }
     };
     // First all pictures and then all clips, so the big models are loaded as seldom as possible.
     if (!VARIABLES[x.variable].shares && !drawn(projectOf(me))) await work('pictures', (v) => me.run(v.project, { kind: 'pictures' }));
-    await work('film', (v) => me.run(v.project, { kind: 'video' }));
+    await work('film', async (v) => {
+      await me.run(v.project, { kind: 'video' });
+      const other = VARIABLES[x.variable].part === 'voice' && steppedIn(store.getProject(v.project));
+      if (other) throw Object.assign(new Error(`Another voice had to step in, because ${other.why}.`), { failed: true });
+    });
+    // The voice of a plan can fall out in the middle, for example when its credits are used up. Then the free one that stepped in speaks in
+    // every version, or the voice would be a second difference.
+    const there = () => versionsOf(x.id).filter((v) => !v.error).map((v) => store.getProject(v.project));
+    let fell = me.kept?.fell;
+    if (!fell && there().some((p) => !steppedIn(p)) && (fell = there().map(steppedIn).find(Boolean))) {
+      save({ fell });
+      me.note(`Every version is spoken by a free voice now, because ${fell.why}. ${ONE_VOICE}`, { level: 'warn' });
+    }
+    if (fell) {
+      for (const { spare, ...p } of there()) if (p.options.voice !== fell.voice) store.saveProject({ ...p, options: { ...p.options, voice: fell.voice } });
+      await work('voice', (v) => me.run(v.project, { kind: 'video' }));
+    }
     const left = versionsOf(x.id).filter((v) => !v.error);
     if (left.length < 2) throw me.final('Fewer than two versions could be made, so there is nothing to compare.');
     for (const v of left) edit('versions', v.id, { file: store.getProject(v.project).exports[0].file });
