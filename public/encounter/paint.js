@@ -82,6 +82,7 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, mine = fals
         own *= mix(1., smoothstep(.96, 1., own), trust.b);`}
         ${ground ? `
         vec3 soft = texture2D(picture, at + vec2(${2 / WIDE}, 0.)).rgb;
+        sure *= 1. - trust.b; // the ground beside a hand or a shoe
         colour[k] = mix(soft, full, seen * rim * max(own, sure * smoothstep(.45, .85, close)));
         weight[k] = much * mix(.12, 1., close * close) * mix(.25, 1., sure) * exp(-9. * length(max(-inside, 0.)));
         inner[k] = 1.;` : `

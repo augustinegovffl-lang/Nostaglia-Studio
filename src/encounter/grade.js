@@ -433,6 +433,7 @@ function farFrom(here, width, height) {
 // Whose part it is, by the numbers in public/encounter/encounter.js, and how far around it the others are doubted, for a picture 720 wide:
 // what is painted never covers exactly the same as on the stage.
 const OWNERS = [[4, 19, 8], [20, 47, 12], [56, 62, 12]];
+const GRASS = 0.25;
 const VIEWER = [48, 55]; // the viewer's own hands, sleeves, legs and shoes
 async function leftOver({ stage, painted, flat, table, target, width, height }) {
   const size = { width, height };
@@ -445,7 +446,8 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   const more = [0, 1, 2].map((c) => Float32Array.from({ length: many }, (_, i) => wanted[i * 3 + c] - made[i * 3 + c]));
 
   const sure = soften(Float32Array.from(innerParts(flat, size), (p) => (p === 255 ? 0 : 1)), width, height, 2);
-  for (let i = 0; i < many; i += 1) sure[i] = (land(i) ? 1 : Math.max(0, sure[i] * 1.6 - 0.6)) * (flat[i * 3 + 2] < GLASS ? 1 : 0.1);
+  // Grass moves in the wind, so the painted blades of a meadow only fit in their very moment. The path lies still.
+  for (let i = 0; i < many; i += 1) sure[i] = (land(i) ? (part[i] === 1 ? 1 : GRASS) : Math.max(0, sure[i] * 1.6 - 0.6)) * (flat[i * 3 + 2] < GLASS ? 1 : 0.1);
   for (const [first, last, reach] of OWNERS) {
     const here = isIn([first, last]);
     if (!here.includes(1)) continue;
@@ -471,6 +473,47 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
     }
     return { sums, over };
   };
+  // What is seen of a thing, stretched like a skin over where it isn't seen: at the edge as it is there, and smooth in between. Worked out
+  // for blocks of a few points, because it has no edges of its own.
+  const stretch = (here) => {
+    const k = Math.max(2, Math.round(width / 180));
+    const [w, h] = [Math.ceil(width / k), Math.ceil(height / k)];
+    const [grid, known] = [[0, 1, 2].map(() => new Float32Array(w * h)), new Float32Array(w * h)];
+    for (let i = 0; i < many; i += 1) {
+      if (!(here[i] > 0)) continue;
+      const j = Math.floor(Math.floor(i / width) / k) * w + Math.floor((i % width) / k);
+      known[j] += here[i];
+      for (let c = 0; c < 3; c += 1) grid[c][j] += more[c][i] * here[i];
+    }
+    let open = [];
+    for (let j = 0; j < w * h; j += 1) if (known[j] > 0) for (const plane of grid) plane[j] /= known[j]; else open.push(j);
+    if (open.length === w * h) return null;
+    const beside = (j) => [j % w ? j - 1 : j, j % w < w - 1 ? j + 1 : j, j >= w ? j - w : j, j < w * (h - 1) ? j + w : j];
+    const empty = open.map((j) => [j, beside(j)]);
+    while (open.length) {
+      const [now, later] = [[], []];
+      for (const j of open) {
+        const from = beside(j).filter((n) => known[n]);
+        if (from.length) now.push([j, grid.map((plane) => from.reduce((sum, n) => sum + plane[n], 0) / from.length)]);
+        else later.push(j);
+      }
+      for (const [j, value] of now) { value.forEach((v, c) => { grid[c][j] = v; }); known[j] = 1; }
+      open = later;
+    }
+    for (let round = 0; round < 150; round += 1) for (const [j, [a, b, c, d]] of empty) for (const plane of grid) plane[j] += 1.8 * ((plane[a] + plane[b] + plane[c] + plane[d]) / 4 - plane[j]);
+    const full = [0, 1, 2].map(() => new Float32Array(many));
+    for (let y = 0; y < height; y += 1) {
+      const v = Math.min(h - 1, Math.max(0, (y + 0.5) / k - 0.5));
+      const [y0, fy] = [Math.min(h - 2, Math.floor(v)), v - Math.min(h - 2, Math.floor(v))];
+      for (let x = 0; x < width; x += 1) {
+        const u = Math.min(w - 1, Math.max(0, (x + 0.5) / k - 0.5));
+        const [x0, fx] = [Math.min(w - 2, Math.floor(u)), u - Math.min(w - 2, Math.floor(u))];
+        const j = y0 * w + x0;
+        for (let c = 0; c < 3; c += 1) full[c][y * width + x] = (grid[c][j] * (1 - fx) + grid[c][j + 1] * fx) * (1 - fy) + (grid[c][j + w] * (1 - fx) + grid[c][j + w + 1] * fx) * fy;
+      }
+    }
+    return full;
+  };
   const eased = (v, from, to) => { const u = Math.min(1, Math.max(0, (v - from) / (to - from))); return u * u * (3 - 2 * u); };
   const kindsWhere = (is) => { const kinds = new Set(); for (let i = 0; i < many; i += 1) if (part[i] > GROUND && is(i)) kinds.add(part[i]); return kinds; };
 
@@ -484,13 +527,13 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
     // The painter lets a hand throw a shadow onto the door beside it. It would stay there when the hand is gone, so what is darker close to
     // the hand than everywhere else on the same thing gets as bright as there.
     for (const kind of kindsWhere((i) => !body[i] && far[i] < end)) {
-      const usual = spread(Float32Array.from({ length: many }, (_, i) => (part[i] === kind && far[i] > shadow && sure[i] > 0.3 ? 1 : 0)), [[24, 1], [8, 0.01], [3, 0.0001]]);
+      const usual = stretch(Float32Array.from({ length: many }, (_, i) => (part[i] === kind && far[i] > shadow && sure[i] > 0.3 ? 1 : 0)));
       if (!usual) continue;
-      const darker = soften(Float32Array.from({ length: many }, (_, i) => (part[i] === kind && usual.over[i] > 0 ? [54, 183, 19].reduce((sum, k, c) => sum + (k * (usual.sums[c][i] / usual.over[i] - more[c][i])) / 256, 0) : 0)), width, height, 2);
+      const darker = soften(Float32Array.from({ length: many }, (_, i) => (part[i] === kind ? [54, 183, 19].reduce((sum, k, c) => sum + (k * (usual[c][i] - more[c][i])) / 256, 0) : 0)), width, height, 2);
       for (let i = 0; i < many; i += 1) {
-        if (part[i] !== kind || far[i] >= end || !(usual.over[i] > 0)) continue;
+        if (part[i] !== kind || far[i] >= end) continue;
         const k = eased(darker[i], 1.5, 6) * (1 - eased(far[i], shadow, end));
-        if (k) for (let c = 0; c < 3; c += 1) more[c][i] += (usual.sums[c][i] / usual.over[i] - more[c][i]) * k;
+        if (k) for (let c = 0; c < 3; c += 1) more[c][i] += (usual[c][i] - more[c][i]) * k;
       }
     }
   }
@@ -500,7 +543,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   const over = new Float32Array(many);
   for (const kinds of [[1], [2, 3]]) {
     const own = (i) => kinds.includes(part[i]);
-    const it = spread(Float32Array.from({ length: many }, (_, i) => (own(i) && sure[i] > 0.5 && near[i] < 0.5 ? 1 : 0)), [[60, 1], [9, 0.02]], (i) => (land(i) && !own(i) ? 0 : 1));
+    const it = spread(Float32Array.from({ length: many }, (_, i) => (own(i) && sure[i] > (part[i] === 1 ? 0.5 : GRASS / 2) && near[i] < 0.5 ? 1 : 0)), [[60, 1], [9, 0.02]], (i) => (land(i) && !own(i) ? 0 : 1));
     if (!it) continue;
     for (let i = 0; i < many; i += 1) { over[i] += it.over[i]; for (let c = 0; c < 3; c += 1) soft[c][i] += it.sums[c][i]; }
   }
@@ -515,23 +558,23 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
     const far = farFrom(it, width, height);
     const reach = Math.sqrt(count) * 0.3 + 3;
     for (const kind of kindsWhere((i) => !it[i] && far[i] < 2)) {
-      const skin = spread(Float32Array.from({ length: many }, (_, i) => (part[i] === kind && !it[i] && far[i] > reach && sure[i] > 0.3 ? 1 : 0)), [[90, 1], [30, 0.01], [10, 0.0001]]);
+      const skin = stretch(Float32Array.from({ length: many }, (_, i) => (part[i] === kind && !it[i] && far[i] > reach && sure[i] > 0.3 ? 1 : 0)));
       if (!skin) continue;
       for (let i = 0; i < many; i += 1) {
-        if (part[i] !== kind || it[i] || far[i] >= reach * 1.5 || !(skin.over[i] > 0)) continue;
+        if (part[i] !== kind || it[i] || far[i] >= reach * 1.5) continue;
         const k = 1 - eased(far[i], reach, reach * 1.5);
-        for (const planes of places) for (let c = 0; c < 3; c += 1) planes[c][i] += (skin.sums[c][i] / skin.over[i] - planes[c][i]) * k;
+        for (const planes of places) for (let c = 0; c < 3; c += 1) planes[c][i] += (skin[c][i] - planes[c][i]) * k;
       }
     }
   }
   // Without the viewer: what is behind a hand goes on as it is around it.
-  const around = near.some((v) => v > 0) && spread(Float32Array.from({ length: many }, (_, i) => (part[i] > GROUND && near[i] < 0.02 ? Math.max(0.02, sure[i]) : 0)), [[60, 1], [18, 0.01], [5, 0.0001]]);
+  const around = near.some((v) => v > 0) && stretch(Float32Array.from({ length: many }, (_, i) => (part[i] > GROUND && near[i] < 0.02 ? Math.max(0.02, sure[i]) : 0)));
   const wide = new Uint8ClampedArray(many * 15).fill(NOTHING);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const i = y * width + x;
     const at = (n) => (y * width * 5 + n * width + x) * 3;
     wide[at(1)] = 255 * sure[i];
-    wide[at(1) + 1] = 255 * (sure[i] * (1 - near[i]) + 0.15 * near[i]);
+    wide[at(1) + 1] = 255 * (sure[i] * (1 - near[i]) + near[i]); // as sure as beside it, or the hand's shape would still be seen
     wide[at(1) + 2] = 255 * near[i];
     for (let c = 0; c < 3; c += 1) {
       if (over[i] > 0) wide[at(2) + c] = NOTHING + soft[c][i] / over[i] / 2;
@@ -540,7 +583,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
         wide[at(3) + c] = NOTHING + clean[c][i] / 2;
       }
       const there = part[i] !== SKY ? plain[c][i] : 0;
-      wide[at(4) + c] = NOTHING + (around && near[i] > 0 && around.over[i] > 0 ? there + (around.sums[c][i] / around.over[i] - there) * near[i] : there) / 2;
+      wide[at(4) + c] = NOTHING + (around && near[i] > 0 ? there + (around[c][i] - there) * near[i] : there) / 2;
     }
   }
   await save(wide, target, width * 5, height);
