@@ -49,8 +49,8 @@ Ending: She orders ten vases a day, and the shop hires another cat
         },
         {
           line: 3, place: 'the hallway', who: ['Biscuit'],
-          things: [{ what: 'a tall thin glass vase', where: 'half over the edge of the small round table, against Biscuit\'s paw' }],
-          start: 'Biscuit sits upright behind the small round table, which fills the bottom of the picture, and looks straight ahead with a perfectly calm face. One front paw is stretched out to the side against the tall thin empty glass vase. It stands at the very edge of the table, with half of its foot already in the air.',
+          things: [{ what: 'a tall thin glass vase', where: 'on the table top, close to its right edge, against Biscuit\'s paw' }],
+          start: 'Biscuit sits upright at the small round table and looks straight ahead with a perfectly calm face. On the table top, close to its right edge, stands the tall thin empty glass vase. One of his front paws reaches across the table and touches the glass.',
           action: 'Biscuit pushes the vase over the edge with one paw and keeps looking straight ahead.', end: 'The table is empty, and his paw is still stretched out.',
           size: 'medium', camera: 'still', why: 'the joke is his calm face, so everything stands still', feeling: 'perfectly calm', sound: 'glass that shatters on the floor',
         },
