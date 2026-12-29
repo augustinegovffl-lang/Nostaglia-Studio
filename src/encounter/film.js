@@ -40,8 +40,9 @@ const has = (project, file) => !!file && fs.existsSync(at(project, file));
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
 
+// The rough film is as large as the paintings, because with them on it, it can be the film itself. The video model gets it smaller.
 export const PAINTED = { width: 720, height: 1280 };
-export const ROUGH = { width: 576, height: 1024 };
+export const ROUGH = PAINTED;
 const SMOOTH = 2; // the rough film has as many more pictures a second than the video model makes, so that it can be judged
 // The sizes that the video model films in. Both sides have to be multiples of 32.
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];

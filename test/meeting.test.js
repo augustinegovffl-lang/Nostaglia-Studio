@@ -335,7 +335,7 @@ test('from the rough film to eight finished seconds', async () => {
   // The stage draws, and five pictures are painted.
   let run = await work(id, 'paint');
   assert.equal(run.status, 'done', run.error);
-  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 576, 48, 385, false], ['parts', 576, 24, 193, true], ['picture', 720, 1, 5, true], ['painted', 576, 24, 193, true]]);
+  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 720, 48, 385, false], ['parts', 720, 24, 193, true], ['picture', 720, 1, 5, true], ['painted', 720, 24, 193, true]]);
   assert.deepEqual(drawn[2].times, MOMENTS.map((x) => x.frame / 24));
   // The page lays the paintings onto the stage, each at its own moment, and they can be seen in motion before anything is filmed.
   assert.deepEqual(drawn[3].paintings.map((p) => Math.round(p.at * 24)), [0, 25, 70, 148, 192]);
