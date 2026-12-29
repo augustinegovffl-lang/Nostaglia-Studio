@@ -1,5 +1,6 @@
 // Stage 2, the screenwriter. Writes one whole sentence for every scene, and checks that together they tell the director's plan.
 // Gets the plan and the number of scenes. Gives for every scene its line, what the line does for the story, and how it is said.
+import { howItSounds } from '../delivery.js';
 import { FIRST, jobsFor, SHAPES, shapeOf, tellJobs } from './direction.js';
 import { exampleFor } from './examples.js';
 import { namesFor } from './names.js';
@@ -65,7 +66,7 @@ function mendPrompt(story, found, { idea, least, most, silent }) {
 const tidy = (line) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
 // The numbered lines of an answer: [{ n, say, text }].
 const readLines = (answer) => [...answer.matchAll(/^[ \t>*#-]*(\d+)[.):][ \t*]*(?:\[([^\]\n]*)\]|\(([^)\n]*)\))?[ \t*]*(.+)$/gm)]
-  .map(([, n, cue, other, text]) => ({ n: Number(n), say: tidy(cue ?? other ?? '').toLowerCase().slice(0, 60), text: tidy(text).replace(/^"([^"]*)"$/, '$1') })).filter((l) => l.text);
+  .map(([, n, cue, other, text]) => ({ n: Number(n), say: howItSounds(tidy(cue ?? other ?? '').toLowerCase().slice(0, 60)), text: tidy(text).replace(/^"([^"]*)"$/, '$1') })).filter((l) => l.text);
 // Gives { shape, title, who, others, want, …, lines: [{ job, text, say }] }, or null when there is no story in the answer.
 export function readScript(answer, count, shape = 'plan') {
   const lines = readLines(answer).slice(0, count).map(({ say, text }) => ({ say, text }));
