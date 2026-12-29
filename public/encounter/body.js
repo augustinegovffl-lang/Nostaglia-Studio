@@ -248,10 +248,10 @@ function shoe(right, { canvas = '#2c3444', rubber = '#e6dccb', lace = '#efe8da' 
     m.frustumCulled = false;
     return m;
   });
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, side: THREE.DoubleSide });
+  const material = new THREE.MeshStandardMaterial({ name: 'shoe', vertexColors: true, roughness: 0.78, side: THREE.DoubleSide });
   const meshes = merged(parts, material);
   // laces: six bars over the tongue
-  const laces = new THREE.MeshStandardMaterial({ color: lace, roughness: 0.9 });
+  const laces = new THREE.MeshStandardMaterial({ name: 'laces', color: lace, roughness: 0.9 });
   for (let i = 0; i < 6; i += 1) {
     const s = 0.46 + i * 0.062;
     const w = 0.021 + 0.004 * Math.sin(i * 2.1);

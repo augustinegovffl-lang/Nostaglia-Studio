@@ -289,6 +289,7 @@ export class Hand {
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(m.skinWeight, 4));
     g.setIndex(m.index);
     const material = new THREE.MeshPhysicalMaterial({
+      name: 'hand', // both are the same skin, see flats in encounter.js
       ...skinPictures(m, { tone }),
       bumpScale: 0.9,
       roughness: 0.58,

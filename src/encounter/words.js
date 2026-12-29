@@ -54,7 +54,7 @@ const carWords = (me) => {
   const said = (me.about ?? '').split(/[.;]/)[0].replace(/^\s*(an?|the)\s+/i, '').replace(/^(small|big|little|large|old|open|dusty)\s+(?=\p{L}+\s)/iu, '$1, ').trim();
   return said ? `a slightly dusty, ${said}` : `a slightly dusty, open ${me.kind}`;
 };
-// Fenders that nobody names become dark, rusty pipes.
+// Fenders that nobody names become dark, rusty pipes. From further away the windscreen is named too, or it becomes a white, frosted pane.
 const paintOf = (me) => `The ${me.kind}'s doors, bonnet and round fenders all have the same smooth paint.`;
 
 // ---------- The five pictures ----------
@@ -87,7 +87,7 @@ export function paintWords(project, me, id, { shown = false, note = '' } = {}) {
     know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.`), paintOf(me), LAND, EVENING, one, wish, drop, CLEAN],
     ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door. ${capital(me.his)} head hangs down over the steering wheel, tired and alone, and ${me.he} hasn't noticed anybody yet.`), paintOf(me),
       `In front, at the bottom right, the viewer's own right hand comes up, half open, as if to ask something: ${HAND}, with the cuff of a dark olive canvas jacket.`, LAND, EVENING, `There is one character, one ${me.kind} and one hand of the viewer in the picture.`, wish, drop, CLEAN],
-    see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paintOf(me), `A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
+    see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paintOf(me), `Its windscreen is clear glass, and the grass shows through it. A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
     walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${HAND}, relaxed and empty. Further away stands ${car}, and somebody sits in it.`,
       heroWords(project, me, null, null), EVENING, wish, CLEAN],
     glance: () => [LAYOUT, `Somebody walks and looks down at his own feet. The narrow footpath is real, dry, trodden earth with small stones, and beside it stands real, dry evening grass, every blade sharp. At the left edge the walker's own left hand swings forward: ${HAND}, relaxed and empty. At the bottom the walker's own right leg in blue jeans with a real dark canvas shoe with white laces and a white rubber toe steps on the path. The picture shows only the ground.`, LOW_SUN, wish, CLEAN],

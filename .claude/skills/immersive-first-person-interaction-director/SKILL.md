@@ -7,7 +7,7 @@ description: Direct every Gaming Nostalgia video as a first-person encounter - a
 
 The viewer is physically present inside the world. The camera is the viewer's eyes, the hands are the viewer's hands, and the voice is the viewer speaking inside the scene. Every video should feel like an encounter in a first-person cinematic video game.
 
-These standards come from Augustin (2026-12-29) and count for every Gaming Nostalgia video in Nostalgia Studio. They replace the documentary narrator and the hand laid over the film. Other video modes stay as they are.
+These standards come from Augustin (2026-12-29) and count for every Gaming Nostalgia video in Nostalgia Studio. They replace the documentary narrator and the hand laid over the film. Other video modes stay as they are. Paths in here are in the repository `Nostaglia-Studio`.
 
 ## The standards
 
@@ -67,7 +67,7 @@ Tests: `node --test test/encounter.test.js test/meeting.test.js test/addons.test
 - Begin: "Image 1 is a rough 3D layout of a film frame, seen through the eyes of somebody who is there. Keep its camera, the place and the size of everything in it, and paint it as a real photograph with real materials". Then name everything that is in view, with its material, and nothing that isn't.
 - For the character: "The figure in image 1 is only a placeholder. In its place, on the same spot, just as large, in the same pose ... is the character from image 2".
 - What is named gets painted, also with "not" in front of it. "The sun itself stays outside the picture" put a yellow sun on the hill. Say what its light does ("Low, warm orange light falls in from the right side") and leave the sun out. Name the clouds, or they vanish.
-- "Old" and "dusty" make rust and chipped paint, on another spot in every picture. Say "a little dust", and that doors, bonnet and fenders all have the same smooth paint.
+- "Old" and "dusty" make rust and chipped paint, on another spot in every picture. Say "a little dust", that doors, bonnet and fenders all have the same smooth paint, and that the windscreen is clear glass.
 - Behind a door nobody has legs: leave trousers and shoes out of the words, or they are painted through the door.
 - Bill has light stubble: "the same warm skin colour as his cheeks, with only a few tiny, sparse dark dots". The words beard and grey make a beard.
 

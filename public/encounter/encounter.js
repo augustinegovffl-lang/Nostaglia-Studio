@@ -288,10 +288,10 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
     parts: () => {
       const land_ = land.flatGround([1, 2, 3].map(numbered));
       const stones = flatOf(numbered(1));
-      const made = new Map(); // the same denim on two people counts as two things
+      const made = new Map(); // the same denim on two people counts as two things, and both hands of somebody as one
       return (mesh, m, name) => {
         if (name === 'land') return mesh === land.ground ? land_ : stones;
-        const key = `${name} ${m.uuid}`;
+        const key = `${name} ${m.name || m.uuid}`;
         if (!made.has(key)) made.set(key, flatOf(numbered(Math.min(63, 4 + made.size))));
         return made.get(key);
       };
