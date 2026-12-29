@@ -774,6 +774,18 @@ test('a thing that the words of a picture name is not named as a second one', ()
   assert.equal(words('a TV', 'Otto sits in front of a TV.', 'on the wall'), 'Otto sits in front of a TV.');
 });
 
+test('whoever stands far behind the others is small in the picture', () => {
+  const words = (start, who = ['Otto', 'Clara']) => pictureOf(plan({ start, who, size: 'medium' }));
+  for (const start of ['Otto waits. Clara stands far away on the right.', 'Otto waits. Far behind him in the dark stands Clara.', 'Otto waits. On the other side of the river stands Clara.', 'Otto waits. Clara sits alone in the background.']) {
+    assert.match(words(start), /Medium shot: Otto takes up about two thirds of the height of the picture\. Clara is far away and much smaller\./, start);
+  }
+  // What somebody looks at far away says nothing about them, and somebody has to be near.
+  for (const start of ['Otto waits. Clara looks at a light far away.', 'Otto waits. Clara stands behind him.', 'Otto and Clara stand far away on the hill.', 'Clara is not far away from Otto.']) {
+    assert.match(words(start), /Medium shot: Otto and Clara take up about two thirds of the height of the picture\. The faces/, start);
+  }
+  assert.match(words('Otto stands far away on the hill.', ['Otto']), /Medium shot: Otto takes up/);
+});
+
 test('a face that nobody can see is not described', () => {
   const words = (start, who = ['Otto']) => pictureOf(plan({ start, who, feeling: 'sad', size: 'close' }));
   for (const start of ['Otto stands on the dock, seen from behind.', 'Otto stands at the stove with his back to me.', 'Otto has a pot over his whole head.', 'Otto buries his face in his hands.']) {

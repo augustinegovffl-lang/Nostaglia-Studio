@@ -113,6 +113,18 @@ export function isFaceless(who, start) {
   return !!says && (who.length < 2 || isNamed(bare(who[0]), says, who.map(bare)) || /^(both|they)\b/i.test(says));
 }
 
+// Those of several who stand far behind the others: "Grandma stands far away on the right", "On the other side of the river stands the boy". What
+// somebody only looks at far away doesn't count.
+const POSED = '(?:stands?|sits?|kneels?|lies|waits?|walks?|runs?|waves?|leans?|is|are)';
+const FAR_OFF = new RegExp(`\\b${POSED}(?: (?!not\\b)[\\w'’-]+){0,2} (?:far (?:away|behind|off|back)|in the (?:far )?(?:background|distance))\\b|^(?:far (?:away|behind|off|back)|in the (?:far )?(?:background|distance)|on the other side of the (?:river|street|road|lake|valley|bridge|field|meadow|sea|water))\\b[^,.;]*? ${POSED}\\b`, 'i');
+export function farOff(who, start) {
+  if (who.length < 2) return [];
+  const names = who.map(bare);
+  const said = String(start ?? '').split(/(?<=[.!?])\s+/).filter((s) => FAR_OFF.test(s)).map((s) => who.filter((w) => isNamed(bare(w), s, names)));
+  const far = who.filter((w) => said.some((named) => named.length === 1 && named[0] === w));
+  return far.length < who.length ? far : [];
+}
+
 // What somebody is in who is only to be seen in a photograph or a painting, or "": "a small framed photograph of Grandma", "It shows
 // Grandma, who laughs." They hang on the wall then, and nobody stands in the room.
 const PICTURES = '(?:photo(?:graph)?|picture|portrait|painting|drawing|poster|snapshot|polaroid)s?';
