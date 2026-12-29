@@ -137,7 +137,7 @@ export function partOf(sound, { from, to }) {
 // ElevenLabs tells when each letter is heard, so what is spoken while there is none was never written, and silence takes its place. Asking
 // for another take would cost credits, and the next one could do the same.
 // sound: samples. words: from wordsFromLetters. laughs: from laughsIn. Gives { sound, left }, with left: [{ from, to }] in seconds.
-const LAUGHS = /laugh|chuckl|giggl|cackl|snicker|sigh|exhal|inhal|breath|gasp|gulp|swallow|cough|throat|sniff|sob|cry|cries|snort|groan|moan|grunt|yawn|hum|hmm|whistl|sneez|hiccup|scream|shout|yell|cheer|sing|growl|snor|smack|click|tuts?\b|kiss|pant|wheez|whimper|squeal|\bugh|phew|uh|\bah|\boh/i;
+const LAUGHS = /\b(?:(?:laugh|chuckl|giggl|cackl|snicker|sigh|exhal|inhal|gasp|gulp|swallow|cough|sniff|sniffl|sob|sobb|snort|groan|moan|grunt|yawn|whistl|sneez|hiccup|scream|shout|yell|growl|snor|smack|click|pant|wheez|whimper|squeal|sing|hum|humm|breath|kiss|cheer)(?:e|e?s|ing|ter|ed)?|throat|cry|cries|crying|tuts?|ugh|phew|uh|ah|oh|h+m+)\b/i;
 export function laughsIn({ characters = [], character_start_times_seconds: starts = [], character_end_times_seconds: ends = [] } = {}) {
   const text = characters.map((c) => ([...c].length === 1 ? c : ' ')).join('');
   return [...text.matchAll(/\[([^\]]*)\]/g)].filter(([, cue]) => LAUGHS.test(cue)).map((m) => ({ start: starts[m.index], end: ends[m.index + m[0].length - 1] })).filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end));
