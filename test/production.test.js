@@ -14,7 +14,7 @@ const { createServer } = await import('../server.js');
 const { STAGES, inspect } = await import('../src/production/index.js');
 const { exampleFor } = await import('../src/production/examples.js');
 const { default: director, readPerson } = await import('../src/production/director.js');
-const { default: screenwriter, checkListener, listenerPrompt, readListener, readScript, storyPrompt } = await import('../src/production/screenwriter.js');
+const { default: screenwriter, bestOf, checkListener, listenerPrompt, readListener, readScript, storyPrompt } = await import('../src/production/screenwriter.js');
 const { default: planner, boardPrompt, cleanPlan, endToday, pictureOf, readBoard } = await import('../src/production/planner.js');
 const { directionFor, DIRECTIONS, JOBS, jobsFor, shapeFor, SHAPES } = await import('../src/production/direction.js');
 const { jumpsInTime, toldWhen } = await import('../src/production/tense.js');
@@ -268,6 +268,49 @@ test('of several stories the one is made that somebody who hears only their line
   assert.match((await ending('gives him the cup', { bad: [0, 1, 2] })).last, /gives him the cup/);
   assert.match((await ending('carries him home', { fails: [1] })).last, /calls it a tie/, 'what is there is enough');
   await assert.rejects(ending('calls it a tie', { fails: [0] }), /out of memory/);
+});
+
+test('a story that nobody would watch is only made when there is no other one, and then others are written first', async () => {
+  // likes: how much each story is liked next to the others. dull: the ones that nobody would watch, with what they lack and how close they came.
+  const choose = async (all, { dull = {}, drafts = 3 } = {}) => {
+    const [wishes, steps] = [[], []];
+    const write = async (wish) => { wishes.push(wish); const [text, found = []] = all[wishes.length - 1]; return { story: { lines: [{ text }] }, found }; };
+    const listen = async ({ user }) => { const [a, b] = user.split('\n\n').map((t) => Number(t.match(/\d+$/)[0])); return [a, b]; };
+    const watch = async ([text]) => (dull === null ? null : dull[text] ? { yes: false, points: dull[text][1], wish: dull[text][0] } : { yes: true, points: 0.9 });
+    const { story, found, others, ...rest } = await bestOf(write, { drafts, listen, watch, onStep: (s) => steps.push(s) });
+    assert.deepEqual(rest, {}, 'what was thought of it does not become a part of the story');
+    return { made: story.lines[0].text, others: others.map((o) => o.lines[0].text), wishes: wishes.filter(Boolean), steps };
+  };
+  const [wrong, short] = [{ text: 'wrong' }, { text: 'short', short: true }];
+  // It is liked best, but somebody would scroll on. A small fault counts less than that.
+  const one = await choose([['goose 9'], ['snail 1', [wrong]], ['moth 5']], { dull: { 'goose 9': ['more', 0.3], 'moth 5': ['less', 0.1] } });
+  assert.deepEqual([one.made, one.others, one.wishes], ['snail 1', ['goose 9', 'moth 5'], []]);
+  // Nobody would watch any of them, so another one is written, and it is told what the best of them lacked.
+  const four = await choose([['goose 9'], ['snail 1'], ['moth 5'], ['bat 2']], { dull: { 'goose 9': ['a plot', 0.2], 'snail 1': ['an end', 0.4], 'moth 5': ['a hero', 0.1] } });
+  assert.deepEqual([four.made, four.wishes, four.others.length], ['bat 2', ['an end'], 3]);
+  assert.deepEqual(four.steps, ['Writing story 1 of 3', 'Writing story 2 of 3', 'Writing story 3 of 3', 'Reading the stories like a viewer', 'Writing another one, because nobody would watch these to the end']);
+  // It doesn't go on for ever. In the end the one is made that is liked best.
+  const none = await choose([['goose 1'], ['snail 2'], ['moth 9'], ['bat 4'], ['cow 5'], ['pig 6']], { dull: Object.fromEntries(['goose 1', 'snail 2', 'moth 9', 'bat 4', 'cow 5', 'pig 6'].map((t) => [t, ['x', 0]])) });
+  assert.deepEqual([none.made, none.others.length, none.wishes.length], ['moth 9', 4, 2]);
+  // Nobody can say it, or there is only one story.
+  assert.equal((await choose([['goose 1'], ['snail 2'], ['moth 9']], { dull: null })).made, 'moth 9');
+  assert.deepEqual((await choose([['goose 1']], { drafts: 1, dull: { 'goose 1': ['x', 0] } })).steps, ['Writing the story']);
+  // What can't be filmed is worse than any number of small faults, and nobody is asked about it.
+  assert.equal((await choose([['goose 9', [short]], ['snail 1', [wrong, wrong]], ['moth 5', [short]]])).made, 'snail 1');
+
+  // In a whole plan the writer reads what was missing before it reads the idea.
+  const { idea, answer } = exampleFor({});
+  const { setup, options } = startIn({ mode: 'cartoon', options: {} });
+  const asked = [];
+  const ask = async (prompt, take) => {
+    if (/storyboard/.test(prompt.user)) return { story: take(JSON.stringify({ scenes: Array.from({ length: 8 }, (_, i) => ({ line: i + 1, place: 'the hill', who: ['Otto'], start: `Otto sits on step ${i}.` })) })), found: [] };
+    if (/five different ways/.test(prompt.user)) return { story: [], found: [] };
+    asked.push(prompt.user);
+    return { story: take(answer), found: [] };
+  };
+  const watch = async () => (asked.length < 4 ? { yes: false, points: 0, wish: 'Somebody has to want one thing.' } : { yes: true, points: 1 });
+  await planVideo({ idea, count: 8, options, brief: writerBrief(setup, options), learned: ['No dogs.'] }, { ask, listen: async () => null, watch, drafts: 3 });
+  assert.deepEqual(asked.map((user) => user.split('\n\n')[0]), ['No dogs.', 'No dogs.', 'No dogs.', 'No dogs.\nSomebody has to want one thing.']);
 });
 
 test('what a small model carries over from the examples in its prompts is caught', () => {
@@ -861,8 +904,9 @@ const SNAIL = {
   ].map(([line, picture, motion, scene]) => ({ title: '', line, picture, motion, scene })),
 };
 
-// What the free writer was asked since the last time, without the question for five ways to tell the idea. It has none here, unless a test gives it some.
-const wasAsked = () => tools.asked().filter((q) => !/five very different ways/.test(q));
+// What the free writer was asked since the last time, without the question for five ways to tell the idea (it has none here, unless a test gives it some)
+// and without the test that it takes before its first story, see viewer.test.js.
+const wasAsked = () => tools.asked().filter((q) => !/five very different ways|You hear the words of one video\./.test(q));
 
 test('a planned video keeps its story, and every scene knows how it starts and ends', async () => {
   tools.setAnswer(JSON.stringify(SNAIL));

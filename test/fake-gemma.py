@@ -108,6 +108,9 @@ TOLD = {"question": None, "n": -1}
 def draft(made, prompt):
     if not made.get("drafts"):
         return made
+    for d in made["drafts"]:  # "after" in one of them: words of the question that it is the answer to
+        if d.get("after") and d["after"] in prompt:
+            return {**made, **d}
     if TOLD["question"] in (None, prompt):
         TOLD.update(question=prompt, n=TOLD["n"] + 1)
     return {**made, **made["drafts"][min(TOLD["n"], len(made["drafts"]) - 1)]}

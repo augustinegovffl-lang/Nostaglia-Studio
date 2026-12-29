@@ -663,6 +663,7 @@ async function write(run) {
       again: project.scenes.length > 0,
       id: project.id, idea, count, options, episode, script, told, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...(project.wishes ?? []), ...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
+      watched: !run.auto, // the Autopilot reads its stories itself, and writes down what it thought of them, see autopilot/making.js
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { if (!run.stopping) run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
