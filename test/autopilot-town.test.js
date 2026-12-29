@@ -138,8 +138,8 @@ test('a fault that the page measures in the 3D scene is found, the director trie
   const of = (id) => report.groups.flatMap((g) => g.all.map((f) => ({ ...f, by: g.by }))).find((f) => f.id === id);
   assert.deepEqual([of('feet').state, of('feet').by, of('feet').counted], ['fine', 'ruler', null]);
   assert.match(of('feet').how, /Measured in the 3D scene at 80 moments/);
-  const body = report.criteria.find((c) => c.id === 'animation').all.find((c) => c.id === 'body');
-  assert.deepEqual([body.points, body.of], [8, 8]);
+  const part = (id) => report.criteria.find((c) => c.id === 'animation').all.find((c) => c.id === id);
+  assert.deepEqual(['steps', 'body'].map(part).map((c) => [c.points, c.of]), [[3, 3], [5, 5]]);
   assert.equal(all('SELECT id FROM inspections WHERE project = ?', p.id).length, 2, 'it was looked at before and after');
 });
 
