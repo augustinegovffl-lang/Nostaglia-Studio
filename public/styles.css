@@ -613,6 +613,16 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .stations .ok b { color: var(--accent); }
 .stations .bad b { color: var(--bad); }
 .stations .left b { color: var(--muted); }
+.proof { margin-top: 1.8rem; }
+.proof .wide { overflow-x: auto; }
+.proof table { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 0.88rem; }
+.proof :is(th, td) { text-align: left; vertical-align: top; padding: 0.55rem 0.9rem 0.55rem 0; border-top: 1px solid var(--line); font-weight: 400; }
+.proof thead th { border: 0; color: var(--muted); font-size: 0.82rem; }
+.proof tbody th { font-weight: 600; min-width: 9rem; }
+.proof td:nth-child(n+4) { width: 23%; }
+.proof td b { color: var(--accent); margin-right: 0.4rem; }
+.proof td small { display: block; color: var(--muted); }
+.proof td .badge + span { display: block; }
 .pilot-settings fieldset { min-width: 0; margin: 0 0 1rem; padding: 0.4rem 1rem 1rem; border: 1px solid var(--line); border-radius: 10px; }
 .pilot-settings .fields { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
 .pilot-settings legend { padding: 0 0.4rem; font-weight: 600; }

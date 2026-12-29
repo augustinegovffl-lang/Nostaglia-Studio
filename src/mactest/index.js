@@ -15,6 +15,7 @@ import { listRuns, restEyes, takeTurn } from '../runs.js';
 import { readJson, writeJson } from '../storage.js';
 import { FFMPEG, run as execute } from '../video.js';
 import { plainPath } from './here.js';
+import { describeProof } from './proof.js';
 import * as second from './second.js';
 import { STATIONS } from './stations.js';
 
@@ -238,7 +239,7 @@ export function describeTest() {
   return {
     state: r?.state ?? null, began: r?.began ?? null, ended: r?.ended ?? null, waits: !!waits, stations: all, left, minutes: plan.reduce((n, s) => n + (s.minutes ?? 0), 0),
     counted: { ok: yours.filter((s) => s.state === 'ok').length, of: yours.length, tried: yours.filter((s) => !['waiting', 'left', 'working'].includes(s.state)).length },
-    film: r?.stations.video?.film ? `/files/mac-test/${r.stations.video.film.file}` : null, saved: r?.saved ?? null,
+    film: r?.stations.video?.film ? `/files/mac-test/${r.stations.video.film.file}` : null, saved: r?.saved ?? null, proof: describeProof(all),
   };
 }
 // The same in a few words, for the card under "Now".

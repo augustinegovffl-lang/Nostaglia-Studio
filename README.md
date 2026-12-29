@@ -126,6 +126,7 @@ Under **Autopilot**, **Test this Mac** is one button. The app then shows on this
 - **What comes out** is one line for each part, such as "Crash recovery: works", with what was seen. Files are compared and programs are counted. Nothing is taken from what the app believes about itself.
 - **Save the report for Claude** gives one file for the chat, with the pictures and the video of the test inside and every number behind it. No key, no name and none of your own videos is in it. **Copy it as text** is the short form.
 - A test that was stopped, or that ended because the Mac was shut down, goes on where it was. Whatever breaks off in one part doesn't end the others.
+- **What is proven, and by what** is the table below it. That something is built proves nothing yet, so each kind of proof has a column of its own: the automated tests, whole runs with stand-ins for the AI, runs with the real AI on another computer, and this Mac. The columns from other computers are written down by hand with their numbers and their date (`src/mactest/proof.js`). The last one is filled in by the test alone, and stays empty until it was here.
 
 ## The report of a video
 
@@ -366,7 +367,7 @@ src/inspect/         The report of a finished video: 32 checks (catalogue.js), w
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
 src/lab/             The AI Lab: what can be varied, the copies, how versions are compared, and the first experiment
 src/mactest/         The test of this Mac. stations.js: what is tried. second.js: the second copy of the app. faults.js: the mistakes that are put in.
-                     index.js: runs it, stops it, goes on. report.js: the file and the text
+                     index.js: runs it, stops it, goes on. report.js: the file and the text. proof.js: what is proven about each part, and by what
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
 src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints

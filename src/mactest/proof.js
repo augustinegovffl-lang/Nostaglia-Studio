@@ -1,0 +1,44 @@
+// What is proven about each part of the app, and by what. That something is built proves nothing yet, so every kind of proof has its own column:
+// the tests that run before every new version, whole runs with stand-ins in place of the AI models, runs with the real models on another computer,
+// and this Mac. The first ones were counted there and are written down here by hand. The last one comes from the test of this Mac, see index.js, and
+// from nowhere else: as long as nobody has pressed that button, it stays empty.
+import fs from 'node:fs';
+
+export const COUNTED_ON = 'December 29, 2026';
+// tests: the files in test/, or [file, which of its tests]. pretend: a whole run with stand-ins. real: with the real models, but not on this Mac. station: the part of
+// the test of this Mac that shows it, and shows: what it wrote down there that says the most. partly: which column shows that it works only in part.
+// Null means that nobody has shown it that way.
+export const PARTS = [
+  { id: 'video', name: 'Autonomous job execution', tests: ['autopilot-engine', 'autopilot-server', 'autopilot-stories', 'autopilot-watch', 'making'], station: 'video', shows: 'The video is finished',
+    pretend: 'All 33 finished stories that can be painted went through it, from the idea to the report. None failed.', real: null },
+  { id: 'lab', name: 'AI Lab experiments', tests: ['lab'], station: 'lab', shows: 'Only one thing is different',
+    pretend: 'Three first lines for one story. Everything else in the three videos was the same.',
+    real: 'Of two texts, Gemma chose the better one in 35 of 39 pairs of stories, 27 of 30 first lines and 12 of 12 ideas.' },
+  { id: 'inspect', partly: 'real', name: 'Visual inspection', tests: ['inspect', 'eyes', 'worth', 'review'], station: 'inspect', shows: 'Mistakes that can be measured',
+    pretend: 'Black, flashes, a still picture, a cut that nobody planned, a zoomed still, no voice and a voice that is too quiet were put into a film. All were found.',
+    real: 'In 39 scenes of three older videos Gemma found 17 of 18 doubled or strange people (1 false alarm), 10 of 15 missing things (1 false alarm) and only 2 of 7 changed clothes (none).' },
+  { id: 'story', partly: 'real', name: 'Is a story worth watching', tests: ['stories', 'story', 'understand'], station: null,
+    pretend: null, real: 'Gemma noticed 9 of 10 stories without a plot and called none of 17 finished ones bad. It can\'t tell a weak story from a good one.' },
+  { id: 'repair', name: 'Automatic scene repair', tests: ['repair', 'mend'], station: 'repair', shows: 'The mistake is gone', pretend: 'Only the broken scene was made again. The files of the others stayed the same, and the better version was kept.', real: null },
+  { id: 'memory', name: 'Memory, feedback and your taste', tests: ['learning', 'taste', 'record'], station: 'memory', shows: 'The next video begins with what you liked', pretend: 'After an opinion the app was closed and opened. The next video began with that opinion.', real: null },
+  { id: 'crash', name: 'Crash recovery', tests: ['autopilot-crash', ['autopilot-engine', /fell over|loses nothing/], ['mend', /after a crash/]], station: 'crash', shows: 'It goes on by itself', pretend: 'The app was ended in the middle of painting. It went on at the same step.', real: null },
+  { id: 'stop', name: 'Emergency stop', tests: [['autopilot-engine', /emergency stop/], ['autopilot-server', /emergency stop/]], station: 'stop', shows: 'Everything ends at once', pretend: 'In the middle of filming every program was gone in less than a second, and nothing began again by itself.', real: null },
+  { id: 'room', name: 'Resource management', tests: [['autopilot-engine', /limits of this Mac|stays awake|in the way|take longer/], ['engine', /behind/]], station: 'room', shows: 'The memory was enough', pretend: 'It waits when the disk is too full, on battery and when the memory is short. Nothing stayed in the memory afterwards.', real: null },
+  { id: 'town', name: 'In This Town without an open page', tests: ['drawer', 'autopilot-town'], station: 'town', shows: 'The town is drawn without an open page', pretend: null, real: 'A browser without a window drew 8.4 seconds of the town with captions while no page was open.' },
+  { id: 'move', name: 'Movement: walking, feet, hands', tests: [], station: null, built: false, pretend: null, real: null },
+];
+
+const titles = (file) => { try { return [...fs.readFileSync(new URL(`../../test/${file}.test.js`, import.meta.url), 'utf8').matchAll(/^test\('(.*?)', /gm)].map((m) => m[1]); } catch { return []; } };
+const count = (tests) => tests.reduce((n, t) => { const [file, which = /./] = [t].flat(); return n + titles(file).filter((title) => which.test(title)).length; }, 0);
+let counted = null; // the files don't change while the app is open
+// What the test of this Mac says about it. When something did not work, that comes first.
+function onThisMac(station, shows) {
+  if (!station || ['waiting', 'working'].includes(station.state)) return null;
+  const said = station.notes.find((n) => n.ok === false) ?? station.notes.find((n) => n.name === shows) ?? station.notes[0];
+  return { state: station.state, says: station.error ? `It broke off: ${station.error}` : !said ? '' : said.ok ? `${said.name}. ${said.says}`.trim() : said.says };
+}
+// stations: what the test of this Mac has found out, see describeTest().
+export function describeProof(stations) {
+  counted ??= Object.fromEntries(PARTS.map((p) => [p.id, count(p.tests)]));
+  return { on: COUNTED_ON, rows: PARTS.map(({ id, name, station, shows, built = true, pretend, real, partly = null }) => ({ id, name, built, partly, tests: counted[id], pretend, real, here: onThisMac(stations.find((s) => s.id === station), shows), can: !!station })) };
+}

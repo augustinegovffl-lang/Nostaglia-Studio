@@ -80,14 +80,28 @@ export function macTest({ api }) {
       ].filter(Boolean))]);
     })),
   ]);
+  // What is proven, and by what. The last column is this Mac, and it is empty until the test was here.
+  const yes = (says, partly) => (!says ? [el('small', { textContent: 'Not yet' })] : [partly ? badge(...SAYS.part) : el('b', { textContent: mark(true) }), el('span', { textContent: says })]);
+  const proof = part({ class: 'proof' }, ({ on, rows }) => [
+    el('h3', { textContent: 'What is proven, and by what' }),
+    hint(`That something is built proves nothing yet. The tests run before every new version. The next two columns were counted on ${on}, on another computer. Only the last one is about this Mac, and the test above fills it in.`),
+    el('div', { class: 'wide' }, [el('table', {}, [
+      el('thead', {}, [el('tr', {}, ['', 'Built', 'Automated tests', 'Whole runs with stand-ins for the AI', 'With the real AI, on another computer', 'On this Mac'].map((textContent) => el('th', { textContent, scope: 'col' })))]),
+      el('tbody', {}, rows.map((r) => el('tr', {}, [
+        el('th', { scope: 'row', textContent: r.name }), el('td', {}, r.built ? [el('b', { textContent: mark(true) })] : yes(null)), el('td', {}, yes(r.tests ? many(r.tests, 'test') : null)), el('td', {}, yes(r.pretend, r.partly === 'pretend')), el('td', {}, yes(r.real, r.partly === 'real')),
+        el('td', {}, r.here ? [badge(...SAYS[r.here.state]), el('small', { textContent: r.here.says })] : [el('small', { textContent: r.can ? 'Press "Test this Mac"' : 'Not yet' })]),
+      ]))),
+    ])]),
+  ]);
   let plugged = null;
   function draw() {
     if (!data) return;
     top.show({ ...data, plugged, stations: data.stations.map(({ id, name, state, step }) => ({ id, name, state, step })) });
     list.show(data.stations.map(({ step, ...s }) => s), data.state);
+    proof.show(data.proof);
   }
   return {
-    node: el('div', { class: 'pilot-test' }, [failed, top.node, list.node]),
+    node: el('div', { class: 'pilot-test' }, [failed, top.node, list.node, proof.node]),
     // Asks how far it is. mac: what is known about the power right now.
     async look(mac) { plugged = mac?.plugged ?? null; try { data = await api('/api/autopilot/test'); draw(); } catch (err) { say(err); } },
   };
