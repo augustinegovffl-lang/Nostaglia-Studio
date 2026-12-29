@@ -77,20 +77,27 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       answers(job, 'Film them', 'Paint them again', { also: [button('Open the review', () => go(job.project))] }),
     ],
   };
+  let unfolded = false; // whether somebody wants to see everything that waits, and not only the first thing
   const needs = part({ class: 'needs' }, (list, asking) => {
     if (!list.length) return null;
     const [first, ...others] = list;
-    const does = (n) => ({
-      choose: () => [button('Watch them', () => lab(n.experiment), { class: 'primary' })],
-      failed: () => [button('Try it again', act(`/jobs/${n.job}`, { what: 'go-on' }), { class: 'primary' }), button('Leave it', act(`/jobs/${n.job}`, { what: 'stop' }), { class: 'quiet' })],
-      stuck: () => [button('Look at it', () => go(n.project), { class: 'primary' })],
-      judge: () => [button('Watch it', () => reportOf(n.project, true), { class: 'primary' })],
-      answer: () => [],
-    }[n.what]());
+    const does = (n) => {
+      const look = n === first ? { class: 'primary' } : {}; // one bright button at a time
+      return {
+        choose: () => [button('Watch them', () => lab(n.experiment), look)],
+        failed: () => [button('Try it again', act(`/jobs/${n.job}`, { what: 'go-on' }), look), button('Leave it', act(`/jobs/${n.job}`, { what: 'stop' }), { class: 'quiet' })],
+        stuck: () => [button('Look at it', () => go(n.project), look)],
+        judge: () => [button('Watch it', () => reportOf(n.project, true), look)],
+        answer: () => [],
+      }[n.what]();
+    };
     const asks = first.what === 'answer' && asking.find((j) => j.id === first.job);
     return [
       el('div', { class: 'need' }, asks && ASKS[asks.asks?.step] ? ASKS[asks.asks.step](asks, asks.asks) : [el('h3', { textContent: first.title }), el('p', { class: first.what === 'failed' ? 'warn' : '', textContent: first.text }), el('div', { class: 'row' }, does(first))]),
-      ...(others.length ? [el('ul', { class: 'needs-more' }, others.slice(0, 6).map((n) => el('li', {}, [el('div', {}, [el('strong', { textContent: n.title }), hint(n.text)]), el('div', { class: 'row tight' }, does(n))])))] : []),
+      ...(others.length ? [el('details', { open: unfolded, ontoggle: (e) => { unfolded = e.target.open; } }, [
+        el('summary', { textContent: others.length === 1 ? 'One more thing waits for you' : `${others.length} more things wait for you` }),
+        el('ul', { class: 'needs-more' }, others.slice(0, 20).map((n) => el('li', {}, [el('div', {}, [el('strong', { textContent: n.title }), hint(n.text)]), el('div', { class: 'row tight' }, does(n))]))),
+      ])] : []),
     ];
   });
 
