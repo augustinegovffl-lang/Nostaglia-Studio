@@ -6,6 +6,7 @@
 // takes a step, the ground near the feet passes faster than the hills. Everything works in real amounts of light, and a picture that nothing is
 // put into comes out exactly as it went in.
 import * as THREE from 'three';
+import { eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
 import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
@@ -105,6 +106,13 @@ const CARD_FRAGMENT = `
   uniform float shape, wrap, haze, seen, sink, grain, seed, tall, soft, dark, blur, mirror, flip, above, deep, keep, fine; // fine: how much of the background is behind one point of the picture
   uniform vec4 wheel[${WHEELS}]; // where in the picture, how large, and how far it has turned
   uniform vec4 box; // what the picture covers of itself: nothing is taken from beyond it
+  uniform sampler2D eyes; // the pieces of its eyes, see piecesOf in eyes.js, and lengths in heights of the picture
+  uniform vec2 eyeSize; // points of one piece, and how many rows there are
+  uniform vec4 eyeSpot[${MOST_EYES}]; // where the middle of its iris is drawn, how soft the edge of its lid is, and how much of the moved eye is shown
+  uniform vec4 eyeBox[${MOST_EYES}]; // which part of the picture it is, seen from there: left, top, 1 / width, 1 / height
+  uniform vec4 eyeIris[${MOST_EYES}]; // how far the iris has moved, and 1 / how far its piece reaches
+  uniform vec4 eyeLid[${MOST_EYES}]; // the colour of its edge, and how far it is closed
+  uniform vec3 eyeMore[${MOST_EYES}]; // how far the lids are apart at most, how thick the edge is, and how much of it lies beyond the lower lid
   uniform int use;
   varying vec2 at, on;
   varying float high;
@@ -125,6 +133,36 @@ const CARD_FRAGMENT = `
     return sum / 14.;
   }
   float edgeAt(vec2 uv, float lod) { return look(uv, lod).a; }
+  // edge: the smaller copies are blended between larger points, so nearer to the border the piece beside it would shine through.
+  vec4 eyePiece(int row, float tile, vec2 q, float lod) { float edge = .5 * exp2(ceil(lod)) / eyeSize.x; q = clamp(q, edge, 1. - edge); return textureLod(eyes, vec2((tile + q.x) * .25, (float(row) + q.y) / eyeSize.y), lod); }
+  // The eyes, looking elsewhere or closed. foot: how much of the picture is behind one point of the screen, in its heights. The same as eyeColour in eyes.js.
+  vec3 withEyes(vec3 was, vec2 uv, float foot) {
+    for (int i = 0; i < ${MOST_EYES}; i++) {
+      float on = eyeSpot[i].w, lid = eyeLid[i].w;
+      if (on <= 0. && lid <= 0.) continue;
+      vec2 p = (uv - eyeSpot[i].xy) * vec2(points.x / points.y, 1.);
+      vec2 q = (p - eyeBox[i].xy) * eyeBox[i].zw;
+      if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) continue;
+      float lod = clamp(log2(max(1., foot * eyeBox[i].w * eyeSize.x)), 0., 3.);
+      vec4 white = eyePiece(i, 0., q, lod);
+      if (white.a <= 0.) continue;
+      vec3 c = was;
+      if (on > 0.) {
+        vec2 k = (p - eyeIris[i].xy) * eyeIris[i].zw * .5 + .5;
+        vec4 iris = eyePiece(i, 2., k, lod);
+        c = mix(c, mix(white.rgb, iris.rgb, iris.a * step(abs(k.x - .5), .5) * step(abs(k.y - .5), .5)), on);
+      }
+      if (lid > 0.) {
+        vec4 skin = eyePiece(i, 1., q, lod);
+        float far = (skin.a - lid) * max(.1, eyePiece(i, 3., q, lod).r) * eyeMore[i].x - eyeMore[i].z;
+        float e = max(eyeSpot[i].z, foot * .7);
+        float closed = 1. - smoothstep(-e, e, far);
+        c = mix(mix(c, skin.rgb, closed), eyeLid[i].rgb, closed * smoothstep(-e, e, far + eyeMore[i].y));
+      }
+      was = mix(was, c, white.a);
+    }
+    return was;
+  }
   void main() {
     if (use == ${TOUCH}) {
       // Light can't get between the ground and what stands on it: dark right below, and lost within a few centimetres.
@@ -148,6 +186,8 @@ const CARD_FRAGMENT = `
       return;
     }
     vec2 uv = at;
+    vec2 here_ = at * vec2(points.x / points.y, 1.);
+    float foot = max(length(dFdx(here_)), length(dFdy(here_)));
     for (int i = 0; i < ${WHEELS}; i++) if (wheel[i].z > 0.) {
       vec2 d = (uv - wheel[i].xy) * points / points.y;
       if (length(d) < wheel[i].z) { float c = cos(wheel[i].w), s = sin(wheel[i].w); uv = wheel[i].xy + mat2(c, -s, s, c) * d * points.y / points; }
@@ -156,7 +196,9 @@ const CARD_FRAGMENT = `
     vec4 t = lod > .01 ? texture2D(map, uv, lod) : texture2D(map, uv);
     float a = t.a;
     if (a < .003) discard;
-    vec3 c = toLight(t.rgb / a);
+    vec3 c = t.rgb / a;
+    if (eyeSize.x > 0.) c = withEyes(c, uv, foot * exp2(lod));
+    c = toLight(c);
     if (keep < .5) {
       // The outline says roughly how it is rounded, so its side to the sun gets a little more light. In the middle nothing changes.
       float r = .032 * tall;
@@ -208,6 +250,20 @@ function textureOf(image, { wrap = THREE.ClampToEdgeWrapping, sharp = 8, premult
   const t = new THREE.Texture(image);
   Object.assign(t, { flipY: false, premultiplyAlpha: premultiply, colorSpace: THREE.NoColorSpace, wrapS: wrap, wrapT: wrap, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: sharp, needsUpdate: true });
   return t;
+}
+// The pieces of its eyes, with three smaller copies of them for when they are seen from far away.
+function eyeTexture({ size, data, eyes }) {
+  const mipmaps = [];
+  for (let [w, h, list] = [size * 4, size * eyes.length, data]; ; ) {
+    mipmaps.push({ data: Uint16Array.from(list, (v) => THREE.DataUtils.toHalfFloat(v)), width: w, height: h });
+    if (mipmaps.length === 4) break;
+    const [nw, nh] = [w / 2, h / 2];
+    const next = new Float32Array(nw * nh * 4);
+    for (let y = 0; y < nh; y += 1) for (let x = 0; x < nw; x += 1) for (let q = 0; q < 4; q += 1) { const k = (2 * y * w + 2 * x) * 4 + q; next[(y * nw + x) * 4 + q] = (list[k] + list[k + 4] + list[k + w * 4] + list[k + w * 4 + 4]) / 4; }
+    [w, h, list] = [nw, nh, next];
+  }
+  const t = new THREE.DataTexture(mipmaps[0].data, size * 4, size * eyes.length, THREE.RGBAFormat, THREE.HalfFloatType);
+  return Object.assign(t, { mipmaps, generateMipmaps: false, colorSpace: THREE.NoColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
 }
 // A part of a picture on a canvas of its own, not larger than the graphics chip can take.
 function cutOut(image, [x, y, w, h], most) {
@@ -356,7 +412,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   async function loadAsset(asset) {
     const key = JSON.stringify([asset.kind, asset.urls, asset.box]);
     const had = loaded.get(asset.id);
-    if (had?.key === key) return;
+    if (had?.key === key) { layEyes(had, asset); return; }
     let next;
     if (asset.kind === 'model') next = { key, model: true }; // every one in the scene has a figure of its own, see figures.js
     else if (asset.made) {
@@ -371,10 +427,23 @@ export async function createComposition(canvas, { width, height, clear = false }
       const cut = [x, y, Math.min(W, Math.ceil((asset.box[0] + asset.box[2]) * W) + 2) - x, Math.min(H, Math.ceil((asset.box[1] + asset.box[3]) * H) + 2) - y];
       const image = cutOut(picture, cut, most);
       picture.close?.();
-      next = { key, texture: textureOf(image, { premultiply: true, sharp: 4 }), points: [image.width, image.height], cut, whole: [W, H], alpha: alphaOf(image) };
+      next = { key, image, texture: textureOf(image, { premultiply: true, sharp: 4 }), points: [image.width, image.height], cut, whole: [W, H], alpha: alphaOf(image) };
+      layEyes(next, asset);
     }
     drop(had);
     loaded.set(asset.id, next);
+  }
+  // The eyes that somebody has marked in it, cut into their pieces.
+  function layEyes(had, asset) {
+    if (!had.image) return;
+    const key = JSON.stringify(asset.eyes ?? []);
+    if (had.eyes?.key === key) return;
+    had.eyes?.texture?.dispose();
+    had.eyes = { key, list: asset.eyes?.length ? eyesWithin(asset.eyes, had.cut, had.whole) : [] };
+    if (!had.eyes.list.length) return;
+    const { image } = had;
+    const pieces = piecesOf(image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height), had.eyes.list);
+    Object.assign(had.eyes, { size: pieces.size, pieces: pieces.eyes, texture: eyeTexture(pieces) });
   }
   // A small copy of its transparency, to find out what somebody has clicked on.
   function alphaOf(image) {
@@ -386,6 +455,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   function drop(had) {
     had?.texture?.dispose();
+    had?.eyes?.texture?.dispose();
     had?.frames?.close();
   }
   function cardOf(thing) {
@@ -394,6 +464,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       map: { value: null }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() },
       all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
       wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) },
+      eyes: { value: null }, eyeSize: { value: V2(0, 1) }, ...Object.fromEntries(['eyeSpot', 'eyeBox', 'eyeIris', 'eyeLid'].map((k) => [k, { value: Array.from({ length: MOST_EYES }, () => V4(0, 0, 0, 0)) }])), eyeMore: { value: Array.from({ length: MOST_EYES }, () => V3()) },
     };
     const make = (use) => {
       const mesh = new THREE.Mesh(flat, new THREE.ShaderMaterial({
@@ -607,6 +678,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.keep.value = thing.look?.asIs ? 1 : 0;
       const wheels = plan.assets[thing.asset].wheels ?? [];
       wheelsAt(u.wheel.value, wheels, had, thing, where, size);
+      lookingAt(u, had, thing, t);
       const there = where.seen > 0.001;
       c.card.visible = there && only !== 'place';
       c.shade.visible = c.touch.visible = there && only !== 'place' && only !== 'bare' && u.dark.value > 0;
@@ -650,6 +722,28 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
     return points;
   }
+
+  // Where its eyes look, and how far they are closed. Somebody who is turned around has left and right the other way round in the picture.
+  function lookingAt(u, { eyes, points }, thing, t) {
+    const acts = thing.eyes;
+    u.eyeSize.value.set(0, 1);
+    if (!eyes?.texture || !acts) return;
+    const now = eyesAtTime(thing.turn ? { ...acts, keys: acts.keys?.map((k) => (k.x === undefined ? k : { ...k, x: -k.x })) } : acts, eyes.list, t, { aspect: points[0] / points[1], seed: seedOf(thing.id) });
+    if (!now.some((e) => e.on > 0 || e.lid > 0)) return;
+    u.eyes.value = eyes.texture;
+    u.eyeSize.value.set(eyes.size, eyes.list.length);
+    for (let i = 0; i < MOST_EYES; i += 1) {
+      const [eye, piece, e] = [eyes.list[i], eyes.pieces[i], now[i]];
+      if (!eye) { u.eyeSpot.value[i].set(0, 0, 0, 0); u.eyeLid.value[i].set(0, 0, 0, 0); continue; }
+      const { box, reach, line, thick } = piece;
+      u.eyeSpot.value[i].set(eye.x, eye.y, piece.soft, e.on);
+      u.eyeBox.value[i].set(box[0], box[1], 1 / box[2], 1 / box[3]);
+      u.eyeIris.value[i].set(e.x, e.y, 1 / (reach[0] * (1 - 0.12 * e.side ** 2)), 1 / reach[1]);
+      u.eyeLid.value[i].set(...line, e.lid);
+      u.eyeMore.value[i].set(piece.span, thick * THREE.MathUtils.smoothstep(e.lid, 0, 0.12), 0.35 * e.lid * thick);
+    }
+  }
+  const seedOf = (id) => [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 97;
 
   // passes: how many moments of one picture are averaged, for the soft edge of what moves. shutter: how long it is open, in parts of a picture.
   // only: 'things' without the background, 'place' without the things, 'bare' without shadows.

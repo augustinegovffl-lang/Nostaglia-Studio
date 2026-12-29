@@ -23,7 +23,7 @@ const CHANGES = {
     const kit = bringAsset(project, who.id, asset);
     // Whoever stood in an earlier scene of this video looks the same again: as tall, and with the same settings of its look.
     const last = project.scenes.flatMap((s) => s.composite.things).findLast((t) => t.asset === asset);
-    const thing = placeNew(scene.composite, { ...kit, ...(last && { tall: last.tall, last: { ...(last.look && { look: last.look }), ...(last.play && { play: last.play }), ...(last.turn && { turn: true }) } }) }, { name: who.name });
+    const thing = placeNew(scene.composite, { ...kit, ...(last && { tall: last.tall, last: { ...(last.look && { look: last.look }), ...(last.play && { play: last.play }), ...(last.turn && { turn: true }), ...(kit.eyes && last.eyes?.blinks && { eyes: { blinks: true } }) } }) }, { name: who.name });
     scene.composite = cleanScene({ ...scene.composite, things: [...scene.composite.things, thing] });
     return { added: thing.id };
   },
@@ -62,7 +62,8 @@ const CHANGES = {
     const c = structuredClone(from.composite);
     const onward = ({ from: _, to: __, ...t }) => {
       const { then, ...acts } = t.acts ?? {};
-      return { ...t, keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
+      const looks = t.eyes?.keys?.filter((k) => k.t < c.seconds).at(-1); // where the eyes looked at the end
+      return { ...t, ...(t.eyes && { eyes: { ...t.eyes, keys: looks && [{ ...looks, t: 0 }] } }), keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
     };
     const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much }, sound: { ...c.sound, hits: [] } });
     const at = project.scenes.indexOf(from) + 1;

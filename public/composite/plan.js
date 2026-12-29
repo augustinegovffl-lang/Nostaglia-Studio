@@ -41,6 +41,12 @@ function cleanDoing(a) {
     bones: a.bones && Object.fromEntries(Object.entries(a.bones).slice(0, 80).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [text(k, 80), [0, 1, 2].map((i) => number(v[i], -180, 180, 0))])),
   });
 }
+// Where the eyes of a flat picture look, see eyes.js: x and y from -1 to 1, and 0 is straight ahead. Without them they look as in the picture.
+function cleanLooks(e) {
+  if (!e || typeof e !== 'object') return undefined;
+  const keys = (Array.isArray(e.keys) ? e.keys : []).slice(0, 24).map((k) => only({ t: number(k?.t, 0, MOST_SECONDS, 0), x: number(k?.x, -1, 1, undefined), y: number(k?.y, -1, 1, undefined), lid: number(k?.lid, 0, 1, 0) || undefined })).sort((a, b) => a.t - b.t);
+  return keys.length || e.blinks ? only({ keys: keys.length ? keys : undefined, blinks: e.blinks === true || undefined }) : undefined;
+}
 function cleanThing(t) {
   if (!id(t?.id) || !id(t.asset)) return null;
   const tall = number(t.tall, 0.02, 40, 1.7);
@@ -51,7 +57,7 @@ function cleanThing(t) {
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
     look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
     sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
-    acts: cleanActs(t.acts), eyes: t.eyes && only({ keys: (Array.isArray(t.eyes.keys) ? t.eyes.keys : []).slice(0, 24).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), x: number(k?.x, -1, 1, 0), y: number(k?.y, -1, 1, 0), lid: number(k?.lid, 0, 1, 0) })).sort((a, b) => a.t - b.t) }),
+    acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
   });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
@@ -139,7 +145,7 @@ export function placeNew(scene, asset, { aspect = 9 / 16, name } = {}) {
   const round = (v) => Math.round(v * 100) / 100;
   let n = 1;
   while (scene.things.some((t) => t.id === `t${n}`)) n += 1;
-  return { id: `t${n}`, asset: asset.id, name: name ?? asset.from?.name ?? asset.name, tall, keys: [{ t: 0, side: round(taken.length ? side : 0), far: round(far) }], ...((asset.wheels?.length || asset.figure?.can.roll) && { rolls: 1 }), ...(asset.figure && { acts: usualActs(asset.figure) }), ...(asset.last ?? {}) };
+  return { id: `t${n}`, asset: asset.id, name: name ?? asset.from?.name ?? asset.name, tall, keys: [{ t: 0, side: round(taken.length ? side : 0), far: round(far) }], ...((asset.wheels?.length || asset.figure?.can.roll) && { rolls: 1 }), ...(asset.figure && { acts: usualActs(asset.figure) }), ...(asset.eyes?.length && { eyes: { blinks: true } }), ...(asset.last ?? {}) };
 }
 // What somebody out of a 3D file does before anybody has chosen: the movement of the file, or standing there. And which one it has for walking.
 export function usualActs({ clips = [], moves = [], can = {} }) {

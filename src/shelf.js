@@ -9,13 +9,14 @@
 //   grid: of a sheet.   frames, seconds, fps, loop: of what moves.   made: the working copy.   whole: a 3D file with everything that lay beside it.
 //   upright: a copy of a picture that not every browser can open, or that a phone has kept lying on its side.   shown: what is shown of a picture
 //   instead of the file itself, when there is something better.   cut: without its background, see cut-out.js: { file, way, holes, inside, taken },
-//   and cuts: the steps before that.   figure: what a 3D file can do, see figures3d.js.   wheels: where the wheels of a picture are.
+//   and cuts: the steps before that.   figure: what a 3D file can do, see figures3d.js.   wheels and eyes: where those of a picture are.
 //   changedAt: when it was changed here the last time.   away: since when somebody has put it aside.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { cleanEyes } from '../public/composite/eyes.js';
 import { cutByMarks, cutFilm, cutPicture } from './cut-out.js';
 import { packFigure, readFigure } from './figures3d.js';
 import { convertPicture, formatOf, groupFiles, inARow, measurePicture, onGrey, openFilm, readClip, readSequence, readSheet, thumbOf } from './imports.js';
@@ -243,6 +244,8 @@ export async function changeAsset(profileId, id, wish) {
     const wheels = (Array.isArray(wish.wheels) ? wish.wheels : []).slice(0, 4).map((w) => Object.fromEntries([['x', 0, 1], ['y', 0, 1], ['r', 0.005, 0.5]].map(([k, a, b]) => [k, number(w?.[k], a, b)]))).filter((w) => Object.values(w).every((v) => v !== null));
     if (wheels.length) asset.wheels = wheels; else delete asset.wheels;
   }
+  // The eyes of a picture that somebody has clicked on, see public/composite/eyes.js.
+  if (wish.eyes !== undefined && asset.kind === 'picture') { const eyes = cleanEyes(wish.eyes); if (eyes.length) asset.eyes = eyes; else delete asset.eyes; }
   if (again) await work(asset, assetDir(profileId, id));
   if (Object.keys(wish).some((k) => k !== 'name')) asset.changedAt = new Date().toISOString();
   return change(profileId, (p) => { p.assets = p.assets.map((a) => (a.id === id ? asset : a)); });
