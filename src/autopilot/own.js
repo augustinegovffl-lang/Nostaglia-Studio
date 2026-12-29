@@ -198,10 +198,10 @@ export async function readyForAi(id, me, { madeUp }) {
 // ask: somebody wants to see it before the whole of it is made. Then a picture of every scene is drawn for them.
 export async function putPictures(me, { ask }) {
   const { project: id, wants } = me.job;
-  if (wants.way === 'hybrid') {
+  if (['hybrid', 'ai'].includes(wants.way)) {
     if (isComposite(store.getProject(id).options)) {
       await readyForAi(id, me, { madeUp: true });
-      store.saveProject(letTheAi(store.getProject(id), 'hybrid'));
+      store.saveProject(letTheAi(store.getProject(id), wants.way));
     }
     return { rounds: 0, stuck: [], painted: false };
   }

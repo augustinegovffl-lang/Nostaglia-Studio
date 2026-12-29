@@ -1294,7 +1294,7 @@ const takeAll = (saved) => { project = saved; know(project.scenes); composer.ren
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
-  compare: () => openLab(null, { base: project.id, variable: 'way' }),
+  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot,
   // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
   voicePart(scene) {
     const state = project.shots?.[scene.id] ?? {};

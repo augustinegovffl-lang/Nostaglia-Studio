@@ -188,7 +188,7 @@ export function report(at = new Date()) {
   const spent = one('SELECT coalesce(sum(seconds), 0) AS seconds, max(memory) AS memory, coalesce(sum(dollars), 0) AS dollars, coalesce(sum(credits), 0) AS credits FROM usage WHERE at >= ? AND at < ?', from, to);
   const said = one('SELECT count(*) AS n FROM feedback WHERE at >= ? AND at < ?', from, to).n;
   const tests = all("SELECT id, title, picked, mine, sure FROM experiments WHERE state = 'done' AND at >= ? AND at < ?", from, to);
-  const done = jobs.filter((j) => j.state === 'done' && j.kind === 'video');
+  const done = jobs.filter((j) => j.state === 'done' && ['video', 'filmed'].includes(j.kind));
   const failed = jobs.filter((j) => j.state === 'failed');
   const stuck = jobs.flatMap((j) => (j.result?.stuck ?? []).map((n) => ({ n, title: j.title })));
   const newest = [...new Map(looks.map((l) => [l.project, l])).values()].filter((l) => l.percent !== null);

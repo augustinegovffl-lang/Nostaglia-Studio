@@ -20,6 +20,7 @@ import { inFifties, lettersOf } from './credits.js';
 import { all, isThere, one } from './db.js';
 import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
 import { partsAsked, tell } from './feedback.js';
+import { describeFilmed, startFilmed } from './filmed.js';
 import { CAN_MAKE, changeSettings, needsPage, settings, whyNotHere } from './guard.js';
 import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
 import { nameOf, report } from './learning.js';
@@ -155,7 +156,7 @@ export async function labRoute(m, [a, b], query, read) {
 }
 
 // What stands after /api/projects/<id>: the report of one video, its repair, and what somebody says about it.
-export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole'];
+export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole', 'filmed'];
 const jobFor = (id) => (isThere() ? one("SELECT * FROM jobs WHERE project = ? AND state IN ('working', 'waiting', 'asking', 'paused') ORDER BY state = 'working' DESC, made DESC", id) : null);
 // Who says the rest of a story whose beginning was made as a test, when that is a voice of somebody's plan.
 function restBy(project) {
@@ -170,7 +171,7 @@ function describeFor(project, file = null) {
   const job = jobFor(project.id);
   const steps = job ? Object.fromEntries(all('SELECT name, state FROM steps WHERE job = ?', job.id).map((s) => [s.name, s.state])) : null;
   return {
-    can: !!film, helpers: canInspect(), file: film?.file ?? null, report: describeInspection(row), team: describeTeam(project, { row, steps: ['video', 'whole'].includes(job?.kind) ? steps : null }), job: job && describeJob(job), // How many scenes a repair would make again. What was found in the story or the voice is not among them.
+    can: !!film, helpers: canInspect(), file: film?.file ?? null, report: describeInspection(row), team: describeTeam(project, { row, steps: ['video', 'whole', 'filmed'].includes(job?.kind) ? steps : null }), job: job && describeJob(job), // How many scenes a repair would make again. What was found in the story or the voice is not among them.
     mend: row && project.from !== 'lab' ? toMend(project, faultsOf(row)).length : 0,
     asked: partsAsked(), later: project.later?.length ?? 0, long: settings().long, speaks: restBy(project),
   };
@@ -206,6 +207,9 @@ export async function projectRoute(m, project, what, query, read) {
     addJob({ kind: 'whole', title, project: id, wants: voice === true ? { voice } : voice === false ? { free: true } : {} });
     return describeFor(store.getProject(id));
   }
+  // A finished scene of somebody's own files, filmed by the video AI as a video of its own.
+  if (what === 'filmed' && m === 'GET') return describeFilmed(project);
+  if (what === 'filmed' && m === 'POST') return { job: await startFilmed(project, await read()) };
   if (what === 'feedback' && m === 'PUT') {
     const { file, liked, rating, words, parts } = await read();
     const fresh = store.getProject(id);

@@ -303,7 +303,8 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 | **Animated by the AI** | The video AI gets the first picture of the scene, and is told in words what happens | Faces and bodies can move that a flat picture can't. It can surprise you, and somebody may change |
 | **Both together** | Your scene says where everybody is at the beginning and at the end of each clip, and the video AI films the way between the two pictures | The place, the look and the way are yours, the movement in between is the AI's |
 
-- **Compare it with the video AI** below a finished scene opens the AI Lab, which makes the same scene in all three ways: the same first picture, the same length, the same sounds. Your own scene is never touched.
+- **Let the video AI film it** below a finished scene of yours makes a second video out of it, in the way that you choose: both together, or animated by the AI. You read before how many clips it takes and about how long. The Autopilot films it, checks it and repairs what is wrong, and your own video stays as it is.
+- **Compare all three ways** beside it opens the AI Lab, which makes the same scene in all three ways: the same first picture, the same length, the same sounds. Your own scene is never touched.
 - **One file is enough.** The AI needs pictures of somebody, to know how they look. When you gave only a flat picture or a 3D file for the scenes, the app makes them out of it: on plain grey, a 3D figure from the front and a little from the side. They stand in your library then, and you can take them away or add better ones.
 - **What the scene says in words** is read off from where everybody stands and goes. What the app doesn't know, such as the look on a painted face, it leaves to the picture and doesn't make up.
 - **A real person is never animated by the AI.** Whoever is marked as one can only be moved as a file.
@@ -436,7 +437,7 @@ src/pack.js          Asks the original Python tools of the YouTube agent skill, 
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
                      (autopilot.sqlite). making.js: a video from the idea to the end. ideas.js and sparks.js:
                      where ideas come from. mend.js: repairs. learning.js and feedback.js: what
-                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
+                     worked, and what you said. taste.js: what you like, in ten things. own.js: videos with own characters. filmed.js: a finished scene of them, filmed by the video AI. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
 src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), how somebody changes them (points.js), and the test that Gemma takes before its opinion about a story counts (exam.js).
                      stage.js: what the 3D scene of the town says about itself, measured by public/film/check.js
@@ -587,6 +588,7 @@ test/                node:test tests
 | GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice, star }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |
 | GET / POST | `/api/projects/:id/inspect` | The report of a video, or a new check. POST `/api/projects/:id/repair` repairs what it found, and PUT `/api/projects/:id/feedback` takes `{ liked, rating, words, parts }` |
+| GET / POST | `/api/projects/:id/filmed` | Whether the video AI can film a finished scene of own files, how many clips and minutes that takes, and the ways. POST with `{ way: 'hybrid' or 'ai', madeUp: true }` starts it as a new video |
 | GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |
 | PUT | `/api/tests/:id` | `{ verdict, note }`: what you think of a test |
 | POST / DELETE | `/api/projects/:id/music` | Add or remove music |

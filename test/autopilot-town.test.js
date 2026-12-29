@@ -145,7 +145,7 @@ test('a fault that the page measures in the 3D scene is found, the director trie
 
 test('somebody speaks in a new video of every kind, unless somebody saved their own settings for it without a voice', () => {
   const who = (mode) => nameOf(newProject({ mode, idea: 'A rainy Saturday' }).options.voice);
-  assert.deepEqual(Object.keys(CAN_MAKE).map((mode) => [mode, who(mode)]), [['cartoon', 'Jade'], ['cinematic', 'Sawyer'], ['pov', 'Caleb'], ['town', 'Warren']]);
+  assert.deepEqual(Object.keys(CAN_MAKE).map((mode) => [mode, who(mode)]), [['cartoon', 'Jade'], ['cinematic', 'Sawyer'], ['pov', 'Caleb'], ['town', 'Warren'], ['scenes', 'Darian']]);
   saveUsual('pov', { options: { voice: '' } });
   assert.equal(who('pov'), '');
   saveUsual('pov', null);

@@ -16,7 +16,7 @@ const seconds = (v) => `${(Math.round(v * 10) / 10).toFixed(1)} s`;
 const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const STANDS = { character: 0.8, vehicle: 1, prop: 0, place: 0, style: 0 }; // of its height, how far one round of a walk goes, as a first guess
 
-// Fills box. hooks: { project(), run(), busy(), canMake(), api, base(), safely, changed(), flush(), takeAll(saved), startWork, shelf, voices(), voice, compare() opens the AI Lab with this video }
+// Fills box. hooks: { project(), run(), busy(), canMake(), api, base(), safely, changed(), flush(), takeAll(saved), startWork, shelf, voices(), voice, compare() opens the AI Lab with this video, pilot() the Autopilot }
 export function composerPage(box, hooks) {
   const { api, safely, changed, startWork } = hooks;
   let sceneId = null;
@@ -35,6 +35,7 @@ export function composerPage(box, hooks) {
   let shownFor = null;
   let cutting = null; // the file that is being cut out
   let recordings = null; // the real sounds that the app has, once somebody wants one
+  let filming = null; // the choice for the video AI, once somebody opened it: { of: id of the video, why, clips, minutes, ways, way, madeUp }
 
   const project = () => hooks.project();
   const scene = () => project().scenes.find((s) => s.id === sceneId) ?? project().scenes[0];
@@ -876,15 +877,33 @@ export function composerPage(box, hooks) {
     const done = !open_ && video?.key === project().filmKey;
     const empty = project().scenes.every((s) => !s.composite.background.asset && !s.composite.things.length);
     const own = project().shots?.[scene().id]?.ready;
+    const asks = done && filming?.of === project().id;
     makes.hidden = busy;
     makes.replaceChildren(
       el('p', { textContent: empty ? 'Start with a background or a character of yours.' : done ? 'Your video shows everything as it is here.' : video ? 'You have changed something. Make the video again to see it there.' : 'Play it here first. When you like it, make the video.' }),
       el('div', { class: 'row' }, [
         button(video ? 'Update my video' : 'Make my video', () => startWork({ kind: 'video' }), { class: `big${done || empty ? '' : ' primary'}`, disabled: busy || empty || done || !hooks.canMake() }),
         project().scenes.length > 1 ? button('Only this scene', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || own || !hooks.canMake() }) : null,
-        done ? button('Compare it with the video AI', () => hooks.compare(), { class: 'big', title: 'In the AI Lab: your files moved, the same scene animated by the video AI, and both together, next to each other' }) : null,
+        done && !asks ? button('Let the video AI film it', safely(async () => { filming = { of: project().id, way: 'hybrid', madeUp: false, ...await api(`${hooks.base()}/filmed`) }; drawMakes(); }), { class: 'big', title: 'As a new video. Yours stays as it is' }) : null,
+        done ? button('Compare all three ways', () => hooks.compare(), { class: 'big', title: 'In the AI Lab: your files moved, the same scene animated by the video AI, and both together, next to each other' }) : null,
       ].filter(Boolean)),
+      ...(asks ? filmedBy() : []),
     );
+  }
+  // The same scene once more, filmed by the video AI. What it takes is said before.
+  function filmedBy() {
+    const { why, ways, way, clips, minutes, madeUp } = filming;
+    const change = (what) => { Object.assign(filming, what); drawMakes(); };
+    const not = button('Not now', () => { filming = null; drawMakes(); }, { class: 'quiet' });
+    if (why) return [el('div', { class: 'row filmed-by' }, [el('p', { class: 'warn', textContent: why }), not])];
+    const takes = `${clips === 1 ? 'One clip' : `${clips} clips`}${minutes ? `, about ${minutes === 1 ? 'a minute' : `${minutes} minutes`} on this Mac` : ''}, and it costs nothing. It becomes a new video, and yours stays as it is.${minutes ? '' : ' How long it takes is known after the first clip on this Mac.'}`;
+    return [el('div', { class: 'filmed-by' }, [
+      el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'How the video AI films it' }, ways.map((w) => button(w.name, () => change({ way: w.id }), { class: 'chip', 'aria-pressed': String(w.id === way) }))),
+      el('p', { class: 'hint', textContent: ways.find((w) => w.id === way).about }),
+      tick('Nobody in this scene is a real person. The video AI never animates a real person.', madeUp, (v) => change({ madeUp: v })),
+      el('div', { class: 'row' }, [button('Film it', safely(async () => { await hooks.flush(); await api(`${hooks.base()}/filmed`, { method: 'POST', body: { way, madeUp } }); filming = null; drawMakes(); hooks.pilot(); }), { class: 'primary big', disabled: !madeUp }), not]),
+      el('p', { class: 'hint', textContent: takes }),
+    ])];
   }
 
   // ---------- What could go wrong ----------

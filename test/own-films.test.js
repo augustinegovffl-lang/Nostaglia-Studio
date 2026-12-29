@@ -56,7 +56,9 @@ test('the Autopilot puts a meeting together by itself, and no AI model has any p
   const { needs, done } = await ok('GET', '/api/autopilot');
   assert.equal(done[0].title, project.title);
   assert.ok(needs.some((n) => n.what === 'judge' && n.project === project.id), 'and then it waits for a word from somebody');
+  moved = project.id;
 });
+let moved = null; // this video, for whoever goes on with it
 const kindOfWay = (project) => (project.animated ? project.animated.way ?? project.animated : 'manual');
 
 test('Copilot shows the meeting and its pictures first, and a no brings another one', { skip: noBrowser }, async () => {
@@ -109,6 +111,28 @@ test('Copilot shows the meeting and its pictures first, and a no brings another 
   assert.match(eleven.asked[0].text, /You kept it\?/);
   await ok('PUT', '/api/voices', { key: '' });
   eleven.close();
+});
+
+test('a finished scene of somebody\'s own files is filmed by the video AI as a video of its own, and theirs stays as it is', { skip: noBrowser }, async () => {
+  await settings({ mode: 'manual', madeUp: false });
+  const id = moved ?? (await over(await start({ way: 'manual', star: who.moss }))).project;
+  const file = path.join(projectDir(id), 'project.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const at = `/api/projects/${id}/filmed`;
+  const can = await ok('GET', at);
+  assert.deepEqual([can.why, can.clips, can.ways.map((w) => w.id)], [null, 2, ['hybrid', 'ai']]);
+  assert.match((await call('POST', at, { way: 'hybrid' })).body.error, /^Say first that nobody in this scene is a real person\./);
+  assert.match((await call('POST', at, { way: 'manual', madeUp: true })).body.error, /^Choose first/);
+  comfy.log.length = 0;
+  // Both at once, one after the other in the same line. The same one a second time would only be a finger that slipped.
+  const jobs = [await ok('POST', at, { way: 'hybrid', madeUp: true }), await ok('POST', at, { way: 'ai', madeUp: true })].map((x) => x.job);
+  assert.deepEqual([(await call('POST', at, { way: 'ai', madeUp: true })).status], [409]);
+  const made = [];
+  for (const job of jobs) made.push(finished(await over(job)).project);
+  assert.deepEqual(made.map((p) => [p.title.replace(getProject(id).title, ''), p.animated, p.from, p.options.kind]), [[', both together', 'hybrid', 'autopilot', 'scenes'], [', animated by the AI', 'ai', 'autopilot', 'scenes']]);
+  const given = comfy.log.filter((prompt) => Object.values(prompt).some((n) => n.inputs.num_frames)).map((prompt) => Object.values(prompt).filter((x) => x.class_type === 'LoadImage').length);
+  assert.deepEqual([given, comfy.log.length], [[2, 2, 1, 1], 4], 'only filmed, between two pictures or after one, and nothing is painted');
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
 test('the AI thinks up a story with somebody who has only one file, paints it after that and films it', { skip: noBrowser }, async () => {

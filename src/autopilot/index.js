@@ -134,7 +134,7 @@ function needs(jobs) {
     if (!project) continue;
     const stuck = project.scenes.flatMap((s, i) => (project.review?.[s.id]?.by === 'autopilot' && project.review[s.id].state === 'wrong' ? [i + 1] : []));
     if (stuck.length && j.result?.stuck?.length) needed.push({ what: 'stuck', project: j.project, title: project.title, text: `${stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(stuck.map(String))} ${stuck.length === 1 ? 'was' : 'were'} made again three times and ${stuck.length === 1 ? 'is' : 'are'} still not right.` });
-    else if (j.kind === 'video' && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: 'Is it any good? What you say counts for the next one.' });
+    else if (['video', 'filmed'].includes(j.kind) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: 'Is it any good? What you say counts for the next one.' });
   }
   return needed;
 }

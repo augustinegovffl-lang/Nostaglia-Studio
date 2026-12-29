@@ -11,11 +11,12 @@ import { applyChange } from './variables.js';
 const copyFolder = (from, to) => { if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true, mode: fs.constants.COPYFILE_FICLONE }); };
 
 // The finished videos, the review and what somebody said belong to the video from before.
-export function copyOf(base, { title, change = {}, lab = null }) {
+// from: who made it, 'lab' or 'autopilot'.
+export function copyOf(base, { title, change = {}, lab = null, from = 'lab' }) {
   const id = store.newId();
   const copy = structuredClone(base);
   for (const key of ['review', 'verdict', 'notice', 'waiting', 'approved', 'wishes']) delete copy[key];
-  Object.assign(copy, { id, title: String(title).slice(0, 80), from: 'lab', lab, exports: [], createdAt: new Date().toISOString() });
+  Object.assign(copy, { id, title: String(title).slice(0, 80), from, lab, exports: [], createdAt: new Date().toISOString() });
   copyFolder(mediaDir(base.id), mediaDir(id));
   // The lines that a voice from ElevenLabs has said come along as well. Otherwise every version would say all of them again, a little
   // differently each time, and more would be different than the one thing.

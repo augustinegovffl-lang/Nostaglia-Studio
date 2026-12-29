@@ -197,7 +197,7 @@ test('one scene in three ways: the same first picture, the same length, and only
   assert.deepEqual([b, c].map((p) => p.scenes.map((s) => [s.start, s.end ?? null])), [[['mine', null], ['follow', null]], [['mine', 'mine'], ['follow', 'mine']]]);
   assert.ok([b, c].every((p) => p.scenes.every((s) => !isStill(p, s))), 'nobody in it is real, so nothing is only zoomed');
   assert.ok(b.scenes[0].motion === '' && b.scenes[0].direct.body === 'closer' && b.scenes[0].direct.who === moss.profile);
-  assert.deepEqual(b.uses.map((u) => [u.name, u.pictures.length]), [['Post', 1]], 'nobody has opened the 3D file yet, so there is no picture of him to compare with');
+  assert.deepEqual(b.uses.map((u) => [u.name, u.pictures.length]), [['Moss', 2], ['Post', 1]], 'two pictures of him are drawn out of his 3D file, to compare with');
   const long = await Promise.all([a, b, c].map(async (p) => (await probe(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'exports', p.exports[0].file))).seconds));
   assert.ok(Math.max(...long) - Math.min(...long) < 0.25, `as long as each other: ${long}`);
   // Each has a report of its own, by the same rules.
