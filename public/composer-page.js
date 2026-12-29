@@ -4,9 +4,11 @@
 import { brushWindow } from './brush.js';
 import { checkPlan } from './composite/check.js';
 import { eyesWithin, lookOf as lookInPicture } from './composite/eyes.js';
-import { CAMERAS, clamp, eyesAt, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
-import { cleanScene, farOf, planOf, widthOf } from './composite/plan.js';
+import { CAMERAS, clamp, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
+import { cleanScene, farOf, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
+import { eyesOf, isYou, whereOf } from './composite/you.js';
+import { secondsToSay, youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
 
@@ -42,6 +44,9 @@ export function composerPage(box, hooks) {
   const kit = (id) => project().kit?.[id];
   const thing = () => c().things.find((x) => x.id === chosen) ?? null;
   const aspect = WIDTH / HEIGHT;
+  // The scene that is open, ready to be drawn. Worked out once for every change.
+  let known = {};
+  const planNow = () => { const [s, files] = [c(), project().kit]; if (known.s !== s || known.files !== files) known = { s, files, plan: planOf(project(), s) }; return known.plan; };
 
   // ---------- The parts of the page ----------
   const canvas = el('canvas', { class: 'composer-canvas' });
@@ -51,6 +56,8 @@ export function composerPage(box, hooks) {
   const play = el('button', { type: 'button', class: 'round', 'aria-label': 'Play', textContent: '▶' });
   const line = el('input', { type: 'range', min: 0, step: 0.01, 'aria-label': 'Time in the scene' });
   const spots = el('div', { class: 'composer-spots' });
+  const steps = el('div', { class: 'composer-steps' }); // what the viewer does, one thing after the other
+  const doing_ = el('p', { class: 'hint composer-doing', hidden: true });
   const clock = el('span', { class: 'hint clock' });
   const loudness = el('button', { type: 'button', class: 'round quiet' });
   const undo = el('button', { type: 'button', textContent: 'Undo' });
@@ -63,7 +70,7 @@ export function composerPage(box, hooks) {
   const makes = el('div', { class: 'composer-makes' });
   box.replaceChildren(
     el('div', { class: 'composer' }, [
-      el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [spots, line]), clock, loudness]), el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
+      el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [steps, spots, line]), clock, loudness]), doing_, el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
       el('div', { class: 'composer-right' }, [makes, people, about, parts]),
     ]),
     strip,
@@ -76,7 +83,7 @@ export function composerPage(box, hooks) {
     const before = JSON.stringify(s.composite);
     const draft = structuredClone(s.composite);
     fn(draft);
-    const after = cleanScene(draft);
+    const after = fit(cleanScene(draft));
     if (JSON.stringify(after) === before) return;
     const steps = past.get(s.id) ?? { back: [], on: [] };
     if (!hold || grip !== `${s.id} ${hold}`) steps.back.push(before);
@@ -89,12 +96,25 @@ export function composerPage(box, hooks) {
   function keep(s, composite) {
     s.composite = composite;
     s.durationSec = composite.seconds;
+    const { you: told } = planNow();
+    if (told?.says !== undefined) s.sayAt = two(told.says + 0.1);
+    const lasts = strip.querySelector(`[data-scene="${s.id}"] .hint`);
+    if (lasts) lasts.textContent = seconds(composite.seconds);
     t = Math.min(t, composite.seconds);
     changed();
     look();
     say();
     soonHeard();
   }
+  // With the viewer in the scene it is as long as what they do there, and saying something takes as long as the words.
+  function fit(s) {
+    if (s.camera.kind !== 'you' || !s.you?.does.length) return s;
+    const long = project().shots?.[scene().id]?.voice?.seconds ?? secondsToSay(scene().narration);
+    for (const a of s.you.does) if (a.what === 'say') { if (long) a.seconds = two(long + 0.2); else delete a.seconds; }
+    return { ...s, seconds: clamp(Math.ceil(planOf(project(), s).you.seconds * 10) / 10, 1, MOST_SECONDS) };
+  }
+  // The words, or how long the voice takes for them, are other ones now.
+  function refit() { const s = scene(); const after = fit(cleanScene(s.composite)); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (x) fn(x, s); }, hold && `${id} ${hold}`); };
   function step(back) {
     const s = scene();
@@ -133,7 +153,7 @@ export function composerPage(box, hooks) {
     return opening;
   }
   const sizeNow = () => { const w = Math.round(clamp((screen.clientWidth || 360) * Math.min(2, window.devicePixelRatio || 1), 240, WIDTH) / 2) * 2; return { width: w, height: Math.round((w * HEIGHT) / WIDTH / 2) * 2 }; };
-  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset]), plan.front.map((f) => [f.id, f.url])]);
+  const filesOf = (plan) => JSON.stringify([plan.background.url ?? plan.background.frames ?? plan.background.colour, Object.values(plan.assets).map((a) => [a.id, a.urls, a.box, a.foot]), plan.things.map((x) => [x.id, x.asset]), plan.front.map((f) => [f.id, f.url]), isYou(plan) && plan.you.tall]);
   // Brings the preview up to date. New files are loaded first, and until then the picture from before stays.
   function look() {
     if (!project() || !scene()) return Promise.resolve();
@@ -150,7 +170,7 @@ export function composerPage(box, hooks) {
         dirty = false;
         await open();
         if (!engine || !project()) return;
-        const plan = planOf(project(), c());
+        const plan = planNow();
         const files = filesOf(plan);
         if (files === laid) engine.set(plan);
         else { veil.hidden = !!laid; if (!laid) veil.textContent = 'Opening the scene'; await engine.lay(plan); laid = files; }
@@ -265,7 +285,9 @@ export function composerPage(box, hooks) {
     line.value = t;
     clock.textContent = `${seconds(t)} of ${seconds(s.seconds)}`;
     const x = thing();
-    const eyes = eyesAt(s.camera, t, s.seconds);
+    const plan = planNow();
+    const eyes = eyesOf(plan, t);
+    markSteps(plan);
     const out = [];
     if (openPart === 'place' && !playing) {
       const l = el('div', { class: 'horizon-line' }, [el('span', { textContent: 'Here the ground ends' })]);
@@ -282,7 +304,7 @@ export function composerPage(box, hooks) {
       out.push(l);
     }
     if (x && engine && laid && !playing) {
-      const at = thingAt(x, t);
+      const at = whereOf(plan, plan.things.find((y) => y.id === x.id) ?? x, t);
       if (x.keys.length > 1) {
         const dots = x.keys.map((k) => toPictureFrom(s.view, eyes, k, aspect));
         const way = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -295,10 +317,10 @@ export function composerPage(box, hooks) {
       }
       const b = engine.boxOf(x.id, t);
       if (b && at.seen > 0) {
-        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: `${x.name}, ${two(at.far - eyes.z)} m away` })]);
+        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) ? at.side - eyes.x : 0))} m away` })]);
         const size = el('button', { type: 'button', class: 'size-grip', title: 'Drag to make it larger or smaller', 'aria-label': 'Larger or smaller' });
         size.dataset.hold = 'size';
-        frame.append(size);
+        if (canMove(plan)) frame.append(size);
         // Its name stays inside of the picture.
         const middle = b[0] + b[2] / 2 - 0.5;
         frame.firstChild.style.transform = `translate(${-50 - 50 * clamp((Math.abs(middle) - 0.25) / 0.25) * Math.sign(middle)}%, -14px)`;
@@ -312,6 +334,26 @@ export function composerPage(box, hooks) {
     undo.disabled = !steps?.back.length;
     redo.disabled = !steps?.on.length;
   }
+
+  // What the viewer does, as a row of pieces above the time. Drawn anew only when the list is another one.
+  let stepsOf_ = { plan: null, list: [], now: null };
+  function markSteps(plan) {
+    if (stepsOf_.plan !== plan) {
+      const list = you.onTheLine(plan);
+      stepsOf_ = { plan, list, now: null };
+      steps.hidden = doing_.hidden = !list.length;
+      steps.replaceChildren(...list.map((a) => { const b = el('button', { type: 'button', title: a.words, 'aria-label': a.words, onclick: () => { setPlaying(false); go(a.from); } }); Object.assign(b.style, { left: `${(clamp(a.from / plan.seconds)) * 100}%`, width: `${clamp((a.to - a.from) / plan.seconds) * 100}%` }); return b; }));
+    }
+    const { list } = stepsOf_;
+    const now = list.findLastIndex((a) => t >= a.from - 0.06 && t < a.to);
+    if (now === stepsOf_.now) return;
+    stepsOf_.now = now;
+    [...steps.children].forEach((b, i) => { b.className = i === now ? 'on' : ''; });
+    doing_.textContent = list[now]?.words ?? (list.length ? 'You stand there' : '');
+  }
+  // In a scene in which the viewer walks around, things are put to their places as they are in the beginning. Later on, moving one would move the way
+  // of the viewer at the same time.
+  const canMove = (plan) => !isYou(plan) || t <= (plan.you.walks[0]?.from ?? plan.you.holds[0]?.reach ?? Infinity) + 0.05;
 
   // ---------- Dragging ----------
   let drag = null;
@@ -332,7 +374,7 @@ export function composerPage(box, hooks) {
       if (spot !== undefined) go(thing().keys[Number(spot)].t);
       const hit = spot !== undefined ? chosen : engine.pick(x, y, t);
       if (hit !== chosen) { chosen = hit; draw(); }
-      if (!hit) return marked();
+      if (!hit || !canMove(planNow())) return marked();
       const foot = engine.footAt(hit, t);
       drag = { kind: 'move', id, off: [foot.x - x, foot.y - y], moved: false, start: [x, y] };
     }
@@ -368,7 +410,7 @@ export function composerPage(box, hooks) {
     const by = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
     if (e.key === ' ') setPlaying(!playing);
     else if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey)) step(!e.shiftKey);
-    else if (by && thing()) { const now = thingAt(thing(), t); editThing((x, s) => put(x, { side: now.side + by[0] * (e.shiftKey ? 5 : 1), far: Math.max(0.5, now.far + by[1] * (e.shiftKey ? 5 : 1)) }, s), 'keys'); fresh(); }
+    else if (by && thing() && canMove(planNow())) { const now = thingAt(thing(), t); editThing((x, s) => put(x, { side: now.side + by[0] * (e.shiftKey ? 5 : 1), far: Math.max(0.5, now.far + by[1] * (e.shiftKey ? 5 : 1)) }, s), 'keys'); fresh(); }
     else if (['Delete', 'Backspace'].includes(e.key) && thing()) takeOut();
     else return;
     e.preventDefault();
@@ -396,6 +438,10 @@ export function composerPage(box, hooks) {
   const pace = (v) => (Math.abs(v - 1) < 0.01 ? 'As it was made' : `${two(v)} times`);
   const percent = (v) => `${Math.round(v * 100)} %`;
   const plain = (v) => (Math.abs(v) < 0.005 ? 'As it is' : `${v > 0 ? '+' : ''}${Math.round(v * 100)}`);
+
+  // What the viewer does there, see composer-you.js.
+  const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; const short = parts.querySelector('[data-part=words] > summary > small'); if (short) short.textContent = wordsInShort(); changed(); refit(); speaker(); soonHeard(); } })]);
+  const you = youPart({ button, choice, slider, tick, edit, fresh: () => { fresh(); marked(); }, go: (at) => { setPlaying(false); go(at); }, scene, plan: planNow, time: () => t, words: () => wordsField(), openYou: () => { openPart = 'camera'; } });
 
   // ---------- Who and what is in it ----------
   const chooseFrom = (title, label, type, use) => hooks.shelf().open({ choice: { title, label, use: safely(use) }, type });
@@ -451,7 +497,9 @@ export function composerPage(box, hooks) {
     return about.replaceChildren(
       el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
       ...cutParts(a),
-      el('p', { class: 'hint', textContent: 'Drag it in the picture. Further up is further away, and it gets smaller by itself.' }),
+      ...[you.buttonsWith(x.id)].filter(Boolean),
+      canMove(planNow()) ? el('p', { class: 'hint', textContent: 'Drag it in the picture. Further up is further away, and it gets smaller by itself.' })
+        : el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'You move it where the scene begins.' }), button('Go to the beginning', () => { setPlaying(false); go(0); }, { class: 'quiet' })]),
       slider('How tall it is', x.tall, [0.05, x.tall > 3 ? 12 : 3.5, 0.01], (v, hold) => editThing((y) => { y.tall = v; for (const k of y.keys) delete k.tall; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}` }),
       el('div', { class: 'row' }, [
         model ? null : button(x.turn ? 'Turn it back' : 'Turn it around', () => { editThing((y) => { y.turn = !y.turn; }); fresh(); }),
@@ -768,8 +816,9 @@ export function composerPage(box, hooks) {
         slider('Everybody warmer or colder', light.warm, [-1, 1, 0.01], setLight('warm'), { as: plain }),
         slider('Haze over what is far away', light.haze, [0, 1, 0.01], setLight('haze'), { as: percent }),
       ]),
-      fold('camera', 'Your eyes', CAMERAS[camera.kind], () => [
-        choice('What you do', Object.entries(CAMERAS).filter(([k]) => k !== 'own' || camera.kind === 'own'), camera.kind, (v) => edit((d) => { d.camera = { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }; })),
+      fold('camera', 'You', camera.kind === 'you' ? you.inShort() : CAMERAS[camera.kind], () => [
+        ...you.parts(),
+        choice(camera.kind === 'you' ? 'Something else instead' : 'Or only your eyes', Object.entries(CAMERAS).filter(([k]) => k !== 'own' || camera.kind === 'own'), camera.kind, (v) => edit((d) => { d.camera = { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }; if (v === 'you') d.you ??= { does: [] }; })),
         ...(camera.kind === 'walk' ? [
           slider('How far you walk', camera.go ?? 1.5, [-3, 8, 0.1], (v, hold) => edit((d) => { d.camera.go = v; }, hold), { as: (v) => `${two(v)} m${v < 0 ? ', backwards' : ''}` }),
           slider('You start after', camera.from ?? 0.4, [0, Math.max(0.5, s.seconds - 1), 0.1], (v, hold) => edit((d) => { d.camera.from = v; }, hold), { as: seconds }),
@@ -781,15 +830,15 @@ export function composerPage(box, hooks) {
         ...(['breath', 'walk'].includes(camera.kind) ? [slider('How much your head moves', camera.much, [0, 2, 0.05], (v, hold) => edit((d) => { d.camera.much = v; }, hold), { as: percent })] : []),
       ]),
       fold('words', 'What you say', wordsInShort(), () => [
-        el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; e.target.closest('details').querySelector('summary > small').textContent = wordsInShort(); changed(); speaker(); soonHeard(); } })]),
-        slider('You start to speak at', scene().sayAt ?? 0.5, [0, Math.max(0.5, s.seconds - 0.5), 0.1], (v) => { scene().sayAt = v; changed(); soonHeard(); }, { as: seconds }),
+        wordsField(),
+        planNow().you?.says !== undefined ? el('p', { class: 'hint', textContent: `You say them at ${seconds(scene().sayAt ?? 0)}, as your list under "You" says.` }) : slider('You start to speak at', scene().sayAt ?? 0.5, [0, Math.max(0.5, s.seconds - 0.5), 0.1], (v) => { scene().sayAt = v; changed(); soonHeard(); }, { as: seconds }),
         voiceOf(),
       ]),
       fold('sound', 'Sound', soundInShort(), soundParts),
-      fold('time', 'How long it is', seconds(s.seconds), () => [
+      fold('time', 'How long it is', seconds(s.seconds), () => (camera.kind === 'you' && s.you?.does.length ? [el('p', { class: 'hint', textContent: 'As long as what you do in it. Under "You" you can add some time before the first thing and after the last one.' })] : [
         slider('This scene lasts', s.seconds, [1, Math.max(20, Math.min(60, s.seconds + 10)), 0.5], (v, hold) => edit((d) => { d.seconds = v; }, hold), { as: seconds }),
         back?.made ? button(`As long as the background (${seconds(back.seconds)})`, () => { edit((d) => { d.seconds = back.seconds; }); fresh(); }) : null,
-      ].filter(Boolean)),
+      ].filter(Boolean))),
       versions(),
     );
   }
@@ -804,10 +853,11 @@ export function composerPage(box, hooks) {
   function soundInShort() {
     const s = c();
     const { place, hits = [] } = s.sound ?? {};
-    const all = soundsOf(planOf(project(), s), { words: wordsOf(kit(s.background.asset)) });
+    const all = soundsOf(planNow(), { words: wordsOf(kit(s.background.asset)) });
     if (isSilent(all)) return 'Nothing is heard';
-    return [place === 'own' ? 'Your film' : place ? PLACES[place].label : fits(), all.moving.some((m) => m.name === 'engine') ? 'an engine' : null, s.camera.kind === 'walk' && s.sound?.steps !== 'none' ? 'your steps' : null, hits.length ? `${hits.length} more` : null].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase());
+    return [place === 'own' ? 'Your film' : place ? PLACES[place].label : fits(), all.moving.some((m) => m.name === 'engine') ? 'an engine' : null, goesOnFoot() && s.sound?.steps !== 'none' ? 'your steps' : null, hits.length ? `${hits.length} more` : null].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase());
   }
+  const goesOnFoot = () => c().camera.kind === 'walk' || !!planNow().you?.walks.length;
   const setSound = (key, usual) => (v, hold) => edit((d) => { d.sound = { ...d.sound, [key]: v === usual ? undefined : v }; }, hold);
   function soundParts() {
     const s = c();
@@ -827,7 +877,7 @@ export function composerPage(box, hooks) {
     return [
       choice('Around you', [['', `What fits the place: ${fits()}`], ...(back?.speaks ? [['own', 'The sound of your film']] : []), ...Object.entries(PLACES).map(([k, { label }]) => [k, label])], place, (v) => setSound('place', '')(v || '')),
       slider('How loud everything is', loud, [0, 2, 0.05], setSound('loud', 1), { as: percent }),
-      s.camera.kind === 'walk' ? choice('Your steps', Object.entries(GROUNDS).map(([k, { label }]) => [k, label]), steps, setSound('steps', 'grass')) : null,
+      goesOnFoot() ? choice('Your steps', Object.entries(GROUNDS).map(([k, { label }]) => [k, label]), steps, setSound('steps', 'grass')) : null,
       ...hits.map((h) => el('div', { class: 'sound-row' }, [
         el('div', { class: 'row' }, [recordings ? list(h) : el('span', { textContent: h.name }), button('Listen', () => listen(h.name), { class: 'quiet' }), button('Remove', () => { edit((d) => { d.sound.hits = d.sound.hits.filter((x) => x.id !== h.id); }); fresh(); }, { class: 'quiet danger' })]),
         el('div', { class: 'fields' }, [
@@ -893,7 +943,7 @@ export function composerPage(box, hooks) {
     sayWait = setTimeout(() => {
       if (!project()) return;
       const s = c();
-      const { found } = checkPlan(planOf(project(), s), { aspect, height: HEIGHT });
+      const { found } = checkPlan(planNow(), { aspect, height: HEIGHT });
       const empty = !s.things.length && !s.background.asset;
       hints.replaceChildren(...(empty ? [] : found.slice(0, 4).map((f) => el('button', { type: 'button', class: 'hint-line', onclick: () => { const who = s.things.find((x) => x.name === f.who); if (who) chosen = who.id; setPlaying(false); go(f.at); draw(); } }, [el('span', { textContent: f.text })]))));
     }, 250);
@@ -984,7 +1034,7 @@ export function composerPage(box, hooks) {
       draw();
     },
     // Only what the work on it has changed.
-    refresh() { drawMakes(); parts.querySelector('[data-part=versions]')?.replaceWith(versions()); speaker(); const now = project().shots?.[scene().id]?.voice?.url ?? null; if (now !== heardVoice) { heardVoice = now; soonHeard(); } },
+    refresh() { drawMakes(); parts.querySelector('[data-part=versions]')?.replaceWith(versions()); speaker(); const now = project().shots?.[scene().id]?.voice?.url ?? null; if (now !== heardVoice) { heardVoice = now; if (refit()) draw(); soonHeard(); } },
     openScene(id) { if (project().scenes.some((s) => s.id === id)) { sceneId = id; t = 0; chosen = null; draw(); } box.scrollIntoView({ block: 'start' }); },
     close,
     // For tests: what is on screen now.

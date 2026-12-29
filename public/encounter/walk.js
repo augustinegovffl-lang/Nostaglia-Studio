@@ -23,11 +23,14 @@ export const drift = (t, seed = 0) =>
 
 // ---------- The way that is walked ----------
 // points: [[x, z], ...]. Corners are rounded, so nobody turns on the spot while walking.
-export function pathOf(points) {
+// corners: the way is straight from one point to the next, and only this many metres before a corner it begins to bend. Without it, it swings through
+// all points in one curve.
+export function pathOf(points, { corners = 0 } = {}) {
   const dense = [];
   const P = points.length > 1 ? points : [points[0], points[0]];
   const at = (i) => P[clamp(i, 0, P.length - 1)];
-  for (let i = 0; i < P.length - 1; i += 1) {
+  if (corners && P.length > 2) dense.push(...bent(P, corners));
+  else for (let i = 0; i < P.length - 1; i += 1) {
     const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
     const n = Math.max(2, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / 0.05));
     for (let k = i ? 1 : 0; k <= n; k += 1) {
@@ -40,11 +43,15 @@ export function pathOf(points) {
   const long = [0];
   for (let i = 1; i < dense.length; i += 1) long.push(long[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]));
   const length = long[long.length - 1];
-  const turnAt = (i) => {
+  // Which way it goes at every point, without a jump from one side of the circle to the other: 0 looks along -z, to the right is more.
+  let turnAt = [];
+  for (let i = 0; i < dense.length; i += 1) {
     const a = dense[Math.max(0, i - 3)];
     const b = dense[Math.min(dense.length - 1, i + 3)];
-    return Math.atan2(b[0] - a[0], -(b[1] - a[1])); // 0 looks along -z, to the right is more
-  };
+    const turn = Math.atan2(b[0] - a[0], -(b[1] - a[1]));
+    turnAt.push(i ? turn + TAU * Math.round((turnAt[i - 1] - turn) / TAU) : turn);
+  }
+  if (corners && P.length > 2) turnAt = calmer(turnAt, 11); // around a corner the body turns a little before the feet do, and not all at once
   return {
     length,
     at(s) {
@@ -58,26 +65,52 @@ export function pathOf(points) {
         else hi = m;
       }
       const u = (v - long[lo]) / Math.max(1e-9, long[hi] - long[lo]);
-      let [a, b] = [turnAt(lo), turnAt(hi)];
-      if (b - a > Math.PI) b -= TAU;
-      if (a - b > Math.PI) b += TAU;
       const more = s - v; // past the end, straight on
-      const turn = mix(a, b, u);
+      const turn = mix(turnAt[lo], turnAt[hi], u);
       return { x: mix(dense[lo][0], dense[hi][0], u) + Math.sin(turn) * more, z: mix(dense[lo][1], dense[hi][1], u) - Math.cos(turn) * more, turn };
     },
   };
 }
 
+// Every value as the middle of those around it, the nearest ones the most. Beyond both ends it goes on as it is there.
+const calmer = (list, far) => list.map((_, i) => { let [sum, all] = [0, 0]; for (let k = -far; k <= far; k += 1) { const share = 1 + Math.cos((Math.PI * k) / (far + 1)); sum += share * list[clamp(i + k, 0, list.length - 1)]; all += share; } return sum / all; });
+// Straight lines with round corners, as points that are 5 cm apart.
+function bent(P, most) {
+  const out = [P[0]];
+  for (let i = 1; i < P.length - 1; i += 1) {
+    const [a, b, c] = [P[i - 1], P[i], P[i + 1]];
+    const [before, after] = [Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6, Math.hypot(c[0] - b[0], c[1] - b[1]) || 1e-6];
+    const cut = Math.min(most, before / 2, after / 2);
+    const [from, to] = [[mix(b[0], a[0], cut / before), mix(b[1], a[1], cut / before)], [mix(b[0], c[0], cut / after), mix(b[1], c[1], cut / after)]];
+    for (let k = 0; k <= 12; k += 1) { const u = k / 12; out.push([0, 1].map((j) => (1 - u) ** 2 * from[j] + 2 * u * (1 - u) * b[j] + u * u * to[j])); }
+  }
+  out.push(P.at(-1));
+  // The same line again, with its points all equally far apart.
+  const long = [0];
+  for (let i = 1; i < out.length; i += 1) long.push(long[i - 1] + Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]));
+  const n = Math.max(2, Math.ceil(long.at(-1) / 0.05));
+  let i = 0;
+  return Array.from({ length: n + 1 }, (_, k) => {
+    const s = (long.at(-1) * k) / n;
+    while (i < out.length - 2 && long[i + 1] < s) i += 1;
+    const u = clamp((s - long[i]) / Math.max(1e-9, long[i + 1] - long[i]));
+    return [mix(out[i][0], out[i + 1][0], u), mix(out[i][1], out[i + 1][1], u)];
+  });
+}
+
 // ---------- The walk ----------
 // legs of the way: [{ from, to, points, pace }]. Somebody can walk, stand, and walk on.
 // pace: metres per second. A calm walk is 1.3.
+// corners: see pathOf.
+// face: somebody who only takes a step or two aside or back keeps looking this way meanwhile. short: how long the steps are, compared with usual ones.
 // turns: [{ at, to, over }]: somebody who stands turns on the spot, to a direction in radians, one foot after the other.
+// gentle: the arms begin and end to swing without any jerk. since: seconds that somebody has already been there, so the breathing just goes on.
 const stepLong = (v) => 0.3 + 0.32 * v;
-export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) {
+export function planWalk({ walks = [], turns = [], seconds, tall = 1.76, gentle = false, since = 0 } = {}) {
   const size = tall / 1.76;
   const n = Math.ceil(seconds / EVERY) + 1;
   const parts = walks.map((w) => {
-    const path = pathOf(w.points);
+    const path = pathOf(w.points, w);
     const pace = w.pace ?? 1.3;
     const rise = w.running ? 0 : (w.start ?? 0.7); // running: it is already going when the film begins
     const fall = w.stop === false ? 0 : (w.stop ?? 1.5);
@@ -96,6 +129,7 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) 
     }
     return 0;
   };
+  const shortAt = (t) => parts.find((p) => p.short && t >= p.from && t <= p.end)?.short ?? 1;
   // Way and steps added up in small pieces of time.
   const way = new Float64Array(n);
   const phase = new Float64Array(n);
@@ -103,7 +137,7 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) 
   for (let i = 1; i < n; i += 1) {
     const v = speedAt((i - 0.5) * EVERY);
     way[i] = way[i - 1] + v * EVERY;
-    phase[i] = phase[i - 1] + (v / stepLong(v) / size) * EVERY;
+    phase[i] = phase[i - 1] + (v / stepLong(v) / size / shortAt((i - 0.5) * EVERY)) * EVERY;
     speed[i] = speedAt(i * EVERY);
   }
   speed[0] = speedAt(0);
@@ -143,22 +177,24 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) 
   // Before a walk in another direction the whole body turns, a little before the first step and during it. A big turn takes longer.
   const near = (a, b) => b - a - TAU * Math.round((b - a) / TAU);
   const along = (k, t, more = 0) => parts[k].path.at(clamp(read(way, t) - starts[k], 0, parts[k].path.length) + more);
-  const heading = (k, t, more) => along(k, t, more).turn + (parts[k].back ? Math.PI : 0);
+  const heading = (k, t, more) => parts[k].face ?? along(k, t, more).turn + (parts[k].back ? Math.PI : 0);
   const events = [...parts.map((p, k) => ({ k, at: p.from })), ...turns.map((x) => ({ ...x, spin: true }))].sort((a, b) => a.at - b.at);
   const facingBy = (list, t, more = 0) => {
     let turn = null;
     for (const e of list) {
       if (turn !== null && t < e.begin) break;
-      const goal = e.spin ? e.to : heading(e.k, Math.max(t, e.at), t < e.at ? 0 : more);
-      turn = turn === null ? goal : turn + near(turn, goal) * reachEase((t - e.begin) / e.over);
+      const goal = (e.spin ? e.to : heading(e.k, Math.max(t, e.at), t < e.at ? 0 : more)) + (e.round ?? 0);
+      turn = turn === null ? goal : turn + (goal - turn) * reachEase((t - e.begin) / e.over);
     }
     return turn ?? 0;
   };
   for (const [i, e] of events.entries()) {
     const before = i ? facingBy(events.slice(0, i), e.at) : 0;
-    e.by = i ? near(before, e.spin ? e.to : heading(e.k, e.at)) : 0;
+    const goal = e.spin ? e.to : heading(e.k, e.at);
+    e.by = i ? near(before, goal) : 0;
+    e.round = i ? TAU * Math.round((before + e.by - goal) / TAU) : 0; // which way round is decided once, and stays so
     e.over ??= 0.45 + 0.42 * Math.abs(e.by);
-    e.begin = e.spin ? e.at : e.at - e.over * 0.4;
+    e.begin = Math.max(e.spin ? e.at : e.at - e.over * 0.4, i ? events[i - 1].begin : -Infinity); // one turn after the other
   }
   const spot = (t, more = 0) => {
     let k = 0;
@@ -171,7 +207,7 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) 
   const first = Math.floor(phase[0]);
   const land = (i, t) => {
     const v = read(speed, clamp(t, 0, seconds));
-    const reach = 0.5 * stepLong(v) * size;
+    const reach = 0.5 * stepLong(v) * size * shortAt(t);
     const right = ((i % 2) + 2) % 2 === 0;
     const c = spot(clamp(t, 0, seconds), reach + (t < 0 ? t * v : 0));
     const wide = (right ? 1 : -1) * mix(0.115, 0.085, clamp(v / 1.2)) * size;
@@ -248,14 +284,15 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) 
       const v = read(speed, t);
       const c = spot(t);
       const go = clamp(v / 1.3, 0, 1.4);
-      const still = 1 - clamp(v / 0.5);
+      const still = 1 - (gentle ? ease(v / 0.75) : clamp(v / 0.5));
       // The hips are lowest just after a landing, when both feet are on the ground, and highest over the standing leg.
       const bob = -0.021 * size * go * Math.cos(TAU * (p - 0.06));
       const sway = 0.021 * size * Math.min(1, go * 1.3) * Math.sin(Math.PI * p);
       // Every landing goes through the body as a small, short jolt.
-      const since = (p - Math.floor(p)) / Math.max(0.3, v / stepLong(v) / size);
-      const jolt = -0.0045 * go * go * Math.exp(-since * 26) * Math.sin(since * 60);
-      const breath = 0.5 - 0.5 * Math.cos((TAU * t) / 3.6);
+      const ago = (p - Math.floor(p)) / Math.max(0.3, v / stepLong(v) / size);
+      const jolt = -0.0045 * go * go * Math.exp(-ago * 26) * Math.sin(ago * 60);
+      const all = t + since;
+      const breath = 0.5 - 0.5 * Math.cos((TAU * all) / 3.6);
       // When a walk ends, the weight goes a little further than the feet and comes back.
       let settle = 0;
       for (const q of parts) if (q.lands !== undefined && t > q.lands - 0.12) {
@@ -269,14 +306,14 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) 
         speed: v,
         steps: p,
         bob: bob + jolt + breath * 0.004,
-        sway: sway + still * 0.014 * drift(t * 0.55, 3), // standing: the weight goes from one leg to the other
+        sway: sway + still * 0.014 * drift(all * 0.55, 3), // standing: the weight goes from one leg to the other
         breath,
         still,
         settle,
         // Small turns of the head that the eyes don't take away.
-        nod: (0.32 * go * Math.cos(TAU * p + 0.7) + 0.22 * drift(t, 1)) * RAD,
-        yaw: (0.4 * go * Math.sin(Math.PI * p + 0.5) + 0.35 * drift(t * 0.8, 5)) * RAD,
-        roll: (-0.45 * go * Math.sin(Math.PI * p) + 0.18 * drift(t * 0.7, 9)) * RAD,
+        nod: (0.32 * go * Math.cos(TAU * p + 0.7) + 0.22 * drift(all, 1)) * RAD,
+        yaw: (0.4 * go * Math.sin(Math.PI * p + 0.5) + 0.35 * drift(all * 0.8, 5)) * RAD,
+        roll: (-0.45 * go * Math.sin(Math.PI * p) + 0.18 * drift(all * 0.7, 9)) * RAD,
         // The shoulders turn against the hips. More is: the right shoulder in front.
         twist: 5 * go * RAD * -Math.cos(Math.PI * (p - 0.04)),
         right: foot(true, t),

@@ -1,0 +1,730 @@
+// You in a scene: what the viewer does there, one thing after the other, with a real body. Walk over to something, look down at it, pick it up, carry
+// it, hand it over. Only numbers, so the page, the server and the tests mean the same. What it looks like is in body.js.
+//
+// scene.you: { does: [{ id, what, ... }], wait, stay, start, has }, and scene.camera.kind 'you'
+//   wait, stay: seconds before the first and after the last of it.  start, has: how the scene before has ended, see endsOf
+//   what the viewer does: walk, back, look, take, give, put, wave, touch, wait, say
+//   what happens to a thing in between: starts, drives, looks, comes, goes
+//   thing: with what, or to what it happens.  to: where or to whom.  spot: which point of that, from 0 to 1 from its top left
+//   near: how many metres are kept.  seconds: how long, when it isn't the time that it usually takes.  hand: right or left
+//
+// Nobody can carry what still stands on the ground, or give what somebody else has. tell() plays the list through once and puts in the small steps
+// that somebody would simply do (go there, pick it up first). What can't happen is said in plain words, and nothing else gets lost by it. A thing is
+// always in one place only: where it stood, in one hand, or where it was handed to.
+import { clamp, eyesAt, focal, mix, RAD, thingAt, widthOf } from './moves.js';
+import { BODY, postureOf } from '../encounter/posture.js';
+import { pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
+import { findWay, within } from './ways.js';
+
+const round = (v) => Math.round(v * 1000) / 1000;
+const V = (list) => list.map(round);
+const gently = (v) => { const k = clamp(v); return k * k * (3 - 2 * k); };
+// Everything that can be in the list, in the words of the page. things: it happens to a thing, and the viewer watches.
+export const DOES = {
+  walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words',
+  starts: 'Its engine starts', drives: 'It drives away', looks: 'It looks', comes: 'It appears', goes: 'It disappears',
+};
+export const TIMES = { grab: 1.15, take: 2.5, hang: 1.3, given: 1.3, give: 2.3, laid: 1.5, put: 2.9 }; // seconds after which something has happened
+const REACH = 0.86; // metres from the middle of the body to what a hand can take, bending over a little
+const ARM = 0.535; // from the shoulder to the wrist of an arm that is almost straight, see encounter/body.js
+const OUT = 0.5; // how far in front of the body a hand holds something out to somebody
+const PACE = 1.35; // metres in a second, a calm walk
+const CORNERS = 0.6; // so many metres before a corner one begins to turn
+const SMALL = 0.8; // metres: what is not taller is picked up, and one stands right before it
+
+// ---------- How tall somebody is, and where they stand in the beginning ----------
+// In the first moment everything is seen as the background was. So the eyes have to be exactly where they were then, and the rest of the body follows.
+const centre = (view) => Math.atan((view.horizon - 0.5) / focal(view)); // how far down the middle of the picture looks, less than 0 is down
+export function bodyFor(view) {
+  const still = planWalk({ walks: [], seconds: 1 }).at(0);
+  const { eye } = postureOf({ walk: still, look: { yaw: 0, pitch: centre(view) } });
+  const size = clamp(view.eye, 1.25, 2) / eye[1];
+  return { size, tall: BODY.tall * size, start: [-eye[0] * size, -eye[2] * size] };
+}
+
+// How far somebody bends down so that a hand gets to a point: as little as it takes. Gives { crouch, lean }. at: where they stand, [x, z].
+const still = { bob: 0, sway: 0, settle: 0, speed: 0, twist: 0, roll: 0, yaw: 0, nod: 0 };
+// point: [x, y, z], or how to get it from where the eyes are then.
+export function bendFor(point, at, turn, hand, size) {
+  const out = hand === 'right' ? 1 : -1;
+  for (let u = 0; u <= 1.7; u += 0.05) {
+    const [crouch, lean] = [Math.max(0, u - 0.25), 10 * Math.min(1, u / 0.25) * (1 - 0.45 * Math.min(1, u))];
+    const { body, eye } = postureOf({ walk: { ...still, x: at[0], z: at[1], turn }, look: { yaw: turn, pitch: -1.25 * Math.min(1, u * 2) }, crouch, lean, size });
+    const from = body([out * 0.183 * size, (BODY.shoulder - 0.01) * size, 0.006]);
+    const to = typeof point === 'function' ? point(eye) : point;
+    // The wrist is a little above and before what the hand holds.
+    const back = Math.hypot(to[0] - at[0], to[2] - at[1]) || 1;
+    if (Math.hypot(to[0] - (0.04 * size * (to[0] - at[0])) / back - from[0], to[1] + 0.07 * size - from[1], to[2] - (0.04 * size * (to[2] - at[1])) / back - from[2]) < ARM * size) return { crouch: round(crouch), lean: round(lean) };
+  }
+  return { crouch: 1.45, lean: 6 };
+}
+
+// ---------- Seen from above ----------
+// A flat picture that somebody looks down at would be a thin strip. So what is small, and near to a viewer who walks around, turns towards them and leans
+// back a part of the way. What hangs from their hand does as well. Gives { turn, lean } in radians: turn as walk.turn, lean 0 stands upright.
+// where: { side, above, far, tall } as it would stand upright. taken: from 0, on the ground, to 1, in the hand. eye: [x, y, z]. at: { x, z, turn } of the
+// viewer's body. What is almost as tall as the viewer stands upright, as everything large does, but somebody turns to the viewer (who, see turnsTo).
+export function leansBack(where, eye, at, taken = 0) {
+  const [dx, dz] = [where.side - at.x, -where.far - at.z];
+  const away = Math.hypot(dx, dz);
+  const near = clamp((4.2 - away) / 2.6);
+  const much = mix(near * near * (3 - 2 * near) * (1 - gently((where.tall - 0.4) / 0.8)), 1, taken);
+  const to = away > 0.05 ? Math.atan2(dx, -dz) : at.turn;
+  const turn = to + shortest(at.turn - to) * taken; // what is in the hand is turned as the body is
+  const ahead = (where.side - eye[0]) * Math.sin(turn) + (-where.far - eye[2]) * -Math.cos(turn);
+  const down = clamp(Math.atan2(eye[1] - where.above - 0.5 * where.tall, Math.max(ahead, 0.02)) - 0.2, 0, 1.35);
+  return { turn: mix(where.who ? turnsTo(where, [at.x, 0, at.z]) : 0, turn * (0.6 + 0.3 * taken), much), lean: down * (0.36 + 0.26 * taken) * much };
+}
+const shortest = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+// A flat picture of somebody never shows its edge. Whoever comes to its side sees it turn along, as somebody does who keeps an eye on them, and its own
+// eyes do the rest of the way. In radians, as walk.turn.
+export function turnsTo({ side, far }, [x, , z]) {
+  const a = Math.atan2(x - side, z + far); // where the viewer is, 0 is right in front of it
+  return -a * mix(0.6, 1, gently((Math.abs(a) - 0.7) / 1.1));
+}
+export const isSomebody = (asset) => asset?.kind !== 'model' && asset?.from?.type === 'character' && widthOf(asset, 1) < 1.1;
+// Where a point of it is then: side and above from where it touches the ground.
+export const leaned = ({ side, above }, { turn, lean }) => { const [y, back] = [above * Math.cos(lean), above * Math.sin(lean)]; return [Math.cos(turn) * side + Math.sin(turn) * back, y, Math.sin(turn) * side - Math.cos(turn) * back]; };
+
+// How much of its way from the ground into the hand a thing has come, from 0 to 1, and when it is put down, how much of its way back.
+export const takenAt = (h, t) => [gently(t - h.from), h.then ? 1 - gently((h.to - t) / 0.9) : 0];
+// How it leans at any moment. where: where it is, with hold when the hand has it. From where it stood to where it hangs, and to where it is laid down,
+// it goes without a jump in the moment in which the hand closes or opens.
+export function leansAt(where, t, eye, at) {
+  const { hold } = where;
+  if (!hold) return leansBack(where, eye, at);
+  const [up, down] = takenAt(hold, t);
+  const between = (a, b, k) => ({ tall: where.tall, who: where.who, ...Object.fromEntries(['side', 'above', 'far'].map((key) => [key, mix(a[key] ?? 0, b[key] ?? 0, k)])) });
+  return leansBack(between(between(hold.stood, where, up), hold.then ?? where, down), eye, at, up * (1 - down));
+}
+// A 3D thing hangs from a hand with its long side along the leg. In degrees, as look.facing, and without the turn of the body.
+const hangsAt = (asset, own, turn) => { const { x = 1, z = 1 } = asset?.figure?.size ?? {}; const a = (x >= z ? 90 : 180); return a + 180 * Math.round((own + turn / RAD - a) / 180); };
+
+// ---------- What there is ----------
+const nameOf = (thing) => thing?.name || 'Something';
+// The point by which a thing is held, in metres from where it touches the ground: to the right, and up. asset.grip: a point of its picture, from 0 to 1.
+export function gripOf(thing, asset, tall) {
+  const [bx, by, bw, bh] = asset?.box ?? [0, 0, 1, 1];
+  const foot = asset?.foot ?? { x: bx + bw / 2, y: by + bh };
+  const metre = tall / Math.max(1e-3, foot.y - by); // for the whole height of its picture
+  const aspect = (asset?.width || 1) / (asset?.height || 1);
+  const g = asset?.grip ?? { x: bx + bw / 2, y: by + bh * (tall < 0.16 ? 0.5 : 0.03) };
+  if (asset?.kind === 'model') return { side: 0, above: tall * (tall < 0.16 ? 0.5 : 0.96) };
+  return { side: (g.x - foot.x) * metre * aspect * (thing.turn ? -1 : 1), above: (foot.y - g.y) * metre };
+}
+// What somebody would pick up with one hand.
+export const isSmall = (asset, tall, facing) => tall < SMALL && widthOf(asset, tall, facing) < 1;
+// Where one looks at somebody or something: into the eyes, when they were marked in the picture.
+function faceOf(thing, asset, where) {
+  const { tall } = where;
+  if (asset?.eyes?.length && asset.kind !== 'model') {
+    const n = asset.eyes.length;
+    const [x, y] = [asset.eyes.reduce((s, e) => s + e.x, 0) / n, asset.eyes.reduce((s, e) => s + e.y, 0) / n];
+    const [bx, by, bw, bh] = asset.box ?? [0, 0, 1, 1];
+    const foot = asset.foot ?? { x: bx + bw / 2, y: by + bh };
+    const metre = tall / Math.max(1e-3, foot.y - by);
+    return [where.side + (x - foot.x) * metre * ((asset.width || 1) / (asset.height || 1)) * (thing.turn ? -1 : 1), where.above + (foot.y - y) * metre, -where.far];
+  }
+  const person = asset?.figure?.moves?.length || asset?.from?.type === 'character';
+  return [where.side, where.above + tall * (person ? 0.86 : tall > 1 ? 0.6 : 0.5), -where.far];
+}
+
+// ---------- The list, played through ----------
+// plan: from planOf, before this has been worked in. Gives everything that is needed to show any moment, as plain data:
+//   size, tall, start, walks, turns, looks, back, hands, holds   for the body, see youOf
+//   does      [{ id, what, from, to, added }]  when each step happens. added: it was put in by itself
+//   changes   { id of a thing: { keys, to, from, eyes, acts, engine } }  what happens to things
+//   sounds    [{ t, name, who, loud }]
+//   problems  [{ id, text }]
+//   seconds   how long all of it takes, says: when the viewer's words begin
+export function tell(plan) {
+  const { size, tall, start: usual_ } = bodyFor(plan.view);
+  const begins = plan.you?.start;
+  const start = begins ? [begins.side, -begins.far] : usual_;
+  const down = (centre(plan.view) / RAD);
+  const things = new Map(plan.things.map((x) => [x.id, x]));
+  const assetOf = (id) => plan.assets[things.get(id)?.asset];
+  const out = { size: round(size), tall: round(tall), start: V(start), walks: [], turns: [{ at: -1, to: 0, over: 0.01 }], looks: [{ at: -1, to: 'path', down: begins?.pitch ?? round(down), ...(begins?.yaw && { turn: begins.yaw }) }], back: [{ at: 0, crouch: 0, lean: 0 }], hands: { right: [], left: [] }, holds: [], does: [], changes: {}, sounds: [], problems: [] };
+  const state = { at: start, facing: (begins?.turn ?? 0) * RAD, hands: { right: null, left: null }, moved: {} };
+  if (begins?.turn) out.turns[0].to = round(state.facing);
+  if (begins?.since) out.since = begins.since;
+  const watching = []; // who looks at the viewer, and from when to when
+  const queue = (plan.you?.does ?? []).map((a) => ({ ...a }));
+  let t = plan.you?.wait ?? 0.6;
+  let end = 0;
+
+  // Where something is at a moment: in a hand, where it was put, or where the scene has it.
+  const where = (id, at) => {
+    const thing = things.get(id);
+    const now = { ...thingAt({ ...thing, ...out.changes[id] }, at), ...(isSomebody(assetOf(id)) && { who: true }) };
+    return state.moved[id] ? { ...now, ...state.moved[id] } : now;
+  };
+  const inHand = (id) => ['right', 'left'].find((h) => state.hands[h] === id) ?? null;
+  const freeHand = (wish = 'right') => [wish, wish === 'right' ? 'left' : 'right'].find((h) => !state.hands[h]) ?? null;
+  const wide = (id, at) => widthOf(assetOf(id), at.tall, things.get(id).look?.facing);
+  const small = (id, at) => isSmall(assetOf(id), at.tall, things.get(id).look?.facing);
+  const say = (a, text) => { out.problems.push({ id: a.id, text }); };
+  const missing = (id) => !things.has(id) || out.gone?.[id];
+  // Which point of something is meant, in the world.
+  const pointOn = (id, at, spot, usual) => {
+    const w = wide(id, at);
+    const s = spot ?? usual;
+    return [at.side + (s.x - 0.5) * w * (things.get(id).turn ? -1 : 1), at.above + (1 - s.y) * at.tall, -at.far];
+  };
+  const deepOf = (id, at) => (assetOf(id)?.kind === 'model' ? widthOf(assetOf(id), at.tall, (things.get(id).look?.facing ?? 0) + 90) / 2 : 0);
+  // Where one stands to deal with it, coming from where one is, and which way one faces there. Right before what is small, and before the nearest part of
+  // what is large. The background is only known in front, so one comes from there and looks that way. Whoever is close enough stays.
+  const standFor = (id, at, near, x) => {
+    const from = state.at;
+    const tiny = small(id, at);
+    const spots = []; // { stand, arrive, worse }: where one could stand, and what is less good about it, in metres
+    if (tiny || isSomebody(assetOf(id))) {
+      const keep = near ?? (tiny ? 0.62 : 1.15) * size;
+      const [dx, dz] = [from[0] - at.side, from[1] + at.far];
+      const beside = Math.atan2(dx, dz); // 0 is right in front of it
+      const away = Math.hypot(dx, dz);
+      const facing = away < 0.25 ? null : Math.atan2(-dx, dz);
+      if (tiny ? away <= keep : away < keep + 0.12 && away > 0.45 * size && Math.abs(beside) < 75 * RAD) return { stand: from, arrive: facing };
+      const most = (tiny ? 180 : 30) * RAD;
+      const step = (tiny ? 20 : 10) * RAD;
+      for (const a of [clamp(beside, -most, most), ...Array.from({ length: Math.round((2 * most) / step) + 1 }, (_, i) => i * step - most)]) spots.push({ stand: [at.side + Math.sin(a) * keep, -at.far + Math.cos(a) * keep], arrive: -a, worse: 0.9 * Math.max(0, Math.abs(a) - 60 * RAD) });
+    } else {
+      const [half, deep] = [wide(id, at) / 2, deepOf(id, at)];
+      const behind = from[1] < -at.far - deep - 0.8 * size; // whoever has already gone past it stays there
+      const z = -at.far + (behind ? -1 : 1) * (deep + (near ?? (half > 0.7 ? 1.7 : 1.15) * size));
+      const usual = x ?? clamp(from[0], at.side - half * 0.7, at.side + half * 0.7);
+      const more = x !== undefined ? [] : Array.from({ length: 13 }, (_, i) => usual + (i - 6) * 0.3).filter((v) => Math.abs(v - at.side) <= half * 0.7);
+      for (const side of [usual, ...more]) spots.push({ stand: [side, z], arrive: behind ? Math.PI : 0, worse: 0.3 * Math.abs(side - usual) });
+    }
+    // The one that is reached best, and not right beside something else.
+    const blocks = inTheWay(t).map((b) => ({ ...b, own: b.id === id }));
+    const tight = ([px, pz]) => blocks.reduce((sum, b) => sum + (b.own ? 0 : Math.max(0, Math.min(b.wide + b.room - Math.abs(px - b.x), b.deep + b.room - Math.abs(pz - b.z)))), 0);
+    for (const s of spots) { s.worse += 6 * tight(s.stand); s.least = s.worse + Math.hypot(s.stand[0] - from[0], s.stand[1] - from[1]); }
+    let best = null;
+    for (const s of spots.sort((a, b) => a.least - b.least)) {
+      if (best && s.least >= best.cost) break;
+      const { points, cost } = findWay(from, s.stand, blocks);
+      const [p, q] = points.slice(-2);
+      const all = cost + s.worse + 0.25 * Math.abs(shortest(Math.atan2(q[0] - p[0], p[1] - q[1]) - s.arrive));
+      if (!best || all < best.cost) best = { ...s, cost: all };
+    }
+    return best;
+  };
+  // Beside the middle of the own body, and the point of something that is right before a hand there, when no other point of it is meant.
+  const aside = (hand, by) => { const k = hand === 'right' ? by : -by; return [state.at[0] + Math.cos(state.facing) * k, state.at[1] + Math.sin(state.facing) * k]; };
+  const before = (id, at, hand, by, spot, usual) => {
+    const p = pointOn(id, at, spot, usual);
+    if (spot) return p;
+    const half = wide(id, at) / 2;
+    const k = clamp(hand === 'right' ? by : -by, -half, half);
+    if (isSomebody(assetOf(id))) return [at.side + Math.cos(state.facing) * k, p[1], -at.far + Math.sin(state.facing) * k];
+    return [clamp(aside(hand, by)[0], at.side - half, at.side + half), p[1], p[2]];
+  };
+  // What stands in the way to something, with the room that somebody needs beside it.
+  const inTheWay = (at) => plan.things.filter((x) => !inHand(x.id) && !missing(x.id)).map((x) => ({ id: x.id, ...where(x.id, at) })).filter((x) => x.seen > 0.5 && x.above < 1.2 && x.tall > 0.12)
+    .map((x) => ({ id: x.id, x: x.side, z: -x.far, wide: wide(x.id, x) / 2, deep: deepOf(x.id, x) + 0.05, room: (small(x.id, x) ? 0.2 : 0.45) * size }));
+  const lookAt = (at, to, more = {}) => {
+    const last = out.looks.at(-1);
+    if (JSON.stringify(last.to) === JSON.stringify(to) && last.down === more.down) return;
+    out.looks.push({ at: round(at), to, ...more });
+  };
+  const ahead = (at, more = {}) => lookAt(at, 'path', { down: round(down), ...more });
+  // Which way something is from where one stands, or nothing when it is right at the feet.
+  const find = finder(plan, size, where);
+  const wayOf = (to, at) => { const [x, , z] = find(to, at, { x: state.at[0], z: state.at[1], turn: state.facing }); return Math.hypot(x - state.at[0], z - state.at[1]) < 0.25 ? null : Math.atan2(x - state.at[0], state.at[1] - z); };
+  // Turning on the spot. Gives how long it takes.
+  const turnTo = (to, at) => { const by = shortest(to - state.facing); state.facing += by; out.turns.push({ at: round(at), to: round(state.facing) }); return 0.45 + 0.42 * Math.abs(by); };
+  // Nobody looks far over the own shoulder for long: who stands turns the whole body along.
+  const watch = (at, to) => {
+    lookAt(at, to);
+    const way = wayOf(to, at);
+    const by = way === null ? 0 : shortest(way - state.facing);
+    if (Math.abs(by) > 58 * RAD) turnTo(state.facing + by - Math.sign(by) * 16 * RAD, at + 0.12);
+  };
+  // And the hands only do something with what is right before one.
+  const face = (to) => { const way = wayOf(to, t); if (way !== null && Math.abs(shortest(way - state.facing)) > 30 * RAD) t += 0.8 * turnTo(way, t); };
+  // What the next step is about, so that the head can already turn there.
+  const nextGoal = () => { const a = queue.find((x) => x.what !== 'wait' && x.what !== 'say'); const id = a && (a.what === 'give' || a.what === 'walk' || a.what === 'look' ? a.to ?? a.thing : a.thing); return typeof id === 'string' && things.has(id) && !missing(id) && !inHand(id) ? id : null; };
+  const note = (a, from, to, more = {}) => { out.does.push({ id: a.id, what: a.what, from: round(from), to: round(to), ...(a.added && { added: true }), ...more }); end = Math.max(end, to); };
+  const change = (id, more) => { out.changes[id] = { ...out.changes[id], ...more }; };
+  const keysOf = (id) => [...(out.changes[id]?.keys ?? things.get(id).keys)];
+  const heavy = () => ['right', 'left'].some((h) => state.hands[h] && where(state.hands[h], t).tall > 0.25);
+
+  // On foot to a place. arrive: which way one faces there. A step or two aside or back is taken without turning around for it.
+  function walk(a, to, { back = false, arrive = null } = {}) {
+    let { points } = back ? { points: [state.at, to] } : findWay(state.at, to, inTheWay(t));
+    const long = pathOf(points, { corners: CORNERS }).length;
+    if (long < 0.12) return null;
+    const part = back ? { back } : { corners: CORNERS };
+    if (arrive !== null) {
+      const from = points.at(-2);
+      const off = Math.abs(shortest(Math.atan2(to[0] - from[0], from[1] - to[1]) - arrive));
+      const last = Math.min(0.5, long * 0.3);
+      const straight = [to[0] - Math.sin(arrive) * last, to[1] + Math.cos(arrive) * last];
+      const whole = Math.abs(shortest(Math.atan2(to[0] - state.at[0], state.at[1] - to[1]) - arrive));
+      if (long < 2.4 * size && whole > 62 * RAD) Object.assign(part, { face: round(state.facing + shortest(arrive - state.facing)), short: 0.72 });
+      // The last bit goes straight to what one came for, so one stands facing it.
+      else if (off > 10 * RAD && (straight[0] - from[0]) * Math.sin(arrive) - (straight[1] - from[1]) * Math.cos(arrive) > 0.1) points = [...points.slice(0, -1), straight, to];
+    }
+    const path = pathOf(points, part);
+    const sideways_ = back || part.face !== undefined;
+    const pace = (sideways_ ? 0.75 : a.pace ?? Math.min(PACE, 0.45 + 0.5 * path.length)) * (heavy() ? 0.88 : 1) * size;
+    let [rise, fall] = sideways_ ? [0.6, 0.8] : [0.6, 1.25];
+    const room = Math.min(1, (2 * path.length) / pace / (rise + fall)); // a short way has no time to get fast
+    [rise, fall] = [rise * room, fall * room];
+    const usual = path.length / pace + (rise + fall) / 2;
+    const seconds = Math.max(usual * 0.5, a.seconds ?? usual);
+    out.walks.push({ from: round(t), to: round(t + seconds), points: points.map(V), start: round(rise), stop: round(fall), ...part });
+    const last = path.at(path.length);
+    state.at = [last.x, last.z];
+    if (!back) state.facing += shortest((part.face ?? last.turn) - state.facing);
+    // Whoever has come from the side turns to it.
+    const turns = !back && arrive !== null && Math.abs(shortest(arrive - state.facing)) > 20 * RAD ? 0.7 * turnTo(arrive, t + seconds) : 0;
+    return { from: t, to: t + seconds + turns, long: path.length };
+  }
+
+  const DO = {
+    walk(a) {
+      const to = typeof a.to === 'string' ? a.to : a.thing;
+      if (!a.to?.far && missing(to)) return say(a, 'What you should walk to is not in the scene any more.');
+      if (a.to?.far === undefined && inHand(to)) return say(a, `You already have ${nameOf(things.get(to))} in your hand.`);
+      const goal = a.to?.far !== undefined ? [a.to.side, -a.to.far] : null;
+      const at = goal ? null : where(to, t);
+      const { stand, arrive } = goal ? { stand: goal, arrive: null } : standFor(to, at, a.near, a.x ?? (a.spot ? pointOn(to, at, a.spot)[0] : undefined));
+      const went = walk(a, stand, { arrive });
+      if (!went) { if (!goal) { watch(t, `thing:${to}`); face(`thing:${to}`); } note(a, t, t + 0.3); t += 0.3; return; }
+      if (goal) ahead(t - 0.3, { down: round(down - 5) }); else lookAt(t - 0.35, `thing:${to}`);
+      // On a longer way one looks where one steps, and sees the own feet and hands.
+      if (went.long > 2.2 && a.glance !== false) {
+        const at_ = went.from + 0.28 * (went.to - went.from);
+        out.looks.push({ at: round(at_), to: 'path', down: -60, over: 0.65 });
+        if (goal) ahead(at_ + 1.2, { down: round(down - 5), over: 0.8 }); else out.looks.push({ at: round(at_ + 1.2), to: `thing:${to}`, over: 0.8 });
+      }
+      note(a, went.from, went.to);
+      t = went.to;
+    },
+    back(a) {
+      const turn = state.facing;
+      // Not into what stands behind.
+      const behind = inTheWay(t).map(({ x, z, wide: w, deep }) => [x - w, x + w, z - deep, z + deep].map((v, i) => v + (i % 2 ? 0.3 : -0.3) * size));
+      const to = (far) => [state.at[0] - Math.sin(turn) * far, state.at[1] + Math.cos(turn) * far];
+      let long = a.near ?? 1.6;
+      while (long > 0.3 && behind.some((b) => within(to(0.05), to(long), b) > 0)) long -= 0.1;
+      if (long <= 0.3) return say(a, 'Something stands right behind you, so you can\'t step back there.');
+      const went = walk(a, to(long), { back: true });
+      note(a, went.from, went.to);
+      t = went.to;
+      return undefined;
+    },
+    look(a) {
+      const long = a.seconds ?? 1.2;
+      if (a.at === 'feet') lookAt(t, 'path', { down: -62 });
+      else if (a.at === 'ahead') ahead(t);
+      else if (missing(a.to ?? a.thing)) return say(a, 'What you should look at is not in the scene any more.');
+      else watch(t, `thing:${a.to ?? a.thing}`);
+      note(a, t, t + long);
+      t += long;
+    },
+    take(a) {
+      if (missing(a.thing)) return say(a, 'What you should pick up is not in the scene any more.');
+      if (inHand(a.thing)) return say(a, `You already have ${nameOf(things.get(a.thing))} in your hand.`);
+      const at = where(a.thing, t + 1);
+      const name = nameOf(things.get(a.thing));
+      if (at.seen < 0.5) return say(a, `${name} can't be seen at that moment, so nobody can pick it up.`);
+      if (at.tall > 1.3) return say(a, `${name} is ${at.tall.toFixed(1)} metres tall. Nobody can pick that up with one hand.`);
+      const hand = freeHand(a.hand);
+      if (!hand) return say(a, 'Both of your hands are full. Put something down first.');
+      const grip = gripOf(things.get(a.thing), assetOf(a.thing), at.tall);
+      const spot = [at.side + grip.side, at.above + grip.above, -at.far];
+      if (Math.hypot(spot[0] - state.at[0], spot[2] - state.at[1]) > REACH * size) { queue.unshift({ what: 'walk', to: a.thing, id: a.id, added: true }, a); if (!a.tried) { a.tried = true; return undefined; } queue.shift(); queue.shift(); return say(a, `${name} is out of your reach.`); }
+      face(`thing:${a.thing}`);
+      const from = t;
+      const grab = from + TIMES.grab;
+      lookAt(from - 0.15, `thing:${a.thing}`);
+      const body = { x: state.at[0], z: state.at[1], turn: state.facing };
+      const flat = assetOf(a.thing)?.kind !== 'model';
+      const handle = (eye) => { const p = leaned(grip, flat ? leansBack(at, eye, body) : { turn: 0, lean: 0 }); return [at.side + p[0], at.above + p[1], -at.far + p[2]]; };
+      out.back.push({ at: round(from + 0.02), ...bendFor(handle, state.at, state.facing, hand, size), over: 1.05 }, { at: round(grab + 0.12), crouch: 0, lean: 0, over: 1.15 });
+      out.holds.push({ thing: a.thing, hand, reach: round(from + 0.1), from: round(grab), stood: only(at), ...(flat ? { flat } : { facing: round(hangsAt(assetOf(a.thing), at.facing ?? things.get(a.thing).look?.facing ?? 0, state.facing)) }), spot: V(spot), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, ...(isSomebody(assetOf(a.thing)) && { who: true }), acts: [{ at: round(grab + 0.05), over: TIMES.hang, to: 'hang' }] });
+      state.hands[hand] = a.thing;
+      out.sounds.push(...soundsWith(things.get(a.thing), assetOf(a.thing), 'take', grab));
+      const next = nextGoal();
+      if (next) lookAt(grab + 0.6, `thing:${next}`); else ahead(grab + 0.6);
+      note(a, from, from + TIMES.take, { hand });
+      t = from + TIMES.take - 0.3;
+    },
+    give(a) {
+      const hand = a.thing ? inHand(a.thing) : ['right', 'left'].find((h) => state.hands[h]);
+      const thing = a.thing ?? state.hands[hand];
+      if (!hand && thing && !missing(thing) && !a.fetched) { queue.unshift({ what: 'take', thing, id: a.id, added: true }, { ...a, fetched: true }); return undefined; }
+      if (!hand) return say(a, 'There is nothing in your hand that you could give.');
+      if (missing(a.to)) return say(a, 'The one you should give it to is not in the scene any more.');
+      const at = where(a.to, t + 1);
+      const usual = { x: 0.5, y: clamp(1 - (1.02 * size - at.above) / at.tall, 0.08, 0.9) };
+      const near = a.near ?? 0.95 * size;
+      const x = a.spot ? pointOn(a.to, at, a.spot)[0] - 0.14 * size * (hand === 'right' ? 1 : -1) : undefined;
+      const { stand } = standFor(a.to, at, near, x);
+      if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.3) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance, pace: a.pace }, { ...a, tried: true }); return undefined; }
+      face(before(a.to, at, hand, 0.14 * size, a.spot, usual));
+      // The arm only reaches so far, the rest of the way it goes by itself.
+      const p = before(a.to, at, hand, 0.14 * size, a.spot, usual);
+      const [shoulder, long] = [aside(hand, 0.14 * size), (OUT + 0.08) * size];
+      const [dx, dz] = [p[0] - shoulder[0], p[2] - shoulder[1]];
+      const away = Math.hypot(dx, dz) || 1;
+      const out_ = (away > long ? OUT * size : Math.max(0.05, away - 0.08)) / away;
+      const to = [shoulder[0] + dx * out_, clamp(p[1], 0.35, 1.3 * size), shoulder[1] + dz * out_];
+      const inside = [p[0] - (dx / away) * 0.06, to[1], p[2] - (dz / away) * 0.06]; // right at its surface
+      const from = t;
+      const given = from + TIMES.given;
+      const hold = out.holds.findLast((h) => h.thing === thing);
+      lookAt(from, V(to));
+      hold.acts.push({ at: round(from), over: TIMES.given, to: V(to) });
+      const bend = bendFor(to, state.at, state.facing, hand, size);
+      out.back.push({ at: round(from), ...bend, lean: Math.max(6, bend.lean), over: 1.2 }, { at: round(given + 0.2), crouch: 0, lean: 0, over: 1 });
+      state.hands[hand] = null;
+      if (a.then === 'stays') {
+        // It stays where it was handed to, right in front of who has it now.
+        hold.to = round(given);
+        const [side, above, z] = [to[0] - hold.grip.side, Math.max(0, to[1] - hold.grip.above), to[2]];
+        state.moved[thing] = { side: round(side), above: round(above), far: round(-z), tall: hold.tall, given: true, ...(hold.facing !== undefined && { facing: round(hold.facing - state.facing / RAD) }) };
+      } else {
+        // It goes into it, and is gone.
+        hold.to = round(given + 0.3);
+        hold.acts.push({ at: round(given), over: 0.32, to: V(away > 0.14 ? inside : to), opens: true });
+        change(thing, { to: round(given + 0.24) });
+        (out.gone ??= {})[thing] = true;
+      }
+      out.sounds.push(...soundsWith(things.get(thing), assetOf(thing), 'give', given));
+      lookAt(given + 0.35, `thing:${a.to}`);
+      note(a, from, from + TIMES.give, { hand });
+      t = from + TIMES.give - 0.2;
+    },
+    put(a) {
+      const hand = a.thing ? inHand(a.thing) : ['right', 'left'].find((h) => state.hands[h]);
+      if (!hand) return say(a, 'There is nothing in your hand that you could put down.');
+      const thing = state.hands[hand];
+      const hold = out.holds.findLast((h) => h.thing === thing);
+      const from = t;
+      const laid = from + TIMES.laid;
+      const side = hand === 'right' ? 1 : -1;
+      const [cos, sin] = [Math.cos(state.facing), Math.sin(state.facing)];
+      const spot = [state.at[0] + sin * 0.72 * size + cos * 0.2 * size * side, state.at[1] - cos * 0.72 * size + sin * 0.2 * size * side];
+      const to = [spot[0], hold.grip.above, spot[1]];
+      const body = { x: state.at[0], z: state.at[1], turn: state.facing };
+      const at = { side: round(to[0] - hold.grip.side), above: 0, far: round(-to[2]), tall: hold.tall, ...(hold.facing !== undefined && { facing: round(hold.facing - state.facing / RAD) }) };
+      const handle = (eye) => { const p = leaned(hold.grip, hold.flat ? leansBack(at, eye, body) : { turn: 0, lean: 0 }); return [at.side + p[0], p[1], -at.far + p[2]]; };
+      lookAt(from, V([to[0], to[1] * 0.6, to[2]]));
+      hold.acts.push({ at: round(from + 0.25), over: round(TIMES.laid - 0.28), to: V(to) });
+      hold.to = round(laid);
+      state.hands[hand] = null;
+      state.moved[thing] = at;
+      out.back.push({ at: round(from + 0.3), ...bendFor(handle, state.at, state.facing, hand, size), over: 1.05 }, { at: round(laid + 0.15), crouch: 0, lean: 0, over: 1.1 });
+      out.sounds.push(...soundsWith(things.get(thing), assetOf(thing), 'put', laid));
+      const next = nextGoal();
+      if (next) lookAt(laid + 0.6, `thing:${next}`); else ahead(laid + 0.6);
+      note(a, from, from + TIMES.put, { hand });
+      t = from + TIMES.put - 0.3;
+    },
+    wave(a) {
+      const hand = freeHand(a.hand);
+      if (!hand) return say(a, 'Both of your hands are full, so none of them can wave.');
+      const long = clamp(a.seconds ?? 2.2, 1.4, 8);
+      if (a.to && !missing(a.to)) watch(t - 0.1, `thing:${a.to}`);
+      out.hands[hand].push({ at: round(t), to: round(t + long), how: 'wave' });
+      note(a, t, t + long, { hand });
+      t += long;
+    },
+    touch(a) {
+      const hand = freeHand(a.hand);
+      if (!hand) return say(a, 'Both of your hands are full.');
+      if (missing(a.to)) return say(a, 'What you should touch is not in the scene any more.');
+      const at = where(a.to, t + 1);
+      const side = hand === 'right' ? 1 : -1;
+      const near = a.near ?? 0.52 * size;
+      const x = a.spot ? pointOn(a.to, at, a.spot)[0] - 0.12 * size * side : undefined;
+      const { stand } = standFor(a.to, at, near, x);
+      if (!a.tried && Math.hypot(stand[0] - state.at[0], stand[1] - state.at[1]) > 0.25) { queue.unshift({ what: 'walk', to: a.to, near, x, id: a.id, added: true, glance: a.glance }, { ...a, tried: true }); return undefined; }
+      const usual = { x: 0.5, y: clamp(1 - (1.15 * size - at.above) / at.tall, 0.05, 0.95) };
+      face(before(a.to, at, hand, 0.12 * size, a.spot, usual));
+      const p = before(a.to, at, hand, 0.12 * size, a.spot, usual);
+      const [dx, dz] = [state.at[0] - p[0], state.at[1] - p[2]];
+      const away = Math.hypot(dx, dz) || 1;
+      const long = clamp(a.seconds ?? 2.4, 1.6, 10);
+      lookAt(t, V(p));
+      out.hands[hand].push({ at: round(t), to: round(t + long), how: 'touch', spot: V([p[0] + (dx / away) * 0.03, clamp(p[1], 0.3, 1.6 * size), p[2] + (dz / away) * 0.03]) });
+      out.back.push({ at: round(t), ...bendFor(p, state.at, state.facing, hand, size), over: 1 }, { at: round(t + long - 0.8), crouch: 0, lean: 0, over: 0.9 });
+      note(a, t, t + long, { hand });
+      t += long;
+    },
+    wait(a) { const long = a.seconds ?? 1; note(a, t, t + long); t += long; },
+    say(a) { out.says ??= round(t); const long = a.seconds ?? 1.5; note(a, t, t + long); if (a.wait !== false) t += long; },
+    // ---------- What the things do ----------
+    starts(a) {
+      if (missing(a.thing)) return say(a, 'What should start is not in the scene any more.');
+      change(a.thing, { engine: round(t) });
+      watch(t, `thing:${a.thing}`);
+      const long = a.seconds ?? 1.5;
+      note(a, t, t + long);
+      t += long;
+    },
+    drives(a) {
+      if (missing(a.thing) || inHand(a.thing)) return say(a, 'What should drive away is not in the scene any more.');
+      const runs = out.changes[a.thing]?.engine !== undefined;
+      const from = t + (runs ? 0.1 : 0.9);
+      if (!runs) change(a.thing, { engine: round(t) });
+      const long = clamp(a.seconds ?? 4.5, 1, 20);
+      const at = where(a.thing, t);
+      const way = { left: [-1, 0], right: [1, 0], away: [0.25, 1], closer: [0.3, -0.5] }[a.way ?? 'right'];
+      const metres = a.near ?? 5.2 * long;
+      const goal = { side: clamp(at.side + way[0] * metres, -60, 60), far: clamp(at.far + way[1] * metres, 0.5, 78) };
+      const keys = keysOf(a.thing).filter((k) => k.t < from - 0.01);
+      change(a.thing, { keys: [...keys, { ...only(at), t: round(from) }, { ...only(at), ...goal, t: round(from + long) }], drives: true });
+      watch(t, `thing:${a.thing}`);
+      delete state.moved[a.thing];
+      // One looks after it, but doesn't turn around with it: in the end it leaves the picture at the side.
+      lookAt(from, `gone:${a.thing}`);
+      note(a, t, from + long);
+      // Nobody has to wait until it is out of sight.
+      t = from + long * 0.6;
+    },
+    looks(a) {
+      if (missing(a.thing)) return say(a, 'Who should look is not in the scene any more.');
+      const thing = things.get(a.thing);
+      const asset = assetOf(a.thing);
+      const long = a.seconds ?? 1.6;
+      const at = where(a.thing, t);
+      const x = { you: sideways({ ...at, who: isSomebody(asset) }, state.at), left: -1, right: 1 }[a.at ?? 'you'];
+      for (const w of watching) if (w.id === a.thing) w.to ??= t;
+      if (asset?.kind === 'model') {
+        const acts = out.changes[a.thing]?.acts ?? thing.acts ?? {};
+        const { t: _, ...now } = acts.then?.filter((k) => k.t <= t).at(-1) ?? { ...acts, then: undefined, walk: undefined, turns: undefined, alive: undefined };
+        const next = { ...now, t: round(t), watch: (a.at ?? 'you') === 'you' || undefined, look: ['left', 'right'].includes(a.at) ? { yaw: 40 * x, pitch: 0, much: 1 } : undefined };
+        change(a.thing, { acts: { ...acts, then: [...(acts.then ?? []).filter((k) => Math.abs(k.t - next.t) > 0.01), next].sort((p, q) => p.t - q.t) } });
+      } else if (asset?.eyes?.length) {
+        const eyes = out.changes[a.thing]?.eyes ?? thing.eyes ?? {};
+        const lid = a.lid ? { lid: a.lid } : {};
+        change(a.thing, { eyes: { ...eyes, keys: [...(eyes.keys?.length ? eyes.keys : [{ t: 0 }]).filter((k) => Math.abs(k.t - t) > 0.01), { t: round(t), ...(x === undefined ? {} : { x: round(x), y: 0 }), ...lid }].sort((p, q) => p.t - q.t) } });
+        if ((a.at ?? 'you') === 'you') watching.push({ id: a.thing, from: t, lid });
+      } else return say(a, `${nameOf(thing)} is a picture without marked eyes. Open it in "My characters and things" and choose "Make its eyes move".`);
+      watch(t, `thing:${a.thing}`);
+      note(a, t, t + long);
+      t += long;
+      return undefined;
+    },
+    comes(a) { if (missing(a.thing)) return say(a, 'What should appear is not in the scene any more.'); change(a.thing, { from: round(t + 0.1) }); note(a, t, t + 0.3); t += a.seconds ?? 0.3; return undefined; },
+    goes(a) { if (missing(a.thing)) return say(a, 'What should disappear is not in the scene any more.'); change(a.thing, { to: round(t + 0.1) }); (out.gone ??= {})[a.thing] = true; note(a, t, t + 0.3); t += a.seconds ?? 0.3; return undefined; },
+  };
+  // What was in a hand when the scene before ended is still in it.
+  for (const hand of ['right', 'left']) {
+    const id = plan.you?.has?.[hand];
+    if (!id || missing(id)) continue;
+    const at = where(id, 0);
+    const grip = gripOf(things.get(id), assetOf(id), at.tall);
+    state.hands[hand] = id;
+    out.holds.push({ thing: id, hand, reach: -9, from: -9, stood: only(at), ...(isSomebody(assetOf(id)) && { who: true }), ...(assetOf(id)?.kind !== 'model' && { flat: true }), spot: V([at.side + grip.side, at.above + grip.above, -at.far]), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, acts: [{ at: -9, over: 0.01, to: 'hang' }], ...(assetOf(id)?.kind === 'model' && { facing: round(hangsAt(assetOf(id), things.get(id).look?.facing ?? 0, state.facing)) }) });
+  }
+  let many = 0;
+  while (queue.length && many < 400) { many += 1; const a = queue.shift(); DO[a.what]?.(a); }
+  delete out.gone;
+  out.ends = { has: Object.fromEntries(Object.entries(state.hands).filter(([, v]) => v)), moved: state.moved };
+  // What was put down or handed over stays where it is now. In the hand it is wherever the hand is, see youOf.
+  for (const h of out.holds) if (state.moved[h.thing] && h === out.holds.findLast((x) => x.thing === h.thing)) h.then = state.moved[h.thing];
+  out.looks.sort((a, b) => a.at - b.at);
+  out.back.sort((a, b) => a.at - b.at);
+  out.seconds = round(end + 0.6 + (plan.you?.stay ?? 0));
+  if (watching.length) keepWatching(out, plan, watching);
+  return out;
+}
+// How far the pupils of somebody at a spot go to the side to look at the viewer, from -1 to 1. Who turns along looks less far aside.
+const sideways = (at, [x, z]) => clamp(1.6 * Math.tan(clamp(Math.atan2(x - at.side, z + at.far) + (at.who ? turnsTo(at, [x, 0, z]) : 0), -1.3, 1.3)), -1, 1);
+// Whoever looks at the viewer goes on doing so while one of them moves.
+function keepWatching(out, plan, watching) {
+  const walk = planWalk({ walks: out.walks, turns: out.turns, seconds: out.seconds + 1, tall: out.tall, gentle: true });
+  for (const { id, from, to = out.seconds, lid } of watching) {
+    const thing = plan.things.find((x) => x.id === id);
+    const who = isSomebody(plan.assets[thing.asset]);
+    const { eyes } = out.changes[id];
+    let last = eyes.keys.find((k) => Math.abs(k.t - from) < 0.01)?.x ?? 0;
+    for (let t = from + 0.35; t < to - 0.2 && eyes.keys.length < 60; t += 0.35) {
+      const w = walk.at(t);
+      const x = round(sideways({ ...thingAt({ ...thing, ...out.changes[id] }, t), who }, out.walks.length ? [w.x, w.z] : [out.start[0], out.start[2]]));
+      if (Math.abs(x - last) < 0.07) continue;
+      eyes.keys.push({ t: round(t), x, y: 0, ...lid });
+      last = x;
+    }
+    eyes.keys.sort((a, b) => a.t - b.t);
+  }
+}
+const only = ({ side, far, above, tall, facing }) => ({ side: round(side), far: round(far), ...(above && { above: round(above) }), ...(tall && { tall: round(tall) }), ...(facing !== undefined && { facing }) });
+
+// Where the eyes find what they look at: a point in the world, or something, wherever it is by then. whereIs: (id, t, w) -> where it is.
+const ASIDE = 38 * RAD; // so far they follow what drives away, to each side
+const finder = (plan, size, whereIs) => (to, t, w) => {
+  if (Array.isArray(to)) return to;
+  const [how, id] = to.split(':');
+  const thing = plan.things.find((x) => x.id === id);
+  if (!thing) return [w.x + Math.sin(w.turn) * 5, 1.4, w.z - Math.cos(w.turn) * 5];
+  const asset = plan.assets[thing.asset];
+  const where = whereIs(id, t, w);
+  const face = faceOf(thing, asset, where);
+  if (how === 'gone') {
+    const [dx, dz] = [face[0] - w.x, face[2] - w.z];
+    const far = Math.max(1, Math.hypot(dx, dz));
+    const by = ASIDE * Math.tanh(Math.atan2(dx, Math.max(0.8, -dz)) / ASIDE);
+    return [w.x + Math.sin(by) * far, face[1], w.z - Math.cos(by) * far];
+  }
+  // Whoever stands right in front of something wide looks at the part that is before them, and not along it to its middle.
+  const half = widthOf(asset, where.tall, thing.look?.facing) / 2;
+  const near = clamp((1.5 * half + 0.8 - Math.hypot(face[0] - w.x, face[2] - w.z)) / (half + 0.3));
+  if (half < 0.6 || near <= 0) return face;
+  const k = near * near * (3 - 2 * near);
+  return [mix(face[0], clamp(w.x, where.side - half * 0.9, where.side + half * 0.9), k), mix(face[1], clamp(1.05 * size, where.above, where.above + where.tall), k * 0.7), face[2]];
+};
+// Nobody bends the head further down than this, the eyes do the rest, and what is right below is seen in the lower part of the picture. There is no
+// direction any more to what is right below the eyes, so there the body says where ahead is. And nobody has eyes at the back: what is behind the own
+// shoulder isn't followed any further.
+const LOWEST = 76 * RAD;
+const steady = ([x, y, z], [ex, ey, ez], turn) => {
+  const [dx, dz] = [x - ex, z - ez];
+  const flat = Math.hypot(dx, dz);
+  const by = flat > 1e-6 ? shortest(Math.atan2(dx, -dz) - turn) : 0;
+  const a = turn + beforeOne(Math.abs(by)) * Math.sign(by) * gently((flat - 0.12) / 0.5);
+  const far = Math.max(flat, (ey - y) / Math.tan(LOWEST), 0.05);
+  return [ex + Math.sin(a) * far, y, ez - Math.cos(a) * far];
+};
+// How far the head goes to the side for something that is this far around: all the way up to 80 degrees, and for what is right behind not at all.
+const beforeOne = (by) => { const most = 80 * RAD; return by < most ? by : most * (1 - gently((by - most) / (Math.PI - most))); };
+// Which recordings belong to dealing with a thing. Only what fits its name, because a wrong sound is worse than none.
+function soundsWith(thing, asset, what, t) {
+  const words = [thing?.name, asset?.name, asset?.from?.name, asset?.from?.about].filter(Boolean).join(' ');
+  const is = (list) => new RegExp(`\\b(${list})`, 'i').test(words);
+  const can = is('can\\b|canister|jerry|bucket|gas|fuel|petrol|watering');
+  const list = can ? { take: [['can-handle', 0, 0.36], ['slosh-1', 0.62, 0.36]], give: [['can-touch', -0.05, 0.3], ['slosh-2', 0.1, 0.25]], put: [['can-touch', -0.02, 0.3]] }
+    : is('key') ? { take: [['keys', 0, 0.3]], give: [['keys', 0, 0.25]], put: [['keys', 0, 0.25]] }
+      : is('letter|paper|map\\b|photo|book|note|card') ? { take: [['paper', 0, 0.35]], give: [['paper', 0, 0.3]], put: [['paper', 0, 0.3]] }
+        : is('bottle|glass|jar|cup|mug') ? { take: [['clink', 0, 0.25]], give: [['clink', 0, 0.2]], put: [['clink', 0, 0.25]] } : { put: [['thud-1', 0, 0.16]] };
+  return (list[what] ?? []).map(([name, after, loud]) => ({ t: round(t + after), name, who: thing.id, loud }));
+}
+
+// ---------- Any moment of it ----------
+const tracked = (list, t, key) => { let v = 0; for (const a of list) if (a[key] !== undefined && t >= a.at) v = mix(v, a[key], a.over ? reachEase((t - a.at) / a.over) : 1); return v; };
+// Where a hand that hangs has what it holds, about. The body knows it exactly, see body.js.
+const hanging = (you, hand, w) => { const s = you.size; const out = hand === 'right' ? 1 : -1; const [ahead, side] = [0.1 * s + 0.1 * (out > 0 ? w.armRight : w.armLeft), 0.27 * s * out]; return [w.x + Math.cos(w.turn) * side + Math.sin(w.turn) * ahead, 0.72 * s + w.bob, w.z + Math.sin(w.turn) * side - Math.cos(w.turn) * ahead]; };
+// The hold of a thing at a moment, and where its grip is by then. free: the point of the hand that it hangs from, when somebody knows it better.
+export function holdAt(you, id, t) { return you.holds.findLast((h) => h.thing === id && t >= h.from) ?? null; }
+export function gripAt(you, hold, t, w, free = hanging(you, hold.hand, w)) {
+  let p = hold.spot;
+  for (const a of hold.acts) {
+    if (t < a.at) break;
+    const u = reachEase((t - a.at) / a.over);
+    const goal = a.to === 'hang' ? free : a.to;
+    p = p.map((v, i) => mix(v, goal[i], u));
+    // Out of the front to the side it goes around the own knee.
+    const aside = a.to === 'hang' ? 0.13 * you.size * Math.sin(Math.PI * u) * (hold.hand === 'right' ? 1 : -1) : 0;
+    if (aside) p = [p[0] + Math.cos(w.turn) * aside, p[1], p[2] + Math.sin(w.turn) * aside];
+  }
+  return p;
+}
+// Where a thing is while it is held, and after that: { side, far, above, held }. Nothing when the scene has it where it always was.
+function heldAt(you, id, t, w) {
+  const h = holdAt(you, id, t);
+  if (!h) return null;
+  if (h.to !== undefined && t >= h.to && h.then) return { ...h.then };
+  const [x, y, z] = gripAt(you, h, h.to === undefined ? t : Math.min(t, h.to), w);
+  return { side: x - h.grip.side, above: y - h.grip.above, far: -z, held: h.hand, hold: h };
+}
+
+// Every value as the middle of those around it, the nearest ones the most. far: how many to each side. The first and the last one stay as they are.
+const softened = (list, far) => list.map((_, i) => { const n = Math.min(far, i, list.length - 1 - i); let [sum, all] = [0, 0]; for (let k = -n; k <= n; k += 1) { const share = (1 + Math.cos((Math.PI * k) / (far + 1))) / 2; sum += list[i + k] * share; all += share; } return sum / all; });
+// Where somebody looks, without any jerk of the head: every moment is the middle of the third of a second around it, and where the head would fly
+// around it is the middle of more than a second. It is worked out once, 30 times a second, and what lies between is read from there.
+function calmLooks(lookAt, seconds) {
+  const EVERY = 1 / 30;
+  const FAST = 150 * RAD * EVERY; // so far somebody turns the head from one of these moments to the next
+  const n = Math.ceil(seconds / EVERY) + 2;
+  let lists = null;
+  const work = () => {
+    const [yaw, pitch] = [new Float64Array(n), new Float64Array(n)];
+    for (let i = 0; i < n; i += 1) { const l = lookAt(i * EVERY); yaw[i] = i ? yaw[i - 1] + shortest(l.yaw - yaw[i - 1]) : l.yaw; pitch[i] = l.pitch; }
+    const [near, wide] = [5, 20].map((far) => [yaw, pitch].map((list) => softened(list, far)));
+    const fast = yaw.map((_, i) => (i ? gently((Math.hypot(near[0][i] - near[0][i - 1], near[1][i] - near[1][i - 1]) - FAST) / FAST) : 0));
+    const much = softened(fast.map((_, i) => { let most = 0; for (let k = Math.max(0, i - 18); k <= Math.min(n - 1, i + 18); k += 1) most = Math.max(most, fast[k]); return most; }), 14);
+    much[0] = 0;
+    return near.map((list, q) => list.map((v, i) => mix(v, wide[q][i], much[i])));
+  };
+  return (t) => {
+    lists ??= work();
+    const x = clamp(t / EVERY, 0, n - 1.001);
+    const i = Math.floor(x);
+    const u = x - i;
+    const [yaw, pitch] = lists.map((l) => { const [a, b, c, d] = [l[Math.max(0, i - 1)], l[i], l[i + 1], l[Math.min(n - 1, i + 2)]]; return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a))); });
+    return { yaw, pitch };
+  };
+}
+
+const known = new WeakMap(); // the told story -> its functions
+// plan: from planOf, with camera.kind 'you'. Gives, for any moment:
+//   eyes(t)     from where it is seen, as eyesAt in moves.js says it
+//   body(t)     what body.js needs: { t, walk, look, crouch, lean, wave, touch }
+//   where(id, t)  where a thing is that the viewer deals with, or nothing
+export function youOf(plan) {
+  const { you } = plan;
+  if (known.has(you)) return known.get(you);
+  const seconds = Math.max(plan.seconds, you.seconds) + 1;
+  const walk = planWalk({ walks: you.walks, turns: you.turns, seconds, tall: you.tall, gentle: true, since: you.since });
+  const start = you.walks.length ? [0, 0] : you.start; // without a way, the walk itself has no place
+  const find = finder(plan, you.size, (id, t, w) => ({ ...thingAt(plan.things.find((x) => x.id === id), t), ...heldAt(you, id, t, w) }));
+  let from = null; // for whom it is asked: where the eyes are, and how the body stands
+  const looks = planLooks(you.looks.map((l, i) => (Array.isArray(l.to) ? { ...l, to: `at:${i}`, is: l.to } : l)), (to, t) => steady(find(to.startsWith('at:') ? you.looks[Number(to.slice(3))].to : to, t, from.walk), from.eye, from.walk.turn));
+  const at0 = (t) => { const w = walk.at(t); return start[0] || start[1] ? { ...w, x: w.x + start[0], z: w.z + start[1], right: moved(w.right, start), left: moved(w.left, start) } : w; };
+  const middle = centre(plan.view) / RAD;
+  const bent = (t) => ['crouch', 'lean'].map((key) => tracked(you.back, t, key));
+  // Where the eyes are depends on where they look, because the head turns around the neck. After three rounds nothing changes any more.
+  const lookAt = (t) => {
+    const [w, [crouch, lean]] = [at0(t), bent(t)];
+    let [eye, look] = [[w.x, (BODY.eye - 0.5 * crouch) * you.size, w.z], null];
+    for (let i = 0; i < 3; i += 1) { from = { eye, walk: w }; look = looks(t, eye, w.turn); eye = postureOf({ walk: w, look, crouch, lean, size: you.size }).eye; }
+    return look;
+  };
+  const calm = calmLooks(lookAt, seconds);
+  let last = null;
+  const body = (t) => {
+    if (last?.t === t) return last;
+    const [crouch, lean] = bent(t);
+    return (last = { t, walk: at0(t), look: calm(t), crouch, lean });
+  };
+  const eyes = (t) => {
+    const { eye: [x, y, z], yaw, pitch, roll } = postureOf({ ...body(t), size: you.size });
+    return { x, y: y - plan.view.eye, z: -z, yaw: yaw / RAD, pitch: pitch / RAD - middle, roll: -roll / RAD };
+  };
+  // A flat thing leans back a little for whoever looks down at it, so its handle is where it is seen in the moment in which the hand gets there, and
+  // in the moment in which the hand lets it go.
+  const handle = (h, where, t) => {
+    const b = body(t);
+    const p = leaned(h.grip, leansBack({ above: 0, tall: h.tall, who: h.who, ...where }, postureOf({ ...b, size: you.size }).eye, b.walk));
+    return [where.side + p[0], (where.above ?? 0) + p[1], -where.far + p[2]];
+  };
+  const holds = you.holds.map((h) => (!h.flat ? h : { ...h, ...(h.from >= 0 && { spot: handle(h, h.stood, h.from) }), ...(h.then && { acts: [...h.acts.slice(0, -1), { ...h.acts.at(-1), to: handle(h, h.then, h.to) }] }) }));
+  const own = { ...you, holds };
+  const all = { you: own, walk, body, eyes, where: (id, t) => heldAt(own, id, t, body(t).walk), steps: walk.landings.map(({ time, right }) => ({ t: round(time), right })) };
+  known.set(you, all);
+  return all;
+}
+const moved = (foot, [x, z]) => ({ ...foot, x: foot.x + x, z: foot.z + z });
+
+// How a scene ends, for the one that goes on from there: where the viewer stands and looks, what is in their hands, and what they have moved.
+export function endsOf(plan) {
+  const { walk: w, look } = youOf(plan).body(plan.seconds);
+  return { start: { side: round(w.x), far: round(-w.z), turn: round(shortest(w.turn) / RAD), yaw: round(shortest(look.yaw - w.turn) / RAD), pitch: round(look.pitch / RAD), since: round((plan.you.since ?? 0) + plan.seconds) }, ...plan.you.ends };
+}
+
+// ---------- For everybody who asks ----------
+export const isYou = (plan) => plan?.camera?.kind === 'you' && !!plan.you?.looks;
+// From where everything is seen, whatever kind of camera it is.
+export const eyesOf = (plan, t) => (isYou(plan) ? youOf(plan).eyes(t) : eyesAt(plan.camera, t, plan.seconds));
+// Where a thing is, also while the viewer has it.
+export function whereOf(plan, thing, t) {
+  const where = thingAt(thing, t);
+  const more = isYou(plan) && plan.you.holds.some((h) => h.thing === thing.id) ? youOf(plan).where(thing.id, t) : null;
+  return more ? { ...where, goes: null, ...more } : where;
+}

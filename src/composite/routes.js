@@ -8,7 +8,8 @@ import { bringAsset, bringVersionBack, createComposite, isComposite, paintFront,
 import { listenTo } from './sound.js';
 import { currentSpeech } from '../media.js';
 import { facingAt } from '../../public/composite/moves.js';
-import { cleanScene, placeNew, usualActs } from '../../public/composite/plan.js';
+import { cleanScene, placeNew, planOf, usualActs } from '../../public/composite/plan.js';
+import { endsOf, isYou } from '../../public/composite/you.js';
 import { sanitizeScenes } from '../storyboard.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -60,12 +61,20 @@ const CHANGES = {
     const from = project.scenes.find((s) => s.id === body.after) ?? project.scenes.at(-1);
     // It goes on where the last one ended: the same place with the same sound, the same light, and everybody where they stood at the end.
     const c = structuredClone(from.composite);
+    // What the viewer has done there stays done: they stand where they ended, and everything is where they left it.
+    const plan = planOf(project, cleanScene(c));
+    const ends = isYou(plan) ? endsOf(plan) : null;
+    if (ends) c.things = c.things.map((t) => {
+      const { keys, to, from: begins, eyes, acts, engine } = plan.things.find((x) => x.id === t.id) ?? t;
+      const { facing, ...moved } = ends.moved[t.id] ?? {};
+      return { ...t, keys: ends.moved[t.id] ? [moved] : keys, to, from: begins, eyes, acts, ...(engine !== undefined && { sound: t.sound ?? true }), ...(facing !== undefined && { look: { ...t.look, facing } }) };
+    });
     const onward = ({ from: _, to: __, ...t }) => {
       const { then, ...acts } = t.acts ?? {};
       const looks = t.eyes?.keys?.filter((k) => k.t < c.seconds).at(-1); // where the eyes looked at the end
       return { ...t, ...(t.eyes && { eyes: { ...t.eyes, keys: looks && [{ ...looks, t: 0 }] } }), keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
     };
-    const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much }, sound: { ...c.sound, hits: [] } });
+    const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much }, sound: { ...c.sound, hits: [] }, you: ends ? { does: [], start: ends.start, has: ends.has } : undefined });
     const at = project.scenes.indexOf(from) + 1;
     const added = sanitizeScenes([{ title: `Scene ${project.scenes.length + 1}`, composite: next }])[0];
     project.scenes = [...project.scenes.slice(0, at), added, ...project.scenes.slice(at)];
