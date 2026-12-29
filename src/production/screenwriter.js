@@ -1,7 +1,9 @@
 // Stage 2, the screenwriter. Writes one whole sentence for every scene, and checks that together they tell the director's plan.
 // Gets the plan and the number of scenes. Gives for every scene its line, what the line does for the story, and how it is said.
+import { howItSounds } from '../delivery.js';
 import { FIRST, jobsFor, SHAPES, shapeOf, tellJobs } from './direction.js';
 import { exampleFor } from './examples.js';
+import { namesFor } from './names.js';
 import { planRules, readStory } from './director.js';
 import { jumpsInTime } from './tense.js';
 import { alike, content, fault, howMany, list, plain, shared } from './words.js';
@@ -21,7 +23,7 @@ ${example.answer.replace(/\n\n(?=1\. )/, '\n\nLines:\n')}
 
 Why it works: ${shape.works} Every line happens because of the line before it, so you could put "so" or "but" between them, and never "and then". The last line could not have been guessed.
 
-${planRules({ firstPerson, shape })}
+${planRules({ firstPerson, shape, names: firstPerson || remembers || brief.cast?.length ? [] : namesFor(idea, { quiet: brief.mode === 'cinematic' }) })}
 
 The lines:
 - ${tellJobs(count, shape)}
@@ -64,7 +66,7 @@ function mendPrompt(story, found, { idea, least, most, silent }) {
 const tidy = (line) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
 // The numbered lines of an answer: [{ n, say, text }].
 const readLines = (answer) => [...answer.matchAll(/^[ \t>*#-]*(\d+)[.):][ \t*]*(?:\[([^\]\n]*)\]|\(([^)\n]*)\))?[ \t*]*(.+)$/gm)]
-  .map(([, n, cue, other, text]) => ({ n: Number(n), say: tidy(cue ?? other ?? '').toLowerCase().slice(0, 60), text: tidy(text).replace(/^"([^"]*)"$/, '$1') })).filter((l) => l.text);
+  .map(([, n, cue, other, text]) => ({ n: Number(n), say: howItSounds(tidy(cue ?? other ?? '').toLowerCase().slice(0, 60)), text: tidy(text).replace(/^"([^"]*)"$/, '$1') })).filter((l) => l.text);
 // Gives { shape, title, who, others, want, …, lines: [{ job, text, say }] }, or null when there is no story in the answer.
 export function readScript(answer, count, shape = 'plan') {
   const lines = readLines(answer).slice(0, count).map(({ say, text }) => ({ say, text }));
@@ -253,27 +255,49 @@ async function inOrder(stories, listen) {
 
 // A small model writes a good story and a dull one from the same question. So it writes a few, and somebody who has not seen the plans says
 // which one to make.
-// write(): one story as { story, found }. lines(story): its lines, each with its words in "text".
+// write(wish): one story as { story, found }. wish: what the ones before it lacked, or nothing. lines(story): its lines, each with its words in
+// "text". watch(texts): whether anybody would hear a story to its end, as { yes, points, wish }, or null when nobody can say it, see inspect/exam.js.
+// When nobody would watch any of them, up to MORE others are written. Can be left out.
 // Gives that story as { story, found, others }. others: the ones that were not chosen, the better ones first, because somebody may like one of
 // them more. One that is far too short or says the same is left out.
-export async function bestOf(write, { drafts = 1, listen, lines = (story) => story.lines, stopped = () => false, onStep = () => {} }) {
+const MORE = 2;
+export async function bestOf(write, { drafts = 1, listen, watch, lines = (story) => story.lines, stopped = () => false, onStep = () => {} }) {
   const all = [];
-  while (all.length < drafts) {
-    onStep(drafts > 1 ? `Writing story ${all.length + 1} of ${drafts}` : 'Writing the story');
+  const another = async (step, wish) => {
+    onStep(step);
     try {
-      all.push(await write());
+      all.push(await write(wish));
+      return true;
     } catch (err) {
       if (!all.length || stopped()) throw err;
-      break; // What is there is enough.
+      return false; // What is there is enough.
+    }
+  };
+  while (all.length < drafts && await another(drafts > 1 ? `Writing story ${all.length + 1} of ${drafts}` : 'Writing the story'));
+  const texts = ({ story }) => lines(story).map((l) => l.text);
+  const isShort = (d) => d.found.some((f) => f.short);
+  const isDull = (d) => d.worth?.yes === false;
+  if (watch && drafts > 1) {
+    const see = async (d) => { if (!isShort(d)) d.worth = await watch(texts(d)); };
+    onStep('Reading the stories like a viewer');
+    for (const d of all) await see(d);
+    for (let n = 1; n <= MORE && all.some(isDull) && all.every((d) => isShort(d) || isDull(d)); n += 1) {
+      const [best] = all.filter(isDull).sort((x, y) => y.worth.points - x.worth.points);
+      if (!await another('Writing another one, because nobody would watch these to the end', best.worth.wish)) break;
+      await see(all.at(-1));
     }
   }
-  const least = Math.min(...all.map((d) => d.found.length));
-  const good = all.filter((d) => d.found.length === least);
-  const words = ({ story }) => lines(story).map((l) => l.text).join('\n');
+  // One that can't be filmed, or that nobody would watch, only counts when there is no other one.
+  const whole = all.filter((d) => !isShort(d));
+  const some = [whole.filter((d) => !isDull(d)), whole, all].find((l) => l.length);
+  const least = Math.min(...some.map((d) => d.found.length));
+  const good = some.filter((d) => d.found.length === least);
+  const words = (d) => texts(d).join('\n');
   const give = (best, order) => {
     const others = [];
-    for (const d of [...order, ...all]) if (!d.found.some((f) => f.short) && ![best, ...others].some((o) => words(o) === words(d))) others.push(d);
-    return { ...best, others: others.map((d) => d.story) };
+    for (const d of [...order, ...some, ...whole]) if (!isShort(d) && ![best, ...others].some((o) => words(o) === words(d))) others.push(d);
+    const { worth, ...rest } = best;
+    return { ...rest, others: others.map((d) => d.story) };
   };
   if (good.length < 2 || !listen) return give(good[0], good);
   onStep('Choosing the best story');

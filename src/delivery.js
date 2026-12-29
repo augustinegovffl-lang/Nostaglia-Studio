@@ -54,6 +54,21 @@ const BY_DIRECTION = {
 };
 const moodIn = (say) => Object.entries(BY_DIRECTION).map(([mood, words]) => ({ mood, at: say.search(words) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at)[0]?.mood;
 
+// More words for how somebody sounds. A small model also writes there what is seen in the picture, "wet", "rummaging" or "blocked", and a voice
+// that acts out its notes would make a noise of its own for that.
+const WAYS = new RegExp(`\\b(?:${[
+  'curious|confus|puzzl|realis|realiz|uneas|wonder|thoughtful|unsure|hesita|doubt|uncertain|remember|dream|nostalg|wist|melanchol|mourn|regret|resign|defeat|crush|let down|hollow|numb',
+  'determin|daring|brave|bold|confiden|convinc|stubborn|firm|stern|command|insist|warning|solemn|grave|gravel|dark|myster|ominous|eerie|creep|dramatic|epic|heroic|trium|victor|grand',
+  'careful|cautio|wary|alarm|alert|concern|troubl|tense|tight|strain|frustrat|impatien|irrita|grump|grumbl|moan|groan|bitter|cold|icy|disgust|revolt|outrag|jealous|envious|offend',
+  'playful|teas|mischiev|sneak|cheek|amus|iron|wry|mock|innocen|casual|nonchalan|bright|light|jolly|merry|silly|giddy|enthus|thrill|ecstat|elat|bliss|grateful|thank|content',
+  'patien|kind|tender|loving|lov(?:e|ing|ingly)|car(?:ing|ingly)|sooth|reassur|comfort|encourag|helpful|agree|intima|close|dear|mild|touch|emotion|heartfelt|earnest|sincer|honest|frank|humble|sheepish|embarrass|apolog|plead|begg|guilt|danger|shy|timid|meek|awkward|aw(?:e|ed)|reveren',
+  'businesslike|practical|focus|routine|busy|neutral|normal|natural|ordinary|conversation|simple|plain|clear|steady|even|crisp|sharp|short|brief|clipped|abrupt|factual|narrat|storytell|tempted|impress',
+  'low|lower|high|higher|deep|deeper|small|smaller|tiny|big|heav|hoarse|rough|raspy|husky|nasal|shak|trembl|quiver|slur|sing|humm|murmur|mutter|mumbl|stutter|stammer|drawl|rising|falling|fad(?:e|ing)',
+  'breath|sigh|gasp|gulp|swallow|chuckl|giggl|snicker|smil|grin|smirk|winc|yawn|sniff|sob|weep|pause|beat|awake|awak|asleep|drows|groggy|exhaust|dazed|like|as if|imitat|voice|tone|accent|whin(?:e|y|ing)|boast|bragg|pretend|ask(?:s|ing)|answer|remark|aside|himself|herself|themsel|old|older|young|younger|child|unimpress|incredul|skeptic|sceptic|unbeliev|astonish|fright|bewilder|dumbfound|speechless|flust|gentle|resolute|resolv|hopeless|lost|lone|eager|keen|expect|anticip|relish|gloat|taunt|scold|accus|whimper|wail|recit|read(?:s|ing)',
+].join('|')})`, 'i');
+// The note, or '' when nothing in it tells how somebody sounds.
+export const howItSounds = (say = '') => (WAYS.test(say) || moodIn(say) ? say : '');
+
 // say: how the writer wants the line said, if there is a direction for it.
 export function moodOf(text, stage, say = '') {
   const asked = moodIn(say);

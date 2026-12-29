@@ -3,12 +3,13 @@
 // Gets the idea and the kind of video. Gives project.story: { shape, title, who, others, feeling, and one text for every part of the
 // shape, such as want, obstacle, worse, turn and ending }.
 import { shapeOf, SHAPES } from './direction.js';
-import { alike, content, fault, howMany, sentence, shared } from './words.js';
+import { alike, content, fault, howMany, list, sentence, shared } from './words.js';
 
 // What the writer is asked for in the plan. The person in the story is "I" when everything is seen through their eyes.
-export const planRules = ({ firstPerson, shape = SHAPES.plan }) => `The plan is one line for each part. Say exact things that somebody could film, never feelings or themes:
+// names: a few for whoever needs one, see names.js.
+export const planRules = ({ firstPerson, shape = SHAPES.plan, names = [] }) => `The plan is one line for each part. Say exact things that somebody could film, never feelings or themes:
 - Title: two to five words.
-- Who: ${firstPerson ? 'the one other person or animal that matters most, because the viewer is "I" and is never seen. Write a name or a word such as "my brother"' : 'the main character, only one. Write a name'}, then "=", then how they look: what they are, their size, their colours, and one piece of clothing or one mark that nobody else has.
+- Who: ${firstPerson ? 'the one other person or animal that matters most, because the viewer is "I" and is never seen. Write a name or a word such as "my brother"' : `the main character, only one. Write a name${names.length ? `, for example ${list(names).replace(' and ', ' or ')}` : ''}`}, then "=", then how they look: what they are, their size, their colours, and one piece of clothing or one mark that nobody else has.
 - Also: the same for anybody else who is seen more than once. Leave this line out when there is nobody, and never add more than two.
 ${Object.values(shape.parts).map(([name, what]) => `- ${name}: ${what}.`).join('\n')}
 - Feeling: what the viewer feels at the end, in two or three words.`;

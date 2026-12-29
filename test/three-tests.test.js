@@ -143,21 +143,21 @@ test('one button makes the tests, next to the same seconds from before, and meas
     assert.equal(store.getProject(gaming.id).exports.length, 1);
     assert.deepEqual(made.next, []);
     assert.equal(made.tests[2].waits, 'Cinematic Gaming Nostalgia');
-    for (const only of [undefined, 'cartoon']) assert.equal((await call('POST', '/api/tests', { what: 'start', only })).status, 409, 'nobody has looked at the second one');
+    assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 409, 'nobody has looked at the second one');
   } finally {
     await close();
   }
 });
 
-test('the third test waits for somebody to look at the second, and tells the same idea with a story', async () => {
-  assert.equal((await call('PUT', '/api/tests/gaming', { verdict: 'worse', note: 'later' })).status, 200);
+test('the third test waits for somebody to look at the second or to want only this one, and tells the same idea with a story', async () => {
   // The older video of the same idea.
   const cat = store.saveProject({ id: store.newId(), title: 'First Delivery', idea: 'A claymation short about a nervous cat', mode: 'cartoon', options: { kind: 'memory' }, scenes: [], exports: [{ file: 'old.mp4', film: true, durationSec: 12, createdAt: '2026-12-27T00:00:00.000Z' }], createdAt: '2026-12-27T00:00:00.000Z' });
   const to = path.join(store.projectDir(cat.id), 'exports', 'old.mp4');
   fs.mkdirSync(path.dirname(to), { recursive: true });
   ff('-f', 'lavfi', '-i', 'testsrc2=s=108x192:r=30:d=12', '-pix_fmt', 'yuv420p', to);
   const from = comfy.log.length;
-  assert.equal((await call('POST', '/api/tests', { what: 'start' })).status, 200);
+  const start = await call('POST', '/api/tests', { what: 'start', only: 'cartoon' });
+  assert.deepEqual([start.status, start.body.running?.id, start.body.running?.of], [200, 'cartoon', 1], 'the second one has no verdict yet');
   const { tests: [, , third] } = await until((now) => !now.running, 'the cartoon test');
   assert.equal(third.error, null);
   assert.ok(third.after && third.verdict === null);

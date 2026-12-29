@@ -86,6 +86,21 @@ test('the whole story can be played: all nine beats, and nothing in it is imposs
   assert.ok(plan.viewer.hands.right.some((h) => h.to === 'view'));
 });
 
+test('whoever is sad looks down with the eyes, and the face can still be seen', () => {
+  const waits = { ...opening(me), setting: { ...structuredClone(setting), someone: { ...setting.someone, feeling: 'sad' } } };
+  for (const story of [opening(me), whole(me), { ...waits, beats: waits.beats.map((b) => ({ ...b, does: b.does.filter((a) => a.what !== 'try') })) }]) {
+    let [lean, pitch] = [0, 0];
+    const { acts } = actOut(direct(story)).someone;
+    for (const act of acts) {
+      lean = act.lean ?? lean;
+      pitch = act.head === 'viewer' ? 0 : act.head?.pitch ?? pitch;
+      assert.ok(lean - pitch <= 30, `at ${act.at} s his head is bowed ${lean - pitch} degrees: his cap and the car hide his face, and a painter puts it somewhere else`);
+    }
+    const sad = acts.filter((a) => a.mood === 'sad');
+    assert.ok(sad.length && sad.every((a) => a.eyes.pitch <= -15));
+  }
+});
+
 test('the later parts change nothing about the eight seconds that were liked', () => {
   const [short, long] = [opening(me), whole(me)].map((story) => actOut(direct(story)));
   const until = (list, key = 'at') => list.filter((x) => x[key] < short.seconds - 0.6);

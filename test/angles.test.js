@@ -47,6 +47,8 @@ test('the way that is liked best comes first, and those that nobody likes are le
   };
   const { brief } = briefOf('cartoon');
   assert.deepEqual(await waysToTell({ idea: 'x', brief }, { ask, listen }), [FIVE[4], FIVE[0]]);
+  points[4] = 40;
+  assert.deepEqual(await waysToTell({ idea: 'x', brief }, { ask, listen }), [FIVE[4], FIVE[0]], 'one that beats all the others is not the only one that is told');
   assert.deepEqual(await waysToTell({ idea: 'x', brief }, { ask, listen: async () => 'A' }), [], 'a writer that can only say A knows nothing');
   assert.deepEqual(await waysToTell({ idea: 'x', brief }, { ask, listen: async () => null }), []);
 });

@@ -12,15 +12,20 @@ const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = path.join(here, 'scripts', 'smooth_clip.py');
 const MODEL = path.join(here, 'models', 'rife-4.25.onnx');
 
-// Returns { moving, repeated, drawn, uneven, closer }: how many pictures should show something new, how many of them come too early or too
-// late, how many were drawn, how uneven the movement was and is, and how much closer everything has come, see the script. target, a clip
+// Whether this computer has what it takes.
+export const canSmooth = () => fs.existsSync(narratorPython());
+
+// Returns { moving, repeated, drawn, led, uneven, closer }: how many pictures should show something new, how many of them come too early or
+// too late, how many were drawn, how uneven the movement was and is, and how much closer everything has come, see the script. target, a clip
 // without sound, is only written when some were drawn. times: how many times as many pictures a second it gets. walks: the camera walks in
-// it, and does so at an even pace afterwards. Null when nothing here can do it.
-export async function smoothClip(clip, target, { times = 1, walks = false } = {}) {
-  if (!fs.existsSync(narratorPython())) return null;
+// it, and does so at an even pace afterwards. ways: a film of where everything was in the pictures around those in between, when a 3D stage
+// can tell that. exact: the clip was made out of that stage itself. Null when nothing here can do it.
+export async function smoothClip(clip, target, { times = 1, walks = false, ways = null, exact = false } = {}) {
+  if (!canSmooth()) return null;
   const look = async (model) => {
     const { width, height, fps } = await probe(clip);
-    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify({ clip, target, times, walks, width, height, fps, model, ffmpeg: FFMPEG() }))).trim().split('\n').pop());
+    const told = ways && fs.existsSync(ways) ? { file: ways, ...await probe(ways) } : null;
+    return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify({ clip, target, times, walks, ways: told, exact, width, height, fps, model, ffmpeg: FFMPEG() }))).trim().split('\n').pop());
   };
   try {
     return await look(MODEL);
