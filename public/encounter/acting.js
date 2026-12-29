@@ -153,7 +153,8 @@ function canOf(all, setting) {
 const FEELS = {
   trying: { mood: 'trying', lean: 9, head: { yaw: 4, pitch: -14, roll: 0 }, eyes: { yaw: 4, pitch: -12 } },
   tired: { mood: 'tired', lean: 6, head: { yaw: -3, pitch: -14, roll: -2 }, eyes: { yaw: 0, pitch: -10 } },
-  sad: { mood: 'sad', lean: 13, head: { yaw: -6, pitch: -24, roll: -3 }, eyes: { yaw: 0, pitch: -14 } },
+  // Mostly the eyes are cast down. A head that is bowed deeper than this hides the face.
+  sad: { mood: 'sad', lean: 12, head: { yaw: -3, pitch: -16, roll: -3 }, eyes: { yaw: 0, pitch: -20 } },
 };
 function someoneOf(all, setting) {
   const his = all.filter((a) => a.who === 'someone');
@@ -168,9 +169,9 @@ function someoneOf(all, setting) {
       if (i || begins !== 'trying') acts.push({ at: round(a.from - 0.15), over: 0.35, mood: 'trying', lean: 10, head: { pitch: -15 }, eyes: { pitch: -12 } });
       if (a.starts) acts.push({ at: a.to, over: 0.5, mood: 'happy', lean: 3, head: { yaw: 0, pitch: 0 }, eyes: { pitch: 0 } });
       else if (!goesOn) acts.push({ at: a.to, over: 0.6, mood: 'tired', lean: 2, head: { yaw: 0, pitch: -4 }, eyes: { pitch: -6 } });
-    } else if (a.what === 'sink') acts.push({ at: a.from, over: 0.95, mood: 'sad', lean: 15, head: { yaw: -6, pitch: -27, roll: -3 }, eyes: { pitch: -14 }, sigh: 1 }, { at: round(a.from + 0.75), over: 0.9, sigh: 0 });
+    } else if (a.what === 'sink') acts.push({ at: a.from, over: 0.95, mood: 'sad', lean: 12, head: { yaw: -3, pitch: -16, roll: -3 }, eyes: { pitch: -20 }, sigh: 1 }, { at: round(a.from + 0.75), over: 0.9, sigh: 0 });
     // First the ears, then the eyes, then the head, and the face comes last.
-    else if (a.what === 'notice') acts.push({ at: a.from, over: 0.22, mood: 'listening', lean: 11, head: { pitch: -20 }, eyes: { yaw: -10, pitch: -4 } }, { at: round(a.from + 0.21), over: 0.62, mood: 'surprised', lean: 2, head: 'viewer', eyes: 'viewer', faceOver: 0.4, late: 0.2 });
+    else if (a.what === 'notice') acts.push({ at: a.from, over: 0.22, mood: 'listening', lean: 10, head: { pitch: -12 }, eyes: { yaw: -10, pitch: -4 } }, { at: round(a.from + 0.21), over: 0.62, mood: 'surprised', lean: 2, head: 'viewer', eyes: 'viewer', faceOver: 0.4, late: 0.2 });
     else if (a.what === 'recognize') acts.push({ at: a.from, over: 0.6, mood: 'recognizing', lean: 3, faceOver: 0.45 }, { at: round(a.from + 0.43), over: 0.7, mood: 'moved', lean: 4, faceOver: 0.7 });
     else if (a.what === 'feel') acts.push({ at: a.from, over: 0.6, mood: a.mood || 'calm', faceOver: 0.6 });
     else if (a.what === 'answer') {

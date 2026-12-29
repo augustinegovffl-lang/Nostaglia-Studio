@@ -7,6 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { COLOUR_TAGS, quiet, videoCodec } from '../film.js';
 import { FFMPEG } from '../video.js';
+import { settle } from './face.js';
 
 // Which part a colour of the flat film stands for, see numbered in public/encounter/encounter.js. 0 is the sky. Blue is glass in front of it.
 export const partOf = (red, green) => (red >> 5) | ((green >> 5) << 3);
@@ -25,9 +26,10 @@ const save = (pixels, target, width, height) => new Promise((resolve, reject) =>
 const some = (film, numbers, { width, height }, flags) => single(['-i', film, '-vf', `select='${numbers.map((n) => `eq(n\\,${n})`).join('+')}',scale=${width}:${height}:flags=${flags}`, '-fps_mode', 'passthrough']);
 
 // How bright and how lively every part is, in red, green and blue, from one picture and its parts: { n, mean: [r, g, b], spread: [r, g, b],
-// hue }. hue: how much its colours differ from each other, besides being brighter or darker.
+// hue, top: [r, g, b] }. hue: how much its colours differ from each other, besides being brighter or darker. top: its brightest light.
 function measure(picture, inner) {
   const n = new Float64Array(PARTS);
+  const levels = new Uint32Array(PARTS * 768); // how many points have so much red, green and blue
   const [sum, square, both, lights] = [new Float64Array(PARTS * 3), new Float64Array(PARTS * 3), new Float64Array(PARTS * 3), new Float64Array(PARTS)];
   for (let i = 0; i < inner.length; i += 1) {
     const p = inner[i];
@@ -40,18 +42,24 @@ function measure(picture, inner) {
       sum[p * 3 + c] += v;
       square[p * 3 + c] += v * v;
       both[p * 3 + c] += v * l;
+      levels[(p * 3 + c) * 256 + v] += 1;
     }
   }
+  const topOf = (p, c) => {
+    let v = 255;
+    for (let above = 0; v > 0 && (above += levels[(p * 3 + c) * 256 + v]) <= n[p] * 0.005;) v -= 1;
+    return v;
+  };
   return Array.from({ length: PARTS }, (_, p) => {
     if (!n[p]) return null;
     const mean = [0, 1, 2].map((c) => sum[p * 3 + c] / n[p]);
     const hues = mean.map((m) => m / Math.max(0.5, bright(mean, 0)));
     const hue = Math.sqrt(Math.max(0, hues.reduce((all, h, c) => all + square[p * 3 + c] - 2 * h * both[p * 3 + c] + h * h * lights[p], 0) / n[p]));
-    return { n: n[p], mean, hue, spread: mean.map((m, c) => Math.sqrt(Math.max(0, square[p * 3 + c] / n[p] - m * m))) };
+    return { n: n[p], mean, hue, top: [0, 1, 2].map((c) => topOf(p, c)), spread: mean.map((m, c) => Math.sqrt(Math.max(0, square[p * 3 + c] / n[p] - m * m))) };
   });
 }
 const GLASS = 100;
-const [EYES, BROWS, MOUTH] = [[40, 67], [68, 79], [80, 99]]; // and what moves in a face, see flats in public/encounter/encounter.js
+const [HEAD, EYES, BROWS, MOUTH] = [[4, 39], [40, 67], [68, 79], [80, 99]]; // somebody's head, and what moves in his face, see flats in public/encounter/encounter.js
 // Every point's part, or 255 for points at an edge or behind glass. margin: how far from the edge a point has to be. counts: whether a point
 // counts, by the blue that the flat film has there.
 function innerParts(flat, { width, height }, margin = MARGIN, counts = () => true) {
@@ -89,9 +97,10 @@ function turn(stage, painted) {
       line[l * 3 + c] = l < usual ? stage.mean[c] * (l / usual) : stage.mean[c] + (l - usual);
     }
   }
-  return { base, line, keep, most: painted.hue === undefined ? ANY : painted.hue * 1.5 + 4 };
+  return { base, line, keep, most: painted.hue === undefined ? ANY : painted.hue * 1.5 + 4, top: painted.top ?? WHITE };
 }
 const ANY = 1e4;
+const WHITE = [255, 255, 255];
 // Adds much of a colour after that to out. at: where the entries of its part begin in the tables. l: how bright it is, i: its place in the pixels.
 const off = [0, 0, 0];
 function turned(out, { base, line }, keep, most, at, picture, i, l, much) {
@@ -167,16 +176,16 @@ export function changesOf(pairs, size) {
   const open = pairs.map((p) => ({ p, n: seen.find((s) => s.frame === p.frame).stage[SKY]?.n ?? 0 })).sort((a, b) => b.n - a.n)[0];
   const sky = open?.n && skyOf(open.p.stage, open.p.painted, open.p.flat, size);
   const none = new Float32Array(768);
-  if (sky) list[SKY] = [{ frame: 0, base: sky, line: none, keep: 0, most: ANY }];
+  if (sky) list[SKY] = [{ frame: 0, base: sky, line: none, keep: 0, most: ANY, top: WHITE }];
   // What no painting shows well enough changes like everything else does on average.
   const all = seen.flatMap((s) => s.stage.map((a, p) => (a && a.n >= ENOUGH ? { n: a.n, stage: a.mean, painted: s.painted[p].mean } : null)).filter(Boolean));
   const total = all.reduce((sum, a) => sum + a.n, 0) || 1;
   const usual = (which) => ({ mean: [0, 1, 2].map((c) => all.reduce((sum, a) => sum + a.n * a[which][c], 0) / total), spread: [0, 0, 0] });
-  const other = all.length ? turn(usual('stage'), usual('painted')) : { base: none, line: none, keep: 1, most: ANY };
+  const other = all.length ? turn(usual('stage'), usual('painted')) : { base: none, line: none, keep: 1, most: ANY, top: WHITE };
   return list.map((changes) => (changes.length ? changes : [{ frame: 0, ...other }]));
 }
 // The tables for one picture of the film, between those of the paintings before and after it.
-const emptyTable = () => ({ base: new Float32Array(PARTS * 768), line: new Float32Array(PARTS * 768), keep: new Float32Array(PARTS), most: new Float32Array(PARTS) });
+const emptyTable = () => ({ base: new Float32Array(PARTS * 768), line: new Float32Array(PARTS * 768), keep: new Float32Array(PARTS), most: new Float32Array(PARTS), top: new Float32Array(PARTS * 3) });
 export function tableAt(changes, frame, table = emptyTable()) {
   changes.forEach((list, p) => {
     let i = 0;
@@ -184,7 +193,7 @@ export function tableAt(changes, frame, table = emptyTable()) {
     const [a, b] = [list[i], list[Math.min(i + 1, list.length - 1)]];
     const k = b.frame > a.frame ? Math.min(1, Math.max(0, (frame - a.frame) / (b.frame - a.frame))) : 0;
     for (const name of ['keep', 'most']) table[name][p] = a[name] + (b[name] - a[name]) * k;
-    for (const name of ['base', 'line']) for (let v = 0; v < 768; v += 1) table[name][p * 768 + v] = a[name][v] + (b[name][v] - a[name][v]) * k;
+    for (const [name, many] of [['base', 768], ['line', 768], ['top', 3]]) for (let v = 0; v < many; v += 1) table[name][p * many + v] = a[name][v] + (b[name][v] - a[name][v]) * k;
   });
   return table;
 }
@@ -329,20 +338,24 @@ function openSky(part, width, height) {
 // Now and then the picture model paints the pane of a windscreen as a white board, although the stage leaves the pane out for it. Then what is
 // behind it is taken from the stage, in the colours of this painting: boardIn gives the table for that, or null when the pane is clear.
 const BOARD = 45; // so much brighter than what is behind it, from 0 to 255
+const tableOf = (picture, size) => tableAt(changesOf([{ frame: 0, ...picture }], size), 0);
 function boardIn({ stage, painted, flat }, size) {
   let [n, more] = [0, 0];
   for (let i = 2; i < flat.length; i += 3) if (flat[i] >= GLASS) n += 1;
   if (n < 40) return null;
-  const table = tableAt(changesOf([{ frame: 0, stage, painted, flat }], size), 0);
+  const table = tableOf({ stage, painted, flat }, size);
   const like = recolour(stage, flat, table, size.width);
   for (let i = 0; i < flat.length; i += 3) if (flat[i + 2] >= GLASS) more += bright(painted, i) - bright(like, i);
   return more / n > BOARD ? table : null;
 }
-function seeThrough(painted, stage, flat, table, { width, height }) {
-  // Softly, because the stage lays a fine noise over its pictures, and its colours get livelier here.
+// The stage in the colours of a painting, and softly, because the stage lays a fine noise over its pictures, and its colours get livelier here.
+function likeIt(stage, flat, table, { width, height }) {
   const calmer = new Uint8ClampedArray(stage.length);
   for (let c = 0; c < 3; c += 1) soften(Float32Array.from({ length: width * height }, (_, i) => stage[i * 3 + c]), width, height, 1).forEach((v, i) => { calmer[i * 3 + c] = v; });
-  const like = recolour(calmer, flat, table, width);
+  return recolour(calmer, flat, table, width);
+}
+function seeThrough(painted, stage, flat, table, { width, height }) {
+  const like = likeIt(stage, flat, table, { width, height });
   const glass = Float32Array.from({ length: width * height }, (_, i) => (flat[i * 3 + 2] >= GLASS ? 1 : 0));
   const far = farFrom(glass, width, height);
   // The board may reach a little over the frame around it.
@@ -363,7 +376,7 @@ export async function match({ flat, pictures, width, height }) {
     const flatSmall = partsOf(small, p.frame, SMALL);
     const inner = innerParts(flatSmall, SMALL);
     const [stage, painted] = await Promise.all([read(p.stage, SMALL, 'area'), read(p.painted, SMALL, 'area')]);
-    all.push({ stage: measure(stage, inner), painted: measure(painted, inner), board: boardIn({ stage, painted, flat: flatSmall }, SMALL) });
+    all.push({ stage: measure(stage, inner), painted: measure(painted, inner), board: boardIn({ stage, painted, flat: flatSmall }, SMALL), table: () => tableOf({ stage, painted, flat: flatSmall }, SMALL) });
     sky ??= skyOf(stage, painted, flatSmall, SMALL);
   }
   const changed = [];
@@ -379,6 +392,7 @@ export async function match({ flat, pictures, width, height }) {
     const flatNow = partsOf(large, p.frame, { width, height });
     if (all[n].board) seeThrough(full, rough, flatNow, all[n].board, { width, height });
     const part = Uint8Array.from({ length: width * height }, (_, i) => partOf(flatNow[i * 3], flatNow[i * 3 + 1]));
+    settle(full, { stage: rough, flat: flatNow, width, height, part, faces: FACES, range: { eyes: EYES, brows: BROWS }, like: () => likeIt(rough, flatNow, all[n].table(), { width, height }) });
     const ground = groundIn(flatNow, width, height);
     const plane = (of) => soften(Float32Array.from(part, (n_, i) => (n_ !== SKY && n_ <= GROUND ? ground(i).reduce((sum, [k, much]) => sum + of(gains[k]) * much, 0) : of(gains[n_]))), width, height, SOFT);
     const [times, plus, usual] = [[0, 1, 2].map((c) => plane((g) => g.times[c])), [0, 1, 2].map((c) => plane((g) => g.plus[c])), plane((g) => g.usual)];
@@ -425,12 +439,13 @@ async function* pictures(film, filter, bytes) {
 
 // ---------- What the paintings have more than the stage ----------
 // The colours alone don't bring the light on the grass, the wool of the cap and the folds of a face into the rough film. So the page lays
-// what is left of each painting onto the stage itself, see public/encounter/paint.js. This makes the pictures for it, six times as wide:
+// what is left of each painting onto the stage itself, see public/encounter/paint.js. This makes the pictures for it, eight times as wide:
 // what has to be added, as 128 + half of it; how much this painting is to be trusted at a place; the first one again for the ground, but
 // soft and also behind the things that stand on it; the first one again for the things, but clean up to their edges; that one as if the viewer
-// had no hands and legs; and of these only the fine folds and pores.
+// had no hands and legs; of these only the fine folds and pores; of somebody only what is fine on him; and only what is soft on him, which
+// goes on behind everything that stands in front of him.
 const NOTHING = 128;
-const WIDE = 6;
+const WIDE = 8;
 // A point at the edge of two parts is a mixture of both, and neither the colours nor the painting of one of them are right for it. That
 // leaves a thin dark line around everything, so these points take what is around them.
 export function tidy(picture, flat, width) {
@@ -450,6 +465,27 @@ export function tidy(picture, flat, width) {
   for (const [n, i] of edges.entries()) for (let c = 0; c < 3; c += 1) picture[i * 3 + c] = soft[n * 3 + c];
   return picture;
 }
+// The sun of the stage is harsher than a painted one, and where it grazes a cheek, the skin becomes white. So nobody gets brighter than his
+// painted skin is where the evening light falls onto it, and what would be white takes the gold of that.
+export function golden(picture, flat, { top }, width) {
+  const whose = (i) => { const p = partOf(flat[i * 3], flat[i * 3 + 1]); return p >= FACES[0] && p <= VIEWER[1] ? p : 0; };
+  const many = flat.length / 3;
+  // The light at the edge of a painted cheek may lie on the ear of the stage, so what is beside a point counts too.
+  const beside = [1, 2].flatMap((k) => { const d = Math.max(1, Math.round((k * width) / 190)); return [d, -d, d * width, -d * width]; });
+  for (let i = 0; i < many; i += 1) {
+    const part = whose(i);
+    if (!part || flat[i * 3 + 2] >= EYES[0] / 2) continue;
+    for (let c = 0; c < 3; c += 1) {
+      let most = top[part * 3 + c];
+      if (picture[i * 3 + c] <= most) continue;
+      for (const d of beside) if (i + d >= 0 && i + d < many) most = Math.max(most, top[whose(i + d) * 3 + c] * (whose(i + d) ? 1 : 0));
+      const over = picture[i * 3 + c] - most;
+      if (over > 0) picture[i * 3 + c] = most + GLOW * (1 - Math.exp(-over / GLOW));
+    }
+  }
+  return picture;
+}
+const GLOW = 8; // from 0 to 255, so that it doesn't end in a flat patch
 // Close to the edge of a part a painting may already show its neighbour, or a dark outline. There every part goes on as it is further inside,
 // and what is too narrow for that as it is along its middle. bad: points that never count, wherever they are.
 function filled(planes, part, bad, width, height) {
@@ -473,6 +509,7 @@ function filled(planes, part, bad, width, height) {
         if (!from.length) later.push(i);
         else now.push([i, all.map((p) => from.reduce((sum, j) => sum + p[j], 0) / from.length)]);
       }
+      if (!now.length) return;
       for (const [i, value] of now) { value.forEach((v, c) => { all[c][i] = v; }); known[i] = 1; }
       open = later;
     }
@@ -482,6 +519,9 @@ function filled(planes, part, bad, width, height) {
   for (const i of middle) known[i] = 1;
   open = open.filter((i) => !known[i]);
   grow(24);
+  open = open.filter((i) => bad[i]);
+  grow(Infinity);
+  for (const i of open) for (const p of all) p[i] = 0; // nothing of this part is known
   return all;
 }
 // How far every point is from the nearest one that is in here.
@@ -509,15 +549,15 @@ function farFrom(here, width, height) {
 const OWNERS = [[4, 19, 20], [20, 47, 20], [56, 62, 20]];
 const FACES = [20, 47]; // somebody's own parts, from the skin to the cap
 const GRASS = 0.25;
-const FOLD = 20; // so much darker or lighter than the skin around it is a fold in a hand at most, from 0 to 255
+const FOLD = 20; // so much darker or lighter than what is around it is a fold in a hand or a rib of a cap at most, from 0 to 255
+const ANOTHER = 1.25; // about three and a half times as much red beside the blue, or as little, is never only the light
 const HAIR = 48; // and so far away from the colour of somebody's hair something on his brow is hair at most
 const VIEWER = [48, 55]; // the viewer's own hands, sleeves, legs and shoes
 // The painter never draws a thing exactly where the stage has it. So a bobble that was painted a little to the side leaves a piece of the hill
 // where the stage has its bobble, and it would travel along on it. Such a point looks like what is beside the thing, and not like the thing.
-function strays({ part, wanted, made, width, height }, owners = [...OWNERS, VIEWER]) {
+function strays({ part, wanted, made, width, height }, owners = [...OWNERS, VIEWER], reach = Math.max(2, Math.round(width / 60))) {
   const many = width * height;
   const found = new Float32Array(many);
-  const reach = Math.max(2, Math.round(width / 60));
   for (const [first, last] of owners) {
     const is = (i) => part[i] >= first && part[i] <= last;
     const beside = Float32Array.from({ length: many }, (_, i) => (is(i) ? 0 : 1));
@@ -539,6 +579,27 @@ function strays({ part, wanted, made, width, height }, owners = [...OWNERS, VIEW
   return soften(found, width, height, 1).map((v) => (v > 0.1 ? 1 : 0));
 }
 
+// Light makes a head brighter or darker, and a little warmer or colder. Where there is far less red beside the blue, or far more, something else
+// was painted there: the cap on the tips of the hair, for example. When somebody is far away that can be all of them. It always begins where one
+// part of his head ends and the next one begins, so a badge in the middle of a cap stays. And so does the pattern of a shirt, which is never the
+// one that the stage draws.
+function misplaced({ part, flat, wanted, made, width, height }) {
+  const many = width * height;
+  const warm = (px, i) => Math.log((px[i * 3] + 12) / (px[i * 3 + 2] + 12));
+  const head = Uint8Array.from(part, (p, i) => (p >= FACES[0] && p <= FACES[1] && flat[i * 3 + 2] >= HEAD[0] && flat[i * 3 + 2] <= MOUTH[1] ? p : 0));
+  const other = Uint8Array.from(head, (p, i) => (p && flat[i * 3 + 2] <= HEAD[1] && Math.abs(warm(wanted, i) - warm(made, i)) > ANOTHER ? 1 : 0));
+  const step = Math.max(2, Math.round(width / 144));
+  const found = new Float32Array(many);
+  const next = [];
+  const add = (i) => { if (!found[i]) { found[i] = 1; next.push(i); } };
+  for (let i = step * width; i < many - step * width; i += 1) if (other[i] && [i - step, i + step, i - step * width, i + step * width].some((j) => head[j] && head[j] !== head[i])) add(i);
+  while (next.length) {
+    const i = next.pop();
+    for (const j of [i - 1, i + 1, i - width, i + width]) if (other[j] && head[j] === head[i]) add(j);
+  }
+  return soften(found, width, height, 1).map((v) => (v > 0.4 ? 1 : 0));
+}
+
 async function leftOver({ stage, painted, flat, table, target, width, height }) {
   const size = { width, height };
   const [rough, wanted] = await Promise.all([stage, painted].map((file) => single(['-i', file, '-vf', `scale=${width}:${height}:flags=bicubic+${EXACTLY}`, '-frames:v', '1'])));
@@ -551,6 +612,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
 
   const inner = innerParts(flat, size);
   const stray = strays({ part, wanted, made, width, height });
+  misplaced({ part, flat, wanted, made, width, height }).forEach((v, i) => { if (v) stray[i] = 1; });
   stray.forEach((v, i) => { if (v) inner[i] = 255; });
   const sure = soften(Float32Array.from(inner, (p) => (p === 255 ? 0 : 1)), width, height, 2);
   // Grass moves in the wind, so the painted blades of a meadow only fit in their very moment. The path lies still.
@@ -589,7 +651,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   };
   // What is seen of a thing, stretched like a skin over where it isn't seen: at the edge as it is there, and smooth in between. Worked out
   // for blocks of a few points, because it has no edges of its own.
-  const stretch = (here) => {
+  const stretch = (here, planes = more) => {
     const k = Math.max(2, Math.round(width / 180));
     const [w, h] = [Math.ceil(width / k), Math.ceil(height / k)];
     const [grid, known] = [[0, 1, 2].map(() => new Float32Array(w * h)), new Float32Array(w * h)];
@@ -597,7 +659,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
       if (!(here[i] > 0)) continue;
       const j = Math.floor(Math.floor(i / width) / k) * w + Math.floor((i % width) / k);
       known[j] += here[i];
-      for (let c = 0; c < 3; c += 1) grid[c][j] += more[c][i] * here[i];
+      for (let c = 0; c < 3; c += 1) grid[c][j] += planes[c][i] * here[i];
     }
     let open = [];
     for (let j = 0; j < w * h; j += 1) if (known[j] > 0) for (const plane of grid) plane[j] /= known[j]; else open.push(j);
@@ -637,7 +699,11 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   if (body.includes(1)) {
     const far = farFrom(body, width, height);
     const [from, to, shadow, end] = [9, 26, 150, 200].map((v) => (v * width) / 720);
-    for (let i = 0; i < many; i += 1) near[i] = 1 - eased(far[i], from, to);
+    // A sleeve is painted wider than it is on the stage now and then. What looks like it beside it, and not like what is there, is a bit of it.
+    const beside = (it) => strays({ part: Uint8Array.from(it, (v) => (v ? 0 : 1)), wanted, made, width, height }, [[1, 1]], Math.round(width / 30));
+    const bits = beside(body);
+    const wide = soften(beside(body.map((v, i) => v || bits[i])).map((v, i) => v || bits[i]), width, height, 2);
+    for (let i = 0; i < many; i += 1) near[i] = Math.max(1 - eased(far[i], from, to), Math.min(1, wide[i] * 3));
     // The painter lets a hand throw a shadow onto the door beside it. It would stay there when the hand is gone, so what is darker close to
     // the hand than everywhere else on the same thing gets as bright as there.
     for (const kind of kindsWhere((i) => !body[i] && far[i] < end)) {
@@ -708,23 +774,31 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   }
   // Without the viewer: what is behind a hand goes on as it is around it.
   const around = near.some((v) => v > 0) && stretch(Float32Array.from({ length: many }, (_, i) => (part[i] > GROUND && near[i] < 0.02 ? Math.max(0.02, sure[i]) : 0)));
+  const whole = plain.map((plane, c) => plane.map((v, i) => { const own = part[i] !== SKY ? v : 0; return around && near[i] > 0 ? own + (around[c][i] - own) * near[i] : own; }));
   // Of the viewer's own body only the fine folds and pores, without the light that lay on it then. They are no wider than a few points, and
   // they only make the skin a little darker or lighter. Its colour stays, or a finger that was lit from the side glows red and green later.
-  const fine = clean.map(() => new Float32Array(many));
+  // And of somebody only the wool, the hair and the freckles: the light on him belongs to how he was turned then, and it would travel along
+  // on his cap when he looks up.
   const lightOf = (at) => [54, 183, 19].reduce((sum, k, c) => sum + (k * at(c)) / 256, 0);
-  for (const kind of kindsWhere((i) => body[i])) {
-    const it = Float32Array.from(part, (p) => (p === kind ? 1 : 0));
-    const reach = Math.max(1, Math.round(width / 180));
-    const share = soften(Float32Array.from(it), width, height, reach);
-    const light = Float32Array.from(it, (v, i) => (v ? lightOf((c) => clean[c][i]) : 0));
-    const shades = soften(Float32Array.from(light), width, height, reach);
-    for (let i = 0; i < many; i += 1) {
-      if (!it[i]) continue;
-      const fold = FOLD * Math.tanh((light[i] - shades[i] / share[i]) / FOLD);
-      const skin = Math.max(8, lightOf((c) => made[i * 3 + c]));
-      for (let c = 0; c < 3; c += 1) fine[c][i] = (fold * made[i * 3 + c]) / skin;
+  const foldsOf = (planes, [first, last], reach) => {
+    const [folds, soft_] = [0, 1].map(() => planes.map(() => new Float32Array(many)));
+    for (const kind of kindsWhere((i) => part[i] >= first && part[i] <= last)) {
+      const it = Float32Array.from(part, (p) => (p === kind ? 1 : 0));
+      const even = evenly(planes, it, Math.max(1, Math.round(reach)));
+      for (let i = 0; i < many; i += 1) {
+        if (!it[i]) continue;
+        const fold = FOLD * Math.tanh(lightOf((c) => planes[c][i] - even[c][i]) / FOLD);
+        const skin = Math.max(8, lightOf((c) => made[i * 3 + c]));
+        for (let c = 0; c < 3; c += 1) [folds[c][i], soft_[c][i]] = [(fold * made[i * 3 + c]) / skin, even[c][i]];
+      }
     }
-  }
+    return [folds, soft_];
+  };
+  const [[fine], [texture, shades]] = [foldsOf(clean, VIEWER, width / 180), foldsOf(whole, FACES, width / 48)];
+  // Behind the frame of a window his cap goes on as it is beside it.
+  const him = Float32Array.from(part, (p, i) => (p >= FACES[0] && p <= FACES[1] && open[i] > 0.3 ? 1 : 0));
+  const behindIt = stretch(him, shades);
+  if (behindIt) for (const [c, plane] of shades.entries()) for (let i = 0; i < many; i += 1) if (!him[i]) plane[i] = behindIt[c][i];
   const wide = new Uint8ClampedArray(many * WIDE * 3).fill(NOTHING);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const i = y * width + x;
@@ -738,9 +812,10 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
         wide[at(0) + c] = NOTHING + more[c][i] / 2;
         wide[at(3) + c] = NOTHING + clean[c][i] / 2;
       }
-      const there = part[i] !== SKY ? plain[c][i] : 0;
+      wide[at(4) + c] = NOTHING + whole[c][i] / 2;
       wide[at(5) + c] = NOTHING + (hair[i] ? brows : fine)[c][i] / 2;
-      wide[at(4) + c] = NOTHING + (around && near[i] > 0 ? there + (around[c][i] - there) * near[i] : there) / 2;
+      wide[at(6) + c] = NOTHING + texture[c][i] / 2;
+      wide[at(7) + c] = NOTHING + shades[c][i] / 2;
     }
   }
   await save(wide, target, width * WIDE, height);
@@ -804,6 +879,7 @@ export async function likePainted({ film, flat, more = null, moments, target, wi
         for (let i = 0; i < bytes; i += 1) colours[i] += (on.value[i] - NOTHING) * 2;
         tidy(colours, part, width);
       }
+      golden(colours, part, table, width);
       const made = Buffer.from(colours.buffer);
       if (!out.stdin.write(made)) await Promise.race([new Promise((resolve) => { out.stdin.once('drain', resolve); }), done]);
       frame += 1;

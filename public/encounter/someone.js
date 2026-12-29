@@ -18,7 +18,7 @@ const chance = (n) => {
 export const MOODS = {
   calm: { lid: 0.72, brow: 0, worry: 0, smile: 0, open: 0 },
   tired: { lid: 0.42, brow: -0.1, worry: 0.55, smile: -0.35, open: 0 },
-  sad: { lid: 0.36, brow: 0.05, worry: 1, smile: -0.75, open: 0 },
+  sad: { lid: 0.52, brow: 0.05, worry: 1, smile: -0.75, open: 0 },
   trying: { lid: 0.62, brow: -0.45, worry: 0.1, smile: -0.25, open: 0.04 },
   listening: { lid: 0.78, brow: 0.3, worry: 0.3, smile: -0.1, open: 0 },
   surprised: { lid: 1.12, brow: 1, worry: 0.25, smile: 0.05, open: 0.42 },
@@ -85,6 +85,24 @@ function face(look) {
   map.anisotropy = 8;
   return map;
 }
+
+// The eyes lie in hollows of the face, and the brows on the forehead above them. If they stood out in front, they would sit beside the nose
+// when he is seen from the side, and the picture model would paint them where they belong: further back and higher than they are here.
+const EYE = [0.064, 0.038, -0.121];
+const hollow = (x, y) => 0.021 * ease(1.45 * (1 - Math.hypot((Math.abs(x) - EYE[0] - 0.002) / 0.066, (y - EYE[1] - 0.001) / 0.058)));
+// The head is a ball that is pulled into its shape. faceAt: how far in front its skin is at a place in the face.
+const shaped = (x, y, z) => {
+  const jaw = ease((-y - 0.05) / 0.7);
+  const front = Math.max(0, -z);
+  const wide = 0.172 * (1 + 0.07 * Math.sin(Math.PI * jaw) - 0.12 * jaw ** 3);
+  const [over, up] = [x * wide * (1 - 0.05 * Math.max(0, y)), y * (y > 0 ? 0.185 : 0.2) + 0.004];
+  return [over, up, z * 0.18 * (1 + 0.05 * jaw * front) - 0.012 * front * jaw + (z < 0 ? hollow(over, up) : 0)];
+};
+const faceAt = (x, y) => {
+  const up = (y - 0.004) / (y > 0.004 ? 0.185 : 0.2);
+  const side = x / shaped(1, up, 0)[0];
+  return shaped(side, up, -Math.sqrt(Math.max(0, 1 - up * up - side * side)))[2];
+};
 
 export class Someone {
   constructor(parent, look = {}) {
@@ -159,11 +177,7 @@ export class Someone {
       const uv = g.attributes.uv;
       for (let i = 0; i < p.count; i += 1) {
         const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-        const jaw = ease((-y - 0.05) / 0.7);
-        const front = Math.max(0, -z);
-        const wide = 0.172 * (1 + 0.07 * Math.sin(Math.PI * jaw) - 0.12 * jaw ** 3);
-        const deep = 0.18 * (1 + 0.05 * jaw * front);
-        p.setXYZ(i, x * wide * (1 - 0.05 * Math.max(0, y)), y * (y > 0 ? 0.185 : 0.2) + 0.004, z * deep - 0.012 * front * jaw);
+        p.setXYZ(i, ...shaped(x, y, z));
         const around = Math.atan2(x, -z) / (Math.PI * 2);
         uv.setXY(i, 0.5 + around * -1, 0.5 + Math.asin(clamp(y, -1, 1)) / Math.PI);
       }
@@ -189,7 +203,7 @@ export class Someone {
     const white = new THREE.MeshPhysicalMaterial({ color: '#f1ebe2', roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 });
     this.eyes = [-1, 1].map((s) => {
       const socket = new THREE.Group();
-      socket.position.set(s * 0.064, 0.034, -0.139);
+      socket.position.set(s * EYE[0], EYE[1], EYE[2]);
       socket.rotation.y = -s * 0.16;
       head.add(socket);
       const turn = new THREE.Group();
@@ -209,8 +223,8 @@ export class Someone {
         m.userData.up = up;
         return m;
       };
-      const brow = put(new THREE.CapsuleGeometry(0.0095, 0.056, 6, 14), hair, [0, 0.06, -0.043], socket, [1, 1, 0.8]);
-      brow.rotation.z = Math.PI / 2;
+      const brow = put(new THREE.CapsuleGeometry(0.0095, 0.064, 6, 14), hair, [0, 0.06, -0.029], socket, [1, 1, 0.8]);
+      brow.rotation.set(0, -s * 0.3, Math.PI / 2); // along the forehead
       const eye = { s, socket, turn, upper: lid(true), lower: lid(false), brow, spark };
       socket.traverse((m) => { if (m.isMesh) m.name = 'face'; });
       for (const m of [eye.upper, eye.lower]) m.userData.shuts = true; // what makes an eye look larger or smaller
@@ -221,7 +235,7 @@ export class Someone {
     this.lips = new THREE.Mesh(new THREE.BufferGeometry(), mat('#b3674f', 0.55, { name: 'bare skin' }));
     this.lips.castShadow = false;
     this.lips.name = 'face'; // what looks different from one moment to the next, see paint.js
-    this.inside = put(ball(1, 20), mat('#2a0c0a', 0.9), [0, -0.098, -0.165], head, [0.03, 0.01, 0.02]);
+    this.inside = put(ball(1, 20), mat('#2a0c0a', 0.9), [0, -0.098, faceAt(0, -0.098) + 0.003], head, [0.03, 0.01, 0.02]);
     this.inside.castShadow = false;
     this.inside.name = 'face';
     for (const m of [this.lips, this.inside]) m.userData.mouth = true;
@@ -311,8 +325,7 @@ export class Someone {
         const wide = 0.047 + 0.012 * Math.max(0, smile) - 0.012 * open;
         const x = u * wide;
         const y = -0.1 + smile * 0.02 * (u * u - 0.35) + (low ? -1 : 1) * open * 0.034 * (1 - u * u);
-        const z = -0.1845 + 0.0205 * u * u + (low ? 0.004 * open : 0);
-        return V(x, y, z);
+        return V(x, y, faceAt(x, y) - 0.003); // on the face, or they stand out from it when he is seen from the side
       });
     const parts = [pts(false), pts(true)].map((p) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p), 24, 0.0062, 8));
     const pos = [];
@@ -331,7 +344,7 @@ export class Someone {
     this.lips.geometry.dispose();
     this.lips.geometry = g;
     this.inside.visible = open > 0.03;
-    this.inside.scale.set(0.043 - 0.01 * open, 0.031 * open + 0.001, 0.016);
+    this.inside.scale.set(0.043 - 0.01 * open, 0.031 * open + 0.001, 0.008);
   }
 
   // Everything about the person at a moment. face: like MOODS. head and eyes: degrees, right and up are more.
@@ -352,9 +365,9 @@ export class Someone {
       e.spark.visible = open > 0.55;
       e.lower.rotation.x = Math.PI - mix(14, 40, clamp(open * 0.95 - 0.38 * Math.max(0, f.smile))) * RAD;
       e.brow.position.y = 0.0555 + 0.012 * f.brow - 0.006 * shut;
-      e.brow.position.z = -0.043 + 0.003 * f.brow;
+      e.brow.position.z = -0.029 + 0.003 * f.brow;
       e.brow.rotation.z = Math.PI / 2 + e.s * (-0.34 * f.worry + 0.1);
-      e.brow.position.x = -e.s * 0.004 * f.worry;
+      e.brow.position.x = e.s * (0.005 - 0.004 * f.worry);
     }
     this.mouth(f.smile, clamp(f.open));
     this.root.updateMatrixWorld(true);
