@@ -95,8 +95,8 @@ const about = (x, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE
 
 // names: which program made it. faces: the direction it looks in the file, in degrees from +z. big: how many units a metre has. twisted: every bone has
 // axes of its own, as in most real files. clips, face, eyes, fingers: whether it has movements, shapes for its face, bones for its eyes and its fingers.
-// picture: the bytes of a PNG that is laid around it.
-export function robot({ names = 'mixamo', faces = 0, big = 1, up = 0, aside = 0, twisted = false, clips = true, face = true, eyes = true, legs = true, fingers = false, picture = null } = {}) {
+// picture: the bytes of a PNG that is laid around it. belly, skull: half as wide as a round belly or a big head, in metres.
+export function robot({ names = 'mixamo', faces = 0, big = 1, up = 0, aside = 0, twisted = false, clips = true, face = true, eyes = true, legs = true, fingers = false, picture = null, belly = 0, skull = 0 } = {}) {
   const w = new Writer();
   const { json } = w;
   const bones = Object.entries(BONES).filter(([bone]) => (eyes || !bone.startsWith('eye')) && (legs || !/thigh|shin|foot|toe/.test(bone)));
@@ -120,6 +120,8 @@ export function robot({ names = 'mixamo', faces = 0, big = 1, up = 0, aside = 0,
     for (const o of [1, -1]) boxes.push([`hand.${o > 0 ? 'L' : 'R'}`, [o * 0.72, 1.42, 0], [o * 0.812, 1.42, 0], 0.03, 0.088, SKIN]);
     for (const [bone, , [x, y, z], [a, b, c]] of FINGERS) boxes.push([bone, [x, y, z], [x + a, y + b, z + c], 0.018, 0.018, bone.startsWith('thumb') ? [0.8, 0.58, 0.44] : SKIN]);
   }
+  if (belly) boxes.push(['spine', [0, 0.85, 0], [0, 1.36, 0], 2 * belly, 1.5 * belly, RED]);
+  if (skull) boxes.push(['head', [0, 1.52, 0], [0, 1.52 + 1.7 * skull, 0], 2 * skull, 1.5 * skull, SKIN]);
   const parts = boxes.map(boxAt);
   const primitive = (list, targets) => {
     const [positions, normals, tied, weights, index, colours, places] = [[], [], [], [], [], [], []];
