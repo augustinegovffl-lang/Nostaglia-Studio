@@ -16,7 +16,7 @@ export const baseOf = (project, scene) => (USES_BASE.includes(scene.start) ? med
 
 // A photo of a real person is only ever zoomed. The face finder also finds faces of made-up characters, so somebody can say that
 // nobody in the picture is real.
-export const showsSomebodyReal = (project, scene) => { const base = baseOf(project, scene); return !!base?.face && !base.made; };
+export const showsSomebodyReal = (project, scene) => [baseOf(project, scene), scene.end === 'mine' && mediaOf(project, scene.id).goal].some((b) => b?.face && !b.made);
 
 // The characters and things in a scene, the main character first: the chosen one, and everything else that its text names.
 export function castOf(project, scene) {

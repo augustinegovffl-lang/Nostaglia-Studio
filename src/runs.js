@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
-import { canCopyFour, canEndOnPicture, canFollow, CLIP_SIZES, clipGraph, followGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
+import { canCopyFour, canEndOnPicture, canFollow, CLIP_SIZES, clipGraph, followGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage, framesFor } from './comfy.js';
 import { onlyBeginning, TEST_SECONDS } from './beginning.js';
 import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, logSize, ownsComfy, stepsDone, stopComfy, workClock } from './local.js';
@@ -18,6 +18,9 @@ import { filmRate, smoothInPlace } from './smooth.js';
 import { canMeasure, measure as measureScenes } from './sight/index.js';
 import { toolsHere } from './sight/tools.js';
 import { keepSizes, measureSizes } from './sizes.js';
+import { drawGuide, WAYS, whyNotGuide } from './guide.js';
+import { compareMotion, readMotion } from './motions.js';
+import { keepWorked } from './motions-worked.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isComposite, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
 import { paceStory, storyTemplate, templateCast } from './stories.js';
@@ -53,7 +56,7 @@ import { readDirection, reactionAt } from '../public/scene-words.js';
 import { inWords } from '../public/review-words.js';
 import { canListen, dressClip, hear, listen, ownKey } from './own.js';
 import { canPerform, perform as sayWith } from './elevenlabs.js';
-import { bringAddon, megabytes } from './encounter/addons.js';
+import { bringAddon, megabytes, addonFile } from './encounter/addons.js';
 import { checkMeeting, filmMeeting, missingPictures, paintMeeting, SIZES, soundMeeting } from './encounter/film.js';
 import { onlyWords } from './encounter/sound.js';
 import { piecesOf } from './encounter/story.js';
@@ -332,7 +335,7 @@ export async function restEyes(on) {
   else lookSoon();
 }
 
-const check = (run) => () => {
+export const check = (run) => () => {
   if (run.stopping) throw new Stopped();
 };
 
@@ -990,7 +993,7 @@ function standsStill({ graph }) {
 
 // Run one ComfyUI job. If the engine crashed or hangs and this app runs it, start it again and retry once. risky: a job that this Mac may be
 // too small for. It has only one try, and that many seconds.
-async function generate(run, build, target, { risky = null } = {}) {
+export async function generate(run, build, target, { risky = null } = {}) {
   for (let attempt = 0; ; attempt += 1) {
     check(run)();
     if (!(await comfyRunning())) run.step = 'Starting the AI engine';
@@ -1415,6 +1418,10 @@ async function makeClip(run, sceneId) {
   change(run, (p) => { const m = p.media?.[sceneId]; if (m?.clips.some((v) => v.file === best.file)) { m.clip = best.file; m.clips.find((v) => v.file === best.file).tries = TRIES; } });
 }
 async function filmClip(run, sceneId, fault, n) {
+  const now = store.getProject(run.projectId);
+  const older = run.again && mediaOf(now, sceneId).clips.find((v) => v.file === run.again); // made once more, exactly as it was
+  const guide = isScenes(now.options) && (older ? older.guide : now.scenes[position(now, sceneId)].guide);
+  if (guide && WAYS[guide.way].film) return filmGuided(run, sceneId, guide, older?.made.seed);
   const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
   const target = path.join(mediaDir(run.projectId), file);
   const started = Date.now();
@@ -1473,6 +1480,55 @@ async function filmClip(run, sceneId, fault, n) {
     else fs.rmSync(target, { force: true });
   });
   return there ? { file, faults: seen ? hardFaults(clipProblems(seen, { seconds: size.seconds }), size.seconds) : [] } : null;
+}
+
+// A scene that follows a movement, see src/guide.js. Afterwards it is measured whether it really did.
+async function filmGuided(run, sceneId, guide, again) {
+  const why = whyNotGuide(guide);
+  if (why) throw new Error(why);
+  const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
+  const at = (f) => path.join(mediaDir(run.projectId), f);
+  const project = store.getProject(run.projectId);
+  const scene = project.scenes[position(project, sceneId)];
+  const ends = clipEnds(project, scene);
+  if (!ends) throw new Error('This scene carries on from the one before, so that one has to move first.');
+  const picture = currentPicture(project, scene);
+  const key = clipKey(scene, project.options, ends.start, ends.next);
+  const frames = framesFor(scene.durationSec);
+  const guided = `guide-${shortId(sceneId)}.mp4`;
+  const seed = again ?? seedFor(project, scene, mediaOf(project, sceneId).clips.filter((v) => v.key === key).length);
+  const temporary = [guided];
+  try {
+    const made = await follower(run)('Filming the scene along the movement', {
+      id: sceneId, seed, frames, from: [ends.start, ends.next].filter(Boolean),
+      prompt: `${guide.way === 'real' ? '3DREAL. Make it photorealistic. ' : ''}${clipPrompt(scene, project.options)}`,
+      plan: async (size) => {
+        const fit = async (f, name) => { temporary.push(name); await fitPicture(at(f), at(name), size); return at(name); };
+        const first = await fit(ends.start, `first-${shortId(sceneId)}.png`);
+        run.step = 'Drawing the movement';
+        await drawGuide({ picture: first, guide, frames, ...size, target: at(guided) });
+        return { loras: [[addonFile(WAYS[guide.way].addon), 1]], guides: [[at(guided), 1]], pictures: [[first, 0, 1], ...(ends.next ? [[await fit(ends.next, `last-${shortId(sceneId)}.png`), frames - 1, 1]] : [])], before: null, passes: 1 };
+      },
+    }, file);
+    run.step = 'Measuring how well it followed';
+    const [want, is] = await Promise.all([readMotion(at(guided), { faces: false }), readMotion(at(file), { faces: false })]).catch((err) => { console.error(err); return []; });
+    const followed = want && is ? compareMotion(want, is) : null;
+    if (followed) keepWorked({ clip: file, motion: guide.id, way: guide.way, score: followed.camera, much: guide.much, seed });
+    run.step = 'Making the movement smooth';
+    const smooth = await smoothInPlace(at(file), { times: 2 });
+    const seen = await watched(at(file));
+    let there = false;
+    change(run, (p) => {
+      const s = p.scenes.find((x) => x.id === sceneId);
+      there = !!s;
+      if (s?.direct && s.direct.at === null) s.direct.at = reactionAt(scene);
+      if (s) addVersion(p, sceneId, 'clip', { file, key, picture: picture.file, made, seen, smooth, guide, followed }, neededFiles(p));
+      else fs.rmSync(at(file), { force: true });
+    });
+    return there ? { file, faults: seen ? hardFaults(clipProblems(seen, { seconds: scene.durationSec }), scene.durationSec) : [] } : null;
+  } finally {
+    for (const f of temporary) fs.rmSync(at(f), { force: true });
+  }
 }
 
 // ---------- How large this Mac can film ----------
@@ -1733,9 +1789,9 @@ function watchSteps(run, started) {
 }
 const PICTURES_OUT = 60; // turning what the model made into pictures, in seconds
 // In seconds. The first time nobody knows how fast this Mac is.
-const followPatience = (frames, size) => { const usually = frames * usual(followed(size)); return Number.isFinite(usually) ? Math.min(45 * 60, 3 * usually + 180) : 40 * 60; };
+export const followPatience = (frames, size) => { const usually = frames * usual(followed(size)); return Number.isFinite(usually) ? Math.min(45 * 60, 3 * usually + 180) : 40 * 60; };
 // An AI engine that was open before the app was updated doesn't know how to follow a film yet.
-async function engineThatFollows(run) {
+export async function engineThatFollows(run) {
   if (!(await comfyRunning())) run.step = 'Starting the AI engine';
   await ensureComfy(check(run));
   if (await canFollow()) return;

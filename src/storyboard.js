@@ -1,5 +1,6 @@
 // Storyboards: options, validation, prompts for the AI models, and a built-in template
 // for when the local AI writer isn't available. No network.
+import { cleanGuide } from './guide-words.js';
 import crypto from 'node:crypto';
 import { cleanStage } from '../public/stage-words.js';
 import { cleanNotes } from '../public/film/choices.js';
@@ -204,7 +205,7 @@ export function sanitizeScenes(scenes) {
       ...(s?.plan && { plan: cleanPlan(s.plan) }), // its start, action and end, who is in it and where everything is, see src/production
       follows: s?.follows === true, // starts on the last frame of the shot before it, as one long take
       // Only in the scene editor: where the starting picture comes from, and how the scene is acted.
-      ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct) }),
+      ...(s?.start && { start: cleanStart(s.start), follows: s.start === 'follow', direct: cleanDirect(s.direct), ...(cleanGuide(s.guide) && { guide: cleanGuide(s.guide) }), ...(s.end === 'mine' && { end: 'mine' }) }), // guide: the movement that it follows. end: it ends on a picture of its own
       still: s?.still === true, // a picture that the app zooms, instead of a clip
       ...(s?.composite && { composite: cleanScene(s.composite), ...(Number.isFinite(s.sayAt) && { sayAt: clampNum(s.sayAt, 0, 60, 0.5) }) }), // what is put together in it, see public/composite/plan.js, and when its words begin
       // Only when somebody set them: the exact words for the picture model, the seed, and which supplied pictures it copies.
@@ -399,7 +400,7 @@ export const pictureKey = (scene, o, star, uses = [], place = null) => fingerpri
   ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(place ? [{ place }] : [])] : []),
 );
 // next: the picture that the clip ends on, in one long take.
-export const clipKey = (scene, o, pictureFile, next) => fingerprint(pictureFile, ...(next ? [{ next }] : []), scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []), ...(isScenes(o) ? [directKey(scene)] : []));
+export const clipKey = (scene, o, pictureFile, next) => fingerprint(pictureFile, ...(next ? [{ next }] : []), scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []), ...(isScenes(o) ? [directKey(scene)] : []), ...(scene.guide ? [scene.guide] : []));
 
 export const stageKey = (scene, o, cast, seconds) => fingerprint('stage 3', scene.stage, cast, o.look, seconds);
 

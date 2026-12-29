@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { inWords, MISTAKES, mistakesFor, SAID } from '../public/review-words.js';
 import { CLOSENESS } from '../public/film/choices.js';
+import { FOLLOWED } from './motions.js';
 import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
 import { canLook, hintsOf, isForEyes, leftToSee, lookedAt, wasRight } from './eyes.js';
@@ -287,6 +288,8 @@ function measured(project, scene, i) {
   if (other?.ends && scene.plan && before.plan?.place === scene.plan.place && farApart(other, seen)) found.push({ what: 'colourJump', scene: i + 1 });
   // The video model shows many pictures twice. The ones that are missing are drawn right after filming, see src/smooth.js, if that works here.
   if (clip.smooth?.repeated > 3 && !clip.smooth.drawn) checks.push('The movement stutters, because it could not be made smooth on this computer.');
+  const { guide, followed } = clip;
+  if (guide && guide.way !== 'words' && Number.isFinite(followed?.camera) && followed.camera < FOLLOWED) checks.push(`The camera followed the chosen movement only to ${Math.round(followed.camera * 100)} of 100.`);
   return [...checks, ...found.map(inWords)];
 }
 // What only somebody's eyes can judge, as short things to compare with the clip. It comes from the plan of the scene.

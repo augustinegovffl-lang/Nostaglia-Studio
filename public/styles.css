@@ -842,6 +842,35 @@ dialog.card.brush p { margin: 0; }
   .composer { grid-template-columns: minmax(0, 1fr); }
   .composer-left { position: static; }
 }
+
+/* How things move */
+dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
+.move-page h2 { margin: 1.4rem 0 0.4rem; font-size: 1.15rem; }
+.move-page .gap { flex: 1; }
+.move-page .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; margin: 0.6rem 0; }
+.move-page .three h3 { margin: 0 0 0.4rem; font-size: 0.98rem; }
+.move-page small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+.move-film { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 26rem; object-fit: contain; background: #000; border-radius: 8px; }
+.move-film.blank { display: grid; place-items: center; background: var(--blank); color: var(--muted); }
+.move-film.waiting { opacity: 0.6; }
+.move-page .wide { overflow-x: auto; }
+.move-page table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 0.88rem; }
+.move-page :is(th, td) { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.move-page td ul { margin: 0; padding-left: 1rem; }
+.move-page .badge.open { background: var(--blank); color: var(--muted); }
+.move-page .badge.wrong { background: var(--bad-back); color: var(--bad); }
+.stars { display: flex; }
+.star { padding: 0.1rem 0.2rem; border: 0; background: none; color: var(--accent); font-size: 1.15rem; line-height: 1; }
+.star:disabled { color: var(--muted); }
+.motions { display: grid; gap: 0.5rem; }
+.motions .card { margin: 0; padding: 0.6rem 0.8rem; }
+.move-read { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1rem; }
+.end-picture { display: block; width: 8rem; border-radius: 8px; }
+@media (max-width: 720px) { .move-page .three, .move-read { grid-template-columns: minmax(0, 1fr); } }
+.move-page h1 { margin: 0; font-size: 1.3rem; }
+.motions { margin-top: 0.8rem; }
+.fields[hidden] { display: none; }
+
 /* What it can check */
 .tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin: 0.9rem 0 1.6rem; }
 .tools > li { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0.9rem 1rem 1rem; border: 1px solid var(--line); border-radius: 10px; }

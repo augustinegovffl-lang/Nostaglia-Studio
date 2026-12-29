@@ -167,7 +167,7 @@ export const isStill = (project, scene) => !isStage(project.options) && !isCompo
 export function clipEnds(project, scene) {
   const picture = currentPicture(project, scene);
   if (!picture) return null;
-  if (project.options.kind !== 'nostalgia') return { start: picture.file };
+  if (project.options.kind !== 'nostalgia') return { start: picture.file, ...(isScenes(project.options) && scene.end === 'mine' && mediaOf(project, scene.id).goal && { next: mediaOf(project, scene.id).goal.file }) };
   const after = project.scenes[project.scenes.indexOf(scene) + 1];
   const next = after && shotBefore(project, after) === scene ? currentPicture(project, after)?.file : undefined;
   const before = shotBefore(project, scene);
@@ -221,7 +221,7 @@ export function dropUnusedMedia(project, needed = new Set()) {
   const ids = new Set([...project.scenes.map((s) => s.id), ...needed]);
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, ...m.clips.map((v) => ({ file: v.seen?.moments })), m.recording, m.speech, m.take, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, ...m.clips.map((v) => ({ file: v.seen?.moments })), m.recording, m.speech, m.take, m.goal, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];
@@ -239,13 +239,15 @@ export const filmKey = (project, { preview = false } = {}) => (isFilm(project.op
 
 // What the scene editor shows on top of that: the person's own picture, who is copied, and the voice of the line.
 function describeScene(project, scene, url) {
-  const { base } = mediaOf(project, scene.id);
+  const { base, goal } = mediaOf(project, scene.id);
   const voice = currentSpeech(project, scene);
   return {
     base: base ? { url: url({ file: base.whole }), frame: base.frame, face: base.face, made: base.made === true } : null,
     uses: castOf(project, scene).map((u) => ({ name: u.name, pictures: u.pictures.map((file) => url({ file })) })),
     voice: voice && { url: url(voice), seconds: voice.seconds },
     still: isStill(project, scene),
+    goal: goal ? { url: url(goal), face: goal.face, made: goal.made === true } : null,
+    followed: currentClip(project, scene)?.followed ?? null,
   };
 }
 
