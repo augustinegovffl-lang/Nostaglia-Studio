@@ -7,7 +7,7 @@ import { alike, content, howMany, plain, shared } from '../production/words.js';
 import { isNarration, QUESTIONS, realOpenings } from './opening.js';
 import { cleanLines, KINDS, kindOf, VERSION, WHOLE } from './rules.js';
 
-export { KINDS, MOST, VERSION } from './rules.js';
+export { KINDS, MOST, talksIn, VERSION } from './rules.js';
 export { openingPrompt, readOpenings, SHAPES } from './opening.js';
 export { checkTitle } from './title.js';
 export { cutList } from './cuts.js';

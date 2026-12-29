@@ -158,6 +158,8 @@ Every tool was counted before it came in, on 29 December 2026, on another comput
 | Feet that slide | Steps, 331 MB (YOLOX, RTMW) | 82 of 100 at 0.4 body heights a second, 96 at 0.6, 59 at 0.3 | 1 of 58 | 70 clips of people who walk in real films, of which 58 could be followed, and the same ones with a slide put in |
 | Legs that don't take turns | Steps | 17 of 18 | 0 of 23 | Those that are seen from the side, and the same ones with both legs made to move as one |
 
+**Your own characters and things.** When a video uses something out of your library, every scene is laid next to the pictures you gave the app. A thing is also looked for when it has a name that only you know, such as "Betsy" for a van: by what you wrote about it, and first the app makes sure that it can tell it at all. In 12 scenes of an older video it saw all 18 things that were there, and noticed 1 of the 2 scenes where one was missing. A drawn face next to a 3D figure is hard: of 5 scenes with a wrong face the tool was sure about 1, and it called none of 6 right ones wrong. About the others the app says that it can't tell, and Gemma looks too.
+
 A face that is only a little off, Gemma notices better, so there both look. Two tools that find hands were tried as well. They find a hand, but don't notice one finger too many. So hands, strange poses and what a hand really holds stay with you. On new videos all of this will be a little worse than here.
 
 ## The AI Lab
@@ -399,6 +401,7 @@ src/mactest/         The test of this Mac. stations.js: what is tried. second.js
                      index.js: runs it, stops it, goes on. report.js: the file and the text. proof.js: what is proven about each part, and by what
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
+src/expected.js      Who and what should be in a scene, with how they look and the pictures from the library
 src/sight/           What is measured in the scenes: what the numbers mean, and the three free tools that are fetched after a press
 scripts/sight/       The programs that measure: faces and clothes, things, steps
 src/bring.js         Fetches one free file, checks its sum, and goes on where it stopped

@@ -37,6 +37,13 @@ const KINDS = {
     hook: 'We are in the middle of something that somebody did a hundred times.',
     needs: ['seen from the height of a child', 'one exact thing that only somebody who was there knows', 'what is left of it today'],
   },
+  // Somebody's own characters, in the scene editor. The viewer is there and says very little, or nothing at all, so whatever is about words only
+  // counts when there are some.
+  scenes: {
+    shot: [2, 8], words: [1.2, 3.4], first: 4, change: 3, gap: null, still: 0.2,
+    hook: 'The viewer meets somebody, and something about them is already odd or touching.',
+    needs: ['we see who it is, and their face', 'the character reacts to the viewer', 'something small happens between the two', 'at the end something between them is different'],
+  },
   other: { shot: [1.2, 6], words: [1.6, 4], first: 2, change: 3.5, gap: 2.5, still: 0.4, hook: 'Something is odd right away.', needs: ['somebody wants something', 'something stands in the way', 'something is different at the end'] },
 };
 export const rulesFor = (mode) => KINDS[mode] ?? KINDS.other;
@@ -49,6 +56,7 @@ export const LADDER = {
   cartoon: ['This is a story about a little animal and its day.', 'A mouse had a plan for the afternoon.', 'A mouse tried to carry a piano up the stairs on her own.', 'The mouse had five minutes to hide the piano before the owner came home.'],
   cinematic: ['Sometimes life takes us to unexpected places.', 'An old man walked to the station in the evening.', 'Every evening he waited for a train that no longer stopped here.', 'On the last evening, the train that never stopped slowed down.'],
   pov: ['Childhood was a magical time for all of us.', 'We often played outside in the summer.', 'My brother always hid our money in the same broken lamp.', 'The day the lamp broke, we found out who had been paying for everything.'],
+  scenes: ['Hello, it is nice to meet you.', 'I was just on my way home.', 'Hey. Is that my umbrella?', 'Wait. You have been out here all night?'],
   other: ['Let me tell you about something interesting.', 'Something happened at the shop last week.', 'The shop sold one thing only, and nobody knew what it was.', 'The shop opened for eleven minutes, and everybody who went in came out younger.'],
 };
 export const ladderFor = (mode) => LADDER[mode] ?? LADDER.other;

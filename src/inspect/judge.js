@@ -81,12 +81,13 @@ async function yesNo(ask, question) {
 }
 
 // ask(prompt): the answer of the free writer as text. test: a few seconds of a longer story, which has no end yet. feeling: the feeling that
-// it should leave behind, in one word. watch(lines): whether anybody would watch it to the end, see exam.js. only: some of the questions, for
-// whoever counts how good the answers are.
-export async function judgeStory(e, ask, { story = null, test = false, feeling = null, watch = null, check = () => {}, only = ['curious', 'listener', 'ending', 'feeling'] } = {}) {
+// it should leave behind, in one word. watch(lines): whether anybody would watch it to the end, see exam.js. talks: the words are only what
+// the viewer says to somebody in the picture, so nobody can follow the story by hearing them. only: some of the questions, for whoever counts how
+// good the answers are.
+export async function judgeStory(e, ask, { story = null, test = false, feeling = null, watch = null, check = () => {}, talks = false, only = talks ? ['curious', 'feeling'] : ['curious', 'listener', 'ending', 'feeling'] } = {}) {
   const lines = heardLines(e);
   if (!lines.length) return { why: 'Nobody says anything in it, so there was no story to hear.' };
-  const said = { heard: lines };
+  const said = { heard: lines, ...(talks && { why: 'The words are only what the viewer says to somebody. The pictures tell the story, so it is for you to judge.' }) };
 
   // The first line next to four others, from dull to strong.
   const ladder = only.includes('curious') ? ladderFor(e.mode) : [];
@@ -110,7 +111,7 @@ export async function judgeStory(e, ask, { story = null, test = false, feeling =
     said.listener = { answers: heard, of: counts.length, missing: counts.filter(([key]) => !heard[key] || unknown.test(heard[key])).map(([, , , what]) => what), bored: heard.bored };
   } else if (only.includes('listener')) said.why = 'Gemma did not answer the questions about the story.';
   // Of a whole story only. A few seconds of one are a list of pictures for everybody.
-  if (watch && !test && lines.length > 3) said.worth = await watch(lines);
+  if (watch && !test && !talks && lines.length > 3) said.worth = await watch(lines);
 
   if (only.includes('ending') && !test && lines.length > 2) {
     check();

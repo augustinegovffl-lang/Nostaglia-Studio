@@ -16,6 +16,7 @@ export const VERSION = '2026-12-29'; // of these rules. Points of different vers
 // opening  how many seconds the first line may take
 // line     how many seconds one line may take
 // rest     from how many seconds on a silence is too long, see cuts.js
+// talks    nobody narrates: the viewer says a few words to somebody in front of them
 // planned  its stories go through src/production/screenwriter.js, which already says what is wrong with single words
 export const KINDS = {
   town: { name: 'In This Town', pace: [2.6, 3.3], speaks: 3.5, opening: 5, line: 6, rest: 0.45 },
@@ -27,6 +28,8 @@ export const KINDS = {
   custom: { name: 'Custom Creation', pace: [1.1, 3], speaks: 2.7, opening: 5, line: 7, rest: 1, planned: true },
 };
 export const kindOf = (mode) => (Object.hasOwn(KINDS, mode) ? mode : 'custom');
+// Whether the words are only what somebody in the video says to somebody else. Then nobody can follow the story by hearing them.
+export const talksIn = (mode) => KINDS[kindOf(mode)].talks === true;
 
 // From here on a video has a whole story. A shorter piece is an opening, so nobody asks for its ending.
 export const WHOLE = 20;

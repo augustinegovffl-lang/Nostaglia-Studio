@@ -274,12 +274,21 @@ test('each kind of video is measured with its own numbers', () => {
   const slow = video({ shots: [{ from: 0, to: 9, zoom: 1, slide: 0, own: 10, most: 12, flat: 0, sure: 0.9 }], seen: { ...video().seen, cuts: [4.5] }, cuts: [4.5] });
   const pace = (mode) => scoreOf({ ...slow, mode }, findingsIn({ ...slow, mode }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm');
   assert.ok(pace('town').points < pace('cinematic').points, 'what is calm in a film is slow in a town');
+  assert.ok(pace('town').points < pace('scenes').points, 'somebody\'s own characters may take their time');
   assert.equal(scoreOf({ ...slow, mode: 'gaming', oneTake: true }, findingsIn({ ...slow, mode: 'gaming', oneTake: true }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm').of, 0, 'one long take has no cuts to count');
   // Somebody walks up to a camera that stands still: that is seen, although little moves from one picture to the next.
   const take = (more) => { const e = video({ mode: 'gaming', oneTake: true, words: null, speaks: false, captions: false, scenes: [], cuts: [], seen: { ...video().seen, seconds: 5, cuts: [] }, shots: [{ from: 0, to: 5, zoom: 1, slide: 0, own: 5, most: 12, flat: 0.2, sure: 1, ...more }] }); return [e.opening.change, findingsIn(e).hook.items.map((i) => i.text)]; };
   assert.deepEqual(take({ news: 1.42 }), [1.42, []]);
   assert.deepEqual(take({ news: null }), [5, ['Nothing new is seen in the first 5 seconds.']]);
   assert.deepEqual(take({}), take({ news: null }), 'a report from before that was measured keeps what it said');
+});
+
+test('where hardly anybody speaks, a long silence is no fault', () => {
+  const words = [...heard(LINES[0], 0.3, 0.2), ...heard(LINES[1], 6.3, 0.2), ...heard(LINES[2], 12.3, 0.2)];
+  const scenes = video().scenes.map((s, i) => ({ ...s, from: i * 6, to: (i + 1) * 6 }));
+  const rests = (mode) => findingsIn(video({ mode, words, scenes, cuts: [6, 12], seen: { ...video().seen, seconds: 18, cuts: [6, 12] } }), { story: STORY }).timing;
+  assert.match(rests('cartoon').items[0].text, /nobody says anything for/);
+  assert.equal(rests('scenes').state, 'fine');
 });
 
 test('no picture makes up for a story that nobody would watch, but whoever watched it knows better than Gemma', () => {
@@ -355,6 +364,14 @@ test('Gemma only hears what is really said, and everything that is compared is a
   const short = await judgeStory(e, ask(), { test: true });
   assert.deepEqual([short.ending, short.listener.missing], [undefined, []], 'a few seconds of a longer story need no end');
   assert.match((await judgeStory({ ...e, words: [] }, ask())).why, /Nobody says anything/);
+  // Where the viewer only says a few words to somebody in the picture, nobody can follow the story by hearing them. So Gemma is asked how the
+  // first of these words sounds and what is left of it, and says nothing about the story.
+  questions.length = 0;
+  const met = await judgeStory({ ...e, mode: 'scenes' }, ask(), { feeling: 'funny', talks: true, watch: () => assert.fail('nobody can say that from a few words') });
+  assert.deepEqual([met.listener, met.ending, met.worth, met.curious.of, met.feeling.same], [undefined, undefined, undefined, 4, true]);
+  assert.ok(questions.length && !questions.some((q) => /with a few words each|Is something different|just stop in the middle/.test(q.system)));
+  const report = findingsIn({ ...e, mode: 'scenes' }, { story: met });
+  assert.deepEqual([report.story.state, report.ending.state, report.story.how], ['open', 'open', met.why]);
   assert.deepEqual([sameFeeling('amused', 'funny'), sameFeeling('scared', 'warm and tender'), sameFeeling('purple', 'warm')], [true, false, null]);
 });
 

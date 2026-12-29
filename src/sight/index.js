@@ -59,15 +59,18 @@ export function readNumbers(numbers, { who = numbers?.who ?? 'the character', th
   const Who = `${who[0].toUpperCase()}${who.slice(1)}`; // at the beginning of a sentence
   const say = (what, state, text, { at = null, value = null, by = null, since = null, name } = {}) => said.push({ what, state, at, value, text, by, since, ...(name && { name }) });
   if (faces?.face !== undefined && faces.face !== null) {
-    const { face, looks, first, usual } = faces;
-    const other = looks !== null && looks !== undefined && face + looks < LIMITS.other;
+    const { face, looks, first, usual, fits } = faces;
+    const far = looks !== null && looks !== undefined && face + looks < LIMITS.other;
+    // A picture that somebody gave of their own character may be a drawing, and the video shows a 3D figure. Then every scene is far from it. So that
+    // only counts when another scene of the video does look like the picture.
+    const other = far && (!numbers.given || fits >= LIMITS.other);
     const less = usual >= LIMITS.usual && face < usual - LIMITS.less;
     // A scene that begins with the right face goes wrong while it moves, so the picture that it began with is not to blame.
     const since = first !== null && first !== undefined ? (first > face + 0.15 ? 'later' : 'start') : null;
     if (other || less) say('face', 'found', other ? `${Who} looks like somebody else here.` : `${Who} looks less like themselves here than in the other scenes.`, { value: face, by: other ? 'other' : 'less', since });
     else {
       const right = face >= LIMITS.same || (usual >= LIMITS.usual && face >= usual - LIMITS.less / 2);
-      say('face', right ? 'ok' : 'unsure', right ? `${Who} has their own face.` : `The face of ${who} was seen too little, or from a side that says too little.`, { value: face });
+      say('face', right ? 'ok' : 'unsure', right ? `${Who} has their own face.` : far ? `${Who} looks different here than in your picture. The app can't tell whether that is another face, or only another way of drawing it.` : `The face of ${who} was seen too little, or from a side that says too little.`, { value: face });
     }
   } else if (numbers.by?.includes('faces') && numbers.model) say('face', 'unsure', `${Who} never looks into the camera long enough to compare the face.`);
   if (faces?.stays) {
@@ -98,7 +101,8 @@ export function readNumbers(numbers, { who = numbers?.who ?? 'the character', th
 }
 
 // ---------- Measuring ----------
-// clips: [{ id, file, still, seconds, model, things, feet }], see scripts/sight/measure.py. model: the clean picture of the only person in it.
+// clips: [{ id, file, still, seconds, model, things, feet }], see scripts/sight/measure.py. model: the clean picture of the only person in it, or
+// all pictures that somebody gave of their own character (given). own: what is known about things out of somebody's own library, see expected.js.
 // feet: whether somebody may walk in it. only: a clip that is only there so that others can be compared with it. The scenes of one video come
 // together, because a face is compared with the other scenes too.
 // told(id, numbers): called when everything about a clip is known. Its numbers say in "by" which tools were used.
@@ -106,9 +110,9 @@ export function measure(clips, { onChild = () => {}, told = () => {}, onPart = (
   const tools = toolsHere();
   const parts = (c) => ['faces', ...(tools.includes('things') && c.things?.length && !c.only ? ['things'] : []), ...(tools.includes('body') && c.feet && !c.still && !c.only ? ['body'] : [])];
   const waits = new Map(clips.map((c) => [c.id, new Set(parts(c))]));
-  const numbers = new Map(clips.map((c) => [c.id, { by: tools, model: !!c.model }]));
+  const numbers = new Map(clips.map((c) => [c.id, { by: tools, model: !!c.model, ...(c.given && { given: true }) }]));
   const job = {
-    ffmpeg: FFMPEG(), finder: FINDER, ...filesHere(), moments: MOMENTS, cores: Math.max(1, os.availableParallelism() - 2),
+    ffmpeg: FFMPEG(), finder: FINDER, ...filesHere(), moments: MOMENTS, cores: Math.max(1, os.availableParallelism() - 2), own: Object.assign({}, ...clips.map((c) => c.own ?? {})),
     clips: clips.map((c) => ({ id: c.id, file: path.resolve(c.file), still: !!c.still, seconds: c.seconds ?? null, model: c.model ?? null, things: c.only ? [] : c.things ?? [], feet: !!c.feet && !c.only })),
   };
   return new Promise((resolve, reject) => {
@@ -121,7 +125,8 @@ export function measure(clips, { onChild = () => {}, told = () => {}, onPart = (
       if (!clip) return;
       const all = numbers.get(id);
       if (failed) { all.failed = { ...all.failed, [part]: failed }; console.error(`${part}: ${failed}`); }
-      else all[part] = part === 'things' ? Object.fromEntries(clip.things.map((name, i) => [name, now.found[i]])) : now;
+      // Null: the tool doesn't know the words for it, so it has nothing to say.
+      else all[part] = part === 'things' ? Object.fromEntries(clip.things.map((name, i) => [name, now.found[i]]).filter(([, found]) => found)) : now;
       onPart(id, part);
       waits.get(id).delete(part);
       if (!waits.get(id).size) told(id, all);
@@ -144,12 +149,13 @@ export function measure(clips, { onChild = () => {}, told = () => {}, onPart = (
 }
 
 // One clip on its own, for whoever has just made it. Gives what readNumbers gives, or null when nothing here can measure.
-//   file, seconds   the clip        still   it is a single picture        model   the clean picture of the only person in it
+//   file, seconds   the clip        still   it is a single picture        model   the clean picture of the only person in it, or several
+//   given   whether somebody gave that picture themselves, so that it may be drawn in another way than the clip
 //   who     their name              things  the names of what should be there, at most a few     feet   whether somebody may walk in it
 //   others  more clips or pictures with the same person, [{ file, seconds, still }], so that there is more to compare the face with
-export async function measureClip({ file, seconds = null, still = false, model = null, who, things = [], feet = !still, others = [] }, { onChild } = {}) {
+export async function measureClip({ file, seconds = null, still = false, model = null, given = false, who, things = [], feet = !still, others = [] }, { onChild } = {}) {
   if (!canMeasure()) return null;
-  const clips = [{ id: 'clip', file, seconds, still, model, things, feet }, ...others.map((o, i) => ({ ...o, id: `other ${i}`, model, only: true }))];
+  const clips = [{ id: 'clip', file, seconds, still, model, given, things, feet }, ...others.map((o, i) => ({ ...o, id: `other ${i}`, model, given, only: true }))];
   const numbers = (await measure(clips, { onChild })).get('clip');
   return readNumbers(numbers, { who, things });
 }

@@ -20,6 +20,11 @@ if known.get("then"):
 with open(sys.argv[1] + ".job", "a") as f:
     f.write(json.dumps({**job, "there": [size(p) for look in job["looks"] for p in look["pictures"]]}) + "\n")
 for look in job["looks"]:
+    # Somebody's own thing in its own picture. "own" in the answers: {the question: what it says}.
+    if look["id"].startswith("own "):
+        for ask in look["asks"]:
+            print(json.dumps({"look": look["id"], "ask": ask["id"], "answer": known.get("own", {}).get(ask["text"], "Yes."), "sure": {}, "seconds": 1.5}), flush=True)
+        continue
     n = int(look["id"].split(" ")[0])
     if n == known.get("stops"):
         time.sleep(60)

@@ -16,6 +16,7 @@ import { FOLLOWED } from './motions.js';
 import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
 import { canLook, hintsOf, isForEyes, leftToSee, lookedAt, wasRight } from './eyes.js';
+import { expectedIn } from './expected.js';
 import { canMeasure } from './sight/index.js';
 import { quiet } from './film.js';
 import { inWords as soundsInWords, recordingsFor, soundsIn } from './heard.js';
@@ -293,7 +294,7 @@ function measured(project, scene, i) {
 // What only somebody's eyes can judge, as short things to compare with the clip. It comes from the plan of the scene.
 function lookClosely(project, scene, i) {
   const { plan } = scene;
-  if (!plan) return [];
+  if (!plan) return ownClosely(project, scene);
   const before = project.scenes[i - 1]?.plan;
   const moves = !!clipOf(project, scene); // a painted picture shows only how the scene begins
   return [
@@ -304,12 +305,24 @@ function lookClosely(project, scene, i) {
     ...(moves ? risksOf(plan.action) : []).slice(0, 1).map((why) => `Look twice, because ${why}.`),
   ].filter(Boolean);
 }
+// Whoever and whatever of somebody's own library is in a scene.
+const ownIn = (project, scene) => (project.options.kind === 'nostalgia' ? usedIn(project, scene) : isScenes(project.options) ? castOf(project, scene) : []);
+// The same for a scene without a plan, in which somebody's own characters are.
+function ownClosely(project, scene) {
+  const own = ownIn(project, scene).filter((u) => !['place', 'style'].includes(u.type)).map((u) => u.name);
+  if (!own.length) return [];
+  const { people } = expectedIn(project, scene);
+  return [
+    people && (people.length ? `${onceEach(people.map((p) => p.name)).replace(/\.$/, '')}, and nobody else.` : 'Nobody is in it.'),
+    `${sentence(list(own)).replace(/\.$/, '')} ${own.length > 1 ? 'look' : 'looks'} the same as in your ${own.length > 1 ? 'pictures' : 'picture'}.`,
+  ].filter(Boolean);
+}
 // The pictures that a scene should look like: its star or its hero, its other characters and its place.
 function likeWhat(project, scene, url) {
   if (isStage(project.options)) return [];
   const text = ` ${(scene.visual ?? '').toLowerCase()} `;
   const star = currentStar(project);
-  const own = project.options.kind === 'nostalgia' ? usedIn(project, scene) : isScenes(project.options) ? castOf(project, scene) : [];
+  const own = ownIn(project, scene);
   return [
     ...(star ? [{ name: 'Your star', kind: 'character', url: url(star.file) }] : []),
     ...own.filter((u) => u.pictures?.length && u.type !== 'style').map((u) => ({ name: u.name, kind: u.type, url: url(u.pictures[0]) })),

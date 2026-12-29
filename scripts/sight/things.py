@@ -9,6 +9,7 @@ import numpy as np
 from pictures import network, pictures
 
 SIZE, MOST = 960, 16  # what the network takes: the size of a picture, and how many pieces a name may have
+KNOWS = 0.3  # how well the words for somebody's own thing have to fit somewhere, before it counts that they don't fit in a scene
 PIECES = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d|[^\W\d_]+|\d|[^\s\w]+|_+", re.I)
 
 
@@ -65,11 +66,38 @@ class Things:
         return found
 
 
-def look(finder, ffmpeg, scene, moments):
-    """For every name how well it fits in each of the moments of the scene: [[0.71, 0.65, 0.12], ...]."""
-    found = [[] for _ in scene["things"]]
-    for share in [None] if scene.get("still") else moments:
-        for _, image in pictures(ffmpeg, scene["file"], at=None if share is None else scene["seconds"] * share):
-            for i, (fits, _) in enumerate(finder.find(image, scene["things"])):
-                found[i].append(round(fits, 3))
-    return found
+def look(finder, ffmpeg, clips, moments, own):
+    """Goes through all clips and gives (id, {"found": for every name how well it fits in each of the moments, [[0.71, 0.65, 0.12], ...]}).
+
+    own: {name: {"says": words for it, "picture": what somebody gave of it, "seen": how well it fitted in other scenes of the video before}}, for things
+    that somebody named themselves. Nobody else may know that name, and the picture may be an icon that the network doesn't know. So such a thing
+    only counts when it was found somewhere: in its own picture or in any scene. Otherwise there is None in its place."""
+    def through(clip):
+        says = [own[name]["says"] if name in own else [name] for name in clip["things"]]
+        found = [[] for _ in says]
+        for share in [None] if clip.get("still") else moments:
+            for _, image in pictures(ffmpeg, clip["file"], at=None if share is None else clip["seconds"] * share):
+                fits = iter([much for much, _ in finder.find(image, [w for words in says for w in words])])
+                for i, words in enumerate(says):
+                    found[i].append(round(max(next(fits) for _ in words), 3))
+        return found
+
+    waiting, known = [], {name: o.get("seen") or 0 for name, o in own.items()}
+    for clip in clips:
+        try:
+            found = through(clip)
+        except Exception as err:
+            yield clip["id"], {"failed": str(err)[:300]}
+            continue
+        for name, those in zip(clip["things"], found):
+            if name in known:
+                known[name] = max([known[name], *those])
+        if any(name in own for name in clip["things"]):
+            waiting.append((clip, found))
+        else:
+            yield clip["id"], {"found": found}
+    for name in {name for clip, _ in waiting for name in clip["things"] if name in own and known[name] < KNOWS}:
+        for _, image in pictures(ffmpeg, own[name]["picture"]):
+            known[name] = max([known[name], *(much for much, _ in finder.find(image, own[name]["says"]))])
+    for clip, found in waiting:
+        yield clip["id"], {"found": [those if known.get(name, 1) >= KNOWS else None for name, those in zip(clip["things"], found)]}
