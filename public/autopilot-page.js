@@ -140,7 +140,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   ].filter(Boolean));
 
   // ---------- Now: the side ----------
-  const side = part({ class: 'pilot-side' }, (mac, budget, made, daily, mode) => [
+  const side = part({ class: 'pilot-side' }, (mac, budget, made, daily, mode, allowed, credits) => [
     el('h3', { textContent: 'Today' }),
     hint(mode === 'manual' ? 'In Manual mode it makes only what you ask for.' : `${made} of at most ${many(daily, 'piece')} made.`),
     el('h3', { textContent: 'This Mac' }),
@@ -152,7 +152,12 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     el('h3', { textContent: 'Money this month' }),
     hint(budget.most ? `${dollars(budget.dollars)} of at most ${dollars(budget.most)}.` : `${dollars(budget.dollars)}. Nothing that costs money is allowed.`),
     budget.credits ? hint(`${budget.credits.toLocaleString('en-US')} credits of your ElevenLabs plan.`) : null,
-  ]);
+    // What it starts by itself only takes the better voice when somebody has allowed it, so it asks where that can be seen.
+    ...(mode === 'manual' || !budget.voice.ready ? [] : allowed ? [hint('What it starts by itself speaks with the voices of your ElevenLabs plan, never for money.')] : [
+      hint(`What it starts by itself speaks with the free voice. A voice of your ElevenLabs plan takes about ${credits} credits a video${budget.voice.left ? `. The plan has ${budget.voice.left.toLocaleString('en-US')} left` : ''}, and money is never used.`),
+      button('Let it use the voices of my plan', act('/settings', { voice: true }), { class: 'text' }),
+    ]),
+  ].filter(Boolean));
   const log = part({ class: 'pilot-log' }, (events, only, all) => {
     const some = events.filter((e) => !only || ['warn', 'bad'].includes(e.level));
     return [
@@ -304,7 +309,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && j.id !== working?.id).map(({ id, title, state, note, left }) => ({ id, title, state, note, left: roughly(left) })));
       kind ??= data.kinds[0].id; make.show(data.kinds, s.long ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks });
       const round = (n) => (n ? Math.round(n / 2 ** 30) * 2 ** 30 : n);
-      side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode);
+      side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode, s.voice, creditsFor(s.long ? s.seconds : 8));
       log.show(data.events, problems, allEvents);
     } else if (tab === 'settings') { settings.show(s, data.kinds, data.budget); settings.node.hidden = false; } else {
       const fresh = done.map((d) => d.id).join();
