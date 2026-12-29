@@ -89,7 +89,7 @@ const STEPS = { words: 'planning the scene in other words', picture: 'painting t
 
 // ---------- Which story somebody would make ----------
 // Of the few stories that are written for one video, Gemma chooses one. How often a person who read them all made the same one: { of, same }.
-// Not when they went back to a story that they had sent back before, see earlierOf in making.js.
+// Not when they went back to a story that they had sent back before, see src/earlier.js.
 export function sameStories() {
   if (!isThere()) return { of: 0, same: 0 };
   const took = all('SELECT id, wants FROM jobs').filter(({ wants }) => (wants?.wishes ?? []).some((w) => w.step === 'story' && w.by === 'person' && w.pick < 100)).map((j) => j.id);

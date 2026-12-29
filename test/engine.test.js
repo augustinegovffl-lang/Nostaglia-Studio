@@ -16,9 +16,10 @@ process.env.COMFY_URL = `http://127.0.0.1:${port}`;
 process.env.NOSTALGIA_POLL_MS = '20';
 // Crashes on the first picture, makes the second, and never finishes a clip.
 fs.writeFileSync(path.join(dir, 'NostalgiaLocal/ComfyUI/main.py'), `
-import base64, json, os, sys
+import base64, json, os, subprocess, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 open("starts", "a").write("x")
+open("helper", "w").write(str(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", os.getcwd() + "/custom_nodes/painter.py"]).pid)) # the picture model runs in a program of its own
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 clip = False
 class H(BaseHTTPRequestHandler):
@@ -42,7 +43,7 @@ HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), H).serve_
 const store = await import('../src/storage.js');
 const { generateStoryboard, sanitizeOptions } = await import('../src/storyboard.js');
 const { listRuns, startRun, stopRun } = await import('../src/runs.js');
-const { comfyRunning, stopComfy } = await import('../src/local.js');
+const { comfyRunning, endLeftovers, ensureComfy, leftBehind, stopComfy } = await import('../src/local.js');
 test.after(stopComfy);
 
 const until = async (check) => {
@@ -70,12 +71,49 @@ test('a clip is not slow because the Mac slept in the middle of it', async () =>
   }
 });
 
+const kit = (name) => fs.readFileSync(path.join(dir, 'NostalgiaLocal/ComfyUI', name), 'utf8');
+const alive = (pid) => { try { process.kill(pid, 0); return process.platform !== 'linux' || !/ Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch (err) { return !['ESRCH', 'ENOENT'].includes(err.code); } };
+
 test('starts the engine, retries after a crash, and stops during a clip', async () => {
   const project = store.saveProject({ id: store.newId(), title: 't', idea: 'fort', options: sanitizeOptions(), scenes: generateStoryboard('fort', 1) });
   startRun(project.id, { kind: 'video' });
+  await until(() => listRuns()[0].step.startsWith('Making the first') || fs.existsSync(path.join(dir, 'NostalgiaLocal/ComfyUI/helper')));
+  const first = Number(kit('helper'));
   await until(() => listRuns()[0].step.startsWith('Making clip'));
+  assert.notEqual(Number(kit('helper')), first);
+  assert.ok(!alive(first), 'what the engine that fell over had started is gone, too');
   assert.equal(fs.readFileSync(path.join(dir, 'NostalgiaLocal/ComfyUI/starts'), 'utf8'), 'xx', 'started again once');
   stopRun(project.id);
   await until(() => listRuns()[0].status === 'stopped');
   await until(async () => !(await comfyRunning()));
+});
+
+test('an engine that stands still is started again, and nothing that it started stays behind', async () => {
+  await until(() => !alive(Number(kit('helper'))));
+  process.env.NOSTALGIA_PATIENCE_MINUTES = '0.02';
+  const project = store.saveProject({ id: store.newId(), title: 't', idea: 'fort', options: sanitizeOptions(), scenes: generateStoryboard('fort', 1) });
+  startRun(project.id, { kind: 'video' });
+  const mine = () => listRuns().find((r) => r.projectId === project.id);
+  await until(() => mine().status === 'failed');
+  delete process.env.NOSTALGIA_PATIENCE_MINUTES;
+  assert.match(mine().error, /did not get any further, not even after it was started again/);
+  assert.equal(kit('starts'), 'xxxx', 'once for the picture, and once more for the clip that did not end');
+  assert.ok(alive(Number(kit('helper'))));
+  await stopComfy();
+  await until(() => !alive(Number(kit('helper'))));
+  assert.ok(!leftBehind());
+});
+
+test('an app that was ended hard leaves its engine behind, and the next one ends it before anything else', async () => {
+  await ensureComfy();
+  const pid = Number(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'comfyui.pid'), 'utf8'));
+  assert.ok(alive(pid) && alive(Number(kit('helper'))));
+  assert.ok(leftBehind());
+  await endLeftovers();
+  await until(() => !alive(pid) && !alive(Number(kit('helper'))));
+  assert.ok(!leftBehind());
+  // Another program that has the same number by chance is left alone.
+  fs.writeFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'comfyui.pid'), String(process.pid));
+  await endLeftovers();
+  assert.ok(!leftBehind());
 });

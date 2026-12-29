@@ -40,6 +40,8 @@ PYTHONPATH="${modules}" exec python3 "$@"
   make(say, `#!/bin/sh
 if [ "$2" = "?" ]; then echo "Samantha            en_US    # Hello"; echo "Thomas              fr_FR    # Bonjour"; exit; fi
 while [ "$1" != "-o" ]; do shift; done
+fails=$(cat "${path.join(modules, 'hoarse.txt')}" 2>/dev/null || echo 0)
+if [ "$fails" -gt 0 ]; then echo $((fails - 1)) > "${path.join(modules, 'hoarse.txt')}"; echo "Speaking failed" >&2; exit 1; fi
 exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$2"
 `, 0o755);
   process.env.NOSTALGIA_LOCAL_DIR = local;
@@ -48,6 +50,7 @@ exec ffmpeg -y -v error -f lavfi -i "sine=frequency=300:duration=2.4" -f aiff "$
   return {
     setAnswer: (text) => fs.writeFileSync(path.join(modules, 'answer.txt'), text),
     fallOver: (times) => fs.writeFileSync(path.join(modules, 'falls.txt'), String(times)),
+    hoarse: (times) => fs.writeFileSync(path.join(modules, 'hoarse.txt'), String(times)), // so many lines can't be said
     // scenes: for every scene that is looked at, in their order: { living: [{ who, looks, size }], things: ['yes', …] }.
     setEyes: (scenes, more = {}) => fs.writeFileSync(eyes, JSON.stringify({ scenes, ...more })),
     looked: () => fs.readFileSync(`${eyes}.job`, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),

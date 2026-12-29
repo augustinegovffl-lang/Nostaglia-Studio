@@ -40,6 +40,7 @@ export function copier(load, text = 'Copy it for Claude') {
 }
 // The stories that were written with this one and not chosen, folded away. take(n): somebody would rather have that one.
 // says: what stands on the fold, for other ones than those.
+export const saysEarlier = (n) => (n === 1 ? 'The story before this one is still here. Read it' : `The ${n} stories before this one are still here. Read them`);
 export const otherStories = (others, take, { onRead = () => {}, busy = false, card = false, says = '' } = {}) => el('details', { class: `other-stories${card ? ' card' : ''}`, ontoggle: onRead }, [
   el('summary', { textContent: says || (others.length === 1 ? 'It wrote another story too. Read it' : `It wrote ${others.length} other stories too. Read them`) }),
   ...others.map(({ n, title, lines }) => el('div', { class: 'other-story' }, [title ? el('strong', { textContent: title }) : null, el('ol', {}, lines.map((line) => el('li', { textContent: line }))), button('Take this one', () => take(n), { disabled: busy })])),

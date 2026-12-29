@@ -15,6 +15,7 @@ import { limitsFor, macNow, madeToday, settings, whyWait } from './guard.js';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const every = () => Number(process.env.NOSTALGIA_PILOT_MS ?? 15000);
 const WAITS = [1, 5, 15]; // minutes after the first, second and every later error
+const LAST = 60; // minutes that what is being made may still go on after the Autopilot was told to rest
 // The town is drawn by the page of the app. A video that lost it isn't tried again and again, it waits, and other work goes on.
 const NO_PAGE = 'Goes on when this page is open, because the page draws the town';
 const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
@@ -200,7 +201,8 @@ function leave(me, err) {
 // While something is being made, the limits are still looked at. What is reached then ends the work after the clip that is being made.
 function watchOver(me, began, before) {
   const look = async () => {
-    if (me.halt) return;
+    // Whatever is being made may still be finished, but not for ever.
+    if (me.halt) { if (workClock() - me.since > LAST * minute()) rests(me, me.halt, { atOnce: true }); return; }
     const { minutes: most, ...rest } = settings();
     const minutes = Math.min(most, jobOf(me.id)?.wants.minutes ?? most); // somebody may allow less for one job
     const why = whyWait(rest, await macNow(), { busy: true });
@@ -212,6 +214,7 @@ function watchOver(me, began, before) {
   return watch;
 }
 function rests(me, halt, { atOnce = false } = {}) {
+  me.since ??= workClock();
   if (!me.halt || atOnce) me.halt = halt;
   me.kill?.();
   restAuto({ atOnce });

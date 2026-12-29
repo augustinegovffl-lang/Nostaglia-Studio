@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { SOON } from './ends.js';
 import { COLOUR_TAGS, FILM, FINISH, LIKE_OTHERS, loudnessOf, NEWER, ONLY_WORLD, output, probe, quiet, seenPart, standing, underVoice, videoCodec } from './film.js';
 import { narratorPython, pythonPath } from './local.js';
 import { recordingsIn } from './heard.js';
@@ -59,7 +60,7 @@ export function whiteOf(pixels, size) {
 const SMALL = { width: 96, height: 168 };
 async function whiteIn(file, at) {
   const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', ...(at ? ['-ss', fixed(at)] : []), '-i', file,
-    '-vf', `scale=${SMALL.width}:${SMALL.height}:flags=area,format=yuv444p`, '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+    '-vf', `scale=${SMALL.width}:${SMALL.height}:flags=area,format=yuv444p`, '-frames:v', '1', '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer' });
   return whiteOf(stdout, SMALL.width * SMALL.height);
 }
 // What has to be added to the tint of every scene, so that white is the same everywhere in the same place. Never much: a picture that is

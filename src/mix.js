@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { clockOf } from '../public/film/timing.js';
+import { atMost, lateBy } from './ends.js';
 import { FFMPEG } from './video.js';
 
 export const RATE = 48000;
@@ -121,7 +122,7 @@ export function cuesOf(plan) {
 // ---------- Small tools for sound ----------
 export function decode(file, { channels = 1 } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG(), [
+    const child = atMost(spawn(FFMPEG(), [
       '-hide_banner',
       '-loglevel',
       'error',
@@ -134,7 +135,7 @@ export function decode(file, { channels = 1 } = {}) {
       '-f',
       'f32le',
       '-',
-    ]);
+    ]), 5 * 60000);
     const parts = [];
     let trouble = '';
     child.stdout.on('data', (d) => parts.push(d));
@@ -143,8 +144,8 @@ export function decode(file, { channels = 1 } = {}) {
     });
     child.on('error', reject);
     child.on('close', (code) => {
-      if (code) {
-        reject(new Error(`This sound could not be read: ${path.basename(file)} ${trouble.slice(0, 200)}`));
+      if (code !== 0) {
+        reject(new Error(child.late ? lateBy('Reading a sound', 5 * 60000) : `This sound could not be read: ${path.basename(file)} ${trouble.slice(0, 200)}`));
         return;
       }
       const b = Buffer.concat(parts);

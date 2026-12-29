@@ -109,6 +109,8 @@ test('a story that somebody sent back stays beside the new one and can be taken 
   const its = readScript(plan.story, plan.count, plan.shape).lines.map((l) => l.text);
   const shown = () => job.asks.lines.map((l) => l.says);
   const before = () => job.asks.earlier.map((o) => o.lines);
+  const seen = () => job.asks.lines.map((l) => l.shows);
+  const pictures = seen();
   assert.deepEqual([shown(), job.asks.others, job.asks.earlier], [its, [], []]);
   // One from before is there at once, so this waits for another question and not for the time between two.
   const again = async (body) => {
@@ -129,7 +131,9 @@ test('a story that somebody sent back stays beside the new one and can be taken 
   tools.asked();
   const { n, title } = job.asks.earlier[1];
   await again({ pick: n });
-  assert.deepEqual([shown(), job.title, before(), tools.asked()], [its, title, [third, fourth], []], 'word for word as it was, and the one that was there takes its place');
+  assert.deepEqual([shown(), seen(), job.title, before(), tools.asked()], [its, pictures, title, [third, fourth], []], 'word for word as it was, and the one that was there takes its place');
+  const { story, assets } = await call('GET', `/projects/${job.project}`);
+  assert.equal(assets.find((a) => a.written && a.kind === 'character').name, story.who.name, 'with everybody who belongs to it');
   assert.equal((await call('GET', `/projects/${job.project}`)).before, undefined, 'the page of a video does not carry them');
   assert.deepEqual((await call('GET', '/autopilot/learned')).stories, { of: start.of + 1, same: start.same }, 'only the choice among the three says something about Gemma');
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'stop' });
@@ -154,8 +158,26 @@ test('for a video that somebody makes by hand the other stories are there too, a
   assert.deepEqual(await has(), [DRAFTS[1].title, [DRAFTS[0].title, DRAFTS[2].title], false]);
   for (const draft of [3, -1, '1', 'all']) assert.equal((await call('POST', `/projects/${id}/runs`, { kind: 'write', draft })).code, 409, `${draft}`);
   assert.equal((await call('POST', `/projects/${id}/runs`, { kind: 'pictures', draft: 1 })).code, 409, 'a story is only taken by writing');
-  // A video that is only the beginning of its story stays one, with the rest of the new story behind it and nothing of the old one.
+  // A new one replaces the whole round, and the one that was there can be taken again. Only its pictures and clips are gone.
   const { getProject, saveProject } = await import('../src/storage.js');
+  const plans = (p) => p.scenes.map((s) => [s.narration, s.visual, s.motion]);
+  const second = plans(getProject(id));
+  await call('POST', `/projects/${id}/runs`, { kind: 'write' });
+  await rest();
+  const { earlier } = await call('GET', `/projects/${id}`);
+  assert.deepEqual(earlier.map((o) => [o.title, o.lines]), [[DRAFTS[1].title, lines(1).slice(0, 4)]]);
+  const now = plans(getProject(id));
+  tools.asked();
+  assert.equal((await call('POST', `/projects/${id}/runs`, { kind: 'write', draft: earlier[0].n + 1 })).code, 409);
+  assert.equal((await call('POST', `/projects/${id}/runs`, { kind: 'write', draft: earlier[0].n })).code, 202);
+  await rest();
+  assert.deepEqual([plans(getProject(id)), tools.asked()], [second, []], 'nobody has to write or plan it again');
+  await call('POST', `/projects/${id}/runs`, { kind: 'write', draft: earlier[0].n });
+  await rest();
+  assert.deepEqual(plans(getProject(id)), now, 'and back again');
+  await call('POST', `/projects/${id}/runs`, { kind: 'write', draft: earlier[0].n });
+  await rest();
+  // A video that is only the beginning of its story stays one, with the rest of the new story behind it and nothing of the old one.
   const { onlyBeginning } = await import('../src/beginning.js');
   const test = getProject(id);
   onlyBeginning(test, 8);

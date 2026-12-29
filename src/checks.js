@@ -4,21 +4,23 @@
 // Whether a scene is good can't be measured. Who is in it, whether they look right and whether the movement makes sense is for somebody
 // to look at, and nothing here ever counts as a yes.
 import { spawn } from 'node:child_process';
+import { atMost, lateBy } from './ends.js';
 import { LIKE_OTHERS, ONLY_WORLD, probe } from './film.js';
 import { FFMPEG } from './video.js';
 
 const WIDE = 180; // the pictures are looked at this small
 const CUT = 10; // how different two neighbours are at a cut. Movement stays below 6, every cut in the finished videos was above 15.
 const DARK = { all: 42, brightest: 62 }; // from 0 to 255. A good night scene has 49 and 77, one in which nobody saw anything had 35 and 48.
+const LONG = 15 * 60000; // nothing here takes that long, so whatever does hangs
 const round = (n, by = 100) => Math.round(n * by) / by;
 
 const say = (args) => new Promise((resolve, reject) => {
-  const child = spawn(FFMPEG(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = atMost(spawn(FFMPEG(), args, { stdio: ['ignore', 'pipe', 'pipe'] }), LONG);
   let [out, err] = ['', ''];
   child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
   child.stderr.setEncoding('utf8').on('data', (d) => (err += d));
   child.on('error', reject);
-  child.on('close', (code) => (code ? reject(new Error(err.trim().split('\n').pop() || 'the video could not be read')) : resolve({ out, err })));
+  child.on('close', (code) => (code !== 0 ? reject(new Error(child.late ? lateBy('Looking at it', LONG) : err.trim().split('\n').pop() || 'the video could not be read')) : resolve({ out, err })));
 });
 
 // One line for every picture: when, how different from the one before, how light, which colour.

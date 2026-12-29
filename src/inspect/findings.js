@@ -203,7 +203,8 @@ export function findingsIn(e, { story = null } = {}) {
   // ---------- The sound ----------
   const { sound } = seen;
   const silent = !sound || sound.loudness === null || sound.loudness < -50;
-  answers.mute = silent ? found([item(null, 'It has no sound.')], 0.99) : e.speaks && e.words && !speech ? found([item(null, 'Somebody should speak in this video, and no words can be heard.')], 0.85) : fine(0.95);
+  const unsaid = scenes.filter((s) => e.unspoken?.includes(s.id));
+  answers.mute = silent ? found([item(null, 'It has no sound.')], 0.99) : unsaid.length ? found(unsaid.map((s) => item(s.from, `Nobody says the words of scene ${s.n}, because the voice did not work.`)), 0.99) : e.speaks && e.words && !speech ? found([item(null, 'Somebody should speak in this video, and no words can be heard.')], 0.85) : fine(0.95);
   if (silent) answers.mix = open('There is nothing to hear.');
   else {
     const goal = speech || e.speaks || e.speaks === undefined ? LIKE_OTHERS : ONLY_WORLD;

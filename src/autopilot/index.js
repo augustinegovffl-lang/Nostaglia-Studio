@@ -13,6 +13,7 @@ import { currentPicture, mediaDir } from '../media.js';
 import { list } from '../production/words.js';
 import * as store from '../storage.js';
 import { isEleven, nameOf as voiceName } from '../voices.js';
+import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
@@ -20,7 +21,7 @@ import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
 import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
-import { earlierOf, nextVideo, painted, previewOf, settingsIn } from './making.js';
+import { nextVideo, painted, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
 import { sentBack, TEAM } from './team.js';
 

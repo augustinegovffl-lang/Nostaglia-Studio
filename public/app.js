@@ -18,7 +18,7 @@ import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
-import { copier, otherStories, part } from './pilot-parts.js';
+import { copier, otherStories, part, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
 import { scriptWindow } from './script-page.js';
 import { reportList } from './test-picture.js';
@@ -937,7 +937,7 @@ function refresh() {
   else if (project.previewKey) refreshDirected(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
-  more.show(project.others ?? [], busy);
+  more.show(project.others ?? [], project.earlier ?? [], busy);
   $('#delete').disabled = busy;
   if (stale && !isTyping()) { stale = false; renderShots(); }
   for (const update of cards.values()) update();
@@ -1216,10 +1216,15 @@ const startWork = safely(async (body) => {
   refresh();
 });
 
-// The stories that were written with this one and not chosen.
-const more = part({}, (others, busy) => others.length && otherStories(others, (n) => {
-  if (confirm('Make this story instead? What you changed in the current one is lost, and its pictures and clips are deleted.')) startWork({ kind: 'write', draft: n });
-}, { busy, card: true }));
+// The stories that were written with this one and not chosen, and those that a new one has replaced.
+const more = part({}, (others, earlier, busy) => [
+  others.length && otherStories(others, (n) => {
+    if (confirm('Make this story instead? What you changed in the current one is lost, and its pictures and clips are deleted.')) startWork({ kind: 'write', draft: n });
+  }, { busy, card: true }),
+  earlier.length && otherStories(earlier, (n) => {
+    if (confirm('Take this story again? The current one stays here in its place, but its pictures and clips are deleted.')) startWork({ kind: 'write', draft: n });
+  }, { busy, card: true, says: saysEarlier(earlier.length) }),
+]);
 $('#other-stories').append(more.node);
 
 // ---------- The scene editor ----------
@@ -1725,7 +1730,7 @@ $('#stop').addEventListener('click', safely(async () => {
   refresh();
 }));
 $('#rewrite').addEventListener('click', () => {
-  if (confirm(projectIsFilm() ? 'Replace this story with a new one? The clips of the current one are deleted.' : 'Replace all shots with new ones? The pictures and clips of the current shots are deleted.')) startWork({ kind: 'write' });
+  if (confirm(projectIsFilm() ? 'Replace this story with a new one? The clips of the current one are deleted. Its words stay here, so you can take it again.' : `Replace all shots with new ones? The pictures and clips of the current shots are deleted.${project.options?.kind === 'nostalgia' ? '' : ' Their words stay here, so you can take them again.'}`)) startWork({ kind: 'write' });
 });
 $('#test-export').addEventListener('click', safely(async (e) => {
   e.target.disabled = true;

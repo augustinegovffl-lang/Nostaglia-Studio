@@ -143,7 +143,7 @@ Nothing is ever deleted by itself. Under **Autopilot**, **Videos**, the page say
 
 ## Who writes the script
 
-- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it first thinks of five very different ways to tell a short idea. The best of them become three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned.
+- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it first thinks of five very different ways to tell a short idea. The best of them become three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned. A story that you replace with a new one stays there too, up to three of them. It comes back as it was, only its pictures and clips have to be made again.
 - **Claude** writes better stories and costs money, roughly 10 cents a script. Choose **Script writer** at the top right and paste a key from the Claude Console. The key is tried once and kept in a file on the Mac that only you can read. A script never costs more than 25 cents, and everything stops at a monthly limit, $5 to start with. The page shows what each script cost.
 - With Claude on, your idea, your settings and the words of stories you liked are sent to Anthropic. Pictures, videos and voice never are.
 
@@ -158,6 +158,8 @@ Tick **Only on this Mac** at the top and nothing is sent to Claude or ElevenLabs
 ## Several videos at once
 
 Videos are made one after the other. The list on the left shows what is being made and what waits, and any of it can be stopped or moved up. The line is kept in `queue.json` in the data folder, so nothing is lost when the app closes or crashes. After opening the app again, **Carry on** starts it again.
+
+Nothing holds the line up for ever. Every small program that the app starts has a time limit. When a picture is not there after 20 minutes, or a clip shows no progress for half an hour, the picture and video engine is started again and the piece is asked for once more. After a crash the app ends what the engine left running when you open it again, so the memory is free. When the voice fails, it is asked a second time. A video that you make yourself is then finished with a warning that names the scenes without words. The Autopilot never finishes a video without its words: it tries again later, or waits for you.
 
 ## The voices
 
@@ -329,6 +331,8 @@ src/repair.js        The likely reason of a mistake, and where to begin again
 src/tries.js         How often the app tries by itself: three times
 src/checks.js        Measures clips and finished videos
 src/versions.js      What belongs to every finished video, so that it can come back
+src/earlier.js       Stories that a new one has replaced, so that they can come back
+src/ends.js          Ends programs that hang, and those that a crash left behind
 src/story/           Checks a script before anything is filmed: opening, story, pace, title, cuts, versions side by side
 src/pack.js          Asks the original Python tools of the YouTube agent skill, as a second opinion
 src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
