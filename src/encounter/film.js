@@ -50,7 +50,7 @@ const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
 const DIRECTED = 'opening-9';
 // Changes when the painted pictures are matched, or laid onto the stage, in another way. Then only that is done anew.
-const LAID = 'laid-2';
+const LAID = 'laid-3';
 
 // How the video model is made to follow. addon: which file taught it that. guide: what it follows. pictures: how firmly it holds on to the
 // painted pictures on the way. The first picture of a film is always taken exactly as it is. stage: without the video model, the 3D stage

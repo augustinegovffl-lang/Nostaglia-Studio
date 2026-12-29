@@ -439,12 +439,13 @@ async function* pictures(film, filter, bytes) {
 
 // ---------- What the paintings have more than the stage ----------
 // The colours alone don't bring the light on the grass, the wool of the cap and the folds of a face into the rough film. So the page lays
-// what is left of each painting onto the stage itself, see public/encounter/paint.js. This makes the pictures for it, seven times as wide:
+// what is left of each painting onto the stage itself, see public/encounter/paint.js. This makes the pictures for it, eight times as wide:
 // what has to be added, as 128 + half of it; how much this painting is to be trusted at a place; the first one again for the ground, but
 // soft and also behind the things that stand on it; the first one again for the things, but clean up to their edges; that one as if the viewer
-// had no hands and legs; of these only the fine folds and pores; and of somebody only what is fine on him.
+// had no hands and legs; of these only the fine folds and pores; of somebody only what is fine on him; and only what is soft on him, which
+// goes on behind everything that stands in front of him.
 const NOTHING = 128;
-const WIDE = 7;
+const WIDE = 8;
 // A point at the edge of two parts is a mixture of both, and neither the colours nor the painting of one of them are right for it. That
 // leaves a thin dark line around everything, so these points take what is around them.
 export function tidy(picture, flat, width) {
@@ -466,13 +467,20 @@ export function tidy(picture, flat, width) {
 }
 // The sun of the stage is harsher than a painted one, and where it grazes a cheek, the skin becomes white. So nobody gets brighter than his
 // painted skin is where the evening light falls onto it, and what would be white takes the gold of that.
-export function golden(picture, flat, { top }) {
-  for (let i = 0; i < flat.length; i += 3) {
-    const part = partOf(flat[i], flat[i + 1]);
-    if (part < FACES[0] || part > VIEWER[1] || flat[i + 2] >= EYES[0] / 2) continue;
+export function golden(picture, flat, { top }, width) {
+  const whose = (i) => { const p = partOf(flat[i * 3], flat[i * 3 + 1]); return p >= FACES[0] && p <= VIEWER[1] ? p : 0; };
+  const many = flat.length / 3;
+  // The light at the edge of a painted cheek may lie on the ear of the stage, so what is beside a point counts too.
+  const beside = [1, 2].flatMap((k) => { const d = Math.max(1, Math.round((k * width) / 190)); return [d, -d, d * width, -d * width]; });
+  for (let i = 0; i < many; i += 1) {
+    const part = whose(i);
+    if (!part || flat[i * 3 + 2] >= EYES[0] / 2) continue;
     for (let c = 0; c < 3; c += 1) {
-      const over = picture[i + c] - top[part * 3 + c];
-      if (over > 0) picture[i + c] = top[part * 3 + c] + GLOW * (1 - Math.exp(-over / GLOW));
+      let most = top[part * 3 + c];
+      if (picture[i * 3 + c] <= most) continue;
+      for (const d of beside) if (i + d >= 0 && i + d < many) most = Math.max(most, top[whose(i + d) * 3 + c] * (whose(i + d) ? 1 : 0));
+      const over = picture[i * 3 + c] - most;
+      if (over > 0) picture[i * 3 + c] = most + GLOW * (1 - Math.exp(-over / GLOW));
     }
   }
   return picture;
@@ -626,7 +634,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   };
   // What is seen of a thing, stretched like a skin over where it isn't seen: at the edge as it is there, and smooth in between. Worked out
   // for blocks of a few points, because it has no edges of its own.
-  const stretch = (here) => {
+  const stretch = (here, planes = more) => {
     const k = Math.max(2, Math.round(width / 180));
     const [w, h] = [Math.ceil(width / k), Math.ceil(height / k)];
     const [grid, known] = [[0, 1, 2].map(() => new Float32Array(w * h)), new Float32Array(w * h)];
@@ -634,7 +642,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
       if (!(here[i] > 0)) continue;
       const j = Math.floor(Math.floor(i / width) / k) * w + Math.floor((i % width) / k);
       known[j] += here[i];
-      for (let c = 0; c < 3; c += 1) grid[c][j] += more[c][i] * here[i];
+      for (let c = 0; c < 3; c += 1) grid[c][j] += planes[c][i] * here[i];
     }
     let open = [];
     for (let j = 0; j < w * h; j += 1) if (known[j] > 0) for (const plane of grid) plane[j] /= known[j]; else open.push(j);
@@ -756,21 +764,24 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   // on his cap when he looks up.
   const lightOf = (at) => [54, 183, 19].reduce((sum, k, c) => sum + (k * at(c)) / 256, 0);
   const foldsOf = (planes, [first, last], reach) => {
-    const folds = planes.map(() => new Float32Array(many));
+    const [folds, soft_] = [0, 1].map(() => planes.map(() => new Float32Array(many)));
     for (const kind of kindsWhere((i) => part[i] >= first && part[i] <= last)) {
       const it = Float32Array.from(part, (p) => (p === kind ? 1 : 0));
-      const light = it.map((v, i) => (v ? lightOf((c) => planes[c][i]) : 0));
-      const [shades] = evenly([light], it, Math.max(1, Math.round(reach)));
+      const even = evenly(planes, it, Math.max(1, Math.round(reach)));
       for (let i = 0; i < many; i += 1) {
         if (!it[i]) continue;
-        const fold = FOLD * Math.tanh((light[i] - shades[i]) / FOLD);
+        const fold = FOLD * Math.tanh(lightOf((c) => planes[c][i] - even[c][i]) / FOLD);
         const skin = Math.max(8, lightOf((c) => made[i * 3 + c]));
-        for (let c = 0; c < 3; c += 1) folds[c][i] = (fold * made[i * 3 + c]) / skin;
+        for (let c = 0; c < 3; c += 1) [folds[c][i], soft_[c][i]] = [(fold * made[i * 3 + c]) / skin, even[c][i]];
       }
     }
-    return folds;
+    return [folds, soft_];
   };
-  const [fine, texture] = [foldsOf(clean, VIEWER, width / 180), foldsOf(whole, FACES, width / 48)];
+  const [[fine], [texture, shades]] = [foldsOf(clean, VIEWER, width / 180), foldsOf(whole, FACES, width / 48)];
+  // Behind the frame of a window his cap goes on as it is beside it.
+  const him = Float32Array.from(part, (p, i) => (p >= FACES[0] && p <= FACES[1] && open[i] > 0.3 ? 1 : 0));
+  const behindIt = stretch(him, shades);
+  if (behindIt) for (const [c, plane] of shades.entries()) for (let i = 0; i < many; i += 1) if (!him[i]) plane[i] = behindIt[c][i];
   const wide = new Uint8ClampedArray(many * WIDE * 3).fill(NOTHING);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const i = y * width + x;
@@ -787,6 +798,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
       wide[at(4) + c] = NOTHING + whole[c][i] / 2;
       wide[at(5) + c] = NOTHING + (hair[i] ? brows : fine)[c][i] / 2;
       wide[at(6) + c] = NOTHING + texture[c][i] / 2;
+      wide[at(7) + c] = NOTHING + shades[c][i] / 2;
     }
   }
   await save(wide, target, width * WIDE, height);
@@ -850,7 +862,7 @@ export async function likePainted({ film, flat, more = null, moments, target, wi
         for (let i = 0; i < bytes; i += 1) colours[i] += (on.value[i] - NOTHING) * 2;
         tidy(colours, part, width);
       }
-      golden(colours, part, table);
+      golden(colours, part, table, width);
       const made = Buffer.from(colours.buffer);
       if (!out.stdin.write(made)) await Promise.race([new Promise((resolve) => { out.stdin.once('drain', resolve); }), done]);
       frame += 1;

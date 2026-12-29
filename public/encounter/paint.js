@@ -2,14 +2,15 @@
 // a painting stays on its tree while somebody walks past it, and between two paintings one goes over into the other on the things themselves.
 //
 // What is laid on is not the painting but what it has more than the stage in its colours, see leftOver in src/encounter/grade.js: a picture
-// seven times as wide. First what has to be added, as 128 + half of it. Then how much it is to be trusted there, because close to an edge the
+// eight times as wide. First what has to be added, as 128 + half of it. Then how much it is to be trusted there, because close to an edge the
 // painting may lie a point or two beside the stage: red for what is seen, green for what is behind the viewer's own hands and legs, and blue
 // is how close these are. Then the first one again for path and meadow, but soft: single blades of grass are other ones in every painting,
 // and away from its own moment only the light on them is taken along. Then the first one again for everything else, clean up to its edges.
 // Then once more as if the viewer had no body, so that a hand that moves on leaves no hole in the door behind it. Then only the fine folds
-// and pores of that body, for when it is held in another way than it was painted, and somebody's brows, clean up to their edges. And last
-// only what is fine on somebody, for when he has turned away from the light in which he was painted. Where eyes, brows and lips are, the
-// clean ones have the skin behind them. What no painting shows stays grey, so nothing is added.
+// and pores of that body, for when it is held in another way than it was painted, and somebody's brows, clean up to their edges. Then only
+// what is fine on somebody, for when he has turned away from the light in which he was painted. And last only what is soft on him, which
+// goes on behind the things in front of him. Where eyes, brows and lips are, the clean ones have the skin behind them. What no painting
+// shows stays grey, so nothing is added.
 import * as THREE from 'three';
 
 const NOTHING = 0.50196; // 128 of 255
@@ -18,7 +19,7 @@ const ENOUGH = 0.0004;
 const OWN = 0.25; // seconds before and after its moment in which a painting is true up to its last edge
 const smooth = (u) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c); };
 
-const WIDE = 7; // so many pictures beside each other
+const WIDE = 8; // so many pictures beside each other
 // mine: the viewer's own hands and legs, which are in front of everything else.
 // speaks: eyes, lids and lips. brow: a brow, which moves on the skin as it is.
 // round: somebody's head and body. The evening light lies on one side of them, and it doesn't turn along with them.
@@ -116,7 +117,11 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, brow = fals
         // A face from far away is never painted so exactly that it fits one from close by.
         float sharp = ${round ? 'max(.005, smoothstep(.3, .8, close))' : 'mix(.12, 1., close * close)'};
         weight[k] = much * step(1e-5, rim * seen) * max(own, max(.02, sure) * max(.05, ${round ? 'held' : 'like'}) * sharp * smoothstep(.03, .35, facing));
-        inner[k] = rim * seen * max(own, smoothstep(0., .8, sure)); // beside what stood in front of it then it ends as softly as at its border`}
+        inner[k] = rim * seen * max(own, smoothstep(0., .8, sure)); // beside what stood in front of it then it ends as softly as at its border
+        ${round ? `// As long as he is turned as then, he goes on behind the frame of a window as he is beside it.
+        colour[k] = mix(mix(vec3(${NOTHING}), texture2D(picture, at + vec2(${7 / WIDE}, 0.)).rgb, held), colour[k], inner[k]);
+        inner[k] = mix(inner[k], 1., held);
+        weight[k] = max(weight[k], much * .05 * held * rim);` : ''}`}
       }
       void main() {
         ${each((k) => `lay(${k}, picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${speaks || round || mine ? `like${k}` : '1.'}, ${round ? `held${k}` : '1.'}, ${moves ? `at${k}` : 'vec4(at, 1.)'});`)}
