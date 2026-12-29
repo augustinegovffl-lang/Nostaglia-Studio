@@ -58,13 +58,20 @@ const rulesFrom = (stories, ids) => Object.fromEntries(ids.map((id) => [id, betw
 // From -1 for a list of pictures to 1 for a story that is worth watching: the average of the questions, and none of them can drown the others.
 const totalOf = (sure, rules) => { const all = Object.entries(rules).map(([id, { limit, half }]) => Math.max(-1, Math.min(1, (sure[id] - limit) / half))); return all.reduce((n, x) => n + x, 0) / all.length; };
 
-// stories: [{ good: true or false, sure }], what askAbout gave for stories that somebody knows. Gives { rules, counted }: the limits, and how many of
-// the bad ones were found with them and how many of the good ones were called bad.
+// stories: [{ good: true or false, sure, times }], what askAbout gave for stories that somebody knows. times: as how many stories one counts, 1 when
+// left out. Gives { rules, counted, right }: the limits, how many of the bad ones were found and how many of the good ones were called bad, and
+// for each story whether it was judged right with the limits of the others.
 export function learnFrom(stories, ids = Object.keys(QUESTIONS)) {
-  const is = stories.map((s, i) => { const rules = rulesFrom(stories.filter((_, k) => k !== i), ids); return { good: s.good, yes: Object.keys(rules).length > 0 && totalOf(s.sure, rules) > 0 }; });
-  const [good, bad] = [is.filter((s) => s.good), is.filter((s) => !s.good)];
-  const rules = rulesFrom(stories, ids);
-  return { rules: Object.fromEntries(Object.entries(rules).map(([id, r]) => [id, { limit: Math.round(r.limit * 100) / 100, half: Math.round(r.half * 100) / 100 }])), counted: { found: bad.filter((s) => !s.yes).length, bad: bad.length, wrong: good.filter((s) => !s.yes).length, good: good.length } };
+  const each = (list) => list.flatMap((s) => Array(s.times ?? 1).fill(s));
+  const said = stories.map((s) => { const rules = rulesFrom(each(stories.filter((other) => other !== s)), ids); return Object.keys(rules).length > 0 && totalOf(s.sure, rules) > 0; });
+  const right = stories.map((s, i) => s.good === said[i]);
+  const rules = rulesFrom(each(stories), ids);
+  return { rules: Object.fromEntries(Object.entries(rules).map(([id, r]) => [id, { limit: Math.round(r.limit * 100) / 100, half: Math.round(r.half * 100) / 100 }])), counted: count(stories.map((s, i) => ({ ...s, right: right[i] }))), right };
+}
+export function count(judged) {
+  const many = (list) => list.reduce((n, s) => n + (s.times ?? 1), 0);
+  const [good, bad] = [judged.filter((s) => s.good), judged.filter((s) => !s.good)];
+  return { found: many(bad.filter((s) => s.right)), bad: many(bad), wrong: many(good.filter((s) => !s.right)), good: many(good) };
 }
 
 // ---------- A story that nobody knows yet ----------

@@ -52,7 +52,7 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
     cuts: planned.cuts, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
   }), { alone: false }));
-  const e = { ...measured, ...planned, file: name };
+  const e = { ...measured, ...planned, file: name, whole: !look().later?.length };
   e.opening = opening(e);
 
   const project = look();

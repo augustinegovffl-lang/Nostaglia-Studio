@@ -36,7 +36,7 @@ const systemName = () => new Promise((resolve) => {
 
 const numbers = (list) => Object.entries(list).map(([id, n]) => `${id} ${n}`).join(', ');
 // How Gemma did in its test with known stories, and the limits that came out of it. With them somebody can tell from far away whether it judges well here.
-const testOf = () => { const t = canRemember() && isThere() && examResult(); return t ? ` In its test with known stories it noticed ${t.counted.found} of ${t.counted.bad} bad ones and was wrong about ${t.counted.wrong} of ${t.counted.good} good ones (limits: ${numbers(Object.fromEntries(Object.entries(t.rules).map(([id, r]) => [id, r.limit]))) || 'none'}).` : ''; };
+const testOf = () => { const t = canRemember() && isThere() && examResult(); return t ? ` In its test with known stories it noticed ${t.counted.found} of ${t.counted.bad} bad ones and was wrong about ${t.counted.wrong} of ${t.counted.good} good ones${t.answers.some((a) => a.times) ? `, with ${t.answers.filter((a) => a.times && a.right).length} of ${t.answers.filter((a) => a.times).length} that were judged here right, each counted ${t.answers.find((a) => a.times).times} times` : ''} (limits: ${numbers(Object.fromEntries(Object.entries(t.rules).map(([id, r]) => [id, r.limit]))) || 'none'}).` : ''; };
 async function aboutHere() {
   const mac = await macNow();
   const pilot = () => {

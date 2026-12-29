@@ -7,7 +7,7 @@ import { fakeTools } from './fake-ai.js';
 
 const dir = sandbox();
 fakeTools(dir, '');
-const { setSetting, setting } = await import('../src/autopilot/db.js');
+const { add, change, setSetting, setting } = await import('../src/autopilot/db.js');
 const { describeExam, knownStories, result, takeExam, wouldWatch } = await import('../src/inspect/exam.js');
 const { askAbout, learnFrom, QUESTIONS, questionFor, worthOf } = await import('../src/inspect/worth.js');
 
@@ -29,11 +29,16 @@ const knows = (wrong = 0, asked = []) => {
 
 test('a question that tells good stories from bad ones gives a limit between them, and one that says yes to all of them gives none', async () => {
   const all = (good, sure) => sure.map(([list, watch]) => ({ good, sure: { list, watch } }));
-  const { rules, counted } = learnFrom([...all(true, [[4, 6], [5, 6.2], [3.4, 5.9], [4.4, 6.1]]), ...all(false, [[-1, 6], [0.4, 6.1], [-2, 6.2], [-1.5, 5.9]])], ['list', 'watch']);
+  const { rules, counted, right } = learnFrom([...all(true, [[4, 6], [5, 6.2], [3.4, 5.9], [4.4, 6.1]]), ...all(false, [[-1, 6], [0.4, 6.1], [-2, 6.2], [-1.5, 5.9]])], ['list', 'watch']);
   assert.deepEqual([Object.keys(rules), rules.list.limit, counted], [['list'], 1.9, { found: 4, bad: 4, wrong: 0, good: 4 }]);
+  assert.deepEqual(right, Array(8).fill(true));
   // Judged with the limit that the others give. So one that lies on the wrong side counts as wrong, whatever limit there is in the end.
   assert.deepEqual(learnFrom([...all(true, [[4, 0], [5, 0], [-3, 0], [4.4, 0]]), ...all(false, [[-1, 0], [0.4, 0], [-2, 0], [-1.5, 0]])], ['list']).counted, { found: 4, bad: 4, wrong: 1, good: 4 });
-  assert.deepEqual(learnFrom([...all(true, [[2, 0], [2, 0], [2, 0]]), ...all(false, [[2, 0], [2, 0]])], ['list']), { rules: {}, counted: { found: 2, bad: 2, wrong: 3, good: 3 } });
+  assert.deepEqual(learnFrom([...all(true, [[2, 0], [2, 0], [2, 0]]), ...all(false, [[2, 0], [2, 0]])], ['list']), { rules: {}, counted: { found: 2, bad: 2, wrong: 3, good: 3 }, right: [false, false, false, true, true] });
+  // One that counts three times moves the limit: with one like the others four good ones win against it, and with three the limit goes above it.
+  const mixed = [...all(true, [[3, 0], [4, 0], [5, 0], [6, 0]]), ...all(false, [[-1, 0], [0, 0], [-2, 0]])];
+  const limitWith = (times) => learnFrom([...mixed, { good: false, sure: { list: 3.5, watch: 0 }, times }], ['list']);
+  assert.deepEqual([limitWith(1).counted.bad, limitWith(3).counted.bad, limitWith(1).rules.list.limit < limitWith(3).rules.list.limit], [4, 6, true]);
   const marks = { rules: { list: { limit: 2, half: 2 }, because: { limit: 3, half: 1 } } };
   assert.deepEqual(worthOf({ list: 5, because: 3.5 }, marks), { yes: true, points: 0.88, sure: { list: 5, because: 3.5 } });
   const no = worthOf({ list: 1, because: -4 }, marks);
@@ -66,7 +71,7 @@ test('Gemma takes its test once on every Mac, and its opinion counts as much as 
   assert.equal((await wouldWatch(knows(), stories[3].lines)).yes, true);
   assert.equal(result().who, 'abc');
   const { at, ...said2 } = describeExam();
-  assert.deepEqual([said2, at === marks.at], [{ found: 10, bad: 10, wrong: 0, good: 17, counts: true }, true]);
+  assert.deepEqual([said2, at === marks.at], [{ found: 10, bad: 10, wrong: 0, good: 17, yours: { of: 0, same: 0 }, tells: true, counts: true }, true]);
 
   // Another writer has to take it itself.
   setSetting('exam', { ...result(), who: 'somebody else' });
@@ -75,4 +80,39 @@ test('Gemma takes its test once on every Mac, and its opinion counts as much as 
   const weak = await wouldWatch(knows(8), stories[20].lines);
   assert.equal(weak?.trust ?? null, null);
   assert.equal(describeExam().counts, false);
+});
+
+test('what somebody says about the story of a finished video joins the test, and moves what counts', async () => {
+  const words = (lines) => lines.flatMap((line, n) => line.split(' ').map((text, k) => ({ text, start: n * 10 + k, end: n * 10 + k + 0.8 })));
+  let n = 0;
+  const watched = (lines, good, whole = true) => {
+    n += 1;
+    const about = { project: `p${n}`, file: `v${n}.mp4` };
+    add('inspections', { id: `i${n}`, at: `2026-12-29T10:0${n}:00Z`, ...about, by_rules: 1, report: { evidence: { whole, words: words(lines), scenes: lines.map((line, k) => ({ line, from: k * 10, to: k * 10 + 9 })) }, story: {} }, band: 'open', critical: 0 });
+    add('feedback', { at: `2026-12-29T11:0${n}:00Z`, ...about, kind: 'part', about: 'story', value: Number(good) });
+    return about;
+  };
+  const mine = (name) => [`${name} opens the door.`, `${name} has lost the key.`, `So ${name} rings at the wrong house.`, `${name} moves in there.`];
+  setSetting('exam', null);
+  await takeExam(knows());
+  // Gemma likes this one, and the person who watched it doesn't. Only that story is asked about, and the four from a test of a few seconds aren't.
+  const first = watched(mine('Pim'), false);
+  watched(mine('Rosa'), false, false);
+  const [asked, said] = [[], []];
+  const marks = await takeExam(knows(0, asked), { say: (text) => said.push(text) });
+  assert.deepEqual([asked.length, asked.every((q) => q.includes('- So Pim rings')), said], [3, true, ['Gemma reads a story that you have judged']]);
+  assert.deepEqual([marks.answers.length, marks.counted, describeExam().yours, describeExam().counts], [28, { found: 10, bad: 13, wrong: 0, good: 17 }, { of: 1, same: 0 }, true]);
+  // Who changes their mind is heard, and nothing is asked again for that.
+  change('UPDATE feedback SET value = 1 WHERE project = ?', first.project);
+  const again = [];
+  assert.deepEqual([(await takeExam(knows(0, again))).counted, again.length, describeExam().yours], [{ found: 10, bad: 10, wrong: 0, good: 20 }, 0, { of: 1, same: 1 }]);
+  // One of the finished stories was watched, and it was not liked. That counts instead of what the app says about it.
+  const known = knownStories()[3];
+  watched(known.lines, false);
+  const now = await takeExam(knows());
+  assert.deepEqual([now.answers.length, now.answers.some((a) => a.id === known.id), describeExam().good, describeExam().yours], [28, false, 16, { of: 2, same: 1 }]);
+  // Somebody whose taste it can't follow at all: what it says about a story decides nothing any more.
+  for (const name of ['Otto', 'Greta', 'Bruno', 'Edda', 'Karl', 'Nina', 'Paul']) { watched(mine(name), false); watched(mine(`Old ${name}`), true); }
+  await takeExam(knows());
+  assert.deepEqual([describeExam().yours.of, describeExam().tells, describeExam().counts, await wouldWatch(knows(), mine('Otto'))], [16, false, false, null]);
 });
