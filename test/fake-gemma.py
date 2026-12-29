@@ -11,8 +11,19 @@ class Tokenizer:
     def apply_chat_template(self, messages, add_generation_prompt):
         return messages[0]["content"]
 
+    def encode(self, word, add_special_tokens):
+        return [word]
+
+
+class Sure(float):
+    def item(self):
+        return float(self)
+
 
 class Part:
+    # How sure it is of the first word: of two stories it always likes the one that it reads first.
+    logprobs = {"A": Sure(-0.1), "B": Sure(-2.4)}
+
     def __init__(self, text):
         self.text = text
 

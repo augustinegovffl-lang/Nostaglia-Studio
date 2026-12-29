@@ -118,20 +118,21 @@ test('of several town stories the one is made that somebody who hears only the l
   const tale = (what) => ['In this town, nobody may sneeze.', 'I just wanted to eat my soup.', 'So I sneezed into it.', `The mayor yelled, "${what}!"`, 'My grandma said, "Bless you."', 'Now the soup sneezes back.'].map((l, i) => `${i + 1}. ${l}`).join('\n');
   const words = ['Stop', 'Out', 'Again'];
   const understood = 'Rule: nobody may sneeze\nWant: to eat soup\nTrouble: a sneeze\nChange: the soup sneezes\nBored: none';
-  const made = async (likes, heard = understood) => {
+  const made = async (likes, heard = understood, sure = false) => {
     const [asked, told] = [[], []];
-    const listen = async ({ system, user }) => {
+    const listen = async ({ system, user, which }) => {
       told.push(`${system}\n${user}`);
       if (!/only one of them is made/.test(system)) return heard;
       const order = user.split('\n\n').map((t) => words.find((w) => t.includes(`"${w}!"`)));
+      if (which) return sure ? [order[0] === likes ? -0.1 : -0.3, order[1] === likes ? -1 : -3] : null;
       return `Order: ${[likes, ...order.filter((w) => w !== likes)].map((w) => 'ABC'[order.indexOf(w)]).join(', ')}\nWhy: x`;
     };
     const { scenes, found } = await writeStory({ idea: 'nobody may sneeze', count: 6, look: 'town', kind: 'story' }, async (prompt) => { asked.push(prompt); return tale(words[(asked.length - 1) % 3]); }, { tries: 3, drafts: 3, listen });
     return { yelled: scenes[3].narration, found: found.map((f) => f.text), asked, told };
   };
-  for (const word of words) assert.equal((await made(word)).yelled, `The mayor yelled, "${word}!"`);
+  for (const word of words) for (const sure of [true, false]) assert.equal((await made(word, understood, sure)).yelled, `The mayor yelled, "${word}!"`);
   const { asked, told, found } = await made('Out');
-  assert.deepEqual([asked.length, told.length, found], [3, 5, []], 'three stories, each told once, and then read in both orders');
+  assert.deepEqual([asked.length, told.length, found], [3, 6, []], 'three stories, each told once, and then read in both orders, because it could not say how sure it is');
   assert.match(told[0], /Rule: what is strange in this town\?/);
   const unclear = await made('Out', understood.replace('to eat soup', 'not said'));
   assert.match(unclear.found.join(' '), /could not say what the kid wants/);

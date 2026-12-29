@@ -198,27 +198,61 @@ export function checkListener(heard, lines, story) {
 }
 
 // ---------- Which of several stories ----------
-// Somebody who has not seen the plans reads the lines of all of them. order: the numbers of the stories, in the order they are read.
+// Somebody who has not seen the plans reads the lines.
 const LETTERS = 'ABCDEFGH';
-export const choicePrompt = (stories, order) => ({
-  max_tokens: 60, temp: 0,
-  system: `You scroll through short videos on your phone. Somebody tells you ${stories.length} stories for a video, and only one of them is made.
+const chooser = (many, form) => `You scroll through short videos on your phone. Somebody tells you ${many} stories for a video, and only one of them is made.
 
 Which one would you watch to the end and send to a friend? Its first line makes you curious, every line happens because of the one before it, and its end surprises you and still makes sense.
 
-Answer in exactly this form:
+${form}`;
+const toChoose = (stories) => stories.map((s, n) => `Story ${LETTERS[n]}\n${s.lines.map((l, k) => `${k + 1}. ${l.text}`).join('\n')}`).join('\n\n');
+
+// Two of them at a time. A small model nearly always names the one that it reads first, so its word alone says nothing. How sure it is
+// says a lot, see which in scripts/write_shots.py: every two are read in both orders, and what is left of its liking then counts. With 46
+// pairs of stories, one of them clearly better, Gemma found the better one 41 times this way. Its word alone was the same in both orders
+// for 22 of them, and right for 20.
+export const pairPrompt = (a, b) => ({ which: ['A', 'B'], max_tokens: 1, temp: 0, system: chooser('two', 'Answer with one letter, A or B, and nothing else.'), user: toChoose([a, b]) });
+// How much each story is liked next to all the others, or null when the writer can't say how sure it is.
+async function inPairs(stories, listen) {
+  const points = stories.map(() => 0);
+  for (let a = 0; a < stories.length; a += 1) {
+    for (let b = a + 1; b < stories.length; b += 1) {
+      for (const [x, y] of [[a, b], [b, a]]) {
+        const sure = await listen(pairPrompt(stories[x], stories[y]));
+        if (!Array.isArray(sure) || sure.length !== 2 || !sure.every(Number.isFinite)) return null;
+        points[x] += sure[0] - sure[1];
+        points[y] += sure[1] - sure[0];
+      }
+    }
+  }
+  return points;
+}
+
+// All of them at once, for a writer that can't say how sure it is. order: the numbers of the stories, in the order they are read.
+export const choicePrompt = (stories, order) => ({
+  max_tokens: 60, temp: 0, user: toChoose(order.map((i) => stories[i])),
+  system: chooser(stories.length, `Answer in exactly this form:
 Order: the letters of the stories from the best to the worst
-Why: one short sentence about the best one`,
-  user: order.map((i, n) => `Story ${LETTERS[n]}\n${stories[i].lines.map((l, k) => `${k + 1}. ${l.text}`).join('\n')}`).join('\n\n'),
+Why: one short sentence about the best one`),
 });
 // The numbers of the stories from the best to the worst, or null when that can't be read.
 export function readChoice(answer, order) {
   const letters = [...new Set((answer.match(/Order\W*:(.+)/i)?.[1] ?? '').match(/\b[A-H]\b/g) ?? [])].filter((l) => LETTERS.indexOf(l) < order.length);
   return letters.length ? letters.map((l) => order[LETTERS.indexOf(l)]) : null;
 }
+// Whoever is read first is easily liked best, so they are read once more in the other order.
+async function inOrder(stories, listen) {
+  const points = stories.map(() => 0);
+  for (const order of [stories.map((_, i) => i), stories.map((_, i) => i).reverse()]) {
+    const answer = await listen(choicePrompt(stories, order));
+    const said = answer && readChoice(answer, order);
+    if (said) points.forEach((_, i) => { points[i] -= said.includes(i) ? said.indexOf(i) : stories.length; });
+  }
+  return points;
+}
 
 // A small model writes a good story and a dull one from the same question. So it writes a few, and somebody who has not seen the plans says
-// which one to make. Whoever is read first is easily liked best, so they are read once more in the other order.
+// which one to make.
 // write(): one story as { story, found }. lines(story): its lines, each with its words in "text".
 export async function bestOf(write, { drafts = 1, listen, lines = (story) => story.lines, stopped = () => false, onStep = () => {} }) {
   const all = [];
@@ -235,11 +269,7 @@ export async function bestOf(write, { drafts = 1, listen, lines = (story) => sto
   const good = all.filter((d) => d.found.length === least);
   if (good.length < 2 || !listen) return good[0];
   onStep('Choosing the best story');
-  const places = good.map(() => 0);
-  for (const order of [good.map((_, i) => i), good.map((_, i) => i).reverse()]) {
-    const answer = await listen(choicePrompt(good.map((d) => ({ lines: lines(d.story) })), order));
-    const said = answer && readChoice(answer, order);
-    if (said) places.forEach((_, i) => { places[i] += said.includes(i) ? said.indexOf(i) : good.length; });
-  }
-  return good[places.indexOf(Math.min(...places))];
+  const told = good.map((d) => ({ lines: lines(d.story) }));
+  const points = await inPairs(told, listen) ?? await inOrder(told, listen);
+  return good[points.indexOf(Math.max(...points))];
 }
