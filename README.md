@@ -110,7 +110,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 - **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you. The same goes for experiments with your own videos, and for the rest of a story after its test.
 - **New videos are 8 seconds long** until you allow longer ones in the settings.
 - **Copy it for Claude** (below every error, beside "What happened", and below a finished experiment) copies one text to paste into a chat: the version of the app, how long every picture, clip and step took on this Mac, what was wrong, who chose what, and the end of what the picture and video models wrote down. No key, no picture and no name of a folder is in it.
-- **What it learned** has a report for every day, what goes wrong most often, which repairs helped, and suggestions that you can take over. This is counting: no AI model is trained.
+- **What it learned** has a report for every day, what goes wrong most often, which repairs helped, how often you made the story that the app had chosen, and suggestions that you can take over. This is counting: no AI model is trained.
 
 It needs Node 22 or newer, which the install line brings. With an older one the app works as before, without the Autopilot.
 
@@ -140,7 +140,7 @@ Nothing is ever deleted by itself. Under **Autopilot**, **Videos**, the page say
 
 ## Who writes the script
 
-- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it writes three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. That takes a minute or two longer and costs nothing.
+- **The free writer** (Gemma) runs on the Mac. It writes until you choose something else, and takes over whenever Claude can't. It has good and bad moments, so in Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom it writes three stories, and somebody who hears only their lines compares every two of them and chooses the one to make. That takes a minute or two longer and costs nothing. The other two are kept as well: "It wrote 2 other stories too. Read them" below the shots, and in Copilot at the question about the story. **Take this one** makes that story instead, word for word, and only its scenes are planned.
 - **Claude** writes better stories and costs money, roughly 10 cents a script. Choose **Script writer** at the top right and paste a key from the Claude Console. The key is tried once and kept in a file on the Mac that only you can read. A script never costs more than 25 cents, and everything stops at a monthly limit, $5 to start with. The page shows what each script cost.
 - With Claude on, your idea, your settings and the words of stories you liked are sent to Anthropic. Pictures, videos and voice never are.
 

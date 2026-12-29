@@ -18,7 +18,7 @@ import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
-import { copier } from './pilot-parts.js';
+import { copier, otherStories, part } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
 import { scriptWindow } from './script-page.js';
 import { reportList } from './test-picture.js';
@@ -937,6 +937,7 @@ function refresh() {
   else if (project.previewKey) refreshDirected(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
+  more.show(project.others ?? [], busy);
   $('#delete').disabled = busy;
   if (stale && !isTyping()) { stale = false; renderShots(); }
   for (const update of cards.values()) update();
@@ -1214,6 +1215,12 @@ const startWork = safely(async (body) => {
   await refreshStatus();
   refresh();
 });
+
+// The stories that were written with this one and not chosen.
+const more = part({}, (others, busy) => others.length && otherStories(others, (n) => {
+  if (confirm('Make this story instead? What you changed in the current one is lost, and its pictures and clips are deleted.')) startWork({ kind: 'write', draft: n });
+}, { busy, card: true }));
+$('#other-stories').append(more.node);
 
 // ---------- The scene editor ----------
 const references = referencePage($('#masters'), {

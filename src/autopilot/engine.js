@@ -350,17 +350,19 @@ export function jobFirst(id) {
   soon();
 }
 // The answer to what a job asks. words: what should be different, after a no. scenes: which ones that is about, or none for all of them.
-export function answer(id, { yes, words = '', pick = null, scenes = [] }) {
+// pick: what somebody would rather have, the text of another idea with a yes, or the number of another story with a no.
+// read: whether they looked at the others before they said yes.
+export function answer(id, { yes, words = '', pick = null, read = false, scenes = [] }) {
   const job = needJob(id);
   const step = kinds[job.kind]?.steps.find((s) => s.id === job.step);
   if (job.state !== 'asking' || !step?.asks) throw fail('This job doesn\'t wait for an answer.', 409);
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
-  if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick }, ended: now() });
+  if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick, ...(read && { read: true }) }, ended: now() });
   else {
     const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
-    sendBack(job, back ?? step.id, said, 'person', { scenes });
+    sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }) });
   }
-  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
+  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }

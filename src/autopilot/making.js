@@ -212,12 +212,24 @@ export const story = {
     }
     const { project: id } = me.job;
     const { wishes = [] } = me.gave('research') ?? {};
+    const writes = async (job) => {
+      const wrote = await me.run(id, { kind: 'write', ...job });
+      if (wrote?.short && FELL.test(wrote.why ?? '')) throw Object.assign(new Error(`The story could not be written, because ${wrote.why}.`), { final: !writerModelDir() });
+      return wrote;
+    };
     let my = me.kept ?? { round: 0, told: [], done: false };
+    // Somebody read the other stories as well and took one of them. A person decides, so it is not judged again, and its first line stays.
+    const liked = Number(me.sentBack()?.pick ?? NaN);
+    if (!my.done && store.getProject(id).drafts?.all[liked]) {
+      change(id, (p) => { delete p.later; });
+      await writes({ draft: liked });
+      me.heard();
+      my = me.keep({ ...my, done: true, taken: true, opening: { tried: [], took: null } });
+    }
     while (!my.done) {
       change(id, (p) => { p.wishes = [...(wish ? [`The person who watches it asked for this: ${wish}`] : []), ...wishes, ...me.wishes('story'), ...my.told]; delete p.later; });
       const project = store.getProject(id);
-      const wrote = await me.run(id, { kind: 'write', count: isFilm(project.options) ? lineCount(project.episode) : 6 });
-      if (wrote?.short && FELL.test(wrote.why ?? '')) throw Object.assign(new Error(`The story could not be written, because ${wrote.why}.`), { final: !writerModelDir() });
+      const wrote = await writes({ count: isFilm(project.options) ? lineCount(project.episode) : 6 });
       const faults = whyNotStory(store.getProject(id), wrote);
       if (!faults.length) { my = me.keep({ ...my, done: true }); break; }
       me.note(`Story ${my.round + 1} does not hold up: ${faults.slice(0, 3).join(' ')}`, { level: 'warn' });
@@ -242,7 +254,7 @@ export const story = {
     });
     const now = store.getProject(id);
     const after = opening.took ? scriptOf({ ...now, scenes: [...now.scenes, ...(now.later ?? [])] }) : check;
-    return { tries: my.round + 1, opening: opening.took, openings: opening.tried, script: after && { points: points(after), of: outOf(after), findings: after.findings.map((f) => f.text), unverified: after.unverified }, scenes: now.scenes.length, whole: now.scenes.length + (now.later?.length ?? 0) };
+    return { tries: my.round + 1, ...(my.taken && { taken: true }), opening: opening.took, openings: opening.tried, script: after && { points: points(after), of: outOf(after), findings: after.findings.map((f) => f.text), unverified: after.unverified }, scenes: now.scenes.length, whole: now.scenes.length + (now.later?.length ?? 0) };
   },
 };
 // Who speaks it, when that is a voice of somebody's plan. It stands at every story that is written, because a new one is said from its first line on.

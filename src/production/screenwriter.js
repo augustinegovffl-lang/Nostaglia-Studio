@@ -254,6 +254,8 @@ async function inOrder(stories, listen) {
 // A small model writes a good story and a dull one from the same question. So it writes a few, and somebody who has not seen the plans says
 // which one to make.
 // write(): one story as { story, found }. lines(story): its lines, each with its words in "text".
+// Gives that story as { story, found, others }. others: the ones that were not chosen, the better ones first, because somebody may like one of
+// them more. One that is far too short or says the same is left out.
 export async function bestOf(write, { drafts = 1, listen, lines = (story) => story.lines, stopped = () => false, onStep = () => {} }) {
   const all = [];
   while (all.length < drafts) {
@@ -267,9 +269,16 @@ export async function bestOf(write, { drafts = 1, listen, lines = (story) => sto
   }
   const least = Math.min(...all.map((d) => d.found.length));
   const good = all.filter((d) => d.found.length === least);
-  if (good.length < 2 || !listen) return good[0];
+  const words = ({ story }) => lines(story).map((l) => l.text).join('\n');
+  const give = (best, order) => {
+    const others = [];
+    for (const d of [...order, ...all]) if (!d.found.some((f) => f.short) && ![best, ...others].some((o) => words(o) === words(d))) others.push(d);
+    return { ...best, others: others.map((d) => d.story) };
+  };
+  if (good.length < 2 || !listen) return give(good[0], good);
   onStep('Choosing the best story');
   const told = good.map((d) => ({ lines: lines(d.story) }));
   const points = await inPairs(told, listen) ?? await inOrder(told, listen);
-  return good[points.indexOf(Math.max(...points))];
+  const order = [...good.keys()].sort((x, y) => points[y] - points[x]).map((i) => good[i]);
+  return give(order[0], order);
 }

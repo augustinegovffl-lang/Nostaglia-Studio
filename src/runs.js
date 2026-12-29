@@ -85,9 +85,9 @@ let left = []; // what was not finished when the app closed
 let closing = false;
 
 // What is still to be done of a run. A change that is already worked in must not be made twice.
-function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, tries, done, instruction, rest }) {
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, rest }) {
   if (rest !== undefined) return rest && { projectId, ...rest };
-  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
+  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
 function keepLine() {
   if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping && !r.auto && r.projectId).map(stillToDo).filter(Boolean)]);
@@ -130,12 +130,14 @@ export function putFirst(projectId) {
 // tries: how many versions to make of every missing picture. again: the file of a picture or clip to make once more,
 // from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
 // compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
-// follow by itself. With 'look': only the pictures, before they are filmed.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, auto = null, limits = null }) {
+// follow by itself. With 'look': only the pictures, before they are filmed. draft: the number of one of the stories that were written the last
+// time, which is told instead of a new one.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, auto = null, limits = null }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error(activeRun(projectId).auto && !auto ? 'The Autopilot is working on this video right now. Wait until it is done with it, or pause that job on the Autopilot page.' : 'This video is already being worked on.'), { status: 409 });
   const project = store.getProject(projectId);
+  if (draft !== null && !(kind === 'write' && Number.isInteger(draft) && project.drafts?.all[draft])) throw Object.assign(new Error('That story is not there any more.'), { status: 409 });
   if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
   if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
   if (['picture', 'clip'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
@@ -154,7 +156,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (again !== null && !recipeOf(project, kind, sceneId, again)) throw Object.assign(new Error('How that one was made was not saved.'), { status: 404 });
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = newRun({
-    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true,
+    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true, draft,
     instruction: String(instruction).trim().slice(0, 500), auto, limits,
   });
   left = left.filter((job) => job.projectId !== projectId);
@@ -644,6 +646,7 @@ async function write(run) {
   const project = store.getProject(run.projectId);
   const { idea, options, episode, setup, uses, assets = [] } = project;
   const script = ownLines(project);
+  const told = project.drafts?.all[run.draft ?? -1]; // somebody read the stories that were not chosen, and likes this one more
   run.step = isFilm(options) ? 'Writing the story' : 'Writing the shots';
   const count = setup ? planShots(setup, options).count : run.count;
   const story = isShort(options);
@@ -657,7 +660,7 @@ async function write(run) {
   try {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
       again: project.scenes.length > 0,
-      id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
+      id: project.id, idea, count, options, episode, script, told, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...(project.wishes ?? []), ...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { if (!run.stopping) run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
@@ -700,6 +703,7 @@ async function write(run) {
     if (written.by) p.script = { by: written.by, costUsd: (p.script?.costUsd || 0) + written.costUsd, ...(script && { lines: script }) };
     if (story) p.toned = false;
     delete p.spare; // nobody has said a word of it, so the best free voice may step in
+    if (told && written.by) p.drafts.is = run.draft; else if (written.drafts?.length > 1) p.drafts = { is: 0, all: written.drafts }; else if (!told) delete p.drafts;
     if (written.title) p.title = written.title;
     // Who and where a planned story is about, and what its checks still found, see src/production.
     delete p.story;

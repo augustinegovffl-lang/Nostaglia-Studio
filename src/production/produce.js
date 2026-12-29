@@ -82,11 +82,13 @@ async function planScenes({ options, brief, story, careful, year }, { ask, spare
   return { story: read({ scenes: lines.map((text, i) => ({ line: i + 1, start: text, action: text })) }), found: [fault('The storyboard could not be written, so every picture is described with the words of its line. Say in the scenes below what you want to see.')] };
 }
 
-// job: { idea, count, options, brief, people, learned, careful, shape }, see writeShots in src/writer.js. shape: how the story is built. Gives the story, its characters and places,
-// its scenes, and what the checks still found: found in the story, notes in the storyboard.
+// job: { idea, count, options, brief, people, learned, careful, shape, told }, see writeShots in src/writer.js. shape: how the story is built. told: a story that is
+// written already, so only its scenes are planned. Gives the story, its characters and places, its scenes, and what the checks still found: found in
+// the story, notes in the storyboard. drafts: this story and the others that were written with it, as they can be told again.
 export async function planVideo(job, tools) {
   const { idea, options: { firstPerson, captions, year: set }, brief } = job;
-  const { story, found } = await bestOf(() => writeStory({ people: [], learned: [], shape: 'plan', ...job }, tools), tools);
+  const { story, found, others: rest = [] } = job.told ? { story: structuredClone(job.told), found: [] } : await bestOf(() => writeStory({ people: [], learned: [], shape: 'plan', ...job }, tools), tools);
+  const drafts = job.told ? undefined : [structuredClone(story), ...rest];
   tools.onStep?.('Planning the scenes');
   // Somebody's own words about their character count more than what the writer made of them.
   for (const p of everybody(story)) p.looks = (brief.cast ?? []).find((c) => same(p.name, c.name))?.looks || p.looks;
@@ -99,7 +101,7 @@ export async function planVideo(job, tools) {
   const { lines, ...plan } = story;
   const title = (job) => JOBS[job].name[0].toUpperCase() + JOBS[job].name.slice(1);
   return {
-    title: story.title, year: year ?? cleanYear(chosen), people: '', story: plan, found, notes,
+    title: story.title, year: year ?? cleanYear(chosen), people: '', story: plan, found, notes, drafts,
     written: [
       ...seen.map((p) => ({ kind: 'character', name: p.name, description: p.looks })),
       ...places.filter((p) => plans.some((s) => s.place === p.name)).map((p) => ({ kind: 'place', name: p.name, description: sentence(p.looks), past: plans.some((s) => s.place === p.name && !s.today) })),

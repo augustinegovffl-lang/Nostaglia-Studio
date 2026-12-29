@@ -1,7 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { badge, button, copier, creditsFor, gb, hint, long, many, meters, part, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
@@ -63,13 +63,18 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         hint('The first one is the one that Gemma would rather watch.'), answers(job, 'Write this story', 'Think up other ones', { with: () => ({ pick }) }),
       ];
     },
-    'story-ok': (job, { lines, script, paints, text }) => [
-      el('h3', { textContent: `Is this story good? "${job.title}"` }),
-      el('ol', { class: 'story-lines' }, lines.map((l) => el('li', { class: l.later ? 'later' : '' }, [el('p', { textContent: l.says || 'Nobody speaks' }), hint(l.shows)]))),
-      lines.some((l) => l.later) ? hint('Only the bright lines are made now. The rest stays written, for when you want the whole video.') : null,
-      script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
-      hint(text), answers(job, paints ? 'Paint the pictures' : 'Show me a preview', 'Write it again'),
-    ],
+    'story-ok': (job, { lines, others = [], script, paints, text }) => {
+      let read = false; // whether somebody looked at the other stories before they say yes to this one
+      return [
+        el('h3', { textContent: `Is this story good? "${job.title}"` }),
+        el('ol', { class: 'story-lines' }, lines.map((l) => el('li', { class: l.later ? 'later' : '' }, [el('p', { textContent: l.says || 'Nobody speaks' }), hint(l.shows)]))),
+        lines.some((l) => l.later) ? hint('Only the bright lines are made now. The rest stays written, for when you want the whole video.') : null,
+        script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
+        hint(text), yes(job, paints ? 'Paint the pictures' : 'Show me a preview', { with: () => ({ read }) }),
+        others.length ? otherStories(others, (n) => act(`/jobs/${job.id}`, { what: 'answer', yes: false, pick: n })(), { onRead: () => { read = true; } }) : null,
+        no(job, 'Write it again'),
+      ];
+    },
     'pictures-ok': (job, { pictures = [], preview, text }) => {
       const title = el('h3', { textContent: `${preview ? 'Is this a good video?' : 'Shall these pictures be filmed?'} "${job.title}"` });
       const review = button('Open the review', () => go(job.project));
@@ -242,7 +247,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const move = (by) => async () => { const d = new Date(`${learned.report.day}T12:00:00`); d.setDate(d.getDate() + by); day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; try { learned.report = await api(`/api/autopilot/report?day=${day}`); draw(); } catch (err) { say(err); } };
   function learnedTab() {
     if (!learned) return [hint('Counting...')];
-    const { report, advice, faults, helped, won, agreement, far, lab: tests, team, judged, videos: of, sentBack } = learned;
+    const { report, advice, faults, helped, won, agreement, far, lab: tests, stories, team, judged, videos: of, sentBack } = learned;
     const today = report.day === new Date().toLocaleDateString('en-CA');
     const isBack = Object.values(sentBack).reduce((n, x) => n + x, 0);
     const use = (a) => async () => { try { const { report: _, ...rest } = await api('/api/autopilot/advice', { method: 'PUT', body: { mode: a.mode, change: a.change } }); learned = { ...learned, ...rest, used: [...(learned.used ?? []), `${a.mode} ${a.id}`] }; draw(); } catch (err) { say(err); } };
@@ -267,6 +272,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         agreement.of ? `Your thumb and its points went the same way for ${agreement.same} of ${agreement.of}.` : 'It can\'t say yet how often it is right about your videos.',
         far.enough ? `You usually give ${Math.abs(far.off)} points ${far.off < 0 ? 'less' : 'more'} than it does. With that in mind it is still about ${far.usually} points off.` : null,
         tests.agreement.of ? `In the AI Lab you chose the same version ${tests.agreement.same} of ${tests.agreement.of} times.` : null,
+        stories?.of ? `Of the stories that it wrote, you made the one that it had chosen ${stories.same} of ${stories.of} times.` : null,
         ...tests.disagreements.slice(0, 3).map((d) => `"${d.title}": you chose ${d.yours}, the app chose ${d.its}.${d.note ? ` You wrote: "${d.note}"` : ''}`),
       ].filter(Boolean).map((textContent) => el('li', { textContent }))),
       el('details', {}, [

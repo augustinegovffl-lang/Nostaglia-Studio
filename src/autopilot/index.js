@@ -12,12 +12,13 @@ import { currentPicture, mediaDir } from '../media.js';
 import { list } from '../production/words.js';
 import * as store from '../storage.js';
 import { isEleven, nameOf as voiceName } from '../voices.js';
+import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
-import { advice, finished, helped, history, nameOf, recurring, won } from './learning.js';
+import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
 import { nextVideo, painted, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
 import { sentBack, TEAM } from './team.js';
@@ -95,7 +96,7 @@ function asksOf(job) {
   const asks = { step: job.step, text: job.note };
   if (job.step === 'idea-ok') return { ...asks, idea: gave('ideas').idea, ideas: (gave('ideas').ideas ?? []).slice(0, 5).map(({ text }) => text) };
   if (!project) return asks;
-  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), script: gave('story').script ?? null, paints: painted(project) };
+  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), script: gave('story').script ?? null, paints: painted(project) };
   if (job.step === 'pictures-ok') {
     const pictures = project.scenes.map((s, i) => { const p = currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; });
     return { ...asks, preview: previewOf(project)?.url ?? null, pictures: pictures.some((p) => p.url) ? pictures : [] }; // the town has none
@@ -195,7 +196,7 @@ export function describeLearned() {
   return {
     advice: Object.keys(CAN_MAKE).flatMap((mode) => advice(mode).map((a) => ({ ...a, mode, modeName: nameOf(mode) }))),
     faults: recurring(), helped: helped().slice(0, 8), won: won().slice(0, 8), judged: few.filter((v) => v.liked !== null || v.rating !== null).length, videos: few.length,
-    agreement: agreement(), far: howFar(), lab: { agreement: lab.agreement, trust: lab.trust, disagreements: lab.disagreements }, sentBack: sentBack(),
+    agreement: agreement(), far: howFar(), lab: { agreement: lab.agreement, trust: lab.trust, disagreements: lab.disagreements }, stories: sameStories(), sentBack: sentBack(),
     team: TEAM.map(({ id, name, gets, gives, model }) => ({ id, name, gets, gives, model })),
   };
 }

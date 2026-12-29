@@ -47,9 +47,9 @@ export async function autopilotRoute(m, [a, b], query, read) {
     return describeAutopilot();
   }
   if (a === 'jobs' && b && m === 'PUT') {
-    const { what, yes, words, pick, scenes } = await read();
+    const { what, yes, words, pick, read: seen, scenes } = await read();
     const about = Array.isArray(scenes) ? scenes.slice(0, 100).map(String) : [];
-    const does = { pause: pauseJob, 'go-on': goOn, stop: stopJob, first: jobFirst, answer: (id) => answer(id, { yes: yes === true, words, pick: pick ? String(pick) : null, scenes: about }) }[what];
+    const does = { pause: pauseJob, 'go-on': goOn, stop: stopJob, first: jobFirst, answer: (id) => answer(id, { yes: yes === true, words, pick: pick === undefined || pick === null || pick === '' ? null : String(pick), read: seen === true, scenes: about }) }[what];
     if (!does) throw fail('unknown change');
     does(b);
     return describeAutopilot();

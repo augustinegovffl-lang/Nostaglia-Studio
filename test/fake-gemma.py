@@ -21,11 +21,10 @@ class Sure(float):
 
 
 class Part:
-    # How sure it is of the first word: of two stories it always likes the one that it reads first.
-    logprobs = {"A": Sure(-0.1), "B": Sure(-2.4)}
-
+    # How sure it is of the first word: of two stories it always likes the one that it reads first, and otherwise it is sure of what it says.
     def __init__(self, text):
         self.text = text
+        self.logprobs = {"A": Sure(-0.1), "B": Sure(-2.4), **{word: Sure(-0.1 if text.startswith(word) else -2.4) for word in ("1", "2", "Yes", "yes", "No", "no")}}
 
 
 def load(model):
@@ -87,7 +86,22 @@ def answer(prompt, text):
     made = question and read(text)
     if not made:
         return text
-    return (board if question[1].startswith("storyboard") else plan)(made, prompt)
+    if question[1].startswith("storyboard"):
+        return board(next(({**made, **d} for d in made.get("drafts", []) if d["shots"][0]["line"] in prompt), made), prompt)
+    return plan(draft(made, prompt), prompt)
+
+
+# "drafts" in the answer: what is different in the first, the second and the third story that it writes for one video, such as their "shots".
+# It gets the very same question for each of them. Any other one is about the story that it wrote last.
+TOLD = {"question": None, "n": -1}
+
+
+def draft(made, prompt):
+    if not made.get("drafts"):
+        return made
+    if TOLD["question"] in (None, prompt):
+        TOLD.update(question=prompt, n=TOLD["n"] + 1)
+    return {**made, **made["drafts"][min(TOLD["n"], len(made["drafts"]) - 1)]}
 
 
 def read(text):
