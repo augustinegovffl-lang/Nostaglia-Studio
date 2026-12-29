@@ -189,6 +189,12 @@ test('what can not be compared is said before anything begins', () => {
   const base = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
   assert.equal(whyNotVary('style', base, { looks: ['cartoon', 'clay', 'anime'], acts: true }), null);
   assert.match(whyNotVary('style', base, { looks: [base.options.look], acts: true }), /nothing to compare/);
+  // Between two pictures that are given nobody can choose the style or the camera any more.
+  const more = { looks: ['cartoon', 'clay', 'anime'], acts: true };
+  const given = { ...base, options: { ...base.options, kind: 'scenes' }, scenes: base.scenes.map(({ plan, ...s }) => ({ ...s, start: 'mine', end: 'mine', direct: {} })) };
+  assert.match(whyNotVary('style', given, more), /no other style of them/);
+  assert.match(whyNotVary('camera', given, more), /the camera has to go there/);
+  assert.equal(whyNotVary('camera', { ...given, scenes: given.scenes.map((s) => ({ ...s, end: 'words' })) }, more), null);
   // The newer gaming film has no scenes that could be changed one by one.
   assert.ok(Object.keys(VARIABLES).every((id) => /in one piece/.test(whyNotVary(id, { ...base, meeting: { on: true } }, { acts: true }))));
 });
