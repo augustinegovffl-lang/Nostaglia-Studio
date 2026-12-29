@@ -43,7 +43,7 @@ export function composerPage(box, hooks) {
   const aspect = WIDTH / HEIGHT;
 
   // ---------- The parts of the page ----------
-  const canvas = el('canvas', { class: 'composer-canvas' });
+  let canvas = el('canvas', { class: 'composer-canvas' });
   const marks = el('div', { class: 'composer-marks' });
   const veil = el('p', { class: 'composer-veil', textContent: 'Opening the scene' });
   const screen = el('div', { class: 'composer-screen', tabIndex: 0, role: 'application', 'aria-label': 'The scene. Drag somebody to move them.' }, [canvas, marks, veil]);
@@ -126,6 +126,10 @@ export function composerPage(box, hooks) {
     if (engine || opening) return opening;
     opening = (async () => {
       const { createComposition } = await import('./composite/engine.js');
+      // A browser never draws again on a surface that was given back, so every opening gets a new one.
+      const next = el('canvas', { class: 'composer-canvas' });
+      canvas.replaceWith(next);
+      canvas = next;
       engine = await createComposition(canvas, sizeNow());
       laid = '';
     })().catch((err) => { veil.hidden = false; veil.textContent = `The preview can't be shown here: ${err.message}`; throw err; }).finally(() => { opening = null; });
