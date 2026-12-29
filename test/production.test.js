@@ -331,9 +331,14 @@ test('the clean picture of an animal shows the paws that a scene needs later', a
 
 test('in a first-person picture, only the hands of the viewer count as theirs', async () => {
   const { picturePrompt } = await import('../src/storyboard.js');
-  const mine = (visual) => /viewer's own hands are in/.test(picturePrompt({ visual }, { kind: 'idea', look: 'real', firstPerson: true }));
+  const words = (visual) => picturePrompt({ visual }, { kind: 'idea', look: 'real', firstPerson: true });
+  const mine = (visual) => /viewer's own hands? (are|is) in/.test(words(visual));
   for (const text of ['My hands hold a red bucket.', 'Two hands unwrap a chocolate bar.', "The viewer's hands hold the rope.", 'He lays the brush in my hand.', 'Her hand lies in my hands.']) assert.ok(mine(text), text);
   for (const text of ['My grandfather holds a brush in his hand.', "A brush in my grandfather's old hands.", 'My brother runs, bucket in hand.', 'A hand-painted sign.', 'A second-hand radio.']) assert.ok(!mine(text), text);
+  for (const text of ['The girl holds a ball up to me with both hands.', 'Ben stands in front of me and holds up one hand.', 'My sister folds both hands.', 'Dad hands me a torch.', 'Mrs. Potter bends down to me and holds out a shoe in both hands.', 'He waves with both hands.', 'My wife holds up both hands.', "My parents' hands lie on the table.", 'I see my friend, who holds up one hand.', 'A small hand mirror lies on the table.']) assert.equal(picturePrompt({ visual: text, plan: { who: ['Ben', 'Mrs. Potter'] } }, { kind: 'idea', look: 'real', firstPerson: true }).includes("viewer's own hand"), false, text);
+  // As many as the scene names, so that no second or third one comes along.
+  for (const text of ['My small hand reaches for the red receiver.', 'He lays the brush in my hand.', 'One of my hands lies on the table.', 'My right hand holds the fork.', 'I hold the cup in one hand. His dog waits in the other room.', 'Ben waits, and I hold the letter from Grandma in one hand.']) assert.match(words(text), /viewer's own hand is in .* natural and complete, with a sleeve at the wrist\./, text);
+  for (const text of ['I hold a fan of cards in my two small hands.', 'My left hand holds the bowl and my right hand the spoon.', 'One hand holds the rope, my other hand the lamp.', 'A bucket in one hand and a spade in the other.']) assert.match(words(text), /viewer's own hands are in .* and sleeves at the wrists\./, text);
 });
 
 test('the clean picture of a person shows the whole face', async () => {
@@ -497,9 +502,116 @@ test('nobody has to paint a smell, and what somebody always wears cannot get los
 test('a place that is described again for every scene is one place', () => {
   const story = readScript(exampleFor({ shape: 'always', remembers: true, firstPerson: true }).answer, 6, 'always');
   const looks = ['on the grey lake', 'seen from lower', 'from the stern', 'from the bow'].map((how) => ({ name: 'The boat', looks: `an old wooden boat ${how}` }));
-  const { places } = readBoard({ places: [{ name: 'the dock', looks: 'a wooden dock' }, ...looks, { name: 'my closet', looks: 'a narrow closet' }], scenes: story.lines.map((_, i) => ({ line: i + 1, place: 'the boat', start: 'A gull sits on the mast.' })) }, story, { firstPerson: true });
+  const read = (scenes) => readBoard({ places: [{ name: 'the dock', looks: 'a wooden dock' }, ...looks, { name: 'my closet', looks: 'a narrow closet' }], scenes: story.lines.map((_, i) => ({ line: i + 1, place: scenes[i] ?? 'the boat', start: 'A gull sits on the mast.' })) }, story, { firstPerson: true }).places;
+  const places = read(['the dock', 'the boat', 'the boat', 'my closet']);
   assert.deepEqual(places.map((p) => p.name), ['the dock', 'The boat', 'my closet']);
   assert.equal(places[1].looks, 'an old wooden boat on the grey lake');
+  assert.deepEqual(read([]).map((p) => p.name), ['The boat'], 'nobody paints a place that no scene uses');
+});
+
+test('a fifth place is no other place, and a memory may end back then', () => {
+  const story = readScript(exampleFor({ shape: 'always', remembers: true, firstPerson: true }).answer, 6, 'always');
+  const places = ['the yard', 'the hall', 'the stairs', 'the attic', 'the roof'].map((name) => ({ name, looks: `${name} of an old brick house with green doors and evening light from the left` }));
+  const read = (last) => readBoard({ places, scenes: story.lines.map((_, i) => ({ line: i + 1, place: places[Math.min(i, 4)].name, start: 'A gull sits there.', ...(i === 5 && last) })) }, story, { firstPerson: true });
+  assert.deepEqual(read().plans.map((p) => p.place), ['the yard', 'the hall', 'the stairs', 'the attic', 'the roof', 'the roof']);
+  assert.equal(read().plans[5].today, true, 'the last scene of a memory is about today');
+  assert.equal(read({ today: false }).plans[5].today, undefined);
+  const check = (board) => told(planner.check({ lines: story.lines.map((l) => l.text), places, back: board.plans[5].today === true }, board.plans));
+  assert.match(check(read()), /Line 6 is about today, but its scene is still in "the roof"/);
+  assert.doesNotMatch(check(read({ today: false })), /is about today/);
+});
+
+test('"the three pigs" are three, and a crowd is painted from its words', async () => {
+  const { howManyAre, isCrowd, onceEach } = await import('../src/production/words.js');
+  for (const [count, name, looks] of [
+    [3, 'the three pigs'], [3, 'the big clouds', 'three big fat clouds with round faces'], [Infinity, 'the neighbours', 'an old man in a white shirt, two women in summer dresses'], [10, 'the passengers', 'about ten very different people in warm coats'], [2, 'Mom and Dad'], [2, 'the cook and the waiter'],
+    [2, 'the old couple'], [4, 'The Bridge Club', 'four old ladies in cardigans'], [Infinity, 'pigeons', 'a flock of grey pigeons'], [3, 'the boys next door', 'three boys in football shirts'], [Infinity, "Grandma's cats"], [Infinity, 'the crew'], [20, 'the class', 'twenty kids in school uniforms'], [Infinity, 'the wolf pack', 'grey wolves with yellow eyes'],
+    [0, 'Otto'], [0, 'the boss', 'a large man'], [0, 'Socks', 'a black cat with white paws'], [0, 'my uncle James'], [0, 'the walrus'], [0, 'the robot', 'two metres tall, thin'], [0, 'Leo', 'three years old, with a red cap'], [0, 'the black and white cat'],
+    [0, 'the snowman', 'three snowballs with a carrot nose'], [0, 'the man with the hat and cane'], [0, 'the family dog', 'a brown dog'], [0, 'Boots', 'a pair of old boots with a face'], [0, 'the girl', 'a girl of eight years in red boots'], [0, 'the finish line', 'a grassy hill with two wooden posts'], [0, 'the rubber band', 'a red rubber band with eyes'], [0, 'Strawberry Carl', 'three big scoops of pink ice cream with a carrot nose'],
+  ]) assert.equal(howManyAre(name, looks), count, `${name}: ${looks}`);
+  assert.deepEqual([isCrowd('the neighbours'), isCrowd('the three pigs'), isCrowd('Otto')], [true, false, false]);
+  assert.equal(onceEach(['Otto', 'the cook'], 'in the picture'), 'There is exactly one Otto and one cook in the picture.');
+  assert.equal(onceEach(['Bruno', 'the three pigs']), 'There is exactly one Bruno. The three pigs are there just once.');
+
+  const { isDrawnHere, referencesFor, setRedrawn, setWritten, sheetPrompt, toRedraw } = await import('../src/assets.js');
+  const project = { id: '11111111-2222-4333-8444-555555555559', story: {}, options: { look: 'cartoon' } };
+  setWritten(project, [
+    { kind: 'character', name: 'Bruno', description: 'a large grey wolf in a blue apron' }, { kind: 'character', name: 'the three pigs', description: 'three small pink pigs in striped pyjamas' },
+    { kind: 'character', name: 'the neighbours', description: 'about ten people of all ages in summer clothes' }]);
+  const [bruno, pigs, neighbours] = project.assets;
+  assert.match(sheetPrompt(pigs, project.options), /These are the three pigs, exactly three of them, side by side .*with calm faces/);
+  assert.match(sheetPrompt(bruno, project.options), /This is Bruno, one single figure/);
+  assert.deepEqual([bruno, pigs, neighbours].map(isDrawnHere), [true, true, false]);
+  const scene = { plan: plan({ who: ['Bruno', 'the three pigs'] }), visual: 'Bruno carries the three pigs past the neighbours.' };
+  assert.equal(toRedraw(project, scene).name, 'Bruno');
+  setRedrawn(project, bruno.id, 'bruno.png', project.options);
+  assert.equal(toRedraw(project, scene).name, 'the three pigs');
+  setRedrawn(project, pigs.id, 'pigs.png', project.options);
+  assert.equal(toRedraw(project, scene), undefined, 'ten people side by side would be too small to copy');
+  const { files, says } = referencesFor(project, scene);
+  assert.deepEqual(files, ['bruno.png', 'pigs.png']);
+  assert.match(says, /There is exactly one Bruno in the new picture, .*Image 2 shows the three pigs\. They are in the new picture just once, exactly three of them, each with the same face.*the neighbours: about ten people of all ages in summer clothes\./);
+
+  assert.match(pictureOf(plan({ who: ['Puff', 'the big clouds'], start: 'Puff floats below the big clouds.' })), /Only Puff and the big clouds are in the picture, and nobody else\..*Medium shot: Puff and the big clouds take up/);
+  assert.match(pictureOf(plan({ who: ['the big clouds'], start: 'The big clouds look down.', feeling: 'grumpy' })), /Only the big clouds are in the picture, and nobody else\. The faces show: grumpy\..*Medium shot: the big clouds take up .*The faces are in the upper half/);
+  const crowded = pictureOf(plan({ who: ['Carl', 'the children'], start: 'Carl stands between the children.' }));
+  assert.match(crowded, /There is only one Carl\./);
+  assert.doesNotMatch(crowded, /only one children|nobody else/);
+});
+
+test('a street at night is not painted in the light of a late afternoon', async () => {
+  const { lookWords, picturePrompt } = await import('../src/storyboard.js');
+  const { sheetPrompt } = await import('../src/assets.js');
+  const o = { look: 'film', kind: 'memory' };
+  const at = (visual, says, scene = { plan: plan({ who: [] }) }) => picturePrompt({ visual, ...scene }, o, says);
+  assert.match(at('A red bicycle leans against a wall. The place is the yard.', ''), /Photorealistic, warm late afternoon light, 35mm lens/);
+  assert.match(at('A red bicycle leans against a wall. The place is the yard.', 'the yard: a small yard at night, with one lamp above the door.'), /Photorealistic, 35mm lens/);
+  assert.match(at('Two hands hold a bowl in the light of a candle.', ''), /Photorealistic, 35mm lens/);
+  assert.match(at('Two hands hold a bowl in the light of a candle.', '', {}), /warm late afternoon light/, 'without a plan everything stays as it was');
+  for (const words of ['Every Sunday a snowman in a raincoat sits there', 'the fireman and a hen']) assert.match(lookWords('film', words), /late afternoon/, words);
+  for (const [look, words] of [['film3d', 'a lighthouse on a stormy night'], ['clay', 'a cosy bedroom at night'], ['camcorder', 'a hall in the morning']]) assert.doesNotMatch(lookWords(look, words, true), / light[,.:]/, look);
+  const street = { kind: 'place', name: 'our street', description: 'a quiet street of small houses on a warm summer night' };
+  assert.doesNotMatch(sheetPrompt(street, o), /late afternoon/);
+  assert.match(sheetPrompt({ ...street, description: 'a quiet street of small wooden houses' }, o), /late afternoon/);
+});
+
+test('a scene is painted in its own place, without whoever is only looked for', async () => {
+  const { referencesFor, setRedrawn, setWritten } = await import('../src/assets.js');
+  const { isShown } = await import('../src/production/words.js');
+  const project = { id: '11111111-2222-4333-8444-555555555561', story: {}, options: { look: 'cartoon' } };
+  setWritten(project, [
+    { kind: 'character', name: 'Henry', description: 'an old man with a white beard' }, { kind: 'character', name: 'the gull', description: 'a big white gull with grey wings' },
+    { kind: 'place', name: 'the pool', description: 'a blue pool with a green hedge' }, { kind: 'place', name: 'the slide', description: 'the top of a yellow slide' }, { kind: 'place', name: 'the fort', description: 'a fort of striped blankets over chairs, with one yellow flashlight' }]);
+  for (const a of project.assets) setRedrawn(project, a.id, `${a.name.split(' ').at(-1)}.png`, project.options);
+  const made = (visual, more) => referencesFor(project, { visual, plan: plan({ who: ['Henry'], size: 'wide', ...more }) }, undefined, 4);
+  assert.deepEqual(made('Henry stands on the slide and looks at the pool. The place is the slide.', { place: 'the slide' }).files, ['Henry.png', 'slide.png']);
+  assert.deepEqual(made('Henry looks out over the pool.', { place: 'the slide' }).files, ['Henry.png', 'pool.png'], 'words that somebody changed by hand count more than the plan');
+  assert.deepEqual(made('Henry looks for the gull. The place is the pool.', { place: 'the pool' }).files, ['Henry.png', 'pool.png']);
+  assert.deepEqual(made('Henry looks at the gull. The place is the pool.', { place: 'the pool' }).files, ['Henry.png', 'gull.png', 'pool.png']);
+  for (const away of ['He waits at the window for the gull.', 'He thinks of the old gull.', 'He opens a letter from the gull.', 'The roof is empty without the gull.']) assert.equal(isShown('the gull', away), false, away);
+  for (const there of ['The gull looks for a sandwich.', 'He waits for the gull. The gull lands on the roof.', 'He shouts, and the gull asks for more.']) assert.equal(isShown('the gull', there), true, there);
+  // Of the many blankets one is lifted. Of the one flashlight there must not be a second one.
+  const { says } = made('Henry lifts a blanket. The place is the fort.', { place: 'the fort', things: [{ what: 'a striped blanket', where: "in Henry's left hand" }, { what: 'a yellow flashlight', where: "in Henry's right hand" }] });
+  assert.match(says, /exactly one yellow flashlight/);
+  assert.doesNotMatch(says, /exactly one striped blanket/);
+});
+test('a name inside a longer name is somebody or something else', async () => {
+  const { referencesFor, setRedrawn, setWritten } = await import('../src/assets.js');
+  const project = { id: '11111111-2222-4333-8444-555555555560', story: {}, options: { look: 'cartoon' } };
+  setWritten(project, [
+    { kind: 'character', name: 'Carl', description: 'a white snowman with a black hat' }, { kind: 'character', name: 'Strawberry Carl', description: 'a pink snowman of ice cream' }, { kind: 'place', name: "Carl's garden", description: 'a green garden behind a wooden house' }]);
+  for (const a of project.assets) setRedrawn(project, a.id, `${a.kind}-${a.name.length}.png`, project.options);
+  const shown = (visual, who) => referencesFor(project, { visual, ...(who && { plan: plan({ who, size: 'wide' }) }) }, undefined, 4).files;
+  assert.deepEqual(shown("Strawberry Carl waves. The place is Carl's garden.", ['Strawberry Carl']), ['character-15.png', 'place-13.png']);
+  assert.deepEqual(shown('Strawberry Carl waves at Carl.', ['Strawberry Carl', 'Carl']), ['character-15.png', 'character-4.png']);
+  assert.deepEqual(shown("Carl's black hat floats in a puddle. Nobody is in the picture. The place is Carl's garden.", []), ['place-13.png'], 'his hat does not show him');
+  assert.deepEqual(shown("Carl's hand holds a flower. The place is Carl's garden.", []), ['character-4.png', 'place-13.png']);
+  // The writer brings him along as somebody of his own, but "Otto the snail" stays Otto.
+  const story = { title: 'Just One Day', who: { name: 'Carl', looks: 'a small round white snowman with a carrot nose and a black hat' }, others: [], lines: ['Carl wants to see the summer.', 'He melts.', 'Somebody builds him again.'].map((text) => ({ text })) };
+  const others = [{ name: 'Strawberry Carl', looks: 'a small round snowman of pink strawberry ice cream with a carrot nose and a black hat' }, { name: 'Carl the snowman', looks: 'a small round white snowman with a carrot nose' }, { name: 'little Carl', looks: 'a small round white snowman with a black hat' }, { name: 'the mayor', looks: 'a tall man with a golden chain' }];
+  const board = readBoard({ places: [{ name: 'the garden', looks: 'a green garden' }], others, scenes: [['Carl the snowman'], ['little Carl'], ['Strawberry Carl', 'Carl']].map((who, i) => ({ line: i + 1, place: 'the garden', who, start: 'A sunny day.' })) }, story);
+  assert.deepEqual(board.others.map((o) => o.name), ['Strawberry Carl'], 'and nobody who is in no scene');
+  assert.deepEqual(board.plans.map((p) => p.who), [['Carl'], ['Carl'], ['Strawberry Carl', 'Carl']]);
 });
 
 test('a place that carries the name from the example gets its own', () => {
@@ -621,6 +733,54 @@ test('an object only changes hands when somebody sees it', () => {
   assert.deepEqual(given[1].things.map((t) => t.where), ["in the broom man's hands"]);
 });
 
+test('what somebody holds goes on as it was at the end of the scene before, and not into hands that are full', () => {
+  const belt = plan({ things: [{ what: 'a yellow seat belt', where: "in Otto's hand, far out beside him" }], start: 'Otto holds a yellow seat belt.', action: 'Otto pulls the belt.', end: 'The yellow seat belt lies across Otto\'s belly, and he pats it.' });
+  const next = (more = {}) => plan({ start: 'Otto looks ahead.', action: 'Otto blinks.', end: 'Otto smiles.', ...more });
+  const carried = (...plans) => carryOn(plans).at(-1).things.map((t) => t.where);
+  assert.deepEqual(carried(belt, next()), ["across Otto's belly"]);
+  assert.deepEqual(carried(belt, next(), next({ start: 'Otto holds the wheel with both hands.' })), ["across Otto's belly"], 'it is not in his hands');
+  // Where it was is only half of it: he still holds it, but no longer against the mirror.
+  const cloth = plan({ things: [{ what: 'a white cloth', where: "in Otto's hand, on the round mirror" }], start: 'Otto holds a white cloth against the mirror.', action: 'Otto wipes the mirror.', end: 'The mirror shines.' });
+  assert.deepEqual(carried(cloth, next()), ["in Otto's hand"]);
+  assert.deepEqual(carried(cloth, next({ start: 'Otto holds the wheel with both of his long hands.' })), []);
+  assert.deepEqual(carried(cloth, next({ who: ['Otto', 'Bea'], start: 'Bea pushes the car with both hands. Otto looks ahead.' })), ["in Otto's hand"], 'the full hands are hers');
+  assert.equal(told(continuity.check({}, [cloth, next({ start: 'Otto holds the wheel with both hands.' })])), '', 'nobody asks where it is');
+  // "The pot stands on the table" now, so nobody has it any more.
+  const pot = plan({ things: [{ what: 'a clay pot', where: "in Otto's hands" }], start: 'Otto holds a clay pot.', action: 'Otto shakes the pot.', end: 'The clay pot stands on the table, and Otto sighs.' });
+  assert.deepEqual(carried(pot, next()), []);
+  assert.equal(told(continuity.check({}, [pot, next()])), '');
+});
+
+test('somebody in a photograph on the wall does not stand in the room', async () => {
+  const { onlyPictured } = await import('../src/production/words.js');
+  for (const [name, text, word] of [
+    ['Grandma', 'A small framed photograph hangs beside the phone. It shows Grandma, a small woman with white curls, who laughs.', 'photograph'],
+    ['my grandfather', 'An old photo of my late grandfather and me stands on the shelf.', 'photo'],
+    ['the captain', 'A portrait of the old captain hangs above the door.', 'portrait'],
+    ['Tim', 'A picture of Anna, Tim and Leo is pinned to the wall.', 'picture'],
+    ['Grandpa', 'Grandma holds a photograph of Grandpa in both hands.', 'photograph'],
+  ]) assert.equal(onlyPictured(name, text), word, text);
+  for (const [name, text] of [
+    ['Grandma', 'Grandma holds a photograph of Grandpa in both hands.'], ['Grandma', 'The photograph of Grandpa lies on the table, and Grandma looks at it.'],
+    ['my grandfather', 'My grandfather sits in his chair under an old painting of a ship.'], ['Tim', 'Tim paints a picture with Anna.'], ['Otto', 'Otto smiles.'], ['Otto', 'A photograph hangs on the wall.'],
+  ]) assert.equal(onlyPictured(name, text), '', text);
+  // The writer puts them on the list all the same, or their name in the words is enough.
+  const story = { title: 'Two Rings', who: { name: 'Grandma', looks: 'a small woman with short white curls and round glasses' }, others: [], lines: ['The phone rang twice.', 'That was Grandma.', 'It rang again.'].map((text) => ({ text })) };
+  const scene = (line, who, start) => ({ line, place: 'the hall', who, things: [{ what: 'a red phone', where: 'on the table' }], start, action: 'The red phone rings.', end: 'The red phone is quiet.', size: 'close', camera: 'still' });
+  const board = readBoard({ places: [{ name: 'the hall', looks: 'a narrow hall with a red phone on a table' }], scenes: [
+    scene(1, ['Grandma'], 'A framed photograph of Grandma hangs above the red phone.'), scene(2, [], 'A photograph beside the phone shows Grandma.'), scene(3, [], 'Grandma sits beside the red phone.')] }, story, { firstPerson: true });
+  assert.deepEqual(board.plans.map((p) => p.who), [[], [], ['Grandma']]);
+  assert.doesNotMatch(pictureOf(board.plans[0], { firstPerson: true }), /Only Grandma is in the picture|The face shows/);
+  // Her clean picture still says how the woman in the photograph looks.
+  const { referencesFor, setRedrawn, setWritten } = await import('../src/assets.js');
+  const project = { id: '11111111-2222-4333-8444-555555555558', options: { look: 'film' } };
+  setWritten(project, [{ kind: 'character', name: 'Grandma', description: 'a small woman with short white curls' }]);
+  setRedrawn(project, project.assets[0].id, 'grandma.png', project.options);
+  const says = (visual) => referencesFor(project, { visual, plan: { size: 'medium' } }).says;
+  assert.match(says('A framed photograph of Grandma hangs above the red phone.'), /Grandma as in the photograph: in the new picture Grandma is small and flat, inside the edges of that photograph/);
+  assert.doesNotMatch(says('A framed photograph of Grandma hangs above the red phone.'), /exactly one Grandma/);
+});
+
 test('everybody and every place has one description that is good enough to draw twice', () => {
   const all = [{ kind: 'character', name: 'Otto', looks: 'a snail' }, { kind: 'character', name: 'Bea', looks: 'a small blue bird with a red scarf' }, { kind: 'character', name: 'Cleo', looks: 'a small blue bird with a red scarf' }, { kind: 'place', name: 'the shop', looks: 'a shop' }];
   const found = told(consistency.check({ scenes: [plan({ who: ['Otto', 'Dan'] }), plan({ who: ['Otto', 'Bea', 'Cleo'], place: 'the moon' })] }, all));
@@ -701,12 +861,11 @@ test('the next video of the same kind is built in another way, and so is a new s
   assert.equal(film.p.story.shape, 'question', 'another kind of video has its own ways');
 });
 
-test('a finished story of the start page passes every check, is used once, and then the writer writes a new one', async () => {
-  const { IDEAS } = await import('../public/ideas-page.js');
-  const { READY_PLANS } = await import('../src/production/ready.js');
+test('every finished story passes every check, is used once, and then the writer writes a new one', async () => {
+  const { READY_PLANS, readyPlan } = await import('../src/production/ready.js');
   tools.setAnswer('no');
-  for (const { idea, count } of READY_PLANS) {
-    const { mode } = IDEAS.find((i) => i.idea === idea);
+  for (const { idea, count, mode } of READY_PLANS) {
+    assert.ok(readyPlan(idea, count, mode) && !readyPlan(idea, count, 'custom') && !readyPlan(idea, count + 1, mode), 'only in its own kind of video, with its own length');
     const { run, p } = await made({ idea, mode, wait: false, then: null });
     assert.equal(run.status, 'done', run.error);
     assert.equal(p.scenes.length, count);

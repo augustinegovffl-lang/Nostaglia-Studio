@@ -12,17 +12,17 @@ import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, p
 import { hussStory } from './src/huss.js';
 import * as library from './src/library.js';
 import { firstTest, LIGHTS } from './src/nostalgia.js';
-import { READY } from './src/ready-stories.js';
 import { RULES, ruleOf } from './src/stories.js';
 import { changeClaude, claudeStatus } from './src/claude.js';
 import { judge, usualChoices } from './src/learn.js';
 import * as budget from './src/budget.js';
 import { broughtAssets, changeAsset, copyAssets, isDrawnHere, KINDS as ASSETS, makeAsset, MOST as MOST_ASSETS, needAsset, removeAsset, setOwnPicture } from './src/assets.js';
-import { cleanSetup, deletePreset, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
+import { cleanSetup, deletePreset, hasPreview, listModes, modeOf, savePreset, saveUsual, startIn, withSetup } from './src/modes.js';
 import { renderTestVideo, ffmpegCaps } from './src/video.js';
 import { engineStatus, stopComfy } from './src/local.js';
-import { activeRun, carryOn, chooseWay, closeLine, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
+import { activeRun, carryOn, chooseWay, closeLine, filmMinutes, fixMinutes, forgetLeft, freshCans, listLeft, listRuns, looking, lookMinutes, meetingMinutes, openLine, paintMinutes, putFirst, startRun, stopAll, stopRun, takeMinutes } from './src/runs.js';
 import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } from './src/tests.js';
+import { readyIdeas } from './src/writer.js';
 import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
 import { byHand } from './src/repair.js';
 import * as record from './src/record.js';
@@ -46,6 +46,8 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
+import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
+import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
 import { begin, end, inShort } from './src/autopilot/index.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
@@ -67,6 +69,7 @@ const MIME = {
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
+  '.glb': 'model/gltf-binary',
 };
 // What the page is made of. A page that was open while the app was updated sees that it is an older one, and loads itself again.
 const VERSION = createHash('sha1').update(fs.readdirSync(PUBLIC, { recursive: true }).filter((f) => /\.(js|css|html)$/.test(f) && !f.startsWith('vendor')).sort()
@@ -158,7 +161,8 @@ function reviewOf(project) {
 const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
-  return { ...project, inOneTake: inOneTake(project), oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  const meeting = describeMeeting(project);
+  return { ...project, inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -273,15 +277,15 @@ async function handle(req, res) {
     if (a === 'only-here' && m === 'PUT') return send(res, 200, { onlyHere: setOnlyHere((await readBody(req)).on) });
     if (a === 'choices' && m === 'GET') {
       const looks = Object.entries(LOOKS).map(([id, { label, stage = false, film = false }]) => ({ id, label, stage, film }));
-      return send(res, 200, { looks, lights: Object.entries(LIGHTS).map(([id, { label }]) => ({ id, label })), rules: RULES, ready: Object.keys(READY), ...await voiceChoices() });
+      return send(res, 200, { looks, lights: Object.entries(LIGHTS).map(([id, { label }]) => ({ id, label })), rules: RULES, ready: readyIdeas(), ...await voiceChoices() });
     }
     // Who writes the scripts. The key only ever goes in, never out.
     if (a === 'writer' && m === 'GET') return send(res, 200, claudeStatus());
     if (a === 'writer' && m === 'PUT') return send(res, 200, await changeClaude(await readBody(req)));
     // Who speaks in which kind of video. The key of ElevenLabs only ever goes in, never out.
-    if (a === 'voices' && !b && m === 'GET') return send(res, 200, { ...voiceStatus(), here: canFeel() });
+    if (a === 'voices' && !b && m === 'GET') return send(res, 200, { ...await voiceStatus(), here: canFeel() });
     if (a === 'voices' && !b && m === 'PUT') return send(res, 200, { ...await changeVoices(await readBody(req)), here: canFeel() });
-    if (a === 'voices' && b === 'listen' && m === 'POST') return send(res, 200, { url: `/files/voices/${await listenTo(await readBody(req))}`, ...voiceStatus(), here: canFeel() });
+    if (a === 'voices' && b === 'listen' && m === 'POST') return send(res, 200, { url: `/files/voices/${await listenTo(await readBody(req))}`, ...await voiceStatus(), here: canFeel() });
     // What worked before in each mode.
     if (a === 'learned' && m === 'GET') return send(res, 200, usualChoices());
     // What the app made so far, with what somebody said about it, and what it noticed by counting.
@@ -419,7 +423,7 @@ async function handle(req, res) {
         if (options.voice === 'first') options.voice = voiceFor(kindOf({ options, setup: start?.setup }));
         // Without a choice, the prompt says who and what is in it.
         const uses = (Array.isArray(body.uses) ? body.uses : ['nostalgia', 'scenes'].includes(options.kind) ? library.mentioned(idea) : []).map((id) => library.needProfile(id));
-        const ready = body.starter === 'huss' ? hussStory(options.movement)
+        const ready = body.starter === 'huss' ? hussStory(options.movement, { film: isFilm(options) })
           : body.starter === 'first-test' && options.kind === 'nostalgia' ? firstTest(uses, sanitizeScenes) : null;
         const empty = body.empty === true && isScenes(options); // the editor with one scene to fill in
         const project = store.saveProject(withEpisode({
@@ -728,6 +732,27 @@ async function handle(req, res) {
         const project = needProject(b);
         if (project.music) fs.rmSync(path.join(mediaDir(b), project.music.file), { force: true });
         project.music = music;
+        return send(res, 200, view(store.saveProject(project)));
+      }
+      // A meeting that is seen through the viewer's own eyes: which picture, which film, who says the words, or the older way.
+      if (b && c === 'meeting' && !d && m === 'PUT') {
+        const body = await readBody(req);
+        // Who says the words can also be chosen while it is filmed, because the sound comes last.
+        const [now, words] = [activeRun(b), Object.keys(body).every((k) => ['who', 'line'].includes(k))];
+        if (now && !(words && now.kind === 'meeting' && now.sceneId === 'film')) throw new HttpError(409, 'Stop the work on this video first.');
+        const project = needProject(b);
+        changeMeeting(project, body);
+        store.saveProject(project);
+        if (body.picture || body.note !== undefined) await matchPictures(project).catch(console.error); // or they are shown as they were painted
+        return send(res, 200, view(project));
+      }
+      if (b && c === 'meeting' && d === 'voice' && m === 'POST') {
+        const file = await takeUpload(req, b, { type: 'audio', name: `own-words-${Date.now()}.wav`, convert: async (raw, target) => {
+          const even = `${target}.even.wav`;
+          try { await cleanVoice(raw, even); await onlyWords(even, target); } finally { fs.rmSync(even, { force: true }); }
+        } });
+        const project = needProject(b);
+        ownVoice(project, file);
         return send(res, 200, view(store.saveProject(project)));
       }
       // The picture that the first scene starts from, sent before the scenes are written.

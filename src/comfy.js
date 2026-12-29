@@ -67,6 +67,17 @@ export function clipGraph({ prompt, seed, image, last, seconds, quality }) {
   };
 }
 
+// A clip that follows a rough film picture by picture, see src/encounter/film.js. It needs the app's own node, which reads its files from
+// this computer: the add-ons, the rough film, the painted pictures and the end of the clip before.
+export function followGraph({ prompt, seed, plan, width, height, frames }) {
+  const settings = { width, height, num_frames: frames, seed, frame_rate: FPS };
+  return {
+    graph: { 1: { class_type: 'NostalgiaFollow', inputs: { model_dir: ltxDir(), prompt, plan: JSON.stringify(plan), ...settings, filename_prefix: `${PREFIX}/clip` } } },
+    node: '1',
+    recipe: { model: 'LTX-2.3 distilled, 8-bit, follows a rough film', ...settings, seconds: frames / FPS, prompt, plan },
+  };
+}
+
 async function call(route, options = {}) {
   // ComfyUI can be slow to answer while a model is loading.
   const res = await fetch(comfyUrl() + route, { signal: AbortSignal.timeout(60000), ...options });
@@ -80,6 +91,7 @@ async function call(route, options = {}) {
 // A ComfyUI that was already open before an update doesn't have the app's node yet.
 export const canEndOnPicture = () => hasNode('NostalgiaTake');
 export const canCopyFour = () => hasNode('NostalgiaEdit');
+export const canFollow = () => hasNode('NostalgiaFollow');
 async function hasNode(name) {
   try {
     return name in await (await call(`/object_info/${name}`)).json();

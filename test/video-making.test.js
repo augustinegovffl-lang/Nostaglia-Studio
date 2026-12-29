@@ -135,9 +135,10 @@ test('a strange rule becomes a fast story, mostly from moving pictures', async (
   assert.match(second.prompt, /^Use image 1 only as the reference/);
   const [film] = p.exports;
   assert.deepEqual(film.warnings, []);
-  // The fake voice speaks for 2.4 s per shot. Stories raise it, which shortens it, and leave almost no pause.
+  // The fake voice speaks for 2.4 s per shot. Stories raise it, which shortens it, and leave almost no pause. Whispered lines are slower.
   assert.equal(p.options.pitch, 1.4);
-  assert.ok(Math.abs(film.durationSec - 9 * (2.4 / 1.4 + 0.15)) < 1.2, String(film.durationSec));
+  assert.deepEqual([...new Set(p.scenes.map((s) => s.say))], ['calm, as if normal', 'dry', 'whispering']);
+  assert.ok(Math.abs(film.durationSec - 9 * (2.4 / 1.4 + 0.15)) < 2, String(film.durationSec));
   assert.equal((await call('PUT', `/api/projects/${p.id}`, { ...p, options: { ...p.options, pitch: 1 } })).body.options.pitch, 1);
   assert.notEqual((await get(p.id)).filmKey, film.key, 'another voice height means a new video');
 });

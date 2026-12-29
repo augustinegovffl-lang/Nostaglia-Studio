@@ -10,10 +10,10 @@ import { PICTURE } from './comfy.js';
 import { cleanReference, cropPicture, output, probe, quiet } from './film.js';
 import { kindOf } from './living.js';
 import { lookAtPicture } from './look.js';
-import { bare, content, shared, whatIs } from './production/words.js';
+import { bare, content, howManyAre, isCrowd, isNamed, isShown, onlyPictured, shared, whatIs, wordsIn } from './production/words.js';
 import { mediaDir } from './shot-files.js';
 import { newId } from './storage.js';
-import { fingerprint, isDrawn, LOOKS, NO_TEXT, period, PERSON_LOOK } from './storyboard.js';
+import { fingerprint, isDrawn, lookWords, NO_TEXT, period, PERSON_LOOK } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
 export const KINDS = ['image', 'video', 'character'];
@@ -125,9 +125,16 @@ export function copyAssets(assets, from, to) {
 }
 
 // ---------- Using them in a picture ----------
-const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const named = (text, name) => new RegExp(`(^|[^\\p{L}\\p{N}])${escaped(name)}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
-const inShot = (project, scene, kind = 'character') => (project.assets || []).filter((a) => a.kind === kind && named(scene.visual, a.name));
+// Who or what the words of a scene name. In a planned scene somebody also has to be seen there, and "Grandma's old chair" doesn't show her.
+function inShot(project, scene, kind = 'character') {
+  const all = (project.assets || []).filter((a) => ['character', 'place'].includes(a.kind));
+  const names = all.map((a) => a.name);
+  const there = (a) => kind !== 'character' || !scene.plan?.who || scene.plan.who.includes(a.name) || isShown(a.name, scene.visual);
+  const found = all.filter((a) => a.kind === kind && isNamed(a.name, scene.visual, names) && there(a));
+  // From the top of the slide he looks out over the pool, but the picture is only at the top of the slide.
+  const here = kind === 'place' && found.find((a) => a.name === scene.plan?.place);
+  return here ? [here] : found;
+}
 
 // A photo of a real person is redrawn once as a made character, in the style of the video or as an animated film. Who was written is
 // drawn from the description, in the style of the video.
@@ -141,11 +148,12 @@ export function modelOf(project, name) {
   return file ? path.join(mediaDir(project.id), file) : undefined;
 }
 // Who only has a description gets a clean picture first, in videos that were planned (src/production). Without "the same look in every
-// scene" nothing is drawn first.
-const onlyTold = (project, scene) => (!project.story || project.options.sameLook === false ? [] : [...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => !a.file && a.description));
+// scene" nothing is drawn first. A crowd has none: ten people side by side would be tiny in it, and every scene paints them from their words.
+const hasPicture = (a) => !!a.description && !(a.kind === 'character' && isCrowd(a.name, a.description));
+const onlyTold = (project, scene) => (!project.story || project.options.sameLook === false ? [] : [...inShot(project, scene), ...inShot(project, scene, 'place')].filter((a) => !a.file && hasPicture(a)));
 export const toRedraw = (project, scene) => [...inShot(project, scene).filter((a) => a.file), ...onlyTold(project, scene)].find((a) => !pictureOf(a, project.options));
 // Whether the app draws the picture that the scenes copy from, so that it can draw another one.
-export const isDrawnHere = (asset) => ['character', 'place'].includes(asset.kind) && (asset.file ? asset.person === true : !!asset.description);
+export const isDrawnHere = (asset) => ['character', 'place'].includes(asset.kind) && (asset.file ? asset.person === true : hasPicture(asset));
 export const redrawOptions = (options) => ({ ...options, look: madeLook(options), person: true });
 export function setRedrawn(project, id, file, options) {
   const asset = project.assets?.find((a) => a.id === id);
@@ -173,11 +181,18 @@ function whereItIs(description) {
 // The one clean picture of somebody or some place from the story. Turned to the side, a real-looking person stands there almost in
 // profile, and every scene needs the whole face. Words such as "no people" or "room for somebody" put a stranger into an empty place.
 // A place from back then needs the things of that time, because the scenes copy those too.
+const COUNT = ['', '', 'two', 'three', 'four'];
+const figure = (name, looks) => {
+  const count = howManyAre(name, looks);
+  const person = (kindOf(looks) ?? kindOf(name)) === 'person';
+  if (count) return `These are ${name}${COUNT[count] ? `, exactly ${COUNT[count]} of them` : ''}, side by side with a little room between them, each of them seen once and whole from top to bottom, ${person ? 'looking at the viewer, with calm faces in full view' : 'turned a little to the side, with calm faces'}`;
+  return `This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(looks)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${person ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}`;
+};
 export const sheetPrompt = ({ kind, name, description, past }, options) => [
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`
-    : `${description.replace(/[.!]*$/, '')}. This is ${name}, one single figure, seen once, whole from top to bottom${PAWED.includes(kindOf(description)) ? ', with both front paws and both ears in full view' : ''}, standing in the middle and ${(kindOf(description) ?? kindOf(name)) === 'person' ? 'looking at the viewer, with a calm face in full view' : 'turned a little to the side, with a calm face'}, on a plain light grey background with nothing else.`,
-  past && period(options.year, description), (kind === 'place' && LOOKS[options.look].place) || LOOKS[options.look].prompt, options.style, NO_TEXT,
+    : `${description.replace(/[.!]*$/, '')}. ${figure(name, description)}, on a plain light grey background with nothing else.`,
+  past && period(options.year, description), lookWords(options.look, kind === 'place' ? description : '', kind === 'place'), options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
 const styleOf = (project) => {
@@ -214,12 +229,16 @@ export function referencesFor(project, scene, other, limit = 2) {
   const cast = inShot(project, scene).sort((a, b) => place(a) - place(b));
   const places = inShot(project, scene, 'place');
   const style = styleOf(project);
-  const near = cast.length > 0 && scene.plan?.size === 'medium';
+  // Whoever is only in a photograph on the wall is copied small, and nobody stands there.
+  const framed = (a) => onlyPictured(a.name, scene.visual);
+  const near = cast.some((a) => !framed(a)) && scene.plan?.size === 'medium';
+  const count = (a, n) => (COUNT[howManyAre(a.name, a.description)] ? `exactly ${COUNT[howManyAre(a.name, a.description)]} of them` : `as many as in image ${n}`);
   const wanted = [
     ...cast.filter((a) => a.file || a.made).map((a) => ({
       file: pictureOf(a, project.options),
-      says: (n) => (!a.file
-        ? `Image ${n} shows ${a.name} alone. There is exactly one ${bare(a.name)} in the new picture, with the same face, colours, markings, clothes and proportions as in image ${n}.`
+      says: (n) => (framed(a) ? `Image ${n} shows ${a.name} as in the ${framed(a)}: in the new picture ${a.name} is small and flat, inside the edges of that ${framed(a)}, with the same face, hair and clothes as in image ${n}.`
+        : !a.file
+        ? `Image ${n} shows ${a.name}${howManyAre(a.name, a.description) ? `. They are in the new picture just once, ${count(a, n)}, each` : ` alone. There is exactly one ${bare(a.name)} in the new picture,`} with the same face, colours, markings, clothes and proportions as in image ${n}.`
         : `Image ${n} shows ${a.name}. Keep ${a.name} exactly as recognisable as in image ${n}: the same face, hair, colours, markings, clothes and proportions. Leave out the background of image ${n}.`),
     })),
     ...places.filter((a) => a.made).map((a) => ({
@@ -236,7 +255,9 @@ export function referencesFor(project, scene, other, limit = 2) {
   wanted.splice(limit);
   const told = [...cast, ...places].filter((a) => a.description).map((a) => `${a.name}: ${a.description.replace(/[.!]*$/, '.')}`);
   // What lies in the picture of a place and is in somebody's hand now would be there twice.
-  const held = (scene.plan?.things ?? []).filter((t) => HELD.test(t.where) && !SEVERAL.test(t.what) && places.some((p) => shared(t.what, p.description).length >= Math.max(1, content(t.what).size)));
+  // Of blankets there are many in a blanket fort, also while somebody lifts one of them.
+  const many = (t, p) => new RegExp(`\\b${wordsIn(t.what).at(-1)}(s|es)\\b`, 'i').test(p.description);
+  const held = (scene.plan?.things ?? []).filter((t) => HELD.test(t.where) && !SEVERAL.test(t.what) && places.some((p) => shared(t.what, p.description).length >= Math.max(1, content(t.what).size) && !many(t, p)));
   const once = held.map((t) => `There is exactly one ${bare(t.what)} in the new picture, ${t.where}.`);
   if (!cast.length && !places.length && !style) return null;
   return {

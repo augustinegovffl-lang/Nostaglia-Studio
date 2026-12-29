@@ -188,7 +188,7 @@ export function takePanel(box, { project, run, versions, fileName, api, base, sa
   return {
     refresh(busy) {
       const p = project();
-      const t = p.oneTake;
+      const t = p.meeting?.on ? null : p.oneTake; // the newer way has a panel of its own, see meeting-page.js
       const arrives = !!t && box.hidden && open === p.id; // its first picture was made just now
       open = p.id;
       box.hidden = !t;

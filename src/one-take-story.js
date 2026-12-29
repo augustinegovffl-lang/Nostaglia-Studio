@@ -12,7 +12,7 @@ const capital = (t) => t[0].toUpperCase() + t.slice(1);
 // ---------- Who it is about ----------
 const KINDS = [
   [/\bgirl\b/i, 'girl', 'she'], [/\b(woman|lady|mother|mum|mom|grandma|grandmother|queen|princess|witch)\b/i, 'woman', 'she'],
-  [/\b(boy|lad)\b/i, 'boy', 'he'], [/\b(man|guy|dad|father|grandpa|grandfather|farmer|king|dude)\b/i, 'man', 'he'],
+  [/\b(boy|lad)\b/i, 'boy', 'he'], [/\b(man|guy|dad|father|grandpa|grandfather|farmer|king|dude|stubble|stubbly|unshaven|beard|bearded|moustache|mustache)\b/i, 'man', 'he'],
 ];
 const FORMS = { he: { he: 'he', him: 'him', his: 'his' }, she: { he: 'she', him: 'her', his: 'her' }, it: { he: 'it', him: 'it', his: 'its' } };
 export function castOf(project) {
@@ -272,25 +272,39 @@ export function dressPrompt(project, { alone = false } = {}) {
   ].join(' ');
 }
 
+// Seen a little from below, a can with round edges turned into a flask that is pointed at the bottom.
+const THE_CAN = 'It is a tall, rectangular can of real painted metal, with straight sides, a flat bottom and its handle on top.';
+
 // How the picture model makes the picture that the handover ends on. Image 1 is the last picture of the part before, image 2 the can.
 export function handoverPrompt(project) {
   const { He, he, his, who } = about(project, true);
   return [
-    `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest, and hugs it. The can is as wide as ${his} whole chest, with its handle on top, and made of real painted metal. ${He} holds it low, with the handle below ${his} chin, so that ${his} whole face can be seen.`,
+    `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest, and hugs it. ${THE_CAN} It is as wide as ${his} whole chest. ${He} holds it upright, with its large front toward the camera, and low, with the handle below ${his} chin, so that ${his} whole face can be seen.`,
     `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} stays on the same spot.`,
     'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character and one can in the picture.',
     `Leave out the background of image 2. A clean, sharp picture. ${NO_TEXT}`,
   ].join(' ');
 }
 
+// On a drawing, stubble is a grey jaw with dots. Asked for real hair, the picture model makes a thick beard of it, unless it reads that
+// this is skin.
+function jawOf(looks, his) {
+  const found = /\b(?:(\w+) )?(?:stubbl\w*|unshaven)\b/i.exec(looks ?? '');
+  if (!found) return null;
+  const colour = /^(gr[ea]y|dark|black|brown|light|red|blond)$/i.test(found[1] ?? '') ? `${found[1].toLowerCase()} ` : '';
+  return `${capital(his)} jaw is bare, smooth skin with only a thin ${colour}shadow on it and a few tiny dark dots, as two days after shaving.`;
+}
+
 // How the picture model makes the picture that a part of the "near" way ends on. Image 1 is what it goes on from: a part of the first
 // picture, enlarged, or the picture of the part before.
-//   hero   whether image 2 shows the hero in the person's own picture
-export function aimPrompt(project, id, { brings = false, hero = false } = {}) {
-  const { He, he, his, who, vehicle, sits } = about(project, brings);
+//   hero   how many of the person's own pictures of the hero go along: 0, 1 or 2
+//   after  whether another picture shows from close by how the hero holds the can
+export function aimPrompt(project, id, { brings = false, hero = 0, after = false } = {}) {
+  const { He, he, him, his, who, vehicle, sits } = about(project, brings);
   const looks = looksOf(project, { seated: sits });
   const [car, door] = [vehicle?.toLowerCase() ?? null, !!vehicle && sits && doors(vehicle)];
   const drawn = heroOf(project)?.drawn;
+  const jaw = jawOf(heroOf(project)?.description ?? looks, his);
   const light = `${KEEPS[project.options.light] ?? 'The light is a special one'}, exactly as bright or dark as in image 1.`;
   const rest = `Everything else in image 1 stays exactly the same: ${car ? `the ${car}${door ? ' with its closed door, its windscreen and its seats' : ''}, ` : ''}the ground, the grass, the hills, the sky, the light, the strong colours and the camera. There is one character${brings && PARTS[id].holds ? ' and one can' : ''} in the picture.`;
   const clean = `A clean, sharp picture. ${NO_TEXT}`;
@@ -298,11 +312,11 @@ export function aimPrompt(project, id, { brings = false, hero = false } = {}) {
   if (id === 'near') return [
     'Image 1 is a frame of a film, enlarged and therefore soft. Paint the same frame again, sharp and full of fine detail.',
     light,
-    `${capital(who)} in it ${hero ? `is exactly the character from image 2, with the same face, hair, headwear, clothes and body shape${looks ? `: ${looks}` : ''}` : `keeps the same face, hair, headwear and clothes${looks ? `: ${looks}` : ''}`}.`,
+    `${capital(who)} in it ${hero ? `is exactly the character from image 2${hero > 1 ? ' and image 3, which show him from different sides' : ''}, with the same face, hair, headwear, clothes and body shape${looks ? `: ${looks}` : ''}` : `keeps the same face, hair, headwear and clothes${looks ? `: ${looks}` : ''}`}.`,
     `${He} ${sits ? `sits in the ${car}${door ? ' behind its closed door' : ''}, ` : 'stands '}on the same spot as in image 1, as large as there and turned the same way, with ${his} arms where they are in image 1. ${He} is tired and lonely: ${his} head is a little lowered and ${his} eyes look down.`,
     `${He} stays ${drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}.`,
-    rest, `${hero ? 'Leave out the background of image 2. ' : ''}${clean}`,
-  ].join(' ');
+    jaw, rest, `${hero ? `Leave out the background of image 2${hero > 1 ? ' and image 3' : ''}. ` : ''}${clean}`,
+  ].filter(Boolean).join(' ');
   if (PARTS[id].ends === 'look') return [
     `Image 1 is a frame of a film. Change only one thing in it: the look on the face of ${who}.`,
     light,
@@ -312,15 +326,16 @@ export function aimPrompt(project, id, { brings = false, hero = false } = {}) {
     rest, clean,
   ].join(' ');
   if (id === 'gets') return [
-    `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest${door ? `, above the door of the ${car}` : ''}, and hugs it. The can is as wide as ${his} whole chest, with its handle on top, and made of real painted metal. ${He} holds it low, with the handle below ${his} chin, so that ${his} whole face can be seen.`,
+    `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest${door ? `, above the door of the ${car}` : ''}, and hugs it. ${THE_CAN} It is as wide as ${his} whole chest. ${He} holds it upright, with its large front toward the camera, and low, with the handle below ${his} chin, so that ${his} whole face can be seen.`,
     light,
     `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} ${stays}.`,
     rest, `Leave out the background of image 2. ${clean}`,
   ].join(' ');
   return [
-    `Image 1 is a frame of a film. Change only one thing in it: ${who} is happy now. ${He} looks straight into the camera with a wide, warm smile${brings ? `, holds the big metal can from image 2 in one arm in front of ${his} chest and waves with ${his} other hand` : ` and waves with one hand`}, raised high beside ${his} head.`,
+    `Image 1 is a frame of a film. Change only one thing in it: ${who} is happy now. ${He} looks straight into the camera with a wide, warm smile and waves with one hand, raised high beside ${his} head.${brings ? ` With ${his} other arm ${he} still hugs the big metal can from image 2 in front of ${his} chest, right below ${his} chin${door ? `, above the closed door of the ${car}` : ''}. ${THE_CAN}` : ''}`,
     light,
-    `${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} ${stays}.`,
-    rest, `${brings ? 'Leave out the background of image 2. ' : ''}${clean}`,
-  ].join(' ');
+    after ? `Image 3 shows ${him} from close by. ${capital(his)} face, ${his} hair, ${his} headwear, ${his} clothes with their sleeves${brings ? ' and the can' : ''} are exactly those of image 3, but ${he} is as small as in image 1 and ${stays}.`
+      : `${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} ${stays}. The sleeve of the raised arm is as long as in image 1.`,
+    jaw, rest, `${brings ? `Leave out the background of image 2${after ? ' and image 3' : ''}. ` : ''}${clean}`,
+  ].filter(Boolean).join(' ');
 }

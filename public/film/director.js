@@ -9,7 +9,7 @@ import { ground, moodOf, slope, uneven } from './places.js';
 import { Person, blend } from './people.js';
 import { lookOf } from './cast.js';
 import { MANNER, arms, layer, move } from './moves.js';
-import { Animal, animalOf } from './animals.js';
+import { Animal, animalOf, eyesOf } from './animals.js';
 import { blendFeelings, feeling, talking } from './faces.js';
 import * as stuff from './things.js';
 import { rain, snow, snowOver } from './weather.js';
@@ -652,7 +652,10 @@ export async function createEpisode(
     const eye = (k) => view(k).eye;
     // Somebody in a car goes where the car goes: { rides: 'their-car', seat: 1 } is the seat next to the driver.
     // It works with an animal that has a place to stand on, too: { rides: 'stairs' }.
-    const seatOf = ({ rides, seat = 0 }, k) => {
+    // A person sits down on the seat. An animal stands, and as high that everybody sees who drives: a cow deep in the car, a pigeon
+    // on a pile of books.
+    const standing = (spec, sy) => (spec.kind ? sy + 1.83 - eyesOf(spec) : sy - 1.3);
+    const seatOf = ({ rides, seat = 0, ...rider }, k) => {
       const beast = actors.get(rides);
       if (beast?.back) return beast.back(k);
       const c = cars.get(rides);
@@ -664,7 +667,7 @@ export async function createEpisode(
       const x = seat && !roof ? -sx : sx;
       return {
         x: p.x + x * Math.cos(turn) + sz * Math.sin(turn),
-        y: c.y + sy - (roof ? 0 : 1.3) + c.car.body.position.y,
+        y: c.y + (roof ? sy : standing(rider, sy)) + c.car.body.position.y,
         z: p.z - x * Math.sin(turn) + sz * Math.cos(turn),
         heading: turn + (roof ? Math.PI : 0),
         moving: false,
@@ -793,6 +796,19 @@ export async function createEpisode(
           return { at: [p.x, y + 2.4, p.z], turn: p.heading ?? (c.face || 0) * RAD, size: 1 };
         },
       });
+      for (const { spec } of actors.values()) {
+        if (!spec.kind || spec.seat === 'roof' || spec.rides !== (c.as || `car-${n}`)) continue;
+        const [sx, sy, sz] = car.seat;
+        const high = standing(spec, sy) - sy - 0.03;
+        const books = Math.round(high / 0.2);
+        for (let i = 0; i < books; i += 1)
+          stuff.thing(car.body, 'lying-book', {
+            tint: ['#a3282a', '#2f6f8f', '#d9a531', '#3f7f4f'][i % 4],
+            at: [spec.seat ? -sx : sx, sy + 0.03 + (i * high) / books, sz],
+            turn: [0.1, -0.16, 0.05, -0.08][i % 4],
+            size: high / books / 0.2,
+          });
+      }
       updates.push((now) => {
         const p = path.at(now);
         const k = now + ahead;

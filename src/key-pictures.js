@@ -75,7 +75,7 @@ async function closer(project, file, { face, zoom, x, y }) {
 
 // ---------- Painting ----------
 // The hero in the person's own picture. Of somebody who sits in a car only the upper half, because a model that sees legs paints them.
-async function heroPicture(project, seated) {
+export async function heroPicture(project, seated) {
   const star = heroOf(project);
   const whole = star && !star.person ? await wholeOf(project) : null;
   if (whole && seated) {

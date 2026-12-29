@@ -144,6 +144,36 @@ function beside(c, m) {
   });
 }
 
+// What a room has already doesn't fall out of the sky a second time. at: the middle of its front.
+const STANDS_THERE = { kitchen: { fridge: { at: [-5.4, -4], tall: 4.6 } } };
+function inFront(c, { at: [x, z], tall }) {
+  const who = main(c);
+  const small = c.isBeast(who);
+  const spot = { at: [round(x + (small ? 0.1 : 0.7)), round(z + 1.3)], face: 16 };
+  c.put(who, {
+    ...spot,
+    do: 'stand',
+    feel: c.f.act.feel || 'deadpan',
+    look: small ? 'camera' : [x, round(tall * 0.6), z],
+    talk: spoken(c),
+    ...(!small && { beats: [{ at: `${c.word}+0.3`, look: 'camera' }] }),
+  });
+  c.scene.left = { things: [], cars: [], crowds: [], stays: new Map([[who, spot]]) };
+  c.hold(0.35, 1.6);
+  const eye = [round(x + 2.3), 2.7, round(z + 8)];
+  const aim = [round(x + 0.35), round(tall * 0.5), z];
+  return c.film({
+    eye,
+    aim,
+    eyeTo: [round(x + 1.7), 2.4, round(z + 6.4)],
+    aimTo: [round(x + 0.2), round(tall * 0.45), z],
+    lens: 38,
+    focus: who,
+    soft: 0.012,
+    fixed: true,
+  });
+}
+
 // Something small, held up next to the face so that everybody can see what it is.
 function inHand(c, m) {
   const who = main(c);
@@ -265,6 +295,8 @@ export const SHOWS = {
   show(c) {
     const m = c.f.moment;
     if (m.way === 'worn') return onHead(c, m);
+    const there = c.inside && STANDS_THERE[c.f1.name]?.[m.what];
+    if (there && !m.of) return inFront(c, there);
     if (m.way === 'large') return beside(c, m);
     return m.count > 3 ? heap(c, m) : inHand(c, m);
   },

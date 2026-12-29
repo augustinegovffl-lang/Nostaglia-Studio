@@ -94,6 +94,18 @@ async function written(body) {
   throw new Error('the story never came');
 }
 const said = (project) => project.scenes.map((s) => s.narration);
+async function until({ id }, sceneCount) {
+  if (sceneCount) await call('POST', `/api/projects/${id}/runs`, { kind: 'write', sceneCount });
+  for (;;) {
+    const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
+    if (!['queued', 'running'].includes(run.status)) return (await call('GET', `/api/projects/${id}`)).body;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+async function again(project, sceneCount = project.scenes?.length || 4) {
+  const now = await until(project, sceneCount);
+  return { project: now, run: (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === project.id) };
+}
 
 test('the film look says the script exactly, without any writer', async () => {
   const project = await written({ idea: SCRIPT.join('\n'), options: { kind: 'story', look: 'town' } });
@@ -124,4 +136,28 @@ test('in the other looks only the pictures are thought up, and the words stay', 
   assert.deepEqual(said(drawn), SCRIPT);
   assert.equal(drawn.notice, null);
   assert.equal(drawn.scenes[2].stage.set, 'square');
+  // And again, when somebody wants other pictures for the same words.
+  const more = await again(drawn);
+  assert.deepEqual([more.run.status, said(more.project)], ['done', SCRIPT]);
+});
+
+test('a new story can be written as often as somebody wants, and a finished one comes only once', async () => {
+  const lines = ['In this town, every yawn makes a hat fall down.', 'So nobody sleeps.', 'I yawned.', 'The mayor lost his hat.'];
+  const answer = (say) => setAnswer(JSON.stringify({ title: 'Hats', cast: {}, shots: say.map((line) => ({ line, set: 'street', actors: [{ who: 'mayor', do: 'look' }] })) }));
+  answer(lines);
+  const { body } = await call('POST', '/api/projects', { idea: 'every yawn makes a hat fall down', sceneCount: 4, options: { kind: 'story', look: 'toys' }, then: 'write' });
+  assert.deepEqual(said(await until(body)), lines);
+  const other = [lines[0], 'So I bought a helmet.', ...lines.slice(2)];
+  answer(other);
+  const { run, project } = await again(body);
+  assert.deepEqual([run.status, said(project)], ['done', other]);
+
+  const [rule] = Object.keys(READY);
+  const ready = await call('POST', '/api/projects', { idea: rule, sceneCount: 28, options: { kind: 'story', look: 'town' }, then: 'write' });
+  const first = await until(ready.body);
+  assert.deepEqual(said(first), READY[rule]);
+  assert.match(first.notice, /came with the app\. "Write a new story from the idea" gives you a new one/);
+  const { project: second } = await again(first, 28);
+  assert.notDeepEqual(said(second), READY[rule]);
+  assert.doesNotMatch(second.notice ?? '', /came with the app/);
 });

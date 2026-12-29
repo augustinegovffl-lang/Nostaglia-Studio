@@ -158,7 +158,7 @@ export function assetBox(box, { list, add, change, remove, own, pickFile }) {
       el('textarea', { rows: 3, maxLength: 300, value: a.description, disabled: !!busy, 'aria-label': `What ${a.name} looks like`, onchange: (e) => act('Changing it', change)(a.id, { description: e.target.value }) }),
       el('div', { class: 'row' }, [
         el('button', { type: 'button', textContent: 'Use my own picture', 'aria-label': `Use my own picture of ${a.name}`, disabled: !!busy, onclick: () => pickFile('image/*', (file) => act('Adding your picture', own)(a.id, file)) }),
-        el('span', { class: 'hint', textContent: a.url ? 'Every scene copies this picture.' : 'The app draws this one first, and every scene copies it.' }),
+        el('span', { class: 'hint', textContent: a.url ? 'Every scene copies this picture.' : a.drawn === false ? 'So many of them are painted in every scene from these words.' : 'The app draws this one first, and every scene copies it.' }),
       ]),
     ]),
   ]);

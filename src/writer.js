@@ -6,7 +6,8 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { readyPlan, readyWriter } from './production/ready.js';
+import { READY_PLANS, readyPlan, readyWriter } from './production/ready.js';
+import { bestOf, checkListener, listenerPrompt, readListener } from './production/screenwriter.js';
 import { READY, readyScenes } from './ready-stories.js';
 import { claudeFor, claudeWrites } from './claude.js';
 import { nameIn } from './library.js';
@@ -14,7 +15,7 @@ import { isScenes, sceneWriterPrompt } from './direct.js';
 import { broughtBy, heroWriterPrompt, inTakes } from './nostalgia.js';
 import { arcFor } from './arc.js';
 import { again, checkLines, checkShots } from './story-check.js';
-import { linesPrompt, STAR, storyPrompt, ruleOf } from './stories.js';
+import { hears, linesPrompt, readTones, STAR, storyPrompt, ruleOf, tonePrompt } from './stories.js';
 import { blockEnd, readJson } from './answers.js';
 import { planAgain, planVideo } from './production/produce.js';
 import { openingPrompt, readOpenings } from './story/index.js';
@@ -187,14 +188,15 @@ function writers(id, free, onStop) {
 
 // job: { id, idea, count, options, episode, brief, people, script, shape, learned, careful }. shape: how the story is built, see
 // production/direction.js. learned and careful: what earlier videos taught about stories and about scenes, see learn.js and record.js.
-// first: this video never had a story, so one that comes with the app may be used, see production/ready.js.
+// first: this video never had a planned story, so one that comes with the app may be used, see production/ready.js. again: it has a story,
+// and somebody wants another, so a finished one of the town isn't used either.
 // Gives the story, who wrote it, what it cost, and what is still wrong with it.
 export const writeShots = (job, { onStop = () => {}, ...how } = {}) => withWriter(onStop, (free) => writeWith(free, job, { onStop, ...how }));
-async function writeWith(free, { id, idea, count, options, episode, brief, people, uses, opening, script, shape, first = false, learned = [], careful = [] }, { onStop, stopped = () => false, onStep }) {
+async function writeWith(free, { id, idea, count, options, episode, brief, people, uses, opening, script, shape, first = false, again = false, learned = [], careful = [] }, { onStop, stopped = () => false, onStep }) {
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
-  if (film && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))) };
-  const plan = first && brief?.direction && !people.length ? readyPlan(idea, count) : null;
+  if (film && !again && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))), ready: true };
+  const plan = first && brief?.direction && !people.length ? readyPlan(idea, count, brief.mode) : null;
   if (plan) return { ...await planVideo({ idea, count, options, brief, shape: plan.shape }, { ask: readyWriter(plan) }), ready: true };
   let costUsd = 0;
   let failed = null;
@@ -209,7 +211,7 @@ async function writeWith(free, { id, idea, count, options, episode, brief, peopl
         ? await planVideo({ idea, count, options, brief, people, learned, careful, shape }, { ask: by(writer), spare: all[n + 1] && by(all[n + 1]), listen: listener(free, stopped), stopped, onStep, drafts: writer.drafts })
         : !isShort(options)
         ? await writePictures({ idea, count, options, brief, people, uses, opening, learned: [...learned, ...careful] }, writer)
-        : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, writer);
+        : await writeStory({ idea, count, look: options.look, kind: options.kind, words: film && episode?.words, script, again, wishes: [...(brief?.wishes || []), ...learned] }, writer.ask, { ...writer, listen: listener(free, stopped), stopped, onStep });
       return { ...story, by: writer.name, costUsd: costUsd + writer.spent(), instead: failed?.message || null };
     } catch (err) {
       costUsd += writer.spent();
@@ -320,6 +322,17 @@ export async function changePlan(job, onStop = () => {}) {
   }
 }
 
+// How the voice says every line of a story of the town, see tonePrompt in stories.js. Always by the free writer, so it costs nothing. Null
+// when it isn't there or didn't manage it.
+export async function tonesFor(lines, kind, onStop = () => {}) {
+  try {
+    return await withWriter(onStop, async (free) => readTones(await free.ask(tonePrompt(lines, kind)), lines));
+  } catch (err) {
+    console.error(`No directions for the voice: ${err.message}`);
+    return null;
+  }
+}
+
 const UNREADABLE = 'the AI writer gave an answer that could not be read';
 
 // The lines of a story from the numbered list that the model wrote.
@@ -360,19 +373,37 @@ export function matchShots(answer, lines, look, kind) {
   return story;
 }
 
-// The five finished scripts, for a story that is long enough.
-const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null;
+// The finished scripts, for a story that is long enough.
+const FULL = 28; // a finished story of the town fills a whole minute
+const readyLines = (idea, count) => (count >= FULL && READY[ruleOf(idea)]) || null;
+// Every idea with a finished story, for the button "Give me an idea". count: the scenes that the video needs for it, in the town at least.
+export const readyIdeas = () => [
+  ...Object.keys(READY).map((rule) => ({ mode: 'town', idea: `In this town, ${rule}`, count: FULL })),
+  ...READY_PLANS.map(({ mode, idea, count }) => ({ mode, idea, count })),
+];
 // In the film look a director works out the pictures (src/town-director.js).
 export const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
 
-export async function writeStory({ idea, count, look, kind, words, script, wishes = [] }, tell, writer = {}) {
+// What is wrong with the lines of a story of the town. Only one that the app has nothing else against is told to somebody, who hears
+// nothing but the lines.
+const spoken = (lines) => lines.map((text) => ({ text }));
+async function checkTale(lines, { count, kind, range, listen }) {
+  const found = checkLines(lines, { count, kind, range });
+  if (found.length || !listen) return found;
+  const story = { ask: hears(kind) };
+  return checkListener(readListener(await listen(listenerPrompt(spoken(lines), story)) ?? '', spoken(lines), story), lines, story);
+}
+
+export async function writeStory({ idea, count, look, kind, words, script, again = false, wishes = [] }, tell, { drafts = 1, listen, stopped, onStep, ...writer } = {}) {
   const film = LOOKS[look].film;
   // What the person wants from this video, added to both questions.
   const wish = (prompt) => (wishes.length ? { ...prompt, user: `${prompt.user}\n\nWhat this video needs:\n${wishes.join('\n')}` } : prompt);
-  const ready = script || (kind !== 'star' && readyLines(idea, count));
-  const { story: lines, found } = ready ? { story: ready, found: [] }
-    : await write({ ...wish(linesPrompt({ idea, count, kind, film, words })), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind), (l) => checkLines(l, { count, kind, range: words || null }), { ...writer, ask: tell });
+  const ready = script || (!again && kind !== 'star' && readyLines(idea, count));
+  const tale = () => write({ ...wish(linesPrompt({ idea, count, kind, film, words })), max_tokens: 300 + count * 40 }, (answer) => parseLines(answer, count, kind),
+    (l) => checkTale(l, { count, kind, range: words || null, listen }), { ...writer, ask: tell, ...(drafts > 1 && { tries: 2 }) });
+  const { story: lines, found } = ready ? { story: ready, found: [] } : await bestOf(tale, { drafts, listen, stopped, onStep, lines: spoken });
   if (film) return { ...linesOnly(lines), found };
+  onStep?.('Planning the scenes');
   const { story } = await write({ ...wish(storyPrompt({ look, lines, kind })), max_tokens: 900 + lines.length * 200 }, (answer) => matchShots(answer, lines, look, kind), () => [], { ...writer, ask: tell, tries: 2 });
   return { ...story, found };
 }

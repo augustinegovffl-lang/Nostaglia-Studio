@@ -3,7 +3,7 @@
 Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the voices from ElevenLabs.
 
 1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. Name a time, such as "the summer of '94" or "the late 80s", and the things in the pictures are from then. **Choose everything yourself** has all the settings, and nobody needs them. Beside the box are four moving examples of what can be made: press one, and its idea goes in the box for you to change.
-2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
+2. Press the button. For a story that is **Make a quick preview**, to judge it before the long work begins. In In This Town the app writes the story, records the narrator, films every line and mixes the sound into a small video. In Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom the preview is made of the painted pictures: they come with the voice, the sounds, the words and a slow move of the camera, and nothing is filmed yet. When you like it, press **Make the full video** right beside it. It uses the same pictures and the same voice, so nothing is made twice. To leave the Mac alone for a night, press **Or make the full video right away** under the first button instead. Everything else is made at once, and all of them can show you the pictures first.
 3. Under every finished picture, clip and video is a box: type what should be different, and it is made again from there. In a finished video, pause at the scene you mean. You can also change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
 4. **Save to Downloads** when you like it, and say whether you liked the video. The next ones learn from it.
 
@@ -51,7 +51,7 @@ Each kind of video is directed in its own way, in `src/production/direction.js`,
 | First-Person POV | How it always was until one day, a dare, or a plan that goes wrong | Like somebody who remembers it while they speak. The view only does what a head can do |
 | Custom Creation | What fits the idea | Close to the idea |
 
-The example of the nervous delivery cat on the start page brings a finished story along (`src/production/ready.js`). Asking for new shots writes a new one.
+**Stories that are written already.** In This Town has ten (`src/ready-stories.js`), and Cartoon Shorts, Cinematic Shorts and First-Person POV have seventeen together (`src/production/ready.js`): each with a plan for every picture, a note for the voice on every line and a real recording for its sound. **Give me an idea** offers them first, every time another kind of video, or the kind that you chose yourself. Under the box the app says when a story is written already. With another idea or another length, or when you ask for a new story, the writer writes one.
 
 **Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
 
@@ -59,7 +59,7 @@ The example of the nervous delivery cat on the start page brings a finished stor
 
 "Check a script" at the top looks at the words of a story before the Mac spends hours on it. It is free, needs no AI model and works
 without Claude. It gives at most 15 of the 100 points of a finished video, because words alone show no more: 6 for the opening, 4 for the
-story and 5 for the pace. Every kind of video has its own rules, in `src/story/`. "Think up other first lines" asks the free writer.
+story and 5 for the pace. Every kind of video has its own rules, in `src/story/`. "Think up other first lines" asks the free writer. Lines that it only copied from the story, that are about something else or that give the ending away are left out, so sometimes fewer than five come back.
 
 What it can and can't do, measured on seven good town stories that were damaged on purpose (`test/story.test.js` keeps the main cases):
 
@@ -157,13 +157,14 @@ Videos are made one after the other. The list on the left shows what is being ma
 
 ## The voices
 
-Every kind of video has a voice of its own from ElevenLabs, so nobody has to choose one: Warren for In This Town, Jade for Cartoon Shorts, Sawyer for Cinematic Shorts, Caleb for First-Person POV, Sean for Cinematic Gaming Nostalgia, and Darian for the rest. All but Sean were picked from their descriptions and not by ear, so press **Voices** at the top right, listen, and choose another one for any kind.
+Every kind of video has a voice of its own from ElevenLabs, so nobody has to choose one: Warren for In This Town, Jade for Cartoon Shorts, Sawyer for Cinematic Shorts, Caleb for First-Person POV, Sean for Cinematic Gaming Nostalgia, and Darian for the rest. All but Sean were picked from their descriptions and not by ear, so press **Voices** at the top right, listen, and choose another one for any kind. In This Town, Cartoon Shorts, Cinematic Shorts and First-Person POV are told by their voice from the start. Under **Choose everything yourself** any video can have a voice, or only words on screen.
 
 - **Connecting:** paste a key there that may use Text to Speech and read Voices and User. It is tried once and kept in a file on the Mac that only you can read. Voices you added on the ElevenLabs website can be chosen too.
 - **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again.
-- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100. Pressing **Stop** while somebody speaks doesn't waste them: the recording still arrives, and the next try uses it.
+- **Credits.** Only credits already in your plan are used. The app stops before they run out and never buys more. Under every finished video stands what its voice took. A story of 70 seconds takes about 1,100, and one of In This Town about 1,700, because somebody talks all the time. Pressing **Stop** while somebody speaks doesn't waste them: the recording still arrives, and the next try uses it.
 - Only the words of the story and their directions are sent to ElevenLabs.
 - **When it can't be asked**, a free voice of the Mac says the whole video, and the video says so and why. Make it again later, and the right voice speaks.
+- **Free voices.** Each kind of video has one of those too: Bella for Cartoon Shorts, Heart for Cinematic Shorts and Custom, Michael for First-Person POV and gaming, and the town narrator for In This Town. They are all in the one file that the installer adds, and their maker calls Heart and Bella the best of them. Press **Voices** to hear them and to choose others. They can't act, but they follow the same directions as well as they can: a whisper is slow and quiet, and a chase is fast.
 - A video that was made with a free voice keeps it. A line under its settings gives it the new one.
 
 ElevenLabs switches its older voices off on 31 December 2026. The app only uses ones that stay.
@@ -187,6 +188,7 @@ A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad 
 
 You meet a cartoon character from a childhood game in a world that looks filmed, through your own eyes. Everything is generated. No filming, no narrator.
 
+- **You are there.** When somebody sits at the wheel of an open car in a red evening, the video begins with a meeting: you walk, your hands swing, you glance at your shoes, see the car, come closer, stop, and quietly say "Wait... Bill?", and he looks up and knows you. No narrator, and no hand laid over the film. The app draws how everybody moves as a rough 3D film, and the picture model paints five moments of it so that they look real. The app lays these pictures onto the moving 3D film, so you see a first look in motion before anything is filmed. You say yes, and the video model makes it real from there. If it spoils a hand or a face, one press gives you the first look itself as a finished clip, with the sound and without the video model. Every step is heard when the foot comes down. The words come from your ElevenLabs voice, your own microphone, or nobody. The first time, the app fetches a free add-on for the video model (164 MB). The older way below is one press away, and everything you made with it stays.
 - **One sentence is enough.** Naming a saved character or its game brings in the character, vehicle, props and place by itself.
 - **New characters:** drop or paste pictures next to the sentence. They become the hero and are saved for later videos. Under **Saved characters and things** you can also add vehicles, props and places, crop screenshots, and change or delete what is saved. A prepared `.nostalgia` file adds several at once.
 - **The same character in every scene.** Your own pictures of the character, vehicle and things go straight to the picture model in every scene, up to four pictures at once with the place. Only the empty place and the can in your hand are made by the app, once, and shown to you first: nothing else is made until you say yes. No picture is made from another scene, so the face can't drift. Around the character, the approved place is put back, so sky and light stay the same.
@@ -282,6 +284,8 @@ Two Claude Code skills for the town come with the repository. `.claude/skills/in
 
 A third skill, `.claude/skills/nostalgia-director`, is optional and separate from the town. It directs cinematic shorts that put cartoon characters from childhood gaming memories in realistic places, and it only runs when you type `/nostalgia-director` followed by your idea.
 
+A fourth one, `.claude/skills/immersive-first-person-interaction-director`, holds the standards for every gaming nostalgia video: how the viewer's body moves, what is possible and what isn't, how a character reacts, the words, the camera and the sound, and how such a film is made, step by step.
+
 ## Run the tests
 
 ```bash
@@ -310,7 +314,7 @@ Put the provider call in `runPaidGeneration()` in `src/budget.js`, after all the
 server.js            HTTP server and API routes (Node built-ins only)
 src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
-src/production/      The ten stages of a story, each with its input, output and check
+src/production/      The ten stages of a story, each with its input, output and check. ready-*.js are finished stories
 src/modes.js         The kinds of video, with their settings
 src/assets.js        The clean pictures of characters and places, and what every picture is copied from
 src/heard.js         Which real recording is heard in a planned scene, when, and how loud
@@ -343,6 +347,9 @@ src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
 src/alone.js         The "Only on this Mac" switch
+src/encounter/       The meeting in gaming nostalgia: its story, the words for the models, colours, filming and sound
+public/encounter/    The 3D stage for it: a walking body, hands, land, car and character, the memory of what is where, and the paintings
+                     laid onto all that
 src/one-take.js      Gaming nostalgia in one take: films it part by part out of one picture, and joins what is there
 src/one-take-story.js What happens in each part, and how the video model and the picture model are told
 src/key-pictures.js  Paints the picture that each part ends on, and keeps from it only what should be new

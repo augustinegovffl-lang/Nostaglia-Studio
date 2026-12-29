@@ -79,8 +79,26 @@ let drawing = false;
 // When the page is closed or loaded again, the next one can take over right away.
 window.addEventListener('pagehide', () => { if (drawing) navigator.sendBeacon(`/api/draw/left?page=${page}`, new Blob(['{}'], { type: 'application/json' })); });
 
-// Something that can draw any picture of a job: the whole episode in the film look, or the stage of the older 3D looks.
+// Something that can draw any picture of a job: the whole episode in the film look, a meeting seen through the viewer's own eyes, or the
+// stage of the older 3D looks.
 async function openStudio(job) {
+  if (job.encounter) {
+    const { createEncounter } = await import('./encounter/encounter.js');
+    const canvas = newCanvas();
+    const meeting = await createEncounter(canvas, job.encounter, { width: job.width, height: job.height });
+    let laid = ''; // which painted pictures are laid onto the stage
+    return {
+      canvas,
+      async begin({ paintings }) {
+        const wanted = JSON.stringify(paintings ?? '');
+        if (!paintings || wanted === laid) return;
+        await meeting.bring(paintings);
+        laid = wanted;
+      },
+      draw: (i, { times, fps, mode, passes, shutter, glass }) => meeting.draw(times ? times[i] : i / fps, { mode, passes, shutter, glass }),
+      close: () => meeting.close(),
+    };
+  }
   if (job.episode) {
     const { canvas, episode } = await openEpisode(job.episode, job);
     return { canvas, measure: (now) => measured(episode, now), draw: (i, now) => episode.draw(now.first + i, now), close: () => episode.close() };
@@ -100,7 +118,7 @@ async function measured(episode, { first, frames, fps }) {
     return null;
   }
 }
-const studioKey = (job) => (job.episode ? `${job.episodeKey} ${job.width}` : job.look);
+const studioKey = (job) => (job.encounter ? `${job.encounterKey} ${job.width}` : job.episode ? `${job.episodeKey} ${job.width}` : job.look);
 
 // Runs while a video is being made. Waiting happens on the server, because browsers slow down timers in hidden tabs.
 export async function drawWhile(busy, api) {
@@ -132,20 +150,21 @@ export async function drawWhile(busy, api) {
 }
 
 async function drawShot({ canvas, begin, measure, draw }, job, api) {
-  begin?.(job);
+  await begin?.(job);
   const facts = await measure?.(job);
   if (facts) await api(`/api/draw/${job.id}/measured?page=${page}`, { method: 'POST', body: facts });
+  const type = job.png ? 'image/png' : 'image/jpeg';
   let sending = null;
   for (let from = 0; from < job.frames; from += BATCH) {
     const pictures = [];
     for (let i = from; i < Math.min(job.frames, from + BATCH); i += 1) {
       draw(i, job);
       pictures.push(await new Promise((resolve, reject) => {
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), 'image/jpeg', 0.95);
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no picture came out'))), type, 0.95);
       }));
     }
     await sending; // send one batch while drawing the next
-    sending = api(`/api/draw/${job.id}/frames?page=${page}&from=${from}&count=${pictures.length}`, { method: 'POST', raw: new Blob(pictures), type: 'image/jpeg' });
+    sending = api(`/api/draw/${job.id}/frames?page=${page}&from=${from}&count=${pictures.length}`, { method: 'POST', raw: new Blob(pictures), type });
     sending.catch(() => {}); // reported by the await above or below
   }
   await sending;

@@ -12,7 +12,7 @@ import { dataDir, readJson, writeJson } from './storage.js';
 
 export const MODEL = 'eleven_v4';
 const SETTINGS = { stability: 0.5, similarity_boost: 0.75 };
-const LIMIT = 100000; // letters a month through this app, about 80 videos, in case something ever keeps asking
+const LIMIT = 100000; // letters a month through this app, about 60 to 90 videos, in case something ever keeps asking
 const SPARE = 2; // a letter can cost more than one credit, so there has to be room for twice as many
 const AGAIN = [2000, 8000]; // milliseconds to wait when it is busy
 

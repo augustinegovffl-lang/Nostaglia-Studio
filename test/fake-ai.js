@@ -73,6 +73,7 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     if (url.pathname === '/system_stats') return json({});
     if (url.pathname === '/object_info/NostalgiaTake') return json(state.oldEngine ? {} : { NostalgiaTake: {} });
     if (url.pathname === '/object_info/NostalgiaEdit') return json(state.oldEngine ? {} : { NostalgiaEdit: {} });
+    if (url.pathname === '/object_info/NostalgiaFollow') return json(state.oldEngine ? {} : { NostalgiaFollow: {} });
     if (url.pathname === '/upload/image') {
       const name = /filename="([^"]+)"/.exec(body.toString('latin1'))[1];
       uploads.set(name, body.length);
@@ -118,7 +119,7 @@ export async function fakeComfy(dir, { delay = 30 } = {}) {
     }
     n += 1;
     const colour = `0x${crypto.createHash('md5').update(String(n)).digest('hex').slice(0, 6)}`;
-    const [node, { inputs }] = Object.entries(job.prompt).find(([, v]) => ['RunnerGenerate', 'RunnerEdit', 'NostalgiaEdit', 'LTX2MLXGenerate', 'NostalgiaTake'].includes(v.class_type));
+    const [node, { inputs }] = Object.entries(job.prompt).find(([, v]) => ['RunnerGenerate', 'RunnerEdit', 'NostalgiaEdit', 'LTX2MLXGenerate', 'NostalgiaTake', 'NostalgiaFollow'].includes(v.class_type));
     const size = `${inputs.width}x${inputs.height}`;
     const video = !!inputs.num_frames;
     const filename = `${n}.${video ? 'mp4' : 'png'}`;

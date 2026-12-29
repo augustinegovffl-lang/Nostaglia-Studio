@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { delivery, magicWord, moodOf, split } from '../src/delivery.js';
+import { SAID } from '../public/review-words.js';
+import { delivery, gently, magicWord, moodOf, split } from '../src/delivery.js';
 
 test('the word in quotes in the first line is the magic word', () => {
   assert.equal(magicWord('In this town, every time you say "huss," a new kid pops out.'), 'huss');
@@ -33,6 +34,28 @@ test('the voice follows what happens in the shot', () => {
   assert.deepEqual(again.map((p) => p.text), ['I panic.', '"Soup,', 'soup,', 'soup!"']);
   assert.ok(again[3].pitch > again[1].pitch);
   assert.ok(magic.gain > told.gain && told.gain > calm.gain);
+});
+
+test('a direction from the writer decides how a line is said, also by a voice that can\'t act', () => {
+  const mood = (say, text = 'The door is blue.') => moodOf(text, null, say);
+  assert.deepEqual(['whispering, horrified', 'fast, out of breath', 'panting, faster', 'dry', 'moved, tearful', 'yelling, betrayed', 'cheerful, then flat', 'shocked'].map((say) => mood(say)),
+    ['hush', 'hurry', 'panic', 'smug', 'sad', 'shout', 'happy', 'shock']);
+  assert.deepEqual([mood('like a robot'), mood(''), mood('puzzled', 'He yells at the moon.')], ['plain', 'plain', 'shout'], 'without a feeling in it, the words of the line count as before');
+  const place = { at: 10, count: 12, magic: null, pitch: 1.3 };
+  const line = (say) => delivery({ text: 'The door is blue.', stage: null, say }, place)[0];
+  assert.ok(line('whispering').gain < line('dry').gain && line('dry').gain < line('yelling').gain);
+  assert.ok(line('fast').speed > line('dry').speed && line('dry').speed > line('whispering').speed);
+  assert.deepEqual(line(''), line('whispering'), 'the line before the end is quiet by itself');
+  assert.ok(line('yelling').gain > 0, 'but not when the writer wants it loud');
+});
+
+test('what somebody asks for in the review is heard, also from a free voice', () => {
+  const [livelier, calmer, slower, quiet] = ['livelier', 'calmer', 'slower', 'quiet'].map((id) => gently(SAID[id], true));
+  assert.ok(livelier.speed > 1 && livelier.swing > calmer.swing && calmer.speed < 1 && slower.speed < 1 && quiet.gain < calmer.gain);
+  // From the plan of the writer it is only a hint, and the voice keeps its own melody.
+  const hint = gently(SAID.quiet);
+  assert.ok(hint.gain === quiet.gain / 2 && hint.swing === 0 && hint.speed > quiet.speed);
+  assert.deepEqual(gently('puzzled'), { pitch: 1, speed: 1, gain: 0, swing: 0, lift: 0 });
 });
 
 test('"huss" is a sound of its own, in quick rows of three', () => {

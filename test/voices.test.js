@@ -18,6 +18,9 @@ const { VOICED, voiceFor } = await import('../src/voices.js');
 const { perform } = await import('../src/elevenlabs.js');
 const { pulseOf } = await import('../src/takes.js');
 const { spokenOnly } = await import('../src/narration.js');
+const { currentSpeech, speechKey, speechPlan } = await import('../src/media.js');
+const store = await import('../src/storage.js');
+const { narratorModel, narratorPython } = await import('../src/local.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 test.after(() => { server.close(); comfy.close(); close(); });
@@ -69,6 +72,57 @@ test('without ElevenLabs a free voice steps in, and the video says so', async ()
   assert.match(p.exports[0].warnings.join(' '), /^A free voice on this Mac says the words, because ElevenLabs is not connected yet\..* to hear Jade\.$/);
   assert.equal(p.exports[0].key, p.filmKey, 'nothing went wrong, so the video counts as finished');
   assert.deepEqual([p.exports[0].voice.free, p.spare.why], [true, 'ElevenLabs is not connected yet']);
+  // It can't act, but it does what it can with the directions: a secret is quiet and slow, and somebody who runs is fast.
+  const [secret, , chase, dry] = p.scenes.map((s) => speechPlan(p, s)[0]);
+  assert.ok(secret.gain < dry.gain && secret.speed < dry.speed && dry.speed < chase.speed && secret.pitch < chase.pitch);
+  assert.ok(p.scenes.every((s) => currentSpeech(p, s)));
+  // An older version read every line alike. What it said counts, until somebody wants the line another way.
+  const [first] = p.scenes;
+  p.media[first.id].speech.key = speechKey(p, { ...first, plan: { ...first.plan, say: '' } });
+  assert.ok(currentSpeech(p, first));
+  assert.equal(currentSpeech(p, { ...first, say: 'whispering' }), null);
+});
+
+test('every kind of video has a free voice of its own, and each of them can be heard', async () => {
+  // A stand-in for the voices that the installer adds. It writes down what it was asked.
+  const jobs = path.join(dir, 'narrator.jsonl');
+  fs.mkdirSync(narratorModel(), { recursive: true });
+  fs.writeFileSync(path.join(narratorModel(), 'model.onnx'), '');
+  fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
+  const before = fs.existsSync(narratorPython()) && fs.readFileSync(narratorPython());
+  fs.rmSync(narratorPython(), { force: true });
+  fs.writeFileSync(narratorPython(), `#!/usr/bin/env node
+const job = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+require('fs').appendFileSync(${JSON.stringify(jobs)}, JSON.stringify(job) + '\\n');
+for (const { out } of job.lines) require('child_process').execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=200:duration=2', '-ar', '48000', out]);
+`, { mode: 0o755 });
+  const asked = () => fs.readFileSync(jobs, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+  const kinds = async () => Object.fromEntries((await call('GET', '/api/voices')).body.kinds.map((k) => [k.id, k]));
+  const { town, cartoon, cinematic, pov } = await kinds();
+  assert.deepEqual([town, cartoon, cinematic, pov].map((k) => k.free), ['Town narrator', 'Bella (free)', 'Heart (free)', 'Michael (free)']);
+  assert.ok(cartoon.frees.some((v) => v.id === 'Heart (free)' && v.name === 'Heart, a warm woman') && cartoon.frees.some((v) => v.id === 'Samantha'));
+  const listen = (kind) => call('POST', '/api/voices/listen', { id: kind.free, line: kind.line, kind: kind.id });
+  const { body: heard } = await listen(cartoon);
+  assert.equal((await fetch(`${base}${heard.url}`)).status, 200);
+  assert.deepEqual([asked().speaker, asked().bright, asked().lines[0].pitch, asked().lines[0].text], [2, false, 1.1, cartoon.line], 'a woman is only a little higher in a cartoon');
+  await listen(town);
+  assert.deepEqual([asked().speaker, asked().bright, asked().lines[0].pitch > 1.3], [11, true, true], 'the one that was chosen for the town by ear stays as he was');
+  // Somebody likes another one better.
+  assert.equal((await call('PUT', '/api/voices', { kind: 'cartoon', voice: 'Heart (free)' })).body.kinds.find((k) => k.id === 'cartoon').free, 'Heart (free)');
+  assert.equal((await call('PUT', '/api/voices', { kind: 'cartoon', voice: 'Nobody' })).status, 404);
+  tools.setAnswer(JSON.stringify(SNAIL));
+  const { body } = await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, then: 'write' });
+  await finished(body.id);
+  const { p } = await again(body.id, 'voice');
+  assert.deepEqual([p.spare.voice, asked().speaker, asked().lines.length], ['Heart (free)', 3, 4]);
+  // In a video from an older version the voice that began goes on, until the story is a new one.
+  store.saveProject({ ...store.getProject(p.id), spare: { ...p.spare, voice: 'Town narrator' } });
+  assert.deepEqual([(await again(p.id, 'voice')).p.spare.voice, asked().speaker], ['Town narrator', 11]);
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'write' });
+  assert.equal((await finished(p.id)).p.spare, undefined);
+  assert.deepEqual([(await again(p.id, 'voice')).p.spare.voice, asked().speaker], ['Heart (free)', 3]);
+  fs.rmSync(path.join(narratorModel(), 'model.onnx'));
+  if (before) fs.writeFileSync(narratorPython(), before, { mode: 0o755 }); else fs.rmSync(narratorPython());
 });
 
 test('one take for the whole story, every line with its direction, and every scene as long as its line', async () => {
@@ -224,6 +278,7 @@ test('a story of the town is one take too, and its own sounds stay', async () =>
   await call('PUT', `/api/projects/${p.id}`, { scenes: p.scenes.map((s, i) => (i === last ? { ...s, say: 'whispering' } : s)) });
   const { recordVoice, episodeOf } = await import('../src/town-episode.js');
   const store = await import('../src/storage.js');
+const { narratorModel, narratorPython } = await import('../src/local.js');
   const project = store.getProject(p.id);
   const credits = await recordVoice(project, { acts: { voice: { id: 'x', name: 'Warren' }, lively: 0.6, pace: 3 }, onChild() {}, onStep() {} });
   assert.equal(asked.length, before + 1);
@@ -234,6 +289,50 @@ test('a story of the town is one take too, and its own sounds stay', async () =>
   assert.ok(!episode.guessed && !episode.unmixed);
   assert.deepEqual(episode.words.map((w) => w.text), spokenOnly(script.replaceAll('\n', ' ')).split(' '));
   assert.ok(episode.words.every((w, i, all) => !i || w.start >= all[i - 1].start), 'in order');
+});
+
+test('a story of the town tells the voice how to say every line, and is asked about that only once', async () => {
+  const lines = ['In this town, every yawn makes a hat fall down.', 'So nobody sleeps.', 'I yawned.', 'The mayor yelled, "My hat!"'];
+  tools.setAnswer(JSON.stringify({ title: 'Hats', cast: {}, shots: lines.map((line, i) => ({ line, set: 'street', actors: [{ who: 'mayor', do: ['look', 'run', 'shrug', 'cheer'][i] }] })) }).replaceAll('": ', '":'));
+  const { body } = await call('POST', '/api/projects', { idea: 'every yawn makes a hat fall down', sceneCount: 4, options: { kind: 'story', look: 'toys', voice: voiceFor('town') }, then: 'write' });
+  let { p } = await finished(body.id);
+  const tones = (project) => project.scenes.map((s) => s.say || '');
+  assert.deepEqual(tones(p), ['', '', '', ''], 'nobody needs that before a voice that acts speaks');
+  tools.asked();
+  const before = asked.length;
+  ({ p } = await again(p.id, 'voice'));
+  assert.deepEqual(tones(p), ['calm, as if normal', 'dry', 'whispering', 'calm, as if normal']);
+  assert.equal(asked.at(-1).text, p.scenes.map((s) => `[${s.say}] ${s.narration}`).join('\n'));
+  assert.equal(tools.asked().filter((q) => /You direct the actor/.test(q)).length, 1);
+  await call('PUT', `/api/projects/${p.id}`, { scenes: p.scenes.map((s, i) => ({ ...s, say: '', ...(i === 1 && { narration: 'So nobody goes to bed.' }) })) });
+  ({ p } = await again(p.id, 'voice'));
+  assert.deepEqual([asked.length, tones(p), tools.asked().length], [before + 2, ['', '', '', ''], 0], 'after that, whatever somebody changes counts');
+});
+
+test('a free voice follows the directions of a town story too, and a video from an older version keeps its voice', async () => {
+  const lines = ['In this town, every yawn makes a hat fall down.', 'So nobody sleeps.', 'I yawned.', 'The mayor yelled, "My hat!"'];
+  tools.setAnswer(JSON.stringify({ title: 'Hats', cast: {}, shots: lines.map((line) => ({ line, set: 'street', actors: [{ who: 'mayor', do: 'look' }] })) }).replaceAll('": ', '":'));
+  const { body } = await call('POST', '/api/projects', { idea: 'every yawn makes a hat fall down', sceneCount: 4, options: { kind: 'story', look: 'toys', voice: 'Samantha' }, then: 'write' });
+  await finished(body.id);
+  const questions = () => tools.asked().filter((q) => /You direct the actor/.test(q)).length;
+  questions();
+  let { p } = await again(body.id, 'voice');
+  assert.deepEqual([p.scenes.map((s) => s.say), questions()], [['calm, as if normal', 'dry', 'whispering', 'calm, as if normal'], 1]);
+  const [, dry, whisper] = p.scenes.map((s) => speechPlan(p, s)[0]);
+  assert.ok(whisper.gain < dry.gain && whisper.speed < dry.speed);
+  // The next story in the same video gets directions of its own.
+  await call('POST', `/api/projects/${p.id}/runs`, { kind: 'write' });
+  ({ p } = await finished(p.id));
+  assert.ok(p.scenes.every((s) => !s.say));
+  ({ p } = await again(p.id, 'voice'));
+  assert.deepEqual([p.scenes[2].say, questions()], ['whispering', 1]);
+  const kept = store.getProject(p.id);
+  delete kept.toned;
+  for (const s of kept.scenes) delete s.say;
+  kept.scenes[1].narration = 'So nobody goes to bed.';
+  store.saveProject(kept);
+  ({ p } = await again(p.id, 'voice'));
+  assert.deepEqual([p.scenes.some((s) => s.say), questions()], [false, 0]);
 });
 
 test('a voice from the public library is added when the first request does not do it', async () => {

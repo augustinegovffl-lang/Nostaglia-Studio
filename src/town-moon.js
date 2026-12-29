@@ -476,6 +476,11 @@ export const MOON = {
     c.sound('goose', `${T}+0.2`, { gain: -9 });
     c.thing('cake', { at: c.at3(0, 0, -0.9), size: 0.86, squashAt: T });
     c.put(by, { at: c.at(0, -13), face: c.face(0), do: 'run', to: c.at(0, -0.4), arrive: T, feel: 'yell', look: 'nothing', beats: [{ at: T, do: 'run', to: c.at(0.5, 20), speed: 8 }] });
+    // Nine hundred dogs don't fit into the picture. These come right behind the first one.
+    if (c.f.moment.many)
+      [[-1.5, 3], [1.1, 4.2], [-0.4, 6], [1.9, 7]].forEach(([x, late], n) =>
+        c.put(by, { as: `more-${n}`, at: c.at(x, -13 - late), face: c.face(0), do: 'run', o: { skip: 0.2 + n * 0.2 }, to: c.at(x + 0.4, 20 - late), speed: 8 }),
+      );
     rider(c);
     c.guests(8, { near: -4.6, do: ['clap', 'stand', 'clap'], feel: ['happy', 'sweet', 'cry'], look: 'mayor' });
     c.effect('chips', { at: c.at3(0, 1.6, 0), from: T, count: 70, tint: '#fff6ee', size: 0.2, speed: 8, up: 7, floor: 0.02 });

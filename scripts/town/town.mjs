@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The whole production line for an "In this town" episode, one step at a time:
 //
-//   node scripts/town/town.mjs draft   town/episodes/x.json   a whole plan from a story: places, acting, cameras, sounds   --story story.txt (or 1 to 5, or huss)
+//   node scripts/town/town.mjs draft   town/episodes/x.json   a whole plan from a story: places, acting, cameras, sounds   --story story.txt (or 1 to 10, or huss)
 //   node scripts/town/town.mjs record  town/episodes/x.json   the narration, the time of every word and the cuts
 //   node scripts/town/town.mjs check   town/episodes/x.json   the rules of an episode, and faults such as floating feet
 //   node scripts/town/town.mjs sheet   town/episodes/x.json   a sheet of moments from every shot        --shots 3,4 --parts 0.1,0.5,0.9
@@ -72,9 +72,9 @@ if (step === 'study') {
 }
 
 // A story is a text file with one sentence or two on every line, a JSON file with { title, cast, scenes: [{ narration, stage }] },
-// or one of the finished stories of the app: 1 to 5, or huss.
+// or one of the finished stories of the app: 1 to 10, or huss.
 function storyOf(wanted) {
-  if (wanted === 'huss') return hussStory();
+  if (wanted === 'huss') return hussStory('few', { film: true });
   if (/^\d+$/.test(wanted)) {
     const all = Object.entries(READY);
     const [title, lines] = all[Number(wanted) - 1] || [];
@@ -94,7 +94,7 @@ function storyOf(wanted) {
   };
 }
 if (step === 'draft') {
-  if (!flags.story || flags.story === true) throw new Error('Say which story: --story story.txt, or 1 to 5, or huss.');
+  if (!flags.story || flags.story === true) throw new Error('Say which story: --story story.txt, or 1 to 10, or huss.');
   if (fs.existsSync(file) && !flags.again) throw new Error(`${file} is already there. Give another name, or add --again to write over it.`);
   const plan = directTown(storyOf(String(flags.story)), { settings: settingsOf({}) });
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });

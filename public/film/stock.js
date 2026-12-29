@@ -564,6 +564,11 @@ const SMALL = {
     b.box('metal', GOLD, [0.7, 0.05, 0.02], [-0.02, 0.3, 0.155], { bevel: 0 });
     if (text) sign(g, text, [0.8, 0.44], [-0.02, 0.66, 0.158], { ink: GOLD, pad: 0 });
   }),
+  // For whoever is too small to see over the wheel.
+  'lying-book': built((b, { tint = '#a3282a' }) => {
+    b.geo('leather', tint, round(1.2, 0.2, 0.94, 0.04), [0, 0.1, 0]);
+    b.box('plain', '#fffdf6', [1.1, 0.13, 0.9], [0.06, 0.1, 0.03], { bevel: 0 });
+  }),
   trophy: built((b) => {
     b.geo('wood', '#4a2a1a', round(0.6, 0.24, 0.6, 0.05), [0, 0.12, 0]);
     b.geo('metal', GOLD, tube(0.08, 0.16, 0.4, 14), [0, 0.42, 0]);

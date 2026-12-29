@@ -1,7 +1,8 @@
 // The first story, ready to make: Augustin's "huss" idea, with Patrick the rabbit and 67.
 import { cleanCast } from '../public/stage-words.js';
+import { readyScenes } from './ready-stories.js';
 import { sanitizeScenes } from './storyboard.js';
-import { paceStory, STAR } from './stories.js';
+import { HUSS, paceStory, STAR } from './stories.js';
 
 const KID = 'the bald narrator kid with tiny black dot eyes, two big front teeth and a teal hoodie';
 const MAYOR = 'the mayor, a wide man with a tiny purple hat, a huge grey moustache and a buttoned purple coat';
@@ -94,9 +95,14 @@ const STAGES = [
   { set: 'street', camera: 'medium', moment: 'rain', actors: [a('narrator', 'cry', 'sad')], props: ['rabbit'] },
 ];
 
-export const hussStory = (movement) => ({
+// How the voice says each line is written down with the other finished stories. film: a director reads what to show out of the words, and
+// that looks better than the stages above, which the two older 3D looks need.
+const SAID = readyScenes(HUSS);
+const shot = ([narration, visual, motion], i) => ({ title: `Shot ${i + 1}`, narration, say: SAID[i].say, visual, motion, stage: STAGES[i] });
+
+export const hussStory = (movement, { film = false } = {}) => ({
   title: 'The Huss Town',
-  cast: CAST,
+  cast: film ? {} : CAST,
   people: TOWN,
-  scenes: paceStory(sanitizeScenes(SHOTS.map(([narration, visual, motion], i) => ({ title: `Shot ${i + 1}`, narration, visual, motion, stage: STAGES[i] }))), movement),
+  scenes: paceStory(sanitizeScenes(film ? SAID : SHOTS.map(shot)), movement),
 });
