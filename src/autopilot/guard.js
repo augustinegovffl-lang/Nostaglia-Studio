@@ -93,6 +93,8 @@ export async function macNow() {
 
 // ---------- What stands in the way ----------
 const minutesOf = (time) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
+// "11 PM" for "23:00".
+const clock = (time) => { const [h, m] = [Math.floor(minutesOf(time) / 60), minutesOf(time) % 60]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; };
 // "22:00 to 08:00" goes past midnight.
 export function isWithin({ from, to }, at) {
   const now = at.getHours() * 60 + at.getMinutes();
@@ -104,7 +106,7 @@ export function isWithin({ from, to }, at) {
 export function whyWait({ keepFree, plugged, hours }, mac, { at = new Date(), busy = false } = {}) {
   if (mac.free != null && mac.free < keepFree * GB) return { what: 'disk', text: `Only ${Math.floor(mac.free / GB)} GB are free on this Mac, and ${keepFree} GB should always stay free. Make some room, or change that number.`, minutes: 5 };
   if (plugged && mac.plugged === false) return { what: 'power', text: 'It goes on when the Mac is plugged in.', minutes: 1 };
-  if (hours && !isWithin(hours, at)) return { what: 'hours', text: `It works from ${hours.from} to ${hours.to}.`, minutes: 1 };
+  if (hours && !isWithin(hours, at)) return { what: 'hours', text: `It works from ${clock(hours.from)} to ${clock(hours.to)}.`, minutes: 1 };
   if (!busy && mac.pressure === 'full') return { what: 'memory', text: 'The memory of this Mac is full right now, so it waits until other apps need less.', minutes: 2 };
   return null;
 }

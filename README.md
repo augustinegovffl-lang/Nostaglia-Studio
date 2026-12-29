@@ -102,7 +102,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 
 ## The Autopilot
 
-**Autopilot** at the top makes videos while you do something else, also overnight, as long as the Mac is awake. Everything stays on the Mac: it can't post anything, and there is no account to connect.
+**Autopilot** at the top makes videos while you do something else, also overnight. The Mac stays awake by itself as long as there is something to do: leave it plugged in and open, the screen may go dark. Everything stays on the Mac: it can't post anything, and there is no account to connect.
 
 - **Four ways to work.** In **Manual** you decide everything, and it makes only what you ask for. In **Copilot** it thinks up ideas and makes them, and waits for your OK after the idea, the story and the pictures. In **Internal Autopilot** it thinks up, makes, checks and repairs videos alone and saves them. **Public Autopilot** is locked, because it isn't built.
 - **What it does for one video:** it looks up what worked and what went wrong before, thinks up three ideas and compares them, writes, paints, films, checks the finished video, makes only the faulty scenes again, and keeps the better version. Each step is saved, so after a crash, a restart or a stop it goes on where it was. When you make a video yourself, that one comes first. Cinematic Gaming Nostalgia is not one of its kinds, because there you look at the pictures yourself before anything is filmed. In This Town is drawn by the page of the app, so such a video waits while the page is closed, and other videos are made in the meantime.

@@ -137,6 +137,7 @@ setInterval(workClock, 5000).unref();
 // Long jobs stop if the Mac falls asleep, so hold it awake while work is running. who: the queue, or the Autopilot between two of its jobs.
 let awake = null;
 const needed = new Set();
+export const staysAwake = () => needed.size > 0;
 export function keepAwake(on, who = 'queue') {
   if (on) needed.add(who);
   else needed.delete(who);
