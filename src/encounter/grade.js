@@ -13,6 +13,7 @@ import { settle } from './face.js';
 export const partOf = (red, green) => (red >> 5) | ((green >> 5) << 3);
 const PARTS = 64;
 const ENOUGH = 120; // points of a part that a painting has to show, or the paintings before and after it tell how it looks
+const FEW = 15; // the same for what is as small as the ring of an eye
 const MARGIN = 3; // points along an edge that don't count, because the painting lies a point or two beside the stage here and there
 
 const EXACTLY = 'accurate_rnd+full_chroma_int';
@@ -160,18 +161,32 @@ export function skyOf(stage, painted, flat, size) {
   return base;
 }
 
+// The ring of an eye is often painted smaller than it is on the stage, or a little beside it. What is nearly as light there as the white of the
+// eye is the white, and says nothing about the colour of the ring: with it, blue eyes would be pale grey until the painted ones take over.
+function withoutWhite(inner, { stage, painted, flat }) {
+  const eyes = inner.map((p, i) => (flat[i * 3 + 2] <= EYES[1] ? p : 255));
+  const [then, now] = [stage, painted].map((picture) => measure(picture, eyes).map((m) => (m ? { n: m.n, light: light(...m.mean) } : null)));
+  const white = then.reduce((best, m, p) => (m && m.n >= ENOUGH / 4 && (best === null || m.light > then[best].light) ? p : best), null);
+  if (white === null) return inner;
+  const dark = then.map((m) => m && m.light < then[white].light / 2);
+  const kept = eyes.map((p, i) => (p !== 255 && dark[p] && light(painted[i * 3], painted[i * 3 + 1], painted[i * 3 + 2]) > now[white].light * 0.6 ? 255 : p));
+  const left = new Float64Array(256);
+  for (const p of kept) left[p] += 1;
+  return inner.map((p, i) => (eyes[i] !== 255 && left[p] >= FEW ? kept[i] : p)); // or there is hardly anything left to go by
+}
+
 // pairs: [{ frame, stage, flat, painted }], pixels of the same size. Gives for every part how it changes over time: [{ frame, ...turn }].
 export function changesOf(pairs, size) {
-  const seenIn = (enough, ...which) => {
+  const seenIn = (enough, eyes = false) => {
     const seen = pairs.map(({ frame, stage, flat, painted }) => {
-      const inner = innerParts(flat, size, ...which);
+      const inner = eyes ? withoutWhite(innerParts(flat, size, 1, (blue) => blue >= EYES[0] && blue <= BROWS[1]), { stage, painted, flat }) : innerParts(flat, size);
       return { frame, stage: measure(stage, inner), painted: measure(painted, inner) };
     });
     return { seen, list: Array.from({ length: PARTS }, (_, p) => seen.filter((s) => (s.stage[p]?.n ?? 0) >= enough).map((s) => ({ frame: s.frame, ...turn(s.stage[p], s.painted[p]) }))) };
   };
   const { seen, list } = seenIn(ENOUGH);
   // The coloured ring of an eye is only a few points wide. Without a colour of its own it would be grey until somebody is painted.
-  seenIn(ENOUGH / 4, 1, (blue) => blue >= EYES[0] && blue <= BROWS[1]).list.forEach((changes, p) => { if (!list[p].length) list[p] = changes; });
+  seenIn(FEW, true).list.forEach((changes, p) => { if (!list[p].length) list[p] = changes; });
   // The sky comes from the picture that shows most of it, and is the same from beginning to end.
   const open = pairs.map((p) => ({ p, n: seen.find((s) => s.frame === p.frame).stage[SKY]?.n ?? 0 })).sort((a, b) => b.n - a.n)[0];
   const sky = open?.n && skyOf(open.p.stage, open.p.painted, open.p.flat, size);

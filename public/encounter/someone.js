@@ -22,7 +22,7 @@ export const MOODS = {
   trying: { lid: 0.62, brow: -0.45, worry: 0.1, smile: -0.25, open: 0.04 },
   listening: { lid: 0.78, brow: 0.3, worry: 0.3, smile: -0.1, open: 0 },
   surprised: { lid: 1.12, brow: 1, worry: 0.25, smile: 0.05, open: 0.42 },
-  recognizing: { lid: 0.95, brow: 0.8, worry: 0.55, smile: 0.62, open: 0.24 },
+  recognizing: { lid: 1.08, brow: 0.8, worry: 0.55, smile: 0.62, open: 0.24 },
   happy: { lid: 0.7, brow: 0.45, worry: 0.1, smile: 1, open: 0.16 },
   moved: { lid: 0.9, brow: 0.55, worry: 0.8, smile: 0.62, open: 0.04 },
 };
@@ -225,10 +225,11 @@ export class Someone {
       turn.userData.ball = true; // what turns in its socket, see paint.js
       socket.add(turn);
       put(ball(0.045), white, [0, 0, 0], turn);
-      put(new THREE.SphereGeometry(0.0457, 32, 16, 0, Math.PI * 2, 0, 0.58), mat(this.look.eyes, 0.25), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
-      put(new THREE.SphereGeometry(0.0461, 24, 12, 0, Math.PI * 2, 0, 0.31), mat('#0b0908', 0.12), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
+      // As large as the picture model paints them. Larger ones would shrink in the moment in which the painted eyes take over.
+      put(new THREE.SphereGeometry(0.0457, 32, 16, 0, Math.PI * 2, 0, 0.44), mat(this.look.eyes, 0.25), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
+      put(new THREE.SphereGeometry(0.0461, 24, 12, 0, Math.PI * 2, 0, 0.26), mat('#0b0908', 0.12), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
       // the evening sky in the eye: a small light that stays where it is when the eye turns
-      const spark = put(ball(0.0062, 12), new THREE.MeshBasicMaterial({ color: '#ffe2c4' }), [0.0125, 0.0165, -0.0425], socket);
+      const spark = put(ball(0.0046, 12), new THREE.MeshBasicMaterial({ color: '#ffe2c4' }), [0.0095, 0.0125, -0.0432], socket);
       spark.castShadow = false;
       spark.receiveShadow = false;
       const lid = (up) => {
