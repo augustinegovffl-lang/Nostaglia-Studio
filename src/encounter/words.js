@@ -41,18 +41,21 @@ function heroWords(project, me, image, does) {
   ].filter(Boolean).join(' ');
 }
 const LAYOUT = 'Image 1 is a rough 3D layout of a film frame, seen through the eyes of somebody who is there. Keep its camera, the place and the size of everything in it, and paint it as a real photograph with real materials, sharp and full of fine detail.';
-// The sun is said to be outside the picture, or one is painted onto a hill, somewhere else in every picture. The clouds are named, or they go.
-const EVENING = 'It is a late evening under a deep red sunset sky. Long, torn clouds burn in crimson and orange, exactly where they are in image 1. The sun itself stays outside the picture, far to the right: its low, warm orange light rolls over everything it touches, and the shadows are long and soft, exactly as bright or dark as in image 1.';
+// No word about the sun. "The sun itself stays outside the picture, far to the right" put it there, as a yellow disc on the hill, and in no
+// other picture. The clouds are named, or they go.
+const EVENING = 'It is a late evening under a deep red sky, with long, torn clouds in crimson and orange, exactly where they are in image 1. Low, warm orange light falls in from the right side and rolls over everything it touches, and the shadows are long and soft, exactly as bright or dark as in image 1.';
 const LOW_SUN = 'The last warm light of the evening comes in low from the right, glows in the tips of the grass and on the hand, and the shadows are long and soft, exactly as bright or dark as in image 1.';
 const HAND = 'a real human hand with five fingers, natural skin, short nails and fine creases';
 const CLEAN = `No film grain, no blur. A clean, sharp picture. ${NO_TEXT}`;
 const LAND = 'Around it are real rolling hills with real, dry, waving evening grass.';
 
-// The car as somebody described it, without the person's own name for it. It is always as old and dusty as a car that somebody is stranded in.
+// The car as somebody described it, without the person's own name for it. Told as "old, dusty" it got rust and chipped paint.
 const carWords = (me) => {
   const said = (me.about ?? '').split(/[.;]/)[0].replace(/^\s*(an?|the)\s+/i, '').replace(/^(small|big|little|large|old|open|dusty)\s+(?=\p{L}+\s)/iu, '$1, ').trim();
-  return said ? `an old, dusty, ${said}` : `an old, dusty, open ${me.kind}`;
+  return said ? `a slightly dusty, ${said}` : `a slightly dusty, open ${me.kind}`;
 };
+// Fenders that nobody names become dark, rusty pipes.
+const paintOf = (me) => `The ${me.kind}'s doors, bonnet and round fenders all have the same smooth paint.`;
 
 // ---------- The five pictures ----------
 // Whether the person's own clean picture of the hero goes along as image 2. In the other two he is tiny or not there at all.
@@ -81,10 +84,10 @@ export function paintWords(project, me, id, { shown = false, note = '' } = {}) {
   const wish = asSentence(wishFor(id, note, me.name));
   const one = `There is one character and one ${me.kind} in the picture.`;
   const words = {
-    know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.`), LAND, EVENING, one, wish, drop, CLEAN],
-    ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, which is one plain sheet of painted metal. ${capital(me.his)} head hangs down over the steering wheel, tired and alone, and ${me.he} hasn't noticed anybody yet.`),
+    know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.`), paintOf(me), LAND, EVENING, one, wish, drop, CLEAN],
+    ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door. ${capital(me.his)} head hangs down over the steering wheel, tired and alone, and ${me.he} hasn't noticed anybody yet.`), paintOf(me),
       `In front, at the bottom right, the viewer's own right hand comes up, half open, as if to ask something: ${HAND}, with the cuff of a dark olive canvas jacket.`, LAND, EVENING, `There is one character, one ${me.kind} and one hand of the viewer in the picture.`, wish, drop, CLEAN],
-    see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), `A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
+    see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paintOf(me), `A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
     walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${HAND}, relaxed and empty. Further away stands ${car}, and somebody sits in it.`,
       heroWords(project, me, null, null), EVENING, wish, CLEAN],
     glance: () => [LAYOUT, `Somebody walks and looks down at his own feet. The narrow footpath is real, dry, trodden earth with small stones, and beside it stands real, dry evening grass, every blade sharp. At the left edge the walker's own left hand swings forward: ${HAND}, relaxed and empty. At the bottom the walker's own right leg in blue jeans with a real dark canvas shoe with white laces and a white rubber toe steps on the path. The picture shows only the ground.`, LOW_SUN, wish, CLEAN],
@@ -110,6 +113,6 @@ export function filmWords(project, me, piece, { way = 'real', note = '' } = {}) 
     him,
     first ? `${capital(me.he)} sits at the wheel, turns the key and looks down.` : `${capital(me.his)} head hangs over the steering wheel. Then ${me.he} hears something, looks up straight into the camera, ${me.his} eyebrows rise, and ${me.he} begins to smile.`,
     asSentence(note),
-    'Everything around is real: scratched metal and dust on the paint, single blades of grass in the wind, a burning sky over rolling hills, low orange sunlight and long soft shadows. The camera moves like the head of somebody who walks. Smooth, natural movement, sharp and full of fine detail.',
+    'Everything around is real: smooth metal with a little dust on the paint, single blades of grass in the wind, a burning evening sky over rolling hills, low orange light and long soft shadows. The camera moves like the head of somebody who walks. Smooth, natural movement, sharp and full of fine detail.',
   ].filter(Boolean).join(' ');
 }

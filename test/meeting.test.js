@@ -179,6 +179,23 @@ test('the same thing gets the same colour in all pictures, and what no other one
   near(colourAt(at('m-out.png'), 0, 0.1, 0.1), rgb(PAINTED.sky), 4, 'the sky');
   near(colourAt(at('m-out.png'), 0, 0.15, 0.92), rgb('0x806050').map((v) => v * 1.38), 12, 'the hand');
 });
+test('every picture gets the sky of the stage in the colours of the painting, without the sun that nobody asked for', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  const things = (ground, car) => `drawbox=0:${h * 0.55}:${w}:${h * 0.45}:${ground}:fill,drawbox=${w * 0.3}:${h * 0.4}:${w * 0.4}:${h * 0.3}:${car}:fill`;
+  const draw = (name, sky, ...more) => ff('-f', 'lavfi', '-i', `color=black:s=${w}x${h}`, '-vf', ['format=gbrp', `geq=${sky}`, ...more].join(','), '-frames:v', '1', at(name));
+  ff(...layers({ sky: code(0), path: code(1), car: code(4) }, RW, RH), '-frames:v', '1', '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('k-flat.mkv'));
+  // The lower, the brighter, on the stage and in the painting. The painting has a sun, and somebody's cap stands out a little over the car.
+  draw('k-stage.png', "r='60+Y*0.15':g='30+Y*0.1':b=60", things(STAGE.path, STAGE.car));
+  draw('k-painted.png', "r='30+Y*0.25':g='4+Y*0.06':b=16", 'drawbox=560:440:160:160:0xfff060:fill', things(PAINTED.path, PAINTED.car), `drawbox=${w * 0.45}:${h * 0.4 - 10}:${w * 0.1}:60:0x2040a0:fill`);
+  await match({ flat: at('k-flat.mkv'), width: w, height: h, pictures: [{ frame: 0, stage: at('k-stage.png'), painted: at('k-painted.png'), target: at('k-out.png') }] });
+  const sky = (y) => [30 + y * h * 0.25, 4 + y * h * 0.06, 16];
+  near(colourAt(at('k-out.png'), 0, 0.9, 0.42), sky(0.42), 10, 'where the sun was');
+  near(colourAt(at('k-out.png'), 0, 0.1, 0.42), sky(0.42), 10, 'on the other side');
+  near(colourAt(at('k-out.png'), 0, 0.1, 0.1), sky(0.1), 10, 'far up');
+  near([...raw(at('k-out.png'), `crop=4:4:${w / 2}:${h * 0.4 - 7},scale=1:1:flags=area`).subarray(0, 3)], rgb('0x2040a0'), 6, 'the cap');
+  near(colourAt(at('k-out.png'), 0, 0.1, 0.8), rgb(PAINTED.path), 4, 'the ground');
+});
 test('a picture that shows another view is told from one that kept it', async () => {
   const at = (n) => path.join(dir, n);
   ff(...layers(STAGE, 720, 1280), '-frames:v', '1', at('v-a.png'));
@@ -267,7 +284,7 @@ test('from the rough film to eight finished seconds', async () => {
   assert.equal(paints.length, 5);
   assert.match(paints[0].prompt, /has just recognized an old friend/);
   assert.match(paints[4].prompt, /looks down at his own feet/);
-  assert.ok(m.pictures.every((p) => (p.id === 'know') === !/match-/.test(p.url)), 'the others are matched to the first');
+  assert.ok(m.pictures.every((p) => /match-/.test(p.url)), 'they are matched to the first one, and all have the same sky');
 
   // One of them once more. The others stay, but go by its colours now, and the way back is the same again.
   look = { ...PAINTED, car: '0x204060' };

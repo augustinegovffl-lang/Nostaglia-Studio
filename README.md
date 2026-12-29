@@ -122,6 +122,7 @@ A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad 
 
 You meet a cartoon character from a childhood game in a world that looks filmed, through your own eyes. Everything is generated. No filming, no narrator.
 
+- **You are there.** When somebody sits at the wheel of an open car in a red evening, the video begins with a meeting: you walk, your hands swing, you glance at your shoes, see the car, come closer, stop, and quietly say "Wait... Bill?", and he looks up and knows you. No narrator, and no hand laid over the film. The app draws how everybody moves as a rough 3D film, the picture model paints five moments of it so that they look real, you say yes to them, and the video model follows the rough film from one painting to the next. Every step is heard when the foot comes down. The words come from your ElevenLabs voice, your own microphone, or nobody. The first time, the app fetches a free add-on for the video model (164 MB). The older way below is one press away, and everything you made with it stays.
 - **One sentence is enough.** Naming a saved character or its game brings in the character, vehicle, props and place by itself.
 - **New characters:** drop or paste pictures next to the sentence. They become the hero and are saved for later videos. Under **Saved characters and things** you can also add vehicles, props and places, crop screenshots, and change or delete what is saved. A prepared `.nostalgia` file adds several at once.
 - **The same character in every scene.** Your own pictures of the character, vehicle and things go straight to the picture model in every scene, up to four pictures at once with the place. Only the empty place and the can in your hand are made by the app, once, and shown to you first: nothing else is made until you say yes. No picture is made from another scene, so the face can't drift. Around the character, the approved place is put back, so sky and light stay the same.
@@ -217,6 +218,8 @@ Two Claude Code skills for the town come with the repository. `.claude/skills/in
 
 A third skill, `.claude/skills/nostalgia-director`, is optional and separate from the town. It directs cinematic shorts that put cartoon characters from childhood gaming memories in realistic places, and it only runs when you type `/nostalgia-director` followed by your idea.
 
+A fourth one, `.claude/skills/immersive-first-person-interaction-director`, holds the standards for every gaming nostalgia video: how the viewer's body moves, what is possible and what isn't, how a character reacts, the words, the camera and the sound, and how such a film is made, step by step.
+
 ## Run the tests
 
 ```bash
@@ -268,6 +271,8 @@ src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
 src/alone.js         The "Only on this Mac" switch
+src/encounter/       The meeting in gaming nostalgia: its story, the words for the models, colours, filming and sound
+public/encounter/    The 3D stage for it: a walking body, hands, land, car and character, and the memory of what is where
 src/one-take.js      Gaming nostalgia in one take: films it part by part out of one picture, and joins what is there
 src/one-take-story.js What happens in each part, and how the video model and the picture model are told
 src/key-pictures.js  Paints the picture that each part ends on, and keeps from it only what should be new

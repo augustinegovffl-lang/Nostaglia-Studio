@@ -47,7 +47,7 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-1';
+const DIRECTED = 'opening-2';
 
 // How the video model is made to follow. addon: which file taught it that. guide: what it follows. pictures: how firmly it holds on to the
 // painted pictures on the way. The first picture of a film is always taken exactly as it is.
@@ -83,13 +83,12 @@ export function picturesOf(project, me = meetingOf(project)) {
     return { ...moment, of, ready: !!rough, fits, version: fits.find((v) => v.id === saved.now) ?? fits.at(-1) ?? null, stage: rough?.stills[id] ?? null };
   });
   // The first one that was painted says how everything looks, and the others are matched to it, see matchPictures.
-  let before = '';
+  let before = 'one sky';
   for (const id of ORDER) {
     const p = list.find((x) => x.id === id);
     if (!p.version) continue;
-    const name = before && `match-${id}-${fingerprint(before, p.version.id)}.png`;
     before = fingerprint(before, p.version.id);
-    p.matched = name || p.version.file;
+    p.matched = `match-${id}-${before}.png`;
     p.file = has(project, p.matched) ? p.matched : p.version.file;
   }
   return list;
@@ -278,14 +277,14 @@ async function paintOne({ look, tell, paint, save, rough, id }) {
   });
   await matchPictures(look());
 }
-// The picture model decides anew every time how red the paint is and how bright the grass. In the film one picture turns into the next, so
-// the same thing has to look the same in all of them. Made again whenever another version is chosen.
+// The picture model decides anew every time how red the paint is, how bright the grass and where the clouds are. In the film one picture turns
+// into the next, so the same thing has to look the same in all of them. Made again whenever another version is chosen.
 export async function matchPictures(project) {
   const pictures = picturesOf(project);
   const there = ORDER.map((id) => pictures.find((p) => p.id === id)).filter((p) => p.version);
   if (there.every((p) => has(project, p.matched))) return;
   const rough = roughOf(project);
-  await match({ flat: at(project, rough.flat), ...PAINTED, pictures: there.map((p, i) => ({ frame: p.frame, stage: at(project, p.stage), painted: at(project, p.version.file), target: i ? at(project, p.matched) : null })) });
+  await match({ flat: at(project, rough.flat), ...PAINTED, pictures: there.map((p) => ({ frame: p.frame, stage: at(project, p.stage), painted: at(project, p.version.file), target: at(project, p.matched) })) });
   // Older ones can be made again at any time.
   const now = new Set(there.map((p) => p.matched));
   for (const f of fs.readdirSync(mediaDir(project.id))) if (/^match-.*\.png$/.test(f) && !now.has(f)) fs.rmSync(at(project, f), { force: true });

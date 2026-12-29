@@ -24,7 +24,7 @@ export const MOODS = {
   surprised: { lid: 1.12, brow: 1, worry: 0.25, smile: 0.05, open: 0.42 },
   recognizing: { lid: 0.95, brow: 0.8, worry: 0.55, smile: 0.62, open: 0.24 },
   happy: { lid: 0.7, brow: 0.45, worry: 0.1, smile: 1, open: 0.16 },
-  moved: { lid: 0.6, brow: 0.35, worry: 0.95, smile: 0.6, open: 0.04 },
+  moved: { lid: 0.9, brow: 0.55, worry: 0.8, smile: 0.62, open: 0.04 },
 };
 
 const LOOK = {
@@ -58,14 +58,19 @@ function face(look) {
       return y > top && y < 470 && d < 1.06 && !mouth;
     };
     const tint = new THREE.Color(look.beardTint || look.hair);
-    const dots = full ? 26000 : 5200;
+    const dots = full ? 26000 : 2600;
     if (!full) {
-      const s = g.createRadialGradient(512, 398, 20, 512, 390, 215);
-      s.addColorStop(0, 'rgba(92,84,84,.42)');
-      s.addColorStop(0.75, 'rgba(92,84,84,.30)');
+      // Only a breath of a shadow, without an edge: the video model makes a full beard out of a dark one.
+      const s = g.createRadialGradient(0, 0, 20, 0, 0, 215);
+      s.addColorStop(0, 'rgba(92,84,84,.15)');
+      s.addColorStop(0.6, 'rgba(92,84,84,.11)');
       s.addColorStop(1, 'rgba(92,84,84,0)');
+      g.save();
+      g.translate(512, 402);
+      g.scale(1, 0.5);
       g.fillStyle = s;
-      g.fillRect(290, 296, 444, 200);
+      g.fillRect(-222, -215, 444, 430);
+      g.restore();
     }
     for (let i = 0; i < dots; i += 1) {
       const [x, y] = [290 + chance(i * 2) * 444, 250 + chance(i * 2 + 1) * 222];

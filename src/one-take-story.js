@@ -12,7 +12,7 @@ const capital = (t) => t[0].toUpperCase() + t.slice(1);
 // ---------- Who it is about ----------
 const KINDS = [
   [/\bgirl\b/i, 'girl', 'she'], [/\b(woman|lady|mother|mum|mom|grandma|grandmother|queen|princess|witch)\b/i, 'woman', 'she'],
-  [/\b(boy|lad)\b/i, 'boy', 'he'], [/\b(man|guy|dad|father|grandpa|grandfather|farmer|king|dude)\b/i, 'man', 'he'],
+  [/\b(boy|lad)\b/i, 'boy', 'he'], [/\b(man|guy|dad|father|grandpa|grandfather|farmer|king|dude|stubble|stubbly|unshaven|beard|bearded|moustache|mustache)\b/i, 'man', 'he'],
 ];
 const FORMS = { he: { he: 'he', him: 'him', his: 'his' }, she: { he: 'she', him: 'her', his: 'her' }, it: { he: 'it', him: 'it', his: 'its' } };
 export function castOf(project) {
