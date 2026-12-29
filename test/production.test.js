@@ -776,11 +776,12 @@ test('a thing that the words of a picture name is not named as a second one', ()
 
 test('whoever stands far behind the others is small in the picture', () => {
   const words = (start, who = ['Otto', 'Clara']) => pictureOf(plan({ start, who, size: 'medium' }));
-  for (const start of ['Otto waits. Clara stands far away on the right.', 'Otto waits. Far behind him in the dark stands Clara.', 'Otto waits. On the other side of the river stands Clara.', 'Otto waits. Clara sits alone in the background.']) {
+  for (const start of ['Otto waits. Clara stands far away on the right.', 'Otto waits. Far behind him in the dark stands Clara.', 'Otto waits. On the other side of the river stands Clara.', 'Otto waits. Clara sits alone in the background.', 'Otto waits. In the background, Clara is asleep in her chair.', 'Clara waits on the other side of the river, and Otto holds the letter.']) {
     assert.match(words(start), /Medium shot: Otto takes up about two thirds of the height of the picture\. Clara is far away and much smaller\./, start);
   }
   // What somebody looks at far away says nothing about them, and somebody has to be near.
-  for (const start of ['Otto waits. Clara looks at a light far away.', 'Otto waits. Clara stands behind him.', 'Otto and Clara stand far away on the hill.', 'Clara is not far away from Otto.']) {
+  for (const start of ['Otto waits. Clara looks at a light far away.', 'Otto waits. Clara stands behind him.', 'Otto and Clara stand far away on the hill.', 'Clara is not far away from Otto.', 'Clara\'s house is far away on the hill. Otto waits.',
+    'Clara points at a ship that is far away. Otto waits.', 'Otto waves to Clara in the distance.', 'In the distance Clara sees a light. Otto waits.', 'Otto waits. Clara is looking far away.']) {
     assert.match(words(start), /Medium shot: Otto and Clara take up about two thirds of the height of the picture\. The faces/, start);
   }
   assert.match(words('Otto stands far away on the hill.', ['Otto']), /Medium shot: Otto takes up/);
@@ -796,6 +797,8 @@ test('a face that nobody can see is not described', () => {
   // Of two, it counts who the face belongs to.
   assert.match(words('Otto looks at Clara. Clara is seen from behind.', ['Otto', 'Clara']), /The face of Otto shows: sad/);
   assert.doesNotMatch(words('Otto and Clara sit on a bench, seen from behind.', ['Otto', 'Clara']), /face/);
+  for (const start of ['Clara, seen from behind, watches Otto.', 'Otto pulls at Clara, who hides her face.']) assert.match(words(start, ['Otto', 'Clara']), /The face of Otto shows: sad/, start);
+  assert.doesNotMatch(words('Otto kneels beside Clara with his back to us.', ['Otto', 'Clara']), /face/);
 });
 
 test('somebody in a crowd is there once, and the crowd may stay', () => {

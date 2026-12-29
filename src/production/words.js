@@ -107,21 +107,30 @@ export function isShown(name, text) {
 }
 
 // Seen from behind, or with a pot over the whole head: nobody can see the face of whoever the picture is about, who[0].
-const FACELESS = /\bseen (?:\w+ )?from behind\b|\bbacks? (?:is |are )?(?:turned )?(?:to|towards?) (?:us|me|the viewer|the camera)\b|\bover (?:his|her|its|their) (?:whole|entire) (?:head|face)s?\b|\b(?:hides?|bury|buries|covers?) (?:his|her|its|their) (?:whole |entire )?(?:face|head)s?\b/i;
+const HIDES = "\\b(?:hides?|bury|buries|covers?) (?:his|her|its|their) (?:whole |entire )?(?:face|head)s?\\b";
+const FACELESS = new RegExp(`\\bseen (?:\\w+ )?from behind\\b|\\bbacks? (?:is |are )?(?:turned )?(?:to|towards?) (?:us|me|the viewer|the camera)\\b|\\bover (?:his|her|its|their) (?:whole|entire) (?:head|face)s?\\b|${HIDES}`, 'i');
 export function isFaceless(who, start) {
   const says = String(start ?? '').split(/(?<=[.!?])\s+/).find((s) => FACELESS.test(s));
-  return !!says && (who.length < 2 || isNamed(bare(who[0]), says, who.map(bare)) || /^(both|they)\b/i.test(says));
+  if (!says || who.length < 2 || /^(both|they)\b/i.test(says)) return !!says;
+  // Of several it is the one whom the sentence is about, and "Otto pulls at the dog, who hides its face" is about the dog at its end.
+  const hides = says.search(new RegExp(HIDES, 'i'));
+  const at = who.map((w) => [...(hides < 0 ? says : says.slice(0, hides)).matchAll(whole(bare(w), 'giu'))].map((m) => m.index)).map((l) => (l.length ? (hides < 0 ? l[0] : -l.at(-1)) : Infinity));
+  return at[0] < Infinity && at[0] === Math.min(...at);
 }
 
-// Those of several who stand far behind the others: "Grandma stands far away on the right", "On the other side of the river stands the boy". What
-// somebody only looks at far away doesn't count.
+// Those of several who stand far behind the others: "Grandma stands far away on the right", "On the other side of the river stands the boy". They
+// have to stand there themselves. In "Otto points at a light that is far away" and "Otto's house is far away" he is near.
 const POSED = '(?:stands?|sits?|kneels?|lies|waits?|walks?|runs?|waves?|leans?|is|are)';
-const FAR_OFF = new RegExp(`\\b${POSED}(?: (?!not\\b)[\\w'’-]+){0,2} (?:far (?:away|behind|off|back)|in the (?:far )?(?:background|distance))\\b|^(?:far (?:away|behind|off|back)|in the (?:far )?(?:background|distance)|on the other side of the (?:river|street|road|lake|valley|bridge|field|meadow|sea|water))\\b[^,.;]*? ${POSED}\\b`, 'i');
+const SO = '(?:,? (?:very|all|still|there|alone|small|tiny|standing|sitting|waiting|walking|running|waving|lying|asleep))';
+const WAY_OFF = '(?:far (?:away|behind|off|back)|in the (?:far )?(?:background|distance)|on the other side of the (?:river|street|road|lake|valley|bridge|field|meadow|sea|water))';
+const THERE = "(?: (?:them|him|her|it|me|us|the others))?(?: (?:on|at|in|by|under|near|behind|beside) [\\w'’-]+(?: [\\w'’-]+){0,3}?)?";
 export function farOff(who, start) {
-  if (who.length < 2) return [];
-  const names = who.map(bare);
-  const said = String(start ?? '').split(/(?<=[.!?])\s+/).filter((s) => FAR_OFF.test(s)).map((s) => who.filter((w) => isNamed(bare(w), s, names)));
-  const far = who.filter((w) => said.some((named) => named.length === 1 && named[0] === w));
+  const says = String(start ?? '').split(/(?<=[.!?])\s+/);
+  const far = who.filter((w) => {
+    const name = `(?:(?:the|a|an|my) )?${escaped(bare(w))}`;
+    const is = new RegExp(`(?:^|[,;:] |\\b(?:and|while|but|where) )${name}(?: and (?:(?:the|a|an|my|his|her) )?[\\w'’-]+)? ${POSED}${SO}{0,2},? ${WAY_OFF}\\b|(?:^|[,;:] )${WAY_OFF}${THERE},? (?:${POSED} ${name}(?![\\w'’-])|${name} ${POSED}\\b)`, 'i');
+    return says.some((s) => is.test(s));
+  });
   return far.length < who.length ? far : [];
 }
 
