@@ -15,9 +15,10 @@ import { kindOf, kindsIn } from './living.js';
 import { localEnv, narratorPython, pythonPath, writerModelDir } from './local.js';
 import { findFaces } from './look.js';
 import { currentClip, currentPicture, isStill, mediaDir } from './media.js';
+import { hasPreview } from './modes.js';
 import { inOneTake } from './one-take.js';
 import { MANY } from './production/planner.js';
-import { list, sentence, wordsIn } from './production/words.js';
+import { howManyAre, list, sentence, wordsIn } from './production/words.js';
 import { isStage } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
@@ -120,12 +121,18 @@ const AT = [0.15, 0.5, 0.85]; // the moments of a clip that it sees
 export const canLook = () => !!writerModelDir() && fs.existsSync(pythonPath());
 // Nobody can be there twice in what the page draws itself, and a film in one take has a checker of its own.
 export const isForEyes = (project) => project.scenes.length > 0 && !isStage(project.options) && !inOneTake(project);
-const shown = (project, scene) => (isStill(project, scene) ? currentPicture(project, scene) : currentClip(project, scene));
+// What there is of a scene to look at: { version, still }. After a quick preview that is the painted picture, so somebody who is there twice is
+// noticed before the long work of filming.
+function shown(project, scene) {
+  const clip = isStill(project, scene) ? null : currentClip(project, scene);
+  const painted = !clip && (isStill(project, scene) || hasPreview(project));
+  return { version: clip ?? (painted ? currentPicture(project, scene) : null), still: painted };
+}
 // The scenes on screen that it has not seen yet, and what it is asked about them: [{ scene, file, still, seconds, planned, asks, model }].
 // model: the clean picture of a person who is there alone, whose face can be compared.
 // pictures: the pictures that the scenes begin with, before anything is filmed. One picture says less than three moments of a clip: counted
 // on 24 good pictures it saw somebody too many in 4, but it found 20 of 22 wrong ones, and a new picture takes much less time than a clip.
-export const unseen = (project, { pictures = false } = {}) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, still: pictures || isStill(project, scene), version: pictures ? currentPicture(project, scene) : shown(project, scene) }))
+export const unseen = (project, { pictures = false } = {}) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, ...(pictures ? { still: true, version: currentPicture(project, scene) } : shown(project, scene)) }))
   .filter(({ version }) => version && !version.eyes).map(({ scene, still, version }) => {
     const planned = plannedIn(project, scene);
     const asks = [...(planned.people ? [{ id: 'living', ...ASKS.living }] : []), ...planned.things.map((t, k) => ({ id: `thing ${k}`, text: ASKS.thing.text(t), most: ASKS.thing.most }))];
@@ -139,7 +146,8 @@ export const unseen = (project, { pictures = false } = {}) => (isForEyes(project
 function plannedIn(project, { plan, visual }) {
   if (!plan) return { people: MANY.test(visual) || !kindsIn(visual).length ? null : kindsIn(visual).map(({ word }) => ({ name: `the ${word.toLowerCase()}`, looks: word })), things: [], loose: true };
   const looks = (name) => (project.assets ?? []).find((a) => a.kind === 'character' && a.name.toLowerCase() === name.toLowerCase())?.description ?? '';
-  return { people: MANY.test([plan.start, ...plan.things.map((t) => t.what)].join(' ')) ? null : plan.who.map((name) => ({ name, looks: looks(name) })), things: plan.things.map((t) => t.what).slice(0, 2) };
+  const crowded = MANY.test([plan.start, ...plan.things.map((t) => t.what)].join(' ')) || plan.who.some((name) => howManyAre(name, looks(name)));
+  return { people: crowded ? null : plan.who.map((name) => ({ name, looks: looks(name) })), things: plan.things.map((t) => t.what).slice(0, 2) };
 }
 
 // What seems odd in a scene, when it says so for most of the moments: [{ what, text }]. moments: [{ living, sure, things }], its answers in
@@ -267,10 +275,10 @@ function answersTo(job, onChild, onAnswer) {
 // What it said about a scene, against what somebody said who looked at it: { of: the file, twice, look }, each 'right', 'false' (it saw a
 // mistake that isn't there), 'missed' or 'clean'. Null for a scene that it never saw.
 export function wasRight(project, scene, { state, mistakes = [], old = false }) {
-  const { eyes, file } = shown(project, scene) ?? {};
+  const { eyes, file } = shown(project, scene).version ?? {};
   if (!eyes || old || !['kept', 'wrong'].includes(state)) return null;
   const said = (id) => eyes.hints.some((h) => NOTED[h.what] === id);
   return { of: file, ...Object.fromEntries([...new Set(Object.values(NOTED))].map((id) => [id, mistakes.includes(id) ? (said(id) ? 'right' : 'missed') : said(id) ? 'false' : 'clean'])) };
 }
 // Its hints for a scene as the page shows them: null while it has not seen the scene, or [{ id: how it is noted, text }].
-export const hintsOf = (project, scene) => shown(project, scene)?.eyes?.hints.map(({ what, text }) => ({ id: NOTED[what], text })) ?? null;
+export const hintsOf = (project, scene) => shown(project, scene).version?.eyes?.hints.map(({ what, text }) => ({ id: NOTED[what], text })) ?? null;

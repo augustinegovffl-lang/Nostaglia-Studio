@@ -6,7 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { readyPlan, readyWriter } from './production/ready.js';
+import { READY_PLANS, readyPlan, readyWriter } from './production/ready.js';
 import { bestOf, checkListener, listenerPrompt, readListener } from './production/screenwriter.js';
 import { READY, readyScenes } from './ready-stories.js';
 import { claudeFor, claudeWrites } from './claude.js';
@@ -196,7 +196,7 @@ async function writeWith(free, { id, idea, count, options, episode, brief, peopl
   const film = LOOKS[options.look].film;
   // The film look needs no more than the lines, so a finished script works without the AI writer.
   if (film && !again && readyLines(idea, count)) return { ...linesOnly([]), scenes: sanitizeScenes(readyScenes(ruleOf(idea))), ready: true };
-  const plan = first && brief?.direction && !people.length ? readyPlan(idea, count) : null;
+  const plan = first && brief?.direction && !people.length ? readyPlan(idea, count, brief.mode) : null;
   if (plan) return { ...await planVideo({ idea, count, options, brief, shape: plan.shape }, { ask: readyWriter(plan) }), ready: true };
   let costUsd = 0;
   let failed = null;
@@ -374,7 +374,13 @@ export function matchShots(answer, lines, look, kind) {
 }
 
 // The finished scripts, for a story that is long enough.
-const readyLines = (idea, count) => (count >= 28 && READY[ruleOf(idea)]) || null;
+const FULL = 28; // a finished story of the town fills a whole minute
+const readyLines = (idea, count) => (count >= FULL && READY[ruleOf(idea)]) || null;
+// Every idea with a finished story, for the button "Give me an idea". count: the scenes that the video needs for it, in the town at least.
+export const readyIdeas = () => [
+  ...Object.keys(READY).map((rule) => ({ mode: 'town', idea: `In this town, ${rule}`, count: FULL })),
+  ...READY_PLANS.map(({ mode, idea, count }) => ({ mode, idea, count })),
+];
 // In the film look a director works out the pictures (src/town-director.js).
 export const linesOnly = (lines) => ({ title: '', year: null, people: '', cast: {}, scenes: sanitizeScenes(lines.map((narration) => ({ narration }))) });
 

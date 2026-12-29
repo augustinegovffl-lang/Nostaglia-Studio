@@ -2,7 +2,7 @@
 // Gets the story with its lines. Gives scene.plan for every scene, see cleanPlan, and the words that the picture model reads.
 import { cleanMove, cleanSize, framing, MOVES } from './camera.js';
 import { looksBack } from './direction.js';
-import { alike, bare, content, fault, howMany, list, plain, sentence, shared, whatIs, wordsIn } from './words.js';
+import { alike, areSeveral, bare, content, fault, howMany, howManyAre, isNamed, isShown, list, onlyPictured, plain, sentence, shared, whatIs, wordsIn } from './words.js';
 
 const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const MOST = { who: 3, things: 4 };
@@ -97,11 +97,14 @@ export function readAgain(data, { plans, i, known }) {
   return { ...next, things: next.things.filter((t) => paintable(t, known.people)), place: called(next.place, known.places.map((p) => p.name)) ?? now.place, who: Array.isArray(raw.who) ? [...new Set(next.who.map((w) => called(w, people)).filter(Boolean))] : now.who };
 }
 
-// The name of somebody as it is written in the list, for "Otto the snail" or "broom man".
+// The name of somebody as it is written in the list, for "Otto the snail" or "broom man". Of two names in it the longer one counts:
+// "Strawberry Carl on the wall" is not Carl.
 function called(name, names) {
   const wanted = plain(name);
   if (!wanted) return null;
-  return names.find((n) => plain(n) === wanted) ?? names.find((n) => { const own = plain(n).replace(/^(the|my|a|an) /, ''); return ` ${wanted} `.includes(` ${own} `) || ` ${own} `.includes(` ${wanted.replace(/^(the|my|a|an) /, '')} `); }) ?? null;
+  const own = (n) => plain(n).replace(/^(the|my|a|an) /, '');
+  const has = (text, part) => ` ${text} `.includes(` ${part} `);
+  return names.find((n) => plain(n) === wanted) ?? names.filter((n) => has(wanted, own(n))).sort((x, y) => y.length - x.length)[0] ?? names.find((n) => has(own(n), own(wanted))) ?? null;
 }
 
 // A small model likes to give its own place the name from the example, such as "the finish line" to a dock, and then the picture would show
@@ -126,7 +129,6 @@ function paintable({ what, where }, people) {
 }
 
 const NOW = /\b(today|nowadays|these days|to this day|years later)\b|\b(is|are)\b.{0,30}\bnow\b/i;
-const BODY = 'faces?|heads?|eyes?|hands?|paws?|arms?|legs?|feet|foot|back|ears?|noses?|mouths?|tails?|wings?|beaks?|shoulders?';
 // answer: what the writer said, already read as JSON. Gives { year, places, others, plans }, or null when it can't be used.
 export function readBoard(answer, story, { firstPerson = false } = {}) {
   const data = ownNames(answer, story);
@@ -137,14 +139,24 @@ export function readBoard(answer, story, { firstPerson = false } = {}) {
   if (rows.filter(Boolean).length < lines.length * 0.6) return null;
   // A small model may describe one place again for every scene in it. The first time counts, or it would be painted several times.
   const somebody = (all) => (Array.isArray(all) ? all : []).map((p) => ({ name: text(p?.name, 60), looks: text(p?.looks, 300).replace(/[.\s]+$/, '') })).filter((p, i, list) => p.name && p.looks && list.findIndex((q) => plain(q.name) === plain(p.name)) === i);
-  const places = somebody(data.places).slice(0, 4);
+  // Every one of them is painted once. Those that no scene uses don't count.
+  const used = (all, most, isIn) => { const seen = all.filter((p) => rows.some((r) => r && isIn(r, p))); return (seen.length ? seen : all).slice(0, most); };
+  const places = used(somebody(data.places), 6, (r, p) => called(text(r.place, 60), [p.name]));
   const known = [story.who, ...story.others].filter(Boolean);
-  const others = somebody(data.others).filter((o) => !called(o.name, known.map((k) => k.name)) && !(firstPerson && /^(i|me|the viewer|viewer)$/i.test(o.name))).slice(0, 3);
+  // "Otto the snail" is Otto once more, unless he looks like somebody else. "Strawberry Carl" of ice cream is not the Carl of snow, however
+  // much they look alike: what his name has more is something that only he is made of.
+  const isKnown = (o) => {
+    const k = known.find((p) => p.name === called(o.name, known.map((p) => p.name)));
+    if (!k || plain(k.name) === plain(o.name) || Math.min(howMany(k.looks), howMany(o.looks)) < 5) return !!k;
+    const his = !plain(o.name).startsWith(plain(bare(k.name))) && [...content(o.name)].some((w) => !content(k.name).has(w) && content(o.looks).has(w) && !content(k.looks).has(w));
+    return !his && alike(k.looks, o.looks) > 0.4;
+  };
+  const others = used(somebody(data.others).filter((o) => !isKnown(o) && !(firstPerson && /^(i|me|the viewer|viewer)$/i.test(o.name))), 5, (r, p) => [...(Array.isArray(r.who) ? r.who : []), r.start].some((t) => called(text(t, 400), [p.name])));
   const names = [...known, ...others].map((p) => p.name);
   // Whoever a line names, or else the one whom the story is about.
   const meant = (line) => { const named = names.filter((n) => shared(n, line).length).slice(0, 2); return named.length || !/\b(he|she|him|her|his|hers)\b/i.test(line) ? named : names.slice(0, story.who ? 1 : 0); };
   // Whoever the words of a picture name is in it, also when the list of the scene is empty. "Otto's empty chair" is only a chair.
-  const seenIn = (start) => names.filter((n) => new RegExp(`\\b${bare(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b(?!['’])|['’]s? (?:[\\w-]+ ){0,2}(?:${BODY}))\\b`, 'i').test(start)).slice(0, 2);
+  const seenIn = (start) => names.filter((n) => isShown(n, start) && isNamed(bare(n), start, names.map(bare))).slice(0, 2);
   let place = places[0]?.name ?? '';
   const plans = rows.map((row, i) => {
     const plan = cleanPlan({ ...row, job: lines[i].job, tells: lines[i].text, say: lines[i].say });
@@ -154,9 +166,11 @@ export function readBoard(answer, story, { firstPerson = false } = {}) {
     if (!Array.isArray(row?.who)) plan.who = meant(lines[i].text);
     else if (!plan.who.length) plan.who = seenIn(plan.start);
     place = called(plan.place, places.map((p) => p.name)) ?? place;
-    return { ...plan, place, who: [...new Set(plan.who.map((w) => called(w, names)).filter(Boolean))].slice(0, MOST.who) };
+    // Somebody in a photograph is not there, also when the writer put them on the list.
+    return { ...plan, place, who: [...new Set(plan.who.map((w) => called(w, names)).filter((w) => w && !onlyPictured(w, plan.start)))].slice(0, MOST.who) };
   });
-  if (looksBack(story) || NOW.test(lines.at(-1).text)) plans.at(-1).today = true;
+  // A memory may also end back then. Then its last scene says so.
+  if ((looksBack(story) || NOW.test(lines.at(-1).text)) && rows.at(-1)?.today !== false) plans.at(-1).today = true;
   return { year: Number(data.year) || null, places, others, plans };
 }
 
@@ -177,17 +191,18 @@ export const MANY = /\b(crowds?|audience|queue|people|others|everybody|strangers
 // is the same in every scene, see assets.js.
 export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
   const who = list(plan.who);
+  const more = areSeveral(plan.who);
   const start = sentence(plan.start);
   // Something that hangs in the air of a sentence is easily forgotten, so what isn't in the start is named again.
   const things = plan.things.filter((t) => shared(t.what, plan.start).length < Math.min(2, howMany(t.what))).map((t) => sentence(`${t.what} ${t.where}`));
   return [
     start, ...things,
-    MANY.test([start, ...things].join(' ')) ? plan.who.map((w) => `There is only one ${bare(w)}.`).join(' ')
-      : plan.who.length ? `Only ${who} ${plan.who.length > 1 ? 'are' : 'is'} in the picture, and nobody else.` : firstPerson ? '' : 'Nobody is in the picture.',
-    plan.feeling && plan.who.length && sentence(`the face ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}shows: ${plan.feeling}`),
+    MANY.test([start, ...things].join(' ')) ? plan.who.filter((w) => !howManyAre(w)).map((w) => `There is only one ${bare(w)}.`).join(' ')
+      : plan.who.length ? `Only ${who} ${more ? 'are' : 'is'} in the picture, and nobody else.` : firstPerson ? '' : 'Nobody is in the picture.',
+    plan.feeling && plan.who.length && sentence(`the ${howManyAre(plan.who[0]) ? 'faces' : 'face'} ${plan.who.length > 1 ? `of ${plan.who[0]} ` : ''}${howManyAre(plan.who[0]) ? 'show' : 'shows'}: ${plan.feeling}`),
     plan.place && `The place is ${plan.place}.`,
     framing(plan),
-    captions && plan.who.length && plan.size !== 'wide' && `The ${plan.who.length > 1 ? 'faces are' : 'face is'} in the upper half of the picture.`,
+    captions && plan.who.length && plan.size !== 'wide' && `The ${more ? 'faces are' : 'face is'} in the upper half of the picture.`,
   ].filter(Boolean).join(' ').slice(0, 900);
 }
 
@@ -198,7 +213,7 @@ export default {
   name: 'Storyboard planner',
   gets: 'the finished lines and the characters',
   gives: 'for every scene a start, one action, an end, who is there, and where every object is',
-  input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim() || s.plan?.tells || ''), back: looksBack(project.story) }),
+  input: (project) => ({ lines: project.scenes.map((s) => s.narration.trim() || s.plan?.tells || ''), back: looksBack(project.story) && project.scenes.at(-1)?.plan?.today === true }),
   output: (project) => (project.scenes.length && project.scenes.every((s) => s.plan) ? project.scenes.map((s) => s.plan) : null),
   // back: whether the last line is about today and everything before it about another time.
   check({ lines, places = [], people = [], back = false }, plans) {

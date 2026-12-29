@@ -130,8 +130,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     }
     if (counts.again) return [el('p', { textContent: `${scenesOf(counts.again)} ${counts.again === 1 ? 'was' : 'were'} made again. Compare, and choose the better one.` })];
     if (counts.open) return [el('p', { textContent: `Look at each ${film ? 'scene' : 'picture'} and keep it, or say what is wrong. ${counts.open} of ${counts.made} to go. ${gemmaSays(data())}`.trim() })];
-    if (!film) return [el('p', { textContent: `You kept all ${counts.made} pictures.` }), button('Make my video', () => startWork({ kind: 'video' }), { class: 'primary' })];
-    if (film.key !== project().filmKey) return [el('p', { textContent: 'You kept every scene. The finished video doesn\'t have all of them yet.' }), button('Update my video', () => startWork({ kind: film.preview ? 'preview' : 'video' }), { class: 'primary' })];
+    if (!film) return [el('p', { textContent: `You kept all ${counts.made} pictures.` }), project().previewKey ? button('Make a quick preview', () => startWork({ kind: 'preview' }), { class: 'primary' }) : button('Make my video', () => startWork({ kind: 'video' }), { class: 'primary' })];
+    if (film.key !== (film.preview && project().previewKey || project().filmKey)) return [el('p', { textContent: 'You kept every scene. The finished video doesn\'t have all of them yet.' }), button('Update my video', () => startWork({ kind: film.preview ? 'preview' : 'video' }), { class: 'primary' })];
     if (film.preview) return [el('p', { textContent: 'You kept every scene of the preview.' }), button('Make the full video', () => startWork({ kind: 'video' }), { class: 'primary' })];
     const save = (props) => el('a', { href: film.url, download: `${project().title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}.mp4`, textContent: 'Save to Downloads', ...props });
     if (data().approved?.file === film.file) return [el('p', { class: 'fine', textContent: `\u2713 You approved this video on ${when(data().approved.at)}.` }), save({ class: 'button primary' })];

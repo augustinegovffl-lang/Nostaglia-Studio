@@ -168,6 +168,8 @@ summary { cursor: pointer; }
 #film video { width: 270px; }
 #film > details { flex: 1; }
 .film { margin-top: 1rem; }
+.next-step { margin: 1rem 0; padding: 0.9rem 1rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); }
+.next-step p { margin: 0 0 0.7rem; }
 
 /* A film in one take: what is there on the left, what comes next on the right. */
 .takes { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 1.5rem; align-items: start; }

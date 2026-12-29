@@ -2,7 +2,7 @@
 // Gets the storyboard. Gives what does not fit together.
 import { content, fault, list, plain, root, shared, wordsIn } from './words.js';
 
-const ON_BODY = /\b(hands?|arms?|paws?|wings?|claws?|heads?|backs?|shoulders?|necks?|shells?|mouths?|beaks?|laps?|pockets?|wears?|wearing|holds?|holding|carries|carrying|under (his|her|their|its) arm)\b/i;
+const ON_BODY = /\b(hands?|arms?|paws?|wings?|claws?|heads?|backs?|shoulders?|necks?|shells?|mouths?|beaks?|laps?|pockets?|chests?|bell(y|ies)|waists?|ears?|fingers?|wears?|wearing|holds?|holding|carries|carrying|under (his|her|their|its) arm)\b/i;
 const LET_GO = /\b(drops?|puts?|sets?|lays?|lets? go|loses?|gives?|hands? (it|over)|throws?|falls? (off|out|down)|slips?|leaves?|breaks?|eats?|steals?|snatch\w*|grabs?|takes? (it|off|away)|flies|blows?|rips?|tears?)\b/i;
 const head = (what) => root(wordsIn(what).at(-1) ?? ''); // "a gold cup" is about a cup
 const said = (thing, text) => content(text).has(head(thing.what));
@@ -37,6 +37,29 @@ export const ledger = (plans) => {
   return plans.map((p) => p.things.map((thing) => { const has = holder(thing, people); return { ...thing, has, then: after(p, thing, has, people) }; }));
 };
 
+// Where something is when a scene is over, if its end says so: "The belt lies across Walter's belly, and he pats it."
+const PLACE = /\b(in|on|onto|across|around|over|under|at|between|beside|behind|against|inside|above|below|next to)\b[^,.;!?]+/i;
+function endsUp(thing, end) {
+  const words = wordsIn(end);
+  const at = words.findIndex((w) => root(w) === head(thing.what));
+  if (at < 0) return null;
+  const after = end.slice(end.indexOf(words[at], words.slice(0, at).reduce((n, w) => end.indexOf(w, n) + w.length, 0)) + words[at].length);
+  return PLACE.exec(after.split(/[,.;!?]/)[0])?.[0].trim() ?? null;
+}
+// Whose hands are full in a scene has put down what they held before: "Walter holds the wheel with both paws."
+const IN_HAND = /\b(hands?|paws?|claws?|wings?|fingers?|arms?)\b/i;
+const BOTH = /\bboth\b(?: of)?(?: \p{L}+(?:['’]s)?){0,3} (?:hands|paws|claws|wings|arms)\b/iu;
+const busy = (who, p) => p.start.split(/(?<=[.!?])\s+/).some((part) => BOTH.test(part) && (p.who.length < 2 || shared(who, part).length));
+// How something that somebody had at the start of a scene is when the next one begins: { who, where }, or null when they don't have it any more.
+function kept(thing, before, now) {
+  if (thing.then && thing.then !== thing.has) return { who: thing.then, where: `in ${thing.then}'s hands` };
+  if (!thing.has || LET_GO.test(story(before))) return null;
+  const where = endsUp(thing, before.end) ?? thing.where.split(/,| and | while /)[0];
+  // "The pot stands on the table" now, so nobody holds it any more.
+  if (!ON_BODY.test(where) && !shared(thing.has, where).length) return null;
+  return IN_HAND.test(where) && busy(thing.has, now) ? null : { who: thing.has, where };
+}
+
 // What somebody carries at the end of one scene is still there at the start of the next one in the same place, unless they let go of it.
 // What they gave to somebody else is in the hands of that one.
 export function carryOn(plans) {
@@ -46,9 +69,8 @@ export function carryOn(plans) {
     const all = ledger(plans)[i - 1];
     for (const thing of all) {
       if (p.things.length > 2 || p.things.some((t) => head(t.what) === head(thing.what)) || said(thing, p.start)) continue;
-      const given = thing.then && thing.then !== thing.has;
-      if (given && p.who.includes(thing.then)) p.things.push({ what: thing.what, where: `in ${thing.then}'s hands` });
-      else if (!given && thing.has && p.who.includes(thing.has) && !LET_GO.test(story(before))) p.things.push({ what: thing.what, where: thing.where });
+      const now = kept(thing, before, p);
+      if (now && p.who.includes(now.who)) p.things.push({ what: thing.what, where: now.where });
     }
   });
   return plans;
@@ -87,7 +109,8 @@ export default {
         }
         for (const thing of before.things) {
           const theirs = now.who.filter((w) => before.who.includes(w) && shared(w, thing.where).length);
-          const gone = theirs.length && ON_BODY.test(thing.where) && !LET_GO.test(story(before)) && !now.things.some((t) => head(t.what) === head(thing.what)) && !said(thing, now.start);
+          const has = theirs.length && holder(thing, before.who);
+          const gone = has && kept({ ...thing, has, then: after(before, thing, has, before.who) }, before, now)?.who === has && !now.things.some((t) => head(t.what) === head(thing.what)) && !said(thing, now.start);
           if (gone) found.push(fault(`${list(theirs)} still ${theirs.length > 1 ? 'have' : 'has'} "${thing.what}" at the end of scene ${i}, and it is gone in scene ${i + 1}.`, { at: i }));
         }
         const strangers = now.who.filter((w) => !before.who.includes(w) && !plans.slice(0, i).some((p) => p.who.includes(w)) && !shared(w, [story(before), now.start, now.action, lines[i] ?? ''].join(' ')).length);

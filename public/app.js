@@ -7,8 +7,8 @@ import { actsByItself, assetBox, modeCards, saveBox, setupInShort, setupPanel, v
 import { libraryPanel } from './library-page.js';
 import { WORDS } from './stage-words.js';
 import { isScript, scriptLines } from './script-lines.js';
-import { HUSS, IDEAS, ideaWall } from './ideas-page.js';
-import { nameIn, understand, wishOf } from './understand.js';
+import { HUSS, IDEAS, ideaTurns, ideaWall } from './ideas-page.js';
+import { nameIn, scenesIn, understand, wishOf } from './understand.js';
 import { aboutWriter, ask, paidFor, verdictBox, writerWindow } from './writer-page.js';
 import { isAboutMovement, sceneAt } from './change.js';
 import { sceneEditor } from './scene-page.js';
@@ -122,12 +122,13 @@ const FORMS = {
   },
   memory: {
     title: 'What do you remember?', hint: 'Say who was there, where you were and what happened. Small details make better shots.',
-    placeholder: 'Building a blanket fort with my sister on a rainy Saturday, with torches and a stack of comics', look: 'film',
+    placeholder: 'Building a blanket fort with my sister on a rainy Saturday, with flashlights and a stack of comics', look: 'film',
     lengths: [[3, 'About 15 seconds'], [6, 'About 30 seconds'], [9, 'About 45 seconds'], [12, 'About 60 seconds']],
   },
 };
 let rules = [];
-let readyRules = [];
+let ready = []; // ideas with a finished story: { mode, idea, count }, count: the scenes that the video needs for it
+let nextIdea = () => null;
 let looks = [];
 const is3d = (look) => !!looks.find((l) => l.id === look)?.stage;
 const isFilm = (look) => !!looks.find((l) => l.id === look)?.film;
@@ -152,6 +153,8 @@ let settings = null; // { setup, options } of the video that is being thought up
 let usualHint = '';
 let added = []; // pictures, videos and characters for it, sent once it exists
 const formKind = () => start;
+// Whether a new video begins with a quick preview: in the town, and in every kind that is directed here, see hasPreview in src/modes.js.
+const beginsSmall = (look) => isFilm(look) || (formKind() === 'memory' && !is3d(look));
 const looksOf = (kind) => looks.filter((l) => mode.looks.includes(l.id) || (kind === 'star' && l.stage && !l.film));
 const presetNow = () => presets.find((p) => p.id === $('#preset').value);
 
@@ -193,9 +196,18 @@ function showUnderstood() {
     ` · ${start === 'own' ? 'Your own video, with a high voice and captions' : settings ? setupInShort(settings, looks) : wordForWord() ? scriptInShort() : `about ${townSeconds()} seconds, ${looks.find((l) => l.id === $('#new-look').value)?.label.toLowerCase()}`}`,
     picks.length && !settings && start === 'story' ? '. The town draws its own people, so your picture is not used'
       : start === 'nostalgia' || start === 'scenes' ? withWhom() : picks.some(isPicture) && start !== 'own' ? `, with ${nameIn(typed())}` : '',
+    storyReady() ? '. Its story is written already' : '',
   ].filter(Boolean)));
   $('#let-app').hidden = !byHand;
   $('#hand-note').hidden = byHand;
+}
+// A finished story needs no writer. It is only used as it is, with as many scenes as it has, see readyPlan and readyLines on the server.
+function storyReady() {
+  const idea = wishOf(typed()).toLowerCase();
+  const one = ready.find((r) => r.mode === mode?.base && r.idea.toLowerCase() === idea);
+  if (!one || picks.length || !['story', 'memory'].includes(start)) return false;
+  if (settings) return !added.length && one.count === scenesIn(settings.setup.seconds, settings.options.pace);
+  return isFilm($('#new-look').value) && Number($('#scene-count').value) >= one.count;
 }
 // Saved characters and things that the text names, and the hero of new pictures.
 function withWhom() {
@@ -219,8 +231,9 @@ $('#idea').addEventListener('input', () => {
   clearTimeout(reading);
   reading = setTimeout(() => { readPrompt(); showFound().catch(() => {}); }, 250);
 });
-for (const event of ['change', 'input']) $('#by-hand').addEventListener(event, (e) => {
-  if (!e.isTrusted || byHand || e.target.closest('#usual, #own-file, #star-file')) return;
+// A click on the kind that the app has marked already changes nothing in it, but it was chosen by hand all the same.
+for (const event of ['change', 'input', 'click']) $('#by-hand').addEventListener(event, (e) => {
+  if (!e.isTrusted || byHand || e.target.closest('#usual, #own-file, #star-file') || (event === 'click' && !e.target.matches('#modes input, #starts input'))) return;
   byHand = true;
   showUnderstood();
 });
@@ -285,7 +298,7 @@ async function askMissing() {
 }
 
 function aboutScript() {
-  if (writer) $('#writer-line').textContent = `${wordForWord() ? 'Your own words are used, so nobody writes a script and it costs nothing.' : aboutWriter(writer)} ${spoken?.ready && !spoken.onlyHere ? 'Pictures and video are made on this Mac for free. The voice comes from ElevenLabs, with credits of your plan.' : 'Pictures, video and voice are made on this Mac for free.'}`;
+  if (writer) $('#writer-line').textContent = `${wordForWord() ? 'Your own words are used, so nobody writes a script and it costs nothing.' : storyReady() ? 'The script came with the app and costs nothing. With another idea, a new one is written.' : aboutWriter(writer)} ${spoken?.ready && !spoken.onlyHere ? 'Pictures and video are made on this Mac for free. The voice comes from ElevenLabs, with credits of your plan.' : 'Pictures, video and voice are made on this Mac for free.'}`;
 }
 function showWriter(now) {
   writer = now;
@@ -492,10 +505,12 @@ function showKind(kind, look) {
 function showForm() {
   const look = settings ? settings.options.look : $('#new-look').value;
   showKind(formKind(), look);
-  const [first, second] = document.querySelectorAll('#new-form [name=go]');
+  const [first, second] = ['video', 'pictures'].map((what) => $(`#new-form [name=go][value=${what}]`));
   showUnderstood();
-  first.textContent = isFilm(look) ? 'Make a quick preview' : 'Make my video';
+  first.textContent = beginsSmall(look) ? 'Make a quick preview' : 'Make my video';
   second.textContent = isFilm(look) ? 'Only write the story' : 'Show me the pictures first';
+  $('#small-first').hidden = !beginsSmall(look);
+  $('#small-first span').textContent = `First you get ${isFilm(look) ? 'a small, quick preview. When you like it, one more button makes the full video.' : 'a quick preview: the painted pictures, with the voice, the sounds and the words. When you like it, one more button films it.'}`;
 }
 
 function setUpForm() {
@@ -619,23 +634,25 @@ document.addEventListener('paste', (e) => {
   safely(addPicks)([...files]);
 });
 $('#surprise').addEventListener('click', () => {
-  // Ideas with a finished story come first, each of them once.
-  const others = readyRules.length ? readyRules : rules.filter((r) => !$('#idea').value.endsWith(r));
-  const rule = others[Math.floor(Math.random() * others.length)];
-  $('#idea-hint').textContent = readyRules.length ? 'The story for this one is written already. Change the idea and the app writes a new one.' : FORMS.story.hint;
-  readyRules = readyRules.filter((r) => r !== rule);
-  $('#idea').value = `In this town, ${rule}`;
-  readPrompt();
+  // Somebody who chose a kind by hand gets ideas for that kind. When every finished story was shown, the writer gets to work.
+  const kind = byHand ? mode.base : null;
+  const examples = [...IDEAS, ...ready, ...modes.map((m) => ({ mode: m.base, idea: m.example }))].filter((e) => (kind === 'custom' ? ['cartoon', 'cinematic'].includes(e.mode) : e.mode === kind));
+  const more = !kind || kind === 'town' ? rules.map((r) => `In this town, ${r}`) : examples.map((e) => e.idea);
+  const others = more.filter((idea) => idea !== typed());
+  write(nextIdea(kind) ?? others[Math.floor(Math.random() * others.length)] ?? more[0], byHand);
 });
 
 // The examples of the start page. Words that somebody wrote themselves can be brought back.
 let myWords = '';
-function write(text) {
-  // An example that nobody changed is still on the page, so only other words are worth keeping.
-  if (typed() && !IDEAS.some((i) => i.idea === typed())) myWords = typed();
+let given = ''; // the last idea that came from the app
+// stay: everything that was chosen by hand stays as it is.
+function write(text, stay = false) {
+  // An idea of the app that nobody changed can be found again, so only other words are worth keeping.
+  if (typed() && typed() !== given) myWords = typed();
   if (myWords === text) myWords = '';
+  given = text;
   $('#idea').value = text;
-  byHand = false;
+  byHand = stay;
   plan = null;
   readPrompt();
   showFound().catch(() => {});
@@ -644,7 +661,7 @@ function write(text) {
   scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 const showIdeas = ideaWall($('#idea-wall'), { modes: () => modes, use: write });
-$('#my-words').addEventListener('click', () => write(myWords));
+$('#my-words').addEventListener('click', () => write(myWords, byHand));
 
 // The huss story is already written, so its shots go straight to the picture maker.
 $('#huss').addEventListener('click', () => { $('#idea').value = HUSS; readPrompt(); $('#idea-hint').textContent = 'Your huss story is written already, so it keeps its own length.'; });
@@ -676,7 +693,9 @@ $('#new-form').addEventListener('submit', safely(async (e) => {
     added.push({ kind: who ? 'character' : isPicture(p) ? 'image' : 'video', name: who ? nameIn(typed()) : p.file.name.replace(/\.\w+$/, ''), raw: p.file, plain: true });
   }
   if (star && !starPicture) throw new Error('Choose a picture of your star first.');
-  const then = !settings && isFilm($('#new-look').value) ? { video: 'preview', pictures: 'write' }[button] : button;
+  const look = settings ? settings.options.look : $('#new-look').value;
+  // full: without a preview, for somebody who leaves the Mac alone for a night.
+  const then = (beginsSmall(look) && { video: 'preview', pictures: isFilm(look) ? 'write' : 'pictures', full: 'video' }[button]) || button;
   const created = await api('/api/projects', {
     method: 'POST',
     body: {
@@ -787,8 +806,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
+  const { shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -910,6 +929,7 @@ function refresh() {
   oneTake.refresh(busy);
   foldRest();
   if (projectIsFilm()) refreshFilm(busy);
+  else if (project.previewKey) refreshDirected(busy);
   else refreshActions(busy);
   $('#rewrite').disabled = busy;
   $('#delete').disabled = busy;
@@ -967,6 +987,38 @@ function refreshActions(busy) {
   renderFilm(video);
 }
 
+// A video that is directed here begins with a quick preview: its painted pictures with the voice, the sounds and the words. Filming takes much
+// longer, and uses the same pictures and the same voice.
+function refreshDirected(busy) {
+  const states = project.scenes.map((s) => project.shots[s.id] || {});
+  const clips = states.filter((s) => !s.ready).length;
+  const made = (project.exports || []).filter((x) => x.film);
+  const full = made.find((x) => !x.preview);
+  const seen = made.some((x) => x.preview && x.key === project.previewKey);
+  const [first, second, check] = [$('#make'), $('#make-pictures'), $('#check-pictures')];
+  const { counts } = project.review ?? {};
+  const beside = seen && !full && made[0].preview && !voiceWaits(made[0]); // then the next step stands right beside the preview
+  const filmed = !clips && !full; // somebody stopped it right before the scenes were joined
+  $('#actions').hidden = busy || beside || !project.scenes.length || project.toApprove?.length > 0 || (!clips && (full?.key === project.filmKey || voiceWaits(full))) || (!full && voiceWaits(made[0]));
+  const minutes = project.filmMinutes ? ` That takes about ${project.filmMinutes} minute${project.filmMinutes === 1 ? '' : 's'}.` : ' That takes much longer than the preview.';
+  const next = filmed ? 'Every scene is filmed already. Now they only have to be joined.' : `Is the story good, and every picture right? Then make the full video, in which everything moves.${minutes}`;
+  $('#todo').textContent = full ? 'You made changes. Press the button to put them in your video.'
+    : seen || filmed ? next
+      : made.length ? 'You made changes. Update the preview to see them.'
+        : 'Your story is written. Change what you like below, then make a quick preview: the painted pictures, with the voice, the sounds and the words.';
+  first.textContent = full ? 'Update my video' : seen || filmed ? 'Make the full video' : made.length ? 'Update the preview' : 'Make a quick preview';
+  first.value = full || seen || filmed ? 'video' : 'preview';
+  first.classList.add('primary');
+  second.textContent = 'Make the full video right away';
+  second.value = 'video';
+  second.hidden = !!full || seen || filmed;
+  first.disabled = second.disabled = busy || !canMake();
+  // Which pictures are right is decided one by one, before they are filmed.
+  check.hidden = !!full || !(counts?.made > counts?.kept);
+  check.classList.remove('primary');
+  renderFilm(made[0], full, beside && !busy ? next : null);
+}
+
 // First one picture, and then the panel. The older way, with a clip for every picture, stays possible, but it is not what comes next.
 function refreshOneTake(busy, clips, video) {
   const [first, second] = [$('#make'), $('#make-pictures')];
@@ -994,7 +1046,8 @@ function refreshFilm(busy) {
   const made = (project.exports || []).filter((x) => x.film);
   const done = made.some((x) => !x.preview && x.key === project.filmKey);
   const seen = made.some((x) => x.preview && x.key === project.filmKey);
-  $('#actions').hidden = busy || done || !project.scenes.length || voiceWaits(made[0]);
+  const beside = seen && !done && made[0].preview && !voiceWaits(made[0]); // then the next step stands right beside the preview
+  $('#actions').hidden = busy || done || beside || !project.scenes.length || voiceWaits(made[0]);
   $('#todo').textContent = seen ? 'Happy with the preview? Then make the full video, sharp and smooth. If not, change any line below first.'
     : made.length ? made[0].warnings?.length ? 'Something went wrong last time. Press the button to try again.' : 'You made changes. Update the preview to see them.'
       : 'Your story is written. Change what you like below, then make a quick preview.';
@@ -1005,7 +1058,7 @@ function refreshFilm(busy) {
   second.value = 'video';
   second.hidden = seen;
   first.disabled = second.disabled = busy || !canMake();
-  renderFilm(made[0], made.find((x) => !x.preview));
+  renderFilm(made[0], made.find((x) => !x.preview), beside && !busy ? 'Happy with the preview? Then make the full video, sharp and smooth. If not, change any line first.' : null);
   renderSettings();
   $('#about').replaceChildren(...aboutStory(film));
   loadFilm().catch((err) => console.error(err));
@@ -1046,8 +1099,18 @@ function renderSettings() {
 
 const fileName = (extra = '') => `${project.title.replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}${extra}.mp4`;
 let shownFilm = null;
-// video: the newest one. full: the newest one in full size, when the newest is only a preview.
+// What comes after a preview, right beside it, so that nobody has to look for it further down.
+function nextStep() {
+  const text = el('p');
+  const go = el('button', { class: 'primary big', textContent: 'Make the full video', onclick: () => startWork({ kind: 'video' }) });
+  const box = el('div', { class: 'next-step', hidden: true }, [text, go]);
+  box.show = (words) => { box.hidden = !words; text.textContent = words ?? ''; go.disabled = !canMake(); };
+  return box;
+}
+
+// video: the newest one. full: the newest one in full size, when the newest is only a preview. next: what comes after that preview.
 let filmChange = null;
+let filmNext = null;
 // The voice that fits couldn't be asked when this video was made, and now it can.
 const voiceWaits = (video) => !!video?.voice?.free && !!project.betterVoice;
 // What the voice took, and what is left of the plan by now.
@@ -1056,8 +1119,9 @@ function aboutCredits({ name, credits }) {
   api('/api/voices').then((now) => { spoken = now; line.append(` ${creditsLeft(now) || ''}`); }).catch((err) => console.error(err));
   return line;
 }
-function renderFilm(video, full) {
+function renderFilm(video, full, next = null) {
   filmChange?.show(true, isActive(myRun()));
+  filmNext?.show(next);
   $('#film').hidden = !video;
   // While a film in one take is being made, an earlier video is only kept at hand.
   const earlier = !!project.meeting?.on || (!!project.oneTake && !project.oneTake.finished);
@@ -1067,6 +1131,8 @@ function renderFilm(video, full) {
   if (earlier) $('#film').before($('#take'));
   else if (project.oneTake) $('#film').after($('#take'));
   const { preview: small } = video;
+  filmNext = small ? nextStep() : null;
+  filmNext?.show(next);
   const canCheck = !isOwn() && !project.inOneTake && !earlier;
   checked = null;
   // Pause where something is wrong and say it. The scene on screen is the one that changes.
@@ -1075,7 +1141,8 @@ function renderFilm(video, full) {
   const onScreen = () => project.scenes.find((s) => s.id === starts[sceneAt(starts.map((s) => s.at), film.currentTime)].id);
   const which = el('p', { class: 'hint' });
   const name = () => { const s = onScreen(); which.textContent = `Pause where something is wrong. Now it is about scene ${project.scenes.indexOf(s) + 1}, "${s.title}".`; };
-  filmChange = starts.length ? changeBox(onScreen, { moves: () => true, then: 'video', label: 'What should be different in this scene?' }) : null;
+  const painted = small && !projectIsFilm(); // nothing moves in it yet, so a change is about the picture
+  filmChange = starts.length ? changeBox(onScreen, { moves: () => !painted, then: painted ? 'preview' : 'video', label: 'What should be different in this scene?' }) : null;
   if (filmChange) {
     film.addEventListener('timeupdate', name);
     name();
@@ -1092,7 +1159,8 @@ function renderFilm(video, full) {
         el('button', { class: 'primary', textContent: `Make it again with ${speakerOf(project.options.voice)}`, onclick: () => startWork({ kind: small ? 'preview' : 'video' }) }),
       ] : []),
       video.voice?.credits ? aboutCredits(video.voice) : null,
-      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
+      el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : painted ? 'It is made of the pictures that every scene begins with, so listen to the story and look at every picture. In the full video everything in them moves.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
+      filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
       ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: '32 checks and up to 100 points, for what can be checked' })])]),
@@ -1779,13 +1847,14 @@ function showUsual() {
 
 (async function boot() {
   const choices = await api('/api/choices');
-  const { looks: all, lights: suns, rules: ideas, ready } = choices;
+  const { looks: all, lights: suns, rules: ideas } = choices;
   looks = all;
   lights = suns;
   for (const s of document.querySelectorAll('.lights')) s.append(...lights.map((l) => el('option', { value: l.id, textContent: l.label })));
   await takeVoices(choices);
   rules = ideas;
-  readyRules = ready;
+  ready = choices.ready;
+  nextIdea = ideaTurns(ready);
   usual = await api('/api/episode-settings');
   showUsual();
   settingsPanel($('#usual-panel'), {

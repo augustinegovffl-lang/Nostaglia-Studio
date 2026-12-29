@@ -12,7 +12,7 @@ import { carryOn } from './continuity.js';
 import { againPrompt, boardPrompt, endToday, pictureOf, readAgain, readBoard } from './planner.js';
 import { JOBS, looksBack } from './direction.js';
 import { bestOf, checkListener, listenerPrompt, readListener, readScript, storyPrompt } from './screenwriter.js';
-import { fault, list, sentence } from './words.js';
+import { fault, list, onlyPictured, sentence } from './words.js';
 
 const same = (a, b) => a.toLowerCase().includes(b.toLowerCase());
 const everybody = (story) => [story.who, ...story.others].filter(Boolean);
@@ -61,7 +61,7 @@ async function planScenes({ options, brief, story, careful, year }, { ask, spare
   const check = ({ plans, places, others }) => {
     const all = [...[...everybody(story), ...others].map((p) => ({ kind: 'character', own: mine.includes(p.name.toLowerCase()), ...p })), ...places.map((p) => ({ kind: 'place', ...p }))];
     return [
-      ...planner.check({ lines, places, people: firstPerson ? [] : everybody(story).map((p) => p.name), back: looksBack(story) }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
+      ...planner.check({ lines, places, people: firstPerson ? [] : everybody(story).map((p) => p.name), back: looksBack(story) && plans.at(-1).today === true }, plans), ...consistency.check({ scenes: plans }, all), ...camera.check({ scenes: plans, direction: brief.direction }, plans),
       ...animation.check({ seconds: plans.map(() => brief.seconds) }, plans), ...continuity.check({ lines }, plans),
     ];
   };
@@ -70,7 +70,7 @@ async function planScenes({ options, brief, story, careful, year }, { ask, spare
   for (const writer of [ask, spare].filter(Boolean)) {
     try {
       const made = await writer(prompt, (answer) => read(boardIn(answer)), check, 2);
-      if (!looksBack(story)) return made;
+      if (!looksBack(story) || !made.story.plans.at(-1).today) return made;
       const board = endToday(made.story);
       return { ...made, story: board, found: check(board) };
     } catch (err) {
@@ -93,7 +93,8 @@ export async function planVideo(job, tools) {
   // The planner of the scenes only sees the lines, and would choose a year of its own.
   const year = set ?? yearIn(idea);
   const { story: { plans, places, others, year: chosen }, found: notes } = await planScenes({ ...job, story, year }, tools);
-  const seen = [...everybody(story), ...others].filter((p) => plans.some((s) => s.who.includes(p.name)));
+  // Whoever is only in a photograph needs a clean picture too, when that photograph is seen again: it has to be the same face.
+  const seen = [...everybody(story), ...others].filter((p) => plans.some((s) => s.who.includes(p.name)) || plans.filter((s) => onlyPictured(p.name, s.start)).length > 1);
   const names = seen.map((p) => p.name);
   const { lines, ...plan } = story;
   const title = (job) => JOBS[job].name[0].toUpperCase() + JOBS[job].name.slice(1);

@@ -43,8 +43,82 @@ const ONLY_HOW = /^((dark|bright|small|large|big|old|quiet|empty|dusty|tiny|long
 const GOES_ON = / (?:(?:lit|\w+(?:ing|ed)) )?(?:with|of|in|into|on|onto|at|by|beside|behind|between|near|next|along|around|under|over|above|inside|outside|across|through|up|down|where|that|which|full|from|to|and|overlooking) /i;
 export const whatIs = (looks) => (String(looks ?? '').split(/[,.;:]/).map((p) => p.trim().replace(/^(an?|the) /i, '')).find((p) => !ONLY_HOW.test(p)) ?? '').split(GOES_ON)[0];
 
+// How many a name of a story stands for: 0 for one single figure, 3 for "the three pigs", and Infinity for a crowd that nobody counts, such as
+// "the neighbours". Whoever draws or counts them has to know. looks: how they look, which often says it better than the name.
+const NUMBERS = { two: 2, both: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100, several: Infinity, many: Infinity, some: Infinity, few: Infinity };
+const NUMBER = `(${Object.keys(NUMBERS).join('|')}|\\d+)`;
+const TOGETHER = 'crowd|group|queue|bunch|gang|herd|flock|swarm|litter|family|team|crew|choir|audience|police|couple|duo|trio';
+// A few more that are also something else: "the finish line", "the rubber band".
+const OR_THINGS = 'row|line|class|band|club|pack|pair';
+const PLURAL = /^(people|men|women|children|kids|boys|girls|folks?|parents|grandparents|neighbou?rs|guests|customers|passengers|visitors|strangers|others|twins|triplets|siblings|mice|geese|police)$/i;
+// These end like several and are one thing.
+const ALONE = /(ss|us|is|os|glasses|scissors|trousers|pants|jeans|shorts|headphones|binoculars|stairs|lens)$/;
+const FAMILY = '(?:mom|mum|mother|dad|father|grandma|grandpa|grandmother|grandfather|granny|brother|sister|aunt|uncle|son|daughter|wife|husband)';
+const ONE = `(?:(?:the |a |an |my )?[A-Z][\\w'’]*|(?:the|a|an|my|his|her) [\\w'’]+|${FAMILY})`;
+const TWO = new RegExp(`^(?:my |our )?${ONE} and ${ONE}$`);
+// The part of a name that says what it is: "the boys" of "the boys next door".
+const head = (name) => name.split(/ (?:next|in|on|at|from|with|without|of|who|that|behind|under|named|called)(?= )/i)[0];
+const several = (word) => PLURAL.test(word) || (/^[a-z][a-z'’-]*[a-z]s$/.test(word) && !ALONE.test(word));
+export function howManyAre(name, looks = '') {
+  const said = String(name).trim();
+  const last = wordsIn(head(said)).at(-1) ?? '';
+  const first = String(looks).split(/[,.;:(]/)[0].trim();
+  const group = new RegExp(`^(?:${TOGETHER})$`, 'i').test(last) || (new RegExp(`^(?:${OR_THINGS})$`, 'i').test(last) && !/^(an?|one|the) /i.test(first) && wordsIn(first).some(several));
+  const counted = (text) => {
+    const m = new RegExp(`^(?:(?:the|my|our|his|her|their|all|about|around|a|exactly|another|group|family|gang|row|of) )*${NUMBER} (?:of )?(.+)$`, 'i').exec(text);
+    // "Two metres tall" and "three years old" are one single figure.
+    return m && !/^(\w+ )?(met(re|er)s?|feet|foot|inch(es)?|years?|times|cent\w+|storeys?|stories)\b/i.test(m[2]) && wordsIn(m[2]).some(several) ? NUMBERS[m[1].toLowerCase()] ?? Number(m[1]) : 0;
+  };
+  const article = /^(the|an?|my|our|his|her|their|all|some|[\w.]+['’]s?) /i.test(said);
+  // Otto is one, and so is "the snowman", also when he is "three snowballs with a carrot nose".
+  if (!several(last) && !group && !TWO.test(said) && !counted(said) && (!article || /^[a-z]/.test(last))) return 0;
+  const number = counted(first) || counted(said);
+  if (number > 1) return number;
+  if (group || new RegExp(`^(?:the |an? )?(?:[\\w-]+ ){0,2}(?:${TOGETHER}|${OR_THINGS})(?: of (?!(?:one|a|an|old|new)\\b)|$)`, 'i').test(first)) return /\b(couple|pair|duo)\b/i.test(`${first} ${last}`) ? 2 : /\btrio\b/i.test(`${first} ${last}`) ? 3 : Infinity;
+  if (TWO.test(said)) return 2;
+  if (PLURAL.test(last)) return Infinity;
+  return article && several(last) && !/^(an?|one) /i.test(first) ? Infinity : 0;
+}
+export const areSeveral = (names) => names.length > 1 || names.some((n) => howManyAre(n) > 0);
+// More than fit side by side into one picture. Nobody compares their faces.
+export const isCrowd = (name, looks) => howManyAre(name, looks) > 4;
+// What tells a picture model, or somebody who looks at the picture, how often each of them is there: "There is exactly one Otto and one cook in
+// the picture. The three pigs are there just once."
+export function onceEach(names, where = '') {
+  const one = names.filter((n) => !howManyAre(n));
+  return [one.length && sentence(`There is exactly ${list(one.map((n) => `one ${bare(n)}`))} ${where}`.trim()), ...names.filter((n) => howManyAre(n)).map((n) => sentence(`${n} are ${(!one.length && where) || 'there'} just once`))].filter(Boolean).join(' ');
+}
+
 // "the broom man" without his article, for "exactly one broom man".
 export const bare = (name) => String(name).replace(/^(the|a|an|my) /i, '');
+
+const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const whole = (name, flags) => new RegExp(`(^|[^\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, flags);
+// Whether a text names somebody. names: everybody and every place there is, because "Strawberry Carl" and "Carl's kitchen" don't name Carl.
+export const isNamed = (name, text, names = []) => whole(name, 'iu').test(names.filter((n) => n.length > name.length && whole(name, 'iu').test(n)).reduce((left, n) => left.replace(whole(n, 'giu'), '$1…'), String(text ?? '')));
+const BODY = 'faces?|heads?|eyes?|hands?|paws?|arms?|legs?|feet|foot|back|ears?|noses?|mouths?|tails?|wings?|beaks?|shoulders?';
+// Whoever is looked for, waited for or thought of isn't there, and neither is whoever wrote a letter.
+const AWAY = '(?:(?:look|search|wait|listen|long|hop|ask|call|shout)(?:s|e|es|ed|ing)?(?: (?!for\\b)[\\w-]+){0,3} for|(?:think|dream)(?:s|ing)? (?:of|about)|thought of|miss(?:es|ed|ing)?|without|no sign of|(?:letter|note|card|present|gift)s? (?:from|for|to))';
+// Whether these words show somebody. "Otto's empty chair" is only a chair, and "Otto's paw" is a part of him.
+export function isShown(name, text) {
+  const own = escaped(bare(name));
+  const there = String(text ?? '').replace(new RegExp(`\\b${AWAY} (?:(?:the|my|our|his|her|their|a|an|old|little|poor) )*${own}(?!['’])\\b`, 'gi'), ' ');
+  return new RegExp(`\\b${own}(?:\\b(?!['’])|['’]s? (?:[\\w-]+ ){0,2}(?:${BODY}))\\b`, 'i').test(there);
+}
+
+// What somebody is in who is only to be seen in a photograph or a painting, or "": "a small framed photograph of Grandma", "It shows
+// Grandma, who laughs." They hang on the wall then, and nobody stands in the room.
+const PICTURES = '(?:photo(?:graph)?|picture|portrait|painting|drawing|poster|snapshot|polaroid)s?';
+export function onlyPictured(name, text) {
+  const own = `${escaped(bare(name))}(?![\\p{L}\\p{N}])`;
+  const said = String(text ?? '');
+  const seen = (t) => new RegExp(`(?<![\\p{L}\\p{N}])${own}`, 'iu').test(t);
+  const what = new RegExp(`\\b${PICTURES}\\b`, 'i').exec(said)?.[0].toLowerCase();
+  if (!what || !seen(said)) return '';
+  const close = `(?:(?:my|our|the|a|an|his|her|their|young|old|small|little|smiling|laughing|happy|late) |\\p{L}+(?:,| and) )*${own}`;
+  const there = seen(said.replace(new RegExp(`\\b${PICTURES}(?: [\\p{L}-]+){0,4}? (?:of|shows?|showing|with) ${close}`, 'giu'), ' ').replace(new RegExp(`\\b(?:it|which|that|they) shows? ${close}`, 'giu'), ' '));
+  return there ? '' : what;
+}
 
 // What a video model makes a noise of, and what nobody misses: "a humming light, rain" is only rain.
 export const NOISE = /\b(static|hiss\w*|hum(s|ming)?|buzz\w*|whirr?\w*|crackl\w*|dron(e|es|ing)|electric\w*|fluorescent|noise)\b/i;

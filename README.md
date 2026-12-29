@@ -3,7 +3,7 @@
 Say in one box what you want to make, and get a finished vertical video. Pictures, video, voice and sound are made on your own Mac with free tools and AI models. Two things can come from a paid service, each only after you connect your own account: the script from Claude, and the voices from ElevenLabs.
 
 1. Type your idea the way you would say it, and add pictures or videos if you have them. The app picks the kind of video, the length, the look and the voice, and shows its choice under the box. If the text doesn't say how long it should be, it asks. Name a time, such as "the summer of '94" or "the late 80s", and the things in the pictures are from then. **Choose everything yourself** has all the settings, and nobody needs them. Beside the box are four moving examples of what can be made: press one, and its idea goes in the box for you to change.
-2. Press the button. For a town story that is **Make a quick preview**: the app writes the story, records the narrator, films every line and mixes the sound into a small video. When you like it, **Make the full video** makes it again in 1080×1920. The other looks make the full video at once, or show you the pictures first.
+2. Press the button. For a story that is **Make a quick preview**, to judge it before the long work begins. In In This Town the app writes the story, records the narrator, films every line and mixes the sound into a small video. In Cartoon Shorts, Cinematic Shorts, First-Person POV and Custom the preview is made of the painted pictures: they come with the voice, the sounds, the words and a slow move of the camera, and nothing is filmed yet. When you like it, press **Make the full video** right beside it. It uses the same pictures and the same voice, so nothing is made twice. To leave the Mac alone for a night, press **Or make the full video right away** under the first button instead. Everything else is made at once, and all of them can show you the pictures first.
 3. Under every finished picture, clip and video is a box: type what should be different, and it is made again from there. In a finished video, pause at the scene you mean. You can also change any shot, the words, or use your own voice instead of the narrator. The app makes only what changed.
 4. **Save to Downloads** when you like it, and say whether you liked the video. The next ones learn from it.
 
@@ -51,7 +51,7 @@ Each kind of video is directed in its own way, in `src/production/direction.js`,
 | First-Person POV | How it always was until one day, a dare, or a plan that goes wrong | Like somebody who remembers it while they speak. The view only does what a head can do |
 | Custom Creation | What fits the idea | Close to the idea |
 
-The example of the nervous delivery cat on the start page brings a finished story along (`src/production/ready.js`). Asking for new shots writes a new one. In This Town has ten finished stories (`src/ready-stories.js`), and **Give me an idea** offers those first.
+**Stories that are written already.** In This Town has ten (`src/ready-stories.js`), and Cartoon Shorts, Cinematic Shorts and First-Person POV have seventeen together (`src/production/ready.js`): each with a plan for every picture, a note for the voice on every line and a real recording for its sound. **Give me an idea** offers them first, every time another kind of video, or the kind that you chose yourself. Under the box the app says when a story is written already. With another idea or another length, or when you ask for a new story, the writer writes one.
 
 **Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
 
@@ -155,7 +155,7 @@ Videos are made one after the other. The list on the left shows what is being ma
 
 ## The voices
 
-Every kind of video has a voice of its own from ElevenLabs, so nobody has to choose one: Warren for In This Town, Jade for Cartoon Shorts, Sawyer for Cinematic Shorts, Caleb for First-Person POV, Sean for Cinematic Gaming Nostalgia, and Darian for the rest. All but Sean were picked from their descriptions and not by ear, so press **Voices** at the top right, listen, and choose another one for any kind.
+Every kind of video has a voice of its own from ElevenLabs, so nobody has to choose one: Warren for In This Town, Jade for Cartoon Shorts, Sawyer for Cinematic Shorts, Caleb for First-Person POV, Sean for Cinematic Gaming Nostalgia, and Darian for the rest. All but Sean were picked from their descriptions and not by ear, so press **Voices** at the top right, listen, and choose another one for any kind. In This Town, Cartoon Shorts, Cinematic Shorts and First-Person POV are told by their voice from the start. Under **Choose everything yourself** any video can have a voice, or only words on screen.
 
 - **Connecting:** paste a key there that may use Text to Speech and read Voices and User. It is tried once and kept in a file on the Mac that only you can read. Voices you added on the ElevenLabs website can be chosen too.
 - **One take.** The whole story is said at once with the Eleven v4 model, with a short direction for every line, such as "worried" or "out of breath". Then it is cut into the scenes, with the time of every word. When you change a line, only that line is said again.
@@ -312,7 +312,7 @@ Put the provider call in `runPaidGeneration()` in `src/budget.js`, after all the
 server.js            HTTP server and API routes (Node built-ins only)
 src/runs.js          Work queue: write, pictures, clips, join; one job at a time
 src/writer.js        Idea to shots, with the local Gemma 3 model
-src/production/      The ten stages of a story, each with its input, output and check
+src/production/      The ten stages of a story, each with its input, output and check. ready-*.js are finished stories
 src/modes.js         The kinds of video, with their settings
 src/assets.js        The clean pictures of characters and places, and what every picture is copied from
 src/heard.js         Which real recording is heard in a planned scene, when, and how loud

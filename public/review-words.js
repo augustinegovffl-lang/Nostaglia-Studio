@@ -18,8 +18,8 @@ export const MISTAKES = {
 //   talks         somebody says the lines, each on its own
 //   heard         something else is heard in it than a voice: the sound of its clip, or a recording
 //   captions      the words are on screen
-export function mistakesFor({ film = false, stage = false, talks = false, captions = false, heard = false }) {
-  const can = { sound: heard, voice: talks, words: captions && !film, cut: !film, frame: film || !stage, move: film || !stage };
+export function mistakesFor({ film = false, stage = false, talks = false, captions = false, heard = false, moves = true }) {
+  const can = { sound: heard, voice: talks, words: captions && !film, cut: !film, frame: film || !stage, move: film || (!stage && moves) };
   return Object.keys(MISTAKES).filter((id) => can[id] ?? !stage);
 }
 
