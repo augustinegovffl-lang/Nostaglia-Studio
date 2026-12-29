@@ -105,19 +105,23 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, mine = fals
         ${each((k) => `lay(${k}, picture${k}, deep${k}, view${k}, eye${k}, much${k}, own${k}, edge${k}, ${speaks || round || mine ? `like${k}` : '1.'}, ${moves ? `at${k}` : 'vec4(at, 1.)'});`)}
         float all = 0.;
         for (int k = 0; k < ${keys}; k++) all += weight[k];
-        // At its border a painting goes over softly into what the others show of this place, or into nothing.
-        float rest = 1., others = .02;
-        for (int k = 0; k < ${keys}; k++) {
-          weight[k] /= max(all, 1e-6);
-          rest -= weight[k] * inner[k];
-          others += weight[k] * pow(inner[k], 8.);
-        }
         vec3 sum = vec3(0.);
         float share = 0.;
         for (int k = 0; k < ${keys}; k++) {
-          float s = weight[k] * inner[k] + rest * weight[k] * pow(inner[k], 8.) / others;
-          sum += colour[k] * s;
-          share += s;
+          float part = weight[k] / max(all, 1e-6);
+          sum += colour[k] * part * inner[k];
+          share += part * inner[k];
+          // At its border a painting goes over softly into what one sees there without it: what the others show of this place, or nothing.
+          vec3 theirs = vec3(0.);
+          float others = 0.;
+          for (int j = 0; j < ${keys}; j++) {
+            float w = j == k ? 0. : weight[j] * inner[j];
+            theirs += colour[j] * w;
+            others += w;
+          }
+          float rest = part * (1. - inner[k]) / max(others, ${ENOUGH});
+          sum += theirs * rest;
+          share += others * rest;
         }
         gl_FragColor = vec4(mix(vec3(${NOTHING}), sum + vec3(${NOTHING}) * (1. - share), min(1., all / ${ENOUGH})), 1.);
       }
@@ -295,7 +299,7 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
       const moved = movedSince(keys[k]);
       uniforms[`much${k}`].value = Math.max(ALWAYS, k === a ? 1 - s : k === b ? s : 0);
       uniforms[`own${k}`].value = (1 - smooth(Math.abs(t - keys[k].at) / OWN)) * (1 - smooth(moved / 0.03));
-      uniforms[`edge${k}`].value = Math.min(0.16, Math.max(0.001, moved * 2));
+      uniforms[`edge${k}`].value = Math.max(0.001, 0.2 * smooth(moved / 0.02));
     }
   }
   // How far the view has moved since then, as a part of the picture.

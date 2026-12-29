@@ -487,6 +487,7 @@ function farFrom(here, width, height) {
 // what is painted never covers exactly the same as on the stage.
 const OWNERS = [[4, 19, 8], [20, 47, 12], [56, 62, 12]];
 const GRASS = 0.25;
+const FOLD = 20; // so much darker or lighter than the skin around it is a fold in a hand at most, from 0 to 255
 const VIEWER = [48, 55]; // the viewer's own hands, sleeves, legs and shoes
 async function leftOver({ stage, painted, flat, table, target, width, height }) {
   const size = { width, height };
@@ -622,16 +623,22 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
   }
   // Without the viewer: what is behind a hand goes on as it is around it.
   const around = near.some((v) => v > 0) && stretch(Float32Array.from({ length: many }, (_, i) => (part[i] > GROUND && near[i] < 0.02 ? Math.max(0.02, sure[i]) : 0)));
-  // Of the viewer's own body only the fine folds and pores, without the light that lay on it then.
+  // Of the viewer's own body only the fine folds and pores, without the light that lay on it then. They are no wider than a few points, and
+  // they only make the skin a little darker or lighter. Its colour stays, or a finger that was lit from the side glows red and green later.
   const fine = clean.map(() => new Float32Array(many));
+  const lightOf = (at) => [54, 183, 19].reduce((sum, k, c) => sum + (k * at(c)) / 256, 0);
   for (const kind of kindsWhere((i) => body[i])) {
     const it = Float32Array.from(part, (p) => (p === kind ? 1 : 0));
-    const reach = Math.max(1, Math.round(width / 72));
+    const reach = Math.max(1, Math.round(width / 180));
     const share = soften(Float32Array.from(it), width, height, reach);
-    clean.forEach((plane, c) => {
-      const shades = soften(plane.map((v, i) => v * it[i]), width, height, reach);
-      for (let i = 0; i < many; i += 1) if (it[i]) fine[c][i] = plane[i] - shades[i] / share[i];
-    });
+    const light = Float32Array.from(it, (v, i) => (v ? lightOf((c) => clean[c][i]) : 0));
+    const shades = soften(Float32Array.from(light), width, height, reach);
+    for (let i = 0; i < many; i += 1) {
+      if (!it[i]) continue;
+      const fold = FOLD * Math.tanh((light[i] - shades[i] / share[i]) / FOLD);
+      const skin = Math.max(8, lightOf((c) => made[i * 3 + c]));
+      for (let c = 0; c < 3; c += 1) fine[c][i] = (fold * made[i * 3 + c]) / skin;
+    }
   }
   const wide = new Uint8ClampedArray(many * WIDE * 3).fill(NOTHING);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {

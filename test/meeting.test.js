@@ -209,14 +209,19 @@ test('what a painting has more than the stage is laid on, and only that', async 
   ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=1`, ...flat.slice(4, 5), `${flat[5]},${hand(code(48), RW, RH)}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('l-flat-2.mkv'));
   const rough = layers(STAGE, w, h);
   ff(...rough.slice(0, 5), `${rough[5]},${hand('0xb06040', w, h)}`, '-frames:v', '1', at('l-stage-2.png'));
-  ff(...painted.slice(0, 5), `${painted[5]},drawbox=${w * 0.38}:${h * 0.45}:${w * 0.07}:${h * 0.12}:0x080204:fill,${hand('0xe0c0a0', w, h)},drawbox=${w * 0.45}:${h * 0.55}:${w * 0.1}:3:0x906850:fill`, '-frames:v', '1', at('l-painted-2.png'));
+  ff(...painted.slice(0, 5), `${painted[5]},drawbox=${w * 0.38}:${h * 0.45}:${w * 0.07}:${h * 0.12}:0x080204:fill,${hand('0xe0c0a0', w, h)},drawbox=${w * 0.45}:${h * 0.55}:${w * 0.1}:3:0x906850:fill,drawbox=${w * 0.45}:${h * 0.45}:${w * 0.02}:${h * 0.08}:0x60ffd0:fill`, '-frames:v', '1', at('l-painted-2.png'));
   await leftOvers({ ...stage, flat: at('l-flat-2.mkv'), moments: [{ frame: 6, stage: at('l-stage-2.png'), painted: at('l-painted-2.png'), target: at('l-more-2.png') }], large: { width: w, height: h } });
   const usual = spot(0, 0.65, 0.65, 'l-more-2.png');
   near(spot(0, 0.41, 0.51, 'l-more-2.png'), usual, 4, 'no shadow of the hand stays on the car');
   near(spot(4, 0.5, 0.51, 'l-more-2.png'), usual, 4, 'and behind the hand it goes on as beside it');
   assert.ok(spot(1, 0.5, 0.51, 'l-more-2.png')[2] > 250 && spot(1, 0.65, 0.65, 'l-more-2.png')[2] < 5, 'and it is known where the hand is');
   const fold = [...raw(at('l-more-2.png'), `crop=20:1:${Math.round(5.5 * w) - 10}:${Math.round(h * 0.55) + 1},scale=1:1:flags=area`).subarray(0, 3)];
-  assert.ok(fold[1] < 115, `a fold in the skin goes along with the hand: ${fold}`);
+  assert.ok(fold[1] < 122, `a fold in the skin goes along with the hand: ${fold}`);
+  const skin = raw(at('l-more-2.png'), `crop=${Math.round(w * 0.09)}:${Math.round(h * 0.1)}:${Math.round(5.455 * w)}:${Math.round(h * 0.46)}`);
+  for (let i = 0; i < skin.length; i += 3) {
+    const [r, g, b] = [0, 1, 2].map((c) => skin[i + c] - 128);
+    assert.ok(Math.max(r, g, b) < 2 || Math.min(r, g, b) > -2, `its colour stays, also where green light lay on it: ${[r, g, b]}`);
+  }
   near(spot(5, 0.5, 0.48, 'l-more-2.png'), [128, 128, 128], 3, 'but not the light that lay on it');
   near(spot(5, 0.65, 0.65, 'l-more-2.png'), [128, 128, 128], 1, 'and nothing of the car');
 });
