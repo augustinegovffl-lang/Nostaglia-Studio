@@ -390,6 +390,7 @@ src/recorded.js      Puts recordings together into the sound of a film, each on 
 src/clip-check.js    Watches a finished clip for strangers, jumps, wrong clothes and a changed hero (scripts/look_at_clip.py finds the faces)
 src/smooth.js        Finds pictures in a clip that come too early or too late, and has them drawn anew (scripts/smooth_clip.py)
 src/hand.js          Lays the viewer's hand and steps over a finished clip, and keeps its light the same as in the picture
+src/figures3d.js     Reads a 3D file (GLB or GLTF) without a browser: what is in it, what is missing, and why it can't be used
 src/narration.js     The emotional narrator: writing rules, one take cut into lines, and where each line goes
 src/feeling.js       The emotional voice on this Mac: cues as sounds, long scripts in parts, and hearing itself back
 src/voices.js        Which voice speaks in which kind of video, and what happens when it can't
@@ -433,6 +434,8 @@ public/              The page (HTML, CSS, plain JS, no build step)
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
   stage-words.js     Every choice a 3D shot can use, and its validation
+  figures/           Characters and things out of somebody's own 3D files. figure3d.js gives an object for a 3D scene and moves it, moves3d.js walks a
+                     skeleton that has no movement of its own, file3d.js reads the file
   blocks.js          Shot previews, and drawing shots for the video. drawer.html: the page without a window that only draws
   vendor/            three.js r188 (MIT licence) and the Montserrat font (SIL Open Font License)
 mac/                 Installer and the Desktop icon's launcher
