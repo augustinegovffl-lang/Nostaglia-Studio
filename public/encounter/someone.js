@@ -155,10 +155,33 @@ export class Someone {
       put(g, cloth(this.look.shirt), [0, 0, 0], this.trunk);
     }
     put(new THREE.CylinderGeometry(0.062, 0.074, 0.12, 24), bare, [0, 0.435, 0], this.trunk);
-    for (const s of [-1, 1]) {
-      const collar = put(new THREE.TorusGeometry(0.078, 0.019, 10, 24, 1.9), cloth(this.look.shirt), [0, 0.42, 0.002], this.trunk);
-      collar.rotation.set(Math.PI / 2 - 0.3, 0, s > 0 ? -Math.PI / 2 - 0.35 : Math.PI / 2 - 1.55);
-      if (!collar.geometry.attributes.color) collar.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Array(collar.geometry.attributes.position.count * 3).fill(0.92), 3));
+    {
+      // The collar in one piece: up along the neck, over, and down again, higher behind than in front, where it is open and has two tips.
+      const [rows, cols] = [10, 56];
+      const [pos, uv, col, index] = [[], [], [], []];
+      for (let c = 0; c <= cols; c += 1) {
+        const s = (c / cols) * 2 - 1; // from one tip around the back to the other
+        const a = s * (Math.PI - 0.24);
+        const front = ease((Math.abs(s) - 0.35) / 0.65);
+        const tip = ease((Math.abs(s) - 0.74) / 0.26);
+        const over = mix(0.452, 0.421, front);
+        const line = [[0.069, 0.39], [0.071, over - 0.006], [0.077, over], [0.084, over - 0.007], [0.1 + 0.01 * tip, mix(0.413, 0.394, front) - 0.012 * tip]];
+        const curve = new THREE.CatmullRomCurve3(line.map(([r, y]) => V(r, y, 0)));
+        for (let r = 0; r <= rows; r += 1) {
+          const at = curve.getPoint(r / rows);
+          pos.push(Math.sin(a) * at.x, at.y, Math.cos(a) * at.x * 1.02);
+          uv.push(s * 1.6, (r / rows) * 0.45);
+          col.push(0.96, 0.96, 0.96);
+          if (c && r) { const i = c * (rows + 1) + r; index.push(i - rows - 2, i - rows - 1, i, i - rows - 2, i, i - 1); }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(index);
+      g.computeVertexNormals();
+      put(g, cloth(this.look.shirt), [0, 0, 0], this.trunk);
     }
 
     // ---------- The head ----------
@@ -194,11 +217,21 @@ export class Someone {
       ear.rotation.y = s * 0.35;
       put(ball(0.026), mat('#a85c44'), [s * 0.193, -0.012, 0.008], head, [0.3, 1, 0.7]);
     }
+    // The cap goes up in front, so that the hair and the brows have room below its edge, also when they go up.
+    const { knitted } = this.look;
+    const cap = new THREE.Group();
+    cap.position.set(0, knitted ? 0.132 : 0.124, knitted ? 0.014 : 0.006);
+    cap.rotation.x = knitted ? 0.17 : 0.2;
+    cap.name = 'cap';
+    head.add(cap);
+    const room = knitted ? V(0.184, 0.197, 0.191) : V(0.18, 0.142, 0.188); // from its middle to the wool or the felt: to the side, up, and back
     {
       // The hair is the head once more, a little larger, and lies below the skin where there is none. It goes from the temples over the ears and
       // down behind them, and without a cap over the top. In one piece, so that no skin is left in it: the picture model paints hair there.
       const g = new THREE.SphereGeometry(1, 144, 72);
       const p = g.attributes.position;
+      const at = V();
+      const [tilt, level] = [new THREE.Quaternion().setFromEuler(cap.rotation), new THREE.Quaternion().setFromEuler(cap.rotation).invert()];
       for (let i = 0; i < p.count; i += 1) {
         const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
         const around = Math.atan2(Math.abs(x), -z); // 0 in front, a quarter turn at the ears
@@ -208,10 +241,20 @@ export class Someone {
         const lock = 0.35 * Math.sin(around * 46 + y * 5) + 0.2 * Math.sin(around * 83 - y * 9);
         const k = mix(0.94, 1.055 + 0.05 * top + 0.012 * lock * (1 - y * top), much);
         const [a, b, c] = shaped(x, y, z);
-        p.setXYZ(i, a * k, b * mix(0.4 + 0.6 * k, k, top), c * k);
+        at.set(a * k, b * mix(0.4 + 0.6 * k, k, top), c * k);
+        if (this.look.cap) {
+          // Below a cap it doesn't follow the skull but goes straight up and fills it, or one looks into the empty cap beside the hair.
+          const wide = mix(1, 1.02 / Math.max(0.5, Math.hypot(x, z)), much * ease((y - 0.12) / 0.4));
+          at.set(at.x * wide, at.y, at.z * wide).sub(cap.position).applyQuaternion(level);
+          const here = Math.hypot(at.x / room.x, at.z / room.z);
+          const most = at.y < -0.012 ? Infinity : 0.965 * Math.sqrt(Math.max(0, 1 - (Math.max(0, at.y) / room.y) ** 2));
+          if (here > most) at.set((at.x * most) / here, at.y, (at.z * most) / here);
+          at.applyQuaternion(tilt).add(cap.position);
+        }
+        p.setXYZ(i, at.x, at.y, at.z);
       }
       g.computeVertexNormals();
-      put(g, hair, [0, 0, 0], head);
+      put(g, hair, [0, 0, 0], head).name = 'hair';
     }
 
     // ---------- Eyes, brows, mouth ----------
@@ -262,12 +305,7 @@ export class Someone {
     head.add(this.lips);
 
     // ---------- Cap and hair in front ----------
-    const cap = new THREE.Group();
-    // Its edge goes up in front, so that the hair and the brows have room below it, also when they go up.
-    cap.position.set(0, this.look.knitted ? 0.132 : 0.124, this.look.knitted ? 0.014 : 0.006);
-    cap.rotation.x = this.look.knitted ? 0.17 : 0.2;
-    head.add(cap);
-    if (this.look.cap && this.look.knitted) {
+    if (this.look.cap && knitted) {
       // Wool: higher than a cap with a peak, ribs all around, and a rolled edge.
       const wool = mat(this.look.cap, 0.95, { side: THREE.DoubleSide });
       const dome = new THREE.SphereGeometry(0.186, 72, 30, 0, Math.PI * 2, 0, Math.PI / 2 + 0.06);
