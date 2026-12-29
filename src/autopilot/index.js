@@ -163,7 +163,7 @@ export function describeVideos() {
     const film = project.exports.find((x) => x.file === v.file);
     const row = v.inspection ? one('SELECT band, by_rules FROM inspections WHERE id = ?', v.inspection) : null;
     const picture = project.scenes?.[0] && currentPicture(project, project.scenes[0])?.file;
-    return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, url: film.url, picture: urlOf(v.project, picture), seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
+    return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, vary: !project.meeting, url: film.url, picture: urlOf(v.project, picture), seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
   });
   return { videos, history: history(RULES).map((h) => ({ ...h, modeName: nameOf(h.mode) })), good: limitsOf().small, changed: beforeAndAfter() };
 }

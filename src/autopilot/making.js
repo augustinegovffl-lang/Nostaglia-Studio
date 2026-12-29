@@ -102,14 +102,17 @@ const cutTo = (project, s) => {
   return lengthFor(howMany(s.narration) / (KINDS[setup?.base ?? mode] ?? KINDS.custom).speaks);
 };
 // A test only shows the first seconds of a story. The rest of it is kept with the video, and is made when somebody asks for it.
-export function onlyBeginning(project, seconds) {
+// least: how many scenes there are in any case.
+export function onlyBeginning(project, seconds, { least = 1 } = {}) {
   let at = 0;
   const off = project.scenes.map((s) => { at += cutTo(project, s); return Math.abs(at - seconds); });
-  const n = off.indexOf(Math.min(...off)) + 1; // so many scenes come closest to it
+  const n = Math.min(project.scenes.length, Math.max(least, off.indexOf(Math.min(...off)) + 1)); // so many scenes come closest to it
   if (!n || n === project.scenes.length) return;
   project.later = project.scenes.slice(n);
   project.scenes = project.scenes.slice(0, n);
 }
+// How long the finished video is, or about how long it will be.
+export const secondsOf = (project) => project.exports?.find((x) => x.film && !x.preview)?.durationSec ?? project.scenes.reduce((n, s) => n + cutTo(project, s), 0);
 export function putRestBack(project) {
   if (!project.later?.length) throw fail('This video is whole already.', 409);
   project.scenes = [...project.scenes, ...project.later];

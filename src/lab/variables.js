@@ -81,6 +81,8 @@ export const voicesInOrder = (voices, now, kind) => {
 export function whyNotVary(id, project, more = {}) {
   const v = Object.hasOwn(VARIABLES, id) ? VARIABLES[id] : null;
   if (!v) return 'That can\'t be varied.';
+  // The newer gaming film follows a 3D film that the page draws. It has no scenes of its own that could be changed.
+  if (project?.meeting) return ONE_PIECE;
   if (v.whole && (v.locked || project?.later?.length)) return 'This only shows in a whole story, and for now the Lab makes tests of a few seconds.';
   if (v.whole && !project) return 'A new video here only has the first seconds of a story, and they have no ending. Take one of your finished videos.';
   if (v.writes && more.gemma === false) return 'The free writer (Gemma) is not on this Mac, and it would have to write the other lines.';
@@ -92,8 +94,10 @@ export function whyNotVary(id, project, more = {}) {
   if (v.planned && !(project ? project.scenes.every((s) => s.plan) : more.kind !== 'town')) return 'This only works for a story that the app planned scene by scene.';
   if (!project) return null;
   if (['voice', 'delivery', 'hook'].includes(id) && !speaks(project)) return 'Nobody says anything in this video.';
+  if (v.choices && choicesFor(id, project, more).length < 2) return 'There is nothing to compare in this video, because it is like that already.';
   return null;
 }
+const ONE_PIECE = 'This film was made in one piece, along a 3D film, so the Lab can\'t change only one thing in it.';
 
 // Makes the one change in a copy of the video.
 export function applyChange(project, change) {
@@ -102,7 +106,8 @@ export function applyChange(project, change) {
   const spoken = project.scenes.filter((s) => s.narration?.trim());
   if (first !== undefined) spoken[0].narration = first;
   if (last !== undefined) spoken.at(-1).narration = last;
-  for (const s of project.scenes) {
+  // Also in the scenes that wait for a whole video, or it would go back to the old way in the middle.
+  for (const s of [...project.scenes, ...(project.later ?? [])]) {
     if (camera !== undefined && s.plan) {
       s.plan = { ...s.plan, camera, why: 'the experiment asks for it' };
       s.motion = motionOf(s.plan, { firstPerson: project.options.firstPerson, names: s.plan.who });

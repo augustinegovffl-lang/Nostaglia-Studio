@@ -28,7 +28,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
   async function vary() {
     const query = form.with === 'video' ? `base=${form.base}` : `mode=${form.mode}${form.look ? `&look=${form.look}` : ''}`;
     if (form.with === 'video' && !form.base) { variables = []; return; }
-    ({ variables } = await api(`/api/lab/variables?${query}${plan().ready && form.voice ? '&voice=1' : ''}`));
+    ({ variables } = await api(`/api/lab/variables?${query}&many=${form.many}${plan().ready && form.voice ? '&voice=1' : ''}`));
     if (!variables.some((v) => v.id === form.variable && !v.not)) form.variable = variables.find((v) => !v.not)?.id ?? null;
   }
   const change = (values) => act(async () => { Object.assign(form, values); await vary(); });
@@ -36,6 +36,8 @@ export function labWindow(box, { api, open, pilot, at = null }) {
   const idea = el('textarea', { rows: 2, maxLength: 600, placeholder: 'Your idea, or leave it empty and the app thinks one up', 'aria-label': 'Your idea', oninput: () => { form.idea = idea.value; } });
   const field = (label, key, placeholder) => el('label', {}, [label, el('input', { type: 'text', maxLength: 160, value: form[key], placeholder, oninput: (e) => { form[key] = e.target.value; } })]);
   const choose = (label, key, options, about = '') => el('label', {}, [label, el('select', { onchange: (e) => { if (['look', 'many'].includes(key)) change({ [key]: e.target.value })(); else form[key] = e.target.value; } }, options.map(([value, textContent]) => el('option', { value, textContent, selected: String(form[key]) === String(value) }))), about ? el('small', { textContent: about }) : null].filter(Boolean));
+  // How long the versions are, and how long this Mac works on them.
+  const howLong = (n, takes, usual) => `${n} versions of ${takes?.seconds ?? usual} seconds${takes?.part ? ', because only the beginning of your video is used' : ''}.${takes?.minutes ? ` This Mac needs about ${many(takes.minutes, 'minute')} for them.` : ''}`;
   const fresh = part({ class: 'lab-new' }, (state, list, kinds, films, most, seconds, voice, claude) => {
     const chip = (text, on, press) => button(text, press, { class: 'chip', 'aria-pressed': String(on) });
     const chosen = list.find((v) => v.id === state.variable);
@@ -65,7 +67,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
       state.with === 'idea' ? voiceChips(voice, state.mode, state.voice, (on) => change({ voice: on })()) : null,
       el('div', { class: 'row' }, [
         button('Start the experiment', () => begin({ ...form, base: form.with === 'video' ? form.base : null, idea: form.with === 'idea' ? form.idea : '', paid: String(form.paid) === 'true', voice: voice.ready && form.voice })(), { class: 'primary big', disabled: !chosen || !!chosen.not }),
-        hint(`${state.many} versions of ${seconds} seconds. What is the same in all of them is made only once.${state.with === 'idea' ? ` ${voiceWords(voice, state.mode, state.voice, creditsFor(seconds, state.many))}${kind?.page && !state.look ? ` ${STAYS_OPEN}` : ''}` : ''}`),
+        hint(`${howLong(state.many, chosen?.takes, seconds)} What is the same in all of them is made only once.${state.with === 'idea' ? ` ${voiceWords(voice, state.mode, state.voice, creditsFor(seconds, state.many))}${kind?.page && !state.look ? ` ${STAYS_OPEN}` : ''}` : ''}`),
       ]),
     ].filter(Boolean);
   });
@@ -144,7 +146,8 @@ export function labWindow(box, { api, open, pilot, at = null }) {
   function draw() {
     if (!data) return;
     one.show(shown ? x : null);
-    for (const p of [start, fresh, list]) p.node.hidden = !!shown;
+    // A part with nothing in it stays away, or there would be an empty frame.
+    for (const p of [start, fresh, list]) p.node.hidden = !!shown || !p.node.hasChildNodes();
     if (shown) return;
     start.show(data.experiments.length ? null : data.first, plan());
     fresh.show({ with: form.with, mode: form.mode, base: form.base, variable: form.variable, many: form.many, voice: form.voice, look: form.look }, variables, data.kinds, videos ?? [], data.most, data.seconds, plan(), data.claude);
@@ -160,7 +163,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
   (async () => {
     data = await api('/api/lab');
     if (shown) x = await api(`/api/lab/${shown}`);
-    videos = (await api('/api/autopilot/videos')).videos;
+    videos = (await api('/api/autopilot/videos')).videos.filter((v) => v.vary);
     await vary();
     draw();
   })().catch(say);

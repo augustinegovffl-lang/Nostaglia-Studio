@@ -25,9 +25,10 @@ const { quiet } = await import('../src/autopilot/engine.js');
 const { pretend } = await import('../src/autopilot/guard.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
 const { chooseVersion, describeExperiment, describeLab, keepVersion, nextExperiment, showChoice, startExperiment, variablesFor } = await import('../src/lab/index.js');
+const { putRestBack } = await import('../src/autopilot/making.js');
 const { decide, pairsOf, trustIn, votesOf } = await import('../src/lab/compare.js');
 const { copyOf } = await import('../src/lab/copies.js');
-const { choicesFor, differences, VARIABLES, voicesInOrder } = await import('../src/lab/variables.js');
+const { choicesFor, differences, VARIABLES, voicesInOrder, whyNotVary } = await import('../src/lab/variables.js');
 const { howMany } = await import('../src/production/words.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 test.after(() => comfy.close());
@@ -105,6 +106,23 @@ test('a finished video of somebody is never touched, and its copy films only wha
   assert.ok(listProjects().length > 3);
 });
 
+test('of a long finished video only the beginning is compared, unless its end is what is different', async () => {
+  const whole = copyOf(getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project), { title: 'A whole video' });
+  putRestBack(whole);
+  const { id: base } = saveProject({ ...whole, from: null, exports: [{ film: true, file: 'video-1.mp4', durationSec: 31 }] });
+  const takes = Object.fromEntries((await variablesFor({ project: getProject(base), many: 2 })).map((v) => [v.id, v.takes]));
+  assert.deepEqual([takes.camera.part, takes.camera.seconds < 13, takes.ending.part, takes.ending.seconds], [true, true, false, 31]);
+  comfy.log.length = 0;
+  const { id, job } = await startExperiment({ variable: 'camera', base, many: 2 });
+  const j = await over(job);
+  assert.equal(j.state, 'done', j.error);
+  const [x, y] = all('SELECT * FROM versions WHERE experiment = ? ORDER BY letter', id).map((v) => getProject(v.project));
+  assert.deepEqual([x.scenes.length, y.scenes.length, y.scenes.length + y.later.length], [2, 2, LINES.length]);
+  assert.deepEqual(jobs(), ['clip', 'clip'], 'only the clips of version B, and none for the rest of the video');
+  assert.notEqual(y.later[0].plan.camera, x.later[0].plan.camera, 'the rest would go on in the same way');
+  assert.equal(getProject(base).scenes.length, LINES.length, 'the video itself is whole');
+});
+
 test('one version that can not be made does not cost the others', async () => {
   const a = one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project;
   const { id, job } = await startExperiment({ variable: 'style', base: a, many: 3 });
@@ -124,6 +142,14 @@ test('voices are tried in a good order: the one that speaks now first, and the o
   assert.deepEqual(voicesInOrder([narrator, heart, bella], narrator, 'town'), [narrator, heart, bella]);
   assert.deepEqual(voicesInOrder([narrator, heart], narrator, 'cartoon'), [narrator, heart], 'the one that speaks now is always version A');
   assert.deepEqual(voicesInOrder([narrator], undefined, 'cinematic'), [narrator]);
+});
+
+test('what can not be compared is said before anything begins', () => {
+  const base = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
+  assert.equal(whyNotVary('style', base, { looks: ['cartoon', 'clay', 'anime'], acts: true }), null);
+  assert.match(whyNotVary('style', base, { looks: [base.options.look], acts: true }), /nothing to compare/);
+  // The newer gaming film has no scenes that could be changed one by one.
+  assert.ok(Object.keys(VARIABLES).every((id) => /in one piece/.test(whyNotVary(id, { ...base, meeting: { on: true } }, { acts: true }))));
 });
 
 test('every change is exactly one difference', async () => {

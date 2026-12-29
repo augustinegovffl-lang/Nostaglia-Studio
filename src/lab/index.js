@@ -15,7 +15,7 @@
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
 import { CAN_MAKE, limitsFor, TEST_SECONDS, whyNotHere } from '../autopilot/guard.js';
-import { projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
+import { onlyBeginning, projectOf, research, ideas, ideaOk, secondsOf, story, storyOk, weakStory } from '../autopilot/making.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
 import { pageIsOpen } from '../draw.js';
 import { canPerform } from '../elevenlabs.js';
@@ -60,10 +60,30 @@ async function around(project, mode, wants = {}) {
   const speaks = can.find((v) => v.voice === now) ?? (now && (paid || !isEleven(now)) ? { name: nameOf(now), voice: now } : can.find((v) => v.voice === spare));
   return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: voicesInOrder(can, speaks, kind), looks: modeOf(mode)?.looks ?? [], kind, look: wants.options?.look || CAN_MAKE[mode]?.look };
 }
-// look: the style that somebody chose for a new idea.
-export async function variablesFor({ mode, project = null, voice = false, look = '' }) {
+// A finished video can be a minute long, and filming that three times would take hours. So its versions only have its first scenes, unless
+// its end is what is different. A film in one take is one piece, and somebody has said yes to each of its pictures, so it stays whole.
+const onlyBegins = (project, id) => !VARIABLES[id].whole && project.options.kind !== 'nostalgia' && secondsOf(project) > TEST_SECONDS * 1.6;
+const FEWEST = 2; // scenes, or there would be no cut to compare
+function begins(project) { onlyBeginning(project, TEST_SECONDS, { least: FEWEST }); return project; }
+// What it takes: { seconds: how long each version is, part: whether that is only the beginning, minutes: about how long this Mac works on all of
+// them, or null where nobody knows }.
+const TYPICAL = { pictures: 6, seconds: 10 }; // two characters, a place and three scenes, and what is filmed of them
+function whatItTakes(id, { project, mode, look, many }) {
+  const { shares } = VARIABLES[id];
+  const part = !!project && onlyBegins(project, id);
+  const p = part ? begins(structuredClone(project)) : project;
+  const { options } = p ?? { options: sanitizeOptions(startIn({ mode, options: { look: look || CAN_MAKE[mode]?.look } }).options) };
+  // Of a finished video one version is there already.
+  const [again, needs] = p ? [many - 1, { pictures: p.scenes.length, seconds: p.scenes.reduce((n, s) => n + s.durationSec, 0) }] : [many, TYPICAL];
+  const once = p ? 0 : 1;
+  const minutes = isFilm(options) || isStage(options) ? null : roughMinutes({ pictures: needs.pictures * (shares ? once : again), seconds: needs.seconds * (shares === 'film' ? once : again), quality: options.quality });
+  return { seconds: p ? Math.round(secondsOf(part ? { ...p, exports: [] } : p)) : TEST_SECONDS, part, minutes: minutes && minutes + AROUND };
+}
+const AROUND = 5; // minutes for the voice, joining the versions and looking at them
+// look: the style that somebody chose for a new idea. many: how many versions there will be.
+export async function variablesFor({ mode, project = null, voice = false, look = '', many = MOST }) {
   const more = await around(project, mode, { voice, options: { look } });
-  return Object.entries(VARIABLES).map(([id, { name, about, part }]) => ({ id, name, about, part, not: whyNotVary(id, project, more) }));
+  return Object.entries(VARIABLES).map(([id, { name, about, part }]) => { const not = whyNotVary(id, project, more); return { id, name, about, part, not, takes: not ? null : whatItTakes(id, { project, mode, look, many }) }; });
 }
 
 // The one that comes finished with the app, for the page. minutes: about how long this Mac takes, or null before its first picture and clip.
@@ -71,7 +91,7 @@ export function firstExperiment() {
   const { needs, ...first } = FIRST;
   const { quality } = sanitizeOptions(startIn({ mode: first.mode, options: { look: first.look } }).options);
   const minutes = roughMinutes({ ...needs, quality });
-  return { ...first, minutes: minutes && minutes + 5 }; // the voice, joining three videos and looking at them
+  return { ...first, minutes: minutes && minutes + AROUND };
 }
 
 // ---------- Starting one ----------
@@ -122,10 +142,19 @@ const shared = {
   id: 'shared', name: 'Make what stays the same', says: 'Making what is the same in every version',
   async does(me) {
     const { wants } = me.job;
-    // A video of somebody's own is copied first, so that nothing in it is touched.
-    if (wants.base && !me.job.project) me.set({ project: copyOf(store.getProject(wants.base) ?? (() => { throw me.final('The video for this experiment is not there any more.'); })(), { title: 'What the versions have in common', lab: { experiment: me.job.experiment } }).id });
-    const { id } = projectOf(me);
     const x = mine(me);
+    // A video of somebody's own is copied first, so that nothing in it is touched.
+    if (wants.base && !me.job.project) {
+      const base = store.getProject(wants.base);
+      if (!base) throw me.final('The video for this experiment is not there any more.');
+      const copy = copyOf(base, { title: 'What the versions have in common', lab: { experiment: x.id } });
+      if (onlyBegins(base, x.variable)) {
+        store.saveProject(begins(copy));
+        if (copy.later) me.note(`Only the beginning of "${base.title}" is compared, its first ${copy.scenes.length} scenes.`);
+      }
+      me.set({ project: copy.id });
+    }
+    const { id } = projectOf(me);
     const { shares, writes } = VARIABLES[x.variable];
     // What can't be compared in this story is said before anything is painted, and not after an hour.
     const why = whyNotVary(x.variable, projectOf(me), await around(projectOf(me), modeIn(projectOf(me)), wants));
