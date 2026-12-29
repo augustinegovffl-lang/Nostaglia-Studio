@@ -37,12 +37,13 @@ const told = (id) => all('SELECT text FROM events WHERE job = ? ORDER BY id', id
 const until = async (what) => { for (const end = Date.now() + 120000; !what();) { assert.ok(Date.now() < end, 'it stands still'); await new Promise((r) => { setTimeout(r, 5); }); } };
 const stepOf = (id, name) => one('SELECT * FROM steps WHERE job = ? AND name = ?', id, name);
 const dullOnes = (id) => told(id).filter((t) => t.startsWith('Gemma would not watch this story')).length;
-// Every story that is sent back makes room for the next one of the list.
-async function write(wants, dull) {
-  tools.setAnswer(says(0, dull));
+// Every story that is sent back makes room for the next one of the list. together: the writer writes all three of them for each idea.
+const three = (dull) => JSON.stringify({ ...JSON.parse(says(0, dull)), drafts: STORIES.map(([title], n) => ({ title, shots: JSON.parse(says(n, dull)).shots })) });
+async function write(wants, dull, { together = false } = {}) {
+  tools.setAnswer(together ? three(dull) : says(0, dull));
   tools.asked();
   const id = addJob({ kind: 'video', title: 'New', wants: { mode: 'cartoon', ...wants } });
-  for (let n = 1; n < STORIES.length && n <= dull; n += 1) { await until(() => dullOnes(id) >= n || stepOf(id, 'story')?.state === 'done'); tools.setAnswer(says(n, dull)); }
+  for (let n = 1; !together && n < STORIES.length && n <= dull; n += 1) { await until(() => dullOnes(id) >= n || stepOf(id, 'story')?.state === 'done'); tools.setAnswer(says(n, dull)); }
   await until(() => stepOf(id, 'story')?.state === 'done' || one('SELECT state FROM jobs WHERE id = ?', id).state === 'failed');
   await until(() => ['asking', 'working', 'failed'].includes(one('SELECT state FROM jobs WHERE id = ?', id).state));
   const job = one('SELECT * FROM jobs WHERE id = ?', id);
@@ -65,6 +66,16 @@ test('a story that is only a list of pictures makes room for another one, and th
   assert.ok(asked.some((q) => q.includes(QUESTIONS.list.wish)), 'what was wrong is told to the writer');
   // The test comes first, once, with three questions about each of the 27 stories that are known. Then three about each of the two new ones.
   assert.deepEqual([about(asked), setting('exam').counted], [87, { found: 10, bad: 10, wrong: 0, good: 17 }]);
+});
+
+test('one that was written with it and that somebody would watch is taken first, because then nothing has to be written again', async () => {
+  const { id, p, lines, gave, asked, wants } = await write({}, 1, { together: true });
+  assert.deepEqual([lines, p.title, p.drafts.is, p.tried, gave.worth.yes, wants.used.length], [linesOf(1), 'The Ribbon', 1, undefined, true, 1]);
+  assert.ok(told(id).includes(`Gemma would not watch "The Last Runner" to the end, because ${QUESTIONS.list.why}. It would watch "The Ribbon", which was written for the same idea, so that one is made.`), told(id).join('\n'));
+  assert.deepEqual([dullOnes(id), about(asked), asked.some((q) => q.includes(QUESTIONS.list.wish))], [0, 6, false], 'the third one is not read any more');
+  // When nobody would watch any of the three, all three were read, and only then the writer writes again.
+  const none = await write({ idea: 'A snail enters a race because the prize is a house.' }, 3, { together: true });
+  assert.deepEqual([none.lines, about(none.asked), dullOnes(none.id), none.gave.worth.of], [linesOf(0), 27, 3, 3]);
 });
 
 test('of three stories that nobody would watch the best is taken, and the third one tells another idea', async () => {

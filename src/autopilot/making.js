@@ -3,7 +3,8 @@
 //   research   what was made before, what somebody liked, what went wrong
 //   ideas      a handful of ideas, laid next to each other. One is chosen
 //   story      written, and checked before anything is painted. What is counted as wrong sends it back, at most three times. Then Gemma reads it as
-//              somebody who scrolls through videos, and what nobody would watch makes room for another one. Of three such stories the best is taken
+//              somebody who scrolls through videos, and what nobody would watch makes room for one of the others or a new one. Of three such
+//              stories the best is taken
 //   pictures   painted and looked at, before the long filming begins
 //   film       the voice, the clips and the cut
 //   inspect, repair, compare   see jobs.js and mend.js
@@ -26,7 +27,7 @@ import { checkScript, forWriter, openingPrompt, outOf, points, rankOpenings, rea
 import { episodeSettings, lineCount } from '../town-episode.js';
 import { TRIES } from '../tries.js';
 import { isEleven, kindOf, nameOf, voiceFor } from '../voices.js';
-import { withWriter } from '../writer.js';
+import { othersOf, withWriter } from '../writer.js';
 import { writerModelDir } from '../local.js';
 import { CHECKS } from '../inspect/catalogue.js';
 import { wouldWatch } from '../inspect/exam.js';
@@ -120,10 +121,23 @@ async function betterOpening(me, project) {
 }
 
 // Would anybody watch it to the end? Only a story of the free writer is asked about. The finished ones came with the app, Claude writes better than this
-// judge reads, and what somebody wrote themselves is theirs. Null when nobody can say it, see exam.js.
-const readAsViewer = async (me, project) => (writerModelDir() && project.script?.by === 'gemma' && !project.script.lines
-  ? me.think('Reading the story like a viewer', (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => wouldWatch(free.ask, spoken(project), { check: letBy, say: (step) => { run.step = step; } }))) : null);
+// judge reads, and what somebody wrote themselves is theirs. worth: null when nobody can say it, see exam.js. other: when nobody would watch this one,
+// the first of the others that were written with it that somebody would watch. Then nothing has to be written again.
 const isDull = (worth) => worth?.yes === false && worth.trust >= SURE;
+async function readAsViewer(me, project) {
+  if (!writerModelDir() || project.script?.by !== 'gemma' || project.script.lines) return { worth: null };
+  return me.think('Reading the story like a viewer', (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
+    const read = (lines) => wouldWatch(free.ask, lines, { check: letBy, say: (step) => { run.step = step; } });
+    const worth = await read(spoken(project));
+    if (!isDull(worth)) return { worth };
+    for (const other of othersOf(project)) {
+      if (checkScript({ mode: project.setup?.base ?? project.mode, lines: other.lines, seconds: longOf(project) }).stop) continue;
+      const its = await read(other.lines);
+      if (its?.yes) return { worth, other: { ...other, worth: its } };
+    }
+    return { worth };
+  }));
+}
 // A story that was put aside, with everything that belongs to it, because nothing is painted yet.
 const STAYS = ['id', 'createdAt', 'exports', 'tried'];
 const without = (p) => Object.fromEntries(Object.entries(p).filter(([name]) => !STAYS.includes(name)));
@@ -239,8 +253,19 @@ export const story = {
         }
         my = me.keep({ ...my, wrote: true });
       }
-      const worth = await readAsViewer(me, store.getProject(id));
+      const { worth, other } = await readAsViewer(me, store.getProject(id));
       if (!isDull(worth)) { my = me.keep({ ...my, done: true, worth }); break; }
+      if (other) {
+        const before = store.getProject(id);
+        const wrote = await writes({ draft: other.n });
+        const now = store.getProject(id);
+        if (!whyNotStory(now, wrote).length) {
+          me.note(`Gemma would not watch "${before.title}" to the end, because ${worth.why}. It would watch "${now.title}", which was written for the same idea, so that one is made.`);
+          my = me.keep({ ...my, done: true, worth: other.worth });
+          break;
+        }
+        change(id, (p) => takeBack(p, without(before)));
+      }
       change(id, (p) => { p.tried = [...(p.tried ?? []), { worth, copy: without(p) }]; });
       me.note(`Gemma would not watch this story to the end, because ${worth.why}. ${tried().length < TRIES ? 'So another one is written.' : `The best of the ${TRIES} is taken.`}`, { level: 'warn' });
       if (tried().length >= TRIES) { my = takeBest(); break; }
