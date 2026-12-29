@@ -29,14 +29,40 @@ export function heardLines(e) {
   return e.scenes.map((s) => e.words.filter((w) => w.start >= s.from - 0.25 && w.start < s.to - 0.25).map((w) => w.text).join(' ')).filter(Boolean);
 }
 
-// Which of two texts it would rather go on with, asked in both orders: 'a', 'b', or null when it only likes whatever comes first.
+// How likely it is that the answer begins with each of these words, as logarithms, or null from a writer that can't say it. Such a writer is asked
+// for that only once, and for the word after that. See which in scripts/write_shots.py.
+const onlyWords = new WeakSet();
+async function sureOf(ask, question, words) {
+  if (onlyWords.has(ask)) return null;
+  const said = await ask({ ...question, which: words, max_tokens: 1 });
+  if (Array.isArray(said) && said.length === words.length && said.every(Number.isFinite)) return said;
+  onlyWords.add(ask);
+  return null;
+}
+
+// Which of two texts it would rather go on with: 'a', 'b', or null when it makes no difference to it. Asked in both orders, because it nearly always
+// names whatever it reads first. How likely each answer is tells more than the word: with both orders added up it was right about 41 of 46 pairs of
+// whole stories, by its word alone about 20. The word of a writer that can't say how sure it is counts when it is the same in both orders.
+const LEAST = 1; // how much surer it has to be of one of them
 export async function prefers(ask, system, a, b, { name = 'Video', most = 4 } = {}) {
   const asks = /[^.?!]+\?\s*$/.exec(system)?.[0].trim() ?? 'Which one is it?';
-  const one = async (first, second) => which(await ask({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}\n\n${asks} Answer with one number, 1 or 2.`, max_tokens: most, temp: 0 }));
-  const [x, y] = [await one(a, b), await one(b, a)];
-  if (x === '1' && y === '2') return 'a';
-  if (x === '2' && y === '1') return 'b';
-  return null;
+  const question = (first, second) => ({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}\n\n${asks} Answer with one number, 1 or 2.`, temp: 0 });
+  const [ab, ba] = [question(a, b), question(b, a)];
+  const first = await sureOf(ask, ab, ['1', '2']);
+  const second = first && await sureOf(ask, ba, ['1', '2']);
+  if (second) {
+    const more = first[0] - first[1] - (second[0] - second[1]);
+    return Math.abs(more) < LEAST ? null : more > 0 ? 'a' : 'b';
+  }
+  const [x, y] = [which(await ask({ ...ab, max_tokens: most })), which(await ask({ ...ba, max_tokens: most }))];
+  return x === '1' && y === '2' ? 'a' : x === '2' && y === '1' ? 'b' : null;
+}
+
+// A question for yes or no: { yes, sure }. yes: null when it says neither. sure: how much more likely yes is than no, or null when it can't say that.
+async function yesNo(ask, question) {
+  const said = await sureOf(ask, question, ['Yes', 'yes', 'No', 'no']);
+  const sure = said && Math.round((Math.max(said[0], said[1]) - Math.max(said[2], said[3])) * 100) / 100;
+  return said ? { yes: sure > 0, sure } : { yes: yesOrNo(await ask({ ...question, max_tokens: 4 })), sure: null };
 }
 
 // ask(prompt): the answer of the free writer as text. test: a few seconds of a longer story, which has no end yet. feeling: the feeling that
@@ -70,11 +96,12 @@ export async function judgeStory(e, ask, { story = null, test = false, feeling =
 
   if (only.includes('ending') && !test && lines.length > 2) {
     check();
-    const about = async (question) => yesOrNo(await ask({ system: `You hear a short story. ${question} Answer with one word, yes or no.`, user: `The story:\n${lines.map((l) => `- ${l}`).join('\n')}\n\n${question} Answer with one word, yes or no.`, max_tokens: 4, temp: 0 }));
+    const about = (question) => yesNo(ask, { system: `You hear a short story. ${question} Answer with one word, yes or no.`, user: `The story:\n${lines.map((l) => `- ${l}`).join('\n')}\n\n${question} Answer with one word, yes or no.`, temp: 0 });
     const ends = await about('Is something different at the end than it was at the beginning, because of what happened in between?');
     const stops = await about('Does it just stop in the middle, so that the end is missing?');
     // Only when both answers say the same it counts.
-    if (ends !== null && stops !== null && ends !== stops) said.ending = { yes: ends, why: ends ? 'something is different at the end' : 'it just stops, and nothing has changed' };
+    if (ends.yes !== null && stops.yes !== null && ends.yes !== stops.yes) said.ending = { yes: ends.yes, why: ends.yes ? 'something is different at the end' : 'it just stops, and nothing has changed' };
+    if (ends.sure !== null && stops.sure !== null) said.sure = { ends: ends.sure, stops: stops.sure }; // for whoever counts how good these answers are
   }
   if (feeling && only.includes('feeling')) {
     check();

@@ -1,13 +1,15 @@
 // Counts how often Gemma notices what is wrong with a story, on stories whose fault is known because it was put in on purpose. Only checks
 // that were counted may say how sure they are, see src/inspect/catalogue.js.
 //
-//   node scripts/count_judge.mjs out.jsonl [words.json]
+//   node scripts/count_judge.mjs out.jsonl [words.json] [--count]
 //
-// Five finished stories of this app are damaged in three ways: with a dull first line, without their end, and with their lines in another
+// Ten finished stories of this app are damaged in three ways: with a dull first line, without their end, and with their lines in another
 // order. Then it is asked what the inspector and the AI Lab ask, about the good and about the damaged ones, and about five weak first lines.
-// At the end it chooses between ideas of the app and dull ones that it wrote itself. That is about 190 short questions.
+// In between it chooses between ideas of the app and dull ones that it wrote itself. That is about 310 short questions. Half of the stories come
+// at the very end, so that it can be stopped earlier. Where it can, it says how sure it is instead of a word, see prefers in src/inspect/judge.js.
 // words.json: { videos: [{ id, mode, lines }] }, what is heard in finished videos, which are judged on top of that (12 questions each).
-// Every answer is written into out.jsonl right away, and a second start goes on where the first one stopped.
+// Every answer is written into out.jsonl right away, and a second start goes on where the first one stopped. --count: nothing is asked, only what
+// is there already is counted.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { OWN_IDEAS } from '../src/autopilot/ideas.js';
@@ -16,7 +18,8 @@ import { ladderFor } from '../src/inspect/rules.js';
 import { READY } from '../src/ready-stories.js';
 import { withWriter } from '../src/writer.js';
 
-const [out, extra] = process.argv.slice(2);
+const [out, extra] = process.argv.slice(2).filter((a) => a !== '--count');
+const onlyCount = process.argv.includes('--count');
 if (!out) { console.error('Say where the answers go: node scripts/count_judge.mjs out.jsonl'); process.exit(1); }
 const known = new Map(fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.key).map((l) => [l.key, l]) : []);
 const write = (line) => fs.appendFileSync(out, `${JSON.stringify(line)}\n`);
@@ -62,24 +65,26 @@ process.on('SIGINT', () => { stop?.(); process.exit(1); });
 await withWriter((how) => { stop = how; }, async (free) => {
   const ask = async (prompt) => { asked += 1; const from = Date.now(); const answer = await free.ask(prompt); write({ asked: prompt.system?.slice(0, 90), answer: String(answer).slice(0, 400), seconds: Math.round((Date.now() - from) / 100) / 10 }); return answer; };
   const once = async (key, work) => {
-    if (known.has(key)) return;
+    if (known.has(key) || onlyCount) return;
     const result = await work();
     known.set(key, { key, ...result });
     write({ key, ...result });
     console.log(`${Math.round((Date.now() - began) / 1000)} s  ${key}  ${JSON.stringify(result).slice(0, 180)}`);
   };
   const film = (lines, mode = 'town') => ({ mode, words: lines.flatMap((l, i) => l.split(' ').map((text, k) => ({ text, start: i * 3 + k / 10, end: i * 3 + k / 10 + 0.1 }))), scenes: lines.map((_, i) => ({ from: i * 3, to: i * 3 + 3 })) });
-  for (const s of stories) {
+  const aboutStories = async (some) => { for (const s of some) {
     if (heardLines(film(s.lines)).length !== s.lines.length) throw new Error('the lines got mixed up');
     for (const [n, dull] of DULL.entries()) await once(`${s.id} opening ${n + 1}`, async () => ({ wants: 'a', got: await prefers(ask, WHOLE.opening, `"${s.lines[0]}"`, `"${dull}"`) }));
     await once(`${s.id} whole`, async () => ({ story: await judgeStory(film(s.lines), ask, { feeling: 'funny' }) }));
     await once(`${s.id} cut`, async () => ({ story: await judgeStory(film(s.cut), ask, { only: ['ending'] }) }));
     await once(`${s.id} mixed`, async () => ({ story: await judgeStory(film(s.mixed), ask, { only: ['listener'] }) }));
     for (const how of ['cut', 'dull', 'mixed']) await once(`${s.id} next to ${how}`, async () => ({ wants: 'a', got: await prefers(ask, WHOLE.story, `\n${s.lines.join('\n')}`, `\n${s[how].join('\n')}`, { name: 'Story' }) }));
-  }
+  } };
+  await aboutStories(stories.slice(0, 5));
   for (const [n, line] of WEAK.entries()) await once(`weak first line ${n + 1}`, async () => ({ line, story: await judgeStory(film([line]), ask, { only: ['curious'] }) }));
   for (const { key, good, dull } of ideas) await once(key, async () => ({ wants: 'a', good, dull, got: await prefers(ask, WHOLE.idea, good, dull) }));
   for (const v of extra ? JSON.parse(fs.readFileSync(extra, 'utf8')).videos : []) await once(`video ${v.id}`, async () => ({ story: await judgeStory(film(v.lines, v.mode), ask, { feeling: v.feeling ?? null }) }));
+  await aboutStories(stories.slice(5));
 });
 clearInterval(watch);
 
@@ -95,6 +100,8 @@ count('Would stay for a real first line', get('whole'), (r) => r.story.curious?.
 count('Would not stay for a weak first line', weak, (r) => r.story.curious?.yes === false);
 count('Says that a good story has an end', get('whole'), (r) => r.story.ending?.yes === true);
 count('Says that a story without its end has none', get('cut'), (r) => r.story.ending?.yes === false);
+// How much more likely yes is than no. When the good and the cut ones don't overlap, a limit between them is better than the word.
+for (const [is, name] of [['ends', 'something is different at the end'], ['stops', 'it just stops in the middle']]) console.log(`How sure it is that ${name}: ${['whole', 'cut'].map((how) => `${how} ${get(how).map((r) => r.story.sure?.[is] ?? '?').join(', ')}`).join(' | ')}`);
 count('Understands a good story', get('whole'), (r) => r.story.listener?.missing.length === 0);
 count('Is lost when the lines are mixed', get('mixed'), (r) => (r.story.listener?.missing.length ?? 1) > 0);
 count('Is left with the wanted feeling', get('whole'), (r) => r.story.feeling?.same === true);
@@ -111,4 +118,4 @@ console.log('JUDGED', JSON.stringify({
 console.log('CHOSE', JSON.stringify({ opening: chose([...get('opening 1'), ...get('opening 2')]), story: chose(['cut', 'dull', 'mixed'].flatMap((how) => get(`next to ${how}`))), idea: chose(twoIdeas) }));
 const summary = { asked, minutes: Math.round((Date.now() - began) / 6000) / 10, memory: `${Math.round(most * 10) / 10} GB` };
 console.log(JSON.stringify(summary));
-write({ summary });
+if (!onlyCount) write({ summary });

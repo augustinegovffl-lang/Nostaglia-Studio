@@ -266,9 +266,22 @@ test('Gemma only hears what is really said, and everything that is compared is a
   assert.deepEqual(['Yes.', 'no', 'No, yes', 'maybe', ''].map(yesOrNo), [true, false, false, null, null]);
   const asked = [];
   // One that always likes what comes first proves nothing.
-  assert.equal(await prefers(async (q) => { asked.push(q.user); return '1'; }, 'Which?', 'a', 'b'), null);
+  const words = async (q) => { if (q.which) return null; asked.push(q.user); return '1'; };
+  assert.equal(await prefers(words, 'Which?', 'a', 'b'), null);
   assert.deepEqual(asked.map((q) => q.split('\n\n')), [['Video 1: a\nVideo 2: b', 'Which? Answer with one number, 1 or 2.'], ['Video 1: b\nVideo 2: a', 'Which? Answer with one number, 1 or 2.']]);
   assert.equal(await prefers(async (q) => (q.user.startsWith('Video 1: b') ? '1' : 'Video 2'), 'Which?', 'a', 'b'), 'b');
+  // It names the first one both times, but how sure it is says what it really likes: -0.1 against -2.4 for a, -0.6 against -0.8 for b.
+  const sure = (first, second) => { let n = 0; return Object.assign(async (q) => { n += 1; assert.deepEqual([q.which, q.max_tokens], [['1', '2'], 1]); return q.user.startsWith('Video 1: a') ? first : second; }, { times: () => n }); };
+  for (const [first, second, better] of [[[-0.1, -2.4], [-0.6, -0.8], 'a'], [[-0.6, -0.8], [-0.1, -2.4], 'b'], [[-0.1, -2.4], [-0.2, -2.1], null]]) {
+    const one = sure(first, second);
+    assert.equal(await prefers(one, 'Which?', 'a', 'b'), better);
+    assert.equal(one.times(), 2);
+  }
+  // A writer that can't say it is asked for that only once.
+  let tried = 0;
+  const can = async (q) => { if (q.which) { tried += 1; return null; } return '1'; };
+  for (let i = 0; i < 3; i += 1) assert.equal(await prefers(can, 'Which?', 'a', 'b'), null);
+  assert.equal(tried, 1);
   const e = video();
   assert.deepEqual(heardLines(e), LINES);
   assert.equal(heardLines({ ...e, scenes: [] }).length, 3, 'without a plan, sentence by sentence');

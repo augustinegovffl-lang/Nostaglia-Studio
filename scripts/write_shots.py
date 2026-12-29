@@ -18,7 +18,7 @@ def likely(prompt, words):
     first = next(iter(stream_generate(model, tokenizer, prompt, max_tokens=1, sampler=make_sampler(temp=0))))
     try:
         return [first.logprobs[tokenizer.encode(word, add_special_tokens=False)[0]].item() for word in words]
-    except (AttributeError, IndexError, TypeError):
+    except Exception:  # whatever the reason is, it can't say it, and it is asked for the word instead
         return None
 
 
