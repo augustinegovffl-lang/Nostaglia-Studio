@@ -121,8 +121,9 @@ test('a camera that hardly moves at first and rushes at the end walks at an even
   const found = await smoothClip(clip, even, { times: 2, walks: true });
   assert.ok(before.closer.at(-1) > 1.75 && closest(before.closer) > 1.08, String(before.closer));
   assert.ok(found.closer.at(-1) > 1.75 && closest(found.closer) < 1.065, String(found.closer));
-  // Somebody who walks comes to a stop.
-  assert.ok(found.closer.at(-1) / found.closer.at(-2) < closest(found.closer) - 0.005, String(found.closer));
+  // Somebody who walks comes to a stop, and is not cut off while still on the way.
+  const last = found.closer.at(-1) / found.closer.at(-2);
+  assert.ok(last - 1 < (closest(found.closer) - 1) * 0.4, `${last} at the end of ${found.closer}`);
   const { fps, seconds } = await probe(even);
   assert.deepEqual([fps, Math.round(seconds * fps)], [48, 193]);
   // It starts and ends on the same pictures as before, because the clips around it do too.
