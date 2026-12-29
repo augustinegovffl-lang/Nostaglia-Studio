@@ -1,4 +1,4 @@
-// The test of this Mac: one press, a good hour in which nobody has to do anything, and one report to send to Claude. What it tries out is in
+// The test of this Mac: one press, one to two hours in which nobody has to do anything, and one report to send to Claude. What it tries out is in
 // src/mactest/stations.js. Here stands only what will happen, how far it is and what came out.
 import { el } from './dom.js';
 import { badge, button, copier, hint, long, many, part, when } from './pilot-parts.js';
@@ -6,13 +6,14 @@ import { badge, button, copier, hint, long, many, part, when } from './pilot-par
 // How each outcome is called, so that nobody has to know what a colour means.
 const SAYS = { ok: ['Works', ''], part: ['Works in part', 'open'], bad: ['Does not work', 'wrong'], left: ['Not tried', 'open'], working: ['At it now', 'open'] };
 const about = (minutes) => long(minutes * 60);
+const toGo = (left) => (left > 1 ? `${about(left).replace(/^a/, 'A')} left. ` : '');
 const works = ({ ok, of }) => `${ok === of ? `All ${of}` : `${ok} of ${of}`} work on this Mac`;
 
 // The card under "Now", as long as something about the test is open: nobody has pressed the button yet, it runs, or its report was not saved.
 export const testCard = (open) => part({ class: 'need' }, (test, bright) => {
   if (!test || (test.state === 'done' && test.saved)) return null;
   const look = (text) => el('div', { class: 'row' }, [button(text, open, bright ? { class: 'primary big' } : {})]);
-  if (test.state === 'running') return [el('h3', { textContent: 'This Mac is being tested' }), el('p', { textContent: test.name ? `${test.name}: ${test.step}. ${test.left ? `About ${test.left} minutes left.` : ''}` : 'It begins as soon as the video that is being made now is finished.' }), look('See how far it is')];
+  if (test.state === 'running') return [el('h3', { textContent: 'This Mac is being tested' }), el('p', { textContent: test.name ? `${test.name}: ${test.step}. ${toGo(test.left)}` : 'It begins as soon as the video that is being made now is finished.' }), look('See how far it is')];
   if (test.state === 'stopped') return [el('h3', { textContent: 'The test of this Mac was stopped' }), el('p', { textContent: 'It can go on where it was.' }), look('Go on with it')];
   if (test.state === 'done') return [el('h3', { textContent: `The test is finished. ${works(test.counted)}` }), el('p', { textContent: 'Send its report to Claude, so that what doesn\'t work here can be repaired.' }), look('See the report')];
   return [
@@ -47,7 +48,7 @@ export function macTest({ api, lab }) {
       el('h3', { textContent: waits ? 'The test waits for its turn' : 'This Mac is being tested' }),
       el('p', { role: 'status', textContent: waits ? 'It begins as soon as the video that is being made now is finished.' : now ? `${now.name}: ${now.step}` : 'One moment...' }),
       el('progress', { max: minutes, value: Math.max(0, minutes - left), 'aria-label': 'The whole test' }),
-      hint(`${left > 1 ? `About ${left} minutes left. ` : ''}You can close this window, or do something else on the Mac. Only leave the app and the Mac open.`),
+      hint(`${toGo(left)}You can close this window, or do something else on the Mac. Only leave the app and the Mac open.`),
       el('div', { class: 'row' }, [button('Stop the test', tell('stop'), { class: 'quiet' })]),
     ];
     if (state === 'stopped') return [

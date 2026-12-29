@@ -25,6 +25,8 @@ export const PARTS = [
   { id: 'stop', name: 'Emergency stop', tests: [['autopilot-engine', /emergency stop/], ['autopilot-server', /emergency stop/]], station: 'stop', shows: 'Everything ends at once', pretend: 'In the middle of filming every program was gone in less than a second, and nothing began again by itself.', real: null },
   { id: 'room', name: 'Resource management', tests: [['autopilot-engine', /limits of this Mac|stays awake|in the way|take longer/], ['engine', /behind/]], station: 'room', shows: 'The memory was enough', pretend: 'It waits when the disk is too full, on battery and when the memory is short. Nothing stayed in the memory afterwards.', real: null },
   { id: 'town', name: 'In This Town without an open page', tests: ['drawer', 'autopilot-town'], station: 'town', shows: 'The town is drawn without an open page', pretend: null, real: 'A browser without a window drew 8.4 seconds of the town with captions while no page was open.' },
+  { id: 'own', name: 'Your own characters, in three ways', tests: ['own-characters', 'own-films', 'animate', 'composite', 'figures3d', 'imports'], station: 'own', shows: 'The same scene in all three ways',
+    pretend: 'Whole videos with figures that were drawn for the test, from the library to the finished file: your files moved, the video AI, and both together.', real: null },
   { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
     pretend: null, real: 'With three free tools: 91 of 100 scenes with somebody else (2 of 100 false alarms), 11 of 12 missing things (none of 20), 93 of 114 feet that slide (1 of 58). Hands with one finger too many: no tool notices them.' },
 ];
