@@ -108,11 +108,16 @@ async function facesIn(shots, workDir) {
 }
 
 // ---------- Sound ----------
-// The wind, steps and waves of the clips under a voice, and where nobody speaks: how loud at most, in LUFS, and how high their highest
-// peaks. The clips come in very different loudness. Theirs is the sound of the video model, which clicks and hisses, so it is only ever
-// made quieter.
-const WORLD = { under: { loud: -31, peak: 0.07 }, alone: { loud: -25, peak: 0.25 } };
-const gainFor = (loud, most) => (loud === null ? 0 : Math.max(-14, Math.min(0, most - loud)));
+// The own sound of the clips in the finished film, under a voice and where nobody speaks: how loud at most, in LUFS, and how high its
+// highest peaks, in dB. It is the sound of the video model, which clicks and hisses. So it is only ever made quieter, also when the voice
+// gets louder at the end, and under a voice what is above "soft" Hz fades, which takes the sharpness out of the clicks.
+const WORLD = { under: { loud: -33, peak: -28, soft: 3000 }, alone: { loud: -25, peak: -14 } };
+const CLIP = -12; // where the limiter holds, in dB
+const worldOf = (own, { loud, peak, soft }) => {
+  const first = CLIP - peak;
+  return [`volume=${(first + (own === null ? 0 : Math.min(0, loud - own))).toFixed(1)}dB`, soft && `lowpass=f=${soft}:poles=1,lowpass=f=${soft}:poles=1`,
+    `alimiter=limit=${(10 ** (CLIP / 20)).toFixed(3)}:attack=1:release=40:level=false`, first && `volume=${-first}dB`].filter(Boolean).join(',');
+};
 const FLOWS = { cut: 0.3, blink: 0.2, melt: 0.6 }; // how long a scene is still heard after the next one has begun
 
 // shots, in their order: { file, still, seconds, voice, spoken, words, parts, rest, text, place, camera, nudge, show, stands, loud }
@@ -181,7 +186,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
     const several = places.some((p, i) => p && places.indexOf(p) !== i);
     const tints = several ? evenWhites(await Promise.all(shots.map((s, i) => whiteIn(s.file, s.still ? 0 : cuts[i].from))), places) : [];
     const louds = await Promise.all(shots.map((s, i) => (own[i] ? s.loud ?? loudnessOf(s.file) : null)));
-    const worlds = shots.map((s, i) => { const { loud, peak } = s.voice ? WORLD.under : WORLD.alone; return `volume=${gainFor(louds[i], loud).toFixed(1)}dB,alimiter=limit=${peak}:attack=1:release=40:level=false`; });
+    const worlds = shots.map((s, i) => worldOf(louds[i], s.voice ? WORLD.under : WORLD.alone));
 
     for (const [i, shot] of shots.entries()) {
       onStep(i);
@@ -227,25 +232,23 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
 
       // ---------- The sound ----------
       // Played forwards and then backwards, the sound of a clip never ends too early, and nobody hears where it turns.
-      const heard = (input, at, long, world, fadesOf, name) => {
+      const world = ['[silence]'];
+      const heard = (input, at, long, level, fadesOf, name) => {
         const both = [`${name}a`, `${name}b`, `${name}c`];
         filters.push(`[${input}:a]aresample=48000,aformat=channel_layouts=stereo,asplit[${both[0]}][${both[1]}]`, `[${both[1]}]areverse[${both[2]}]`,
-          `[${both[0]}][${both[2]}]concat=n=2:v=0:a=1,atrim=start=${fixed(at)}:duration=${fixed(long)},asetpts=PTS-STARTPTS,${world},${fadesOf},apad,atrim=duration=${fixed(seconds)}[${name}]`);
-        mix.push(`[${name}]`);
+          `[${both[0]}][${both[2]}]concat=n=2:v=0:a=1,atrim=start=${fixed(at)}:duration=${fixed(long)},asetpts=PTS-STARTPTS,${level},${fadesOf},apad,atrim=duration=${fixed(seconds)}[${name}]`);
+        world.push(`[${name}]`);
       };
-      const mix = [];
-      filters.push(`[${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]atrim=duration=${fixed(seconds)}[silence]`);
-      mix.push('[silence]');
+      filters.push(`[${add('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]atrim=duration=${fixed(seconds)},asplit[silence][quiet]`);
       const flows = Math.min(FLOWS[into] ?? 0, seconds / 2);
       const under = i > 0 && own[i - 1] && flows > 0;
       if (own[i]) heard(0, from, seconds, worlds[i], `afade=t=in:d=${under ? flows : 0.05}:curve=qsin`, 'own');
       if (under) heard(add('-i', shots[i - 1].file), cuts[i - 1].from + cuts[i - 1].seconds, flows, worlds[i - 1], `afade=t=out:d=${fixed(flows)}:curve=qsin`, 'before');
-      if (shot.voice) {
-        filters.push(`[${add('-i', shot.voice)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(voiceAt * 1000)}:all=1,apad,atrim=duration=${fixed(seconds)}[voice]`);
-        mix.push('[voice]');
-      }
-      filters.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first[a]`);
-      await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', ...codec, ...COLOUR_TAGS, '-r', String(fps), '-c:a', 'pcm_s16le', `part-${i}.mkv`,
+      filters.push(`${world.join('')}amix=inputs=${world.length}:normalize=0:duration=first[world]`);
+      if (shot.voice) filters.push(`[${add('-i', shot.voice)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(voiceAt * 1000)}:all=1,apad,atrim=duration=${fixed(seconds)}[voice]`);
+      filters.push(shot.voice ? '[quiet][voice]amix=inputs=2:normalize=0:duration=first[a]' : '[quiet]anull[a]');
+      // Two sounds: the voice, and the own sound of the clips, which the last step must not make louder.
+      await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', '-map', '[world]', ...codec, ...COLOUR_TAGS, '-r', String(fps), '-c:a', 'pcm_s16le', `part-${i}.mkv`,
         ...(next === 'melt' ? ['-map', '[end]', '-frames:v', '1', `end-${i}.png`] : [])], { cwd: workDir, timeoutMs: 600000 });
     }
 
@@ -258,14 +261,18 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
     const finish = async (withMusic, file) => {
       const mixed = `mixed-${withMusic ? 1 : 0}.wav`;
       const heard = [recorded ? ['-i', 'real.wav'] : [], withMusic ? ['-stream_loop', '-1', '-i', music] : []];
-      const all = recorded ? '[0:a][1:a]amix=inputs=2:normalize=0:duration=first[all]' : '[0:a]anull[all]';
+      const all = recorded ? '[0:a:0][1:a]amix=inputs=2:normalize=0:duration=first[all]' : '[0:a:0]anull[all]';
       await run(FFMPEG(), [...quiet, ...parts, ...heard.flat(), '-filter_complex', `${all};${withMusic ? underVoice({ voice: '[all]', music: `[${recorded ? 2 : 1}:a]`, level: musicLevel, seconds: total }) : '[all]anull'}${ends}[a]`, '-map', '[a]', '-c:a', 'pcm_f32le', mixed], { cwd: workDir, timeoutMs: 600000 });
-      // One gain for the whole film, so a whisper stays a whisper. Only the highest peaks are held back.
+      // One gain for the whole film, so a whisper stays a whisper. Only the highest peaks are held back. The own sound of the clips comes
+      // in after that gain.
       const loud = await loudnessOf(path.join(workDir, mixed));
       const [wants, most] = withMusic || shots.some((s) => s.voice) ? [LIKE_OTHERS, 24] : [ONLY_WORLD, 0];
       const gain = loud === null || loud < -65 ? 0 : Math.max(-20, Math.min(most, wants - loud));
-      if (!most && !music && !recorded && loud !== null && loud < ONLY_WORLD - 6) warnings.push('This video is quiet. Only the sounds of the clips are in it, and louder they would crackle, because the video AI makes them. With a voice or your own music there is more to hear.');
-      await run(FFMPEG(), [...quiet, ...parts, '-i', mixed, '-map', '0:v', '-map', '1:a', '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:attack=3:release=60:level=false`, ...FINISH, '-ar', '48000', '-t', fixed(total), file], { cwd: workDir, timeoutMs: 600000 });
+      await run(FFMPEG(), [...quiet, ...parts, '-i', mixed, '-filter_complex', `[1:a]volume=${gain.toFixed(2)}dB[said];[0:a:1]anull${ends}[world];[said][world]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.84:attack=3:release=60:level=false[a]`,
+        '-map', '0:v', '-map', '[a]', ...FINISH, '-ar', '48000', '-t', fixed(total), file], { cwd: workDir, timeoutMs: 600000 });
+      if (most || music || recorded) return;
+      const heardIn = await loudnessOf(file);
+      if (heardIn !== null && heardIn < ONLY_WORLD - 6) warnings.push('This video is quiet. Only the sounds of the clips are in it, and louder they would crackle, because the video AI makes them. With a voice or your own music there is more to hear.');
     };
     await finish(!!music, target);
     // The same video without the music, for adding a song in TikTok or YouTube while posting.

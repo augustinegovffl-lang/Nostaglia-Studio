@@ -245,6 +245,13 @@ test('a film has as many pictures a second as its clips', { timeout: 60000 }, as
   near(much.moves / same.moves, 1, 0.1);
 });
 
+// Two sharp clicks in a wind that is hardly heard, as in the clips of the video model.
+const clicking = () => {
+  clip('wind.mp4', '0x607080', 3, 0.02);
+  ff('-i', at('wind.mp4'), '-f', 'lavfi', '-i', 'aevalsrc=0.9*lt(abs(mod(t\\,1.5)-0.7)\\,0.0004):s=48000:d=3', '-filter_complex', '[0:a][1:a]amix=inputs=2:normalize=0[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', at('clicks.mkv'));
+  fs.renameSync(at('clicks.mkv'), at('clicks.mp4'));
+};
+
 // The video model makes the sound of the clips, and made louder it crackles.
 test('the sound of the clips is never made louder, only quieter', { timeout: 60000 }, async () => {
   const film = async (name) => {
@@ -268,11 +275,28 @@ test('the sound of the clips is never made louder, only quieter', { timeout: 600
   near(storm.loudness, -25, 2);
   assert.deepEqual(storm.made.warnings, []);
 
-  // Two sharp clicks in something that is hardly heard.
-  ff('-i', at('wind.mp4'), '-f', 'lavfi', '-i', 'aevalsrc=0.9*lt(abs(mod(t\\,1.5)-0.7)\\,0.0004):s=48000:d=3', '-filter_complex', '[0:a][1:a]amix=inputs=2:normalize=0[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', at('clicks.mkv'));
-  fs.renameSync(at('clicks.mkv'), at('clicks.mp4'));
+  clicking();
   assert.ok((await measure(at('clicks.mp4'))).sound.peak > -3);
   assert.ok((await film('clicks')).peak < -10);
+});
+
+test('a quiet voice gets louder at the end, and the sound of the clip under it does not', { timeout: 60000 }, async () => {
+  clicking();
+  ff('-f', 'lavfi', '-i', 'sine=frequency=220:d=1.2', '-af', 'tremolo=f=4:d=0.8,volume=-14dB', '-ar', '44100', '-ac', '1', at('soft.wav'));
+  const target = at('soft-film.mp4');
+  const { cuts } = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, captions: false, shots: [{ file: at('clicks.mp4'), text: '', place: 'a' }, { file: at('clicks.mp4'), voice: at('soft.wav'), spoken: 1.2, text: 'It rained.', place: 'a' }] });
+  const [film, own] = await Promise.all([target, at('clicks.mp4')].map((f) => decode(f, { channels: 2 })));
+  const part = (x, from, to) => x.subarray(2 * Math.round(from * RATE), 2 * Math.round(to * RATE));
+  const top = (...where) => 20 * Math.log10(part(...where).reduce((most, v) => Math.max(most, Math.abs(v)), 1e-6));
+  const level = (...where) => { const x = part(...where); return 10 * Math.log10(x.reduce((sum, v) => sum + v * v, 1e-12) / x.length); };
+  const { start, voiceAt, from } = cuts[1];
+  assert.ok(top(film, start + voiceAt, start + voiceAt + 1.2) > -13, 'the voice is as loud as in other videos');
+  assert.ok(top(own, 2.1, 2.3) > -6, 'there is a click in the clip');
+  const click = start + 2.2 - from;
+  assert.ok(click > start + voiceAt + 1.3, 'and it comes after the voice');
+  assert.ok(top(film, click - 0.05, click + 0.05) < -27, `the click: ${top(film, click - 0.05, click + 0.05)}`);
+  assert.ok(level(film, click + 0.1, click + 0.4) < level(own, 2.3, 2.6) + 0.5, 'the wind is not louder than in the clip');
+  assert.ok(level(film, click + 0.1, click + 0.4) > -70, 'and still there');
 });
 
 test('a scene whose sound is wrong goes on without it, and it does not come in from the scene before either', { timeout: 60000 }, async () => {

@@ -125,6 +125,20 @@ test('what goes on behind several scenes does not start again, and steps back be
   assert.ok(Math.abs(loops[1].gain - quieter.loops[1].gain - 10) < 0.2, 'a quiet voice has a quiet world');
 });
 
+// A tick is over before it counts as loud. Set by its loudness only, it came out higher than the voice, and crackled beside it.
+test('ticks, steps, knocks and paper never come out as high as the voice', async () => {
+  const said = ['a clock that ticks', 'footsteps on a street', 'a typewriter', 'somebody knocks on the door', 'a light switch clicks', 'slime that squelches'];
+  const each = said.map((_, i) => ({ start: i * 3, seconds: 3, from: 0, voiceAt: 0.15 }));
+  const { loops, hits, scenes } = await recordingsIn(said.map((s) => scene(s, { still: true })), each, { voice: -14 });
+  assert.deepEqual(scenes.map((s) => s.play[0]), ['clock', 'steps-street', 'typewriter', 'knock', 'switch', 'slime']);
+  const target = at('sharp.wav');
+  await layRecordings({ seconds: 18, loops: loops.filter((l) => scenes.some((s) => s.play[0] === l.name)), hits, target });
+  const x = await decode(target, { channels: 2 });
+  const peaks = said.map((_, i) => 20 * Math.log10(x.subarray(i * 6 * RATE, (i + 1) * 6 * RATE).reduce((most, v) => Math.max(most, Math.abs(v)), 1e-6)));
+  // The peaks of a voice as loud as this are at about -1.
+  for (const [i, peak] of peaks.entries()) assert.ok(peak < (i < 3 ? -13 : -4) && peak > -32, `${said[i]}: ${peak.toFixed(1)} dB`);
+});
+
 test('a clock ticks in one spot, and the wind is all around', async () => {
   const { loops } = await recordingsIn([scene('a clock that ticks'), scene('silence'), scene('soft wind'), scene('silence')], cuts, { voice: -18 });
   const target = at('laid.wav');

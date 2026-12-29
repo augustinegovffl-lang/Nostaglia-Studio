@@ -170,32 +170,39 @@ export async function hitIn(file, { from = 0, seconds = Infinity } = {}) {
   return best && Math.round((best.at) * 1000) / 1000;
 }
 
-// Steps on small stones, dry leaves or a street are sharp, and behind a voice that sounds like crackling. So what is above that many Hz
-// gets quieter.
-const softOf = (name) => (name.startsWith('steps-') ? 1600 : null);
+// Steps on small stones, dry leaves or a street are sharp, and behind a voice that sounds like crackling. A clock, a typewriter and a fire
+// tick and crackle by nature, and keys, paper or a zipper do so for a moment. So what is above that many Hz gets quieter.
+const SHARP = { clock: 1800, typewriter: 1800, fire: 2500, frying: 2500 };
+const softOf = (name, spoken = false) => SHARP[name] ?? (name.startsWith('steps-') ? 1600 : spoken && known()[name].kind !== 'loop' && !SEEN.has(name) ? 3500 : null);
 
-// How loud the loudest 0.4 seconds of a recording are, or all of one that goes on and on. In LUFS.
+// How loud the loudest 0.4 seconds of a recording are, or all of one that goes on and on, in LUFS, and how high its highest peak is, in dB.
 const measured = new Map();
-async function loudOf(name, { file, kind }) {
-  if (!measured.has(name)) {
+async function loudOf(name, soft) {
+  const { file, kind } = known()[name];
+  const key = `${name} ${soft}`;
+  if (!measured.has(key)) {
     const sharp = await decode(path.join(SOUNDS, file));
-    const x = softOf(name) ? dull(sharp, 1, softOf(name)) : sharp;
+    const x = soft ? dull(sharp, 1, soft) : sharp;
     const long = Math.round(RATE * 0.4);
-    if (kind === 'loop') measured.set(name, loudness([x]));
+    let loud = -Infinity;
+    if (kind === 'loop') loud = loudness([x]);
     else {
       const all = x.length > long ? x : Float32Array.from({ length: long }, (_, i) => x[i] ?? 0);
-      let top = -Infinity;
-      for (let i = 0; i + long <= all.length; i += long / 4) top = Math.max(top, loudness([all.subarray(i, i + long)]));
-      measured.set(name, top);
+      for (let i = 0; i + long <= all.length; i += long / 4) loud = Math.max(loud, loudness([all.subarray(i, i + long)]));
     }
+    measured.set(key, { loud, peak: 20 * Math.log10(x.reduce((most, v) => Math.max(most, Math.abs(v)), 1e-6)) });
   }
-  return measured.get(name);
+  return measured.get(key);
 }
 
 // What sounds from all around, and not from one spot.
 const AROUND = new Set('rain-heavy rain-soft wind wind-soft leaves waves water-lap stream birds crickets gulls street kids-play murmur'.split(' '));
 // Below the voice, in dB: what everybody sees happening, other sounds, what goes on and on, and what is only behind it all.
 const BELOW = { seen: 5, hit: 8, loop: 14, behind: 19 };
+// A tick, a step or a key that is pressed is so short that it hardly counts as loud. By its loudness alone its peak would come out higher
+// than the voice, and that crackles beside somebody who speaks. So this is the highest that a peak may be over the loudness of the voice,
+// in dB. The peaks of a voice are about 14 over it.
+const PEAK = { seen: 9, hit: 5, loop: 0, behind: -5 };
 const ALONE = 4; // so much louder where nobody speaks
 const round = (v) => Math.round(v * 1000) / 1000;
 
@@ -207,11 +214,14 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
   const [loops, hits] = [[], []];
   const scenes = [];
   const level = voice ?? -10;
-  const gain = async (name, below, spoken) => Math.round((level - below + (voice !== null && !spoken ? ALONE : 0) - await loudOf(name, known()[name])) * 10) / 10;
+  const gain = async (name, how, louder, spoken) => {
+    const { loud, peak } = await loudOf(name, softOf(name, !!spoken));
+    return Math.round((level + louder + (voice !== null && !spoken ? ALONE : 0) + Math.min(-BELOW[how] - loud, PEAK[how] - peak)) * 10) / 10;
+  };
   // The same sound in two scenes, one after the other, goes on and doesn't start again.
-  const go = async (name, below, i) => {
+  const go = async (name, how, louder, i) => {
     const { start, seconds } = cuts[i];
-    const g = await gain(name, below, shots[i].spoken);
+    const g = await gain(name, how, louder, shots[i].spoken);
     const before = loops.find((l) => l.name === name && Math.abs(l.to - start) < 0.01);
     if (before) Object.assign(before, { to: round(start + seconds), gain: Math.min(before.gain, g) });
     else loops.push({ name, gain: g, at: start, to: round(start + seconds), wide: AROUND.has(name), ...(softOf(name) && { soft: softOf(name) }) });
@@ -229,17 +239,18 @@ export async function recordingsIn(shots, cuts, { voice = null } = {}) {
     const big = chosen.findLast((c) => c.seen);
     const moment = big && !shot.still && shot.file && !shot.silent ? await hitIn(shot.file, { from, seconds }).catch(() => null) : null;
     for (const c of chosen) {
-      if (c.kind === 'loop') { await go(c.name, BELOW.loop - c.louder, i); heard.push(c.name); continue; }
+      if (c.kind === 'loop') { await go(c.name, 'loop', c.louder, i); heard.push(c.name); continue; }
       if (c.seen && moment === null && !shot.still) { own = !shot.hush; continue; }
       const answers = AFTER.has(c.name) && spoken && seconds - voiceAt - spoken > 0.5;
       // When it begins, counted from the start of the scene.
       const begins = c.seen && moment !== null ? moment - (c === big ? c.hit : c.seconds) : answers ? voiceAt + spoken + 0.05 : Math.min(0.15, seconds / 4);
       // What breaks may ring into the next scene. Everything else ends with its own.
       const lasts = c.seen && c !== big && moment !== null ? c.seconds : Math.min(c.seconds, seconds - begins + (c.seen ? 0.8 : 0.2));
-      hits.push({ name: c.name, at: round(start + begins + c.hit), gain: await gain(c.name, (c.seen ? BELOW.seen : BELOW.hit) - c.louder, spoken), lasts: round(lasts), pan: 0 });
+      const soft = softOf(c.name, spoken > 0);
+      hits.push({ name: c.name, at: round(start + begins + c.hit), gain: await gain(c.name, c.seen ? 'seen' : 'hit', c.louder, spoken), lasts: round(lasts), pan: 0, ...(soft && { soft }) });
       heard.push(c.name);
     }
-    if (!silent) for (const name of behind(shot.sounds.looks)) if (!heard.includes(name)) { await go(name, BELOW.behind, i); heard.push(name); }
+    if (!silent) for (const name of behind(shot.sounds.looks)) if (!heard.includes(name)) { await go(name, 'behind', 0, i); heard.push(name); }
     // Without any of it the scene would be dead silent, and nobody asked for that.
     if (!heard.length && !silent && !spoken) own = !shot.hush;
     scenes.push({ own, play: heard });
