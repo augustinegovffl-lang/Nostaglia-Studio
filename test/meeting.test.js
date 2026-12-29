@@ -229,6 +229,31 @@ test('what a painting has more than the stage is laid on, and only that', async 
   const left = [...raw(at('l-more-2.png'), `crop=6:20:${3 * w + Math.round(w * 0.1) + 1}:${Math.round(h * 0.23)},scale=1:1:flags=area`).subarray(0, 3)];
   near(left, spot(3, 0.15, 0.23, 'l-more-2.png'), 4, 'the sky that was painted on the edge of the cap does not travel along on it');
 });
+test('small eyes get the painted colour too, and a painted eye that is larger leaves nothing on the skin beside it', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  const eye = (n) => `${code(n).slice(0, -2)}40`; // blue 64 is what moves around an eye
+  // A face, part 21, a white eye in it, part 30, and its coloured middle, part 31, which is only ten points wide.
+  const face = ([skin, white, iris], W, H, more = 0) => [`drawbox=${W * 0.3}:${H * 0.2}:${W * 0.4}:${H * 0.18}:${skin}:fill`, `drawbox=${W * 0.4}:${H * 0.26}:${W * 0.06 + more}:${H * 0.03}:${white}:fill`, `drawbox=${W * 0.42}:${H * 0.27}:${W * 0.018}:${H * 0.01}:${iris}:fill`].join(',');
+  const flat = layers({ sky: code(0), path: code(1), car: code(4) });
+  ff(...flat.slice(0, 2), '-i', `${flat[3]}:r=24:d=0.5`, ...flat.slice(4, 5), `${flat[5]},${face([code(21), eye(30), eye(31)], RW, RH)}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('e-flat.mkv'));
+  const rough = layers(STAGE);
+  const stage = face(['0xa05030', '0xc09080', '0x503040'], RW, RH);
+  ff(...rough.slice(0, 2), '-i', `${rough[3]}:r=24:d=0.5`, ...rough.slice(4, 5), `${rough[5]},${stage}`, '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('e-film.mkv'));
+  const large = layers(STAGE, w, h);
+  ff(...large.slice(0, 5), `${large[5]},${face(['0xa05030', '0xc09080', '0x503040'], w, h)}`, '-frames:v', '1', at('e-stage.png'));
+  const painted = layers(PAINTED, w, h);
+  ff(...painted.slice(0, 5), `${painted[5]},${face(['0xd0a080', '0xf0f0f0', '0x2050c0'], w, h, 16)}`, '-frames:v', '1', at('e-painted.png'));
+  const moments = [{ frame: 6, stage: at('e-stage.png'), painted: at('e-painted.png'), target: at('e-more.png') }];
+  const all = { film: at('e-film.mkv'), flat: at('e-flat.mkv'), width: RW, height: RH, moments };
+  await likePainted({ ...all, target: at('e-out.mp4'), fps: 24, frames: 12 });
+  const [r, g, b] = raw(at('e-out.mp4'), `select='eq(n,3)',crop=4:4:${Math.round(RW * 0.429) - 2}:${Math.round(RH * 0.275) - 2},scale=1:1:flags=area`).subarray(0, 3);
+  assert.ok(b > 140 && b > r + 60 && b > g + 40, `the eye is as blue as in the painting: ${[r, g, b]}`);
+  await leftOvers({ ...all, large: { width: w, height: h } });
+  const spot = (n, x, y) => [...raw(at('e-more.png'), `crop=6:6:${Math.round((n + x) * w) - 3}:${Math.round(y * h) - 3},scale=1:1:flags=area`).subarray(0, 3)];
+  assert.ok(spot(0, 0.473, 0.275)[2] > 150, 'the white of the painted eye lies on the skin in its own moment');
+  near(spot(4, 0.473, 0.275), spot(4, 0.6, 0.275), 4, 'and is gone when he looks another way');
+});
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);
   // Pictures 0 and 4 of the flat film show the same parts. In the second painting everything is a third darker, and there is a hand, part 5.

@@ -193,6 +193,7 @@ export class Someone {
       socket.rotation.y = -s * 0.16;
       head.add(socket);
       const turn = new THREE.Group();
+      turn.userData.ball = true; // what turns in its socket, see paint.js
       socket.add(turn);
       put(ball(0.045), white, [0, 0, 0], turn);
       put(new THREE.SphereGeometry(0.0457, 32, 16, 0, Math.PI * 2, 0, 0.58), mat(this.look.eyes, 0.25), [0, 0, 0], turn).rotation.x = -Math.PI / 2;
@@ -216,7 +217,7 @@ export class Someone {
       return eye;
     });
     // Lips are skin too: by themselves they would be too small to tell what colour a painting gives them.
-    this.lips = new THREE.Mesh(new THREE.BufferGeometry(), mat('#a4543f', 0.55, { name: 'bare skin' }));
+    this.lips = new THREE.Mesh(new THREE.BufferGeometry(), mat('#b3674f', 0.55, { name: 'bare skin' }));
     this.lips.castShadow = false;
     this.lips.name = 'face'; // what looks different from one moment to the next, see paint.js
     this.inside = put(ball(1, 20), mat('#2a0c0a', 0.9), [0, -0.098, -0.165], head, [0.03, 0.01, 0.02]);
@@ -227,8 +228,9 @@ export class Someone {
 
     // ---------- Cap and hair in front ----------
     const cap = new THREE.Group();
-    cap.position.set(0, 0.124, 0.006);
-    cap.rotation.x = this.look.capBack ? 0.16 : -0.06;
+    // Its edge goes up in front, so that the hair and the brows have room below it, also when they go up.
+    cap.position.set(0, this.look.knitted ? 0.132 : 0.124, this.look.knitted ? 0.014 : 0.006);
+    cap.rotation.x = this.look.knitted ? 0.17 : 0.16;
     head.add(cap);
     if (this.look.cap && this.look.knitted) {
       // Wool: higher than a cap with a peak, ribs all around, and a rolled edge.
@@ -256,8 +258,8 @@ export class Someone {
       }
       const shade = new THREE.CylinderGeometry(0.125, 0.125, 0.012, 40, 1, false, 0, Math.PI);
       const way = this.look.capBack ? 1 : -1;
-      const brim = put(shade, felt, [0, -0.012, way * 0.16], cap, [1, 1, 0.92]);
-      brim.rotation.set(way * 0.2, way > 0 ? -Math.PI / 2 : Math.PI / 2, 0, 'YXZ');
+      const brim = put(shade, felt, [0, way > 0 ? -0.012 : 0.004, way * 0.16], cap, [1, 1, 0.92]);
+      brim.rotation.set(0, way > 0 ? -Math.PI / 2 : Math.PI / 2, way > 0 ? -0.1 : -0.32, 'YXZ'); // a little down, away from the head
     } else put(new THREE.SphereGeometry(0.19, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2 + 0.2), hair, [0, 0, 0.005], cap, [1, 0.85, 1.04]);
     for (const [x, y, long, thick, turn] of [[-0.052, 0.112, 0.1, 0.013, 0.3], [-0.034, 0.115, 0.118, 0.015, 0.12], [-0.014, 0.117, 0.122, 0.015, -0.02], [0.006, 0.117, 0.11, 0.014, -0.2], [0.024, 0.114, 0.09, 0.012, -0.4], [0.04, 0.11, 0.07, 0.01, -0.6]]) {
       const way = (u) => V(x + (0.012 + 0.058 * u) * u * (long / 0.1), y + 0.02 * Math.sin(u * 2.9) - 0.034 * u * u * (long / 0.1), -0.158 - 0.034 * Math.sin(u * 2.2) + 0.006 * u);

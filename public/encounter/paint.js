@@ -95,7 +95,8 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, mine = fals
         colour[k] = mix(soft, full, seen * rim * max(own, sure * smoothstep(.45, .85, close)));
         weight[k] = much * mix(.12, 1., close * close) * mix(.25, 1., sure) * exp(-9. * length(max(-inside, 0.)));
         inner[k] = 1.;` : `
-        vec3 plain = texture2D(picture, at + vec2(${(mine ? 3 : 4) / WIDE}, 0.)).rgb;
+        // Eyes and lips are either exactly the painted ones or those of the stage. Cleaned up to their edges they would be neither.
+        vec3 plain = ${speaks ? 'full' : `texture2D(picture, at + vec2(${(mine ? 3 : 4) / WIDE}, 0.)).rgb`};
         ${round ? `// Painted eyes are a little larger than those of the stage. The skin around them only shows that as long as they stay as they are.
         plain = mix(plain, texture2D(picture, at + vec2(${3 / WIDE}, 0.)).rgb, like * (1. - trust.b));
         like = 1.;` : ''}
@@ -194,13 +195,19 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
   function faceOf(mesh) {
     if (!faces.has(mesh)) faces.set(mesh, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...uniforms, ...Object.fromEntries(keys.map((_, k) => [`like${k}`, { value: 0 }])) }, ...glsl(keys.length, { moves: true, speaks: true }) }));
     const material = faces.get(mesh);
-    likeThen(mesh).forEach((like, k) => { material.uniforms[`like${k}`].value = like; });
+    faceThen(mesh).forEach((like, k) => { material.uniforms[`like${k}`].value = like; });
     return material;
   }
-  // How much it looks now as it did at the moment of each painting, from 0 to 1.
+  // How much it looks now as it did at the moment of each painting, from 0 to 1. An eye that is open further shows what no painting knows.
   function likeThen(mesh) {
     const now = isThere(mesh) ? cornersOf(mesh) : null;
     return look.get(mesh).map((then) => (now && then ? 1 - smooth((Math.max(...then.map((c, i) => c.distanceTo(now[i]))) - 0.004) / 0.008) : 0));
+  }
+  function faceThen(mesh) {
+    const own = likeThen(mesh);
+    if (mesh.userData.shuts || mesh.userData.mouth) return own;
+    const lids = [...look.keys()].filter((m) => m.userData.up !== undefined && m.parent === (mesh.parent.userData.ball ? mesh.parent.parent : mesh.parent)).map(likeThen);
+    return own.map((like, k) => Math.min(like, ...lids.map((l) => l[k])));
   }
 
   // The viewer's own hands and legs, each with how much it is held as in every painting: a few lines from one end of it to another, and how
