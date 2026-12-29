@@ -118,7 +118,7 @@ test('the skill pages name everything that exists, and nothing that does not', a
   for (const [skill, files] of [
     [
       'in-this-town-production',
-      ['SKILL.md', 'references/engine.md', 'references/plan-format.md', 'references/review.md', 'references/library.md'],
+      ['SKILL.md', 'references/engine.md', 'references/plan-format.md', 'references/review.md', 'references/library.md', 'references/words.md'],
     ],
     [
       'in-this-town-director',

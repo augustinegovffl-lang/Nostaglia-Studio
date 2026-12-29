@@ -38,6 +38,27 @@ export const STAGED = {
         since: -0.2,
         ...extra,
       });
+    // The rest of the flock, one after the other, all around.
+    if (c.isBeast(who) && c.many(who))
+      [
+        [-3.7, 1],
+        [0.1, -2.8],
+        [5, 1.6],
+        [-2.3, -4.6],
+        [3.5, -4.8],
+        [-5.4, -2.4],
+        [0.4, 4.4],
+        [6.2, -2.2],
+      ].forEach(([x, z], i) =>
+        c.put(who, {
+          as: `more-${i}`,
+          at: c.at(x, z),
+          face: c.face((i * 67) % 50 - 25),
+          do: 'sky-fall',
+          o: { hit: `${hit}${i % 2 ? '+' : '-'}${(0.1 + 0.07 * i).toFixed(2)}`, height: c.inside ? 8 : 26 + i, seed: i + 2 },
+          look: 'camera',
+        }),
+      );
     if (c.cake) {
       c.thing('cake', { at: c.at3(0, 0, 0), squashAt: hit });
       land(c.at3(0.1, 0.62, 0.3));
@@ -211,7 +232,7 @@ export const STAGED = {
     if (c.many(by) || c.many(of))
       for (let i = 0; i < 5; i += 1)
         c.put(c.kindOf(c.many(by) ? by : of), {
-          as: `more-${i}`,
+          as: i || lead || !c.crowdOf(by) ? `more-${i}` : by, // when only a crowd runs, the camera follows the first of them
           ...runs(start - 1.6 - i * 0.9 + (c.many(of) && !c.many(by) ? gap + 3 : 0), ((i % 3) - 1) * 1.7),
           do: 'run',
           o: { skip: i * 0.21 },
@@ -949,9 +970,10 @@ export const STAGED = {
       : [c.at(c.road ? -3.3 : -10, c.road ? -16 : 1), c.at(c.road ? -3.3 : 34, c.road ? 40 : 1)];
     const face = (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI;
     c.hold(0.35, 1.6);
+    const some = c.pick(['#e23b2f', '#3aa0ff', '#f2b01e', '#5ac48a']);
     c.car({
       kind,
-      tint: c.pick(['#e23b2f', '#3aa0ff', '#f2b01e', '#5ac48a']),
+      tint: kind === 'open' && /\b(my|our|his|her|their|\w+'s) car\b/i.test(c.f.told) ? '#e23b2f' : some, // everybody's car is red, whoever drives it
       at: a,
       y: c.floor,
       start: 0,
@@ -994,6 +1016,66 @@ export const STAGED = {
       by: 0.1,
       soft: 0.02,
       lens: 42,
+    });
+  },
+
+  // Nothing moves any more, so the car is where they live now. Everybody else has moved into theirs.
+  stuck(c) {
+    const next = c.star && !c.isBeast(c.star) && !['kevin', 'dad', 'mom'].includes(c.star) ? c.star : 'man';
+    const about = c.star === next;
+    const [at, beside] = [c.at(-2, 0), c.at(2.5, -0.5)];
+    const face = c.face(0);
+    [
+      { kind: 'open', tint: '#e23b2f', at, as: 'their-car' },
+      { kind: 'open', tint: '#3aa0ff', at: beside, as: 'next-car' },
+      { kind: 'hatch', tint: '#f2b01e', at: c.at(-2, -7.6), as: 'car-3' },
+      { kind: 'bus', tint: '#f2b01e', at: c.at(2.7, -11.5), as: 'car-4' },
+      { kind: 'sport', tint: '#5ac48a', at: c.at(-2, -14.6), as: 'car-5' },
+    ].forEach((car) => c.car({ ...car, y: c.floor, face }));
+    c.put('dad', { rides: 'their-car', at, face, do: 'drive', feel: 'sleepy', look: 'nothing' });
+    c.put('kevin', {
+      rides: 'their-car',
+      seat: 1,
+      at,
+      face,
+      do: 'sit',
+      o: { seat: 1.3, from: 'seat' },
+      feel: 'bored',
+      look: about ? next : 'camera',
+    });
+    c.put(next, {
+      rides: 'next-car',
+      at: beside,
+      face,
+      do: 'drive',
+      feel: about ? 'happy' : 'bored',
+      look: about ? 'kevin' : 'nothing',
+      ...(about && { beats: [{ at: c.word, do: 'drive', arms: 'wave', look: 'kevin' }] }),
+    });
+    c.thing('television', { at: c.at3(-1.35, 1.42, 2.6), turn: c.face(172), size: 0.4 });
+    c.thing('placard', {
+      at: c.at3(-3.75, 0.4, 3.1),
+      turn: c.face(12),
+      size: 0.8,
+      text: 'HOME\nSWEET\nCAR',
+      back: '#2f7d4f',
+      ink: '#ffffff',
+    });
+    // Whoever is to blame for it stands in front of them.
+    const law = c.f.mayorIs.greg ? 'greg' : c.f.beasts[0]?.kind || c.before?.beasts?.[0]?.kind;
+    if (law && c.isBeast(law)) c.put(law, { at: c.at(-0.05, 4.1), face: c.face(-14), do: 'stand', look: 'camera' });
+    c.sound('car-horn', 0.25, { gain: -17 });
+    c.hold(0.45, 1.8);
+    // Whoever sits in the next car, with theirs behind.
+    if (about) return c.film({ on: next, size: 'full', tall: 5.4, from: c.face(24), up: 17, move: 'push', by: 0.1, soft: 0.02, lens: 42 });
+    return c.film({
+      eye: c.at3(-1.2, 5.4, 12.6),
+      aim: c.at3(-1.75, 2, 0.6),
+      eyeTo: c.at3(-1.7, 5, 11.4),
+      aimTo: c.at3(-1.9, 2.1, 0.4),
+      lens: 42,
+      soft: 0.012,
+      fixed: true,
     });
   },
 

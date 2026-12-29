@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LOOKS, picturePrompt, sanitizeOptions } from '../src/storyboard.js';
 import { matchShots, parseLines, parseShots, tellApart, writeStory } from '../src/writer.js';
 import { captionPieces } from '../src/film.js';
-import { linesPrompt, ruleOf, storyPrompt, storyTemplate } from '../src/stories.js';
+import { linesPrompt, readTones, ruleOf, storyPrompt, storyTemplate, tonePrompt } from '../src/stories.js';
 
 test('captions show one or two words at a time and fill the narration', () => {
   const pieces = captionPieces('In this town, the mayor is a goose.', 0.1, 2.1);
@@ -114,6 +114,38 @@ test('the writer tells the story first and picks the scenes after', async () => 
   assert.deepEqual(Object.keys(pet.cast), ['narrator']);
 });
 
+test('of several town stories the one is made that somebody who hears only the lines likes best', async () => {
+  const tale = (what) => ['In this town, nobody may sneeze.', 'I just wanted to eat my soup.', 'So I sneezed into it.', `The mayor yelled, "${what}!"`, 'My grandma said, "Bless you."', 'Now the soup sneezes back.'].map((l, i) => `${i + 1}. ${l}`).join('\n');
+  const words = ['Stop', 'Out', 'Again'];
+  const understood = 'Rule: nobody may sneeze\nWant: to eat soup\nTrouble: a sneeze\nChange: the soup sneezes\nBored: none';
+  const made = async (likes, heard = understood) => {
+    const [asked, told] = [[], []];
+    const listen = async ({ system, user }) => {
+      told.push(`${system}\n${user}`);
+      if (!/only one of them is made/.test(system)) return heard;
+      const order = user.split('\n\n').map((t) => words.find((w) => t.includes(`"${w}!"`)));
+      return `Order: ${[likes, ...order.filter((w) => w !== likes)].map((w) => 'ABC'[order.indexOf(w)]).join(', ')}\nWhy: x`;
+    };
+    const { scenes, found } = await writeStory({ idea: 'nobody may sneeze', count: 6, look: 'town', kind: 'story' }, async (prompt) => { asked.push(prompt); return tale(words[(asked.length - 1) % 3]); }, { tries: 3, drafts: 3, listen });
+    return { yelled: scenes[3].narration, found: found.map((f) => f.text), asked, told };
+  };
+  for (const word of words) assert.equal((await made(word)).yelled, `The mayor yelled, "${word}!"`);
+  const { asked, told, found } = await made('Out');
+  assert.deepEqual([asked.length, told.length, found], [3, 5, []], 'three stories, each told once, and then read in both orders');
+  assert.match(told[0], /Rule: what is strange in this town\?/);
+  const unclear = await made('Out', understood.replace('to eat soup', 'not said'));
+  assert.match(unclear.found.join(' '), /could not say what the kid wants/);
+  assert.equal(unclear.asked.length, 6, 'every one of them is written a second time');
+});
+
+test('the directions for the voice are read, however the free writer puts them', () => {
+  const lines = ['In this town, hats talk.', 'So nobody whispers.', 'It went very quiet.', 'I ran.', 'My hat yelled, "Left!"'];
+  assert.match(tonePrompt(lines).user, /^5\. My hat yelled, "Left!"$/m);
+  assert.deepEqual(readTones('1. [Calm, as if normal]\n2) **dry.**\n3. Very quiet\n4. I ran.\n5. yelling, furious and out of breath, like his father\n9. sad', lines), ['calm, as if normal', 'dry', 'very quiet', '', 'yelling, furious and out']);
+  assert.equal(readTones('Sorry, I cannot.', lines), null);
+  assert.equal(readTones(null, lines), null);
+});
+
 test('corrected captions keep the moments when the words are said', async () => {
   const { captionsOf, correctLine, linesOf } = await import('../src/own.js');
   const words = [['Look', 0, 0.3], ['at', 0.3, 0.4], ['my', 0.4, 0.6], ['dug.', 0.6, 1], ['He', 3, 3.2], ['sings', 3.2, 4]].map(([text, start, end]) => ({ text, start, end }));
@@ -161,6 +193,24 @@ test('an idea with a finished script skips the writing', async () => {
     assert.equal(asked, 1, 'only the pictures are asked for');
     assert.deepEqual(story.scenes.map((s) => s.narration), lines);
   }
+});
+
+test('the example of the start page has a finished story, and another one for it is not a copy', async () => {
+  const [{ IDEAS }, { READY }] = await Promise.all([import('../public/ideas-page.js'), import('../src/ready-stories.js')]);
+  const { idea } = IDEAS.find((i) => i.mode === 'town');
+  const { hussStory } = await import('../src/huss.js');
+  const { writeShots } = await import('../src/writer.js');
+  const { scenes: typed } = await writeShots({ id: 'x', idea, count: 28, options: sanitizeOptions({ kind: 'story', look: 'town' }) });
+  for (const film of [true, false]) {
+    const { scenes } = hussStory('few', { film });
+    assert.deepEqual(scenes.map((s) => s.narration), READY[ruleOf(idea)], 'the same story, whoever asks for it');
+    assert.ok(scenes.every((s) => s.say), 'the voice knows how to say every line');
+    assert.equal(JSON.stringify(typed.map((s) => [s.narration, s.say, s.stage])) === JSON.stringify(scenes.map((s) => [s.narration, s.say, s.stage])), film);
+  }
+  const shown = (rule) => linesPrompt({ idea: rule, count: 28, kind: 'story' }).system;
+  assert.match(shown('In this town, cows vote'), /\n4\. The last man who jogged/, 'the writer learns from it');
+  assert.doesNotMatch(shown(idea), /\n4\. The last man who jogged/, 'but not when it has to write a new one for the same rule');
+  assert.equal(shown(idea).match(/^Rule: In this town/gm).length, 2);
 });
 
 test('a story that was directed line by line brings along how each line is said', async () => {

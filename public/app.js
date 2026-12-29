@@ -350,7 +350,7 @@ const usesVoice = () => !isOwn() && !project.options.narrator && !!project.optio
 function showSpeaker(busy) {
   const { voice } = project.options;
   const what = !usesVoice() || busy || !spoken ? null
-    : !actsByItself(voice) ? [`The older free voice speaks in this video.`, `Use ${speakerOf(project.fitting)} instead`, () => { project.options.voice = project.fitting; $('#voice').value = project.fitting; changed(); renderSetup(); refresh(); }]
+    : !actsByItself(voice) ? [`${voice === 'Town narrator' ? 'The older free voice' : `${speakerOf(voice)}, a free voice,`} speaks in this video.`, `Use ${speakerOf(project.fitting)} instead`, () => { project.options.voice = project.fitting; $('#voice').value = project.fitting; changed(); renderSetup(); refresh(); }]
       : spoken.onlyHere ? [`${speakerOf(voice)} can't speak while "Only on this Mac" is switched on at the top, so a free voice does.`]
         : !spoken.ready ? [`${speakerOf(voice)} from ElevenLabs should speak in this video, but your account is not connected here yet. Until then a free voice speaks.`, 'Connect it', openVoices] : null;
   $('#speaker').hidden = !what;

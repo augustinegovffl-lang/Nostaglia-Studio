@@ -1,5 +1,6 @@
-"""Speaks lines with the free Kokoro voice "Adam". Reads JSON on stdin:
-{"model": folder, "speaker": 11, "lines": [{"text", "out", "speed", "pitch", "swing", "lift"}]}.
+"""Speaks lines with one of the free Kokoro voices. Reads JSON on stdin:
+{"model": folder, "speaker": 11, "bright": true, "range": [65, 280], "lines": [{"text", "out", "speed", "pitch", "swing", "lift"}]}.
+speaker: its number in the model. bright: close and clear, like the narrators of town shorts. range: its lowest and highest note, in Hz.
 Writes one WAV per line.
 
 The model file is large, so all the lines of a video are spoken in one go.
@@ -81,9 +82,9 @@ def trim(samples):
 
 
 # How high the voice is every 10 ms, in semitones above or below its own middle.
-def melody(samples, rate):
+def melody(samples, rate, lowest, highest):
     step, size = rate // 100, rate // 25
-    low, high = rate // 280, rate // 65
+    low, high = rate // highest, rate // lowest
     heights = []
     for start in range(0, max(1, len(samples) - size), step):
         frame = samples[start:start + size]
@@ -108,8 +109,8 @@ def melody(samples, rate):
 
 # Play the voice like a tape: faster is higher. Going faster where the voice already goes up,
 # and slower where it goes down, makes a flat voice lively.
-def perform(samples, rate, pitch, swing, lift):
-    curve = melody(samples, rate) * swing
+def perform(samples, rate, pitch, swing, lift, notes=(65, 280)):
+    curve = melody(samples, rate, *notes) * swing
     curve = curve + lift * np.clip(np.linspace(-1.8, 1, len(curve)), 0, 1)
     finer = 4
     spectrum = np.fft.rfft(samples)
@@ -281,7 +282,7 @@ def main():
             if stretched:
                 samples = hold_vowel(samples, audio.sample_rate)
             samples = longer(samples, audio.sample_rate, slower)
-            samples = perform(samples, audio.sample_rate, line["pitch"], line["swing"], line["lift"])
+            samples = perform(samples, audio.sample_rate, line["pitch"], line["swing"], line["lift"], job.get("range", (65, 280)))
             # Now and then the voice rushes a line so much that nobody can follow it. Then say it again, slower.
             rush = syllables(text) / (len(samples) / OUT_RATE) / (FASTEST if len(text.split()) > 3 else FASTEST_SHORT)
             if rush <= 1.03:
@@ -290,7 +291,7 @@ def main():
                 slower *= rush
             else:
                 line["speed"] /= min(rush, 1.6)
-        save(line["out"], brighten(samples))
+        save(line["out"], brighten(samples) if job.get("bright", True) else samples)
 
 
 if __name__ == "__main__":

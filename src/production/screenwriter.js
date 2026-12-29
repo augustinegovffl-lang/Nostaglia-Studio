@@ -159,27 +159,28 @@ export default {
 };
 
 // ---------- Fresh eyes: somebody who has not seen the plan hears only the lines ----------
-// story: how it is built decides what somebody has to get, see direction.js.
+// story: how it is built decides what somebody has to get, see direction.js. A story of the town brings its own questions, see stories.js.
+const asked = (story) => story?.ask ?? shapeOf(story).ask;
 export const listenerPrompt = (lines, story) => ({
   max_tokens: 220, temp: 0,
   system: `You scroll through short videos on your phone. You have never heard of this one, and you only hear what the narrator says. Answer from these lines alone. When the lines do not say it, write "not said".
 
 Answer in exactly this form, with a few words each:
-${shapeOf(story).ask.map(([, name, question]) => `${name}: ${question}`).join('\n')}
+${asked(story).map(([, name, question]) => `${name}: ${question}`).join('\n')}
 Bored: the numbers of the lines where you would scroll on, or "none".`,
   user: lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n'),
 });
 const UNKNOWN = /^(["'(]*)(not (said|clear|stated|mentioned|known|given)|unclear|unknown|nothing|n\/a|none|-|\?)/i;
 export function readListener(answer, lines, story) {
   const get = (name) => answer.match(new RegExp(`^[ \\t>*#-]*${name}[ \\t*]*:[ \\t*]*(.+)$`, 'im'))?.[1].replace(/\*+/g, '').trim() ?? '';
-  const heard = Object.fromEntries(shapeOf(story).ask.map(([key, name]) => [key, get(name)]));
+  const heard = Object.fromEntries(asked(story).map(([key, name]) => [key, get(name)]));
   if (Object.values(heard).filter(Boolean).length < 3) return null; // it did not answer, so it proves nothing
   const bored = [...new Set((get('Bored').match(/\d+/g) ?? []).map(Number))].filter((n) => n > 0 && n <= lines.length);
   return { ...heard, bored };
 }
 export function checkListener(heard, lines, story) {
   if (!heard || lines.length < 4) return [];
-  const missing = shapeOf(story).ask.filter(([key]) => !heard[key] || UNKNOWN.test(heard[key])).map(([, , , what]) => what);
+  const missing = asked(story).filter(([key]) => !heard[key] || UNKNOWN.test(heard[key])).map(([, , , what]) => what);
   return [
     ...(missing.length ? [fault(`Somebody who heard only the lines could not say ${list(missing)}. Make that clear in the lines.`)] : []),
     ...(heard.bored.length > lines.length / 3 ? [fault(`Somebody who heard only the lines wanted to scroll on at ${numbers(heard.bored.map((n) => n - 1))}. Let something new happen there.`, { at: heard.bored[0] - 1 })] : []),
@@ -204,4 +205,31 @@ Why: one short sentence about the best one`,
 export function readChoice(answer, order) {
   const letters = [...new Set((answer.match(/Order\W*:(.+)/i)?.[1] ?? '').match(/\b[A-H]\b/g) ?? [])].filter((l) => LETTERS.indexOf(l) < order.length);
   return letters.length ? letters.map((l) => order[LETTERS.indexOf(l)]) : null;
+}
+
+// A small model writes a good story and a dull one from the same question. So it writes a few, and somebody who has not seen the plans says
+// which one to make. Whoever is read first is easily liked best, so they are read once more in the other order.
+// write(): one story as { story, found }. lines(story): its lines, each with its words in "text".
+export async function bestOf(write, { drafts = 1, listen, lines = (story) => story.lines, stopped = () => false, onStep = () => {} }) {
+  const all = [];
+  while (all.length < drafts) {
+    onStep(drafts > 1 ? `Writing story ${all.length + 1} of ${drafts}` : 'Writing the story');
+    try {
+      all.push(await write());
+    } catch (err) {
+      if (!all.length || stopped()) throw err;
+      break; // What is there is enough.
+    }
+  }
+  const least = Math.min(...all.map((d) => d.found.length));
+  const good = all.filter((d) => d.found.length === least);
+  if (good.length < 2 || !listen) return good[0];
+  onStep('Choosing the best story');
+  const places = good.map(() => 0);
+  for (const order of [good.map((_, i) => i), good.map((_, i) => i).reverse()]) {
+    const answer = await listen(choicePrompt(good.map((d) => ({ lines: lines(d.story) })), order));
+    const said = answer && readChoice(answer, order);
+    if (said) places.forEach((_, i) => { places[i] += said.includes(i) ? said.indexOf(i) : good.length; });
+  }
+  return good[places.indexOf(Math.min(...places))];
 }

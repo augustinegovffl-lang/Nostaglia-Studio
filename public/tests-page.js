@@ -81,7 +81,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
         el('span', { class: 'hint', textContent: `About ${long} minutes. Nothing is bought or downloaded.` }),
       ]),
       speaks && (voice() ? hint('The voice takes about 130 credits of your ElevenLabs plan.')
-        : el('p', { class: 'hint' }, ['The new voice comes from ElevenLabs. ', el('button', { type: 'button', class: 'text', textContent: 'Connect it first', onclick: connect }), ', or you hear the old free voice.'])),
+        : el('p', { class: 'hint' }, ['The new voice comes from ElevenLabs. ', el('button', { type: 'button', class: 'text', textContent: 'Connect it first', onclick: connect }), ', or you hear a free voice.'])),
     ].filter(Boolean);
   }
 

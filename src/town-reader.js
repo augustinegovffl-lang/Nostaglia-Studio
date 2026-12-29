@@ -30,14 +30,16 @@ const OTHERS = [
   ['aunt', /\baunt\b/i],
   ['neighbour', /\bneighbou?r\b/i],
   ['judge', /\bjudge\b/i],
-  ['baker', /\b(baker|chef|cook|waiter)\b/i],
+  ['lawyer', /\blawyers?\b/i],
+  ['baker', /\b(baker|chef|waiter)\b|\b(a|an|the|my|our|his|her|this|new|old) cook\b/i],
   ['cashier', /\b(cashier|clerk|shopkeeper|sales(man|woman))\b/i],
   ['banker', /\bbankers?\b|\bbank (manager|teller)\b/i],
   ['driver', /\bdriver\b/i],
   ['girl', /\b(a|the|one|this|my|new|little) (girl|sister)\b/i],
   ['kid', /\b(a|the|one|this|my|new|little|another) (new )?(kid|boy|child|brother|student)\b/i],
   ['woman', /\b(woman|lady|bride)\b/i],
-  ['man', /\b(man|guy|stranger|groom)\b/i],
+  ['oldman', /\bold (man|guy)\b/i],
+  ['man', /(?<!\bold )\b(man|guy|stranger|groom)\b/i],
 ];
 const BEASTS = [
   ['rabbit', /\b(rabbits?|bunny|bunnies|patri+ck)\b/i, /\b(rabbits|bunnies)\b/i],
@@ -79,7 +81,7 @@ const ITEMS = [
   ['pizza', /\bpizzas?\b/i],
   ['pineapple', /\bpineapples?\b/i],
   ['umbrella', /\bumbrellas?\b/i],
-  ['phone', /\b(phones?|text|called)\b/i],
+  ['phone', /\b(phones?|text|(?<!\ban? (?:\w+ )?\w+ )called(?! it\b))\b/i],
   ['cup', /\b(coffee|tea|cup)\b/i],
   ['soup', /\bsoups?\b/i],
   ['cereal', /\bcereal\b/i],
@@ -114,6 +116,7 @@ const VERBS = [
   [/(?<!\b(?:\w+n't|not|never|nobody) )\byawn\w*\b/i, { do: 'yawn', feel: 'yawn', sound: ['sigh', -9] }],
   [/\b(vibrat\w+|shiver\w*|trembl\w+|shak(es|ing)|freez(es|ing)|froze to)\b/i, { do: 'shiver', feel: 'panic', sound: ['rattle-2', -14] }],
   [/\bh(eld|olds?|olding) (his|her|their|my|your|its) (breath|nose)s?\b/i, { do: 'hold-breath', feel: 'puffed' }],
+  [/\b(out of breath|breathless|panted|panting)\b/i, { do: 'pant', feel: 'huss' }], // "I ran out of breath." Nobody runs any more
   [/\bknock\w*\b/i, { do: 'flinch', feel: 'suspicious', sound: ['thud-2', -7], times: 3 }],
   [/\b(bell|phone|alarm) (rang|rings)\b/i, { feel: 'shocked', sound: ['ding', -8], times: 2 }],
   [/\b(danc\w+)\b/i, { do: 'dance', feel: 'laugh' }],
@@ -127,6 +130,7 @@ const VERBS = [
   [/\b(scream\w*|yell\w*|shout\w*)\b/i, { do: 'scream', feel: 'yell' }],
   [/\bwhisper\w*\b/i, { do: 'whisper', feel: 'suspicious' }],
   [/\b(drinks?|drank|drinking|sips?|sipped)\b/i, { do: 'drink', feel: 'calm', hold: 'cup' }],
+  [/\b(bit|bites|licks|licked) (me|him|her|us|you|your|my|his|the|everybody|somebody)\b/i, { do: 'argue', feel: 'angry' }], // that is no meal
   [/\b(eats?|ate|eating|chew\w*|bit|bites?)\b/i, { do: 'eat', feel: 'happy', hold: 'sandwich', sound: ['crunch-1', -14] }],
   [
     /\b((went|goes?|going) to sleep|(?<!\bto )sleeps?|slept|asleep|snor\w+|nap\w*)\b/i,
@@ -148,12 +152,16 @@ const VERBS = [
     { do: 'write', feel: 'stern', hold: ['tickets', 'pen'], sound: ['pencil-1', -18] },
   ],
   [/\b(count(s|ed|ing)?|point(s|ed|ing)?|that one)\b/i, { do: 'point', feel: 'stern' }],
-  [/\b(call(s|ed)?|phone[ds]?|text(s|ed)?)\b/i, { do: 'phone', feel: 'worried', hold: 'phone' }],
+  // "A man called Gary" and "the diner calls it wet lunch" are no phone calls, "a man called the police" is one.
+  [
+    /\b((?<!\ban? (?:\w+ )?\w+ )call(s|ed)?(?! it\b)|call(s|ed)?(?= (?:the|my|our|his|her|me|us|him|for|somebody|everybody)\b)|phone[ds]?|text(s|ed)?)\b/i,
+    { do: 'phone', feel: 'worried', hold: 'phone' },
+  ],
   [/\b(pay(s|ing)?|paid|dollars?|rich|bought|buys?|tax(es)?)\b/i, { do: 'rain-money', feel: 'smug', sound: ['cash-register', -12] }],
   [/\b(carr(y|ies|ied)|lift(s|ed)?)\b/i, { do: 'carry', feel: 'worried' }],
   [/\b(hid|hides?|hiding|ducked)\b/i, { do: 'cower', feel: 'scared' }],
   [/\b(gasp\w*|shock\w*|surpris\w+)\b/i, { do: 'gasp', feel: 'shocked', sound: ['crowd-gasp', -14] }],
-  [/\bmarch\w*\b/i, { do: 'march', feel: 'stern', go: true }],
+  [/(?<!\b(?:in|last|next|since|until|every|of|by) )\bmarch(es|ed|ing)?\b/i, { do: 'march', feel: 'stern', go: true }],
   [/\b(tiptoe\w*|sneak\w*|snuck|crept|creep\w*)\b/i, { do: 'creep', feel: 'scared', go: true }],
   [/\b(ran|run|runs|running|rush\w*|sprint\w*)\b/i, { do: 'run', feel: 'panic', go: true }],
   [/\b(turned into|became|transform\w*|changed into)\b/i, { do: 'transform', feel: 'shocked', sound: ['ding', -10] }],
@@ -240,9 +248,11 @@ const MOMENTS = [
   ],
   ['lights', /\b(turn(ed|s)|switch(ed|es)|put) on (a|the|every|all|his|her|my|their)\b|\blights? (came|went|comes|goes) on\b/i],
   ['climb', /\bclimb(ed|s|ing)?\b/i],
+  ['stuck', /\b(liv(e|es|ed|ing)|sle(ep|eps|pt|eping)|stuck|wait(s|ed|ing)?|s[ai]ts?|sitting) in (the|a|our|his|her|my|their|this) (\w+ )?(car|traffic)\b|\bthe next car\b|\btraffic jam\b/i],
   ['drive', /(?<!\b(?:cars?|traffic|they) )\b(drove|drives?|driving)\b/i],
   ['door', /\b(open\w*|clos\w+|slam\w*|shut)\s+(the|her|his|my|their)\s+(front\s+)?door\b/i],
   ['wall', /\bthrough\s+(a|the|two|three|every|another|his|her)\s+(\w+\s+)?(wall|fence|window)s?\b/i],
+  ['wedding', /\bthrough\s+(a|the|another|my|his|her|somebody's|someone's)\s+(\w+\s+)?wedding\b/i],
   ['rain', /\brain(ed|ing|s)\s+(?!all|every|again|on\b|for\b|until\b)/i],
   ['launch', /\b(explod\w*|blew up|blows up|into the (sky|air|clouds)|to the moon|flew (away|off)|threw (me|him|her|them))\b/i],
   [
@@ -265,6 +275,7 @@ const MOMENTS = [
 ];
 const NEEDS_BEAST = ['grab', 'dive'];
 // What somebody does while they show us something. Everything else is worth a picture of its own.
+const AWAY = /\b(go|goes|went|walk\w*|ran|runs?|running|rush\w*) (?:right |straight |all |back )*(in|inside|into|away)\b/i;
 const WEAK = new Set([
   undefined,
   null,
@@ -381,6 +392,7 @@ const DEALS = [
       x.person &&
       (x.item || x.toy) && { what: x.item || x.toy.what, size: x.toy?.size, now: /\b(?:is|was) (?:still )?sleeping\b/i.test(x.told) },
   ],
+  ['sleep', /\b(?:sleeps?|slept|sleeping|asleep)\b.* in (?:my|his|her|a|the) (?:own |new )?bed\b/i, (m, x) => x.person && { now: true }],
   ['hug', /\bhug(?:s|ged|ging)?\b/i, (m, x) => x.person && (x.item || x.others[0]) && { what: x.item, of: x.others[0] }],
   ['wash', /\bcar ?wash\b/i, (m, x) => x.person && {}],
   ['swoon', /\bfaint(?:ed|s)\b/i, (m, x) => Object.values(POSTS).includes(x.star) && {}],
@@ -420,18 +432,23 @@ export const POSTS = { shop: 'cashier', bank: 'banker' };
 
 // Inside or outside, and where. The first that fits counts.
 const PLACES = [
+  ['street', false, /\b(on|onto|in|into) (the middle of )?the (street|road)\b/i],
   ['car wash', true, /\bcar ?wash\b/i],
   ['bank', true, /\b(in|into|to|at|inside|from) (the|a|my|our|his|her) bank\b|\bbankers?\b/i],
   ['mansion', false, /\b(mansion|villa|castle|palace)\b/i],
   ['water tower', false, /\b(water tower|the tower)\b/i],
-  ['home', false, /\b(be|go|goes|went|came|comes|walk(ed)?|ran|get|got|drove) (straight |back )?home\b/i],
+  [
+    'home',
+    false,
+    /\b(be|go|goes|went|came|comes|walk(ed)?|ran|get|got|drove|(took|brought|led|carried|walked|drove|followed) (me|him|her|it|us|them|everybody|everyone)( all)?) (straight |back )?home\b/i,
+  ],
   ['police', true, /\b(police station|jail|prison|cell|arrested|locked (me|him|her|them|us) up)\b/i],
   ['hospital', true, /\b(hospital|doctors?|nurse|surgery)\b/i],
   ['hallway', true, /\b(hallway|corridor|(is|was|go|going|went|ran|run|get|got) upstairs|to (the|a|my) (toilet|bathroom))\b/i],
   ['office', true, /\b(mayor'?s office|town hall|city hall|court|judge|election|meeting|the king)\b/i],
   ['club', true, /\b(night ?club|disco|dance floor|birthday party)\b/i],
   ['kitchen', true, /\b(kitchen|fridge|breakfast|oven|dishes|laundry|washing machine)\b/i],
-  ['bedroom', true, /\b((my|his|her|their) bed|(to|in|into|under) (the )?bed|bedroom|pillow|woke up)\b/i],
+  ['bedroom', true, /\b((my|his|her|their) (own )?bed|(to|in|into|under) (the )?bed|bedroom|pillow|woke up)\b/i],
   ['diner', true, /\b(diner|restaurant|caf[eé]|waiter)\b/i],
   ['classroom', true, /\b(teacher|classroom|homework|headmaster|exam)\b/i],
   ['gym', true, /\bgym\b/i],
@@ -480,6 +497,8 @@ const FOR_ALL = /\bfor (everybody|everyone|all of us|the (whole|entire) (town|sc
 const CROWDS =
   /\b(everybody|everyone|the whole (town|school|class|street|restaurant|diner|bank|bus|store|shop|room)|people|guests|guards|kids|children|students|teachers|sons|men|women|neighbou?rs|they all|all of them|nobody|crowd|class)\b/i;
 const YOUNG = /\b(kids|children|students|sons|class|brothers|sisters|boys|girls)\b/i;
+const IS_NOW =
+  /\b(?:the|my|our|his|her|their|officer|[a-z]+'s) (?:new |old |bus |school )*(mayor|doctor|king|teacher|judge|lawyer|driver|police|greg) (?:is|are|was|were|became|turned into) (?:now |also )?(?:an? |all )?(goose|geese|pigeons?|rabbits?|dogs?|cats?)\b/i;
 const QUIET = /\b(quiet|silent|silence|froze|stopped|nobody (moved|said|breathed|talked)|the end)\b/i;
 
 const first = (list, text) => {
@@ -613,9 +632,16 @@ export function readStory({ scenes = [], cast = {} }) {
   const memory = { other: null, beast: null, talked: null, goose: null, they: null, spot: null, shown: new Set(), at: {} }; // at: the line in which somebody was last talked about
   const known = new Set(Object.keys(cast || {}).map(regular));
   const whole = scenes.map((scene) => scene.narration || '').join(' ');
+  // "The school bell is a man called Gary." "I have a goose named Peter." From then on, Gary is the man and Peter is the goose.
+  const called = [...whole.matchAll(/\b(\p{Ll}+),? (?:(?:who )?(?:is|was) )?(?:called|named) (\p{Lu}\p{Ll}+)\b/gu)]
+    .map(([, kind, name]) => ({ kind: `the ${kind}`, name }))
+    .filter(({ kind, name }) => every([...OTHERS, ...BEASTS], kind).length && !every([...REGULARS, ...OTHERS, ...BEASTS], name).length);
+  const byKind = (text) => called.reduce((t, { kind, name }) => t.replace(new RegExp(`\\b${name}\\b`, 'g'), kind), text);
   const byName = /\bkevin\b/i.test(whole); // Kevin is "Kevin" in this story, and not "I"
   const beings = [...BEASTS, ...ALIVE.filter(([, any]) => new RegExp(`${any.source} ${DEEDS}\\b`, 'i').test(whole))];
   const sky = moonFolk(scenes);
+  const opening = scenes.slice(0, 4).map((s) => s.narration || '').join(' '); // the rule can be in several parts
+  const skyTown = /\b(?:falls?|drops?|comes?|jumps?|rains?)\b[^.!?]*\b(?:sky|clouds?)\b/i.test(opening);
   const facts = scenes.map((scene, i) => {
     const kept = scene.aside ? structuredClone(memory) : null; // a secret that somebody tells is a story of its own
     const text = String(scene.narration || '')
@@ -663,11 +689,12 @@ export function readStory({ scenes = [], cast = {} }) {
 
     // Who. "He" and "she" are whoever was talked about last.
     const teller = scene.aside ? memory.subject : 'kevin';
-    const named = told
+    const named = byKind(told)
       .replace(
         /\b(my|our)\b(?= (mom|mother|mum|dad|father|grandma|granny|best friend|uncle|aunt|teacher|neighbou?r|sister|brother))/gi,
         'the',
       )
+      .replace(/\b(?:the |my |our )?\w+'s (?=(?:new |old )?lawyers?\b)/gi, 'the ') // his lawyer, and not himself
       .replace(LURKS, (it) => it.replace(/^\w+/, 'it'))
       .replace(/\b(I|me)\b/g, (word) => (teller === 'kevin' ? word : { greg: 'the officer' }[teller] || `the ${teller}`));
     const loose = new Set(['kid', 'man', 'woman', 'girl']);
@@ -687,23 +714,29 @@ export function readStory({ scenes = [], cast = {} }) {
       ? 'kevin'
       : actors[0]?.who ||
         (pronoun && other && (!subject || pronoun.index < subject.index)
-          ? other
+          ? /^h?e$|^she$/i.test(pronoun[1]) && lately && lately !== here && here ? lately : other // "He bit the judge." The judge didn't.
           : subject && !(actors.length && loose.has(subject.name))
             ? subject.name
             : null) ||
         null;
     const beasts = beings
-      .filter(([, any]) => any.test(told))
-      .map(([kind, , many]) => ({ kind, many: many.test(told) || /\b(hundred|thousand|dozens|all the)\b/i.test(told) }));
+      .filter(([, any]) => any.test(byKind(told)))
+      .map(([kind, any, many]) => ({
+        kind,
+        many:
+          many.test(told) ||
+          /\b(hundred|thousand|dozens|all the)\b/i.test(told) ||
+          new RegExp(`\\bevery ${any.source}|${any.source} problem\\b`, 'i').test(told), // "Now we have a rabbit problem."
+      }));
     for (const p of stage.props || [])
       if (beings.some(([k]) => k === p) && !beasts.some((b) => b.kind === p)) beasts.push({ kind: p, many: false });
-    const goose =
-      /\bthe (mayor|doctor|king|teacher|judge) (?:is|was|became|turned into) (?:now )?(a|also a) (goose|pigeon|rabbit|dog|cat)\b/i.exec(
-        text,
-      );
-    if (goose) memory.goose = { ...memory.goose, [goose[1].toLowerCase()]: goose[3].toLowerCase() }; // from now on he is one
-    if (goose)
-      for (let n = beasts.length - 1; n >= 0; n -= 1) if (beasts[n].kind === goose[3].toLowerCase() && !beasts[n].many) beasts.splice(n, 1);
+    // "The mayor is a goose." "The police are dogs." "My new teacher is a cat." From now on they are.
+    const goose = IS_NOW.exec(text);
+    if (goose) {
+      const [one, kind] = [goose[1].toLowerCase(), goose[2].toLowerCase().replace(/^geese$/, 'goose').replace(/s$/, '')];
+      memory.goose = { ...memory.goose, [/^(police|greg)$/.test(one) ? 'greg' : one]: kind };
+      for (let n = beasts.length - 1; n >= 0; n -= 1) if (beasts[n].kind === kind && !beasts[n].many) beasts.splice(n, 1);
+    }
     // "They" are the stairs or the pigeons of a moment ago, as long as no other people have come along.
     if (/\b(they|them)\b/i.test(told) && !beasts.length && !here && memory.they && i - memory.they.i < 4)
       beasts.push({ kind: memory.they.kind, many: memory.they.many, it: true });
@@ -721,6 +754,14 @@ export function readStory({ scenes = [], cast = {} }) {
       named,
     );
     if (alive && !quotes.length && !actors.length && !(subject?.index < alive.index) && !/\bthrew\b/i.test(told)) star = alive.name;
+    // "The pigeon looked at me." I only stand there. "That means stop." Whoever was on the picture means it.
+    const looks = /^(?:(?:and|but|so|then) )?(?:the|a|one|this|that) (?:\w+ )?looked at (?:me|us)\b/i.test(told);
+    const itself = looks && !quotes.length && !actors.length && beasts[0] && !beasts[0].it;
+    if (itself && first(beings, named)?.index < subject?.index) star = beasts[0].kind;
+    if (/^that means\b/i.test(told) && !beasts.length && memory.beast && memory.at[memory.beast] === i - 1) {
+      beasts.push({ kind: memory.beast, many: !!memory.they?.many && memory.they.kind === memory.beast });
+      star = memory.beast;
+    }
 
     // "They carried me": the one who does it is the star, and somebody else sits on top.
     const lifted = /\b(carried|carries|gave|gives) (me|us|him|her)\b/i.exec(told);
@@ -911,6 +952,9 @@ export function readStory({ scenes = [], cast = {} }) {
         at: Math.floor(words.length / 2),
         what: stage.moment === 'rain' ? beasts[0]?.kind || 'kids' : undefined,
       };
+    // Where kids fall out of the sky, a rabbit problem falls out of it too.
+    const problem = !moment && skyTown && beasts.find(({ kind }) => new RegExp(`\\b${kind} problem\\b`, 'i').test(told));
+    if (problem) moment = { kind: 'rain', at: Math.max(0, words.length - 1), what: problem.kind };
     if (moment?.kind === 'rain' && !moment.what) {
       const what = /\brain(?:ed|ing|s)\s+(.+?)(\s+(for|until|all|in|on|from)\b|[.,!?]|$)/i.exec(told)?.[1] || '';
       moment.what =
@@ -924,6 +968,11 @@ export function readStory({ scenes = [], cast = {} }) {
               : 'kids');
       moment.striped = /stripes/i.test(what);
     }
+    // "The mayor yelled, "Stop doing that!" Then the mayor did it." He does what everybody else did a moment ago.
+    const { deed } = memory;
+    if (!moment && star && !quotes.length && deed && i - deed.i < 6 && /\b(did|does) (it|that|the same)\b/i.test(told))
+      moment = { kind: deed.kind, at: words.length - 1 };
+    if (moment?.kind === 'six-seven') memory.deed = { kind: 'six-seven', i };
     if (moonTalks) moment = { kind: 'moon', at: quotes[0].from, says: { from: quotes[0].from, to: quotes.at(-1).to } };
     else if (moment?.kind === 'bump') moment.crowd = /\b(each other|one another|every(body|one))\b/i.test(told);
     else if (moment?.kind === 'moon') moment.on = /\bthe moon (came|comes) (on|out|back)\b/i.test(told);
@@ -1012,6 +1061,14 @@ export function readStory({ scenes = [], cast = {} }) {
         of: 'kevin',
       };
     const chase = moment?.kind === 'chase' || moment?.kind === 'wall' ? { by: 'kevin', of: animal || other, ...memory.chase } : null;
+    // Whoever is chased runs through the wedding, or else whoever was running just now.
+    if (moment?.kind === 'wedding') {
+      const fast = (id) => isPerson(id) || ['dog', 'cat', 'cow', 'rabbit'].includes(id);
+      const runs = [memory.chase?.of, memory.chase?.by, memory.subject, 'kevin'].find(fast);
+      if (runs === 'mayor' || memory.goose?.mayor) moment = null; // he is the groom
+      else Object.assign(moment, { by: runs, many: memory.they?.kind === runs && memory.they.many });
+      star = runs;
+    }
     if (chase && !star) star = chase.by === 'kevin' || chase.of === 'kevin' ? 'kevin' : chase.by;
 
     // "We looked at the doctor." is a picture of the doctor.
@@ -1030,15 +1087,21 @@ export function readStory({ scenes = [], cast = {} }) {
         count: 12,
         do: /nobody/i.test(loud[0]) ? 'shake-head' : verb?.act.do || 'stand',
         go: verb?.act.go,
+        away: AWAY.test(told), // "Everybody goes in." Their backs are what we see.
         feel: verb?.act.feel || 'calm',
         none: /nobody/i.test(loud[0]),
       };
+    // "So I took them all home." That is everybody who fell out of the sky a moment ago.
+    if (!crowd && /\bthem all\b/i.test(told) && !quotes.length && !moment && !beasts.length && i - (memory.folk ?? -99) < 12) {
+      crowd = { count: 12, do: act.go ? act.do : 'stand', go: act.go, feel: 'happy' };
+      star = star || 'kevin';
+    }
     if (crowd && FOR_ALL.test(told) && !moment) {
       const gift = stock?.way === 'small' ? stock : PLAIN.has(item) ? null : item;
       if (gift) Object.assign(crowd, { do: 'present', feel: 'happy', hold: gift, gift: true }); // and everybody gets one
     }
     if (crowd) {
-      crowd.young = YOUNG.test(told) || (known.size > 3 && !loud);
+      crowd.young = YOUNG.test(told) || (known.size > 3 && !loud) || (!loud && !stage.crowd);
       crowd.sons = /\bsons\b/i.test(told);
     }
     // After hard words the picture is of whoever heard them.
@@ -1048,7 +1111,8 @@ export function readStory({ scenes = [], cast = {} }) {
       const same = byName && scene.part && !scene.aside && !quotes.length && isPerson(memory.subject) && !(other && pronoun);
       if (same && !heard && !act.do && memory.did?.do && /^(in|on|at|under|behind|inside|outside|next to|near)\b/i.test(told))
         Object.assign(act, memory.did, act.feel && { feel: act.feel });
-      const theirs = byName && !quotes.length && isPerson(memory.subject) && /\b(his|her)\b/i.test(told); // "The dream was about his car."
+      // "The dream was about his car." "His tail moved."
+      const theirs = !quotes.length && isPerson(memory.subject) && (byName ? /\b(his|her)\b/i : /^(?:(?:and|but|so|then) )?(?:his|her) /i).test(told);
       star = scene.aside ? teller : heard || (other && pronoun ? other : same || theirs ? memory.subject : 'kevin');
     }
     // Whoever is asleep stays asleep until somebody says something else: "Cars drive around him."
@@ -1106,6 +1170,7 @@ export function readStory({ scenes = [], cast = {} }) {
       memory.facing = back.who;
       memory.at[back.who] = i;
     }
+    if (moment?.kind === 'rain' && moment.what === 'kids') memory.folk = i;
     const group = beasts.find((b) => b.many || b.kind === 'stairs');
     if (group) memory.they = { ...group, i };
     else if (loud) memory.they = null;

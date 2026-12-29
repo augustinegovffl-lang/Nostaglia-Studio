@@ -41,6 +41,9 @@ def answer(prompt, text):
         asked = re.findall(r"^([A-Z][a-z]+): ", prompt.split("with a few words each:")[1], re.M)
         said = {"Who": "two sisters", "Want": "to build a fort", "Problem": "the rain", "Change": "the fort stands", "Bored": "none"}
         return "\n".join(f"{name}: {said.get(name, 'they build a fort')}" for name in asked)
+    if "You direct the actor" in prompt:  # how every line of a town story is said
+        count = len(re.findall(r"^\d+\. ", prompt.split("The new story:")[1], re.M))
+        return "\n".join(f"{i + 1}. {['calm, as if normal', 'dry', 'whispering'][i % 3]}" for i in range(count))
     if "Is it a story about what was asked for" in prompt:  # "about" in the answer: "yes" or "no"
         return (read(text) or {}).get("about", "no")
     if "You correct single lines" in prompt:  # "mend" in the answer: what it writes instead of the faulty ones

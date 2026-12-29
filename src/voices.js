@@ -5,10 +5,11 @@
 // settings of a mode means: the one that fits.
 import fs from 'node:fs';
 import path from 'node:path';
+import { delivery } from './delivery.js';
 import { canPerform, changeKey, elevenStatus, ownVoices, perform, sampleOf, seanHere } from './elevenlabs.js';
 import { dataDir, readJson, writeJson } from './storage.js';
 import { fingerprint } from './storyboard.js';
-import { listVoices, NARRATOR } from './voice.js';
+import { heightOf, listVoices, NARRATOR, speakLines } from './voice.js';
 
 // The voices that ElevenLabs promises to keep, with its own words for them. Its older ones (Will, Jessica, Brian and so on) stop on
 // 31 December 2026: https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices, read on 28 December 2026.
@@ -73,7 +74,12 @@ export const narratorVoice = () => voiceOf('gaming');
 
 // The voice that speaks in a video right now: the chosen one, or a free one that stepped in. project.spare: { voice, why }.
 export const voiceNow = ({ options, spare }) => (isEleven(options.voice) && spare ? spare.voice : options.voice);
-export const spareVoice = async () => (await listVoices())[0]?.name ?? '';
+// The free one that steps in. The town keeps the voice that was chosen for it by ear, and the others get the best ones, see voice.js.
+const STEPS_IN = { town: NARRATOR, cartoon: 'Bella (free)', cinematic: 'Heart (free)', pov: 'Michael (free)', gaming: 'Michael (free)', custom: 'Heart (free)' };
+export async function spareVoice(kind, here) {
+  const names = (here ?? await listVoices()).map((v) => v.name);
+  return [saved().free?.[kind], STEPS_IN[kind], names[0]].find((name) => names.includes(name)) ?? '';
+}
 export const whyNot = (status = elevenStatus()) => (status.onlyHere ? '"Only on this Mac" is switched on' : 'ElevenLabs is not connected yet');
 
 // ---------- For the page ----------
@@ -81,21 +87,24 @@ const asChoice = ({ id, name, like }) => ({ name: MARK + id, label: like ? `${na
 // Everything that can be chosen, and the one that fits each mode.
 export async function voiceChoices() {
   const seen = new Set();
-  const here = (await listVoices()).map((v) => ({ ...v, label: v.name === NARRATOR ? 'Town narrator, the older free voice' : v.label, from: 'Free, on this Mac' }));
+  const here = (await listVoices()).map((v) => ({ ...v, label: free(v), from: 'Free, on this Mac' }));
   return {
     voices: [...known().filter((v) => !seen.has(v.id) && seen.add(v.id)).map(asChoice), ...here],
     fitting: Object.fromEntries([...Object.keys(VOICED), 'scenes'].map((kind) => [kind, voiceFor(kind)])),
   };
 }
-export function voiceStatus() {
+const free = ({ name, label }) => (name === NARRATOR ? 'Town narrator, the older free voice' : label);
+export async function voiceStatus() {
   const { chosen } = saved();
+  const here = await listVoices();
+  const spare = await Promise.all(Object.keys(VOICED).map((kind) => spareVoice(kind, here)));
   return {
     ...elevenStatus(),
     sean: !!seanHere(),
-    kinds: Object.entries(VOICED).map(([id, { name, line }]) => {
+    kinds: Object.entries(VOICED).map(([id, { name, line }], n) => {
       const now = voiceOf(id);
       const others = [...fitting(id), ...saved().own, ...(chosen[id] ? [chosen[id]] : [])];
-      return { id, name, line, now: now.id, choices: others.filter((v, i) => others.findIndex((o) => o.id === v.id) === i).map((v) => ({ id: v.id, name: v.name, like: byId(v.id).like ?? '' })) };
+      return { id, name, line, now: now.id, choices: others.filter((v, i) => others.findIndex((o) => o.id === v.id) === i).map((v) => ({ id: v.id, name: v.name, like: byId(v.id).like ?? '' })), free: spare[n], frees: here.map((v) => ({ id: v.name, name: free(v) })) };
     }),
   };
 }
@@ -103,9 +112,11 @@ export async function changeVoices({ key, kind, voice, refresh }) {
   if (key !== undefined) await changeKey({ key });
   if (kind !== undefined) {
     if (!Object.hasOwn(VOICED, kind)) throw fail(404, 'There is no such kind of video.');
-    const now = voiceStatus().kinds.find((k) => k.id === kind).choices.find((v) => v.id === voice);
-    if (!now) throw fail(404, 'That voice is not in the list any more.');
-    writeJson(file(), { ...saved(), chosen: { ...saved().chosen, [kind]: { id: now.id, name: now.name } } });
+    const { choices, frees } = (await voiceStatus()).kinds.find((k) => k.id === kind);
+    const now = choices.find((v) => v.id === voice);
+    if (now) writeJson(file(), { ...saved(), chosen: { ...saved().chosen, [kind]: { id: now.id, name: now.name } } });
+    else if (frees.some((v) => v.id === voice)) writeJson(file(), { ...saved(), free: { ...saved().free, [kind]: voice } });
+    else throw fail(404, 'That voice is not in the list any more.');
   }
   // What somebody added to their own voices on the ElevenLabs website can be chosen here too.
   if ((key || refresh) && canPerform()) {
@@ -120,11 +131,26 @@ export async function changeVoices({ key, kind, voice, refresh }) {
 const LONGEST = 160; // letters
 export const heard = (name) => path.join(dataDir(), 'voices', path.basename(name));
 // The free sample of a voice, or the voice saying a line, which uses a few credits. The same line is never paid for twice.
-export async function listenTo({ id, line = '', lively = 0.6 }) {
-  const voice = byId(id);
+// kind: the kind of video, for a free voice, which sounds there as it does here.
+export async function listenTo({ id, line = '', lively = 0.6, kind }) {
   const text = String(line).replace(/\s+/g, ' ').trim().slice(0, LONGEST);
+  if ((await listVoices()).some((v) => v.name === id)) return listenHere(id, text, kind);
+  const voice = byId(id);
   const target = heard(`${fingerprint('heard 1', id, text)}.mp3`);
   if (!text) await sampleOf(voice, target);
   else if (!fs.existsSync(target)) await perform(text, target, () => {}, voice, { lively });
+  return path.basename(target);
+}
+async function listenHere(id, text, kind) {
+  const quick = ['town', 'cartoon'].includes(kind);
+  const pitch = heightOf(id, quick ? 1.4 : 1); // as high as these videos are at first
+  const target = heard(`${fingerprint('here 1', id, text, pitch, quick)}.mp3`);
+  if (!fs.existsSync(target)) {
+    const workDir = `${target}-work`;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const pieces = kind === 'town' ? delivery({ text }, { at: 0, count: 12, magic: null, pitch }) : [{ text, pitch, speed: 1, gain: 0, pause: 0, swing: 0, lift: 0 }];
+    await speakLines([{ pieces, target }], { voice: id, pitch, story: quick, workDir });
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
   return path.basename(target);
 }
