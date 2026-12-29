@@ -18,7 +18,7 @@ import { findingsIn, opening } from './findings.js';
 import { canInspect, fileOf, lookAtFile, plannedFor } from './gather.js';
 import { heardLines, judgeStory } from './judge.js';
 import { PARTS, rulesFor } from './rules.js';
-import { asYou, BANDS, scoreOf, USUAL_LIMITS } from './score.js';
+import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
@@ -87,7 +87,7 @@ export function workOut(id) {
   const e = { ...evidence, opinion: opinionOf(row.project, row.file), script: scriptIn(evidence) };
   const findings = findingsIn(e, { story });
   const score = scoreOf(e, findings, { story, weights: weightsOf(row.mode), limits: limitsOf() });
-  edit('inspections', id, { report: { evidence, story, took, findings, score }, earned: score.points, possible: score.of, percent: score.percent, band: score.band, critical: score.stops.length });
+  edit('inspections', id, { report: { evidence, story, took, findings, score }, earned: score.points, possible: score.of, percent: score.of < limitsOf().enough ? null : score.percent, band: score.band, critical: score.stops.length });
   return inspectionOf(id);
 }
 // After somebody said something about a video or a scene of it.
@@ -103,10 +103,10 @@ export function describeInspection(row, { whole = true } = {}) {
   const { evidence, findings, score, story, took } = row.report;
   const usual = howFar(row.mode);
   const brief = {
-    id: row.id, at: row.at, project: store.getProject(row.project) ? row.project : null, file: row.file, url: urlOf(row), title: row.title, mode: row.mode, points: score.points, of: score.of, percent: score.percent, sure: score.sure,
+    id: row.id, at: row.at, project: store.getProject(row.project) ? row.project : null, file: row.file, url: urlOf(row), title: row.title, mode: row.mode, points: score.points, of: score.of, percent: row.percent, sure: score.sure,
     band: { id: score.band, ...BANDS[score.band] }, stops: score.stops, parts: score.parts.map(({ id, name, most, points, of }) => ({ id, name, most, points, of })),
     // Somebody's own numbers were usually lower or higher than those of the app. That only counts when there are a few of them.
-    asYou: usual.enough ? asYou(score.percent, usual) : null, ratings: usual.ratings, said: saidAbout(row.project, row.file), old: row.by_rules !== RULES,
+    asYou: usual.enough ? asYou(row.percent, usual) : null, ratings: usual.ratings, said: saidAbout(row.project, row.file), old: row.by_rules !== RULES,
   };
   if (!whole) return brief;
   return {
@@ -122,4 +122,4 @@ function urlOf(row) {
   const film = (project?.exports ?? []).find((x) => x.file === row.file);
   return film ? film.url ?? `/files/${row.project}/exports/${path.basename(row.file)}` : null;
 }
-export { CHECKS, PARTS, isForEyes };
+export { CHECKS, inWords, PARTS, isForEyes };

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { mayGoOnline, onlyHere, staysHere } from './alone.js';
+import { itTook, mayGoOnline, onlyHere, staysHere } from './alone.js';
 import { dataDir, readJson, writeJson } from './storage.js';
 
 export const MODEL = 'eleven_v4';
@@ -145,6 +145,7 @@ async function order({ key, text, target, notes, voice, lively }, signal) {
   const { audio_base64: sound, alignment } = await res.json();
   if (!sound) throw problem('ElevenLabs sent no sound');
   const credits = Number(res.headers.get('character-cost')) || text.length;
+  itTook({ credits });
   writeJson(creditsFile(), { ...readJson(creditsFile(), {}), left: left - credits });
   const made = { ...alignment, credits };
   if (!fs.existsSync(path.dirname(target))) return made; // the video was deleted meanwhile

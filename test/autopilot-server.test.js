@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
+import { fakeEleven, KEY } from './fake-eleven.js';
 
 const dir = sandbox();
 process.env.NOSTALGIA_PILOT_MS = '20';
@@ -20,6 +21,8 @@ const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { pretend } = await import('../src/autopilot/guard.js');
 const { quiet } = await import('../src/autopilot/engine.js');
+const { setSetting } = await import('../src/autopilot/db.js');
+const { workOutAgain } = await import('../src/inspect/index.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal', used: 9 * 2 ** 30, total: 24 * 2 ** 30 });
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => { server.once('listening', r); });
@@ -78,7 +81,7 @@ test('Copilot asks after the idea, the story and the pictures, a no sends it bac
   now = await until((n) => n.done.length);
   await call('PUT', '/autopilot/on', { on: false });
   await quiet();
-  assert.deepEqual([now.done[0].state, now.done[0].project, now.done[0].percent > 0], ['done', id, true]);
+  assert.deepEqual([now.done[0].state, now.done[0].project], ['done', id]);
   now = await pilot();
   assert.deepEqual(now.needs.filter((n) => n.what === 'judge').map((n) => n.project), [id]);
   video = id;
@@ -88,8 +91,12 @@ test('the report says what was checked and by whom, and what somebody says goes 
   const { report, team, mend, ...more } = await call('GET', `/projects/${video}/inspect`);
   assert.ok(report, JSON.stringify(more));
   assert.equal(report.groups.flatMap((g) => g.all).length, 32);
-  assert.ok(report.of < 100 && report.percent > 0 && report.points <= report.of, 'points only for what was looked at');
-  assert.deepEqual([team.length, mend], [13, true]);
+  assert.deepEqual([team.length, mend], [13, 0], 'nothing in it can be put right by making a scene again');
+  // Without the listener and the judge too little can be checked, and then there is no number for the whole and nothing in the history.
+  assert.ok(report.of > 10 && report.of < 55 && report.points <= report.of && report.percent === null, `${report.points} of ${report.of}`);
+  assert.deepEqual([report.band.id, (await call('GET', '/autopilot/videos')).history.length, (await pilot()).done[0].percent], ['open', 0, null]);
+  setSetting('limits', { enough: 20 });
+  workOutAgain(video);
   assert.equal((await call('GET', `/autopilot/inspections/${report.id}`)).id, report.id);
   const told = await call('PUT', `/projects/${video}/feedback`, { liked: false, rating: 4, words: 'It has no plot', parts: { hook: true, story: false } });
   assert.deepEqual([told.report.said.liked, told.report.said.rating, told.report.said.words, told.report.said.parts], [false, 4, 'It has no plot', { hook: true, story: false }]);
@@ -120,10 +127,35 @@ test('an experiment from the page: its versions are not in the list of videos, a
   assert.deepEqual([x.state, x.told, x.picked, x.versions.length, x.versions.every((v) => v.url && v.percent === null)], ['done', false, null, 2, true]);
   assert.deepEqual(Object.values(await call('GET', '/projects')).filter((p) => p.id).map((p) => p.id), [video]);
   const chosen = await call('PUT', `/lab/${begun.id}`, { choose: x.versions[1].id, words: 'Calmer' });
-  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0], [true, 'B', true]);
+  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 55], [true, 'B', true, true]);
   assert.equal((await call('GET', '/lab')).experiments.length, 1);
   assert.equal((await call('PUT', `/lab/${begun.id}`, {})).status, 400);
+  // The one that somebody likes becomes a video like every other, and the rest stay in the lab.
+  const kept = await call('PUT', `/lab/${begun.id}`, { keep: x.versions[1].id });
+  assert.deepEqual(kept.versions.map((v) => v.taken), [false, true]);
+  const listed = Object.values(await call('GET', '/projects')).filter((p) => p.id);
+  assert.deepEqual(listed.map((p) => [p.id, p.title]).sort(), [[video, 'The Last Runner'], [x.versions[1].project, 'The Last Runner']].sort());
+  assert.equal((await call('PUT', `/lab/${begun.id}`, { keep: 'nothing' })).status, 404);
   assert.equal((await call('POST', '/lab', { mode: 'cartoon', variable: 'structure' })).status, 409);
+});
+
+test('the voice of a plan speaks only in what somebody starts with it, whatever the Autopilot itself may use', async () => {
+  const eleven = await fakeEleven(dir);
+  await call('PUT', '/voices', { key: KEY });
+  const { budget, settings } = await pilot();
+  assert.deepEqual([budget.voice.ready, budget.voice.names.cartoon, budget.voice.left, settings.voice], [true, 'Jade', 100000, false]);
+  const voiceIn = async (query) => (await call('GET', `/lab/variables?mode=cartoon${query}`)).variables.find((v) => v.id === 'voice').not;
+  assert.match(await voiceIn(''), /only one voice/);
+  assert.equal(await voiceIn('&voice=1'), null, 'its other voices can be compared then');
+  await call('PUT', '/autopilot/settings', { mode: 'manual' });
+  const make = async (more) => { const before = (await pilot()).done.length; await call('POST', '/autopilot/jobs', { mode: 'cartoon', idea: IDEAS[2], ...more }); const now = await until((n) => n.done.length > before); await quiet(); return call('GET', `/projects/${now.done[0].project}`); };
+  const [free, spoken] = [await make({}), await make({ voice: true })];
+  assert.equal(eleven.asked.length, 1, 'only the second one asked for it');
+  assert.ok(free.spare && !free.voiceCredits && !spoken.spare && spoken.voiceCredits > 0, JSON.stringify([free.spare, free.voiceCredits, spoken.spare, spoken.voiceCredits]));
+  assert.equal((await pilot()).budget.credits, spoken.voiceCredits);
+  await call('PUT', '/voices', { key: '' });
+  await call('PUT', '/autopilot/settings', { mode: 'copilot' });
+  eleven.close();
 });
 
 test('the emergency stop ends everything at once, and a person can go on where it was', async () => {

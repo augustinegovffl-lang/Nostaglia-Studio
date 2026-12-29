@@ -1,0 +1,58 @@
+// What the pages of the Autopilot, the AI Lab and the report of a video have in common.
+import { el } from './dom.js';
+
+export const hint = (text, more = {}) => el('p', { class: 'hint', textContent: text, ...more });
+export const button = (textContent, onclick, more = {}) => el('button', { type: 'button', textContent, onclick, ...more });
+export const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+export const long = (s) => (s < 50 ? 'less than a minute' : s < 90 ? 'about a minute' : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${(s / 3600).toFixed(1).replace('.0', '')} hours`);
+export const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+export const gb = (bytes) => `${Math.round(bytes / 2 ** 30)} GB`;
+// "2:14 AM" today, and "Dec 28, 2:14 AM" before that.
+export function when(at) {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
+}
+export const badge = (text, kind = '') => el('span', { class: `badge ${kind}`, textContent: text });
+
+// A part of a page that is only drawn again when something in it has changed. So no button goes away under somebody's finger, and nothing
+// that they are writing is lost.
+export function part(props, draw) {
+  const node = el('section', props);
+  let was;
+  return { node, show(...data) { const now = JSON.stringify(data) ?? ''; if (now !== was) { was = now; const made = [].concat(draw(...data) ?? []).filter(Boolean); node.replaceChildren(...made); node.hidden = !made.length; } }, forget() { was = undefined; } };
+}
+
+// Which voice speaks: the one of somebody's own ElevenLabs plan that fits this kind of video, or the free one of this Mac. The page always says
+// which one it is and what it takes, before anybody presses anything. plan: { ready, left, names }. versions: how many have to be spoken.
+const CREDITS = 18; // for a second of a video, with the directions for the voice
+export const creditsFor = (seconds, versions = 1) => Math.ceil((seconds * versions * CREDITS) / 50) * 50;
+export const voiceWords = (plan, mode, on, credits) => (!plan.ready ? 'The free voice of this Mac speaks. For a better one, connect ElevenLabs under "Voices".' : on ? `${plan.names[mode]} from your ElevenLabs plan speaks. That takes about ${credits} of the credits it includes${plan.left ? ` (${plan.left.toLocaleString('en-US')} left)` : ''}, and no money.` : 'The free voice of this Mac speaks. It uses no credits.');
+export const voiceChips = (plan, mode, on, set) => (plan.ready ? el('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Who speaks' }, [[true, `Voice: ${plan.names[mode]}`], [false, 'Free voice']].map(([value, text]) => button(text, () => set(value), { class: 'chip', 'aria-pressed': String(on === value) }))) : null);
+
+// The steps of a job as one thin line, with the name of the one that is worked on.
+export function track(steps, at) {
+  const done = steps.filter((s) => s.state === 'done').length;
+  const now = at ?? Math.min(steps.length, done + 1);
+  return el('div', { class: 'track' }, [
+    el('div', { class: 'track-line', role: 'img', 'aria-label': `Step ${now} of ${steps.length}: ${steps[now - 1]?.name ?? 'done'}` }, steps.map((s) => el('span', { class: s.state, title: `${s.name}: ${{ done: 'done', working: 'now', asking: 'waits for you', failed: 'did not work', waiting: 'later' }[s.state] ?? ''}` }))),
+    el('p', { class: 'hint', textContent: done === steps.length ? 'All steps are done' : `Step ${now} of ${steps.length}: ${steps[now - 1].name}` }),
+  ]);
+}
+
+// A name, a bar and a number in one row. Everything stands under each other, so the bars can be compared. open: how much of the whole
+// nobody could look at, which is drawn as a gap with a frame and never as lost points.
+export function meters(rows, { label = '' } = {}) {
+  return el('div', { class: 'meters', role: 'table', 'aria-label': label }, rows.map(({ name, share, open = 0, text, title = '' }) => el('div', { class: 'meter', role: 'row', title }, [
+    el('span', { role: 'cell', textContent: name }),
+    el('span', { class: 'bar', role: 'presentation' }, [el('i', { style: `width: ${(share * 100).toFixed(1)}%` }), ...(open > 0.005 ? [el('u', { style: `width: ${(open * 100).toFixed(1)}%` })] : [])]),
+    el('span', { class: 'figure', role: 'cell', textContent: text }),
+  ])));
+}
+
+// Plays the videos in a box together, from the beginning, or stops all of them.
+export function together(box) {
+  const all = [...box.querySelectorAll('video')];
+  const go = all.some((v) => v.paused || v.ended);
+  for (const v of all) if (go) { v.currentTime = 0; v.play().catch(() => {}); } else v.pause();
+}

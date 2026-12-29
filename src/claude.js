@@ -5,7 +5,7 @@
 // What is sent to Anthropic is the text of the question: the idea, the settings, and lines of stories that were liked before.
 import fs from 'node:fs';
 import path from 'node:path';
-import { mayGoOnline, onlyHere, staysHere } from './alone.js';
+import { itTook, mayGoOnline, onlyHere, staysHere } from './alone.js';
 import { dataDir, readJson, writeJson } from './storage.js';
 
 export const MODEL = 'claude-opus-5-6';
@@ -109,6 +109,7 @@ export function claudeFor(script, onStop = () => {}) {
   function note(usd, atMost = false) {
     spent += usd;
     writeJson(spendingFile(), [...spending(), { script, usd, ...(atMost && { atMost }), at: new Date().toISOString() }].slice(-2000));
+    itTook({ dollars: usd });
   }
   // Letters are counted as if every two were a token, which is more than they ever are in English.
   const roomFor = (system, user) => {

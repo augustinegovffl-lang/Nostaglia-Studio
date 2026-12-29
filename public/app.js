@@ -15,6 +15,9 @@ import { creditsLeft, voicesWindow } from './voices-page.js';
 import { queueList } from './queue-page.js';
 import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
+import { autopilotWindow } from './autopilot-page.js';
+import { labWindow } from './lab-page.js';
+import { reportWindow } from './report-page.js';
 import { scriptWindow } from './script-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
@@ -323,6 +326,15 @@ const openTests = () => testsWindow($('#tests'), {
   open: safely(openProject),
 });
 for (const id of ['#tests-open', '#tests-go']) $(id).addEventListener('click', openTests);
+// The Autopilot and the AI Lab open each other, but only one of them is open at a time.
+const openLab = (at = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at }); };
+const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(openProject), lab: openLab }); };
+// What the inspector says about the video that is open.
+const openReport = () => { const at = base(); reportWindow($('#inspection'), { title: project.title, load: () => api(`${at}/inspect`), act: (what) => api(`${at}/${what}`, { method: 'POST', body: {} }), say: (body) => api(`${at}/feedback`, { method: 'PUT', body }) }); };
+$('#pilot-open').addEventListener('click', openPilot);
+$('#lab-open').addEventListener('click', () => openLab());
+// What a video that the Autopilot made is like now is only known to the server.
+$('#pilot').addEventListener('close', safely(loadProjects));
 // As long as somebody who has made videos before has not seen the tests, the page says that they are ready. The sizes that this Mac has
 // proved it can film can be chosen for every video.
 async function offerTests() {
@@ -1080,6 +1092,7 @@ function renderFilm(video, full) {
       el('p', { class: 'hint', textContent: isOwn() ? 'Is a word wrong? Fix it below.' : small ? 'It is small and a bit rough on purpose, so you can judge the story quickly. The full video is sharp and smooth.' : earlier ? 'You can still watch it and save it.' : project.oneTake ? 'Want something different? Film any part again below.' : 'Want something different? Change any shot below.' }),
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
+      ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: '32 checks and up to 100 points, for what can be checked' })])]),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),
@@ -1662,6 +1675,7 @@ async function refreshStatus() {
   const status = await api('/api/status');
   ({ engine, runs, left, looking } = status);
   $('#only-here').checked = status.onlyHere;
+  showPilot(status.pilot);
   showQueue();
   version ??= status.version;
   if (status.version !== version) loadNew();
@@ -1670,6 +1684,14 @@ async function refreshStatus() {
   $('#engine').classList.toggle('bad', !engine.ready);
   $('#missing').hidden = engine.ready;
   $('#missing').textContent = engine.ready ? '' : engine.ready3d ? `Town and 3D videos work. For the other looks this computer still misses ${engine.missing.join(', ')}.` : `Videos can't be made yet. Missing on this computer: ${engine.missing.join(', ')}.`;
+}
+
+// The button of the Autopilot says when it is on, and when something waits for an answer.
+function showPilot(pilot) {
+  const text = pilot?.waits ? `Autopilot (${pilot.waits})` : 'Autopilot';
+  if ($('#pilot-open').textContent !== text) $('#pilot-open').textContent = text;
+  $('#pilot-open').className = `quiet${pilot?.emergency ? ' stopped' : pilot?.working || pilot?.on ? ' running' : ''}`;
+  $('#pilot-open').title = pilot?.emergency ? 'Emergency stop' : pilot?.working ? `At work on "${pilot.working}"` : pilot?.waits ? 'Something waits for you' : 'Makes, checks and repairs videos by itself, only on this Mac';
 }
 
 // Only drawn again when something in it changed, so a button never goes away under somebody's finger.
@@ -1687,6 +1709,7 @@ function showQueue() {
     ...now,
     time: (seconds) => duration(seconds).toLowerCase(),
     open: safely(openProject),
+    pilot: openPilot,
     act: then((change) => api('/api/queue', { method: 'POST', body: change })),
     stop: then((id) => api(`/api/projects/${id}/stop`, { method: 'POST', body: {} })),
   });

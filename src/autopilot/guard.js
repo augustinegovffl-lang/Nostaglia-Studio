@@ -113,6 +113,9 @@ export const madeToday = (at) => (isThere() ? one("SELECT count(*) AS n FROM job
 export const spentThisMonth = (at) => (isThere() ? one('SELECT coalesce(sum(dollars), 0) AS dollars, coalesce(sum(credits), 0) AS credits FROM usage WHERE at >= ?', startOf('month', at)) : { dollars: 0, credits: 0 });
 
 // What a job may ask for, see alone.js. As long as nobody allowed it, nothing that costs money or credits.
+// What one job may use. free: somebody wants it to use only what is free, whatever the settings allow. voice: somebody has started this one
+// with the voice of their ElevenLabs plan, whose credits are paid for already (elevenlabs.js stops before they run out).
+export const limitsFor = ({ free = false, voice = false } = {}) => limitsNow({ ...settings(), ...(free && { dollars: 0, claude: false, voice: false }), ...(voice && { voice: true }) });
 export function limitsNow({ dollars, claude, voice } = settings()) {
   const room = claude && dollars - spentThisMonth().dollars >= claudeStatus().mostUsd;
   return {

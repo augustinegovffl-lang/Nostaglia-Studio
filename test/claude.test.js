@@ -178,6 +178,20 @@ test('the next story learns from what was liked and disliked, in the same mode o
   assert.doesNotMatch(fort.messages[0].content, /Seagull/);
 });
 
+test('inside of work that nobody watches Claude needs a yes, and says at once what it took', async () => {
+  const { withLimits } = await import('../src/alone.js');
+  const { claudeFor } = await import('../src/claude.js');
+  const took = [];
+  const ask = (but) => withLimits({ why: 'the Autopilot only uses what is free', but, took: (cost) => took.push(cost) }, () => claudeFor('one').ask({ system: 'You write.', user: 'A storm at sea' }));
+  asked.length = 0;
+  await assert.rejects(ask([]), /only uses what is free/);
+  assert.equal(asked.length, 0);
+  answers.push(story(6));
+  await ask(['claude']);
+  assert.equal(took.length, 1);
+  near(took[0].dollars, ONE);
+});
+
 test('"Only on this Mac" keeps Claude out, and the key stays', async () => {
   await call('PUT', '/api/only-here', { on: true });
   const { body } = await call('GET', '/api/writer');

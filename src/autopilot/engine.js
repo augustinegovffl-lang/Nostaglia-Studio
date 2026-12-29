@@ -9,7 +9,7 @@ import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
 import { TRIES } from '../tries.js';
 import { add, all, canRemember, change, close, edit, isThere, newId, note, now, one, setSetting, setting, together, used } from './db.js';
-import { limitsNow, macNow, madeToday, settings, whyWait } from './guard.js';
+import { limitsFor, macNow, madeToday, settings, whyWait } from './guard.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const every = () => Number(process.env.NOSTALGIA_PILOT_MS ?? 15000);
@@ -174,10 +174,13 @@ function leave(me, err) {
   const tries = (step ? stepOf(id, step)?.tries ?? 0 : 0) + 1;
   if (step) setStep(id, step, { state: 'failed', tries, error: err.message, ended: now() });
   const { retries } = settings();
-  const again = !err.final && tries <= retries;
+  // What is paid for is asked for a second time at most. After that a person decides whether more of it is spent.
+  const paid = step && all('SELECT DISTINCT step FROM usage WHERE job = ? AND step LIKE ?', id, `paid/${step}/%`).length > 1;
+  const again = !err.final && !paid && tries <= retries;
   const minutes = WAITS[Math.min(tries, WAITS.length) - 1];
-  edit('jobs', id, again ? { state: 'waiting', error: err.message, later: new Date(Date.now() + minutes * minute()).toISOString(), note: `Tries again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}` } : { state: 'failed', error: err.message, note: null, ended: now() });
-  note(again ? `"${job.title}", ${stepName(job)}: ${err.message} It tries again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.` : `"${job.title}" stopped at "${stepName(job)}": ${err.message}`, { job: id, level: again ? 'warn' : 'bad' });
+  const what = paid && !err.final ? `${err.message} A paid service was asked twice for it, so nothing more is spent before you say so.` : err.message;
+  edit('jobs', id, again ? { state: 'waiting', error: err.message, later: new Date(Date.now() + minutes * minute()).toISOString(), note: `Tries again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}` } : { state: 'failed', error: what, note: null, ended: now() });
+  note(again ? `"${job.title}", ${stepName(job)}: ${err.message} It tries again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.` : `"${job.title}" stopped at "${stepName(job)}": ${what}`, { job: id, level: again ? 'warn' : 'bad' });
 }
 // While something is being made, the limits are still looked at. What is reached then ends the work after the clip that is being made.
 function watchOver(me, began, before) {
@@ -218,16 +221,15 @@ async function doStep(me, step) {
     ended = true;
   } finally {
     const mac = await memory();
-    if (!closing) used({ job: me.id, step: `${jobOf(me.id)?.kind}/${step.id}${ended ? '' : ' (not finished)'}`, seconds: (workClock() - began) / 1000, memory: mac?.most ?? null, swap: mac?.swapMost ?? null, ...me.cost });
-    me.cost = null;
+    if (!closing) used({ job: me.id, step: `${jobOf(me.id)?.kind}/${step.id}${ended ? '' : ' (not finished)'}`, seconds: (workClock() - began) / 1000, memory: mac?.most ?? null, swap: mac?.swapMost ?? null });
   }
 }
 
 // ---------- What a step can do ----------
 function handsOf(me, step) {
   const check = () => { if (me.halt) throw me.halt; };
-  // Somebody may want one job to use only what is free, whatever the settings allow.
-  const limits = () => limitsNow(jobOf(me.id)?.wants.free ? { dollars: 0, claude: false, voice: false } : undefined);
+  // What a paid service took is written down at once, so it also counts when the app falls over a second later.
+  const limits = () => ({ ...limitsFor(jobOf(me.id)?.wants), took: (cost) => used({ job: me.id, step: `paid/${me.step}/${stepOf(me.id, me.step)?.tries ?? 0}`, seconds: 0, ...cost }) });
   // Whatever comes back from the line of runs, a stop there is no error here.
   const orHalt = async (work) => {
     try {
@@ -253,8 +255,6 @@ function handsOf(me, step) {
     turns: (name = step.id) => turnsOf(me.id, name),
     // by: 'person' or 'step', when only one of the two counts.
     wishes: (name = step.id, by = null) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name && (!by || w.by === by)).map((w) => w.text),
-    limits,
-    cost: ({ dollars = 0, credits = 0 }) => { me.cost = { dollars: (me.cost?.dollars ?? 0) + dollars, credits: (me.cost?.credits ?? 0) + credits }; },
     // Has a video worked on. Somebody else may still be busy with it.
     async run(projectId, job) {
       while (activeRun(projectId)) { check(); await new Promise((r) => { setTimeout(r, Math.min(400, every())); }); }

@@ -22,7 +22,7 @@ import { kindOf, voiceFor } from '../voices.js';
 import { withWriter } from '../writer.js';
 import { writerModelDir } from '../local.js';
 import { CHECKS } from '../inspect/catalogue.js';
-import { inspectionOf } from '../inspect/index.js';
+import { inspectionOf, inWords } from '../inspect/index.js';
 import { prefers, WHOLE } from '../inspect/judge.js';
 import { BANDS } from '../inspect/score.js';
 import { register } from './engine.js';
@@ -254,7 +254,7 @@ const finish = {
     if (sure.length && !me.job.wants.idea && !['top', 'small'].includes(last.band) && me.canGoBack('story')) me.back('story', sure.flatMap((f) => f.items.map((i) => i.text)).join(' '));
     const { name } = inspectionBand(last.band);
     const open = row.report.score.open?.length ?? 0;
-    me.note(`${last.percent === null ? 'Too little could be checked to give points.' : `${Math.round(last.percent)} of 100 points for what was checked.`} ${name}.${last.stuck.length ? ` ${last.stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(last.stuck.map(String))} ${last.stuck.length === 1 ? 'waits' : 'wait'} for you.` : ''}`, { level: last.stops ? 'warn' : 'good' });
+    me.note(`${inWords(row)}. ${name}.${last.stuck.length ? ` ${last.stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(last.stuck.map(String))} ${last.stuck.length === 1 ? 'waits' : 'wait'} for you.` : ''}`, { level: last.stops ? 'warn' : 'good' });
     me.set({ result: { ...last, weak: weak.map((f) => ({ id: f.id, name: CHECKS[f.id].name, text: f.items[0]?.text ?? '', sure: f.sure })), open, idea: projectOf(me).idea } });
     return { band: last.band };
   },

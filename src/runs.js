@@ -176,7 +176,7 @@ export async function runFor(projectId, job) {
   return outcome(run);
 }
 function outcome(run) {
-  if (run.status === 'failed') throw Object.assign(new Error(run.error), { failed: true });
+  if (run.status === 'failed') throw Object.assign(new Error(run.error), { failed: true, ...(run.final && { final: true }) }); // final: trying it again would not help
   if (run.status === 'stopped') throw Object.assign(new Error('It was stopped.'), { stopped: true });
   return run.gave;
 }
@@ -240,6 +240,7 @@ async function next() {
     if (run.status === 'failed') {
       console.error(err);
       run.error = err.message;
+      run.final = err.final === true;
     }
   }
   Object.assign(run, { kill: null, workingOn: null, secondsLeft: null, ...(run.status === 'queued' && { step: 'Goes on after your video', done: 0, total: 0 }) });

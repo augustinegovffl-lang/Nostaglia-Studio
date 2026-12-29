@@ -264,7 +264,21 @@ test('nothing can be spent inside of the work of the Autopilot, and what a perso
   assert.deepEqual(guard.limitsNow().but, []);
   assert.match(guard.limitsNow().why, /limit of the Autopilot for this month/);
   assert.equal((await inside(null)).claude, true);
+  // One job can be started with the voice of somebody's plan, and another one with nothing that is paid for.
+  assert.deepEqual([{}, { voice: true }, { free: true }, { free: true, voice: true }].map((wants) => guard.limitsFor(wants).but), [[], ['voice'], [], ['voice']]);
   guard.changeSettings({ claude: false, dollars: 0 });
+  // What a paid service says that it took counts for the month, also when the step after it doesn't work.
+  const before = guard.spentThisMonth();
+  let hopeless = true;
+  engine.register('pays', { name: 'Pays', steps: [{ id: 'one', name: 'One', does: (me) => me.think('Asking', () => { alone.itTook({ dollars: 0.12 }); alone.itTook({ credits: 40 }); throw hopeless ? me.final('It did not work.') : new Error('It did not work.'); }) }] });
+  const more = () => { const after = guard.spentThisMonth(); return [Math.round((after.dollars - before.dollars) * 100), after.credits - before.credits]; };
+  await stateIs(engine.addJob({ kind: 'pays', title: 'Pays' }), 'failed');
+  assert.deepEqual(more(), [12, 40]);
+  // An error is tried again up to three times, but what is paid for only once more.
+  hopeless = false;
+  const again = await stateIs(engine.addJob({ kind: 'pays', title: 'Pays again' }), 'failed');
+  assert.deepEqual(more(), [36, 120]);
+  assert.match(again.error, /asked twice.*before you say so/);
 });
 
 test('a damaged database is put aside, and the Autopilot goes on with a new one', async () => {

@@ -44,7 +44,8 @@ export function faultsOf(row) {
 export const seeFilm = (projectId, hands, more = {}) => async (like) => {
   const id = await inspectVideo(projectId, hands, { ...more, like: like?.id ?? null });
   const row = inspectionOf(id);
-  return { id, file: row.file, percent: row.percent, stops: row.critical, band: row.band, faults: faultsOf(row) };
+  // Here the points only have to tell two versions of the same video apart, so they also count when little could be checked.
+  return { id, file: row.file, percent: row.report.score.percent, stops: row.critical, band: row.band, faults: faultsOf(row) };
 };
 // Only the pictures, before anything is filmed. That takes much less time than a clip, and a clip can only be as good as its picture.
 export const seePictures = (projectId, hands) => async () => {

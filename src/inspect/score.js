@@ -107,6 +107,10 @@ export function scoreOf(e, f, { story = null, weights = null, limits = USUAL_LIM
   return { points, of, percent, band, stops, sure: of ? round(parts.reduce((n, p) => n + (p.sure ?? 0) * p.of, 0) / of, 100) : null, parts, open: parts.filter((p) => !p.of).map((p) => p.name) };
 }
 
+// The points in a few words. While most of the video was not looked at there is no number for the whole: "28 of the 30 points that could be
+// checked" is no 93 of 100. possible: how many points could be checked. percent: null when that is too little.
+export const inWords = ({ percent, possible }) => (percent === null ? `Only ${Math.round(possible ?? 0)} of 100 points could be checked, too few for a number` : `${Math.round(percent)} of 100 points for what was checked`);
+
 // ---------- What a person thinks next to what the app thinks ----------
 // pairs: [{ app, you }], both from 0 to 100, of the same videos. The average difference is pulled towards zero while there are only a few,
 // because two opinions prove nothing yet.

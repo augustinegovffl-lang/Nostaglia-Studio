@@ -3,13 +3,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claudeStatus } from '../claude.js';
-import { elevenStatus } from '../elevenlabs.js';
+import { canPerform, elevenStatus } from '../elevenlabs.js';
 import { RULES } from '../inspect/index.js';
 import { BANDS, USUAL_LIMITS } from '../inspect/score.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { list } from '../production/words.js';
 import * as store from '../storage.js';
+import { voiceOf } from '../voices.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
 import { agreement, howFar } from './feedback.js';
@@ -120,6 +121,9 @@ async function macSoon() {
   if (Date.now() - mac.at > 4000) mac = { at: Date.now(), now: await macNow() };
   return mac.now;
 }
+// Whether there is a voice of somebody's own ElevenLabs plan, how many credits it has left, and which voice fits each kind of video.
+export const planVoice = () => { const ready = canPerform(); return { ready, left: ready ? elevenStatus().credits?.left ?? null : null, names: ready ? Object.fromEntries(Object.keys(CAN_MAKE).map((id) => [id, voiceOf(id).name])) : {} }; };
+const lookOf = (id) => { const row = one('SELECT percent, band FROM inspections WHERE id = ?', id); return { percent: row?.percent ?? null, band: BANDS[row?.band]?.name ?? null }; };
 const LIVE = "('working', 'asking', 'waiting', 'paused', 'failed')";
 export async function describeAutopilot() {
   const modes = Object.entries(MODES).map(([id, m]) => ({ id, name: m.name, about: m.about, locked: m.locked === true }));
@@ -133,10 +137,10 @@ export async function describeAutopilot() {
   const biggest = there ? one('SELECT max(memory) AS memory FROM (SELECT memory FROM usage ORDER BY id DESC LIMIT 60)').memory : null;
   return {
     can: true, modes, settings: now, ...engine.describeEngine(), made: madeToday(), jobs: live.map(describeJob), needs: there ? needs(live) : [],
-    done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, percent: j.result?.percent ?? null, band: BANDS[j.result?.band]?.name ?? null })) : [],
+    done: there ? all("SELECT * FROM jobs WHERE state IN ('done', 'stopped') ORDER BY ended DESC LIMIT 12").map((j) => ({ id: j.id, kind: j.kind, kindName: engine.nameOfKind(j.kind), title: j.title, state: j.state, origin: j.origin, ended: j.ended, worked: Math.round(j.worked), project: j.project && store.getProject(j.project) ? j.project : null, experiment: j.experiment, ...(j.result?.inspection ? lookOf(j.result.inspection) : { percent: null, band: null }) })) : [],
     events: there ? all('SELECT e.id, e.at, e.level, e.text, e.job, j.title FROM events e LEFT JOIN jobs j ON j.id = e.job ORDER BY e.id DESC LIMIT 80') : [],
     mac: { ...await macSoon(), biggest }, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: CAN_MAKE[id].page === true })),
-    budget: { dollars: spent.dollars, most: now.claude ? now.dollars : 0, credits: Math.round(spent.credits), plan: eleven.credits, claude: { ready: claude.hasKey, each: claude.usualUsd, most: claude.mostUsd }, voice: { ready: eleven.ready }, onlyHere: claude.onlyHere },
+    budget: { dollars: spent.dollars, most: now.claude ? now.dollars : 0, credits: Math.round(spent.credits), plan: eleven.credits, claude: { ready: claude.hasKey, each: claude.usualUsd, most: claude.mostUsd }, voice: planVoice(), onlyHere: claude.onlyHere },
   };
 }
 // The few words about it that stand beside the list of videos, asked for every two seconds.
@@ -153,7 +157,8 @@ export function describeVideos() {
     const project = store.getProject(v.project);
     const film = project.exports.find((x) => x.file === v.file);
     const row = v.inspection ? one('SELECT band, by_rules FROM inspections WHERE id = ?', v.inspection) : null;
-    return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, url: film.url, seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
+    const picture = project.scenes?.[0] && currentPicture(project, project.scenes[0])?.file;
+    return { ...v, modeName: nameOf(v.mode), from: project.from ?? null, url: film.url, picture: urlOf(v.project, picture), seconds: film.durationSec, band: row ? { id: row.band, name: BANDS[row.band].name } : null, old: !!row && row.by_rules !== RULES, begun: !!project.later?.length };
   });
   return { videos, history: history(RULES).map((h) => ({ ...h, modeName: nameOf(h.mode) })), good: USUAL_LIMITS.small ?? 80, changed: beforeAndAfter() };
 }

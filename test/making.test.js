@@ -24,12 +24,13 @@ const { changeSettings, pretend, settings } = await import('../src/autopilot/gua
 const { ownIdeas, rankIdeas, readIdeas } = await import('../src/autopilot/ideas.js');
 const { nextVideo, onlyBeginning, putRestBack, whyNotStory } = await import('../src/autopilot/making.js');
 const { describeTeam, TEAM } = await import('../src/autopilot/team.js');
+await import('../src/autopilot/index.js'); // says what comes next when nothing waits
 const { inspectionOf } = await import('../src/inspect/index.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 test.after(() => comfy.close());
 const job = async (id, states = ['done', 'failed', 'stopped', 'paused', 'asking']) => { for (;;) { const j = one('SELECT * FROM jobs WHERE id = ?', id); if (states.includes(j.state)) { await quiet(); return j; } await new Promise((r) => { setTimeout(r, 20); }); } };
 const told = (id) => all('SELECT text FROM events WHERE job = ? ORDER BY id', id).map((e) => e.text);
-const until = async (what) => { while (!what()) await new Promise((r) => { setTimeout(r, 10); }); };
+const until = async (what) => { const end = Date.now() + 60000; while (!what()) { assert.ok(Date.now() < end, 'it stands still'); await new Promise((r) => { setTimeout(r, 10); }); } };
 const otto = { who: 'snail', looks: 'green, yellow shell', where: 'middle', size: 'large' };
 
 test('ideas that can not be filmed, were made before or belong to somebody else are left out, and the rest is compared in both orders', async () => {
@@ -66,7 +67,7 @@ test('the Autopilot thinks up an idea, writes, paints, films, checks and sums it
   assert.deepEqual([p.scenes.length, p.later.length > 0, p.scenes.reduce((n, s) => n + s.durationSec, 0) <= 12], [2, true, true]);
   assert.ok(p.exports[0].film && made.result.file === p.exports[0].file);
   const row = inspectionOf(made.result.inspection);
-  assert.deepEqual([made.result.percent, made.result.band], [row.percent, row.band]);
+  assert.deepEqual([made.result.percent, made.result.band, row.percent], [row.report.score.percent, row.band, null], 'too little could be checked for a number that counts');
   assert.equal(p.verdict, undefined);
   assert.ok(!Object.values(p.review ?? {}).some((r) => r.state === 'kept'), 'nobody has kept anything');
   // Nothing that costs anything was asked, and the day is over after one.

@@ -186,7 +186,7 @@ export function report(at = new Date()) {
   const lines = [
     done.length ? `${many(done.length, 'video was', 'videos were')} finished: ${done.map((j) => `"${j.title}"`).join(', ')}.` : 'No video was finished.',
     best && `The strongest one got ${Math.round(best.percent)} of 100${best.critical ? ', but it does not pass, because of a mistake that no points make up for' : ''}: "${best.title}".`,
-    fixes.length && `${many(fixes.length, 'scene was', 'scenes were')} made again. ${good === fixes.length ? 'All of them got better.' : `${good} got better, and for the other${fixes.length - good === 1 ? '' : 's'} the version from before stayed.`}`,
+    fixes.length && `${many(fixes.length, 'scene was', 'scenes were')} made again. ${fixes.length === 1 ? (good ? 'It got better.' : 'It did not get better, so the version from before stayed.') : good === fixes.length ? 'All of them got better.' : `${good} got better, and for the other${fixes.length - good === 1 ? '' : 's'} the version from before stayed.`}`,
     stuck.length && `${many(stuck.length, 'scene is', 'scenes are')} put aside for you: ${stuck.map((s) => `scene ${s.n} of "${s.title}"`).join(', ')}.`,
     failed.length && `${many(failed.length, 'job')} did not work: ${failed.map((j) => `"${j.title}" (${j.error})`).join(', ')}`,
     tests.length && `${many(tests.length, 'experiment was', 'experiments were')} finished.${differ.length ? ` ${many(differ.length, 'time')} you chose another version than the app.` : ''}`,

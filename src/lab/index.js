@@ -13,13 +13,13 @@
 // app that were wrong count less the next time.
 import { add, all, change, edit, isThere, newId, note, now, one } from '../autopilot/db.js';
 import { addJob, register, stepsOf } from '../autopilot/engine.js';
-import { limitsNow, TEST_SECONDS } from '../autopilot/guard.js';
+import { limitsFor, TEST_SECONDS } from '../autopilot/guard.js';
 import { CAN_MAKE } from '../autopilot/guard.js';
 import { projectOf, research, ideas, ideaOk, story, storyOk, weakStory } from '../autopilot/making.js';
 import { faultsOf, mend, seeFilm, seePictures, settle } from '../autopilot/mend.js';
 import { canPerform } from '../elevenlabs.js';
 import { CHECKS } from '../inspect/catalogue.js';
-import { inspectionOf, inspectVideo } from '../inspect/index.js';
+import { inspectionOf, inspectVideo, inWords } from '../inspect/index.js';
 import { BANDS } from '../inspect/score.js';
 import { writerModelDir } from '../local.js';
 import { currentPicture } from '../media.js';
@@ -43,8 +43,8 @@ const versionsOf = (id) => all('SELECT * FROM versions WHERE experiment = ? ORDE
 const mine = (me) => rowOf(me.job.experiment);
 
 // ---------- What can be varied right now ----------
-async function around(project, mode) {
-  const { but } = limitsNow();
+async function around(project, mode, wants) {
+  const { but } = limitsFor(wants);
   const paid = but.includes('voice') && canPerform();
   const kind = project ? kindOf(project) : mode;
   const [{ voices }, spare] = [await voiceChoices(), await spareVoice()];
@@ -56,8 +56,8 @@ async function around(project, mode) {
   const speaks = can.find((v) => v.voice === now) ?? (now && (paid || !isEleven(now)) ? { name: nameOf(now), voice: now } : can.find((v) => v.voice === spare));
   return { gemma: !!writerModelDir(), acts: paid && (project ? isEleven(now) : true), voices: [speaks, ...can.filter((v) => v !== speaks)].filter(Boolean), looks: modeOf(mode)?.looks ?? [] };
 }
-export async function variablesFor({ mode, project = null }) {
-  const more = await around(project, mode);
+export async function variablesFor({ mode, project = null, voice = false }) {
+  const more = await around(project, mode, { voice });
   return Object.entries(VARIABLES).map(([id, { name, about, part }]) => ({ id, name, about, part, not: whyNotVary(id, project, more) }));
 }
 
@@ -69,7 +69,7 @@ export async function startExperiment(wants, { origin = 'person' } = {}) {
   const mode = from ? modeIn(from) : wants.mode;
   if (!from && !Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
   if (from && !from.scenes?.length) throw fail('This video has no scenes yet.');
-  const why = whyNotVary(variable, from, await around(from, mode));
+  const why = whyNotVary(variable, from, await around(from, mode, wants));
   if (why) throw fail(why, 409);
   const id = newId();
   const { name } = VARIABLES[variable];
@@ -137,7 +137,7 @@ const versions = {
     if (versionsOf(x.id).length) return { many: versionsOf(x.id).length };
     const project = projectOf(me);
     const variable = VARIABLES[x.variable];
-    const more = await around(project, modeIn(project));
+    const more = await around(project, modeIn(project), me.job.wants);
     const why = whyNotVary(x.variable, project, more);
     if (why) throw me.final(why);
     const choices = variable.writes
@@ -150,7 +150,7 @@ const versions = {
       const copy = copyOf(project, { title: `${x.title}, version ${LETTERS[i]}`, change: what, lab: { experiment: x.id, letter: LETTERS[i] } });
       add('versions', { id: newId(), experiment: x.id, letter: LETTERS[i], label, change: { ...what, differs: differences(project, copy) }, project: copy.id });
     }
-    edit('experiments', x.id, { story: { title: project.title, idea: project.idea, lines: project.scenes.map((s) => s.narration) } });
+    edit('experiments', x.id, { story: { title: store.getProject(x.wants.base ?? '')?.title ?? project.title, idea: project.idea, lines: project.scenes.map((s) => s.narration) } });
     return { many: some.length };
   },
 };
@@ -196,10 +196,11 @@ const look = {
       me.say(`Looking at version ${v.letter}`);
       const id = await inspectVideo(v.project, me, { file: v.file, job: me.job.id, experiment: x.id, like });
       like ??= id;
-      const { report, percent } = inspectionOf(id);
+      const row = inspectionOf(id);
+      const { report } = row;
       const weak = Object.values(report.findings).filter((f) => f.state === 'found').map((f) => ({ id: f.id, name: CHECKS[f.id].name, text: f.items[0]?.text ?? '', sure: f.sure, at: f.items.map((i) => i.n).filter(Boolean) }));
       edit('versions', v.id, { inspection: id, weak });
-      me.note(`Version ${v.letter}: ${percent === null ? 'too little could be checked to give points' : `${Math.round(percent)} of 100 points for what was checked`}${weak.length ? `, and ${weak.length === 1 ? 'one thing' : `${weak.length} things`} to look at: ${list(weak.map((w) => w.name.toLowerCase()))}` : ''}.`);
+      me.note(`Version ${v.letter}: ${inWords(row).toLowerCase()}${weak.length ? `, and ${weak.length === 1 ? 'one thing' : `${weak.length} things`} to look at: ${list(weak.map((w) => w.name.toLowerCase()))}` : ''}.`);
     }
     return { looked: all4.length };
   },
@@ -235,7 +236,7 @@ const tidy = {
     if (v) {
       change('UPDATE versions SET kept = (id = ?) WHERE experiment = ?', v.id, x.id);
       const row = inspectionOf(v.inspection);
-      const first = { id: row.id, file: row.file, percent: row.percent, stops: row.critical, band: row.band, faults: faultsOf(row) };
+      const first = { id: row.id, file: row.file, percent: row.report.score.percent, stops: row.critical, band: row.band, faults: faultsOf(row) };
       const see = seeFilm(v.project, me, { job: me.job.id, experiment: x.id });
       const after = await mend(v.project, me, { see, first, most: Math.min(3, me.job.wants.tries ?? 3), job: me.job.id });
       if (after.rounds) { const final = await settle(v.project, me, { see, last: after, first }); repaired = { file: final.file, percent: final.percent, before: first.percent, stuck: after.stuck }; }
@@ -272,6 +273,19 @@ export function showChoice(id) {
   return describeExperiment(id);
 }
 
+// Takes a version over into somebody's own videos, where it can be opened, changed and made longer. In its experiment it stays as well.
+export function keepVersion(id, version) {
+  const x = rowOf(id);
+  const v = versionsOf(id).find((o) => o.id === version);
+  const project = v && store.getProject(v.project);
+  if (!project) throw fail('This version is not there any more.', 404);
+  if (project.from === 'lab') {
+    store.saveProject({ ...project, from: 'autopilot', title: x.story?.title ?? project.title });
+    note(`Version ${v.letter} of "${x.title}" is one of your videos now.`, { level: 'good' });
+  }
+  return describeExperiment(id);
+}
+
 // ---------- For the page ----------
 const urlOf = (v) => { const film = store.getProject(v.project)?.exports?.find((e) => e.file === v.file); return film?.url ?? null; };
 export function describeExperiment(id, { whole = true } = {}) {
@@ -288,7 +302,7 @@ export function describeExperiment(id, { whole = true } = {}) {
     ...base, story: x.story, wants: x.wants, steps: job ? stepsFor(job) : [], sure: told ? x.sure : null, reasons: told ? x.reasons?.reasons ?? [] : null, points: told ? x.reasons?.points ?? {} : null,
     versions: there.map((v) => {
       const row = told && v.inspection ? inspectionOf(v.inspection) : null;
-      return { id: v.id, letter: v.letter, label: v.label, differs: v.change.differs ?? [], project: store.getProject(v.project) ? v.project : null, url: v.file ? urlOf(v) : null, error: v.error, kept: told && !!v.kept, weak: told ? v.weak ?? [] : null, inspection: told ? v.inspection : null, percent: row?.percent ?? null, band: row && { id: row.band, ...BANDS[row.band] } };
+      return { id: v.id, letter: v.letter, label: v.label, differs: v.change.differs ?? [], project: store.getProject(v.project) ? v.project : null, taken: (store.getProject(v.project)?.from ?? 'lab') !== 'lab', url: v.file ? urlOf(v) : null, error: v.error, kept: told && !!v.kept, weak: told ? v.weak ?? [] : null, inspection: told ? v.inspection : null, percent: row?.percent ?? null, points: row?.report.score.points ?? null, of: row?.report.score.of ?? null, band: row && { id: row.band, ...BANDS[row.band] } };
     }),
     votes: told ? all("SELECT aspect, by_whom, first, second, chose, sure, why FROM comparisons WHERE experiment = ? AND by_whom <> 'you' ORDER BY id", id).map((v) => ({ aspect: aspectName(v.aspect), by: v.by_whom, first: letter(v.first), second: letter(v.second), chose: letter(v.chose), sure: v.sure, why: v.why })) : null,
   };
