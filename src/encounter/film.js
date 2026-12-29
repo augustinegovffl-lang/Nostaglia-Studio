@@ -23,7 +23,7 @@ import { heroOf } from '../library.js';
 import { mediaDir } from '../media.js';
 import { inOneTake } from '../one-take.js';
 import { partNamed } from '../parts.js';
-import { smoothClip } from '../smooth.js';
+import { canSmooth, smoothClip } from '../smooth.js';
 import { fingerprint } from '../storyboard.js';
 import { seedFor } from '../take.js';
 import { TRIES } from '../tries.js';
@@ -340,6 +340,30 @@ async function layPictures({ look, tell, draw, check }) {
   for (const { f } of all.slice(KEEP.laid)) for (const old of [f, f.replace(/^laid/, 'moving')]) fs.rmSync(at(project, old), { force: true });
   return laid;
 }
+// Where everything was in the pictures around every one in between, so that those can be drawn from their neighbours, see ways.js. Only the
+// newest ones stay, because they are large, and can be drawn again at any time. Without them the pictures in between are guessed.
+async function waysOf({ look, draw, check }, key) {
+  if (!canSmooth()) return null;
+  const project = look();
+  const { plan, frames } = project.meeting.roughs[key];
+  const file = `ways-${key}.mkv`;
+  if (has(project, file)) return at(project, file);
+  for (const f of fs.readdirSync(mediaDir(project.id))) if (/^ways-/.test(f)) fs.rmSync(at(project, f), { force: true });
+  const part = at(project, `ways-making-${key}.mkv`);
+  const between = Array.from({ length: (frames - 1) * 2 }, (_, i) => Math.floor(i / 2) * SMOOTH + 1); // each of them twice: for the one before and for the one after it
+  try {
+    await draw({ encounter: plan, encounterKey: `${project.id} ${key}`, ...ROUGH, fps: 1, frames: between.length, mode: 'ways', png: true,
+      times: between.map((k) => k / (FPS * SMOOTH)), others: between.map((k, i) => (k + (i % 2 ? 1 : -1)) / (FPS * SMOOTH)) }, part, 'Looking where every point of the film goes', exactly);
+    fs.renameSync(part, at(project, file));
+    return at(project, file);
+  } catch (err) {
+    check(); // stopped by the person
+    console.error(err);
+    return null;
+  } finally {
+    fs.rmSync(part, { force: true });
+  }
+}
 // What the five pictures look like in motion, before anything is filmed.
 async function showMoving(tools) {
   const { look, tell, check } = tools;
@@ -348,11 +372,12 @@ async function showMoving(tools) {
   const { moving } = laidOf(project);
   if (has(project, moving)) return;
   const laid = await layPictures(tools);
+  const ways = await waysOf(tools, roughOf(project).key);
   check();
   tell('Making the movement smooth');
   const [even, part] = [`even-${moving}.mkv`, `making-${moving}`];
   try {
-    const smooth = await smoothClip(at(project, laid), at(project, even), { times: 2 }).catch((err) => { console.error(err); return null; });
+    const smooth = await smoothClip(at(project, laid), at(project, even), { times: SMOOTH, ways, exact: true }).catch((err) => { console.error(err); return null; });
     check();
     await run(FFMPEG(), [...quiet, '-i', at(project, smooth?.drawn && has(project, even) ? even : laid), '-an', '-vf', `scale=out_color_matrix=bt709:out_range=tv:${EXACT},format=yuv420p`, ...await videoCodec('master'), ...COLOUR_TAGS, '-movflags', '+faststart', at(project, part)], { timeoutMs: 600000 });
     fs.renameSync(at(project, part), at(project, moving));
@@ -389,6 +414,7 @@ export async function filmMeeting({ look, tell, draw, bring, follow, save, speak
   const way = WAYS[take.way];
   if (way.addon) await bring(way.addon);
   const guide = await guideFor({ look, tell, draw, save, take, check });
+  const ways = await waysOf({ look, draw, check }, take.rough); // the page may be closed when it comes to that
   project = look();
   const me = meetingOf(project);
   const { frames } = project.meeting.roughs[take.rough];
@@ -434,7 +460,7 @@ export async function filmMeeting({ look, tell, draw, bring, follow, save, speak
   check();
   tell('Making the movement smooth');
   const even = `even-${take.id}.mkv`;
-  const smooth = await smoothClip(at(project, raw), at(project, even), { times: 2 }).catch((err) => { console.error(err); return null; });
+  const smooth = await smoothClip(at(project, raw), at(project, even), { times: SMOOTH, ways, exact: !pieces.length }).catch((err) => { console.error(err); return null; });
   check();
   const drawn = !!smooth?.drawn && has(project, even);
   keep((t) => Object.assign(t, { raw, smooth, fps: drawn ? FPS * 2 : FPS, clip: drawn ? even : raw }));

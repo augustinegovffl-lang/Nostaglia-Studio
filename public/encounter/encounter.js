@@ -8,9 +8,10 @@ import { EVENING, makeLand } from './land.js';
 import { CAR, makeCar } from './car.js';
 import { BELOW, GRIP, makeCan, SPOUT } from './can.js';
 import { HANDS, mixPose } from './hand.js';
-import { makePaint } from './paint.js';
+import { makePaint, stageOf } from './paint.js';
 import { Someone, planActs } from './someone.js';
 import { clamp, ease, mix, planLooks, planWalk, reachEase } from './walk.js';
+import { makeWays } from './ways.js';
 import { carAt } from './where.js';
 
 const RAD = Math.PI / 180;
@@ -309,13 +310,15 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
   };
   const ready = {};
   const pane = new THREE.MeshBasicMaterial({ color: 0x0000ff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const all = () => ({ r: film.renderer, scene, camera, put, land, clear, ...stageOf({ r: film.renderer, scene, owners, land }) });
   let paint = null; // the painted pictures, once they were brought
+  let ways = null;
 
-  // mode: 'picture', 'depth' (how far away everything is), 'who' (whose it is), 'parts' (what it is made of) or 'painted' (what the painted
-  // pictures have more than the stage, laid onto everything, see paint.js).
+  // mode: 'picture', 'depth' (how far away everything is), 'who' (whose it is), 'parts' (what it is made of), 'painted' (what the painted
+  // pictures have more than the stage, laid onto everything, see paint.js) or 'ways' (where everything was at the moment other, see ways.js).
   // glass: false leaves the panes out. The picture model paints a pane that it sees as a white board, and an open frame as clear glass.
   // from: another camera, { from: [x, y, z], to: [x, y, z] }, for looking at it from outside.
-  function draw(t, { mode = 'picture', passes = 8, shutter = 1 / 72, from, to, fov, withGrass = true, focus, glass = true } = {}) {
+  function draw(t, { mode = 'picture', passes = 8, shutter = 1 / 72, from, to, fov, withGrass = true, focus, glass = true, other } = {}) {
     if (from) {
       outside.position.set(...from);
       outside.lookAt(...(to || [0, 1, 0]));
@@ -332,6 +335,7 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
       return canvas;
     }
     if (mode === 'painted') { paint.draw(t); return canvas; }
+    if (mode === 'ways') { (ways ??= makeWays(all()))(t, other); return canvas; }
     put(t);
     const r = film.renderer;
     const [sky, fog, shadows] = [land.dome.visible, scene.fog, r.shadowMap.enabled];
@@ -374,7 +378,7 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
     draw,
     // pictures: [{ at: seconds, url }], what leftOver in src/encounter/grade.js made of the paintings. They have to be there before 'painted'.
     async bring(pictures) {
-      paint ??= makePaint({ r: film.renderer, scene, camera, put, owners, land, clear });
+      paint ??= makePaint(all());
       await paint.bring(pictures);
     },
     // What is where at a moment, for sound, tests and the memory of the scene.

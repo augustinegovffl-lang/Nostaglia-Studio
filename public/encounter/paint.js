@@ -141,22 +141,13 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, brow = fals
   };
 };
 
-// r: the renderer. put(t) brings everything to where it is at a moment. owners: [[object, whose it is]], with 'land' for what never moves.
-export function makePaint({ r, scene, camera, put, owners, land, clear }) {
-  let keys = [];
-  let was = new Map(); // where every point of a mesh was at the moment of each painting
-  let dressed = new Map(); // the geometry of a mesh with these places
-  let materials = null;
-  let look = new Map(); // how eyes, lids and lips were at the moment of each painting
-  let faces = new Map(); // and their materials
-  let mine = new Map(); // those of the viewer's own hands and legs
-  let body = {}; // how far away everything is with the viewer's own body and with eyes, brows and lips, which nothing but these has to know
-  const uniforms = {};
-
+// What has to be known of a stage to draw it in another way. owners: [[object, whose it is]], with 'land' for what never moves.
+export function stageOf({ r, scene, owners, land }) {
   const meshesOf = () => owners.flatMap(([o, name]) => { const list = []; o.traverse((m) => { if (m.isMesh) list.push([m, name]); }); return list; });
   // Whoever sits in the car belongs to himself, so the owners go from the outside to the inside.
   const whose = () => new Map(meshesOf());
   const isThere = (o) => !o || (o.visible && isThere(o.parent));
+  // Without sky, haze and shadows. work gets a way to change something of the stage, and all of it is as before afterwards.
   const only = (work) => {
     const [sky, fog, shadows] = [land.dome.visible, scene.fog, r.shadowMap.enabled];
     const back = [];
@@ -172,6 +163,20 @@ export function makePaint({ r, scene, camera, put, owners, land, clear }) {
       land.dome.visible = sky;
     }
   };
+  return { whose, isThere, only };
+}
+
+// r: the renderer. put(t) brings everything to where it is at a moment. The rest is what stageOf knows.
+export function makePaint({ r, scene, camera, put, land, clear, whose, isThere, only }) {
+  let keys = [];
+  let was = new Map(); // where every point of a mesh was at the moment of each painting
+  let dressed = new Map(); // the geometry of a mesh with these places
+  let materials = null;
+  let look = new Map(); // how eyes, lids and lips were at the moment of each painting
+  let faces = new Map(); // and their materials
+  let mine = new Map(); // those of the viewer's own hands and legs
+  let body = {}; // how far away everything is with the viewer's own body and with eyes, brows and lips, which nothing but these has to know
+  const uniforms = {};
 
   // How much every point of a surface faces the eyes, from 0 to 1, as the fourth number of its place. Smooth over ribs and folds.
   function facingOf(places, { index }, eye) {

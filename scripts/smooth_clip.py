@@ -4,18 +4,25 @@ from picture to picture, chooses the pictures that would come in even steps, and
 for exactly that. The chosen ones stay as they are, also the first and the last. On request it draws even more, so that the smooth clip has
 twice as many pictures a second, or so that the camera walks at an even pace.
 
+Something that swings past quickly, such as a hand near the camera, is too much for RIFE: it draws half hands. When the clip was filmed after
+a 3D stage, the stage can tell exactly where everything was, and then nothing has to be guessed.
+
 Reads JSON on stdin:
     clip, width, height, fps   the clip
     target  where the smooth one goes, without any loss and without sound. It is only written when something had to be drawn
     times   how many times as many pictures a second it gets, 1 by default
     walks   true when the camera walks up to something or away from it. The video model hardly moves at first and rushes at the end, so
             the clip is slowed down there and hurried on elsewhere, until it looks like somebody who walks. It stays as long as it is
+    ways    what a 3D stage told about it, { file, width, height }, or null: two pictures for every one in between, with where everything was
+            in the picture before it and in the one after it, see public/encounter/ways.js
+    exact   whether the clip was made out of that stage itself, so that everything in it is where the stage has it
     model   RIFE, or null to only count
     ffmpeg  what reads and writes the clips
 and prints JSON:
     moving    in how many of the pictures something moves
     repeated  how many of those come too early or too late, for example because they only repeat the one before
     drawn     how many were drawn
+    led       how many of those with the help of the stage
     uneven    how much the steps differ before and after that: 0 when all are alike, 2 when every second one is missing
     closer    how much larger everything has become since the first picture of the smooth clip, six times a second: 1 for no change, 2 for
               twice as large
@@ -37,6 +44,8 @@ if read.returncode:
     sys.exit(read.stderr.decode(errors="replace")[-600:] or "the clip could not be read")
 frames = np.frombuffer(read.stdout, np.uint8).reshape(-1, HEIGHT, WIDTH, 3)
 COUNT = len(frames)
+TIMES = job.get("times") or 1
+LONG = (COUNT - 1) * TIMES + 1
 
 # ---------- How everything moves ----------
 # How far each of about 2000 points moves from every picture to the next, in thousandths of the picture's width.
@@ -45,8 +54,14 @@ size = (round(WIDTH * SCALE), round(HEIGHT * SCALE))
 small = [cv2.cvtColor(cv2.resize(f, size, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY) for f in frames]
 flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
 EVERY = max(2, round(max(size) / 64))
-steps = np.array([flow.calc(a, b, None)[EVERY // 2::EVERY, EVERY // 2::EVERY] for a, b in zip(small, small[1:])], np.float32)
-steps = steps.reshape(COUNT - 1, -1, 2) * 1000 / size[0]
+
+
+def steps_in(pictures):
+    found = np.array([flow.calc(a, b, None)[EVERY // 2::EVERY, EVERY // 2::EVERY] for a, b in zip(pictures, pictures[1:])], np.float32)
+    return found.reshape(len(pictures) - 1, -1, 2) * 1000 / size[0]
+
+
+steps = steps_in(small)
 # Less than this nobody sees.
 SEEN = 1.5
 
@@ -55,12 +70,16 @@ def length(v):
     return np.linalg.norm(v, axis=-1)
 
 
+def much(steps):
+    fast = length(steps)
+    return (fast * (fast > SEEN)).sum(axis=1)
+
+
 # How much moves in each step, and around it.
-fast = length(steps)
-amount = (fast * (fast > SEEN)).sum(axis=1)
+amount = much(steps)
 usual = np.array([amount[max(0, i - 3):i + 4].mean() for i in range(COUNT - 1)])
 # Less than a point in thirty that just about moves is nothing that has to be even.
-LITTLE = SEEN * fast.shape[1] / 30
+LITTLE = SEEN * steps.shape[1] / 30
 moving = usual > LITTLE
 
 
@@ -143,22 +162,72 @@ def choose():
     return stay[::-1]
 
 
+# ---------- What the stage told ----------
+ways = job.get("ways") if TIMES == 2 and COUNT > 1 else None
+if ways:
+    # As large as the clip and cut to its shape: which point of theirs belongs to every point of the clip.
+    LARGER = max(WIDTH / ways["width"], HEIGHT / ways["height"])
+    across, down = (((np.arange(n) - (n - 1) / 2) / LARGER + (m - 1) / 2).round().astype(int).clip(0, m - 1) for n, m in ((WIDTH, ways["width"]), (HEIGHT, ways["height"])))
+
+
+def told():
+    """The pictures of the ways, one after the other."""
+    long = ways["width"] * ways["height"] * 3
+    with subprocess.Popen([*quiet, "-i", ways["file"], "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE) as film:
+        try:
+            while len(picture := film.stdout.read(long)) == long:
+                yield np.frombuffer(picture, np.uint8).reshape(ways["height"], ways["width"], 3)
+        finally:
+            film.kill()
+
+
+def way(colours):
+    """How far to the right and down everything was from where it is, in points of the clip, and whether it was to be seen."""
+    red, green, blue = np.moveaxis(colours.astype(np.int32), -1, 0)
+    seen = (red | green | blue) > 0
+    far = np.stack([red << 4 | green >> 4, (green & 15) << 8 | blue], axis=-1) - 2048
+    return (far * seen[..., None]).astype(np.float32) / 8 * LARGER, seen
+
+
+def not_standing():
+    """Where the stage tells how everything moves, uneven steps are meant like that: a hand swings, a head nods. Only pictures that stand still
+    while it goes on there don't stay."""
+    global ways
+    spots = np.ix_(down[EVERY // 2::EVERY * 2], across[EVERY // 2::EVERY * 2])
+    seen = [way(picture[spots]) for picture in told()]
+    if len(seen) != (COUNT - 1) * 2:
+        print(f"the stage told {len(seen)} pictures instead of {(COUNT - 1) * 2}", file=sys.stderr)
+        ways = None
+    if not ways or job.get("exact"):
+        return list(range(COUNT))
+    there = np.array([much(((b - a) * (one & other)[..., None]).reshape(1, -1, 2) * 1000 / WIDTH)[0] / one.size for (a, one), (b, other) in zip(seen[::2], seen[1::2])])
+    changed = np.array([cv2.absdiff(a, b).mean() for a, b in zip(small, small[1:])])
+    stay = [0]
+    for n in range(1, COUNT):
+        around = slice(max(0, n - 4), n + 3)
+        goes_on = there[n - 1] > max(SEEN / 30, there[around].mean() / 2)
+        if n == COUNT - 1 or n - stay[-1] >= MOST or not goes_on or changed[n - 1] > np.percentile(changed[around], 75) / 4:
+            stay.append(n)
+    return stay
+
+
 # The pairs of pictures that stay, with others in between that don't. When those are only a few in a whole clip, they are short rests, and
 # stay too. Movement that is about as even as that of a real camera, 0.2, is left alone.
 pairs = []
-if COUNT > 2 and moving.any() and unevenness(steps) > 0.3:
+if ways:
+    stay = not_standing()
+    pairs = [(a, b) for a, b in zip(stay, stay[1:]) if b - a > 1]
+elif COUNT > 2 and moving.any() and unevenness(steps) > 0.3:
     stay = choose()
     pairs = [(a, b) for a, b in zip(stay, stay[1:]) if b - a > 1 and moving[a:b].any()]
 repeated = sum(b - a - 1 for a, b in pairs)
-if repeated <= 3:
+if repeated <= 3 and not ways:
     pairs, repeated = [], 0
 
 even = steps.copy()
 for a, b in pairs:
     even[a:b] = steps[a:b].mean(axis=0)
 
-TIMES = job.get("times") or 1
-LONG = (COUNT - 1) * TIMES + 1
 gone = {n for a, b in pairs for n in range(a + 1, b)}
 rest = [n for n in range(COUNT) if n not in gone]
 
@@ -231,11 +300,46 @@ def is_ghost(image, before, after):
     return bool((have[clear] < want[clear] / 2).any())
 
 
-made = {}
-if between and job["model"]:
-    # RIFE works in steps of 64 pixels, so the edges are continued for as long as it takes.
-    high, wide = -HEIGHT % 64, -WIDTH % 64
-    shape = (HEIGHT + high, WIDTH + wide)
+# ---------- After the stage ----------
+whole = np.stack(np.meshgrid(np.arange(WIDTH), np.arange(HEIGHT)), axis=-1).astype(np.float32)
+
+
+def led(a, b, when, pictures):
+    """The picture in between, out of both neighbours, with everything moved to where the stage has it. What one of them can't show, because a
+    hand was in front of it, comes from the other. And where the clip doesn't follow the stage: there the two don't look alike."""
+    moved, sure = [], []
+    for n, colours in zip((a, b), pictures):
+        far, seen = way(colours[np.ix_(down, across)])
+        moved.append(cv2.remap(frames[n], whole + far, None, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(np.float32))
+        # Close to the edge of a hand there is a little of that hand on what is beside it.
+        sure.append((cv2.GaussianBlur(cv2.erode(seen.astype(np.float32), np.ones((5, 5))), (0, 0), 1) + 0.01) * seen)
+    one, other = sure[0] * (1 - when), sure[1] * when
+    known = one + other
+    image = (moved[0] * one[..., None] + moved[1] * other[..., None]) / np.maximum(known, 1e-6)[..., None]
+    # What neither of them shows, a thin line at an edge, looks like what is around it.
+    here, blank = (known > 0).astype(np.float32), known == 0
+    image *= here[..., None]
+    for wide in (1.2, 3, 8, 40):
+        if not blank.any():
+            break
+        around = cv2.GaussianBlur(here, (0, 0), wide)
+        near = blank & (around > 0.02)
+        image[near] = cv2.GaussianBlur(image * here[..., None], (0, 0), wide)[near] / around[near][..., None]
+        blank &= ~near
+    apart = cv2.GaussianBlur(cv2.resize(np.abs(moved[0] - moved[1]).mean(axis=2), size, interpolation=cv2.INTER_AREA), (5, 5), 0) > 18
+    return np.clip(image + 0.5, 0, 255).astype(np.uint8), apart & (cv2.resize(np.minimum(*sure), size, interpolation=cv2.INTER_AREA) > 0.5)
+
+
+# ---------- Drawing them ----------
+# RIFE works in steps of 64 pixels, so the edges are continued for as long as it takes.
+high, wide = -HEIGHT % 64, -WIDTH % 64
+shape = (HEIGHT + high, WIDTH + wide)
+
+
+def rife():
+    net = cv2.dnn.readNetFromONNX(job["model"])
+    net.setInput(np.stack(np.meshgrid(np.linspace(-1, 1, shape[1], dtype=np.float32), np.linspace(-1, 1, shape[0], dtype=np.float32)))[None], "grid")
+    net.setInput(np.array([2 / (shape[1] - 1), 2 / (shape[0] - 1)], np.float32).reshape(1, 2, 1, 1), "per")
 
     def draw(before, after, when):
         both = np.pad(np.concatenate([before, after], axis=2), ((0, high), (0, wide), (0, 0)), mode="edge")
@@ -244,18 +348,55 @@ if between and job["model"]:
         out = net.forward()[0].transpose(1, 2, 0)[:HEIGHT, :WIDTH]
         return (out.clip(0, 1) * 255 + 0.5).astype(np.uint8)
 
+    return draw
+
+
+# How much of a picture may go its own way, so that the stage still helps: with all of it, with the rest of it, and better than nothing.
+FOLLOWS, NEARLY, HARDLY = 0.005, 0.04, 0.12
+
+
+def in_between(draw):
+    """Every picture in between that can be drawn, and how many of them are where the stage has them."""
+    done, after = {}, 0
+    film, last = told() if ways else None, -1
+    for k, (a, b, when) in between.items():
+        image, off = None, 1
+        if ways and b == a + 1:
+            while last < a:
+                pictures = [next(film), next(film)]
+                last += 1
+            image, apart = led(a, b, when, pictures)
+            off = 0 if job.get("exact") else apart.mean()
+        elif not amount[a:b].any():
+            continue  # hardly anything moves, so the picture before does as well
+        if off > FOLLOWS:
+            alone = draw(frames[a], frames[b], when) if draw else None
+            if alone is not None and is_ghost(alone, a, b):
+                alone = None
+            if off > NEARLY:
+                image = alone if alone is not None or off > HARDLY else image
+            elif alone is not None:
+                share = cv2.GaussianBlur(cv2.dilate(apart.astype(np.float32), np.ones((9, 9))), (0, 0), 3)
+                share = cv2.resize(share, (WIDTH, HEIGHT), interpolation=cv2.INTER_LINEAR)[..., None]
+                image = (image * (1 - share) + alone * share + 0.5).astype(np.uint8)
+        if image is not None:
+            done[k] = image
+            after += int(off <= NEARLY)
+    if film:
+        film.close()
+    return done, after
+
+
+made, after = {}, 0
+if between:
     try:
-        net = cv2.dnn.readNetFromONNX(job["model"])
-        net.setInput(np.stack(np.meshgrid(np.linspace(-1, 1, shape[1], dtype=np.float32), np.linspace(-1, 1, shape[0], dtype=np.float32)))[None], "grid")
-        net.setInput(np.array([2 / (shape[1] - 1), 2 / (shape[0] - 1)], np.float32).reshape(1, 2, 1, 1), "per")
-        for k, (a, b, when) in between.items():
-            # Where hardly anything moves, the picture before does as well.
-            image = draw(frames[a], frames[b], when) if amount[a:b].any() else None
-            if image is not None and not is_ghost(image, a, b):
-                made[k] = image
+        if job["model"]:
+            made, after = in_between(rife())
     except cv2.error as err:  # OpenCV before version 5 can't do it
         print(err, file=sys.stderr)
-        made = {}
+    # What the stage told is enough for most of them.
+    if not made and ways:
+        made, after = in_between(None)
 
 if made:
     write = subprocess.Popen([*quiet, "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(job["fps"] * TIMES), "-i", "-",
@@ -267,5 +408,5 @@ if made:
         sys.exit("the smooth clip could not be written")
 
 closer = np.interp(filmed[::TIMES] if made else np.arange(COUNT), np.arange(COUNT), near)
-print(json.dumps({"moving": int(moving.sum()), "repeated": repeated, "drawn": len(made), "uneven": [round(unevenness(steps), 2), round(unevenness(even), 2)],
+print(json.dumps({"moving": int(moving.sum()), "repeated": repeated, "drawn": len(made), "led": after, "uneven": [round(unevenness(steps), 2), round(unevenness(even), 2)],
                   "closer": [round(float(v), 3) for v in closer[::max(1, round(job["fps"] / 6))]]}))
