@@ -116,6 +116,8 @@ test('every picture is told only what is in it, and Bill has stubble and no bear
     assert.equal(/character from image 2/.test(words), wantsHero(id), `${id} and his picture`);
     assert.equal(/sky/.test(words), id !== 'glance', `${id} and the sky`);
     assert.doesNotMatch(words, /\bcan\b/, `${id} and the can`);
+    assert.doesNotMatch(words, /glass|\bpane/i, `${id}: glass that is named becomes a white board`);
+    assert.equal(/smooth, clean red paint/.test(words), id !== 'glance', `${id} and the colour of the car`);
   }
   assert.doesNotMatch(paintWords(hill, me, 'know'), /image 2/, 'without a picture of the hero');
   // From far away nobody has a nose, or he is painted with a face as large as his door.
@@ -251,6 +253,21 @@ test('every picture gets the sky of the stage in the colours of the painting, wi
   near(colourAt(at('k-out.png'), 0, 0.1, 0.1), sky(0.1), 10, 'far up');
   near([...raw(at('k-out.png'), `crop=4:4:${w / 2}:${h * 0.4 - 7},scale=1:1:flags=area`).subarray(0, 3)], rgb('0x2040a0'), 6, 'the cap');
   near(colourAt(at('k-out.png'), 0, 0.1, 0.8), rgb(PAINTED.path), 4, 'the ground');
+});
+test('a pane that was painted as a white board becomes clear again, and a clear one stays as it was painted', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  const pane = (c, W, H) => `drawbox=${W * 0.05}:${H * 0.7}:${W * 0.2}:${H * 0.12}:${c}:fill`;
+  const draw = (name, colours, more, ...size) => { const a = layers(colours, ...size); ff(...a.slice(0, 5), `${a[5]},${more}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
+  draw('b-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, pane('0x3010ff', RW, RH), RW, RH); // the path, part 1, behind glass
+  draw('b-stage.png', STAGE, 'null', w, h);
+  for (const [glass, wanted, say] of [['0xe8e8f0', PAINTED.path, 'the board is gone'], ['0x605048', '0x605048', 'a little shine stays']]) {
+    draw('b-painted.png', PAINTED, pane(glass, w, h), w, h);
+    await match({ flat: at('b-flat.mkv'), width: w, height: h, pictures: [{ frame: 0, stage: at('b-stage.png'), painted: at('b-painted.png'), target: at('b-out.png') }] });
+    near(colourAt(at('b-out.png'), 0, 0.15, 0.76), rgb(wanted), 6, say);
+    near([...raw(at('b-out.png'), `crop=2:40:${w * 0.05 - 2}:${h * 0.74},scale=1:1:flags=area`).subarray(0, 3)], rgb(PAINTED.path), 6, `${say}, nothing of it beside the pane`);
+    near(colourAt(at('b-out.png'), 0, 0.5, 0.5), rgb(PAINTED.car), 4, 'the car stays as it is');
+  }
 });
 test('a picture that shows another view is told from one that kept it', async () => {
   const at = (n) => path.join(dir, n);

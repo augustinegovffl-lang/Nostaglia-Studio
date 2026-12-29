@@ -292,6 +292,29 @@ function openSky(part, width, height) {
   const [ground, things] = [(p) => p !== SKY && p <= GROUND, (p) => p > GROUND].map((is, i) => soften(Float32Array.from(part, (p) => (is(p) ? 1 : 0)), width, height, i ? Math.round(width / 60) : 2));
   return Float32Array.from(part, (p, i) => (p === SKY ? Math.max(0, 1 - ground[i] * 2.2) * Math.max(0, 1 - things[i] * 6) : 0));
 }
+// Now and then the picture model paints the pane of a windscreen as a white board, although the stage leaves the pane out for it. Then what is
+// behind it is taken from the stage, in the colours of this painting: boardIn gives the table for that, or null when the pane is clear.
+const BOARD = 45; // so much brighter than what is behind it, from 0 to 255
+function boardIn({ stage, painted, flat }, size) {
+  let [n, more] = [0, 0];
+  for (let i = 2; i < flat.length; i += 3) if (flat[i] >= GLASS) n += 1;
+  if (n < 40) return null;
+  const table = tableAt(changesOf([{ frame: 0, stage, painted, flat }], size), 0);
+  const like = recolour(stage, flat, table, size.width);
+  for (let i = 0; i < flat.length; i += 3) if (flat[i + 2] >= GLASS) more += bright(painted, i) - bright(like, i);
+  return more / n > BOARD ? table : null;
+}
+function seeThrough(painted, stage, flat, table, { width, height }) {
+  // Softly, because the stage lays a fine noise over its pictures, and its colours get livelier here.
+  const calmer = new Uint8ClampedArray(stage.length);
+  for (let c = 0; c < 3; c += 1) soften(Float32Array.from({ length: width * height }, (_, i) => stage[i * 3 + c]), width, height, 1).forEach((v, i) => { calmer[i * 3 + c] = v; });
+  const like = recolour(calmer, flat, table, width);
+  const glass = Float32Array.from({ length: width * height }, (_, i) => (flat[i * 3 + 2] >= GLASS ? 1 : 0));
+  const far = farFrom(glass, width, height);
+  // The board may reach a little over the frame around it.
+  const much = soften(glass.map((v, i) => (v || (far[i] < width / 140 && bright(painted, i * 3) - bright(like, i * 3) > BOARD / 3) ? 1 : 0)), width, height, 1);
+  for (let i = 0; i < much.length; i += 1) if (much[i]) for (let c = 0; c < 3; c += 1) painted[i * 3 + c] += (like[i * 3 + c] - painted[i * 3 + c]) * Math.min(1, much[i] * 1.6);
+}
 // pictures: [{ frame, stage, painted, target }]. All get the same sky, the one of the first picture that shows one. frame: which picture of the
 // flat film shows its parts. target: where the matched one goes, or null when nobody needs it.
 // Returns how much each of them had to change, besides the sky.
@@ -306,7 +329,7 @@ export async function match({ flat, pictures, width, height }) {
     const flatSmall = partsOf(small, p.frame, SMALL);
     const inner = innerParts(flatSmall, SMALL);
     const [stage, painted] = await Promise.all([read(p.stage, SMALL, 'area'), read(p.painted, SMALL, 'area')]);
-    all.push({ stage: measure(stage, inner), painted: measure(painted, inner) });
+    all.push({ stage: measure(stage, inner), painted: measure(painted, inner), board: boardIn({ stage, painted, flat: flatSmall }, SMALL) });
     sky ??= skyOf(stage, painted, flatSmall, SMALL);
   }
   const changed = [];
@@ -318,8 +341,9 @@ export async function match({ flat, pictures, width, height }) {
       return Math.max(...mean.map((v, c) => Math.abs(Math.log((changedTo(v, c, light(...mean), gains[i]) + FAINT) / (v + FAINT)))));
     })));
     if (!p.target) continue;
-    const [full, rough] = await Promise.all([read(p.painted, { width, height }, 'bicubic'), sky && read(p.stage, { width, height }, 'bicubic')]);
+    const [full, rough] = await Promise.all([p.painted, p.stage].map((file) => read(file, { width, height }, 'bicubic')));
     const flatNow = partsOf(large, p.frame, { width, height });
+    if (all[n].board) seeThrough(full, rough, flatNow, all[n].board, { width, height });
     const part = Uint8Array.from({ length: width * height }, (_, i) => partOf(flatNow[i * 3], flatNow[i * 3 + 1]));
     const ground = groundIn(flatNow, width, height);
     const plane = (of) => soften(Float32Array.from(part, (n_, i) => (n_ !== SKY && n_ <= GROUND ? ground(i).reduce((sum, [k, much]) => sum + of(gains[k]) * much, 0) : of(gains[n_]))), width, height, SOFT);

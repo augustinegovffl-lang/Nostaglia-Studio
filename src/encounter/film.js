@@ -48,7 +48,7 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-4';
+const DIRECTED = 'opening-5';
 
 // How the video model is made to follow. addon: which file taught it that. guide: what it follows. pictures: how firmly it holds on to the
 // painted pictures on the way. The first picture of a film is always taken exactly as it is. stage: without the video model, the 3D stage
@@ -217,7 +217,7 @@ async function drawRough({ look, tell, draw, save }) {
   const stage = { encounter: plan, encounterKey: `${project.id} ${key}`, shutter: 0 };
   await draw({ ...stage, ...ROUGH, fps: FPS * SMOOTH, frames: (frames - 1) * SMOOTH + 1, mode: 'picture', passes: 6 }, at(project, names.film), 'Drawing the rough film', [...await videoCodec('master'), ...COLOURS]);
   await draw({ ...stage, ...ROUGH, fps: FPS, frames, mode: 'parts', png: true }, at(project, names.flat), 'Drawing what is where', exactly);
-  await draw({ ...stage, ...PAINTED, fps: 1, times: MOMENTS.map((m) => m.frame / FPS), frames: MOMENTS.length, mode: 'picture', passes: 12, png: true }, at(project, names.stills), 'Drawing the five moments', exactly);
+  await draw({ ...stage, ...PAINTED, fps: 1, times: MOMENTS.map((m) => m.frame / FPS), frames: MOMENTS.length, mode: 'picture', passes: 12, glass: false, png: true }, at(project, names.stills), 'Drawing the five moments', exactly);
   tell('Getting the five moments ready');
   const stills = {};
   for (const [i, { id }] of MOMENTS.entries()) {

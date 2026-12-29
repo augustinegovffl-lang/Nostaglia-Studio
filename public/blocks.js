@@ -95,7 +95,7 @@ async function openStudio(job) {
         await meeting.bring(paintings);
         laid = wanted;
       },
-      draw: (i, { times, fps, mode, passes, shutter }) => meeting.draw(times ? times[i] : i / fps, { mode, passes, shutter }),
+      draw: (i, { times, fps, mode, passes, shutter, glass }) => meeting.draw(times ? times[i] : i / fps, { mode, passes, shutter, glass }),
       close: () => meeting.close(),
     };
   }

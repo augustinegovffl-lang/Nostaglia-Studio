@@ -284,6 +284,8 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
   // cloth, paint and path can be told apart. What is behind glass counts, and where glass is in front of it there is blue in the colour.
   const owners = [[land.group, 'land'], [car?.root, 'car'], [man?.root, 'someone'], [viewer.object, 'viewer'], [can?.root, 'can']].filter(([o]) => o);
   const clear = (m) => m.transparent && m.opacity < 0.5;
+  const panes = [];
+  car?.root.traverse((o) => { if (o.isMesh && clear([o.material].flat()[0])) panes.push(o); });
   const flats = {
     who: () => {
       const made = Object.fromEntries(Object.entries(WHO).map(([name, n]) => [name, flatOf(numbered(n))]));
@@ -311,8 +313,9 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
 
   // mode: 'picture', 'depth' (how far away everything is), 'who' (whose it is), 'parts' (what it is made of) or 'painted' (what the painted
   // pictures have more than the stage, laid onto everything, see paint.js).
+  // glass: false leaves the panes out. The picture model paints a pane that it sees as a white board, and an open frame as clear glass.
   // from: another camera, { from: [x, y, z], to: [x, y, z] }, for looking at it from outside.
-  function draw(t, { mode = 'picture', passes = 8, shutter = 1 / 72, from, to, fov, withGrass = true, focus } = {}) {
+  function draw(t, { mode = 'picture', passes = 8, shutter = 1 / 72, from, to, fov, withGrass = true, focus, glass = true } = {}) {
     if (from) {
       outside.position.set(...from);
       outside.lookAt(...(to || [0, 1, 0]));
@@ -321,6 +324,7 @@ export async function createEncounter(canvas, plan, { width = 540, height = 960,
     }
     const eye = from ? outside : camera;
     viewer.object.visible = true;
+    for (const pane of panes) pane.visible = glass || mode !== 'picture';
     if (mode === 'picture') {
       const w = walk.at(t);
       lights.frame([mix(w.x, cx, 0.5), 0, mix(w.z, cz, 0.5)], 3 + 0.62 * Math.hypot(w.x - cx, w.z - cz));
