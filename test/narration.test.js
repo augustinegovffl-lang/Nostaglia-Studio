@@ -19,7 +19,8 @@ const comfy = await fakeComfy(dir);
 const { plan, asked, close } = await fakeEleven(dir);
 
 const { createServer } = await import('../server.js');
-const { findLines, placeLines, spokenOnly, wordsFromLetters } = await import('../src/narration.js');
+const { findLines, laughsIn, onlyWritten, placeLines, spokenOnly, wordsFromLetters } = await import('../src/narration.js');
+const { RATE } = await import('../src/mix.js');
 const { sanitizeOptions } = await import('../src/storyboard.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -57,6 +58,41 @@ test('cues are never words, and lines are found when a word is heard wrongly', (
   const heard = 'hey bell you do not remember me i brought the gas'.split(' ').map((text, i) => ({ text, start: i, end: i + 0.5 }));
   assert.deepEqual(findLines(['Hey, Bill.', "You don't remember me", '[breath] I brought the gas.'], heard).map((f) => f && [f.start, f.end]), [[0, 0.5], [2, 6.5], [7, 10.5]]);
   assert.equal(findLines(['Something else entirely.'], heard)[0], null);
+});
+
+// "He said Bill like twice for some reason."
+test('a word that the voice says once more is left out, a breath, a laugh and a real pause stay', () => {
+  const take = (long, ...parts) => {
+    const sound = new Float32Array(long * RATE);
+    for (const [from, to, loud = 0.2, kind = 'voice'] of parts) {
+      for (let k = Math.round(from * RATE); k < to * RATE; k += 1) sound[k] = loud * (kind === 'voice' ? Math.sin((k / RATE) * 2 * Math.PI * 160) + 0.5 * Math.sin((k / RATE) * 2 * Math.PI * 320) : 2 * Math.random() - 1);
+    }
+    return sound;
+  };
+  const words = [{ text: 'Wait...', start: 0.2, end: 0.5 }, { text: 'Bill?', start: 1.2, end: 1.55 }];
+  const heardAt = (sound, from, to) => Math.max(...sound.subarray(from * RATE, to * RATE).map(Math.abs)) > 0.001;
+  const twice = take(4, [0.2, 0.5], [1.2, 1.55], [2.5, 2.85]);
+  const { sound, left } = onlyWritten(twice, words);
+  assert.deepEqual(left, [{ from: 2.5, to: 2.85 }]);
+  assert.ok(heardAt(sound, 0.2, 0.5) && heardAt(sound, 1.2, 1.55) && !heardAt(sound, 2.4, 3));
+  assert.deepEqual(sound.slice(0, 2 * RATE), twice.slice(0, 2 * RATE), 'nothing else changes');
+  // The time of the last letter goes on to the end of the recording now and then.
+  assert.deepEqual(onlyWritten(twice, [words[0], { ...words[1], end: 2.85 }]).left, [{ from: 2.5, to: 2.85 }]);
+  assert.deepEqual(onlyWritten(twice, [words[0], { text: 'Bill-Bill!', start: 1.2, end: 2.85 }]).left, [], 'somebody wrote that');
+  // Between two words it goes too, but not where somebody is told to laugh.
+  const between = take(4, [0.2, 0.5], [1.2, 1.55], [2.5, 2.85], [3.4, 3.8]);
+  const more = [...words, { text: 'Hey.', start: 3.4, end: 3.8 }];
+  assert.equal(onlyWritten(between, more).left.length, 1);
+  const text = [...'Bill? [laughs] Hey.'];
+  const at = text.map((_, i) => (i < 5 ? 1.2 + i * 0.07 : i < 15 ? 2.4 : 3.4));
+  const letters = { characters: text, character_start_times_seconds: at, character_end_times_seconds: at.map((t) => t + 0.05) };
+  assert.deepEqual(laughsIn(letters).map((l) => l.start), [2.4]);
+  assert.deepEqual(laughsIn({ ...letters, characters: [...'Bill? [softer] Hey.'] }), []);
+  assert.equal(onlyWritten(between, more, laughsIn(letters)).left.length, 0);
+  // A breath is noise, also a loud one. And when the times are wrong, a word may be where no letter is.
+  assert.equal(onlyWritten(take(4, [0.2, 0.5], [1.2, 1.55], [2.5, 2.85, 0.15, 'breath']), words).left.length, 0);
+  assert.equal(onlyWritten(twice, [words[0], { ...words[1], start: 1.7, end: 2.1 }]).left.length, 0);
+  assert.equal(onlyWritten(twice, []).left.length, 0);
 });
 
 test('a line that is too long for its scene moves the next one, never over it', () => {
@@ -115,8 +151,10 @@ test('with too few credits nothing is asked', async () => {
 
 test('all lines are said in one take, each in its scene, and no clip is made again', async () => {
   const jobs = comfy.log.length;
+  plan.again = 'last'; // he says "gas" once more at the end
   await call('POST', `/api/projects/${id}/runs`, { kind: 'video' });
   const { run, p } = await finished(id);
+  delete plan.again;
   assert.equal(run.status, 'done', run.error);
   assert.deepEqual(p.exports[0].warnings || [], []);
   assert.equal(comfy.log.length, jobs);
