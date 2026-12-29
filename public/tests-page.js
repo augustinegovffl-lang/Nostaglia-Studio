@@ -72,7 +72,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
     }
     const look = tests.find((t) => t.after && !t.verdict);
     const later = tests.find((t) => t.waits);
-    if (!ids.length) return [el('p', { textContent: look ? `${later ? '' : 'Everything is made. '}Look at test ${look.n} below and say what you think.${later && look.name === later.waits ? ` Then test ${later.n} can be made.` : ''}` : 'Everything is made, and you have looked at it.' })];
+    if (!ids.length) return [el('p', { textContent: look ? `${later ? '' : 'Everything is made. '}Look at test ${look.n} below and say what you think.${later && look.name === later.waits ? ` Then test ${later.n} comes next.` : ''}` : 'Everything is made, and you have looked at it.' })];
     const long = Math.max(5, Math.round(ids.reduce((n, id) => n + (USUAL[id] ?? 15), 0) / 5) * 5);
     const speaks = ids.some((id) => ['town', 'cartoon'].includes(id));
     return [
@@ -115,7 +115,8 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
           ] : [el('div', { class: 'row' }, [button('It is better', () => judge(t.id, { verdict: 'better' }), { class: 'primary' }), button('Not good enough yet', () => { saying = t.id; })])]),
           t.project ? el('p', { class: 'hint' }, [openIt('Open this video', 'text')]) : null,
         ]),
-      ]) : hint(t.waits ? `${t.about} It waits until you have looked at ${t.waits} and said what you think.` : t.about),
+      ]) : hint(t.waits ? `${t.about} It waits until you have looked at ${t.waits} and said what you think, or make only this one now.` : t.about),
+      t.after || t.error ? null : el('div', { class: 'row' }, [button('Make only this one', () => start(t.id), { disabled: !!data.running })]),
       t.error ? el('p', { class: 'warn', textContent: t.error }) : null,
       t.error ? el('div', { class: 'row' }, [
         t.doubt && t.project ? openIt('Look at it', 'primary') : null,

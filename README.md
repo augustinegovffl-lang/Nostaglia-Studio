@@ -100,7 +100,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 
 ## Three short tests
 
-**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
+**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. **Make only this one** below a test makes it by itself, also the one that waits. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
 
 ## The Autopilot
 

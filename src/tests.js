@@ -1,7 +1,7 @@
 // Three tests of 8 seconds, one for each of three kinds of video. Each is made in the new way and shown next to the same seconds of the
 // video that somebody made before. One button makes what may be made now, one after the other, and measures the time, the memory and the
-// credits on the way. The next test waits until somebody has looked at the one before, and nothing here ever says by itself that a
-// result is good.
+// credits on the way. The next test waits until somebody has looked at the one before or wants exactly that one, and nothing here ever says
+// by itself that a result is good.
 import fs from 'node:fs';
 import path from 'node:path';
 import { inWords } from '../public/review-words.js';
@@ -226,7 +226,7 @@ export const toMake = () => ORDER.filter((id) => !isMade(id) && !waitsFor(id) &&
 
 export function startTests(only = null) {
   if (now?.id) throw fail(409, 'The tests are being made already.');
-  const ids = only ? [only].filter((id) => Object.hasOwn(MAKE, id) && !waitsFor(id)) : toMake();
+  const ids = only ? [only].filter((id) => Object.hasOwn(MAKE, id)) : toMake(); // whoever asks for one by itself doesn't have to look at another first
   if (!ids.length) throw fail(409, 'Every test is made.');
   now = { ids, id: ids[0], step: 'Getting ready', secondsLeft: null, stopping: false };
   makeAll(ids).catch(console.error);
