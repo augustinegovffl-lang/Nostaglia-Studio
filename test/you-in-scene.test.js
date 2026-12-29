@@ -1,0 +1,287 @@
+// The viewer in a scene of somebody's own files: walks up to something, picks it up, carries it, hands it over. What has to be true for it to look real
+// is measured here: nothing is at two places at once, the hand is where the handle is, and nothing jumps. The things are plain shapes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { choicesFor, ideasFor, ideasWith, secondsToSay, sentenceOf, withSteps } from '../public/composer-you.js';
+import { checkPlan } from '../public/composite/check.js';
+import { widthOf } from '../public/composite/moves.js';
+import { blankScene, cleanScene, planOf } from '../public/composite/plan.js';
+import { soundsOf } from '../public/composite/sound.js';
+import { findWay, within } from '../public/composite/ways.js';
+import { bodyFor, endsOf, eyesOf, isYou, leaned, leansAt, leansBack, TIMES, whereOf, youOf } from '../public/composite/you.js';
+
+const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
+const picture = (id, name, type, w, h, more = {}) => ({ id, name, kind: 'picture', original: [{ file: `${id}.png` }], width: w, height: h, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, from: { id: `p-${id}`, name, type }, ...more });
+const eye = (x) => ({ x, y: 0.2, r: 0.03, edge: [] });
+const kit = {
+  can: picture('can', 'Plain canister', 'prop', 400, 520), box: picture('box', 'Crate', 'prop', 700, 600), cart: picture('cart', 'Cart', 'vehicle', 900, 450, { wheels: [{}, {}] }),
+  ned: picture('ned', 'Paper figure', 'character', 300, 900, { eyes: [eye(0.4), eye(0.6)] }), case: { ...picture('case', 'Case', 'prop', 1217, 1000), kind: 'model', original: [{ file: 'case.glb' }], figure: { clips: [], moves: [], can: {}, size: { x: 0.42, y: 0.345, z: 0.13 } } },
+  hill: picture('hill', 'A hill', 'place', 1080, 1920),
+};
+const video = { id: 'you-test', kit };
+const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
+const CAN = { id: 't1', asset: 'can', name: 'Canister', tall: 0.36, keys: [{ t: 0, side: 0.75, far: 3.1 }] };
+const CART = { id: 't2', asset: 'cart', name: 'Cart', tall: 1.5, keys: [{ t: 0, side: -0.6, far: 5.6 }] };
+const NED = { id: 't3', asset: 'ned', name: 'Ned', tall: 1.7, keys: [{ t: 0, side: 1.2, far: 5 }] };
+const CASE = { id: 't4', asset: 'case', name: 'Case', tall: 0.34, keys: [{ t: 0, side: -0.5, far: 2.4 }], look: { facing: 25 } };
+const sceneOf = (does, { things = [CAN, CART], view = VIEW, seconds, ...you } = {}) => {
+  const scene = cleanScene({ ...blankScene(), background: { asset: 'hill' }, view, camera: { kind: 'you' }, things, you: { does: does.map((a, i) => ({ id: `a${i + 1}`, ...a })), ...you } });
+  return { ...scene, seconds: seconds ?? Math.min(60, Math.ceil(planOf(video, scene).you.seconds * 10) / 10) };
+};
+const planned = (...args) => planOf(video, sceneOf(...args));
+const STORY = [{ what: 'take', thing: 't1' }, { what: 'give', thing: 't1', to: 't2' }, { what: 'back' }, { what: 'drives', thing: 't2' }];
+const thingIn = (plan, id) => plan.things.find((x) => x.id === id);
+const spotOf = (plan, id, t) => { const w = whereOf(plan, thingIn(plan, id), t); return [w.side, w.above, w.far]; };
+const away = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+// Where its handle and its foot are seen at a moment, however it leans.
+function drawn(plan, id, t) {
+  const w = whereOf(plan, thingIn(plan, id), t);
+  const e = eyesOf(plan, t);
+  const { grip, flat } = w.hold ?? youOf(plan).you.holds.find((h) => h.thing === id);
+  const by = flat ? leansAt(w, t, [e.x, plan.view.eye + e.y, -e.z], youOf(plan).body(t).walk) : { turn: 0, lean: 0 };
+  const plus = (a, b) => a.map((v, i) => v + b[i]);
+  if (!w.hold) { const foot = [w.side, w.above, -w.far]; return [...plus(foot, leaned(grip, by)), ...foot]; }
+  const handle = [w.side + grip.side, w.above + grip.above, -w.far];
+  return [...handle, ...plus(handle, leaned({ side: -grip.side, above: -grip.above }, by))];
+}
+
+test('in the first moment everything is seen as the background was, whoever looked there', () => {
+  for (const view of [VIEW, { horizon: 0.3, eye: 1.4, fov: 55 }, { horizon: 0.62, eye: 1.85, fov: 40 }]) {
+    const e = eyesOf(planned(STORY, { view }), 0);
+    for (const k of ['x', 'y', 'z']) near(e[k], 0, 0.03, k);
+    for (const k of ['yaw', 'pitch', 'roll']) near(e[k], 0, 0.9, k);
+    assert.ok(Math.abs(bodyFor(view).tall / view.eye - 1.07) < 0.02, 'as tall as the eyes were high');
+  }
+});
+
+test('the small steps in between are put in by themselves, and everything happens in its order', () => {
+  const { you } = planned(STORY);
+  assert.deepEqual(you.does.map((d) => `${d.added ? 'by itself ' : ''}${d.what}`), ['by itself walk', 'take', 'by itself walk', 'give', 'back', 'drives']);
+  assert.deepEqual(you.problems, []);
+  for (const [i, d] of you.does.entries()) { assert.ok(d.to > d.from); if (i) assert.ok(d.from >= you.does[i - 1].from, 'one after the other'); }
+  // Whoever gives what is still on the ground picks it up first.
+  assert.deepEqual(planned([STORY[1]]).you.does.map((d) => d.what), ['walk', 'take', 'walk', 'give']);
+  // Who already stands there doesn't walk there once more.
+  assert.deepEqual(planned([{ what: 'walk', to: 't1' }, STORY[0]]).you.does.map((d) => `${d.added ? '*' : ''}${d.what}`), ['walk', 'take']);
+  // It is as long as the list says, with the time before and after it.
+  near(planned(STORY, { wait: 2 }).you.seconds, you.seconds + 1.4, 0.01);
+  near(planned(STORY, { stay: 3 }).you.seconds, you.seconds + 3, 0.01);
+});
+
+test('something is always at one place only: on the ground, in a hand, or gone', () => {
+  const plan = planned(STORY);
+  const [take, give] = ['take', 'give'].map((what) => plan.you.does.find((d) => d.what === what));
+  const [closes, opens] = [take.from + TIMES.grab, give.from + TIMES.given];
+  for (let t = 0; t < plan.seconds; t += 0.05) {
+    const w = whereOf(plan, thingIn(plan, 't1'), t);
+    if (Math.abs(t - closes) < 0.02) continue;
+    if (t < closes) { assert.deepEqual([w.side, w.above, w.far], [0.75, 0, 3.1], `on the ground at ${t}`); assert.ok(!w.held); }
+    else if (t < opens) assert.equal(w.held, 'right', `in the hand at ${t}`);
+    else if (t > opens + 0.4) assert.equal(w.seen, 0, `gone at ${t}`);
+  }
+  // Put down it stays where it was laid, in reach and on the ground.
+  const down = planned([STORY[0], { what: 'put' }, { what: 'back' }]);
+  const [side, above, far] = spotOf(down, 't1', down.seconds);
+  const { walk } = youOf(down).body(down.you.does.find((d) => d.what === 'put').from + 1);
+  assert.equal(above, 0);
+  assert.ok(Math.hypot(side - walk.x, -far - walk.z) < 1, 'right before the feet');
+  assert.ok(!whereOf(down, thingIn(down, 't1'), down.seconds).held);
+});
+
+test('the hand closes exactly at the handle, as it is seen from there', () => {
+  for (const things of [[CAN, CART], [{ ...CAN, tall: 0.12 }, CART], [{ ...CAN, tall: 0.75, keys: [{ t: 0, side: -1.4, far: 4 }] }, CART], [{ ...CASE, id: 't1' }, CART]]) {
+    const plan = planned(STORY, { things });
+    const all = youOf(plan);
+    const [hold] = all.you.holds;
+    const { walk } = all.body(hold.from);
+    const e = eyesOf(plan, hold.from);
+    const stood = { side: things[0].keys[0].side, above: 0, far: things[0].keys[0].far, tall: things[0].tall };
+    const p = leaned(hold.grip, hold.flat ? leansAt(stood, hold.from, [e.x, plan.view.eye + e.y, -e.z], walk) : { turn: 0, lean: 0 });
+    assert.ok(away([stood.side + p[0], p[1], -stood.far + p[2]], hold.spot) < 0.004, 'at the handle');
+    // And it is in reach of somebody who bends down.
+    assert.ok(Math.hypot(hold.spot[0] - walk.x, hold.spot[2] - walk.z) < 0.9 * plan.you.size);
+  }
+});
+
+test('nothing jumps: not the eyes, not the head, and not what is carried', () => {
+  const lists = [STORY, [{ what: 'wave', to: 't3' }, { what: 'take', thing: 't4' }, { what: 'take', thing: 't1' }, { what: 'put', thing: 't1' }, { what: 'touch', to: 't2' }, { what: 'give', thing: 't4', to: 't3', then: 'stays' }, { what: 'look', at: 'feet' }]];
+  for (const does of lists) {
+    const plan = planned(does, { things: [CAN, CART, NED, CASE] });
+    assert.deepEqual(plan.you.problems, []);
+    const every = 1 / 120;
+    const most = { eye: 0, turn: 0, carried: 0 };
+    let last = null;
+    for (let t = 0; t < plan.seconds; t += every) {
+      const now = { e: eyesOf(plan, t), carried: plan.you.holds.map((h) => (t > h.from - 0.05 && t < (h.then ? h.to + 0.05 : h.to ?? 99) ? drawn(plan, h.thing, t) : null)) };
+      if (last) {
+        most.eye = Math.max(most.eye, away([now.e.x, now.e.y, now.e.z], [last.e.x, last.e.y, last.e.z]) / every);
+        most.turn = Math.max(most.turn, Math.hypot(now.e.yaw - last.e.yaw, now.e.pitch - last.e.pitch) / every);
+        now.carried.forEach((p, i) => { if (p && last.carried[i]) most.carried = Math.max(most.carried, away(p, last.carried[i]) / every); });
+      }
+      last = now;
+    }
+    assert.ok(most.eye < 2.4, `the eyes move ${most.eye} metres in a second`);
+    assert.ok(most.turn < 260, `the head turns ${most.turn} degrees in a second`);
+    assert.ok(most.carried < 4, `what is carried moves ${most.carried} metres in a second`);
+  }
+});
+
+test('what can\'t happen is said in plain words, and the rest of the list goes on', () => {
+  const said = (does, more) => planned(does, more).you.problems.map((p) => p.text);
+  assert.deepEqual(said([{ what: 'take', thing: 't2' }]), ['Cart is 1.5 metres tall. Nobody can pick that up with one hand.']);
+  assert.deepEqual(said([{ what: 'take', thing: 't1' }, { what: 'take', thing: 't1' }]), ['You already have Canister in your hand.']);
+  assert.deepEqual(said([{ what: 'put' }]), ['There is nothing in your hand that you could put down.']);
+  assert.deepEqual(said([{ what: 'take', thing: 't9' }, { what: 'back' }]), ['What you should pick up is not in the scene any more.']);
+  assert.match(said([{ what: 'looks', thing: 't2' }])[0], /without marked eyes/);
+  assert.deepEqual(said([STORY[0], STORY[1], { what: 'take', thing: 't1' }]), ['What you should pick up is not in the scene any more.'], 'what was given away is gone');
+  const three = [CAN, { ...CAN, id: 't5', keys: [{ t: 0, side: 0.2, far: 3 }] }, { ...CAN, id: 't6', keys: [{ t: 0, side: -0.4, far: 3 }] }];
+  assert.deepEqual(said(['t1', 't5', 't6'].map((thing) => ({ what: 'take', thing })), { things: three }), ['Both of your hands are full. Put something down first.']);
+  // The check of the scene says the same, and that a scene is too short for its list.
+  const found = checkPlan(planned([{ what: 'take', thing: 't2' }])).found.map((f) => f.kind);
+  assert.ok(found.includes('impossible'));
+  assert.ok(checkPlan(planned(STORY, { seconds: 6 })).found.some((f) => f.kind === 'cut off'));
+  // What is in a hand neither floats nor slides.
+  const fine = checkPlan(planned(STORY)).found.map((f) => `${f.kind} ${f.who}`);
+  assert.ok(!fine.some((f) => /^(floating|sliding|sudden jump|collision) Canister/.test(f)), fine.join(', '));
+});
+
+test('whoever stands in the way is passed at the side', () => {
+  const plan = planned([{ what: 'walk', to: 't3' }], { things: [{ ...NED, keys: [{ t: 0, side: 0, far: 9 }] }, { ...CART, id: 't7', keys: [{ t: 0, side: 0.1, far: 5 }] }] });
+  const half = widthOf(kit.cart, 1.5) / 2;
+  const { body } = youOf(plan);
+  let closest = Infinity;
+  for (let t = 0; t < plan.seconds; t += 0.05) { const { walk } = body(t); if (Math.abs(-walk.z - 5) < 0.12) closest = Math.min(closest, Math.abs(walk.x - 0.1)); }
+  assert.ok(closest > half + 0.2, `${closest} metres from its middle, and it is ${half} to its edge`);
+  const { walk } = body(plan.seconds);
+  near(Math.hypot(walk.x, walk.z + 9), 1.15 * plan.you.size, 0.02, 'and stops right before the figure');
+  assert.ok(walk.z > -9 && Math.abs(walk.turn + Math.atan2(walk.x, 9 + walk.z)) < 0.36, 'facing it');
+});
+
+test('small flat things lean back for whoever looks down at them, large and far ones stand', () => {
+  const at = { x: 0, z: 0, turn: 0 };
+  const lean = (tall, far, taken) => leansBack({ side: 0, above: 0, far, tall }, [0, 1.6, 0], at, taken).lean;
+  assert.ok(lean(0.36, 0.6) > 0.3);
+  assert.equal(lean(0.36, 6), 0);
+  assert.equal(lean(1.7, 0.8), 0);
+  assert.ok(lean(0.36, 0.6, 1) > lean(0.36, 0.6, 0), 'more in the hand');
+});
+
+test('a 3D thing hangs from the hand with its long side along the leg', () => {
+  const plan = planned([{ what: 'take', thing: 't4' }, { what: 'walk', to: 't2' }, { what: 'put' }], { things: [CASE, CART] });
+  const [hold] = plan.you.holds;
+  assert.equal(hold.flat, undefined);
+  near(((hold.facing % 180) + 180) % 180, 90, 1e-6);
+  assert.ok(Math.abs(hold.facing - 25) <= 90 + 60, 'without turning more than it has to');
+  assert.ok(Number.isFinite(whereOf(plan, thingIn(plan, 't4'), plan.seconds).facing), 'and lies as it was laid down');
+});
+
+test('the others do their part: an engine starts, it drives off, and eyes stay on the viewer', () => {
+  const plan = planned([{ what: 'looks', thing: 't3', lid: 0.4 }, { what: 'walk', to: 't2' }, { what: 'drives', thing: 't2', way: 'left' }], { things: [CART, NED] });
+  const [cart, ned] = ['t2', 't3'].map((id) => thingIn(plan, id));
+  const drives = plan.you.does.at(-1);
+  assert.ok(cart.engine >= drives.from - 0.01 && cart.keys.at(-1).side < -10);
+  assert.ok(cart.keys[1].t - cart.engine > 0.5, 'the engine runs before the wheels turn');
+  const xs = ned.eyes.keys.filter((k) => k.x !== undefined).map((k) => k.x);
+  assert.ok(xs[0] < 0 && xs.at(-1) < xs[0] - 0.1, `the eyes go along with whoever walks past: ${xs}`);
+  assert.ok(ned.eyes.keys.at(-1).lid === 0.4);
+  const { moving, hits } = soundsOf(plan);
+  assert.ok(moving.some((m) => m.name === 'engine') && moving.some((m) => m.name === 'engine-start' && Math.abs(m.from - cart.engine) < 0.01));
+  assert.equal(hits.filter((h) => /^step-dirt/.test(h.name)).length, youOf(plan).steps.length);
+});
+
+test('steps and hands are heard at the moment in which they are seen', () => {
+  const plan = planned(STORY);
+  const { hits } = soundsOf(plan);
+  const [hold] = plan.you.holds;
+  assert.ok(hits.some((h) => h.name === 'can-handle' && Math.abs(h.at - hold.from) < 0.01));
+  assert.ok(hits.some((h) => h.name === 'can-touch' && Math.abs(h.at - hold.to) < 0.5));
+  const steps = hits.filter((h) => /^step-dirt/.test(h.name)).map((h) => h.at);
+  const walks = plan.you.walks;
+  assert.ok(steps.length >= 8 && steps.every((t) => walks.some((w) => t > w.from - 0.01 && t < w.to + 0.6)), 'only while they walk');
+  assert.equal(soundsOf({ ...plan, sound: { steps: 'none' } }).hits.filter((h) => /^step/.test(h.name)).length, 0);
+});
+
+test('what is saved of it, and what is left out', () => {
+  const s = cleanScene({ ...blankScene(), camera: { kind: 'you' }, you: { wait: 99, evil: 1, does: [{ id: 'a1', what: 'take', thing: 't1', hand: 'third', evil: 2 }, { id: 'a1', what: 'back' }, { id: 'a2', what: 'fly' }, { id: 'a3', what: 'walk', to: { side: 900, far: 5, x: 1 } }, { id: 'a4', what: 'give', thing: 't1', to: 't2', spot: { x: 4, y: 0.5 }, then: 'stays' }] } });
+  assert.equal(s.camera.kind, 'you');
+  assert.deepEqual(s.you, { wait: 20, does: [{ id: 'a1', what: 'take', thing: 't1' }, { id: 'a3', what: 'walk', to: { side: 60, far: 5 } }, { id: 'a4', what: 'give', thing: 't1', to: 't2', spot: { x: 1, y: 0.5 }, then: 'stays' }] });
+  assert.deepEqual(cleanScene(s), s, 'cleaned twice is the same');
+  assert.ok(!('you' in cleanScene(blankScene())));
+  // The list stays saved while somebody only looks, and does nothing then.
+  const looks = planOf(video, { ...sceneOf(STORY), camera: { kind: 'breath', much: 1 } });
+  assert.ok(!isYou(looks) && looks.you === undefined && looks.things[0].to === undefined);
+});
+
+test('a next scene can go on exactly where this one ended', () => {
+  const first = planned([STORY[0], { what: 'walk', to: 't2' }]);
+  const { start, has, moved } = endsOf(first);
+  assert.deepEqual([has, moved], [{ right: 't1' }, {}]);
+  const next = planOf(video, cleanScene({ ...sceneOf([], {}), you: { does: [], start, has }, seconds: 4 }));
+  const [a, b] = [eyesOf(first, first.seconds), eyesOf(next, 0)];
+  for (const k of ['x', 'y', 'z']) near(a[k], b[k], 0.02, k);
+  for (const k of ['yaw', 'pitch', 'roll']) near(a[k], b[k], 0.6, k);
+  assert.equal(whereOf(next, thingIn(next, 't1'), 1).held, 'right', 'and it is still in the hand');
+});
+
+test('the page offers what makes sense next, in short sentences', () => {
+  const plan = planOf(video, { ...sceneOf([]), camera: { kind: 'breath' } });
+  const [first] = ideasFor(plan, []);
+  assert.equal(first.label, 'Pick up Canister and give it to Cart, then it drives away');
+  const does = withSteps([], first.does);
+  assert.deepEqual(does.map((a) => [a.id, a.what]), [['a1', 'take'], ['a2', 'give'], ['a3', 'back'], ['a4', 'drives']]);
+  assert.deepEqual(planned(does).you.problems, []);
+  // With something in the hand: give it, or put it down.
+  const holding = [{ id: 'a1', ...STORY[0] }];
+  assert.deepEqual(ideasFor(planned(holding), holding).slice(0, 2).map((x) => x.label), ['Give Canister to Cart', 'Put Canister down']);
+  assert.deepEqual(ideasWith(planned(holding), holding, 't2').map((x) => x.label), ['Give it Canister', 'Walk to it', 'Lay your hand on it', 'It drives away']);
+  assert.deepEqual(ideasWith(plan, [], 't1').map((x) => x.label), ['Pick it up', 'Walk to it', 'Look at it']);
+  // What a character got stays with them.
+  assert.equal(ideasWith(planOf(video, sceneOf(holding, { things: [CAN, NED] })), holding, 't3')[0].does[0].then, 'stays');
+  // Only what is possible: nothing can be picked up where nothing is.
+  const nothing = Object.values(choicesFor(planOf(video, sceneOf([], { things: [] })), [])).flat().map((x) => x.what);
+  assert.deepEqual(nothing, ['walk', 'look', 'wave', 'back', 'say', 'wait']);
+  for (const group of Object.values(choicesFor(plan, []))) for (const { step } of group) assert.ok(sentenceOf(step, () => 'It').length > 3);
+  near(secondsToSay('Hang on, I have got you'), 2.6, 0.01);
+  assert.equal(secondsToSay('  '), 0);
+});
+
+test('in crowded places too: thirty random scenes, and nobody spins around, jumps, or gets lost', () => {
+  let s = 7;
+  const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const one = (list) => list[Math.floor(r() * list.length)];
+  for (let n = 0; n < 30; n += 1) {
+    const things = [['t1', 'can', 0.2 + r() * 0.4], ['t2', 'cart', 1.2 + r()], ['t3', 'ned', 1.3 + r() * 0.6], ['t4', 'case', 0.35], ['t5', 'box', 0.5 + r() * 0.6]].map(([id, asset, tall]) => ({ id, asset, name: kit[asset].name, tall, keys: [{ t: 0, side: r() * 5 - 2.5, far: 1.8 + r() * 7 }] }));
+    const does = Array.from({ length: 5 }, () => {
+      const what = one(['take', 'take', 'give', 'give', 'put', 'walk', 'touch', 'wave', 'look', 'looks', 'back', 'drives']);
+      const [small, big] = [one(['t1', 't4', 't5']), one(['t2', 't3', 't5'])];
+      return { what, ...{ take: { thing: small }, give: { to: big, then: one(['stays', undefined]) }, walk: { to: one(['t1', 't2', 't3', { side: r() * 6 - 3, far: 1 + r() * 9 }]) }, touch: { to: big }, wave: { to: big }, look: { to: big }, looks: { thing: 't3' }, drives: { thing: 't2', way: one(['left', 'right', 'away', 'closer']) } }[what] };
+    });
+    const plan = planned(does, { things, view: { horizon: 0.35 + r() * 0.25, eye: 1.3 + r() * 0.6, fov: 45 + r() * 35 } });
+    let last = null;
+    for (let t = 0; t < plan.seconds; t += 1 / 30) {
+      const [e, { walk }] = [eyesOf(plan, t), youOf(plan).body(t)];
+      assert.ok(Object.values(e).every(Number.isFinite), `scene ${n} at ${t}`);
+      const round_ = (v) => v - 360 * Math.round(v / 360);
+      if (last) {
+        assert.ok(away([e.x, e.y, e.z], [last.e.x, last.e.y, last.e.z]) * 30 < 2.6, `scene ${n}: the eyes jump at ${t}`);
+        assert.ok(Math.hypot(round_(e.yaw - last.e.yaw), round_(e.pitch - last.e.pitch)) * 30 < 360, `scene ${n}: the head spins at ${t}`);
+        assert.ok(Math.abs(round_(((walk.turn - last.turn) * 180) / Math.PI)) * 30 < 360, `scene ${n}: the body spins at ${t}`);
+      }
+      last = { e, turn: walk.turn };
+    }
+  }
+});
+
+test('the way around things is short, keeps some room, and leaves out tiny corners', () => {
+  const wall = { x: 0, z: -5, wide: 2, deep: 0.05, room: 0.45 };
+  assert.deepEqual(findWay([0, 0], [0, -3], [wall]).points, [[0, 0], [0, -3]]);
+  const { points, cost } = findWay([0.5, 0], [0.5, -9], [wall]);
+  assert.ok(points.every(([x, z]) => Math.abs(z + 5) > 0.45 || Math.abs(x) > 2.4), 'round its end');
+  assert.ok(points[1][0] > 2.4 && cost > 9 && cost < 11.5, `the nearer end: ${points}, ${cost}`);
+  // From right before it there is no more room than that, and on the other side there is.
+  const close = findWay([1.8, -4.8], [1.8, -5.6], [wall]).points;
+  assert.ok(close.length >= 3 && close.every(([x, z]) => within([x, z], [x + 1e-4, z], [-2, 2, -5.05, -4.95]) === 0));
+  // Between two things that stand close together nobody squeezes through when there is a better way.
+  const both = findWay([0, 0], [0, -9], [{ x: -1.3, z: -5, wide: 1, deep: 0.05, room: 0.45 }, { x: 1.3, z: -5, wide: 1, deep: 0.05, room: 0.45 }]).points;
+  assert.ok(both.some(([x]) => Math.abs(x) > 2.3));
+});

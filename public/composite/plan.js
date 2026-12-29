@@ -2,9 +2,11 @@
 //
 // A scene: { seconds, background, view, light, camera, things, front, sound }, see engine.js for what each of them does, and sound.js for what is
 // heard. The files behind it are in the kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
-import { CAMERAS, clamp, cropOf, highAt, toGround } from './moves.js';
+import { CAMERAS, clamp, cropOf, highAt, toGround, widthOf } from './moves.js';
 import { GROUNDS, PLACES } from './sound.js';
+import { DOES, tell } from './you.js';
 
+export { widthOf };
 export const MOST_SECONDS = 60;
 export const VIEW = { horizon: 0.42, eye: 1.6, fov: 55 };
 export const LIGHT = { side: 40, high: 35, shadow: 0.5, blur: 0.5, much: 0.65, bright: 0, warm: 0, haze: 0.15, grain: 1 };
@@ -41,6 +43,12 @@ function cleanDoing(a) {
     bones: a.bones && Object.fromEntries(Object.entries(a.bones).slice(0, 80).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [text(k, 80), [0, 1, 2].map((i) => number(v[i], -180, 180, 0))])),
   });
 }
+// Where the eyes of a flat picture look, see eyes.js: x and y from -1 to 1, and 0 is straight ahead. Without them they look as in the picture.
+function cleanLooks(e) {
+  if (!e || typeof e !== 'object') return undefined;
+  const keys = (Array.isArray(e.keys) ? e.keys : []).slice(0, 24).map((k) => only({ t: number(k?.t, 0, MOST_SECONDS, 0), x: number(k?.x, -1, 1, undefined), y: number(k?.y, -1, 1, undefined), lid: number(k?.lid, 0, 1, 0) || undefined })).sort((a, b) => a.t - b.t);
+  return keys.length || e.blinks ? only({ keys: keys.length ? keys : undefined, blinks: e.blinks === true || undefined }) : undefined;
+}
 function cleanThing(t) {
   if (!id(t?.id) || !id(t.asset)) return null;
   const tall = number(t.tall, 0.02, 40, 1.7);
@@ -51,8 +59,23 @@ function cleanThing(t) {
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
     look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
     sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
-    acts: cleanActs(t.acts), eyes: t.eyes && only({ keys: (Array.isArray(t.eyes.keys) ? t.eyes.keys : []).slice(0, 24).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), x: number(k?.x, -1, 1, 0), y: number(k?.y, -1, 1, 0), lid: number(k?.lid, 0, 1, 0) })).sort((a, b) => a.t - b.t) }),
+    acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
   });
+}
+// What the viewer does in the scene, one thing after the other, and how they come into it, see you.js. start: where they stand in the beginning, and
+// where they look, when a scene goes on from the one before, and has: what is in their hands then.
+function cleanYou(y) {
+  if (!y || typeof y !== 'object') return undefined;
+  const seen = new Set();
+  const does = (Array.isArray(y.does) ? y.does : []).slice(0, 40).map((a) => (id(a?.id) && !seen.has(a.id) && seen.add(a.id) && Object.hasOwn(DOES, a.what) ? only({
+    id: a.id, what: a.what, thing: id(a.thing) ?? undefined, to: a.to && typeof a.to === 'object' ? { side: number(a.to.side, -60, 60, 0), far: number(a.to.far, -20, 78, 3) } : id(a.to) ?? undefined,
+    spot: a.spot && { x: number(a.spot.x, 0, 1, 0.5), y: number(a.spot.y, 0, 1, 0.5) }, near: number(a.near, 0.3, 12, undefined), seconds: number(a.seconds, 0.2, 30, undefined), hand: one(a.hand, ['right', 'left'], undefined),
+    at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : undefined, lid: number(a.lid, 0, 1, undefined),
+    pace: number(a.pace, 0.4, 3, undefined), wait: a.wait === false ? false : undefined,
+  }) : null)).filter(Boolean);
+  const has = only({ right: id(y.has?.right) ?? undefined, left: id(y.has?.left) ?? undefined });
+  const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined) });
+  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, 0, 30, undefined), start, has: Object.keys(has).length ? has : undefined });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
 function cleanSound(s) {
@@ -69,6 +92,7 @@ export function cleanScene(s) {
   const seen = new Set();
   const own = (x) => x && !seen.has(x.id) && seen.add(x.id);
   const sound = cleanSound(s.sound);
+  const you = cleanYou(s.you);
   return {
     seconds: number(s.seconds, 1, MOST_SECONDS, blank.seconds),
     background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined) })
@@ -82,7 +106,7 @@ export function cleanScene(s) {
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
     // touches the ground (foot), both in parts of the whole background. far: only when somebody has said it, otherwise its foot does.
     front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? only({ id: f.id, file: f.file, name: text(f.name, 60) || 'In front', box: [0, 1, 2, 3].map((i) => number(f.box?.[i], 0, 1, i > 1 ? 1 : 0)), foot: { x: number(f.foot?.x, 0, 1, 0.5), y: number(f.foot?.y, 0, 1, 1) }, far: number(f.far, 0.35, 80, undefined) }) : null)).filter(own),
-    ...(sound && { sound }),
+    ...(sound && { sound }), ...(you && { you }),
   };
 }
 
@@ -103,23 +127,18 @@ export function planOf(video, scene) {
   const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.whole ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }) } });
   const back = kit[scene.background.asset];
   const things = scene.things.filter((t) => kit[t.asset]);
-  return {
+  const plan = {
     seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, things, ...(scene.sound && { sound: scene.sound }),
     assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
     background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }) },
     front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),
   };
+  if (scene.camera.kind !== 'you') return plan;
+  // What the viewer does there is played through once. What it does to the things is worked into them, so everybody who draws or hears them knows it.
+  const you = tell({ ...plan, you: scene.you ?? { does: [] } });
+  return { ...plan, you, things: things.map((t) => ({ ...t, ...you.changes[t.id] })) };
 }
 
-// How wide something is in metres. Somebody out of a 3D file has the arms spread in the file, but not in the scene. A thing out of one is as wide as
-// it is turned, and with a right angle more that is how deep it is.
-export function widthOf(asset, tall, facing = 0) {
-  const { figure } = asset ?? {};
-  if (figure?.moves?.length) return tall * 0.34;
-  if (figure?.size) return ((Math.abs(Math.cos((facing * Math.PI) / 180)) * figure.size.x + Math.abs(Math.sin((facing * Math.PI) / 180)) * figure.size.z) / Math.max(1e-6, figure.size.y)) * tall;
-  const [, , w, h] = asset?.box ?? [0, 0, 1, 1];
-  return (tall * w * (asset?.width || 1)) / Math.max(1, h * (asset?.height || 1));
-}
 // Somebody new in a scene: where there is room, at the size they really have, and not in the middle of somebody else.
 export function placeNew(scene, asset, { aspect = 9 / 16, name } = {}) {
   const { view } = scene;
@@ -139,7 +158,7 @@ export function placeNew(scene, asset, { aspect = 9 / 16, name } = {}) {
   const round = (v) => Math.round(v * 100) / 100;
   let n = 1;
   while (scene.things.some((t) => t.id === `t${n}`)) n += 1;
-  return { id: `t${n}`, asset: asset.id, name: name ?? asset.from?.name ?? asset.name, tall, keys: [{ t: 0, side: round(taken.length ? side : 0), far: round(far) }], ...((asset.wheels?.length || asset.figure?.can.roll) && { rolls: 1 }), ...(asset.figure && { acts: usualActs(asset.figure) }), ...(asset.last ?? {}) };
+  return { id: `t${n}`, asset: asset.id, name: name ?? asset.from?.name ?? asset.name, tall, keys: [{ t: 0, side: round(taken.length ? side : 0), far: round(far) }], ...((asset.wheels?.length || asset.figure?.can.roll) && { rolls: 1 }), ...(asset.figure && { acts: usualActs(asset.figure) }), ...(asset.eyes?.length && { eyes: { blinks: true } }), ...(asset.last ?? {}) };
 }
 // What somebody out of a 3D file does before anybody has chosen: the movement of the file, or standing there. And which one it has for walking.
 export function usualActs({ clips = [], moves = [], can = {} }) {

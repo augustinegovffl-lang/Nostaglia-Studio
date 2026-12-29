@@ -52,6 +52,16 @@ export function toGroundFrom(view, e, x, y, aspect) {
 // How high something is in the picture that is this tall and this far away.
 export const highAt = (view, tall, far) => (focal(view) * tall) / far;
 
+// How wide something is in metres. Somebody out of a 3D file has the arms spread in the file, but not in the scene. A thing out of one is as wide as
+// it is turned, and with a right angle more that is how deep it is.
+export function widthOf(asset, tall, facing = 0) {
+  const { figure } = asset ?? {};
+  if (figure?.moves?.length) return tall * 0.34;
+  if (figure?.size) return ((Math.abs(Math.cos((facing * Math.PI) / 180)) * figure.size.x + Math.abs(Math.sin((facing * Math.PI) / 180)) * figure.size.z) / Math.max(1e-6, figure.size.y)) * tall;
+  const [, , w, h] = asset?.box ?? [0, 0, 1, 1];
+  return (tall * w * (asset?.width || 1)) / Math.max(1, h * (asset?.height || 1));
+}
+
 // ---------- Somebody or something in the scene ----------
 // keys: the spots it passes, [{ t, side, far, above, tall }], in the order of their times. way: steady walks at one speed, smooth starts and
 // stops gently.
@@ -115,6 +125,7 @@ export const CAMERAS = {
   still: 'Stands still',
   breath: 'Your own eyes: you stand and breathe',
   walk: 'Your own eyes: you walk towards it',
+  you: 'You are there, with your own hands and feet',
   push: 'Goes in slowly',
   turn: 'You look from one side to the other',
   own: 'My own way',

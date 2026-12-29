@@ -90,9 +90,9 @@ export function whyNotHere(project, scene) {
 
 // ---------- Drawing it ----------
 export const secondsOf = (scene) => scene.composite?.seconds ?? scene.durationSec;
-const filesOf = (project, { background, things }) => [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => { const a = project.kit?.[id]; return a && [id, a.made?.file ?? a.whole ?? a.original[0].file, a.box, a.foot, a.loop, a.wheels, a.eyes, a.parts]; });
+const filesOf = (project, { background, things }) => [background.asset, ...things.map((t) => t.asset)].filter(Boolean).map((id) => { const a = project.kit?.[id]; return a && [id, a.made?.file ?? a.whole ?? a.original[0].file, a.box, a.foot, a.loop, a.wheels, a.eyes, a.parts, ...(a.grip ? [a.grip] : [])]; });
 // What is seen, without what is heard: when only the sound is another one, nothing has to be drawn again.
-export const drawnKey = (project, scene) => { const { sound, ...c } = cleanScene(scene.composite); return fingerprint('composite 1', { ...c, things: c.things.map(({ sound: _, ...t }) => t) }, filesOf(project, c)); };
+export const drawnKey = (project, scene) => { const { sound, ...c } = cleanScene(scene.composite); if (c.camera.kind !== 'you') delete c.you; return fingerprint('composite 1', { ...c, things: c.things.map(({ sound: _, ...t }) => t) }, filesOf(project, c)); };
 export const compositeKey = (project, scene) => fingerprint(drawnKey(project, scene), soundKey(project, scene));
 const jobOf = (project, scene) => { const plan = planOf(project, cleanScene(scene.composite)); return { composition: plan, compositionKey: `${project.id} ${scene.id}` }; };
 

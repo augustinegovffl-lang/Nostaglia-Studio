@@ -1,0 +1,161 @@
+// Your own body in a scene, as you see it yourself: two hands, two sleeves, two legs and two shoes. How it moves is in public/encounter/body.js. Here it
+// gets real skin and real cloth. They are pictures, see public/composite/you/, out of which the light was taken, so the light of every place can fall
+// on them. And here a hand takes hold of what is picked up, whether that is a flat picture or a 3D thing.
+import * as THREE from 'three';
+import { Viewer, cloth } from '../encounter/body.js';
+import { HANDS, loadHands, mixPose } from '../encounter/hand.js';
+import { clamp, ease, reachEase } from '../encounter/walk.js';
+import { gripAt } from './you.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const PICTURES = '/composite/you/';
+// What isn't on a picture, in the colours of the pictures.
+const LOOK = { sleeve: '#706748', rubber: '#ded6c6', canvas: '#282c44', lace: '#ece6d8' };
+const SIDES = 41; // points around a sleeve or a leg, the last one is the first one again, see limb in encounter/body.js
+
+let pictures = null;
+const load = () => (pictures ??= Promise.all(['hand', 'sleeve', 'leg', 'shoe'].map(async (name) => {
+  const t = await new THREE.TextureLoader().loadAsync(`${PICTURES}${name}.webp`);
+  Object.assign(t, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 });
+  if (name === 'sleeve' || name === 'leg') t.wrapS = THREE.RepeatWrapping;
+  return [name, t];
+})).then((list) => Object.fromEntries(list)));
+
+// tall: metres. Gives the body with everything that a scene needs of it.
+export async function makeBody({ tall }) {
+  const [skin] = await Promise.all([load(), loadHands()]);
+  const object = new THREE.Group();
+  const viewer = new Viewer(object, { sleeve: '#ffffff', jeans: '#ffffff', shoes: { canvas: LOOK.canvas, rubber: LOOK.rubber, lace: LOOK.lace }, tall, brisk: 0.95, plain: true });
+  const made = [];
+  const own = (m) => { made.push(m); return m; };
+  // Around a limb and along it. The left one is the right one seen in a mirror.
+  const around = (mesh, right) => {
+    const n = mesh.geometry.attributes.position.count;
+    const rings = n / SIDES - 1;
+    const uv = new Float32Array(n * 2);
+    for (let i = 0; i < n; i += 1) { const u = (i % SIDES) / (SIDES - 1); uv[i * 2] = right ? u : 0.5 - u; uv[i * 2 + 1] = Math.floor(i / SIDES) / rings; }
+    mesh.geometry.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
+  };
+  const clothOf = (picture, kind, bump) => {
+    const map = picture.clone();
+    map.channel = 1;
+    return own(new THREE.MeshStandardMaterial({ map, bumpMap: cloth(kind).bumpMap, bumpScale: bump, roughness: 0.95, metalness: 0, vertexColors: true, side: THREE.DoubleSide }));
+  };
+  const [sleeve, leg] = [clothOf(skin.sleeve, 'canvas', 0.35), clothOf(skin.leg, 'denim', 0.45)];
+  const upper = own(new THREE.MeshStandardMaterial({ map: skin.shoe, roughness: 0.85, side: THREE.DoubleSide }));
+  for (const side of ['right', 'left']) {
+    const right = side === 'right';
+    for (const [limb, material] of [[viewer.arms[side], sleeve], [viewer.legs[side], leg]]) limb.object.traverse((o) => { if (o.isMesh) { around(o, right); o.material = material; } });
+    const { mesh } = viewer.hands[side];
+    const was = mesh.material;
+    // Skin lets a little light in, so its shaded side is never grey.
+    mesh.material = own(new THREE.MeshPhysicalMaterial({ map: skin.hand, bumpMap: was.bumpMap, bumpScale: 0.55, roughness: 0.62, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff7a4c'), specularIntensity: 0.4 }));
+    was.map.dispose();
+    was.dispose();
+    const meshes = [];
+    viewer.shoes[side].object.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    for (const [i, o] of meshes.entries()) {
+      if (i === 0) o.material = own(o.material.clone());
+      else if (i === 1) {
+        // The upper part of the shoe, from the heel to the toe. Its laces are on the picture.
+        const n = o.geometry.attributes.position.count;
+        const uv = new Float32Array(n * 2);
+        for (let k = 0; k < n; k += 1) { const u = (k % 41) / 40; uv[k * 2] = right ? u : 1 - u; uv[k * 2 + 1] = Math.floor(k / 41) / 64; }
+        o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        o.material = upper;
+      } else o.visible = false;
+    }
+  }
+  viewer.trunk.material = own(viewer.trunk.material.clone());
+  viewer.trunk.material.color.set(LOOK.sleeve);
+  let now = null;
+
+  // How a hand takes something from above: the wrist over it, the thumb to the inside, the back of the hand away from the body.
+  const fromAbove = (side, w) => {
+    const [cos, sin] = [Math.cos(w.turn), Math.sin(w.turn)];
+    const out = side === 'right' ? 1 : -1;
+    const dir = (a, up, front) => [cos * a + sin * front, up, sin * a - cos * front];
+    return { along: dir(-0.12 * out, -0.88, 0.46), back: dir(0.55 * out, 0.42, 0.72) };
+  };
+  // Held out to somebody: the arm goes forward, the hand still over what it holds.
+  const heldOut = (side, w) => {
+    const [cos, sin] = [Math.cos(w.turn), Math.sin(w.turn)];
+    const out = side === 'right' ? 1 : -1;
+    const dir = (a, up, front) => [cos * a + sin * front, up, sin * a - cos * front];
+    return { along: dir(-0.1 * out, -0.55, 0.83), back: dir(0.45 * out, 0.72, 0.52) };
+  };
+  const reaching = (h, p, w, size) => (p[1] > 0.55 * size ? heldOut(h.hand, w) : fromAbove(h.hand, w));
+  const RAISED = {
+    wave: { near: [0.15, -0.1, 0.46], back: [0.15, 0.2, -0.97], along: [0.05, 0.99, 0.1], pose: 'open' },
+    touch: { back: [0.2, 0.86, -0.3], along: [-0.08, 0.34, 0.94], pose: 'open' },
+  };
+
+  // state: from youOf(plan).body(t). you: plan.you. where the hands have what they hold is worked out here, because only the body knows it exactly.
+  function set(state, you) {
+    const { t, walk: w } = state;
+    const base = { ...state, t: t + (you.since ?? 0), ground: () => 0 };
+    const holding = you.holds.filter((h) => t >= h.reach && t < (h.to ?? Infinity) + 1);
+    const pull = {};
+    for (const h of holding) if (t >= h.from && t < (h.to ?? Infinity)) pull[h.hand] = { much: ease((t - h.from) / 0.4), heavy: clamp((h.tall - 0.12) / 0.2) };
+    const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])) };
+    // First the body as if nobody did anything with the hands: then it is known where a hanging hand is.
+    viewer.set({ ...more, hands: {} });
+    const jobs = {};
+    const held = new Map();
+    for (const h of holding) {
+      const free = viewer.fist(h.hand);
+      const last = h.acts.findLast((a) => t >= a.at);
+      const hangs = last?.to === 'hang' && t >= last.at + last.over;
+      if (t < h.from) {
+        // On its way there the hand opens, and it closes when it has arrived.
+        const u = reachEase((t - h.reach) / (h.from - h.reach));
+        jobs[h.hand] = { at: h.spot, ...fromAbove(h.hand, w), fist: true, much: u, pose: mixPose(HANDS.open, HANDS.grip, ease((u - 0.86) / 0.14)), close: ease(u * 1.6) };
+      } else if (t < (h.to ?? Infinity)) {
+        const p = gripAt(you, h, t, w, free.toArray());
+        held.set(h.thing, { hold: h, at: V(...p), hand: h.hand, hangs });
+        if (hangs) continue;
+        // From the ground into the hanging hand, or from there out to somebody.
+        const u = last ? reachEase((t - last.at) / last.over) : 0;
+        if (!last || last.to === 'hang') jobs[h.hand] = { at: p, ...fromAbove(h.hand, w), fist: true, much: 1 - ease((u - 0.35) / 0.65), pose: 'grip', close: 1 };
+        else jobs[h.hand] = { at: last.opens ? h.acts.at(-2).to : p, ...reaching(h, last.opens ? h.acts.at(-2).to : p, w, you.size), fist: true, much: last.opens ? 1 : ease(u * 1.7), pose: last.opens ? mixPose(HANDS.grip, HANDS.open, ease(u * 1.6)) : 'grip', close: 1 };
+        if (last?.opens) held.get(h.thing).goes = true;
+      } else {
+        // It has let go, and the hand comes back.
+        const u = reachEase((t - h.to) / 0.85);
+        const at = h.acts.findLast((a) => a.to !== 'hang' && !a.opens)?.to ?? h.spot;
+        if (u < 1) jobs[h.hand] = { at, ...reaching(h, at, w, you.size), fist: true, much: 1 - u, pose: mixPose(HANDS.grip, HANDS.open, h.acts.at(-1).opens ? 1 : ease(u * 5)), close: 1 };
+      }
+    }
+    for (const side of ['right', 'left']) for (const h of you.hands[side]) if (t >= h.at && t <= h.to) jobs[side] = raised(h, side, state);
+    const seen = viewer.set({ ...more, hands: jobs });
+    // An arm that is too short brings the thing closer instead of letting it hang in the air.
+    for (const x of held.values()) if (!x.goes) x.at = viewer.fist(x.hand);
+    now = { t, seen, held };
+    return now;
+  }
+  // A greeting, or a hand that is laid onto something.
+  function raised(h, side, { t, walk: w, look }) {
+    const out = side === 'right' ? 1 : -1;
+    const how = RAISED[h.how];
+    const much = Math.min(reachEase((t - h.at) / 0.75), reachEase((h.to - t) / 0.85));
+    const yaw = h.how === 'wave' ? look.yaw : w.turn;
+    const dir = ([a, up, front]) => [Math.cos(yaw) * a * out + Math.sin(yaw) * front, up, Math.sin(yaw) * a * out - Math.cos(yaw) * front];
+    if (h.how === 'touch') return { at: h.spot, along: dir(how.along), back: dir(how.back), pose: how.pose, much, close: much };
+    // To and fro a few times, out of the elbow, in the view, wherever the eyes go.
+    const swing = Math.sin(((t - h.at - 0.55) * 2 * Math.PI) / 0.68) * ease((t - h.at - 0.4) / 0.3) * ease((h.to - 0.6 - t) / 0.3);
+    const [x, y, z] = dir([how.near[0] + 0.05 * swing, how.near[1], how.near[2]]);
+    const { eye } = viewer;
+    return { at: [eye.x + x, eye.y + y, eye.z + z], along: dir([how.along[0] + 0.16 * swing, how.along[1], how.along[2]]), back: dir(how.back), pose: how.pose, much, close: much };
+  }
+
+  return {
+    object, viewer, set, tall,
+    get now() { return now; },
+    held: (id) => now?.held.get(id) ?? null,
+    dispose() {
+      object.removeFromParent();
+      object.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+      for (const m of made) { if (m.map?.channel === 1) m.map.dispose(); if (m.isMeshPhysicalMaterial) m.bumpMap?.dispose(); m.dispose(); }
+    },
+  };
+}

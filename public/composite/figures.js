@@ -143,6 +143,58 @@ const SOFTER = `
 `;
 const SCREEN = 'varying vec2 uv_; void main() { uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
 
+// What the place does to one figure, added to whatever its own material does. own: the numbers of this one, see ownLight.
+export function dress(object, own, shared) {
+  const seen = new Set();
+  object.traverse((o) => { for (const m of [o.material].flat().filter(Boolean)) seen.add(m); });
+  for (const m of seen) {
+    const solid = !m.transparent;
+    m.userData.solid = solid;
+    const before = m.onBeforeCompile;
+    m.onBeforeCompile = (shader, r) => {
+      before?.call(m, shader, r);
+      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine });
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+        uniform vec3 cAll, cAir;
+        uniform float cHaze, cGrain, cSeed, cSink, cAbove, cMirror, cTall, cDark;
+        uniform sampler2D cPlace;
+        uniform vec4 cCrop;
+        uniform float cFine;
+        varying vec4 cSeenAt;
+        varying float cHigh;
+        vec3 cLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+        vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+        float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+        float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
+        .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        if (cSink > 0. && cMirror <= 0.) {
+          vec2 cp = cSeenAt.w > .02 ? cSeenAt.xy / cSeenAt.w * .5 + .5 : vec2(.5, 0.);
+          vec2 cuv = cCrop.xy + vec2(cp.x, 1. - cp.y) * cCrop.zw;
+          float chere = cBright(cLight(textureLod(cPlace, cuv, cFine).rgb));
+          float cusual = cBright(cLight(textureLod(cPlace, cuv, cFine + 4.).rgb));
+          float cblade = clamp((chere - cusual) / (cusual * .8 + .003), -1., 1.);
+          float cline = mix(-1.25, 1.15, clamp((cHigh - cAbove) / cSink, 0., 1.));
+          gl_FragColor.a *= 1. - smoothstep(cline - .2, cline + .2, cblade) * step(cHigh - cAbove, cSink);
+          gl_FragColor.rgb *= mix(.4, 1., smoothstep(0., 1.1, (cHigh - cAbove) / cSink)); // little light gets down between the blades
+        }
+        gl_FragColor.rgb *= cAll * (1. - .3 * cDark * exp(-max(0., cHigh - cAbove) / (.035 * cTall + .01)) * exp(-cAbove / .05));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, cAir, cHaze);
+        if (cGrain > 0.) {
+          vec2 cq = gl_FragCoord.xy + cSeed * 7.13;
+          float cb = sqrt(-2. * log(max(1e-5, cNoise(cq)))) * cos(6.2831853 * cNoise(cq + 17.31));
+          gl_FragColor.rgb = cLight(cShown(gl_FragColor.rgb) + cb * cGrain / 255. * (1. - .5 * cBright(gl_FragColor.rgb)));
+        }
+        if (cMirror > 0.) { if (cHigh > 0.) discard; float cf = cMirror * mix(1., .25, clamp(-cHigh / cTall, 0., 1.));
+        ${solid ? 'gl_FragColor = vec4(gl_FragColor.rgb * cf, cf);' : 'gl_FragColor.a *= cf;'} }`);
+    };
+    m.customProgramCacheKey = () => `a figure in a scene${solid ? '' : ', one can see through'}`;
+    m.envMapIntensity = m.envMapIntensity ?? 1;
+    m.needsUpdate = true;
+  }
+}
+export const ownLight = () => Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cAir', { value: new THREE.Vector3() }]]));
+
 export function figuresIn({ renderer, scene, shared }) {
   const here = new Map(); // thing id -> { figure, url, own, touch }
   const root = new THREE.Group();
@@ -164,57 +216,6 @@ export function figuresIn({ renderer, scene, shared }) {
   let globe = null; // the light from all around, worked out of the background
   let globeKey = '';
 
-  // What the place does to one figure, added to whatever its own material does.
-  function dress(figure, own) {
-    const seen = new Set();
-    figure.object.traverse((o) => { for (const m of [o.material].flat().filter(Boolean)) seen.add(m); });
-    for (const m of seen) {
-      const solid = !m.transparent;
-      m.userData.solid = solid;
-      const before = m.onBeforeCompile;
-      m.onBeforeCompile = (shader, r) => {
-        before?.call(m, shader, r);
-        Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine });
-        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
-        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-          uniform vec3 cAll, cAir;
-          uniform float cHaze, cGrain, cSeed, cSink, cAbove, cMirror, cTall, cDark;
-          uniform sampler2D cPlace;
-          uniform vec4 cCrop;
-          uniform float cFine;
-          varying vec4 cSeenAt;
-          varying float cHigh;
-          vec3 cLight(vec3 c) { return mix(c / 12.92, pow((max(c, 0.) + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
-          vec3 cShown(vec3 c) { c = clamp(c, 0., 1.); return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
-          float cBright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
-          float cNoise(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
-          .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-          if (cSink > 0. && cMirror <= 0.) {
-            vec2 cp = cSeenAt.w > .02 ? cSeenAt.xy / cSeenAt.w * .5 + .5 : vec2(.5, 0.);
-            vec2 cuv = cCrop.xy + vec2(cp.x, 1. - cp.y) * cCrop.zw;
-            float chere = cBright(cLight(textureLod(cPlace, cuv, cFine).rgb));
-            float cusual = cBright(cLight(textureLod(cPlace, cuv, cFine + 4.).rgb));
-            float cblade = clamp((chere - cusual) / (cusual * .8 + .003), -1., 1.);
-            float cline = mix(-1.25, 1.15, clamp((cHigh - cAbove) / cSink, 0., 1.));
-            gl_FragColor.a *= 1. - smoothstep(cline - .2, cline + .2, cblade) * step(cHigh - cAbove, cSink);
-            gl_FragColor.rgb *= mix(.4, 1., smoothstep(0., 1.1, (cHigh - cAbove) / cSink)); // little light gets down between the blades
-          }
-          gl_FragColor.rgb *= cAll * (1. - .3 * cDark * exp(-max(0., cHigh - cAbove) / (.035 * cTall + .01)) * exp(-cAbove / .05));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, cAir, cHaze);
-          if (cGrain > 0.) {
-            vec2 cq = gl_FragCoord.xy + cSeed * 7.13;
-            float cb = sqrt(-2. * log(max(1e-5, cNoise(cq)))) * cos(6.2831853 * cNoise(cq + 17.31));
-            gl_FragColor.rgb = cLight(cShown(gl_FragColor.rgb) + cb * cGrain / 255. * (1. - .5 * cBright(gl_FragColor.rgb)));
-          }
-          if (cMirror > 0.) { if (cHigh > 0.) discard; float cf = cMirror * mix(1., .25, clamp(-cHigh / cTall, 0., 1.));
-          ${solid ? 'gl_FragColor = vec4(gl_FragColor.rgb * cf, cf);' : 'gl_FragColor.a *= cf;'} }`);
-      };
-      m.customProgramCacheKey = () => `a figure in a scene${solid ? '' : ', one can see through'}`;
-      m.envMapIntensity = m.envMapIntensity ?? 1;
-      m.needsUpdate = true;
-    }
-  }
-
   // Grass that stands in front of the feet lets a part of them through. Only then is it drawn as something that one can see through.
   function through(x, on) {
     if (x.through === on) return;
@@ -229,20 +230,30 @@ export function figuresIn({ renderer, scene, shared }) {
     const { load, alive } = await figures3d();
     const figure = await load(url);
     if (had) drop(thing.id);
-    const own = Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cAir', { value: new THREE.Vector3() }]]));
-    dress(figure, own);
+    const own = ownLight();
+    dress(figure.object, own, shared);
     root.add(figure.object);
     figure.object.visible = false;
     here.set(thing.id, { figure, url, own, alive, seed: 1 + here.size * 7.3, touch: null });
   }
+  function letGo(touch) { if (!touch) return; touch.plate.removeFromParent(); touch.plate.material.dispose(); touch.plate.geometry.dispose(); touch.map.dispose(); touch.spare.dispose(); }
   function drop(id) {
     const x = here.get(id);
     if (!x) return;
     x.figure.dispose();
-    if (x.touch) { x.touch.plate.removeFromParent(); x.touch.plate.material.dispose(); x.touch.plate.geometry.dispose(); x.touch.map.dispose(); x.touch.spare.dispose(); }
+    letGo(x.touch);
     here.delete(id);
   }
   function keepOnly(ids) { for (const id of [...here.keys()]) if (!ids.has(id)) drop(id); }
+  // The viewer's own body, see body.js. It stands in the same light as everybody else.
+  let you = null;
+  function wear(body) {
+    if (you) { you.body.dispose(); for (const x of you.touch) letGo(x.touch); you = null; }
+    if (!body) return;
+    you = { body, own: ownLight(), touch: [{ touch: null }, { touch: null }] };
+    dress(body.object, you.own, shared);
+    root.add(body.object);
+  }
 
   // ---------- Light from all around ----------
   let pmrem = null;
@@ -250,7 +261,7 @@ export function figuresIn({ renderer, scene, shared }) {
   const around = new THREE.Scene();
   around.add(ball);
   function lightFrom(key, place, view, much) {
-    if (!here.size || key === globeKey) return;
+    if (!(here.size || you) || key === globeKey) return;
     globeKey = key;
     const u = ball.material.uniforms;
     u.up.value.set(...place.part(0, 0, 1, clamp(view.horizon, 0.08, 0.7)));
@@ -291,18 +302,17 @@ export function figuresIn({ renderer, scene, shared }) {
     x.touch = { map, spare: make(), plate };
     return x.touch;
   }
-  function drawTouch(x, where) {
+  const wideOf = ({ size }, tall) => Math.max(size.x, size.z) * (tall / Math.max(1e-6, size.y)) * 0.75 + tall * 0.12;
+  // object: what is seen from below. where: { side, far, tall }, and wide: how far around it one looks, in metres.
+  function drawTouch(x, object, where, wide) {
     const { map, spare, plate } = touchOf(x);
-    const { size } = x.figure;
-    const s = where.tall / Math.max(1e-6, size.y);
-    const wide = Math.max(size.x, size.z) * s * 0.75 + where.tall * 0.12;
     Object.assign(below, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0, far: HIGH * where.tall });
     below.updateProjectionMatrix();
     below.position.set(where.side, 0, -where.far);
     below.rotation.set(Math.PI / 2, 0, 0);
     below.layers.set(ONLY);
     below.updateMatrixWorld(true);
-    x.figure.object.traverse((o) => o.layers.enable(ONLY));
+    object.traverse((o) => o.layers.enable(ONLY));
     const [bg, override, shadows] = [scene.background, scene.overrideMaterial, renderer.shadowMap.autoUpdate];
     scene.overrideMaterial = near;
     renderer.shadowMap.autoUpdate = false;
@@ -312,7 +322,7 @@ export function figuresIn({ renderer, scene, shared }) {
     renderer.render(scene, below);
     Object.assign(scene, { overrideMaterial: override, background: bg });
     renderer.shadowMap.autoUpdate = shadows;
-    x.figure.object.traverse((o) => o.layers.disable(ONLY));
+    object.traverse((o) => o.layers.disable(ONLY));
     const r = (0.012 * where.tall) / wide / 2;
     for (const [from, to, step] of [[map, spare, [r, 0]], [spare, map, [0, r]]]) {
       softer.uniforms.from.value = from.texture;
@@ -327,14 +337,15 @@ export function figuresIn({ renderer, scene, shared }) {
   }
 
   // ---------- One moment ----------
-  // list: [{ thing, where, order, shines }]. light, view and sunAt (a direction): of the scene.
-  function place(list, t, { plan, sunAt, eyes, grain, seed, only }) {
+  // list: [{ thing, where, order, shines }]. light, view and sunAt (a direction): of the scene. self: { state, shines } of the viewer's own body.
+  function place(list, t, { plan, sunAt, eyes, grain, seed, only, self }) {
     const shadows = only !== 'place' && only !== 'bare';
     const { light, view } = plan;
     for (const x of here.values()) { x.figure.object.visible = false; if (x.touch) x.touch.plate.visible = false; }
     receiver.visible = false;
     sun.intensity = 0;
-    if (only === 'place' || !list.length) return;
+    if (you) { you.body.object.visible = !!self && only !== 'place'; for (const x of you.touch) if (x.touch) x.touch.plate.visible = false; }
+    if (only === 'place' || !(list.length || (you && self))) return;
     // From where the light comes, how strong it is against the light from all around, and what its shadow has to reach.
     const contrast = light.shadow ?? 0.5;
     const area = new THREE.Box3();
@@ -347,7 +358,7 @@ export function figuresIn({ renderer, scene, shared }) {
       const { object } = figure;
       object.visible = true;
       object.position.set(where.side, where.above, -where.far);
-      object.rotation.set(0, facingAt(thing, t) * RAD, -((thing.lean ?? 0)) * RAD);
+      object.rotation.set(0, (where.facing ?? facingAt(thing, t)) * RAD, -((thing.lean ?? 0)) * RAD);
       object.scale.setScalar(s);
       object.updateMatrixWorld(true);
       const { t: at, state } = actsAt(thing, t, figure.info, s, { eye: [eyes.x, view.eye + eyes.y, -eyes.z], toward: figure.toward, alive: x.alive, seed: x.seed });
@@ -369,7 +380,30 @@ export function figuresIn({ renderer, scene, shared }) {
       const wide = Math.hypot(figure.size.x, figure.size.z) * s * 0.75 + 0.1 * where.tall;
       area.expandByPoint(new THREE.Vector3(where.side - wide, where.above, -where.far - wide));
       area.expandByPoint(new THREE.Vector3(where.side + wide, where.above + where.tall * 1.08, -where.far + wide));
-      if (shadows && thing.shadow !== false && where.above < HIGH * where.tall) { drawTouch(x, where); x.touch.plate.visible = true; x.touch.plate.material.uniforms.much.value = 0.9 * contrast + 0.15; }
+      if (shadows && thing.shadow !== false && where.above < HIGH * where.tall) { drawTouch(x, object, where, wideOf(figure, where.tall)); x.touch.plate.visible = true; x.touch.plate.material.uniforms.much.value = 0.9 * contrast + 0.15; }
+    }
+    if (you && self) {
+      const { body, own } = you;
+      own.cAll.value.set(...self.shines.all);
+      own.cAir.value.set(...self.shines.air);
+      own.cGrain.value = grain;
+      own.cSeed.value = seed;
+      own.cTall.value = plan.you.tall;
+      own.cDark.value = contrast;
+      dark = Math.max(dark, contrast);
+      const { walk: w } = self.state;
+      area.expandByPoint(new THREE.Vector3(w.x - 0.75, 0, w.z - 0.95));
+      area.expandByPoint(new THREE.Vector3(w.x + 0.75, plan.you.tall, w.z + 0.75));
+      body.object.traverse((o) => { if (o.isMesh) o.renderOrder = 900; });
+      // Right below each shoe it is dark. The ground around is far lighter, so each one is looked at from close by.
+      if (shadows) for (const [i, side] of ['right', 'left'].entries()) {
+        const foot = w[side];
+        const where = { side: foot.x + Math.sin(w.turn) * 0.07, far: -foot.z + Math.cos(w.turn) * 0.07, tall: 1.1 };
+        const x = you.touch[i];
+        drawTouch(x, body.viewer.shoes[side].object, where, 0.32);
+        x.touch.plate.visible = true;
+        x.touch.plate.material.uniforms.much.value = 0.9 * contrast + 0.25;
+      }
     }
     if (area.isEmpty()) return;
     const middle = area.getCenter(new THREE.Vector3());
@@ -425,6 +459,7 @@ export function figuresIn({ renderer, scene, shared }) {
   }
   function close() {
     for (const id of [...here.keys()]) drop(id);
+    wear(null);
     globe?.dispose();
     pmrem?.dispose();
     ball.geometry.dispose();
@@ -435,5 +470,5 @@ export function figuresIn({ renderer, scene, shared }) {
     softer.dispose();
     sun.dispose();
   }
-  return { bring, drop, keepOnly, lightFrom, place, mirrored, outline, close, get size() { return here.size; }, of: (id) => here.get(id)?.figure ?? null, facing: (thing, t) => short(facingAt(thing, t)) };
+  return { bring, drop, keepOnly, wear, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0); }, get body() { return you?.body ?? null; }, of: (id) => here.get(id)?.figure ?? null, facing: (thing, t) => short(facingAt(thing, t)) };
 }

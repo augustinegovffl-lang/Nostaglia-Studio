@@ -3,8 +3,9 @@
 //
 // Every find: { kind, who, at, times, bad, text }. at: the second of the clip in which it begins. times: for how many looked-at moments.
 // bad: from 0 to 1.
-import { clamp, eyesAt, highAt, seenAt, thingAt, toPicture } from './moves.js';
+import { clamp, highAt, seenAt, toPicture, toPictureFrom } from './moves.js';
 import { widthOf } from './plan.js';
+import { eyesOf, isYou, whereOf } from './you.js';
 
 const EVERY = 1 / 12; // seconds between two looks
 const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
@@ -26,24 +27,32 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
   let quiet = 0;
   let before = null;
   const seenOnce = new Set();
+  // What the viewer can't do the way the list says it.
+  const mine = isYou(plan);
+  if (mine) {
+    for (const [i, { text }] of plan.you.problems.entries()) note('impossible', `your list ${i + 1}`, 0, 0.9, text);
+    if (plan.you.does.length && plan.you.seconds > plan.seconds + 0.7) note('cut off', 'your list', plan.seconds, 0.7, `What you do takes ${plan.you.seconds.toFixed(1)} seconds, and the scene ends after ${plan.seconds}. Make the scene longer, or leave something out.`);
+  }
   for (let i = 0; i < moments; i += 1) {
     const t = i * EVERY;
-    const here = plan.things.filter((x) => seenAt(x, t) > 0.5).map((x) => ({ thing: x, asset: plan.assets[x.asset], ...thingAt(x, t) }));
-    const eyes = eyesAt(plan.camera, t, plan.seconds);
+    const here = plan.things.filter((x) => seenAt(x, t) > 0.5).map((x) => ({ thing: x, asset: plan.assets[x.asset], ...whereOf(plan, x, t) }));
+    const eyes = eyesOf(plan, t);
     let moves = plan.background.kind === 'film' || (before && ['x', 'y', 'z', 'yaw', 'pitch', 'roll'].some((k) => Math.abs(eyes[k] - before.eyes[k]) > 0.002));
     for (const a of here) {
       const { thing, asset } = a;
       const who = nameOf(thing);
       const wide = widthOf(asset, a.tall, thing.look?.facing);
-      const left = toPicture(plan.view, { ...a, side: a.side - wide / 2 }, aspect);
-      const right = toPicture(plan.view, { ...a, side: a.side + wide / 2 }, aspect);
-      const top = left.y - highAt(plan.view, a.tall, a.far);
+      const see = (p) => (mine ? toPictureFrom(plan.view, eyes, p, aspect) : toPicture(plan.view, p, aspect));
+      const left = see({ ...a, side: a.side - wide / 2 });
+      const right = see({ ...a, side: a.side + wide / 2 });
+      const top = mine ? see({ ...a, above: a.above + a.tall }).y : left.y - highAt(plan.view, a.tall, a.far);
       if (right.x > 0.02 && left.x < 0.98 && left.y > 0.02 && top < 0.98) seenOnce.add(thing.id);
       if (asset?.frames > 1 || asset?.kind === 'model' || thing.sway) moves = true;
       const old = before?.here.find((x) => x.thing.id === thing.id);
       if (old) {
         const speed = Math.hypot(a.side - old.side, a.far - old.far) / EVERY;
         if (speed > 0.01 || Math.abs(a.above - old.above) > 0.002) moves = true;
+        if (a.held || old.held) continue; // it goes along with the hand
         if (thing.acts?.walk && speed > WALKS * a.tall && !/run|jog|sprint/i.test(thing.acts.walk) && speed <= LIMITS.jump) note('hurry', who, t, clamp((speed / (WALKS * a.tall) - 1) / 2), `${who} goes ${speed.toFixed(1)} metres in a second there. Somebody this tall walks about ${(0.8 * a.tall).toFixed(1)}. Give the way more time.`);
         if (speed > LIMITS.jump) note('sudden jump', who, t, clamp(speed / 40), `${who} is suddenly somewhere else. Give the way more time.`);
         else if (speed > LIMITS.slide && a.above < 0.02 && !steps(thing, asset)) {
@@ -51,12 +60,12 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
             : `${who} is one flat picture, so it slides over the ground when it goes somewhere. ${asset?.wheels?.length ? 'Switch on "The wheels turn".' : 'Mark its wheels, or use a movement such as a sprite sheet or a 3D file.'}`);
         }
       }
-      if (a.above > LIMITS.hover && !a.goes && old && Math.abs(a.above - old.above) < 0.002 && thing.shadow !== false) note('floating', who, t, clamp(a.above), `${who} hangs ${Math.round(a.above * 100)} cm above the ground. Put it down, or leave it if that is what you want.`);
+      if (a.above > LIMITS.hover && !a.goes && !a.given && old && Math.abs(a.above - old.above) < 0.002 && thing.shadow !== false) note('floating', who, t, clamp(a.above), `${who} hangs ${Math.round(a.above * 100)} cm above the ground. Put it down, or leave it if that is what you want.`);
       if (a.above < -LIMITS.hover) note('sinking', who, t, clamp(-a.above), `${who} is ${Math.round(-a.above * 100)} cm in the ground.`);
       // How many points the file has for each point of the finished video.
       if (asset && asset.kind !== 'model') {
         const has = (asset.box?.[3] ?? 1) * asset.height;
-        const needs = highAt(plan.view, a.tall, Math.max(0.35, a.far - eyes.z)) * height;
+        const needs = highAt(plan.view, a.tall, Math.max(0.35, mine ? Math.hypot(a.far - eyes.z, a.side - eyes.x) : a.far - eyes.z)) * height;
         if (has > 0 && needs / has > LIMITS.soft && needs > 60) note('soft', who, t, clamp((needs / has - 1) / 4), `The file of ${who} is ${Math.round(has)} points high and is shown ${Math.round(needs)} high here, so it gets soft. A larger file, or a spot further away, keeps it sharp.`);
       }
       // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts.

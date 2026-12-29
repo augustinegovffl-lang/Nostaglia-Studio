@@ -282,9 +282,11 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 - **Drag somebody and they stand there.** Further up is further away, and the size follows from how tall they really are. Give them a second spot and they go there, with a pace that starts and stops like a body, and with steps that match the way.
 - **Flat pictures** can breathe, sway, tremble, hop, lean, turn around and disappear, and wheels roll. One picture can't move its arms or legs: for that it needs several pictures, a film with transparency, or a 3D file with a skeleton.
 - **3D files** play their own movements, or one of seven that the app works out for any skeleton: stands, walks, waves, reaches, sits, sits at a steering wheel, kneels. Head, eyes, blinking, feelings and fingers move when the file has them.
+- **Eyes of flat pictures:** **Make its eyes move**, then one click on each pupil. The app finds the eyelids, the white and the whole iris, also behind a half-closed lid, and shows at once how the eyes look around and blink. Where a line is wrong, drag it. In a scene, **Its eyes** says where they look from which moment on, how far the lids are closed, and whether they blink by themselves. Your file stays as it is, and as long as nobody looks elsewhere, not one point of the picture changes. It needs a pupil or an iris on something lighter. Very small or grainy eyes need the lines by hand, and films and sprite sheets can't do it yet.
 - **Light and ground:** the app reads the colour, the direction and the horizon out of the background and lights everybody the same way, with shadows, a contact shadow under the feet, haze, blur far away and reflections on wet ground. All of it can be changed.
 - **In front of somebody:** paint one rough line over a fence, a tree or a wall in the background, and whoever goes behind it is hidden by it. The app takes its distance from where it touches the ground, and fills the background behind it, so nothing is seen twice when the viewer moves.
 - **The camera** walks, looks around and goes closer, also through a flat picture, because the ground lies in the right perspective.
+- **You are there yourself:** open **You** and click a sentence such as "Pick up the can and give it to the car, then it drives away". Then the scene is seen through your eyes, with your own hands, sleeves, legs and shoes in it. The list can be changed step by step: walk, look, pick up, give, put down, wave, touch, step back, say something, and what the others do meanwhile (an engine starts, it drives away, it looks at you). The app puts in what lies between: it goes there first, around whatever stands in the way, turns you to it and picks up what you want to give. The hand closes at the handle of the thing, one thing is always in one place only, and what can't happen is said in plain words. A flat character turns along when you walk past it, and something small leans back when you look down at it, so nobody sees a thin edge. A new scene goes on exactly where the last one ended. A flat character can't take something into its own hand: it hangs before it, or goes into it and is gone.
 - **Sound is there by itself:** the wind, the rain or the birds that fit the place, your own steps while you walk, and an engine that is turned on and drives off. Everything is a real recording, comes from the side where it stands and gets quieter further away. Choose another place, add one of about 150 recordings at a moment, use the sound of your own film, or switch it off. When only the sound changes, no picture is drawn again.
 - **What you say** in a scene is your own recording or a voice of the app, and it sounds as if you stand there. The preview plays all of it together.
 - **Everything stays separate.** The background and every character can be changed at any time. Every clip is kept as a version, and going back to one also brings back how the scene was built. **Save the layers** writes the characters with transparency and the background alone, for another program.
@@ -496,9 +498,11 @@ public/              The page (HTML, CSS, plain JS, no build step)
   taste-part.js      "Your taste" in the Autopilot's window
   pilot-parts.js     What these pages have in common
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
-  shelf-page.js      The library's window, and brush.js for painting over a picture
+  shelf-page.js      The library's window, brush.js for painting over a picture, and eye-window.js for marking eyes
   composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips
-                     (plan.js: what a scene is, moves.js: where everybody is when, light.js, check.js: what looks wrong)
+                     (plan.js: what a scene is, moves.js: where everybody is when, light.js, eyes.js and find-eyes.js: eyes of flat pictures,
+                     you.js: what the viewer does there, ways.js: how they get there, body.js: their body, check.js: what looks wrong)
+  composer-you.js    The list of what you do in a scene, in the scene builder
   figures/           3D files: which bone is what, the seven movements, hands, eyes, feelings
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
@@ -550,7 +554,7 @@ test/                node:test tests
 | GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
 | GET / POST | `/api/library` | Characters, vehicles, things and places. PUT `/api/library/:id` changes `{ name, type, tall }`, DELETE puts it aside, `/api/library/aside/:id` brings it back |
 | POST / PUT | `/api/library/trays/:id` | Own files: POST `/api/library/trays`, then every file as it is with `?name=`, then PUT `{ profile }` or `{ type }` to read them all |
-| PUT / DELETE | `/api/library/:id/files/:file` | What is said about a file: `{ foot, grid, fps, loop, wheels }`. `/cut` takes the background away, `/check` compares the original with its checksum, `/reference` also gives it to the AI |
+| PUT / DELETE | `/api/library/:id/files/:file` | What is said about a file: `{ foot, grid, fps, loop, wheels, eyes }`. `/cut` takes the background away, `/check` compares the original with its checksum, `/reference` also gives it to the AI |
 | POST | `/api/composites` | A video of own files: `{ title, uses: [{ profile, asset }], background, seconds }` |
 | GET | `/api/projects/:id/composite/sound?scene=` | What is heard in a scene as it is now, as a file for the preview |
 | GET | `/api/recordings`, `/api/recordings/:name` | The real recordings that can be put into a scene, and one of them to listen to |
