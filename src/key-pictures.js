@@ -127,7 +127,8 @@ async function settle({ project, part, raw, file, base, holds }) {
   // nearer. Later only the hero and the can are new.
   await colourLike(painted, below, target, PICTURE, part.ends === 'enlarged' ? 0.12 : 0.25);
   if (part.ends === 'thing' || part.ends === 'first') {
-    if ((await keepPlace(target, below, target, { size: PICTURE })).share > 0.6) return false; // hardly anything is still the place
+    const face = view && peopleIn(view.frames[0])[0];
+    if ((await keepPlace(target, below, target, { face, size: PICTURE })).share > 0.6) return false; // hardly anything is still the place
   }
   if (!canWatch()) return true;
   const seen = await compare(project, base, file, below, { ...(holds && { dressed: below, chest: false, last: target }) });

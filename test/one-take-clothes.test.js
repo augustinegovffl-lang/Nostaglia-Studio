@@ -153,6 +153,30 @@ test('only the hero is taken from the newly painted picture, also where the clot
   assert.equal(stdout.trim(), '504,896');
 });
 
+test('a head that was painted a few pixels further on is not seen twice, and the light around it stays', async () => {
+  const size = { width: 1008, height: 1792 }; // the size of the pictures that a film is made from
+  // The same driver behind the door, and once more with a can up to the chin, five pixels further on and with a slightly lighter sky.
+  const driver = (to, sky, ...more) => draw(`driver-${to}`, '1008x1792', sky, ['0xe0b090', 400 + to, 500, 220, 260], ['0x2040c0', 380 + to, 430, 260, 90], ['0xf4f4f4', 440 + to, 610, 50, 50], ['0xf4f4f4', 530 + to, 610, 50, 50],
+    ['0x208040', 350, 760, 320, 300], ['0xa02020', 0, 1000, 1008, 792], ...more);
+  const before = driver(0, '0xe08030');
+  const painted = driver(5, '0xe48434', ['0xc02060', 370, 700, 280, 330]);
+  const [target, face] = [path.join(dir, 'can-in-arms.png'), { x: 395 / 1008, y: 520 / 1792, w: 230 / 1008, h: 240 / 1792 }];
+  const { share } = await keepPlace(painted, before, target, { face, size });
+  assert.ok(share > 0.1 && share < 0.4, String(share));
+  const row = (y, from, to) => { const all = spawnSync('ffmpeg', ['-v', 'error', '-i', target, '-vf', `crop=${to - from}:1:${from}:${y}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout; return Array.from({ length: to - from }, (_, i) => all[i * 3 + 2]); };
+  // Blue tells the skin (144) from the white of the eye (244), and the cap (192) from the sky (48).
+  for (let y = 612; y < 658; y += 5) {
+    const line = row(y, 425, 465);
+    assert.ok(line.filter((v) => Math.abs(v - 144) > 16 && Math.abs(v - 244) > 16).length < 2, `the eye has one edge, ${y}: ${line}`);
+    assert.ok(Math.abs(line.findIndex((v) => v > 194) - 20) < 2, `it is where it was painted, ${y}: ${line}`);
+  }
+  for (const y of [440, 470, 500]) assert.ok(Math.abs(row(y, 360, 420).findIndex((v) => v > 120) - 25) < 2, `the cap comes along, ${y}`);
+  const near = (x, y, want) => { const now = colourAt(target, x, y); assert.ok(now.every((v, i) => Math.abs(v - want[i]) < 8), `${x},${y}: ${now} is not ${want}`); };
+  near(500, 850, [0xc0, 0x20, 0x60]);
+  for (const [x, y] of [[20, 20], [960, 500], [500, 300], [100, 900]]) near(x, y, [0xe0, 0x80, 0x30]);
+  near(500, 1400, [0xa0, 0x20, 0x20]);
+});
+
 test('in new clothes the hero keeps the face from the film, and nothing of the old clothes shows below it', async () => {
   const s = '504x896';
   const eye = (x, y) => ['0x101010', x, y, 14, 14];
