@@ -22,9 +22,13 @@ const HARD = [
   [/\b(turns? into|transforms?|morphs?|shrinks?|grows? (bigger|taller|into))\b/i, 'something that turns into something else looks unreal'],
   [/\b(crowd|dozens|hundreds|everybody|all of them|army)\b/i, 'faces in a crowd fall apart'],
   [/\b(flips?|somersaults?|cartwheels?|spins? around|backflips?)\b/i, 'arms and legs get lost in a flip'],
+  [/\b(opens?|closes?|shuts?|slams?) [^.]*\bdoors?\b/i, 'a door can vanish while it moves'],
   [/\b(passes?|hands?|gives?|throws?) (it|him|her|them|the|a|his|their)\b.*\bto\b/i, 'things can vanish on the way from one hand to another'],
 ];
 export const risksOf = (text) => HARD.filter(([words]) => words.test(text)).map(([, why]) => why);
+// Filmed on a Mac: a man opened the door of his jeep, climbed out and walked up in five seconds. The door was gone, and he moved in jerks.
+const RIDE = '(car|truck|jeep|van|bus|taxi|pickup|wagon|tractor|train|boat)';
+const CLIMBS = new RegExp(`\\b(climbs?|gets?|steps?|jumps?) (in|into|out|off)\\b[^.]*\\b${RIDE}\\b|\\b(doors?|${RIDE})\\b[^.]*\\b(climbs?|gets?|steps?|jumps?) (in|out|off)\\b`, 'i');
 const steps = (text) => (text.match(/\b(and then|then|after that|before|while|and)\b|[;,]/gi) ?? []).length + 1;
 
 export default {
@@ -41,6 +45,7 @@ export default {
       if (howMany(action) < 3) return found.push(fault(`Nothing moves in scene ${i + 1}. Say in "action" who does what.`, { at: i }));
       const most = Math.round(LONGEST.action * Math.max(0.6, (seconds[i] ?? LONGEST.each) / LONGEST.each));
       if (howMany(action) > most || steps(action) > 4) found.push(fault(`Too much happens in scene ${i + 1} for ${seconds[i] ?? LONGEST.each} seconds. Keep the one movement that matters most.`, { at: i }));
+      if (CLIMBS.test(action)) found.push(fault(`In scene ${i + 1} somebody climbs in or out, and a video model loses the door and the legs on the way. Let the scene begin when that has already happened.`, { at: i }));
       const no = action.match(NEGATIVE)?.[0] ?? end.match(NEGATIVE)?.[0];
       if (no) found.push(fault(`Scene ${i + 1} says what does not happen ("${no}"), and a video model shows exactly that. Say what happens instead.`, { at: i }));
       if (content(end).size && [...content(end)].every((w) => content(action).has(w))) found.push(fault(`Scene ${i + 1} ends the way it moves. Say in "end" what looks different when the movement is over.`, { at: i }));

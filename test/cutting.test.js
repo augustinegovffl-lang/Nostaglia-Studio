@@ -184,20 +184,40 @@ test('one film: words, soft changes, a held picture and even sound', { timeout: 
   // One place melts into the next: half way through, the colour is between both.
   const [before, half, after] = [made.starts[3] - 0.1, made.starts[3] + 0.25, made.starts[3] + 0.7].map((t) => lightAt(target, t, 'crop=200:200:800:1600,'));
   assert.ok(half > before + 5 && half < after - 5, `${before} ${half} ${after}`);
-  // The hum of the clips is about as loud in every scene, although one was thirty times louder than another.
-  const hum = async (i) => { const out = at(`hum-${i}.wav`); ff('-ss', String(made.starts[i] + 0.3), '-t', '0.5', '-i', target, '-vn', out); return loudnessOf(out); };
-  assert.ok(Math.abs((await hum(0) ?? -70) - (await hum(3) ?? -70)) < 12);
+  // What is heard of a clip before its line begins stays far below the voice.
+  const early = at('early.wav');
+  ff('-ss', String(made.starts[3] + 0.3), '-t', '0.5', '-i', target, '-vn', early);
+  assert.ok(made.cuts[3].voiceAt > 0.8 && await loudnessOf(early) < -24);
 });
 
-test('a film without a voice stays quieter than one with a voice', { timeout: 60000 }, async () => {
+// The video model makes the sound of the clips, and made louder it crackles.
+test('the sound of the clips is never made louder, only quieter', { timeout: 60000 }, async () => {
+  const film = async (name) => {
+    const target = at(`${name}-film.mp4`);
+    const made = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, shots: [{ file: at(`${name}.mp4`), text: 'It rained.', place: 'a' }, { file: at(`${name}.mp4`), text: '', place: 'b' }] });
+    assert.deepEqual(made.cuts.map((c) => c.into), ['cut', 'blink']);
+    const seen = await measure(target, { cuts: made.starts.slice(1) });
+    assert.deepEqual(filmProblems(seen, { speaks: false, alone: true }).map((p) => p.what), []);
+    return { target, made, own: await loudnessOf(at(`${name}.mp4`)), ...seen.sound };
+  };
   clip('wind.mp4', '0x607080', 3, 0.02);
-  const target = at('wind-film.mp4');
-  const made = await cutFilm({ edit: rules('pov'), workDir: at('cut'), target, shots: [{ file: at('wind.mp4'), text: 'It rained.', place: 'a' }, { file: at('wind.mp4'), text: '', place: 'b' }] });
-  assert.deepEqual(made.cuts.map((c) => c.into), ['cut', 'blink']);
-  const seen = await measure(target, { cuts: made.starts.slice(1) });
-  near(seen.sound.loudness, -20, 1.5);
-  assert.deepEqual(filmProblems(seen, { speaks: false, alone: true }).map((p) => p.what), []);
+  const { target, made, own, loudness } = await film('wind');
+  assert.ok(own < -30);
+  near(loudness, own, 1.5);
+  assert.match(made.warnings.join(), /^This video is quiet\./);
   assert.ok(lightAt(target, made.starts[1]) < lightAt(target, made.starts[1] + 0.4) - 20, 'the eyes close for a moment');
+
+  clip('storm.mp4', '0x607080', 3, 0.6);
+  const storm = await film('storm');
+  assert.ok(storm.own > -20);
+  near(storm.loudness, -25, 2);
+  assert.deepEqual(storm.made.warnings, []);
+
+  // Two sharp clicks in something that is hardly heard.
+  ff('-i', at('wind.mp4'), '-f', 'lavfi', '-i', 'aevalsrc=0.9*lt(abs(mod(t\\,1.5)-0.7)\\,0.0004):s=48000:d=3', '-filter_complex', '[0:a][1:a]amix=inputs=2:normalize=0[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', at('clicks.mkv'));
+  fs.renameSync(at('clicks.mkv'), at('clicks.mp4'));
+  assert.ok((await measure(at('clicks.mp4'))).sound.peak > -3);
+  assert.ok((await film('clicks')).peak < -10);
 });
 
 test('a video that lost its sound is noticed, whether somebody speaks in it or not', async () => {

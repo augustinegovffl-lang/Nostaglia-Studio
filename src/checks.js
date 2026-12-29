@@ -118,8 +118,9 @@ export function filmProblems(seen, { size = null, seconds = 0, speaks = true, al
   if (size && (seen.width !== size.width || seen.height !== size.height)) found.push({ what: 'small', width: seen.width, height: seen.height, size: `${size.width}x${size.height}` });
   if (seconds && Math.abs(seen.seconds - seconds) > 0.5) found.push({ what: 'short', is: seen.seconds, should: seconds });
   if (!sound || sound.loudness === null || sound.loudness < -50) return [...found, { what: 'mute' }];
-  const [should, by] = alone ? [ONLY_WORLD, 6] : [LIKE_OTHERS, 2];
-  if (Math.abs(sound.loudness - should) > by) found.push({ what: 'loud', is: Math.round(sound.loudness), should });
+  // The sound of the clips alone may be quiet, see WORLD in cutting.js.
+  const off = sound.loudness - (alone ? ONLY_WORLD : LIKE_OTHERS);
+  if (alone ? off > 6 : Math.abs(off) > 2) found.push({ what: 'loud', is: Math.round(sound.loudness), should: alone ? ONLY_WORLD : LIKE_OTHERS });
   if (sound.peak > -0.3) found.push({ what: 'clips' });
   // The last moment may be silent.
   if (speaks) found.push(...sound.silent.filter((p) => p.to < seen.seconds - 0.3).map((p) => ({ what: 'quiet', ...p })));

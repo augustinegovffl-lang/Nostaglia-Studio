@@ -585,6 +585,11 @@ test('one movement a scene, only in words that say what does happen', () => {
   assert.match(found, /Too much happens in scene 2/);
   assert.match(found, /Nothing moves in scene 3/);
   assert.deepEqual(animation.risks([plan({ action: 'Otto hugs the winner.' })]).map((r) => r.at), [0]);
+  // A real clip: Bill opened the door of his jeep and climbed out, and the door was gone.
+  const climbs = (action) => animation.check({ seconds: [5] }, [plan({ action, end: 'He looks at the hill.' })]).filter((p) => /climbs in or out/.test(p.text)).length;
+  for (const action of ['Bill opens the door of the jeep and climbs out.', 'My father gets into the car and waves.', 'She steps out of the old bus.', 'Bill opens the door and steps out.']) assert.equal(climbs(action), 1, action);
+  for (const action of ['She steps into the light.', 'The cat climbs into the box.', 'My hand opens the closet door further.', 'The bus rolls down the hill.']) assert.equal(climbs(action), 0, action);
+  assert.equal(animation.risks([plan({ action: 'My hand opens the closet door further.' })]).length, 1);
 });
 
 test('objects stay where they are from one scene to the next', () => {

@@ -114,9 +114,11 @@ export const loudnessOf = (file) => new Promise((resolve) => {
   child.on('error', () => resolve(null));
   child.on('close', () => { const i = said.match(/I:\s+(-?[\d.]+) LUFS(?![\s\S]*I:\s+-?[\d.]+ LUFS)/)?.[1]; resolve(i ? Number(i) : null); });
 });
-// The wind, steps and waves of the clips, in LUFS: under a voice, and where nobody speaks. The clips come in very different loudness.
-const WORLD = { under: -31, alone: -25 };
-const gainFor = (loud, wanted) => (loud === null || loud < -65 ? 0 : Math.max(-14, Math.min(16, wanted - loud)));
+// The wind, steps and waves of the clips under a voice, and where nobody speaks: how loud at most, in LUFS, and how high their highest
+// peaks. The clips come in very different loudness. Theirs is the sound of the video model, which clicks and hisses, so it is only ever
+// made quieter.
+const WORLD = { under: { loud: -31, peak: 0.07 }, alone: { loud: -25, peak: 0.25 } };
+const gainFor = (loud, most) => (loud === null ? 0 : Math.max(-14, Math.min(0, most - loud)));
 const FLOWS = { cut: 0.3, blink: 0.2, melt: 0.6 }; // how long a scene is still heard after the next one has begun
 
 // shots, in their order: { file, still, seconds, voice, spoken, words, parts, rest, text, place, camera, nudge, show, stands, loud }
@@ -167,7 +169,7 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
     const several = places.some((p, i) => p && places.indexOf(p) !== i);
     const tints = several ? evenWhites(await Promise.all(shots.map((s, i) => whiteIn(s.file, s.still ? 0 : cuts[i].from))), places) : [];
     const louds = await Promise.all(shots.map((s, i) => (files[i].audio ? s.loud ?? loudnessOf(s.file) : null)));
-    const gains = shots.map((s, i) => gainFor(louds[i], s.voice ? WORLD.under : WORLD.alone));
+    const worlds = shots.map((s, i) => { const { loud, peak } = s.voice ? WORLD.under : WORLD.alone; return `volume=${gainFor(louds[i], loud).toFixed(1)}dB,alimiter=limit=${peak}:attack=1:release=40:level=false`; });
 
     for (const [i, shot] of shots.entries()) {
       onStep(i);
@@ -213,10 +215,10 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
 
       // ---------- The sound ----------
       // Played forwards and then backwards, the sound of a clip never ends too early, and nobody hears where it turns.
-      const heard = (input, at, long, gain, fadesOf, name) => {
+      const heard = (input, at, long, world, fadesOf, name) => {
         const both = [`${name}a`, `${name}b`, `${name}c`];
         filters.push(`[${input}:a]aresample=48000,aformat=channel_layouts=stereo,asplit[${both[0]}][${both[1]}]`, `[${both[1]}]areverse[${both[2]}]`,
-          `[${both[0]}][${both[2]}]concat=n=2:v=0:a=1,atrim=start=${fixed(at)}:duration=${fixed(long)},asetpts=PTS-STARTPTS,volume=${gain.toFixed(1)}dB,${fadesOf},apad,atrim=duration=${fixed(seconds)}[${name}]`);
+          `[${both[0]}][${both[2]}]concat=n=2:v=0:a=1,atrim=start=${fixed(at)}:duration=${fixed(long)},asetpts=PTS-STARTPTS,${world},${fadesOf},apad,atrim=duration=${fixed(seconds)}[${name}]`);
         mix.push(`[${name}]`);
       };
       const mix = [];
@@ -224,8 +226,8 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
       mix.push('[silence]');
       const flows = Math.min(FLOWS[into] ?? 0, seconds / 2);
       const under = i > 0 && files[i - 1].audio && flows > 0;
-      if (files[i].audio) heard(0, from, seconds, gains[i], `afade=t=in:d=${under ? flows : 0.05}:curve=qsin`, 'own');
-      if (under) heard(add('-i', shots[i - 1].file), cuts[i - 1].from + cuts[i - 1].seconds, flows, gains[i - 1], `afade=t=out:d=${fixed(flows)}:curve=qsin`, 'before');
+      if (files[i].audio) heard(0, from, seconds, worlds[i], `afade=t=in:d=${under ? flows : 0.05}:curve=qsin`, 'own');
+      if (under) heard(add('-i', shots[i - 1].file), cuts[i - 1].from + cuts[i - 1].seconds, flows, worlds[i - 1], `afade=t=out:d=${fixed(flows)}:curve=qsin`, 'before');
       if (shot.voice) {
         filters.push(`[${add('-i', shot.voice)}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(voiceAt * 1000)}:all=1,apad,atrim=duration=${fixed(seconds)}[voice]`);
         mix.push('[voice]');
@@ -246,8 +248,9 @@ export async function cutFilm({ shots, edit, quick = false, captions = true, mus
       await run(FFMPEG(), [...quiet, ...parts, ...(withMusic ? ['-stream_loop', '-1', '-i', music, '-filter_complex', `[0:a]anull[all];${underVoice({ voice: '[all]', music: '[1:a]', level: musicLevel, seconds: total })}${ends}[a]`, '-map', '[a]'] : ['-map', '0:a', '-af', `anull${ends}`]), '-c:a', 'pcm_f32le', mixed], { cwd: workDir, timeoutMs: 600000 });
       // One gain for the whole film, so a whisper stays a whisper. Only the highest peaks are held back.
       const loud = await loudnessOf(path.join(workDir, mixed));
-      const wants = withMusic || shots.some((s) => s.voice) ? LIKE_OTHERS : ONLY_WORLD;
-      const gain = loud === null || loud < -65 ? 0 : Math.max(-20, Math.min(24, wants - loud));
+      const [wants, most] = withMusic || shots.some((s) => s.voice) ? [LIKE_OTHERS, 24] : [ONLY_WORLD, 0];
+      const gain = loud === null || loud < -65 ? 0 : Math.max(-20, Math.min(most, wants - loud));
+      if (!most && !music && loud !== null && loud < ONLY_WORLD - 6) warnings.push('This video is quiet. Only the sounds of the clips are in it, and louder they would crackle, because the video AI makes them. With a voice or your own music there is more to hear.');
       await run(FFMPEG(), [...quiet, ...parts, '-i', mixed, '-map', '0:v', '-map', '1:a', '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:attack=3:release=60:level=false`, ...FINISH, '-ar', '48000', '-t', fixed(total), file], { cwd: workDir, timeoutMs: 600000 });
     };
     await finish(!!music, target);
