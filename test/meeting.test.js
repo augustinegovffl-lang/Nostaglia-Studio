@@ -176,6 +176,34 @@ test('the rough film gets the colours of the paintings, part by part, and goes f
   near(colourAt(at('g-out.mp4'), 12, 0.5, 0.5), rgb('0x48143a'), 6, 'halfway between two paintings');
   near(colourAt(at('g-out.mp4'), 20, 0.5, 0.5), rgb('0x301060'), 5, 'the car in the last painting');
 });
+test('an FFmpeg that hangs is stopped, wherever it hangs, and never holds up a night of work', async () => {
+  const at = (n) => path.join(dir, n);
+  ff(...layers(STAGE).slice(0, 2), '-i', `${layers(STAGE)[3]}:r=24:d=0.25`, ...layers(STAGE).slice(4), '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('h-film.mkv'));
+  const codes = layers({ sky: code(0), path: code(1), car: code(4) });
+  ff(...codes.slice(0, 2), '-i', `${codes[3]}:r=24:d=0.25`, ...codes.slice(4), '-c:v', 'ffv1', '-pix_fmt', 'bgr0', at('h-flat.mkv'));
+  ff(...layers(PAINTED, 720, 1280), '-frames:v', '1', at('h-a.png'));
+  // It works as always, only not for one kind of work. Then it sleeps, and doesn't care when it is asked to stop.
+  fs.writeFileSync(at('hangs'), `#!/bin/sh\ncase "$*" in *"$HANGS_AT"*) trap '' TERM; exec sleep 60;; esac\nexec '${process.env.FFMPEG_PATH || 'ffmpeg'}' "$@"\n`, { mode: 0o755 });
+  const before = process.env.FFMPEG_PATH;
+  Object.assign(process.env, { FFMPEG_PATH: at('hangs'), NOSTALGIA_FFMPEG_MS: '1500' });
+  try {
+    const work = () => likePainted({ film: at('h-film.mkv'), flat: at('h-flat.mkv'), target: at('h-out.mp4'), width: RW, height: RH, fps: 24, frames: 6, moments: [{ frame: 2, painted: at('h-a.png') }] });
+    for (const where of ['h-a.png', `-vf scale=${RW}:${RH}:flags=neighbor`, 'h-out.mp4']) {
+      process.env.HANGS_AT = where;
+      const from = Date.now();
+      await assert.rejects(work, /FFmpeg stopped answering/, where);
+      assert.ok(Date.now() - from < 15000, `${where}: it waited ${Date.now() - from} ms`);
+    }
+    process.env.HANGS_AT = 'nowhere';
+    await work();
+    assert.equal(many(at('h-out.mp4')), 6);
+  } finally {
+    if (before === undefined) delete process.env.FFMPEG_PATH; else process.env.FFMPEG_PATH = before;
+    delete process.env.NOSTALGIA_FFMPEG_MS;
+    delete process.env.HANGS_AT;
+  }
+});
+
 test('what a painting has more than the stage is laid on, and only that', async () => {
   const at = (n) => path.join(dir, n);
   const [w, h] = [720, 1280];

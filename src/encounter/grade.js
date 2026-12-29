@@ -4,7 +4,6 @@
 // is made of: skin, paint, path, sky. So every part gets the colours that the same part has in the paintings, and it goes from one painting
 // to the next as the film does. That also brings the real clothes and the real car onto the placeholders.
 import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
 import { COLOUR_TAGS, quiet, videoCodec } from '../film.js';
 import { FFMPEG } from '../video.js';
 import { settle } from './face.js';
@@ -17,12 +16,23 @@ const FEW = 15; // the same for what is as small as the ring of an eye
 const MARGIN = 3; // points along an edge that don't count, because the painting lies a point or two beside the stage here and there
 
 const EXACTLY = 'accurate_rnd+full_chroma_int';
-const single = async (args) => (await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer', maxBuffer: 2 ** 28 })).stdout;
-const save = (pixels, target, width, height) => new Promise((resolve, reject) => {
-  const child = execFile(FFMPEG(), [...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], (err) => (err ? reject(err) : resolve()));
+// Now and then FFmpeg hangs for good, and a night of work would wait for it. So nobody waits longer than this for its next sign of life. A
+// program that hangs doesn't listen to anything milder than SIGKILL.
+const patience = () => Number(process.env.NOSTALGIA_FFMPEG_MS) || 180_000;
+const HUNG = 'FFmpeg stopped answering. Press the button once more, what is done stays.';
+const inTime = async (promise, child) => {
+  let timer;
+  const tooLong = new Promise((_, reject) => { timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(HUNG)); }, patience()); });
+  try { return await Promise.race([promise, tooLong]); } finally { clearTimeout(timer); }
+};
+const ffmpeg = (args, { options = {}, input } = {}) => new Promise((resolve, reject) => {
+  const child = execFile(FFMPEG(), args, { ...options, timeout: patience(), killSignal: 'SIGKILL' }, (err, stdout) => (err ? reject(err.killed && err.signal === 'SIGKILL' ? new Error(HUNG) : err) : resolve(stdout)));
+  if (!input) return;
   child.stdin.on('error', () => {}); // the end of the program tells what went wrong
-  child.stdin.end(Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength));
+  child.stdin.end(input);
 });
+const single = (args) => ffmpeg(['-hide_banner', '-loglevel', 'error', ...args, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { options: { encoding: 'buffer', maxBuffer: 2 ** 28 } });
+const save = (pixels, target, width, height) => ffmpeg([...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', target], { input: Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength) });
 // The single pictures of a film with these numbers, one after the other.
 const some = (film, numbers, { width, height }, flags) => single(['-i', film, '-vf', `select='${numbers.map((n) => `eq(n\\,${n})`).join('+')}',scale=${width}:${height}:flags=${flags}`, '-fps_mode', 'passthrough']);
 
@@ -435,10 +445,14 @@ export async function match({ flat, pictures, width, height }) {
 // The pictures of a film, one after the other, as pixels.
 async function* pictures(film, filter, bytes) {
   const child = spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', film, '-vf', filter, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  child.on('error', () => {}); // whoever reads this then gets fewer pictures than there should be
+  const chunks = child.stdout[Symbol.asyncIterator]();
   try {
     let parts = [];
     let have = 0;
-    for await (const chunk of child.stdout) {
+    for (;;) {
+      const { value: chunk, done } = await inTime(chunks.next(), child);
+      if (done) break;
       parts.push(chunk);
       have += chunk.length;
       if (have < bytes) continue;
@@ -896,11 +910,11 @@ export async function likePainted({ film, flat, more = null, moments, target, wi
       }
       golden(colours, part, table, width);
       const made = Buffer.from(colours.buffer);
-      if (!out.stdin.write(made)) await Promise.race([new Promise((resolve) => { out.stdin.once('drain', resolve); }), done]);
+      if (!out.stdin.write(made)) await inTime(Promise.race([new Promise((resolve) => { out.stdin.once('drain', resolve); }), done]), out);
       frame += 1;
     }
     out.stdin.end();
-    await done;
+    await inTime(done, out);
   } catch (err) {
     out.kill('SIGKILL');
     throw err;
