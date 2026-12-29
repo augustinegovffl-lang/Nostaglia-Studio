@@ -12,12 +12,12 @@ const TRIES = 3;
 const minutes = (n) => (n < 2 ? 'about a minute' : `about ${n} minutes`);
 const scenesOf = (n) => (n === 1 ? '1 scene' : `${n} scenes`);
 const isOdd = (s) => s.state === 'open' && s.hints?.length > 0;
-// What Gemma thinks of the scenes that nobody has looked at yet, in one sentence, see hinted below.
-export function gemmaSays({ scenes, eyes }) {
-  if (eyes?.now) return `Gemma is looking through it too, ${eyes.now.done} of ${scenesOf(eyes.now.total)} so far.`;
+// What seems odd to the app in the scenes that nobody has looked at yet, in one sentence, see hinted below.
+export function whatIsOdd({ scenes, eyes }) {
+  if (eyes?.now) return `The app is looking through it too, ${eyes.now.done} of ${scenesOf(eyes.now.total)} so far.`;
   const odd = scenes.flatMap((s, i) => (isOdd(s) ? [i + 1] : []));
-  if (odd.length < 2) return odd.length ? `Gemma thinks that something is odd in scene ${odd[0]}.` : '';
-  return `Gemma thinks that something is odd in scenes ${odd.slice(0, -1).join(', ')} and ${odd.at(-1)}.`;
+  if (odd.length < 2) return odd.length ? `Something seems odd in scene ${odd[0]}.` : '';
+  return `Something seems odd in scenes ${odd.slice(0, -1).join(', ')} and ${odd.at(-1)}.`;
 }
 const when = (date) => new Date(date).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const long = (seconds) => `${Math.round(seconds)} seconds`;
@@ -105,7 +105,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     newest() ? el('button', { type: 'button', class: `mark whole${at === 'all' ? ' on' : ''}`, 'aria-pressed': at === 'all', onclick: () => go('all') }, [el('span', { class: 'n', textContent: 'Whole video' })]) : null,
     ...data().scenes.map((s, i) => el('button', {
       type: 'button', class: `mark ${s.state}${isOdd(s) ? ' odd' : ''}${at === s.id ? ' on' : ''}`, disabled: !s.made && s.state !== 'wrong', 'aria-pressed': at === s.id,
-      'aria-label': `Scene ${i + 1}, ${s.made ? STATES[s.state].toLowerCase() : 'not made yet'}${isOdd(s) ? ', Gemma thinks that something is odd' : ''}`, onclick: () => go(s.id),
+      'aria-label': `Scene ${i + 1}, ${s.made ? STATES[s.state].toLowerCase() : 'not made yet'}${isOdd(s) ? ', something seems odd' : ''}`, onclick: () => go(s.id),
     }, [
       s.picture ? el('img', { src: s.picture, alt: '', loading: 'lazy' }) : s.moments ? el('i', { class: 'first', style: `background-image:url("${s.moments}")` }) : el('i', { class: 'first' }),
       el('span', { class: 'n', textContent: String(i + 1) }), markOf(s) ? el('b', { textContent: markOf(s), 'aria-hidden': 'true' }) : null,
@@ -129,7 +129,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       ];
     }
     if (counts.again) return [el('p', { textContent: `${scenesOf(counts.again)} ${counts.again === 1 ? 'was' : 'were'} made again. Compare, and choose the better one.` })];
-    if (counts.open) return [el('p', { textContent: `Look at each ${film ? 'scene' : 'picture'} and keep it, or say what is wrong. ${counts.open} of ${counts.made} to go. ${gemmaSays(data())}`.trim() })];
+    if (counts.open) return [el('p', { textContent: `Look at each ${film ? 'scene' : 'picture'} and keep it, or say what is wrong. ${counts.open} of ${counts.made} to go. ${whatIsOdd(data())}`.trim() })];
     if (!film) return [el('p', { textContent: `You kept all ${counts.made} pictures.` }), project().previewKey ? button('Make a quick preview', () => startWork({ kind: 'preview' }), { class: 'primary' }) : button('Make my video', () => startWork({ kind: 'video' }), { class: 'primary' })];
     if (film.key !== (film.preview && project().previewKey || project().filmKey)) return [el('p', { textContent: 'You kept every scene. The finished video doesn\'t have all of them yet.' }), button('Update my video', () => startWork({ kind: film.preview ? 'preview' : 'video' }), { class: 'primary' })];
     if (film.preview) return [el('p', { textContent: 'You kept every scene of the preview.' }), button('Make the full video', () => startWork({ kind: 'video' }), { class: 'primary' })];
@@ -152,32 +152,40 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   ] : []);
   const redraw = (l) => { if (confirm(`Draw another picture of ${l.name}? Every scene with ${l.kind === 'place' ? 'this place' : l.name} that you did not keep is made again the next time you update the video.`)) startWork({ kind: 'sheet', sceneId: l.id }); };
   const listed = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', { class: 'plain-list' }, all.map((textContent) => el('li', { textContent })))] : []);
-  // Gemma, the free model that writes the stories, can also see a little. What it says is a hint and never more: it is wrong now and then,
-  // and it can't judge hands and legs. How often it was right is counted by itself, from what somebody says about the same scenes.
+  // What was measured in a scene, see src/sight, and what Gemma thinks of it, the free model that writes the stories. Both are hints and never
+  // more: they are wrong now and then, and nobody here can judge hands. How often they were right is counted by itself, from what somebody
+  // says about the same scenes.
+  const inList = (s, hints) => hints.map(({ id, text }) => el('li', {}, [`${text} `, ['open', 'again'].includes(s.state) && s.can.includes(id) && writing?.id !== s.id
+    ? el('button', { type: 'button', class: 'text', textContent: 'That is right', onclick: () => { writing = { id: s.id, mistakes: [id], choices: {}, note: '', from: null }; draw(); } }) : null]));
   function hinted(s) {
     const { eyes } = data();
-    if (!s.hints) {
-      if (eyes?.now) return [el('p', { class: 'hint', textContent: 'Gemma looks through the scenes by itself now. When something seems odd to it, you read it here.' })];
-      return eyes?.left && !busy() ? [el('p', { class: 'hint' }, ['Gemma, the free model on your Mac, can look too and say what seems odd to it. ', el('button', {
-        type: 'button', class: 'text', textContent: `Let it look at ${eyes.left === 1 ? 'this one' : `these ${eyes.left} scenes`}, ${minutes(eyes.minutes)}`, onclick: () => startWork({ kind: 'look' }),
-      })])] : [];
-    }
-    if (!s.hints.length) return [el('p', { class: 'hint', textContent: 'Gemma looked too and found nothing odd. It can\'t judge hands and legs, so look for yourself.' })];
+    const hints = s.hints?.filter((h) => !h.by) ?? [];
     const so = Object.values(eyes?.soFar ?? {}).reduce((n, c) => ({ right: n.right + c.right, wrong: n.wrong + c.false, missed: n.missed + c.missed }), { right: 0, wrong: 0, missed: 0 });
     return [
-      el('h3', { textContent: 'Gemma thinks that something is odd' }),
-      el('ul', { class: 'plain-list found' }, s.hints.map(({ id, text }) => el('li', {}, [`${text} `, ['open', 'again'].includes(s.state) && s.can.includes(id) && writing?.id !== s.id
-        ? el('button', { type: 'button', class: 'text', textContent: 'That is right', onclick: () => { writing = { id: s.id, mistakes: [id], choices: {}, note: '', from: null }; draw(); } }) : null]))),
-      el('p', { class: 'hint', textContent: `It is wrong now and then. When the scene is fine, just keep it.${so.right + so.wrong >= 5 ? ` So far it was right ${so.right} times and wrong ${so.wrong} times, and it missed ${so.missed}.` : ''}` }),
+      ...(hints.length ? [el('h3', { textContent: 'Gemma thinks that something is odd' }), el('ul', { class: 'plain-list found' }, inList(s, hints))] : []),
+      ...(s.looked?.gemma && !hints.length ? [el('p', { class: 'hint', textContent: `Gemma looked too and found nothing ${s.hints.length ? 'else' : 'odd'}. It can't judge hands and legs, so look for yourself.` })] : []),
+      ...(s.hints?.length ? [el('p', { class: 'hint', textContent: `The app is wrong now and then. When the scene is fine, just keep it.${so.right + so.wrong >= 5 ? ` So far it was right ${so.right} times and wrong ${so.wrong} times, and it missed ${so.missed}.` : ''}` })] : []),
+      ...(!s.looked?.left ? [] : eyes?.now ? [el('p', { class: 'hint', textContent: 'The app looks through the scenes by itself now. When something seems odd to it, you read it here.' })]
+        : busy() ? [] : [el('p', { class: 'hint' }, [`The app can look at ${s.hints ? 'more in this scene' : 'the scenes too and say what seems odd'}. `, el('button', {
+          type: 'button', class: 'text', textContent: `Let it look at ${eyes.left === 1 ? 'this one' : `these ${eyes.left} scenes`}, ${minutes(eyes.minutes)}`, onclick: () => startWork({ kind: 'look' }),
+        })])]),
     ];
+  }
+  // What the app measured in a scene: what is technically wrong, and whether faces, clothes, things and feet are as they should be.
+  function measuredIn(s) {
+    const odd = s.hints?.filter((h) => h.by) ?? [];
+    const right = s.looked?.fine ?? [];
+    const fine = right.length ? ` Measured and right: ${right.length > 1 ? `${right.slice(0, -1).join(', ')} and ` : ''}${right.at(-1)}.` : '';
+    if (s.measured === null && !odd.length) return [el('p', { class: 'hint', textContent: 'Being measured now.' })];
+    const said = [...(s.measured ?? []).map((textContent) => el('li', { textContent })), ...inList(s, odd)];
+    if (said.length) return [el('ul', { class: 'plain-list found' }, said), fine ? el('p', { class: 'hint', textContent: fine.trim() }) : null];
+    return [el('p', { class: 'hint', textContent: s.clip ? `Nothing is too dark, frozen, flashing or jumping.${fine} That doesn't mean the scene is good.` : `${fine || 'A picture can\'t be measured.'} Only you can say if it is right.`.trim() })];
   }
   const about = (s) => [
     ...listed('Look for yourself, because the app can\'t see this', s.close),
-    ...hinted(s),
     el('h3', { textContent: 'Measured by the app' }),
-    s.measured === null ? el('p', { class: 'hint', textContent: 'Being measured now.' })
-      : s.measured.length ? el('ul', { class: 'plain-list found' }, s.measured.map((textContent) => el('li', { textContent })))
-        : el('p', { class: 'hint', textContent: s.clip ? 'Nothing is too dark, frozen, flashing or jumping. That doesn\'t mean the scene is good.' : 'A picture can\'t be measured. Only you can say if it is right.' }),
+    ...measuredIn(s),
+    ...hinted(s),
     ...(s.heard.length ? [el('h3', { textContent: 'What you hear besides the voice' }), el('p', { class: 'hint', textContent: `Real recordings: ${s.heard.join(', ')}.${s.clip ? ` The sound that the video AI made itself is ${s.hushed ? 'left out' : 'very quiet under them'}.` : ''}` })] : []),
     ...like(s),
   ];

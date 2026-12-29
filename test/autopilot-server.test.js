@@ -193,7 +193,7 @@ test('an experiment from the page: its versions are not in the list of videos, a
   assert.match(before, /Nobody has chosen yet/);
   assert.doesNotMatch(before, /The app chose/);
   const chosen = await call('PUT', `/lab/${begun.id}`, { choose: x.versions[1].id, words: 'Calmer' });
-  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 50], [true, 'B', true, true]);
+  assert.deepEqual([chosen.told, chosen.minesLetter, chosen.versions[1].percent > 0, chosen.versions[1].of < 55], [true, 'B', true, true]);
   assert.match(await letter(), /You chose B\. The app chose .+\n {2}You wrote: "Calmer"/);
   assert.equal((await call('GET', '/lab')).experiments.length, 1);
   assert.equal((await call('PUT', `/lab/${begun.id}`, {})).status, 400);

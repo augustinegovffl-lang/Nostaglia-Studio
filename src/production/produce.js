@@ -22,6 +22,7 @@ const everybody = (story) => [story.who, ...story.others].filter(Boolean);
 // spare: the same, with the free writer, for when the one who wrote the story can't do the storyboard as well. Can be left out.
 // listen(prompt): asks somebody else once and gives the answer as text, or null. Can be left out.
 // drafts: how many stories are written before one is chosen. One when left out.
+// watch(lines): whether anybody would hear a story to its end, see bestOf. Can be left out.
 // stopped(): whether somebody pressed Stop. onStep(text): what is done now. Both can be left out.
 // way: one of the ways to tell the idea, see angles.js. Can be left out.
 async function writeStory({ idea, count, options, brief, people, learned, shape, way }, { ask, listen, drafts = 1 }) {
@@ -105,7 +106,7 @@ export async function planVideo(job, tools) {
   const { idea, options: { firstPerson, captions, year: set }, brief } = job;
   const ways = job.told ? [] : await waysFor(job, tools);
   let n = -1; // Every draft tells the idea in another way, as far as there are good ones.
-  const write = () => { n += 1; return writeStory({ people: [], learned: [], shape: 'plan', ...job, way: ways[n % ways.length] }, tools); };
+  const write = (wish) => { n += 1; return writeStory({ people: [], shape: 'plan', ...job, learned: [...(job.learned ?? []), wish].filter(Boolean), way: ways[n % ways.length] }, tools); };
   const { story, found, others: rest = [] } = job.told ? { story: structuredClone(job.told), found: [] } : await bestOf(write, tools);
   const drafts = job.told ? undefined : [structuredClone(story), ...rest];
   tools.onStep?.('Planning the scenes');

@@ -106,6 +106,34 @@ export function isShown(name, text) {
   return new RegExp(`\\b${own}(?:\\b(?!['’])|['’]s? (?:[\\w-]+ ){0,2}(?:${BODY}))\\b`, 'i').test(there);
 }
 
+// Seen from behind, or with a pot over the whole head: nobody can see the face of whoever the picture is about, who[0].
+const HIDES = "\\b(?:hides?|bury|buries|covers?) (?:his|her|its|their) (?:whole |entire )?(?:face|head)s?\\b";
+const FACELESS = new RegExp(`\\bseen (?:\\w+ )?from behind\\b|\\bbacks? (?:is |are )?(?:turned )?(?:to|towards?) (?:us|me|the viewer|the camera)\\b|\\bover (?:his|her|its|their) (?:whole|entire) (?:head|face)s?\\b|${HIDES}`, 'i');
+export function isFaceless(who, start) {
+  const says = String(start ?? '').split(/(?<=[.!?])\s+/).find((s) => FACELESS.test(s));
+  if (!says || who.length < 2 || /^(both|they)\b/i.test(says)) return !!says;
+  // Of several it is the one whom the sentence is about, and "Otto pulls at the dog, who hides its face" is about the dog at its end.
+  const hides = says.search(new RegExp(HIDES, 'i'));
+  const at = who.map((w) => [...(hides < 0 ? says : says.slice(0, hides)).matchAll(whole(bare(w), 'giu'))].map((m) => m.index)).map((l) => (l.length ? (hides < 0 ? l[0] : -l.at(-1)) : Infinity));
+  return at[0] < Infinity && at[0] === Math.min(...at);
+}
+
+// Those of several who stand far behind the others: "Grandma stands far away on the right", "On the other side of the river stands the boy". They
+// have to stand there themselves. In "Otto points at a light that is far away" and "Otto's house is far away" he is near.
+const POSED = '(?:stands?|sits?|kneels?|lies|waits?|walks?|runs?|waves?|leans?|is|are)';
+const SO = '(?:,? (?:very|all|still|there|alone|small|tiny|standing|sitting|waiting|walking|running|waving|lying|asleep))';
+const WAY_OFF = '(?:far (?:away|behind|off|back)|in the (?:far )?(?:background|distance)|on the other side of the (?:river|street|road|lake|valley|bridge|field|meadow|sea|water))';
+const THERE = "(?: (?:them|him|her|it|me|us|the others))?(?: (?:on|at|in|by|under|near|behind|beside) [\\w'’-]+(?: [\\w'’-]+){0,3}?)?";
+export function farOff(who, start) {
+  const says = String(start ?? '').split(/(?<=[.!?])\s+/);
+  const far = who.filter((w) => {
+    const name = `(?:(?:the|a|an|my) )?${escaped(bare(w))}`;
+    const is = new RegExp(`(?:^|[,;:] |\\b(?:and|while|but|where) )${name}(?: and (?:(?:the|a|an|my|his|her) )?[\\w'’-]+)? ${POSED}${SO}{0,2},? ${WAY_OFF}\\b|(?:^|[,;:] )${WAY_OFF}${THERE},? (?:${POSED} ${name}(?![\\w'’-])|${name} ${POSED}\\b)`, 'i');
+    return says.some((s) => is.test(s));
+  });
+  return far.length < who.length ? far : [];
+}
+
 // What somebody is in who is only to be seen in a photograph or a painting, or "": "a small framed photograph of Grandma", "It shows
 // Grandma, who laughs." They hang on the wall then, and nobody stands in the room.
 const PICTURES = '(?:photo(?:graph)?|picture|portrait|painting|drawing|poster|snapshot|polaroid)s?';

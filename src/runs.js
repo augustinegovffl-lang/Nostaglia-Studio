@@ -15,6 +15,8 @@ import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedT
 import { drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
 import { filmRate, smoothInPlace } from './smooth.js';
+import { canMeasure, measure as measureScenes } from './sight/index.js';
+import { toolsHere } from './sight/tools.js';
 import { keepSizes, measureSizes } from './sizes.js';
 import { blankStoryboard, clipKey, clipPrompt, editPrompt, fingerprint, generateStoryboard, isComposite, isFilm, isQuick, isShort, isStage, LIMITS, NO_TEXT, picturePrompt, sanitizeScenes, stageKey, starPrompt, yearIn } from './storyboard.js';
 import { addClip, clipCodec, filmJob, joinEpisode, linesToFilm, needsVoice, partsOf, pictureOf, recordVoice, timesOf } from './town-episode.js';
@@ -29,7 +31,7 @@ import { clipProblems, filmProblems, measure } from './checks.js';
 import { EARLIER, keepStory, takeEarlier } from './earlier.js';
 import { filesNow, forgetVersion, keepVersion, neededFiles, neededScenes, sameFiles } from './versions.js';
 import { cutFilm } from './cutting.js';
-import { canLook, lookThroughScenes, unseen } from './eyes.js';
+import { canLook, leftToSee, lookThroughScenes, unmeasured, unseen } from './eyes.js';
 import { directionOf, hasPreview, isSilent, planShots, writerBrief } from './modes.js';
 import { JOBS, shapeFor } from './production/direction.js';
 import { COMPARED, wayOf } from './ways.js';
@@ -150,8 +152,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   }
   if (kind === 'take') checkTake(project, sceneId);
   if (kind === 'meeting') checkMeeting(project, sceneId);
-  if (kind === 'look' && !canLook()) throw Object.assign(new Error('The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
-  if (kind === 'look' && !unseen(project, { pictures: only === true }).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
+  if (kind === 'look' && !leftToSee(project, { pictures: only === true }).size) throw Object.assign(new Error(canLook() || canMeasure() ? 'The app has looked at every scene already.' : 'The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
   if (isComposite(project.options)) {
     if (!['video', 'preview', 'clip', 'join', 'voice', 'fix', 'layers'].includes(kind)) throw Object.assign(new Error('Nothing in this video is painted or written by the app, so there is nothing to make again. Change it in the scene itself.'), { status: 409 });
     for (const s of project.scenes.filter((x) => !['clip', 'layers'].includes(kind) || x.id === sceneId)) { const why = whyNotHere(project, s); if (why) throw Object.assign(new Error(project.scenes.length > 1 ? `Scene ${project.scenes.indexOf(s) + 1}: ${why}` : why), { status: 409 }); }
@@ -299,8 +300,8 @@ function lookSoon() {
 }
 async function lookAside() {
   if (working || aside || resting) return;
-  const seen = (id) => { const project = store.getProject(id); return !project || !unseen(project).length; };
-  while (toSee.length && (!canLook() || seen(toSee[0]))) toSee.shift();
+  const seen = (id) => { const project = store.getProject(id); return !project || !leftToSee(project).size; };
+  while (toSee.length && seen(toSee[0])) toSee.shift();
   if (!toSee.length) return keepAwake(false);
   let over;
   const me = { projectId: toSee[0], kind: 'look', done: 0, total: 0, stopping: false, kill: null, goes: false, over: new Promise((r) => { over = r; }) };
@@ -678,6 +679,7 @@ async function write(run) {
       again: project.scenes.length > 0,
       id: project.id, idea, count, options, episode, script, told, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
       people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...(project.wishes ?? []), ...(script || mine ? [] : tasteFor(modeIn(project), { idea }).wishes), ...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
+      watched: !run.auto, // the Autopilot reads its stories itself, and writes down what it thought of them, see autopilot/making.js
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { if (!run.stopping) run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
@@ -1912,39 +1914,80 @@ async function makeLayers(run) {
 
 // The second pair of eyes goes through every scene that it has not seen yet. The picture and the video model are put away first, because
 // this Mac's memory is not large enough for all of them.
+// First whatever can be measured, see src/sight/index.js, and then Gemma is asked about the rest. Never both at once.
 async function lookCloser(run) {
-  const project = store.getProject(run.projectId);
-  const scenes = unseen(project, { pictures: run.only }).slice(0, run.count || undefined);
-  run.total = scenes.length;
-  run.step = 'Waking up Gemma';
-  const left = () => { run.secondsLeft = Number.isFinite(usual('look')) ? (run.total - run.done) * usual('look') : null; run.estimatedAt = Date.now(); };
-  left();
+  const how = { pictures: run.only };
+  const now = () => store.getProject(run.projectId) ?? (() => { throw new Stopped(); })();
+  const few = new Set([...leftToSee(now(), how)].slice(0, run.count || undefined));
+  const mine = (all) => all.filter((s) => s.only || few.has(s.scene.id));
+  const eyes = canLook();
+  const child = (program) => {
+    run.kill = () => program.kill('SIGKILL');
+    if (run.stopping) run.kill();
+  };
+  // Written down with the version that was looked at, which may be another one than the scene shows by now.
+  const keep = (scene, file, work) => {
+    if (!store.getProject(run.projectId)) run.stopping = true; // deleted while it looked
+    if (run.stopping) return run.kill();
+    change(run, (p) => { for (const v of [...(p.media?.[scene.id]?.clips ?? []), ...(p.media?.[scene.id]?.pictures ?? [])]) if (v.file === file) work(v); });
+    return true;
+  };
+  const left = (each) => { run.secondsLeft = Number.isFinite(usual(each)) ? (run.total - run.done) * usual(each) : null; run.estimatedAt = Date.now(); };
   if (ownsComfy()) await stopComfy();
   const memory = watchMemory();
-  let since = Date.now();
   try {
+    const clips = mine(unmeasured(now(), how));
+    const fresh = clips.filter((c) => !c.only);
+    run.total = Math.max(fresh.length, eyes ? mine(unseen(now(), how)).length : 0);
+    if (fresh.length) {
+      run.step = fresh.length === 1 ? 'Measuring what can be measured in one scene' : `Measuring what can be measured in ${fresh.length} scenes`;
+      left('measure');
+      const began = Date.now();
+      let some = 0;
+      try {
+        await measureScenes(clips.map((c) => ({ ...c, file: path.join(mediaDir(run.projectId), c.file) })), {
+          onChild: child,
+          told: (id, numbers) => {
+            const c = clips.find((x) => x.id === id);
+            // Whoever is only there to compare with keeps everything but how much their face looks like the others.
+            keep(c.scene, c.file, (v) => { v.sight = c.only ? { ...v.sight, faces: numbers.faces ?? v.sight.faces } : { at: new Date().toISOString(), who: c.who, ...numbers }; });
+            if (c.only) return;
+            some += 1;
+            if (!eyes) run.done += 1;
+            run.step = `Measured ${some} of ${fresh.length} scenes`;
+          },
+        });
+        if (some) remember('measure', (Date.now() - began) / 1000 / some);
+      } catch (err) {
+        check(run)();
+        console.error(err.message); // then Gemma is asked, and the rest stays open
+      }
+      check(run)();
+    }
+    const project = now();
+    const scenes = eyes ? mine(unseen(project, how)) : [];
+    if (!scenes.length) return;
+    Object.assign(run, { total: scenes.length, done: 0, step: 'Waking up Gemma' });
+    left('look');
+    let since = Date.now();
     await lookThroughScenes(project, scenes, {
       check: check(run),
-      onChild: (child) => {
-        run.kill = () => child.kill('SIGKILL');
-        if (run.stopping) run.kill();
-      },
+      onChild: child,
       onScene: (scene) => { run.step = `Gemma looks at scene ${position(project, scene.id) + 1} of ${project.scenes.length}`; since = Date.now(); },
-      found: (scene, file, eyes) => {
-        if (!store.getProject(run.projectId)) run.stopping = true; // deleted while it looked
-        if (run.stopping) return run.kill();
-        change(run, (p) => { for (const v of [...(p.media?.[scene.id]?.clips ?? []), ...(p.media?.[scene.id]?.pictures ?? [])]) if (v.file === file) v.eyes = eyes; });
+      found: (scene, file, seen) => {
+        if (!keep(scene, file, (v) => { v.eyes = seen; })) return;
         if (run.done) remember('look', (Date.now() - since) / 1000); // the first one also waits for the model
         run.done += 1;
-        left();
+        left('look');
       },
     });
   } finally {
     run.measured = { mac: await memory() };
   }
 }
-// How long it takes for all scenes that it has not seen yet, in minutes. Before the first time that is a guess for a Mac with an M5 Pro.
-export const lookMinutes = (scenes) => Math.max(1, Math.round((15 + scenes * (Number.isFinite(usual('look')) ? usual('look') : 20)) / 60));
+// How long it takes for all scenes that nobody has looked at yet, in minutes. Before the first time that is a guess for a Mac with an M5 Pro.
+const each = (what, guess) => (Number.isFinite(usual(what)) ? usual(what) : guess);
+export const lookMinutes = (scenes) => Math.max(1, Math.round(((canLook() ? 15 + scenes * each('look', 20) : 0) + (canMeasure() ? scenes * each('measure', 3 + 12 * toolsHere().length) : 0)) / 60));
 
 // ---------- The film look: the narrator first, then every line is filmed, then the sound ----------
 async function makeEpisode(run) {

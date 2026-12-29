@@ -14,7 +14,8 @@ import { inWords, MISTAKES, mistakesFor, SAID } from '../public/review-words.js'
 import { CLOSENESS } from '../public/film/choices.js';
 import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
-import { canLook, hintsOf, isForEyes, unseen, wasRight } from './eyes.js';
+import { canLook, hintsOf, isForEyes, leftToSee, lookedAt, wasRight } from './eyes.js';
+import { canMeasure } from './sight/index.js';
 import { quiet } from './film.js';
 import { inWords as soundsInWords, recordingsFor, soundsIn } from './heard.js';
 import { usedIn } from './library.js';
@@ -331,6 +332,7 @@ export function describeReview(project) {
     if (n < 0 || !(nothingChanged || (then && sameFiles(then, files) && parts(then.scene) === parts(scene)))) return null;
     return { url: film.url, from: begins[n].at, to: begins[n + 1]?.at ?? film.durationSec };
   };
+  const left = isForEyes(project) ? leftToSee(project) : new Set(); // the scenes at which the app could still look
   const scenes = project.scenes.map((scene, i) => {
     const { state, changed, made: isMade, files } = stateOf(project, scene);
     const said = project.review?.[scene.id];
@@ -343,13 +345,13 @@ export function describeReview(project) {
       ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0, ...(said.by && { by: said.by }) }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }),
       ...(cause && { cause: { step: cause.step, why: cause.why } }),
       before: state === 'again' && before ? { picture: url(before.picture), clip: url(before.clip), voice: url(before.speech?.file), words: before.scene.narration } : null,
-      measured: measured(project, scene, i), close: lookClosely(project, scene, i), hints: isForEyes(project) ? hintsOf(project, scene) : null, like: likeWhat(project, scene, url),
+      measured: measured(project, scene, i), close: lookClosely(project, scene, i), hints: isForEyes(project) ? hintsOf(project, scene) : null, ...(isForEyes(project) && { looked: { ...lookedAt(project, scene), left: left.has(scene.id) } }), like: likeWhat(project, scene, url),
     };
   });
   const count = (state) => scenes.filter((s) => s.made && s.state === state).length;
   return {
     scenes, counts: { all: scenes.length, made: scenes.filter((s) => s.made).length, kept: count('kept'), wrong: toFix(project).length, stuck: scenes.filter((s) => s.stuck).length, again: count('again'), open: count('open') },
-    ...(isDrawnHere(project.options) ? {} : { note: true }), ...(isComposite(project.options) && { own: true }), ...(isForEyes(project) && canLook() && { eyes: { left: unseen(project).length, soFar: eyesSoFar() } }), films: describeFilms(project), approved: project.approved ?? null,
+    ...(isDrawnHere(project.options) ? {} : { note: true }), ...(isComposite(project.options) && { own: true }), ...(isForEyes(project) && (canLook() || canMeasure()) && { eyes: { left: left.size, soFar: eyesSoFar() } }), films: describeFilms(project), approved: project.approved ?? null,
   };
 }
 // The finished videos, the newest first: what was measured in each, what is different in it, and whether it can come back.

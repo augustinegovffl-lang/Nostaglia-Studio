@@ -78,12 +78,13 @@ Which one would you watch to the end and send to a friend? Nobody would have exp
 Answer with one letter, A or B, and nothing else.`,
 });
 
-// The ways that are worth a story, the best one first: those that are liked more than the others on the whole. [] when the writer gave none, or
+// The ways that are worth a story, the best one first: those that are liked more than the others on the whole, and always two. One way that beats
+// all the others would leave none beside it, and three stories that tell the same thing are one story. [] when the writer gave none, or
 // when nobody can say which is the best one, because then a story from the idea alone is just as good.
 // ask and listen: as in produce.js.
 export async function waysToTell({ idea, brief, firstPerson }, { ask, listen }) {
   const { story: ways } = await ask(anglesPrompt({ idea, brief, firstPerson }), readAngles, () => [], 1);
   if (ways.length < 2) return ways;
   const points = await inPairs(ways, listen, pairOf);
-  return points ? points.map((p, i) => [p, ways[i]]).filter(([p]) => p > 0).sort(([a], [b]) => b - a).map(([, way]) => way) : [];
+  return points ? points.map((p, i) => [p, ways[i]]).sort(([a], [b]) => b - a).filter(([p], i) => p > 0 || i < 2).map(([, way]) => way) : [];
 }

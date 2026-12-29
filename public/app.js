@@ -24,7 +24,7 @@ import { scriptWindow } from './script-page.js';
 import { reportList } from './test-picture.js';
 import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
-import { gemmaSays, reviewPanel } from './review-page.js';
+import { reviewPanel, whatIsOdd } from './review-page.js';
 import { composerPage } from './composer-page.js';
 import { shelfWindow } from './shelf-page.js';
 
@@ -36,7 +36,7 @@ let lights = [];
 let film = null; // for the film look: the plan of the open video, with a picture for every cut
 let runs = [];
 let left = []; // videos that were not finished when the app closed
-let looking = null; // the video that Gemma looks through by itself, { projectId, done, total }
+let looking = null; // the video that the app looks through by itself, { projectId, done, total }
 let shownQueue = '';
 let engine = null;
 let cards = new Map(); // shot id -> function that refreshes the card's picture, clip and buttons
@@ -1263,7 +1263,7 @@ function showChecked() {
   if (!checked || !counts) return;
   if (approved && approved.file === (project.exports || []).find((x) => x.film)?.file) { checked.textContent = 'You approved this video.'; return; }
   const said = [counts.kept && `you kept ${counts.kept}`, counts.wrong && `${counts.wrong} ${counts.wrong === 1 ? 'needs' : 'need'} fixing`, counts.again && `${counts.again} ${counts.again === 1 ? 'was' : 'were'} made again and can be compared`].filter(Boolean).join(', ');
-  checked.textContent = `${said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.'} ${gemmaSays(project.review)}`.trim();
+  checked.textContent = `${said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.'} ${whatIsOdd(project.review)}`.trim();
 }
 const meeting = meetingPanel($('#meeting'), {
   project: () => project, run: () => myRun(), fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,

@@ -22,7 +22,8 @@ export const testCard = (open) => part({ class: 'need' }, (test, bright) => {
   ];
 });
 
-export function macTest({ api }) {
+// lab(): opens the AI Lab, where the first experiment waits.
+export function macTest({ api, lab }) {
   let data = null;
   const open = new Set(); // the stations that somebody has unfolded
   const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
@@ -61,6 +62,7 @@ export function macTest({ api }) {
           hint(`Tested ${when(began)}.${counted.tried < counted.of ? ` ${many(counted.of - counted.tried, 'thing')} could not be tried.` : ''}${film ? ' The video beside this was made without anybody\'s help. It is a test, not the final look.' : ''}`),
           el('div', { class: 'row' }, [save('Save the report for Claude', { class: 'button primary big' })]),
           hint('It goes to your Downloads folder. Drag that file into the chat with Claude. In it are times, numbers and the pictures of this test, but no key, no name and none of your own videos.'),
+          el('div', { class: 'row' }, [button('Then make the first experiment', () => lab())]),
           forClaude, button('Test again', () => { if (confirm('Test this Mac again from the beginning? What the last test made is thrown away. Your own videos are not touched.')) tell('again')(); }, { class: 'text' }),
         ]),
       ].filter(Boolean)),

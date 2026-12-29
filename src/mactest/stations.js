@@ -15,6 +15,8 @@ import { writerModelDir } from '../local.js';
 import { probe } from '../film.js';
 import { findFaces } from '../look.js';
 import { canListen, hear } from '../own.js';
+import { measureClip } from '../sight/index.js';
+import { TOOLS, toolsHere } from '../sight/tools.js';
 import { readJson } from '../storage.js';
 import { FFMPEG, run } from '../video.js';
 import { withWriter } from '../writer.js';
@@ -96,6 +98,7 @@ async function tools(t) {
     const made = (versions().clips ?? []).at(-1);
     if (!made) return { ok: false, says: 'No clip came out of it.' };
     const seen = await probe(fileOf(id, made.file));
+    t.keep('clip', fileOf(id, made.file));
     t.fact('clip', { seconds: made.measured?.seconds ?? null, memory: made.measured?.mac?.most ?? null, width: seen.width, height: seen.height, fps: seen.fps, long: seen.seconds });
     await t.show('The first moment and the last moment of the clip', fileOf(id, made.file), [0.1, 0.5, 0.95]);
     return `${seen.seconds.toFixed(1)} seconds in ${seen.width}x${seen.height} with ${Math.round(seen.fps)} pictures a second took ${seconds(made.measured?.seconds ?? 0)}.`;
@@ -220,9 +223,10 @@ async function inspect(t) {
     tried.push({ fault, name: copy.name, found: said[fault].state === 'found', says: said[fault].items[0]?.text ?? '', more: Object.keys(said).filter((c) => c !== fault && said[c].state === 'found' && plain[c].state === 'fine') });
     fs.rmSync(copy.file, { force: true });
   }
-  const measured = tried.filter((f) => !f.left);
+  const could = tried.filter((f) => !f.left);
   t.fact('faults', tried);
-  t.note('Mistakes that can be measured', measured.length > 0 && measured.every((f) => f.found), `${measured.filter((f) => f.found).length} of ${measured.length} were found${measured.some((f) => !f.found) ? `. Not found: ${list(measured.filter((f) => !f.found).map((f) => f.name.toLowerCase()))}` : ''}.`);
+  t.note('Mistakes that can be measured', could.length > 0 && could.every((f) => f.found), `${could.filter((f) => f.found).length} of ${could.length} were found${could.some((f) => !f.found) ? `. Not found: ${list(could.filter((f) => !f.found).map((f) => f.name.toLowerCase()))}` : ''}.`);
+  await measured(t);
   if (!t.kept('picture') || !canLook()) { t.left('Mistakes that Gemma has to see', t.kept('picture') ? 'Gemma is not installed.' : 'There is no picture to show it.'); return; }
   // The fisherman as he was painted, and twice in one picture. What it says about the first one shows whether it also sees mistakes that aren't there.
   t.say('Showing Gemma the same man twice in one picture');
@@ -245,6 +249,27 @@ async function inspect(t) {
   await t.show('The same man twice, as Gemma saw him', twice);
   const [wrong, right] = [eyes.filter((e) => e.bad), eyes.filter((e) => !e.bad)];
   t.note('Mistakes that Gemma has to see', wrong.filter((e) => e.said).length >= 2 && !right.some((e) => e.said), `${wrong.filter((e) => e.said).length} of ${wrong.length} were found, and it saw ${right.some((e) => e.said) ? `a mistake where there is none: ${list(right.filter((e) => e.said).map((e) => e.name.toLowerCase()))}` : 'no mistake where there is none'}.`);
+}
+
+// The three free tools for faces, things and steps, as far as somebody has fetched them. They get the clip of the fisherman, who holds a red
+// bucket and no umbrella. What they say about his steps is only written down, because nobody knows how this Mac films them.
+const TOOLS_LOOK = 'Faces, things and steps are measured';
+export async function measured(t) {
+  const here = toolsHere();
+  const clip = t.kept('clip');
+  if (!here.length || !clip) { t.left(TOOLS_LOOK, here.length ? 'There is no clip to measure.' : 'None of the three free tools is here. They are under "What it can check", and nothing is fetched before you press.'); return; }
+  t.say('Measuring faces, things and steps in one clip');
+  const { seconds: long } = await probe(clip);
+  const began = Date.now();
+  const said = await measureClip({ file: clip, seconds: long, model: t.kept('picture'), who: 'the fisherman', things: ['a red bucket', 'a green umbrella'], feet: true }, { onChild: t.child });
+  const took = (Date.now() - began) / 1000;
+  t.fact('measured', { tools: here, seconds: took, said });
+  const stateOf = (what, name) => said?.find((r) => r.what === what && r.name === name)?.state;
+  const wrong = [
+    stateOf('thing', 'a red bucket') === 'found' && 'it did not find his red bucket', ['ok', 'unsure'].includes(stateOf('thing', 'a green umbrella')) && 'it took something for a green umbrella',
+    said?.some((r) => r.what === 'face' && r.by === 'other') && 'it took him for somebody else', !said && 'it gave no answer',
+  ].filter(Boolean);
+  t.note(TOOLS_LOOK, !wrong.length, `${here.map((id) => TOOLS[id].name).join(', ')}: one clip of ${long.toFixed(1)} seconds took ${seconds(took)}. ${wrong.length ? `But ${wrong.join(', and ')}.` : said.filter((r) => r.state !== 'unsure').map((r) => r.text).join(' ')}`.trim());
 }
 
 // ---------- A scene that is broken on purpose ----------

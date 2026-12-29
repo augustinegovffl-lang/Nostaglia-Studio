@@ -7,7 +7,7 @@ import { matchWords, wordsOf } from '../public/film/timing.js';
 import { MODEL, perform } from './elevenlabs.js';
 import { quiet } from './film.js';
 import { decode, RATE } from './mix.js';
-import { cutsOf, findLines, level, partOf, spokenOnly, wordsFromLetters, writeWav } from './narration.js';
+import { cutsOf, findLines, laughsIn, level, onlyWritten, partOf, spokenOnly, wordsFromLetters, writeWav } from './narration.js';
 import { canListen, hear } from './own.js';
 import { fingerprint } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
@@ -57,9 +57,11 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
     const texts = units.map((u) => u.text);
     heard = wordsFromLetters(made);
     times = findLines(texts, heard);
+    let laughs = laughsIn(made);
     if (times.some((t) => !t) && canListen()) {
       heard = await hear(take, path.join(workDir, 'hear'), (child) => onStop(() => child.kill('SIGKILL')));
       times = findLines(texts, heard);
+      laughs = null; // these times come from listening, and the listener hears an echo of a word as a word
     }
     const lost = times.findIndex((t) => !t);
     if (lost >= 0) throw new Error(`the line "${spokenOnly(texts[lost])}" could not be found in the recording. Change a word in it, and ${voice.name} says it again`);
@@ -70,9 +72,10 @@ export async function sayLines(lines, { voice, calm = false, lively, pace = 0, w
     if (tempo > 1.02) {
       await run(FFMPEG(), [...quiet, '-i', take, '-af', `atempo=${tempo.toFixed(4)}`, '-ar', String(RATE), '-ac', '1', played]);
       const sooner = (t) => ({ ...t, start: t.start / tempo, end: t.end / tempo });
-      [heard, times] = [heard.map(sooner), times.map(sooner)];
+      [heard, times, laughs] = [heard.map(sooner), times.map(sooner), laughs?.map(sooner)];
     }
     sound = level(await decode(tempo > 1.02 ? played : take));
+    if (laughs) ({ sound } = onlyWritten(sound, heard, laughs));
     fs.rmSync(played, { force: true });
   }
   const cuts = times.length ? cutsOf(sound, times) : [];

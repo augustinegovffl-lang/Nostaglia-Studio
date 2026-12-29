@@ -94,6 +94,8 @@ export function findLines(lines, heard) {
 }
 
 const STEP = RATE / 100;
+const quietIn = (loud) => Math.max(0.0008, Math.max(...loud) * 0.006);
+const silentIn = (loud, i) => (loud[i] ?? 0) < quietIn(loud);
 // Where each line of a take begins and ends, in samples: [{ from, to }]. A breath, a swallow or a laugh between two lines belongs to the
 // line after it, so the cut comes as soon as the line before has faded out. The silences around a line are left out.
 export function cutsOf(sound, times) {
@@ -102,7 +104,7 @@ export function cutsOf(sound, times) {
     for (let k = i * STEP; k < Math.min(sound.length, (i + 1) * STEP); k += 1) sum += sound[k] ** 2;
     return Math.sqrt(sum / STEP);
   });
-  const quiet = Math.max(0.0008, Math.max(...loud) * 0.006);
+  const quiet = quietIn(loud);
   const silent = (i) => (loud[i] ?? 0) < quiet;
   const cuts = [0];
   for (let n = 1; n < times.length; n += 1) {
@@ -130,6 +132,80 @@ export function partOf(sound, { from, to }) {
     part[part.length - 1 - i] *= i / fade;
   }
   return part;
+}
+// Words that nobody wrote. A voice with feeling now and then says its last word once more, a second later: "Bill?" and then "Bill." again.
+// ElevenLabs tells when each letter is heard, so what is spoken while there is none was never written, and silence takes its place. Asking
+// for another take would cost credits, and the next one could do the same.
+// sound: samples. words: from wordsFromLetters. laughs: from laughsIn. Gives { sound, left }, with left: [{ from, to }] in seconds.
+// The notes in brackets that ask for a sound of the voice. A breath has no voice in it, so it always stays, and "out of breath" only tells how
+// somebody talks.
+const LAUGHS = /\b(?:(?:laugh|chuckl|giggl|cackl|snicker|sigh|exhal|inhal|gasp|gulp|swallow|cough|sniff|sniffl|sob|sobb|snort|groan|moan|grunt|yawn|whistl|sneez|hiccup|scream|shout|yell|growl|snor|smack|click|pant|wheez|whimper|squeal|sing|hum|humm|kiss|cheer)(?:e|e?s|ing|ter|ed)?|throat|cry|cries|crying|tuts?|ugh|phew|uh|ah|oh|h+m+)\b/i;
+export function laughsIn({ characters = [], character_start_times_seconds: starts = [], character_end_times_seconds: ends = [] } = {}) {
+  const text = characters.map((c) => ([...c].length === 1 ? c : ' ')).join('');
+  return [...text.matchAll(/\[([^\]]*)\]/g)].filter(([, cue]) => LAUGHS.test(cue)).map((m) => ({ start: starts[m.index], end: ends[m.index + m[0].length - 1] })).filter((c) => Number.isFinite(c.start) && Number.isFinite(c.end));
+}
+export function onlyWritten(sound, words, laughs = []) {
+  const nothing = { sound, left: [] };
+  const loud = Array.from({ length: Math.ceil(sound.length / STEP) }, (_, i) => {
+    let sum = 0;
+    for (let k = i * STEP; k < Math.min(sound.length, (i + 1) * STEP); k += 1) sum += sound[k] ** 2;
+    return Math.sqrt(sum / STEP);
+  });
+  const said = words.map((w) => ({ from: Math.round(w.start * 100), to: Math.max(Math.round(w.start * 100) + 1, Math.round(w.end * 100)), letters: plain(w.text).length, whole: /^[\p{L}'’]+[^\p{L}\p{N}]*$/u.test(w.text) }));
+  const heard = said.flatMap(({ from, to }) => loud.slice(from, to)).sort((a, b) => a - b);
+  const usual = heard[Math.floor(heard.length * 0.7)] ?? 0;
+  if (!(usual > 0)) return nothing;
+  // Pieces of speech with real silence around them. The closed lips in the middle of a word take less than 0.12 seconds.
+  const parts = [];
+  loud.forEach((v, i) => {
+    if (v < usual * 0.05) return;
+    if (parts.length && i - parts.at(-1).to < 12) parts.at(-1).to = i + 1; else parts.push({ from: i, to: i + 1 });
+  });
+  const over = (p, w, more = 0) => Math.max(0, Math.min(p.to, w.to + more) - Math.max(p.from, w.from - more));
+  // Every word has to be heard at its time. If one isn't, the times can't be trusted, and nothing is left out.
+  if (said.some((w) => !parts.some((p) => over(p, w) >= Math.min(5, (w.to - w.from) / 3)))) return nothing;
+  const spoken = (p) => p.to - p.from >= 12 && loud.slice(p.from, p.to).filter((v) => v > usual * 0.35).length >= 6 && voiced(sound, p, loud);
+  const extra = parts.filter((p, n) => {
+    if (!spoken(p)) return false;
+    const mine = said.filter((w) => over(p, w, 6) > 0);
+    if (!mine.length) {
+      const [before, after] = [said.findLast((w) => w.to <= p.from)?.to ?? 0, said.find((w) => w.from >= p.to)?.from ?? Infinity];
+      return !laughs.some((l) => l.end * 100 > before - 1 && l.start * 100 < after + 1);
+    }
+    // The time of the last letter may reach over the word and its echo. Then the first of them was the word.
+    const first = parts.slice(0, n).findLast((q) => over(q, mine[0]) > 0);
+    return mine.length === 1 && mine[0].whole && !!first && p.from - first.to >= 20 && first.to - Math.max(first.from, mine[0].from) >= Math.max(10, mine[0].letters * 4);
+  });
+  if (!extra.length) return nothing;
+  const clean = Float32Array.from(sound);
+  const edge = Math.round(STEP / 2);
+  for (const p of extra) {
+    // With its soft beginning and end, or the line would still last until there. The end of the word before it stays whole.
+    const n = parts.indexOf(p);
+    let [{ from, to }, first, last] = [p, Math.max(0, p.from - 20, (parts[n - 1]?.to ?? -12) + 12), Math.min(loud.length, p.to + 20, (parts[n + 1]?.from ?? Infinity) - 2)];
+    while (from > first && !silentIn(loud, from - 1)) from -= 1;
+    while (to < last && !silentIn(loud, to)) to += 1;
+    const [a, b] = [Math.max(0, from - 1) * STEP, Math.min(clean.length, (to + 1) * STEP)];
+    for (let k = a; k < b; k += 1) clean[k] *= Math.max(0, a && 1 - (k - a) / edge, b < clean.length && 1 - (b - 1 - k) / edge);
+  }
+  return { sound: clean, left: extra.map(({ from, to }) => ({ from: from / 100, to: to / 100 })) };
+}
+// Whether somebody's voice is in a piece, and not only air: in a voice, the same wave comes again 70 to 400 times a second.
+function voiced(sound, { from, to }, loud) {
+  let found = 0;
+  const steps = Array.from({ length: to - from }, (_, i) => from + i).sort((a, b) => loud[b] - loud[a]).slice(0, 12);
+  for (const s of steps) {
+    const [a, long] = [s * STEP, STEP * 2];
+    if (a + long + RATE / 70 > sound.length) continue;
+    let best = 0;
+    for (let lag = Math.round(RATE / 400); lag <= RATE / 70; lag += 2) {
+      let [same, one, two] = [0, 0, 0];
+      for (let k = a; k < a + long; k += 2) { same += sound[k] * sound[k + lag]; one += sound[k] ** 2; two += sound[k + lag] ** 2; }
+      best = Math.max(best, same / Math.sqrt(one * two + 1e-12));
+    }
+    if (best > 0.6) found += 1;
+  }
+  return found >= 4;
 }
 // Cut a take into lines. The silences around a line go, because the scenes decide how long they are.
 export const cutTake = (sound, times) => cutsOf(sound, times).map((cut) => partOf(sound, cut));
@@ -168,11 +244,14 @@ export async function recordTake(project, { workDir, onStop = () => {} }) {
   const file = path.join(dir, `take-${key}.mp3`);
   const notes = path.join(dir, `take-${key}.json`);
   if (!fs.existsSync(file) || !fs.existsSync(notes)) await perform(script(project), file, onStop, narratorVoice(), { notes });
-  let times = findLines(lines, wordsFromLetters(JSON.parse(fs.readFileSync(notes, 'utf8'))));
-  if (times.some((t) => !t) && canListen()) times = findLines(lines, await hear(file, workDir, (child) => onStop(() => child.kill('SIGKILL'))));
+  const letters = JSON.parse(fs.readFileSync(notes, 'utf8'));
+  let times = findLines(lines, wordsFromLetters(letters));
+  const listened = times.some((t) => !t) && canListen();
+  if (listened) times = findLines(lines, await hear(file, workDir, (child) => onStop(() => child.kill('SIGKILL'))));
   const missing = times.findIndex((t) => !t);
   if (missing >= 0) throw new Error(`the line "${spokenOnly(lines[missing])}" could not be found in the recording. Change a word in it, and he says it again`);
-  return shareOut(project, scenes, cutTake(level(await decode(file)), times));
+  const sound = level(await decode(file));
+  return shareOut(project, scenes, cutTake(listened ? sound : onlyWritten(sound, wordsFromLetters(letters), laughsIn(letters)).sound, times));
 }
 // Every scene gets its own part of the take.
 const shareOut = (project, scenes, parts, by) => scenes.map((scene, i) => {

@@ -40,7 +40,7 @@ import { isEleven, kindOf, nameOf, spareVoice, VOICED, voiceChoices, voiceNow, w
 import { withWriter } from '../writer.js';
 import { aspectName, BY_WORDS, decide, pairsOf, trustIn, votesOf, wordsVote } from './compare.js';
 import { copyOf } from './copies.js';
-import { FIRST, openingsFor } from './first.js';
+import { FIRST, openingsFor, storyName } from './first.js';
 import { choicesFor, differences, roomFor, VARIABLES, voicesInOrder, whyNotVary } from './variables.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -122,7 +122,7 @@ export async function startExperiment(wants, { origin = 'person' } = {}) {
   if (lacks) throw fail(lacks, 409);
   const id = newId();
   const { name } = VARIABLES[variable];
-  const title = `${name}: ${from ? from.title : wants.idea ? short(wants.idea) : MODES[mode].name}`;
+  const title = `${name}: ${from ? from.title : wants.idea ? storyName(wants.idea) ?? short(wants.idea) : MODES[mode].name}`;
   const wish = [wants.niche && `It is about ${plain(wants.niche)}.`, wants.audience && `It is for ${plain(wants.audience)}.`, wants.feeling && `At the end it should feel ${plain(wants.feeling)}.`, wants.wish].filter(Boolean).join(' ').slice(0, 600);
   const kept = { ...wants, mode, wish, many: Math.min(MOST, Math.max(2, Math.round(Number(many)) || 2)), seconds: TEST_SECONDS };
   add('experiments', { id, at: now(), title, wants: kept, variable, state: 'making' });

@@ -11,14 +11,15 @@ export const SEAN = { voice_id: 'v1', name: 'Sean - Expressive and Conversationa
 const ALL = 121000;
 
 // plan: what the account looks like, to be changed by a test. slow: how many milliseconds it takes to answer. asked: every take that was
-// asked for.
+// asked for. again: 'all' or 'last', the lines whose last word the voice says once more, as real ones do now and then. Nobody wrote that.
 export async function fakeEleven(dir) {
   const plan = { left: 100000, voices: [{ voice_id: 'v2', name: 'Seana' }, SEAN], library: [], letters: true, busy: 0, slow: 0, strict: false, added: [] };
   const asked = [];
   function takeOf(text) {
     const [characters, starts, ends, sounds] = [[], [], [], []];
     let at = 0.2;
-    for (const line of text.split('\n')) {
+    const lines = text.split('\n');
+    for (const [n, line] of lines.entries()) {
       if (sounds.length) sounds.push(['anoisesrc=a=0.1', at - 0.45, 0.2]);
       for (const part of line.split(/(\[[^\]]*\]|\s+)/).filter(Boolean)) {
         const word = !/^[[\s]/.test(part);
@@ -26,6 +27,7 @@ export async function fakeEleven(dir) {
         if (word) { sounds.push(['sine=frequency=300', at, 0.3]); at += 0.35; }
       }
       characters.push('\n'); starts.push(at); ends.push(at);
+      if (plan.again === 'all' || (plan.again && n === lines.length - 1)) sounds.push(['sine=frequency=300', at + 0.25, 0.3]);
       at += 1.2;
     }
     const file = path.join(dir, 'take.mp3');
