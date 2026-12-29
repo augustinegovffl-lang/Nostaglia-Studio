@@ -21,7 +21,7 @@ const { getProject, listProjects } = await import('../src/storage.js');
 const { all, one } = await import('../src/autopilot/db.js');
 const { addJob, answer, describeEngine, quiet, turnOn } = await import('../src/autopilot/engine.js');
 const { changeSettings, pretend, settings, whyNotHere } = await import('../src/autopilot/guard.js');
-const { ideasPrompt, ownIdeas, OWN_IDEAS, rankIdeas, readIdeas, whyNotIdea } = await import('../src/autopilot/ideas.js');
+const { ideasPrompt, needsMany, ownIdeas, OWN_IDEAS, rankIdeas, readIdeas, whyNotIdea } = await import('../src/autopilot/ideas.js');
 const { draw, SPARKS } = await import('../src/autopilot/sparks.js');
 const { kindOf } = await import('../src/living.js');
 const { newLines, nextVideo, onlyBeginning, putRestBack, whyNotStory } = await import('../src/autopilot/making.js');
@@ -60,6 +60,21 @@ test('ideas that can not be filmed, were made before or belong to somebody else 
   const many = await rankIdeas([...Array.from({ length: 6 }, (_, i) => ({ text: `Idea ${i}`, points: 3, by: 'gemma' })), ...ownIdeas('cartoon', [], { count: 2 })], async () => '1');
   assert.deepEqual([many.length, many.filter((i) => i.of).length, many.filter((i) => i.of && i.by === 'app').length], [8, 5, 2]);
   for (const [mode, own] of Object.entries(OWN_IDEAS)) assert.deepEqual(own.filter((t) => whyNotIdea(t, { mode, known: own.filter((o) => o !== t) })), [], `nothing in the app's own list for ${mode} would be left out`);
+});
+
+test('an idea that needs a whole group in the picture waits behind the others, because groups are hard to paint', async () => {
+  const many = ['A parrot has to conduct an orchestra before noon.', 'A badger leads a marching band, and his drum is broken.', 'A snail has to carry seven sleeping cats home.', 'A clown must calm down a crowd of angry children.', 'A postman has to teach six geese to ring a bell.'];
+  const few = ['An octopus has to play all the instruments of the town band alone.', 'A snowman has to deliver a hot pizza before noon.', 'A crab has seven letters to deliver, and only one bag.', 'My brother and I had one pair of skates.'];
+  assert.deepEqual([many.filter((t) => !needsMany(t, 'cartoon')), few.filter((t) => needsMany(t, 'cartoon')), needsMany(many[0], 'town')], [[], [], false], 'in the town a crowd is drawn as well as one figure');
+  for (const [mode, own] of Object.entries(OWN_IDEAS)) assert.deepEqual(own.filter((t) => needsMany(t, mode)), []);
+  const { good } = readIdeas([...many.slice(0, 4), ...few.slice(0, 3)].map((t, i) => `${i + 1}. ${t}`).join('\n'), { mode: 'cartoon' });
+  const ranked = await rankIdeas(good, async () => '1');
+  assert.deepEqual([ranked.length, ranked.slice(0, 3).some((i) => i.many), ranked.slice(3).every((i) => i.many)], [7, false, true]);
+  // Ideas in two sentences, and Gemma puts the second one on the next line.
+  const two = readIdeas('Here are two ideas:\n1. A cleaner finds a warm cup in a closed cinema.\n   Now she has to find out who was here, before the first guest comes.\n2. A postman finds his own letter in a box by the sea. He has to answer it today.\n\nI hope you like them!', { mode: 'cinematic' }).good;
+  assert.deepEqual(two.map((i) => i.text), ['A cleaner finds a warm cup in a closed cinema. Now she has to find out who was here, before the first guest comes.', 'A postman finds his own letter in a box by the sea. He has to answer it today.']);
+  assert.equal((await rankIdeas(good.slice(0, 4), null)).length, 4, 'when there is nothing else, one of them is made all the same');
+  assert.ok(/never a whole group/.test(ideasPrompt('pov').system) && !/whole group/.test(ideasPrompt('town').system));
 });
 
 test('the app draws a few words for every new idea, and the writer is asked behind them', () => {
@@ -218,11 +233,13 @@ test('in Copilot mode it waits for a yes after the idea, the story and the pictu
   answer(id, { yes: true });
   j = await job(id);
   assert.deepEqual([j.state, j.step], ['asking', 'pictures-ok']);
-  assert.ok(comfy.log.length > 0 && !getProject(j.project).exports.length);
+  const filmed = () => comfy.log.filter((flow) => Object.values(flow).some((n) => n.inputs.num_frames)).length;
+  assert.deepEqual([comfy.log.length > 0, filmed(), getProject(j.project).exports.map((x) => x.preview)], [true, 0, [true]], 'the pictures and a quick preview of them, and nothing is filmed');
   answer(id, { yes: true });
   j = await job(id);
   assert.equal(j.state, 'done', j.error);
-  assert.equal(getProject(j.project).exports[0].film, true);
+  const [film] = getProject(j.project).exports;
+  assert.deepEqual([film.film, film.preview ?? false, filmed() > 0], [true, false, true]);
   assert.equal(nextVideo(settings()).wants.mode, 'cartoon');
 });
 
