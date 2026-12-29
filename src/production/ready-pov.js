@@ -23,14 +23,14 @@ Feeling: warm, with a small lump in the throat
       year: 1988,
       places: [
         { name: 'the hall', looks: 'a narrow hall of a family home in the evening, with flowered wallpaper, a small dark wooden table against the wall with an old red phone with a dial on a white lace cloth, a round wall clock above it, and warm light from a small lamp on the left' },
-        { name: 'my kitchen today', looks: 'a modern kitchen with a light wooden table at a window in the evening, a cup of tea on the table and warm light from a lamp above it' },
+        { name: 'my kitchen today', looks: 'a modern kitchen with a light wooden table at a window in the evening and warm light from a lamp above it' },
       ],
       others: [],
       scenes: [
         {
           line: 1, place: 'the hall', who: [],
           things: [{ what: 'an old red phone with a dial', where: 'on the white lace cloth on the small dark table' }, { what: 'a round wall clock', where: 'on the wall above the phone' }],
-          start: 'The old red phone stands on its white lace cloth on the small dark table, right in front of me at the height of my eyes. The round wall clock hangs above it, and warm lamp light lies on the flowered wallpaper.',
+          start: 'The old red phone stands on its white lace cloth on the small dark table. The round wall clock hangs above it, and warm lamp light lies on the flowered wallpaper.',
           action: 'The red phone rings, and its receiver trembles.', end: 'The receiver lies still again on the red phone.',
           size: 'medium', camera: 'push in', why: 'closer, because everybody in the house waits for it', feeling: 'waiting', sound: 'an old phone that rings twice',
         },
@@ -58,7 +58,7 @@ Feeling: warm, with a small lump in the throat
         {
           line: 5, place: 'the hall', who: [],
           things: [{ what: 'a long curly red phone cord', where: 'around one finger of my small hand' }],
-          start: 'I sit on the floor of the hall under the small dark table. The long curly red cord of the phone hangs down to me, and I have wound it once around one finger of my small hand. Above it hangs the small photograph of Grandma in the warm lamp light.',
+          start: 'I sit on the floor in front of the small dark table. A long curly red cord runs from the old red phone on the table down to my small hand, and it is wound once around one of my fingers. On the flowered wallpaper on the right hangs the small framed photograph of Grandma, who laughs.',
           action: 'My finger winds the curly red cord around itself once more.', end: 'The red cord is wound three times around my finger.',
           size: 'medium', camera: 'tilt up', why: 'from the cord up to her photograph, because she is talking', feeling: 'safe', sound: 'a wall clock that ticks softly',
         },
@@ -165,6 +165,7 @@ Feeling: like a secret, then sad, then warm
 5. [holding the breath] Nothing. And then, two knocks.
 6. [older, smiling] He had told the new girl our code. She's my wife now.`,
     board: {
+      sleeve: 'the cuff of light blue striped pyjamas',
       year: 1991,
       places: [
         { name: 'my bed at the wall', looks: 'a narrow wooden bed with a red blanket, right beside a wall with blue wallpaper full of small white stars, at night, in the warm light of a small lamp from the right' },
@@ -238,6 +239,7 @@ Feeling: dry, then excited, then very warm
 5. [amazed] Mr. Novak, who never said hello, had eleven kinds.
 6. [very soft] At midnight, the lights came back. Nobody went in.`,
     board: {
+      sleeve: 'bare',
       year: 1994,
       places: [
         { name: 'our living room', looks: 'a small dark living room at night with a brown carpet and flowered curtains, lit only by the blue light of an old television with a thick wooden case' },
@@ -356,7 +358,7 @@ Feeling: like a secret, then quiet, and then very warm
           size: 'wide', camera: 'still', why: 'the tie outside and the three of us inside belong in one picture', feeling: 'relieved', sound: 'a man who laughs',
         },
         {
-          line: 6, place: 'the apartment', who: ['my grown-up sister'],
+          line: 6, place: 'the apartment', who: ['my grown-up sister'], sleeve: 'the cuff of a grey knitted sweater',
           things: [{ what: 'a high pile of folded colourful blankets', where: 'in both of my hands' }],
           start: 'My two hands carry a high pile of folded colourful checked and striped blankets. Right behind it, my grown-up sister sits on the grey sofa with red eyes and a cup in her hands, looks up at me and begins to smile.',
           action: 'My grown-up sister puts the cup down and holds out both arms.', end: 'My grown-up sister hugs the first blanket and laughs.',

@@ -13,7 +13,7 @@ import { lookAtPicture } from './look.js';
 import { bare, content, howManyAre, isCrowd, isNamed, isShown, onlyPictured, shared, whatIs, wordsIn } from './production/words.js';
 import { mediaDir } from './shot-files.js';
 import { newId } from './storage.js';
-import { fingerprint, isDrawn, lookWords, NO_TEXT, period, PERSON_LOOK } from './storyboard.js';
+import { fingerprint, isDrawn, lookWords, NO_TEXT, ownHands, period, PERSON_LOOK } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
 
 export const KINDS = ['image', 'video', 'character'];
@@ -192,7 +192,7 @@ export const sheetPrompt = ({ kind, name, description, past }, options) => [
   kind === 'place'
     ? `${description.replace(/[.!]*$/, '')}.${whereItIs(description)} The place is deserted${isDrawn(options) ? '' : ', real and full-size'}. Seen from a few steps away at eye level, with free space in the middle.`
     : `${description.replace(/[.!]*$/, '')}. ${figure(name, description)}, on a plain light grey background with nothing else.`,
-  past && period(options.year, description), lookWords(options.look, kind === 'place' ? description : '', kind === 'place'), options.style, NO_TEXT,
+  past && period(options.year, description), kind === 'place' ? lookWords(options.look, description, { empty: true }) : lookWords(options.look, '', { sheet: true }), options.style, NO_TEXT,
 ].filter(Boolean).join(' ');
 
 const styleOf = (project) => {
@@ -219,10 +219,16 @@ export async function cutNear(project, file) {
 
 const HELD = /\b(hands?|paws?|arms?|mouth|teeth|beak|head|shoulders?|lap)\b/i;
 const SEVERAL = /^(the )?(two|three|four|both|some|many|several|a few|a pair)\b|[^su]s$/i;
+// "The receiver of the old red phone" shows the phone as well.
+const standsIn = (thing, place) => thing.split(/ of (?=(?:the|an?|his|her|my) )/).some((part) => {
+  const noun = wordsIn(whatIs(part)).at(-1);
+  return noun && new RegExp(`\\b${noun}s?\\b`, 'i').test(place.description);
+});
 // What a picture is copied from: as many pictures as the engine takes, and a sentence for each. other: { file, says, first }, which
 // comes last, when there is room, or first.
 // near: which of them have to be cut closer first. The picture model keeps the distance from which the picture of a place was seen,
-// whatever it is told. There, somebody whose face matters would be a third as tall as the picture.
+// whatever it is told. There, somebody whose face matters would be a third as tall as the picture, and the table at which the viewer sits
+// far away. And a phone that is seen from close by would be there twice, large in front and once more on its table at the back.
 export function referencesFor(project, scene, other, limit = 2) {
   // Whoever the scene names first is copied first.
   const place = (a) => scene.visual.toLowerCase().indexOf(a.name.toLowerCase());
@@ -231,7 +237,9 @@ export function referencesFor(project, scene, other, limit = 2) {
   const style = styleOf(project);
   // Whoever is only in a photograph on the wall is copied small, and nobody stands there.
   const framed = (a) => onlyPictured(a.name, scene.visual);
-  const near = cast.some((a) => !framed(a)) && scene.plan?.size === 'medium';
+  const { size, things = [], who } = scene.plan ?? {};
+  const near = (size === 'medium' && (cast.some((a) => !framed(a)) || (project.options.firstPerson && ownHands(scene.visual, who) > 0)))
+    || (['medium', 'close'].includes(size) && things.some((t) => places.some((p) => standsIn(t.what, p))));
   const count = (a, n) => (COUNT[howManyAre(a.name, a.description)] ? `exactly ${COUNT[howManyAre(a.name, a.description)]} of them` : `as many as in image ${n}`);
   const wanted = [
     ...cast.filter((a) => a.file || a.made).map((a) => ({
@@ -257,7 +265,7 @@ export function referencesFor(project, scene, other, limit = 2) {
   // What lies in the picture of a place and is in somebody's hand now would be there twice.
   // Of blankets there are many in a blanket fort, also while somebody lifts one of them.
   const many = (t, p) => new RegExp(`\\b${wordsIn(t.what).at(-1)}(s|es)\\b`, 'i').test(p.description);
-  const held = (scene.plan?.things ?? []).filter((t) => HELD.test(t.where) && !SEVERAL.test(t.what) && places.some((p) => shared(t.what, p.description).length >= Math.max(1, content(t.what).size) && !many(t, p)));
+  const held = things.filter((t) => HELD.test(t.where) && !SEVERAL.test(t.what) && places.some((p) => shared(t.what, p.description).length >= Math.max(1, content(t.what).size) && !many(t, p)));
   const once = held.map((t) => `There is exactly one ${bare(t.what)} in the new picture, ${t.where}.`);
   if (!cast.length && !places.length && !style) return null;
   return {
