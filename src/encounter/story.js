@@ -124,6 +124,62 @@ export function opening(me, { line = firstWords(me) } = {}) {
   };
 }
 
+// All nine beats, from the first step to the wave at the end. The 3D stage can play them, so that it is known that nothing impossible is
+// planned and how the whole thing feels. Only the opening is painted and filmed until somebody likes it.
+export function whole(me, { line = firstWords(me) } = {}) {
+  const { seconds, beats, setting, ...first } = opening(me, { line });
+  const say = (words, more) => ({ who: 'viewer', what: 'say', words, ...more });
+  return {
+    ...first, setting,
+    beats: [
+      ...beats,
+      { name: 'interaction', does: [
+        say('Oh man... it really is you.', { quiet: true, earliest: seconds + 0.5 }),
+        { who: 'someone', what: 'feel', mood: 'happy', with: true, wait: 0.7 },
+        { who: 'someone', what: 'answer', how: 'yes', wait: 0.5 },
+      ] },
+      { name: 'problem', does: [
+        { who: 'viewer', what: 'look', at: 'bonnet', wait: 0.5 },
+        say('Out of gas?', { quiet: true, with: true, wait: 0.7 }),
+        { who: 'viewer', what: 'look', at: 'someone', with: true, wait: 1.1 },
+        { who: 'someone', what: 'feel', mood: 'tired', with: true, wait: 0.2 },
+        { who: 'someone', what: 'answer', how: 'yes', with: true, wait: 0.5 },
+      ] },
+      { name: 'solution', does: [
+        { who: 'viewer', what: 'look', at: 'can', wait: 0.7, over: 1.1, seconds: 1.5 },
+        say('Hold on...', { quiet: true, with: true, wait: 1 }),
+        { who: 'viewer', what: 'walk', to: 'can', wait: -0.4 },
+        { who: 'viewer', what: 'take', thing: 'can' },
+        say('Ha... it\'s full.', { with: true, wait: 2.1 }),
+      ] },
+      { name: 'help', does: [
+        { who: 'viewer', what: 'walk', to: 'cap', wait: 0.2 },
+        { who: 'viewer', what: 'open', thing: 'cap' },
+        { who: 'viewer', what: 'pour', thing: 'can', seconds: 7.6 },
+        { who: 'viewer', what: 'look', at: 'someone', with: true, wait: 3.2 },
+        say('You still drive this old thing...', { quiet: true, with: true, wait: 0.3 }),
+        { who: 'someone', what: 'feel', mood: 'happy', with: true, wait: 1.2 },
+        { who: 'viewer', what: 'look', at: 'cap', wait: 0.2 },
+        { who: 'viewer', what: 'close', thing: 'cap' },
+        { who: 'viewer', what: 'put', thing: 'can' },
+      ] },
+      { name: 'connection', does: [
+        { who: 'viewer', what: 'walk', to: 'door' },
+        { who: 'viewer', what: 'touch', at: 'someone', seconds: 3 },
+        say('I missed you, man.', { quiet: true, with: true, wait: 0.7 }),
+        { who: 'someone', what: 'feel', mood: 'moved', with: true, wait: 0.9 },
+      ] },
+      { name: 'farewell', does: [
+        { who: 'someone', what: 'try', wait: 0.5 },
+        { who: 'viewer', what: 'back', wait: 0.4 },
+        { who: 'someone', what: 'wave', wait: 0.2 },
+        { who: 'someone', what: 'drive', wait: -0.4, seconds: 7 },
+        { who: 'viewer', what: 'raise', how: 'wave', with: true, wait: 1.2, seconds: 3 },
+      ] },
+    ],
+  };
+}
+
 // ---------- The pictures and the clips ----------
 export const FPS = 24; // the video model's own pace. Afterwards the movement is made twice as smooth
 // The moments that are painted before anything is filmed, by the number of their picture. They are the ones that show something new.

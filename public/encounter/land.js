@@ -114,7 +114,9 @@ function sky(mood) {
 }
 
 // road: { z: where it crosses, turn }, path: the footpath that is walked. Both are bare earth.
-export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, mood = EVENING, grass = 1, bare = [] } = {}) {
+// bare: places [x, z, radius] where nothing grows. without: the same, but the rest of the meadow stays exactly as it was, so that a scene
+// goes on in the same place when something new stands in it.
+export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, mood = EVENING, grass = 1, bare = [], without = [] } = {}) {
   const trail = pathOf(path.length > 1 ? path : [[0, 10], [0, 2]]);
   const steps = Math.ceil(trail.length / 0.2);
   const line = Array.from({ length: steps + 1 }, (_, i) => trail.at((i / steps) * trail.length));
@@ -350,9 +352,10 @@ export function makeLand(scene, { path = [], road = { width: 1.35 }, seed = 7, m
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, height(x, z) - 0.012, z), q, new THREE.Vector3(size * wideness, size, size * wideness));
       const dry = clamp(soft(x * 0.55 + 9, z * 0.55) * 1.5 - 0.35 + (r() - 0.5) * 0.5);
       const key = `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+      n += 1;
+      if (without.some(([a, b, c]) => Math.hypot(x - a, z - b) < c)) continue;
       if (!squares.has(key)) squares.set(key, []);
       squares.get(key).push([m, new THREE.Color().setRGB(mix(0.12, 0.27, dry), mix(0.165, 0.225, dry), mix(0.05, 0.085, dry))]);
-      n += 1;
     }
     for (const list of squares.values()) {
       const mesh = new THREE.InstancedMesh(g, green, list.length);

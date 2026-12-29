@@ -101,6 +101,16 @@ function wayTo(s, from, to) {
   return best ? best.way : [from, to];
 }
 
+// Whoever deals with a part of the car comes the last bit straight towards its side, and so stands facing it.
+function facing(s, name, points) {
+  const atCar = s.car && (['cap', 'door', 'lean'].includes(name) || (name === 'someone' && s.someone?.in === 'car'));
+  if (!atCar || points.length < 2) return points;
+  const [from, to] = [points.at(-2), points.at(-1)];
+  const out = flat(carPoint({ ...s.car, at: [0, 0] }, [0, 0, 1]));
+  const long = Math.min(0.55, far(from, to) * 0.3);
+  return long < 0.12 ? points : [...points.slice(0, -1), [to[0] + out[0] * long, to[1] + out[1] * long], to];
+}
+
 // ---------- The actions ----------
 const he = (s) => s.someone?.name || 'the character';
 const The = (text) => text[0].toUpperCase() + text.slice(1);
@@ -132,7 +142,7 @@ const VIEWER = {
     ],
     plays(s, a, from) {
       const to = standFor(s, a.to, s.viewer.at, a.near);
-      const points = a.points || wayTo(s, s.viewer.at, to);
+      const points = a.points || facing(s, a.to, wayTo(s, s.viewer.at, to));
       const path = pathOf(points);
       const heavy = Object.values(s.viewer.hands).some((h) => s.things[h]?.heavy > 5 && s.things[h].full > 0.2);
       const pace = (a.pace ?? PACE) * (heavy ? 0.84 : 1);
@@ -242,14 +252,18 @@ const VIEWER = {
     about: 'puts down what is in the hand',
     needs: (s, a) => [!holding(s, a.thing).length && { says: `The viewer doesn't hold ${the(s, a.thing)}.` }, s.viewer.moving && { says: 'Nobody puts something down in the middle of a step.', wait: true }],
     plays: (s, a) => {
-      const turn = s.viewer.facing * RAD;
-      const at = [s.viewer.at[0] + Math.sin(turn) * 0.35 + Math.cos(turn) * 0.25, s.viewer.at[1] - Math.cos(turn) * 0.35 + Math.sin(turn) * 0.25].map(round);
+      // Not down at the own feet, where nobody sees it: half a turn to the side of the hand that holds it, then in front of the feet.
+      const side = holding(s, a.thing)[0] === 'left' ? -1 : 1;
+      const facing = s.viewer.facing + 50 * side;
+      const turn = facing * RAD;
+      const at = [s.viewer.at[0] + Math.sin(turn) * 0.62 + Math.cos(turn) * 0.2 * side, s.viewer.at[1] - Math.cos(turn) * 0.62 + Math.sin(turn) * 0.2 * side].map(round);
       return {
         hand: holding(s, a.thing)[0],
         at,
-        seconds: 2,
+        facing: round(turn),
+        seconds: 2.9,
         first: (n) => { n.viewer.posture = 'crouching'; },
-        then: [[1.1, (n) => { for (const h of holding(n, a.thing)) n.viewer.hands[h] = null; Object.assign(n.things[a.thing], { heldBy: null, at }); }], [2, (n) => { n.viewer.posture = 'standing'; }]],
+        then: [[1.5, (n) => { for (const h of holding(n, a.thing)) n.viewer.hands[h] = null; Object.assign(n.things[a.thing], { heldBy: null, at }); }], [2.9, (n) => { Object.assign(n.viewer, { posture: 'standing', facing: round(facing) }); }]],
       };
     },
   },
@@ -443,7 +457,7 @@ export function direct(story) {
     const { seconds, then = [], first, ...more } = verb.plays(state, a, from);
     if (a.what === 'walk' && !seconds) continue; // already there
     const { tries, ...clean } = a;
-    const one = { ...clean, ...more, from: round(from), to: round(from + seconds) };
+    const one = { ...clean, ...more, ...(a.what === 'walk' && { where: a.to }), from: round(from), to: round(from + seconds) };
     if (more.way) {
       way = more.way;
       delete one.way;

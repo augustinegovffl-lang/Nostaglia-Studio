@@ -1,9 +1,15 @@
 // The fuel can: a tall red metal can with a handle on top. As big as a real 10 litre can. It stands in the grass, hangs from a hand, or
 // is held out. Its middle is on the ground under it.
 import * as THREE from 'three';
+import { CAN } from './where.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-export const CAN = { wide: 0.3, tall: 0.36, deep: 0.135, grip: 0.425 };
+export { CAN };
+// In its own space, in which the long side with the spout looks along +x: where a hand takes it, where the liquid comes out, and where the
+// other hand holds it from below while it is poured.
+export const GRIP = V(-0.02, CAN.grip, 0);
+export const SPOUT = V(0.146, 0.366, 0);
+export const BELOW = V(-0.105, 0.0, 0);
 
 export function makeCan(scene, { paint = '#b3140f' } = {}) {
   const root = new THREE.Group();
@@ -51,15 +57,9 @@ export function makeCan(scene, { paint = '#b3140f' } = {}) {
   return {
     root,
     lack,
-    // Where a hand takes it.
-    grip() {
-      root.updateMatrixWorld(true);
-      return V(-0.02, CAN.grip, 0).applyMatrix4(root.matrixWorld).toArray();
-    },
-    set({ at = [0, 0, 0], turn = 0, tilt = 0, roll = 0, visible = true }) {
-      root.visible = visible;
-      root.position.set(...at);
-      root.rotation.set(tilt, turn, roll, 'YXZ');
+    // Where it is and how it is turned, as a matrix in the world.
+    set(pose) {
+      pose.decompose(root.position, root.quaternion, root.scale);
     },
   };
 }

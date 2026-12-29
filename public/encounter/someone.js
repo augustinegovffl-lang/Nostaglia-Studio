@@ -319,10 +319,11 @@ export class Someone {
 
   // Everything about the person at a moment. face: like MOODS. head and eyes: degrees, right and up are more.
   // hands: { right: { at: [x, y, z] in its own space, pose, back }, left }
-  set({ t = 0, lean = 0, tilt = 0, head = {}, eyes = {}, face: f = MOODS.calm, hands = {}, breath = 1, blink = 0, sigh = 0 } = {}) {
+  // twist: how far the shoulders are turned, in degrees.
+  set({ t = 0, lean = 0, tilt = 0, twist = 0, head = {}, eyes = {}, face: f = MOODS.calm, hands = {}, breath = 1, blink = 0, sigh = 0 } = {}) {
     const air = 0.5 - 0.5 * Math.cos((Math.PI * 2 * t) / 3.4 + 1);
     const chest = 1 + 0.012 * air * breath + 0.02 * sigh;
-    this.trunk.rotation.set(-(lean + 0.5 * drift(t * 0.7, 2)) * RAD, 0, tilt * RAD);
+    this.trunk.rotation.set(-(lean + 0.5 * drift(t * 0.7, 2)) * RAD, -twist * RAD, tilt * RAD);
     this.trunk.scale.set(chest, 1 + 0.006 * air * breath, chest);
     this.neck.rotation.set(((head.pitch || 0) + 0.8 * drift(t * 0.9, 4)) * RAD, -((head.yaw || 0) + 0.9 * drift(t * 0.7, 6)) * RAD, -((head.roll || 0) + 0.7 * drift(t * 0.6, 8)) * RAD, 'YXZ');
     const shut = clamp(blink);
@@ -382,7 +383,7 @@ export function planActs(acts, { seed = 3, seconds = 60 } = {}) {
   for (const a of list) if (a.blink !== false && a.eyes === 'viewer' && a.at > 0) blinks.push(a.at + 0.12);
   // toViewer: where the viewer's eyes are, seen from the person, as { yaw, pitch } in degrees.
   return (t, toViewer = { yaw: 0, pitch: 0 }) => {
-    const state = { mood: { ...MOODS.calm }, lean: 0, tilt: 0, head: { yaw: 0, pitch: 0, roll: 0 }, eyes: { yaw: 0, pitch: 0 }, hands: {}, sigh: 0 };
+    const state = { mood: { ...MOODS.calm }, lean: 0, tilt: 0, twist: 0, head: { yaw: 0, pitch: 0, roll: 0 }, eyes: { yaw: 0, pitch: 0 }, hands: {}, sigh: 0 };
     for (const a of list) {
       if (t < a.at && a !== list[0]) break;
       const u = a === list[0] ? 1 : reachEase((t - a.at) / (a.over ?? 0.6));
@@ -390,17 +391,23 @@ export function planActs(acts, { seed = 3, seconds = 60 } = {}) {
       if (a.mood) for (const k of KEYS) state.mood[k] = mix(state.mood[k], (MOODS[a.mood] || a.mood)[k], reachEase((t - a.at - (a.late || 0)) / (a.faceOver ?? a.over ?? 0.6)) * (a === list[0] ? 0 : 1) + (a === list[0] ? 1 : 0));
       for (const k of ['lean', 'tilt', 'sigh']) if (a[k] !== undefined) state[k] = mix(state[k], a[k], u);
       if (a.head) {
-        const h = a.head === 'viewer' ? { yaw: clamp(toViewer.yaw * 0.86, -78, 78), pitch: toViewer.pitch * 0.7 } : a.head;
+        // Who is looked at from the side or from behind is followed with the shoulders too. more: a nod or a shake of the head on top.
+        const follows = a.head === 'viewer' || a.head.viewer;
+        const more = follows && a.head !== 'viewer' ? a.head : {};
+        const shoulders = follows ? Math.sign(toViewer.yaw) * clamp(Math.abs(toViewer.yaw) - 66, 0, 38) : 0;
+        const h = follows ? { yaw: clamp((toViewer.yaw - shoulders) * 0.86, -78, 78) + (more.yaw ?? 0), pitch: toViewer.pitch * 0.7 + (more.pitch ?? 0) } : a.head;
         for (const k of ['yaw', 'pitch', 'roll']) if (h[k] !== undefined) state.head[k] = mix(state.head[k], h[k], u);
+        state.twist = mix(state.twist, shoulders, u);
       }
       if (a.eyes) {
-        const e = a.eyes === 'viewer' ? { yaw: clamp(toViewer.yaw - state.head.yaw, -34, 34), pitch: clamp(toViewer.pitch - state.head.pitch, -22, 22) } : a.eyes;
+        const e = a.eyes === 'viewer' ? { yaw: clamp(toViewer.yaw - state.head.yaw - state.twist, -34, 34), pitch: clamp(toViewer.pitch - state.head.pitch, -22, 22) } : a.eyes;
         for (const k of ['yaw', 'pitch']) if (e[k] !== undefined) state.eyes[k] = mix(state.eyes[k], e[k], quick);
       }
       for (const [side, h] of Object.entries(a.hands || {})) {
-        const was = state.hands[side] || h;
+        const was = state.hands[side] || { ...h, much: 0 }; // it comes from the wheel, and goes back there when much is 0 again
         state.hands[side] = {
           ...h,
+          much: mix(was.much ?? 1, h.much ?? 1, u),
           at: was.at.map((v, i) => mix(v, h.at[i], u)),
           pose: mixPose(typeof was.pose === 'string' ? HANDS[was.pose] : was.pose || HANDS.loose, typeof h.pose === 'string' ? HANDS[h.pose] : h.pose || HANDS.loose, u),
           back: h.back,
@@ -409,6 +416,6 @@ export function planActs(acts, { seed = 3, seconds = 60 } = {}) {
     }
     let blink = 0;
     for (const b of blinks) if (t > b && t < b + 0.2) blink = Math.max(blink, Math.sin((Math.PI * (t - b)) / 0.2) ** 0.7);
-    return { t, face: state.mood, lean: state.lean, tilt: state.tilt, head: state.head, eyes: state.eyes, hands: state.hands, sigh: state.sigh, blink };
+    return { t, face: state.mood, lean: state.lean, tilt: state.tilt, twist: state.twist, head: state.head, eyes: state.eyes, hands: state.hands, sigh: state.sigh, blink };
   };
 }

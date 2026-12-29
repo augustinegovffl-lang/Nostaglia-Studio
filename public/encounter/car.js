@@ -2,10 +2,11 @@
 // Lengths in metres. set() moves what moves: the wheels, the body on its springs, the lamps, the steering wheel, the fuel cap, the door.
 import * as THREE from 'three';
 import { clamp, ease, mix } from './walk.js';
+import { CAR } from './where.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const RAD = Math.PI / 180;
-export const CAR = { long: 3.5, wide: 1.5, seat: [0.2, 0.86, 0.36], wheel: 0.375, cap: [1.38, 0.9, 0.765], door: [0.05, 0.75, 0.76], lean: [0.02, 1.07, 0.77] };
+export { CAR };
 
 export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0, 0], turn = 18, lamps = 1 } = {}) {
   const root = new THREE.Group();
@@ -255,7 +256,12 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
     },
     // shake: how much the engine shakes it, 0 to 1. rolled: metres driven. steer: turn of the wheel in degrees. fuel: 0 to 1.
     // light: how bright the lamps are. capOff: 0 closed, 1 away.
-    set(t, { shake = 0, rolled = 0, turn: steering = 0, fuel = 0, light = lamps, capOff = 0, dip = 0 } = {}) {
+    // place: { at: [x, y, z], turn } when it has left.
+    set(t, { shake = 0, rolled = 0, turn: steering = 0, fuel = 0, light = lamps, capOff = 0, dip = 0, place = null } = {}) {
+      if (place) {
+        root.position.set(...place.at);
+        root.rotation.set(0, place.turn * RAD, 0);
+      }
       const s = shake * (0.7 + 0.3 * Math.sin(t * 7.1));
       body.position.set(0, 0.0035 * s * Math.sin(t * 71) - dip * 0.02, 0);
       body.rotation.set(0.0075 * s * Math.sin(t * 58 + 1), 0, 0.0035 * s * Math.sin(t * 43) + dip * 0.004);
@@ -268,9 +274,10 @@ export function makeCar(scene, { paint = '#a51512', dark = '#17171a', at = [0, 0
       needle.rotation.x = mix(1.1, -1.1, clamp(fuel));
       glow.color.set('#ffb45e').multiplyScalar(0.15 + 3.2 * light);
       beam.intensity = 9 * light;
-      cap.visible = capOff < 0.98;
-      cap.rotation.z = capOff * 5;
-      cap.position.z = 0.766 + capOff * 0.04;
+      // The fuel cap is turned, comes off, and hangs on its strap below the opening.
+      const [turned, off] = [ease(capOff / 0.55), ease((capOff - 0.55) / 0.45)];
+      cap.rotation.set(0, 0.5 * off, turned * 3.4 + off * 0.5);
+      cap.position.set(CAR.cap[0] + 0.05 * off, CAR.cap[1] - 0.13 * off, 0.766 + 0.035 * turned * (1 - off) + 0.016 * off);
     },
     steerPoint(a) {
       // a point on the rim of the steering wheel: 0 is its top, to the driver's right is more

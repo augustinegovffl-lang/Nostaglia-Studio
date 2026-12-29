@@ -311,6 +311,7 @@ const FORE = 0.262;
 const THIGH = 0.452;
 const SHIN = 0.446;
 export const BODY = { tall: 1.76, eye: 1.645, shoulder: 1.425, hip: 0.945, arm: UPPER + FORE };
+const FIST = [-0.034, -0.083, -0.002]; // the middle of what a closed right hand holds, from its wrist, in the hand's own space
 
 export class Viewer {
   constructor(scene, { sleeve = '#4d4f38', jeans = '#46587a', shoes, tone, tall = BODY.tall, brisk = 0.5 } = {}) {
@@ -398,9 +399,16 @@ export class Viewer {
     return m;
   }
 
+  // Where a hand holds what it holds, in the world.
+  fist(name) {
+    const out = name === 'right' ? 1 : -1;
+    return V(FIST[0] * out, FIST[1], FIST[2]).applyMatrix4(this.hands[name].object.matrix);
+  }
+
   // walk: from planWalk().at(t). look: { yaw, pitch }. hands: what each hand does besides swinging, { right: { pose, at, turn, much } }.
-  // crouch: 0 stands, 1 squats. ground(x, z): the height of the land.
-  set({ t, walk, look, ground, hands = {}, crouch = 0, lean = 0 }) {
+  // fist: true when `at` is not the wrist but the middle of the closed hand. holds: how far a hand is closed around something that hangs
+  // from it, and heavy: how much that pulls, { right: 0 to 1 }. crouch: 0 stands, 1 squats. ground(x, z): the height of the land.
+  set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, crouch = 0, lean = 0 }) {
     const s = this.size;
     const cos = Math.cos(walk.turn);
     const sin = Math.sin(walk.turn);
@@ -433,12 +441,13 @@ export class Viewer {
       const job = hands[name] || {};
       const swing = name === 'right' ? walk.armRight : walk.armLeft;
       const lag = name === 'right' ? walk.armRight : walk.armLeft;
-      const brisk = this.brisk * clamp(walk.speed / 1.1);
+      const pull = clamp(heavy[name] ?? 0); // something heavy makes the arm long, takes most of its swing, and pulls the shoulder down
+      const brisk = this.brisk * clamp(walk.speed / 1.1) * (1 - pull);
       // The arm in its walk: the shoulder swings it, the elbow bends as it comes forward.
-      const up = (3 + brisk * 6 + swing * 25 + walk.still * (2 + 1.5 * drift(t * 0.6, out * 7))) * RAD;
-      const bend = (20 + brisk * 34 + 21 * Math.max(-0.7, swing + 0.25) + walk.still * 3 * drift(t * 0.5, out * 4)) * RAD;
-      const apart = (7 + 2 * brisk - 2 * swing) * RAD;
-      const from = V(out * 0.183 * s, BODY.shoulder * s, 0.006).applyMatrix4(body);
+      const up = (3 + brisk * 6 + swing * (25 - 17 * pull) + walk.still * (2 + 1.5 * drift(t * 0.6, out * 7))) * RAD;
+      const bend = (20 + brisk * 34 + 21 * Math.max(-0.7, swing + 0.25) + walk.still * 3 * drift(t * 0.5, out * 4)) * RAD * (1 - 0.72 * pull);
+      const apart = (7 + 2 * brisk - 2 * swing + 5 * pull) * RAD;
+      const from = V(out * 0.183 * s, (BODY.shoulder - 0.022 * pull) * s, 0.006).applyMatrix4(body);
       const turned = (v) => v.transformDirection(body);
       const upper = turned(V(out * Math.sin(apart), -Math.cos(up) * Math.cos(apart), -Math.sin(up)));
       const inward = out * (0.03 - 0.3 * Math.sin(bend));
@@ -455,6 +464,13 @@ export class Viewer {
       const much = clamp(job.much ?? (job.at ? 1 : 0));
       if (much) {
         const goal = V(...job.at);
+        if (job.fist) {
+          // The wrist is as far behind what is held as a closed hand is long.
+          const y = V(...job.along).normalize().negate();
+          const x = V(...job.back).addScaledVector(y, -V(...job.back).dot(y)).normalize().multiplyScalar(out);
+          const z = V().crossVectors(x, y);
+          for (const [axis, k] of [[x, FIST[0] * out], [y, FIST[1]], [z, FIST[2]]]) goal.addScaledVector(axis, -k * s * 1.04);
+        }
         const pole = turned(V(out * 0.75, -0.65, 0.35));
         const place = end.clone().lerp(goal, much);
         const solved = between(from, place, UPPER * s, FORE * s, joint.clone().sub(from).lerp(pole, much));
@@ -478,7 +494,8 @@ export class Viewer {
       const free = mixPose(HANDS.loose, HANDS.walking, clamp(walk.speed / 0.9));
       const alive = 1.6 * drift(t * 0.9, out * 11) + 3 * lag * clamp(walk.speed);
       for (const f of ['index', 'middle', 'ring', 'pinky']) free[f] = free[f].map((v, i) => v + alive * (i ? 1 : 0.6));
-      const pose = job.pose ? mixPose(free, HANDS[job.pose] || job.pose, clamp(job.close ?? much)) : free;
+      const held = holds[name] ? mixPose(free, HANDS.grip, clamp(holds[name])) : free;
+      const pose = job.pose ? mixPose(held, HANDS[job.pose] || job.pose, clamp(job.close ?? much)) : held;
       this.hands[name].pose(pose);
       this.wrists[name] = end;
 

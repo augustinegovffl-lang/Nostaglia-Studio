@@ -89,7 +89,7 @@ export async function encounterSound(plan, target, { peak = -2, wind = WIND } = 
         x = new Float32Array(Math.round(long * RATE));
         for (let at = 0; at < x.length; at += once.length - seam) for (let i = 0; i < once.length && at + i < x.length; i += 1) x[at + i] += once[i] * (at ? smooth(i / seam) : 1) * smooth((once.length - i) / seam);
       }
-      x = cut(x, 0, long, 0.004, s.fall ?? 0.07);
+      x = cut(x, 0, long, s.rise ?? 0.004, s.fall ?? 0.07);
     }
     add(from(s.on, x, begin), begin, s.gain || 0);
   }

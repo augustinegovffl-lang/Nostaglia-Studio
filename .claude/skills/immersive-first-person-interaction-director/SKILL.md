@@ -55,13 +55,13 @@ Discovery, approach, recognition, interaction, problem, discovery of the solutio
 
 1. **Story.** Write it as actions in `src/encounter/story.js`: `{ who, what, at, earliest, seconds, with }`. The viewer can walk, step back, glance, look, say, raise, take, rise, put, open, close, pour, give, touch, wait; the character can try, sink, notice, recognize, feel, answer, put, drive, wave.
 2. **Play it through.** `direct(story)`, then `actOut(directed)`. No `problems`. With `inView(plan, name)` prove what may not be seen yet, such as the can in the opening.
-3. **Rough film.** The app's page draws it (`public/encounter/encounter.js`). Show it to Augustin before anything is painted, and say with it that this is only the movement and not the final look: a rough preview scares them otherwise.
+3. **Rough film.** The app's page draws it (`public/encounter/encounter.js`). Look at every action yourself first: the hand is in the picture when it grips, the eyes leave the thing half a second later, the own jacket never fills the view, the head turns past the chest and not past the back. Then show it to Augustin before anything is painted, and say with it that this is only the movement and not the final look: a rough preview scares them otherwise.
 4. **Pictures.** FLUX paints a few moments of the rough film so that they look real. Each one gets only its own rough frame, and the character's clean picture where he can be seen well. No other frame of the film goes along: tried once, and a whole small jeep was painted into the big one. The same paint and the same light in all of them come afterwards, by arithmetic (`match` in `src/encounter/grade.js`). Words in `src/encounter/words.js`. A picture must keep the view (`src/encounter/layout.js`), or it is painted again, at most three times. Augustin says yes to them before anything is filmed.
 5. **Film.** LTX follows the rough film in the colours of the paintings (`src/encounter/grade.js`), in pieces that go on from the last pictures of the one before. `way: 'real'` follows the rough film itself, `way: 'depth'` how far away everything is.
 6. **Join, smooth, sound.** `joinPieces`, twice as many pictures a second, then the recordings and the voice.
 7. **Look at it as a stranger.** At real speed with sound, then picture by picture. Ask: does he react to me? Do the feet stand? Did a hand melt? Would somebody who doesn't know the story keep watching? At most three tries per piece on the Mac, then Augustin decides.
 
-Tests: `node --test test/meeting.test.js test/addons.test.js`.
+Tests: `node --test test/encounter.test.js test/meeting.test.js test/addons.test.js`. The first one also makes sure that later parts change nothing about the opening that Augustin liked.
 
 ## Words that work for the picture model
 - Begin: "Image 1 is a rough 3D layout of a film frame, seen through the eyes of somebody who is there. Keep its camera, the place and the size of everything in it, and paint it as a real photograph with real materials". Then name everything that is in view, with its material, and nothing that isn't.
@@ -71,7 +71,9 @@ Tests: `node --test test/meeting.test.js test/addons.test.js`.
 - Bill has light stubble: "the same warm skin colour as his cheeks, with only a few tiny, sparse dark dots". The words beard and grey make a beard.
 
 ## What is ready
-The first eight seconds, discovery to recognition, for somebody at the wheel of an open car in a red evening: in the app under a gaming nostalgia video, first panel. `meetingOf` in `src/encounter/story.js` says whether a story fits; others are still told in the older way. The memory already knows every action of the later beats, the stage has to learn to draw them before they can be filmed. When a story needs something new (another vehicle, somebody on foot, another light), teach it to the stage. Don't fall back on a hand laid over the film.
+- Painted, filmed and with sound, in the app: the first eight seconds, discovery to recognition, for somebody at the wheel of an open car in a red evening. It is the first panel under a gaming nostalgia video. `meetingOf` in `src/encounter/story.js` says whether a story fits; others are still told in the older way.
+- As a rough 3D film only: all nine beats up to the wave at the end, about a minute, in `whole` in the same file. Out of gas, the can on the right, lifting it, the fuel cap, pouring, putting the can down, a hand on his shoulder, the engine, goodbye. The next part takes its beats from there: play it through, show the rough film, choose the moments to paint, and film it piece by piece.
+- When a story needs something new (another vehicle, somebody on foot, another light), teach it to the stage. Don't fall back on a hand laid over the film.
 
 ## What Augustin said
 - Yes: "I like the leg moving, the hand swing." The painted look of the first trial: "Yeah, the photo on the right looks good."

@@ -71,8 +71,9 @@ export function pathOf(points) {
 // ---------- The walk ----------
 // legs of the way: [{ from, to, points, pace }]. Somebody can walk, stand, and walk on.
 // pace: metres per second. A calm walk is 1.3.
+// turns: [{ at, to, over }]: somebody who stands turns on the spot, to a direction in radians, one foot after the other.
 const stepLong = (v) => 0.3 + 0.32 * v;
-export function planWalk({ walks = [], seconds, tall = 1.76 } = {}) {
+export function planWalk({ walks = [], turns = [], seconds, tall = 1.76 } = {}) {
   const size = tall / 1.76;
   const n = Math.ceil(seconds / EVERY) + 1;
   const parts = walks.map((w) => {
@@ -138,13 +139,32 @@ export function planWalk({ walks = [], seconds, tall = 1.76 } = {}) {
   const count = (t) => read(phase, t);
   // Where on the way somebody is: which part, and how far along.
   const starts = parts.map((p) => read(way, p.from));
+  // Which way the body faces: along the way that is walked, or where it turned while standing. Who steps back doesn't turn around for it.
+  // Before a walk in another direction the whole body turns, a little before the first step and during it. A big turn takes longer.
+  const near = (a, b) => b - a - TAU * Math.round((b - a) / TAU);
+  const along = (k, t, more = 0) => parts[k].path.at(clamp(read(way, t) - starts[k], 0, parts[k].path.length) + more);
+  const heading = (k, t, more) => along(k, t, more).turn + (parts[k].back ? Math.PI : 0);
+  const events = [...parts.map((p, k) => ({ k, at: p.from })), ...turns.map((x) => ({ ...x, spin: true }))].sort((a, b) => a.at - b.at);
+  const facingBy = (list, t, more = 0) => {
+    let turn = null;
+    for (const e of list) {
+      if (turn !== null && t < e.begin) break;
+      const goal = e.spin ? e.to : heading(e.k, Math.max(t, e.at), t < e.at ? 0 : more);
+      turn = turn === null ? goal : turn + near(turn, goal) * reachEase((t - e.begin) / e.over);
+    }
+    return turn ?? 0;
+  };
+  for (const [i, e] of events.entries()) {
+    const before = i ? facingBy(events.slice(0, i), e.at) : 0;
+    e.by = i ? near(before, e.spin ? e.to : heading(e.k, e.at)) : 0;
+    e.over ??= 0.45 + 0.42 * Math.abs(e.by);
+    e.begin = e.spin ? e.at : e.at - e.over * 0.4;
+  }
   const spot = (t, more = 0) => {
     let k = 0;
     while (k < parts.length - 1 && t >= parts[k + 1].from) k += 1;
-    const p = parts[k];
-    if (!p) return { x: 0, z: 0, turn: 0 };
-    const s = clamp(read(way, t) - starts[k], 0, p.path.length);
-    return p.path.at(s + more);
+    if (!parts[k]) return { x: 0, z: 0, turn: facingBy(events, t) };
+    return { ...along(k, t, more), turn: events.length > 1 ? facingBy(events, t, more) : heading(k, t, more) };
   };
   // Every landing of a foot: when, which foot, where. Even: right, odd: left.
   const landings = [];
@@ -176,6 +196,21 @@ export function planWalk({ walks = [], seconds, tall = 1.76 } = {}) {
   }
   const landed = new Map(landings.map((l) => [l.n, l]));
 
+  // A foot that stands is set anew when the body turns on the spot, around its middle. The one on the side of the turn goes first.
+  const spun = (l, right, t) => {
+    let now = l;
+    for (const e of events) {
+      if (!e.spin || t <= e.at || l.time > e.at) continue;
+      const first = e.by > 0 === right;
+      const u = clamp((t - e.at) / (e.over * 0.52) - (first ? 0 : 1)); // the second one only leaves the ground when the first one stands
+      const a = e.by * ease(u);
+      const c = spot(e.at);
+      const [dx, dz] = [now.x - c.x, now.z - c.z];
+      now = { ...now, x: c.x + dx * Math.cos(a) - dz * Math.sin(a), z: c.z + dx * Math.sin(a) + dz * Math.cos(a), turn: now.turn + a, up: (now.up ?? 0) + 0.05 * size * Math.sin(Math.PI * u) };
+    }
+    return now;
+  };
+
   // One foot at a moment: { x, z, up, pitch (heel up is more), turn, down }
   const LIFT = 1.22; // how many steps after its landing a foot leaves the ground
   const foot = (right, t) => {
@@ -184,14 +219,14 @@ export function planWalk({ walks = [], seconds, tall = 1.76 } = {}) {
     const go = clamp(v / 0.55);
     let k = Math.floor(p);
     if ((((k % 2) + 2) % 2 === 0) !== right) k -= 1;
-    const a = landed.get(k) || landings[0];
+    const a = spun(landed.get(k) || landings[0], right, t);
     const b = landed.get(k + 2) || a;
     const q = p - k; // 0 when it lands, 2 when it lands again
     if (q < LIFT) {
       // on the ground: heel first, then flat, then the heel comes up
       const strike = (1 - ease(q / 0.2)) * 17 * RAD * go;
       const heel = ease((q - 0.72) / (LIFT - 0.72)) * 46 * RAD * go;
-      return { x: a.x, z: a.z, up: 0, pitch: heel - strike, turn: a.turn, down: true, roll: heel };
+      return { x: a.x, z: a.z, up: a.up ?? 0, pitch: heel - strike, turn: a.turn, down: !(a.up > 0.004), roll: heel };
     }
     const u = (q - LIFT) / (2 - LIFT);
     const e = u * u * (3 - 2 * u) * 0.35 + 0.65 * u; // a swinging foot is quick in the middle and never stops
@@ -277,11 +312,14 @@ export function planLooks(looks, find) {
       const l = list[i];
       if (t <= l.at) break;
       const next = direction(l, eye, t, turn);
-      const far = Math.hypot(near(now.yaw, next.yaw), next.pitch - now.pitch);
+      let by = near(now.yaw, next.yaw);
+      const front = near(turn, next.yaw) - near(turn, now.yaw);
+      if (Math.abs(front) > Math.PI) by = front; // past the own chest, a head can't go around the back
+      const far = Math.hypot(by, next.pitch - now.pitch);
       // A big turn of the head takes longer than a small one.
       const over = l.over ?? 0.34 + far * 0.42;
       const u = reachEase((t - l.at) / over);
-      now = { yaw: now.yaw + near(now.yaw, next.yaw) * u, pitch: mix(now.pitch, next.pitch, u) };
+      now = { yaw: now.yaw + by * u, pitch: mix(now.pitch, next.pitch, u) };
     }
     return now;
   };
