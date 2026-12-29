@@ -95,7 +95,7 @@ Feeling: scared, and then ashamed and warm
     board: {
       year: 1996,
       places: [
-        { name: 'the green door', looks: 'the front of a narrow old brick house between two high dark hedges in late summer sun, with three stone steps, a dark green front door in the middle, a round brass bell beside it and one window with white curtains' },
+        { name: 'the green door', looks: 'the front of a narrow old brick house between two high dark hedges in late summer sun, with three stone steps, a dark green front door in the middle, a small round brass doorbell button on the bricks beside it and one window with white curtains' },
         { name: 'my front door today', looks: 'the bright hall of an old house in the morning, seen from inside, with a wide open yellow front door, stone steps outside and warm sun that falls on a wooden floor' },
       ],
       others: [{ name: 'the girl', looks: 'a girl of seven with a brown ponytail, a green shirt and dirty knees' }],
@@ -116,9 +116,9 @@ Feeling: scared, and then ashamed and warm
         },
         {
           line: 3, place: 'the green door', who: [],
-          things: [{ what: 'a round brass bell', where: 'on the bricks beside the dark green door, right in front of my finger' }],
-          start: 'My small hand is stretched out towards the round brass bell beside the dark green door, and my finger nearly touches it.',
-          action: 'My finger presses the round brass bell.', end: 'My hand is pulled back, and the brass bell shines.',
+          things: [{ what: 'a round brass doorbell button', where: 'on the bricks beside the dark green door, right in front of my finger' }],
+          start: 'My small hand is stretched out towards the round brass doorbell button on the red bricks beside the dark green door, and the tip of one finger nearly touches it.',
+          action: 'My finger presses the round brass button.', end: 'My hand is pulled back, and the brass button shines.',
           size: 'close', camera: 'still', why: 'the whole street is in this one finger', feeling: 'brave', sound: 'an old doorbell that rings',
         },
         {
@@ -265,7 +265,7 @@ Feeling: dry, then excited, then very warm
         {
           line: 3, place: 'our kitchen in 1994', who: [],
           things: [{ what: 'a round paper tub of pink ice cream', where: 'in both of my small hands' }],
-          start: 'My two small hands hold an open round paper tub of pink ice cream in the light of the candle. One thick pink drop hangs from its edge, right above my thumb.',
+          start: 'My two small hands hold an open round paper tub of half melted pink ice cream. One thick pink drop runs down the outside of the tub, right beside my thumb.',
           action: 'The thick pink drop runs down the tub and over my thumb.', end: 'My thumb is pink, and the next drop is already coming.',
           size: 'close', camera: 'push in', why: 'closer, because every second counts now', feeling: 'worried', sound: 'a drop that drips',
         },

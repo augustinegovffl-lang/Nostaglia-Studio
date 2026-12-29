@@ -630,6 +630,11 @@ test('a closer scene copies from a closer part of the place', async () => {
   for (const what of ['the receiver of the old red phone', 'a round bell', 'the small table']) assert.deepEqual(closeUp(what), [true], what);
   for (const what of ['a framed photograph of Grandma', 'a fan of playing cards']) assert.deepEqual(closeUp(what), [false], what);
   assert.deepEqual([closeUp('the old red phone', 'medium'), closeUp('the old red phone', 'wide')], [[true], [false]], 'from further away the whole place is shown');
+  // A bell beside a door: from the picture of the whole house a hand would point at it from a few steps away. So it is painted from its own words.
+  const detail = (what, where, more) => referencesFor(hall, { visual: 'My finger is there. The place is the hall.', plan: { size: 'close', things: [{ what, where }], ...more } });
+  for (const [what, where] of [['a round brass bell', 'on the bricks beside the dark green door'], ['a white light switch', 'on the wall'], ['the handle of the old door', 'right under my hand'], ['a brass number', 'on the front door']]) assert.equal(detail(what, where), null, what);
+  for (const [what, where] of [['a round wall clock', 'on the wall'], ['a small brass bell', 'in my hand beside the door'], ['a white plate', 'in front of the door'], ['an old red phone', 'on the wall']]) assert.equal(detail(what, where).files.length, 1, what);
+  assert.equal(detail('a round brass bell', 'beside the door', { size: 'medium' }).files.length, 1, 'from further away the house is seen as well');
   // Through the viewer's own eyes: with their hands in it, the scene is closer than the picture of the place.
   const mine = (visual, firstPerson = true) => referencesFor({ ...hall, options: { look: 'film', firstPerson } }, { visual: `${visual} The place is the hall.`, plan: { size: 'medium', things: [], who: [] } }).near;
   assert.deepEqual(mine('A red cord is wound around one finger of my small hand.'), [true]);

@@ -224,6 +224,11 @@ const standsIn = (thing, place) => thing.split(/ of (?=(?:the|an?|his|her|my) )/
   const noun = wordsIn(whatIs(part)).at(-1);
   return noun && new RegExp(`\\b${noun}s?\\b`, 'i').test(place.description);
 });
+// Something small that is fixed to a wall or a door. Out of the picture of a whole house the model kept its distance: a finger pointed at the
+// bell from a few steps away, or a second door stood in front of the first one. Painted from its own words alone, the finger was on the bell.
+const FIXED = /\b((door)?bells?|buttons?|switch(es)?|((pad|door)?lock|keyhole|handle|(door)?knob|bolt|knocker|hook|peephole|number|thermostat)s?|latch(es)?|(name|number)[ -]?plates?|(mail|letter)[ -]?(slots?|box(es)?))$/i;
+const WALL = /\b(walls?|\w*doors?|gates?|bricks?|\w*frames?|fences?|houses?|posts?|lockers?|cupboards?|cabinets?|elevators?|lifts?)\b/i;
+const isDetail = ({ what, where }) => !(HELD.test(where) && /\b(in|between)\b/i.test(where)) && WALL.test(`${what} ${where}`) && FIXED.test(whatIs(what));
 // What a picture is copied from: as many pictures as the engine takes, and a sentence for each. other: { file, says, first }, which
 // comes last, when there is room, or first.
 // near: which of them have to be cut closer first. The picture model keeps the distance from which the picture of a place was seen,
@@ -233,11 +238,11 @@ export function referencesFor(project, scene, other, limit = 2) {
   // Whoever the scene names first is copied first.
   const place = (a) => scene.visual.toLowerCase().indexOf(a.name.toLowerCase());
   const cast = inShot(project, scene).sort((a, b) => place(a) - place(b));
-  const places = inShot(project, scene, 'place');
+  const { size, things = [], who } = scene.plan ?? {};
+  const places = size === 'close' && !cast.length && things.some(isDetail) ? [] : inShot(project, scene, 'place');
   const style = styleOf(project);
   // Whoever is only in a photograph on the wall is copied small, and nobody stands there.
   const framed = (a) => onlyPictured(a.name, scene.visual);
-  const { size, things = [], who } = scene.plan ?? {};
   const near = (size === 'medium' && (cast.some((a) => !framed(a)) || (project.options.firstPerson && ownHands(scene.visual, who) > 0)))
     || (['medium', 'close'].includes(size) && things.some((t) => places.some((p) => standsIn(t.what, p))));
   const count = (a, n) => (COUNT[howManyAre(a.name, a.description)] ? `exactly ${COUNT[howManyAre(a.name, a.description)]} of them` : `as many as in image ${n}`);
