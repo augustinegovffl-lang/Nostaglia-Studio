@@ -12,19 +12,21 @@ Reads JSON on stdin:
     said    from when to when every word is heard, [[from, to], …], or null
 and prints JSON:
     changes when the picture turns into another one besides those cuts, for example by melting into it, which no single picture shows
+    sudden  those of them that take no time, so they are cuts
     shots   for every shot, from one cut or change to the next, {"from", "to",
             "zoom":  how much larger or smaller everything gets from its first to its last picture, 1.2 for a fifth,
             "slide": how far the whole picture moves, in widths of the picture,
             "own":   how much of the picture moves by itself, apart from the camera, in percent, usually and "most" at its busiest,
             "flat":  how well one flat picture that is only moved and enlarged explains the whole shot, 0 to 1,
-            "sure":  how much of the shot could be followed at all, 0 to 1}
+            "sure":  how much of the shot could be followed at all, 0 to 1}. The first one also has
+            "news":  after how many seconds it shows something that its first picture did not, or null
     moments three times a second {"at", "faces": [{x, y, w, h, sure}], "words": [{x, y, w, h, letters, tall}]}. All sizes are shares of
             the picture. words: rows of letters with a dark edge, as captions are. tall: how tall its letters are
     voice   what sounds like a voice, also when it is none, so it counts only when somebody heard words in it:
             {"tone": how far the voice moves up and down, in half tones, "span": from its low to its high notes,
             "phrases": how much its height differs from phrase to phrase, "swell": the same for its loudness in dB,
-            "voiced": seconds with a clear tone, "over": how far the voice is above what is heard between its words, in dB, or null
-            when it never rests for long enough to tell,
+            "voiced": seconds with a clear tone, "over": how far the voice is above what is always heard between its words, in dB, or
+            null when it doesn't rest often and long enough to tell,
             "rests": how long its pauses are}, or null when there is nothing like it
 """
 import json
@@ -40,6 +42,10 @@ FPS, WIDE = 12, 448
 TALL = round(WIDE * job["height"] / job["width"] / 2) * 2
 SMALL = (224, round(224 * TALL / WIDE))
 EACH = 4  # faces and words are looked for in every fourth picture
+# How much of the picture has to be something else before it counts as news, in percent, and for how many seconds of a video that is watched.
+# In known videos a painted picture that is only enlarged stays below 9, and somebody who walks in is above 20 within a second or two.
+NEWS, SOON = 12, 8
+STANDING = np.float32([[1, 0, 0], [0, 1, 0]])
 
 
 # ---------- The camera ----------
@@ -76,14 +82,22 @@ class Shot:
         self.start, self.end, self.zoom, self.x, self.y = at, at, 1.0, 0.0, 0.0
         self.own, self.trust, self.zooms, self.path = [], [], [1.0], [(0.0, 0.0)]
         self.first, self.whole = None, np.eye(3)
+        self.news, self.other = None, 0
 
     def step(self, a, b, at):
         self.end = at
         self.first = a if self.first is None else self.first
+        self.go_on(a, b)
+        if self.start == 0 and self.news is None and at < SOON:
+            self.other = self.other + 1 if self.off(b) > NEWS else 0
+            if self.other == 2:
+                self.news = round(at - 1 / FPS, 2)
+
+    def go_on(self, a, b):
         how = follow(a, b)
         if how is None or how["trust"] < 0.3 or not 0.8 < how["zoom"] < 1.25:
             self.trust.append(0.0)
-            self.own.append(apart(a, b, np.float32([[1, 0, 0], [0, 1, 0]])))
+            self.own.append(apart(a, b, STANDING))
             return
         self.trust.append(1.0)
         self.whole = np.vstack([how["matrix"], [0, 0, 1]]) @ self.whole
@@ -101,8 +115,16 @@ class Shot:
         return {
             "from": round(self.start, 2), "to": round(self.end + 1 / FPS, 2), "zoom": round(float(zooms.max() / zooms.min()) * (1 if zooms.argmax() >= zooms.argmin() else -1), 3),
             "slide": round(float(np.linalg.norm(path.max(0) - path.min(0))), 3), "own": round(float(np.median(own)), 2), "most": round(float(np.percentile(own, 90)), 2),
-            "flat": round(self.flat(last), 2), "sure": round(float(np.mean(self.trust or [0])), 2),
+            "flat": round(self.flat(last), 2), "sure": round(float(np.mean(self.trust or [0])), 2), **({"news": self.news} if self.start == 0 else {}),
         }
+
+    def off(self, now):
+        """How much of a picture its first one does not explain, wherever the camera has gone since, in percent."""
+        height, width = now.shape
+        there = cv2.warpAffine(self.first, self.whole[:2].astype(np.float32), (width, height), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        rest = follow(there, now)
+        whole = np.vstack([rest["matrix"], [0, 0, 1]]) @ self.whole if rest is not None and rest["trust"] >= 0.5 else self.whole
+        return min(apart(self.first, now, whole[:2].astype(np.float32)), apart(self.first, now, STANDING))
 
     def flat(self, last):
         """Moves the first picture along with the camera and lays it on the last one. All the small steps together end a little beside it, so
@@ -170,12 +192,32 @@ def like(a, b):
     return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum() + 1e-6))
 
 
-def changes_in(tiny, cuts):
-    """Where the picture before and the one after are different, although it stands still or moves slowly on both sides."""
+def same_place(greys, n):
+    """Whether the points of the picture before are found again in the one after. Then somebody ran past, or the camera moved, and that is all.
+    In known videos another place had none of them, and the same place at least one of twenty."""
+    for reach in (REACH, REACH * 3 // 2, REACH * 2):
+        a, b = greys[max(0, n - reach)], greys[min(len(greys) - 1, n + reach)]
+        points = cv2.goodFeaturesToTrack(a, 240, 0.01, 7)
+        if points is None:
+            continue
+        there, found, _ = cv2.calcOpticalFlowPyrLK(a, b, points, None, winSize=(17, 17), maxLevel=3)
+        back, again, _ = cv2.calcOpticalFlowPyrLK(b, a, there, None, winSize=(17, 17), maxLevel=3)
+        good = (found.ravel() == 1) & (again.ravel() == 1) & (np.linalg.norm((back - points).reshape(-1, 2), axis=1) < 0.7)
+        if good.sum() < 8:
+            continue
+        matrix, inside = cv2.estimateAffinePartial2D(points[good], there[good], method=cv2.RANSAC, ransacReprojThreshold=2.0, maxIters=1000)
+        if matrix is not None and inside.sum() >= max(6, 0.04 * len(points)):
+            return True
+    return False
+
+
+def changes_in(tiny, greys, cuts):
+    """Where the picture before and the one after are different, although it stands still or moves slowly on both sides. Gives when that is,
+    and which of them happen from one picture to the next."""
     count = len(tiny)
     at = lambda n: tiny[min(count - 1, max(0, n))]
     over = [like(at(n - REACH), at(n + REACH)) if REACH <= n < count - REACH else 1.0 for n in range(count)]
-    found, n = [], 0
+    found, sudden, n = [], [], 0
     while n < count:
         if over[n] < 0.6:
             end = n
@@ -184,10 +226,16 @@ def changes_in(tiny, cuts):
             middle = (n + end) // 2
             calm = min(max(like(at(k - 2 * REACH), at(k - REACH)) for k in range(n, end + 1)), max(like(at(k + REACH), at(k + 2 * REACH)) for k in range(n, end + 1)))
             if calm > 0.85 and end - n < 2.5 * REACH and not any(abs(c - middle / FPS) < 0.4 for c in cuts):
-                found.append(round((n + end) / 2 / FPS, 2))
+                # A cut is one big step, and a picture that melts takes many small ones.
+                steps = [1 - like(tiny[k], tiny[k + 1]) for k in range(max(0, middle - 6), min(count - 1, middle + 6))]
+                when = round((n + end) / 2 / FPS, 2)
+                if max(steps) > 0.6 * sum(steps):
+                    sudden.append(when)
+                if when in sudden or not same_place(greys, middle):
+                    found.append(when)
             n = end
         n += 1
-    return found
+    return found, sudden
 
 
 # ---------- Looking through the video ----------
@@ -217,7 +265,7 @@ def look():
         tiny.append(cv2.GaussianBlur(cv2.resize(grey, TINY, interpolation=cv2.INTER_AREA).astype(np.float32), (7, 7), 0))
     read.wait()
     cuts = sorted(job.get("cuts", []))
-    changes = changes_in(tiny, cuts)
+    changes, sudden = changes_in(tiny, greys, cuts)
     shots, shot = [], None
     for n, grey in enumerate(greys):
         at = n / FPS
@@ -235,7 +283,7 @@ def look():
             shot.step(greys[n - 1], grey, at)
     if shot is not None:
         shots.append(shot.done(greys[-1]))
-    return changes, shots, moments
+    return changes, sudden, shots, moments
 
 
 # ---------- The voice ----------
@@ -308,9 +356,10 @@ def listen():
     return {
         "tone": round(float(np.nanstd(high)), 2), "span": round(float(np.nanpercentile(high, 95) - np.nanpercentile(high, 5)), 2), "phrases": round(float(levels.std()), 2) if len(levels) > 2 else None,
         "swell": round(float(swells.std()), 2) if len(swells) > 2 else None, "count": len(long), "voiced": round(float(voiced.sum()) / 100, 1),
-        "over": round(speech - float(np.median(between)), 1) if len(between) >= 40 else None, "rests": round(float(np.median(rests)), 2) if rests else None,
+        # What is always there is also heard in the quiet part of the pauses. A door that slams in one of them is not behind the voice.
+        "over": round(speech - float(np.percentile(between, 20)), 1) if len(gaps) >= 3 and len(between) >= 100 else None, "rests": round(float(np.median(rests)), 2) if rests else None,
     }
 
 
-changes, shots, moments = look()
-print(json.dumps({"changes": changes, "shots": shots, "moments": moments, "voice": listen()}))
+changes, sudden, shots, moments = look()
+print(json.dumps({"changes": changes, "sudden": sudden, "shots": shots, "moments": moments, "voice": listen()}))

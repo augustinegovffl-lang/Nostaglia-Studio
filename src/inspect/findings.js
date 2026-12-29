@@ -8,6 +8,7 @@
 // A moment also says what helps to put it right, see src/autopilot/mend.js:
 //   since   'start' when the picture that the scene begins with is wrong already, 'later' when it goes wrong while it moves
 //   wants   what a person would press for it in the review, see public/review-words.js
+import { flickers } from '../checks.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
 import { CHECKS, judgedSure, SEEN_AS, sureOf } from './catalogue.js';
 import { rulesFor } from './rules.js';
@@ -105,12 +106,15 @@ export function findingsIn(e, { story = null } = {}) {
   const black = dark.filter((p) => p.to - p.from > 0.8 && !toldDark(p));
   answers.black = black.length ? found(black.map((p) => item(p.from, `Hardly anything can be seen from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to, long: p.to - p.from, since: p.from - (sceneAt(p.from)?.from ?? 0) < 0.4 ? 'start' : 'later' })), 0.95)
     : fine(0.97, dark.length ? `It is dark for a moment at ${dark.map((p) => time(p.from)).join(' and ')} seconds.` : null);
-  const flashes = seen.flashes.filter((at) => !near(seen.cuts, at, 0.15) && !near(e.changes ?? [], at, 0.4));
+  const bright = seen.flashes.filter((at) => !near(seen.cuts, at, 0.15) && !near(e.changes ?? [], at, 0.4));
+  const flashes = e.town ? flickers(bright) : bright;
   answers.flash = flashes.length ? found(flashes.map((at) => item(at, `It flashes at ${time(at)} seconds.`)), 0.8) : fine(0.9);
   const jumps = seen.jumps.map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
   // In a film without cuts, or right inside of a scene, a picture that melts into another one is a break that nobody planned.
-  const melts = (e.changes ?? []).filter((at) => (e.oneTake || !e.cutsKnown || !near(e.cuts ?? [], at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))));
-  const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture melts into a different one${e.oneTake ? ', although this film is one long take' : ', without a cut'}.`));
+  // Where nobody knows the planned cuts, a sudden one is taken for one of them.
+  const sudden = e.sudden ?? [];
+  const melts = (e.changes ?? []).filter((at) => (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
+  const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture ${sudden.includes(at) ? 'suddenly is' : 'melts into'} a different one${e.oneTake ? ', although this film is one long take' : sudden.includes(at) ? ', where no cut was planned' : ', without a cut'}.`));
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
   const drifts = scenes.filter((s) => s.seen && !s.still && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
   const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
@@ -205,7 +209,7 @@ export function findingsIn(e, { story = null } = {}) {
     const mixed = [];
     if (goal === LIKE_OTHERS ? Math.abs(sound.loudness - goal) > 3 : sound.loudness - goal > 6) mixed.push(item(null, `It is ${sound.loudness < goal ? 'quieter' : 'louder'} than other videos on a phone (${Math.round(sound.loudness)} instead of about ${goal} LUFS).`));
     if (sound.peak > -0.3) mixed.push(item(null, 'The sound is so loud in places that it breaks up.'));
-    if (speech && e.voice?.over != null && e.voice.over < 9) mixed.push(item(null, `What is heard behind the voice is almost as loud as the voice (${e.voice.over} dB apart).`));
+    if (speech && e.voice?.over != null && e.voice.over < 6) mixed.push(item(null, `What is heard behind the voice is almost as loud as the voice (${e.voice.over} dB apart).`));
     if (rules.gap && speech) for (const p of sound.silent.filter((q) => q.to - q.from > rules.gap + 1 && q.to < total - 0.5)) mixed.push(item(p.from, `Nothing can be heard from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to }));
     answers.mix = mixed.length ? found(mixed, 0.85) : fine(0.8);
   }
@@ -259,7 +263,8 @@ export function opening(e, rules = rulesFor(e.mode)) {
   const first = e.words?.[0]?.start ?? null;
   const cut = [...e.seen.cuts, ...(e.changes ?? [])].filter((at) => at > 0.3).sort((a, b) => a - b)[0] ?? null;
   const [shot] = e.shots ?? [];
-  const alive = shot && shot.own >= 6 ? Math.min(1, shot.to) : null;
+  // When the first shot shows something else than its first picture. Of a report from before that was measured, only how much moved is known.
+  const alive = !shot ? null : shot.news !== undefined ? shot.news : shot.own >= 6 ? Math.min(1, shot.to) : null;
   const seen = [cut, alive].filter((v) => v !== null);
   return { word: e.words ? first : null, change: e.shots || e.cutsKnown ? (seen.length ? Math.min(...seen) : e.seen.seconds) : null, limit: rules.first };
 }
