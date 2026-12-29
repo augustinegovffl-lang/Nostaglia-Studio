@@ -170,7 +170,7 @@ summary { cursor: pointer; }
 
 /* A film in one take: what is there on the left, what comes next on the right. */
 .takes { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-#take h2 { margin-top: 0; }
+:is(#take, #meeting) h2 { margin-top: 0; }
 #take, #film { scroll-margin-top: 1rem; }
 .takes .screen { position: sticky; top: 1rem; }
 .takes .screen :is(img, video) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
@@ -184,16 +184,18 @@ summary { cursor: pointer; }
 .story :is(.hint, p) { margin: 0.1rem 0; }
 .story .row.tight { gap: 0.9rem; flex-wrap: wrap; font-size: 0.87rem; }
 .story .row.tight:empty { display: none; }
-.moments { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.9rem; margin: 0.6rem 0 1.2rem; padding: 0; list-style: none; }
-.moments li { display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start; }
-.moments :is(img, .empty) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
-.moments a { width: 100%; }
-.moments .empty { display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted); font-size: 0.87rem; }
-.moments .painting :is(img, .empty) { outline: 2px solid var(--accent); outline-offset: 2px; }
+#meeting .takes { margin: 1.2rem 0; }
+.five { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.9rem; margin: 0.6rem 0 1.2rem; padding: 0; list-style: none; }
+.five li { display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start; }
+.five :is(img, .empty) { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
+.five a { width: 100%; }
+.five .empty { display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted); font-size: 0.87rem; }
+.five .painting :is(img, .empty) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .voices { margin: 1rem 0; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 8px; }
 .voices :is(label.tick, .row, audio) { margin-top: 0.6rem; }
 .wish { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin: 0 0 1.2rem; }
 .wish label { flex: 1 1 18rem; }
+.wish p { flex-basis: 100%; margin: 0; }
 .story li::after { content: ''; display: block; clear: both; }
 .story .aim { float: left; width: 8rem; margin: 0.3rem 0.9rem 0.3rem 0; }
 .story .aim img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; }

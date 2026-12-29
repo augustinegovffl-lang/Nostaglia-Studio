@@ -22,22 +22,23 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
   const send = async (body) => { await flush(); take(await api(`${base()}/meeting`, { method: 'PUT', body })); };
   const change = safely(send);
 
-  // What the app is doing right now, or why it stopped.
-  function news(busy) {
-    const now = run();
-    if (busy) return [now.step, now.secondsLeft && now.kind === 'meeting' && `${minutes(now.secondsLeft / 60)} left`].filter(Boolean).join(', ').replace(/\.*$/, '.');
-    if (now?.kind !== 'meeting') return '';
-    return { failed: `It stopped: ${now.error} What is there already is safe. Press the button to go on.`, stopped: 'You stopped it. What is there already is safe, and the button goes on from there.' }[now.status] ?? '';
-  }
+  // What the app is doing right now, and why it stopped, stands above the panel already.
+  const news = (busy) => (!busy && run()?.kind === 'meeting' && run().status === 'stopped' ? 'You stopped it. What is there already is safe, and the button goes on from there.' : '');
   const step = (busy) => (busy && run()?.kind === 'meeting' ? run().sceneId : null);
 
-  function player(m) {
-    const src = m.take?.url ?? m.rough?.url ?? project().oneTake?.picture ?? null;
-    if (!src) { screen = null; return null; }
-    if (screen?.dataset.src === src) return screen;
-    const film = !!(m.take ?? m.rough);
-    screen = film ? el('video', { src, controls: true, playsInline: true, preload: 'metadata', loop: !m.take, muted: !m.take }) : el('img', { src, alt: 'The first picture of this video' });
-    screen.dataset.src = src;
+  // What there is to look at: the newest film, the piece of it that was just filmed, the rough film, or the first picture of the video.
+  function shownNow(m) {
+    if (m.first && (!m.take || !m.take.same)) return { ...m.first, mute: true, says: `The first ${Math.round(m.first.seconds)} seconds, just filmed. The rest and the sound follow.` };
+    if (m.take) return { ...m.take, says: `Your film, ${Math.round(m.take.seconds)} seconds` };
+    if (m.rough) return { ...m.rough, mute: true, says: 'Rough 3D film, only for the movement. Not the final look.' };
+    const picture = project().oneTake?.picture;
+    return picture ? { url: picture, still: true, says: 'The first picture of this video' } : null;
+  }
+  function player(now) {
+    if (!now) { screen = null; return null; }
+    if (screen?.dataset.src === now.url) return screen;
+    screen = now.still ? el('img', { src: now.url, alt: now.says }) : el('video', { src: now.url, controls: true, playsInline: true, preload: 'metadata', loop: !!now.mute, muted: !!now.mute });
+    screen.dataset.src = now.url;
     return screen;
   }
 
@@ -100,10 +101,15 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
     ]);
   }
 
-  // ---------- The words and the one button for where it stands ----------
-  function next(m, able, at) {
+  // ---------- What is shown for where it stands ----------
+  // Gives { top, beside, below }: above everything, beside the film, and under it. There is one main button.
+  function parts(m, able, at) {
     const name = m.name ?? 'your hero';
     const button = (textContent, id, props = {}) => el('button', { type: 'button', textContent, disabled: !able, onclick: () => work(id), ...props });
+    const row = (...list) => el('div', { class: 'row' }, list);
+    const say = (textContent) => el('p', { textContent });
+    const hint = (textContent) => el('p', { class: 'hint', textContent });
+    const head = (textContent) => el('h2', { textContent });
     const main = { class: 'primary big' };
     const paints = at === 'paint' || at?.startsWith('again-');
     const all = m.missing === m.pictures.length;
@@ -111,63 +117,66 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
     const other = m.ways.find((w) => w.id !== m.way);
     const fetches = (w) => (w.have ? '' : ` The first time, the app fetches the free add-on that you allowed (${w.megabytes} MB).`);
     const time = m.minutes.film ? `${capital(minutes(m.minutes.film))}.` : 'The first time on this Mac nobody knows exactly how long it takes. My guess is 15 to 25 minutes.';
-    const rough = el('p', { class: 'hint', textContent: 'The rough 3D film only shows how you move and what happens. It is not how it will look.' });
+    const painting = paints ? run()?.workingOn?.sceneId ?? null : null;
+    const pictures = (title) => (m.pictures.some((p) => p.url) || painting
+      ? [title && el('h3', { textContent: title }), el('ol', { class: 'five' }, m.pictures.map((p) => picture(p, able, painting === p.id))), !paints && !m.missing && wish(m, able)] : []);
+    const rough = m.rough && hint('The rough 3D film shows how you move and what happens. It is not how it will look.');
 
-    if (paints) return [
-      el('h2', { textContent: m.rough ? 'The app paints five moments of it' : 'First a rough film, for the movement' }),
-      el('p', { textContent: m.rough ? 'They show how everything will really look. One after the other arrives below. Nothing is filmed yet.' : 'The app draws you walking up to them, in simple 3D. Then it paints how it will really look.' }),
-      status, rough,
-    ];
-    if (at === 'film') return [
-      el('h2', { textContent: 'Your 8 seconds are being filmed' }),
-      el('p', { textContent: 'The video AI follows the rough film, step by step, and makes it look like your pictures. Keep this page open.' }),
-      status,
-    ];
-    if (m.missing) return [
-      el('h2', { textContent: all ? 'The first 8 seconds, through your own eyes' : m.missing === 1 ? 'One picture is still missing' : `${m.missing} pictures are still missing` }),
-      el('p', { textContent: all ? `You walk through the hills with empty hands and glance at your shoes. You look up, and there is ${name} in the ${m.vehicle}. You slow down, stop and quietly say "${m.line}"` : 'Pictures that go together are painted from each other. So when one is new, some of the others are painted again too.' }),
-      el('div', { class: 'row' }, [button(all ? 'Paint the 5 pictures' : m.missing === 1 ? 'Paint the missing picture' : `Paint the ${m.missing} missing pictures`, 'paint', main)]),
-      status,
-      el('p', { class: 'hint', textContent: `${m.minutes.paint ? capital(minutes(m.minutes.paint)) : 'A few minutes'}. ${m.rough ? '' : 'The app first draws a rough 3D film for the movement, so keep this page open. '}Nothing is filmed yet.` }),
-    ];
+    if (paints) return m.rough
+      ? { top: [head('The app paints five moments of it'), say('They show how everything will really look. Nothing is filmed yet.'), ...pictures()], beside: [rough] }
+      : { top: [head('First a rough film, for the movement'), say(`The app draws how you walk up to ${name}, in simple 3D. Then it paints how it will really look.`)] };
+    if (at === 'film') return { top: [head('Your 8 seconds are being filmed'), say('The video AI follows the rough film, step by step, and makes it look like your pictures. Meanwhile you can choose who says the words.')], beside: [voices(m, canMake())], below: pictures('Your pictures') };
+    if (m.missing) return {
+      top: [
+        head(all ? 'The first 8 seconds, through your own eyes' : m.missing === 1 ? 'One picture is still missing' : `${m.missing} pictures are still missing`),
+        all && say(`You walk through the hills with empty hands and glance at your shoes. You look up, and there is ${name} in the ${m.vehicle}. You slow down, stop and quietly say "${m.line}"`),
+        row(button(all ? 'Paint the 5 pictures' : m.missing === 1 ? 'Paint the missing picture' : `Paint the ${m.missing} missing pictures`, 'paint', main)),
+        status,
+        hint(`${m.minutes.paint ? capital(minutes(m.minutes.paint)) : 'A few minutes'}. ${m.rough ? '' : 'The app first draws a rough 3D film for the movement, so keep this page open. '}Nothing is filmed yet.`),
+        ...pictures(),
+      ],
+      beside: [rough],
+    };
     const film = (props) => button(m.begun ? 'Go on filming' : m.take ? 'Film it again' : 'Good, film the 8 seconds', 'film', props);
-    if (!m.take) return [
-      el('h2', { textContent: 'Do you like the five pictures?' }),
-      el('p', { textContent: `This is how it will look. The film goes from one to the next. If one isn't right, press "Paint it again" below it.` }),
-      voices(m, able),
-      el('div', { class: 'row' }, [film(main)]),
-      status,
-      el('p', { class: 'hint', textContent: `${time}${fetches(way)} Keep this page open.` }),
-    ];
+    if (!m.take) return {
+      top: [
+        head('Do you like the five pictures?'),
+        say('This is how it will look. The film goes from one to the next. If one isn\'t right, press "Paint it again" below it.'),
+        ...pictures(),
+        row(film(main)), status, hint(`${time}${fetches(way)} Leave the Mac on, and close other big apps.`),
+      ],
+      beside: [voices(m, able)],
+    };
     const tired = m.take.same && m.tries >= m.most;
-    const again = !m.take.same ? 'Your pictures are newer than this film. Film it again to see them in it.' : tired ? `It was filmed ${m.tries} times in this way. I would try the other one now.` : null;
-    return [
-      el('h2', { textContent: 'Your first 8 seconds' }),
-      el('p', { textContent: 'Look at them with sound. Does it feel as if you were there?' }),
-      el('div', { class: 'row' }, [
-        el('a', { class: 'button primary big', href: m.take.url, download: fileName(', first 8 seconds'), textContent: 'Save these 8 seconds' }),
-        film(m.take.same ? {} : { class: 'primary' }),
-      ]),
-      through(m.takes, m.take.id, 'film', able, (id) => send({ take: id })),
-      status,
-      again ? el('p', { textContent: again }) : null,
-      el('p', { class: 'hint' }, [`${time} There is another way, in which the AI follows ${other.title} instead of ${way.title}.${fetches(other)} `,
-        el('button', { type: 'button', class: 'text', textContent: 'Film it that way', disabled: !able, onclick: safely(async () => { await send({ way: other.id }); await work('film'); }) })]),
-      voices(m, able),
-      m.take.heard ? null : el('div', { class: 'row' }, [button('Put these words in', 'sound', { class: 'primary' })]),
-    ];
+    return {
+      beside: [
+        head('Your first 8 seconds'),
+        say('Look at them with sound. Does it feel as if you were there?'),
+        row(el('a', { class: 'button primary big', href: m.take.url, download: fileName(', first 8 seconds'), textContent: 'Save these 8 seconds' }), film(m.take.same ? {} : { class: 'primary' })),
+        through(m.takes, m.take.id, 'film', able, (id) => send({ take: id })),
+        status,
+        !m.take.same ? say('Your pictures are newer than this film. Film it again to see them in it.') : tired && say(`It was filmed ${m.tries} times in this way. I would try the other one now.`),
+        el('p', { class: 'hint' }, [`${time} There is another way, in which the AI follows ${other.title} instead of ${way.title}.${fetches(other)} `,
+          el('button', { type: 'button', class: 'text', textContent: 'Film it that way', disabled: !able, onclick: safely(async () => { await send({ way: other.id }); await work('film'); }) })]),
+        voices(m, able),
+        !m.take.heard && row(button('Put these words in', 'sound', { class: 'primary' })),
+      ],
+      below: pictures('The pictures for it'),
+    };
   }
 
   function wish(m, able) {
     const words = writing?.what === 'note' ? writing.text : m.note;
     return el('div', { class: 'wish' }, [
-      el('label', {}, ['Should something look different in all of them?', el('input', { type: 'text', maxLength: 240, value: words, placeholder: 'For example: his stubble is lighter', disabled: !able, oninput: (e) => { writing = { what: 'note', text: e.target.value }; } })]),
-      el('button', { type: 'button', textContent: 'Paint them again like that', disabled: !able, onclick: safely(async (e) => {
-        const text = e.target.closest('.wish').querySelector('input').value;
+      el('label', {}, ['Should something look different?', el('input', { type: 'text', maxLength: 240, value: words, placeholder: 'For example: his stubble is lighter', disabled: !able, oninput: (e) => { writing = { what: 'note', text: e.target.value }; } })]),
+      el('button', { type: 'button', textContent: 'Paint it like that', disabled: !able, onclick: safely(async (e) => {
+        const text = e.target.closest('.wish').querySelector('input').value.trim();
         writing = null;
         await send({ note: text });
-        await work('again-know');
+        // Only the pictures that this has to do with are new. Without the wish, the ones from before are back.
+        if (project().meeting.missing) await work('paint');
       }) }),
+      m.note ? el('p', { class: 'hint', textContent: 'Your wish counts for every picture in which it can be seen. Empty the box and press the button to get the ones from before back.' }) : null,
     ]);
   }
 
@@ -180,15 +189,17 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
       box.replaceChildren(el('p', { class: 'hint' }, ['There is a new way to make this: you walk up yourself, with your own hands and feet, and speak. ', el('button', { type: 'button', class: 'text', textContent: 'Show it', disabled: !able, onclick: () => change({ off: false }) })]));
       return;
     }
-    const painting = at === 'paint' || at?.startsWith('again-') ? run()?.workingOn?.sceneId ?? null : null;
-    const video = player(m);
-    const some = m.pictures.some((p) => p.url) || painting;
+    const now = shownNow(m);
+    const video = player(now);
+    const { top = [], beside = [], below = [] } = parts(m, able, at);
     box.replaceChildren(
-      el('div', { class: video ? 'takes' : '' }, [
-        video ? el('div', { class: 'screen' }, [video, el('p', { class: 'hint', textContent: m.take ? `Your film, ${Math.round(m.take.seconds)} seconds` : m.rough ? 'Rough 3D film, only for the movement. Not the final look.' : 'The first picture of this video' })]) : null,
-        el('div', {}, next(m, able, at).filter(Boolean)),
-      ]),
-      ...(some ? [el('h3', { textContent: 'How it will look' }), el('ol', { class: 'moments' }, m.pictures.map((p) => picture(p, able, painting === p.id))), m.missing ? '' : wish(m, able)] : []),
+      ...top.filter(Boolean),
+      video ? el('div', { class: 'takes' }, [
+        el('div', { class: 'screen' }, [video, el('p', { class: 'hint', textContent: now.says })]),
+        el('div', {}, beside.filter(Boolean)),
+      ]) : '',
+      ...(video ? [] : beside.filter(Boolean)),
+      ...below.filter(Boolean),
       el('details', {}, [
         el('summary', { textContent: 'How the story goes on' }),
         el('ol', { class: 'story' }, m.beats.map((b) => el('li', { class: b.filmed ? 'filmed' : '' }, [el('p', { textContent: b.text })]))),

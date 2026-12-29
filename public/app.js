@@ -767,8 +767,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, review: reviewed } = saved;
-  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, review: reviewed });
+  const { shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { verdict, script, shots, exports, music, usualMusic, notice, filmKey, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -868,12 +868,12 @@ function refresh() {
   $('#progress').hidden = !busy;
   if (busy) {
     $('#step').textContent = run.step;
-    if (run.total > 1) $('#bar').value = run.done / run.total;
+    if (run.total > 1 || (run.total && run.done > 0)) $('#bar').value = run.done / run.total;
     else $('#bar').removeAttribute('value');
     $('#progress-note').textContent = [
       run.total > 1 && `${Math.floor(run.done)} of ${run.total} finished`,
       run.secondsLeft && `${duration(run.secondsLeft)} left`,
-      !isOwn() && projectIs3d() ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
+      run.draws || (!isOwn() && projectIs3d()) ? 'Keep this page open, because it draws the shots. You can use other tabs and apps.' : 'You can close this page, but leave the Mac on.',
     ].filter(Boolean).join('. ').replace(/\.\./g, '.');
     $('#stop').disabled = run.step === 'Stopping';
   }

@@ -9,7 +9,8 @@
 //   note, line                   what should be different in the pictures, and other words for the viewer than ours
 //   voice: { who, file, words }  who says them: 'sean', 'own' or 'none'
 //   roughs: { [key]: { plan, frames, film, flat, depth, stills: { [moment]: file } } }    what the stage drew
-//   keys: { [moment]: { now, versions: [{ id, file, of, made }] } }                       the painted pictures. of: what they were made from
+//   keys: { [moment]: { now, versions: [{ id, file, of, like, made }] } }                 the painted pictures. of: what they were made from,
+//                                like: how well they kept the view of the rough film
 //   way                          'real' or 'depth', how the video model follows, see WAYS
 //   takes: [{ id, way, of, rough, seed, pictures, pieces: { [piece]: { file, made } }, raw, clip, fps, film, sound }], now
 // }
@@ -20,7 +21,7 @@ import { finishClip, lightOff } from '../hand.js';
 import { heroPicture } from '../key-pictures.js';
 import { heroOf } from '../library.js';
 import { mediaDir } from '../media.js';
-import { inOneTake, startOf } from '../one-take.js';
+import { inOneTake } from '../one-take.js';
 import { partNamed } from '../parts.js';
 import { smoothClip } from '../smooth.js';
 import { fingerprint } from '../storyboard.js';
@@ -28,11 +29,11 @@ import { seedFor } from '../take.js';
 import { TRIES } from '../tries.js';
 import { FFMPEG, run } from '../video.js';
 import { ADDONS, addonFile, hasAddon, megabytes } from './addons.js';
-import { likePainted } from './grade.js';
+import { likePainted, match } from './grade.js';
 import { KEPT, sameView } from './layout.js';
 import { encounterSound } from './sound.js';
 import { beatsOf, firstWords, FPS, meetingOf, MOMENTS, ORDER, piecesOf, sceneOf } from './story.js';
-import { filmWords, paintWords, wantsOf } from './words.js';
+import { filmWords, paintWords, wantsHero, wishFor } from './words.js';
 
 const at = (project, file) => path.join(mediaDir(project.id), file);
 const has = (project, file) => !!file && fs.existsSync(at(project, file));
@@ -66,32 +67,32 @@ function roughOf(project, me = meetingOf(project)) {
   const rough = key && project.meeting?.roughs?.[key];
   return rough && [rough.film, rough.flat, ...Object.values(rough.stills)].every((f) => has(project, f)) ? { key, ...rough } : null;
 }
-// The vehicle's own picture, when the video has no first picture yet that shows it in this place.
-const vehiclePicture = (project) => { const files = (project.uses ?? []).find((u) => u.type === 'vehicle')?.pictures ?? []; return files.find((f) => has(project, f)) ?? null; };
-const firstPicture = (project) => startOf(project)?.file ?? vehiclePicture(project);
+// Which picture of the hero goes along.
 const heroKey = (project) => { const star = heroOf(project); return star && !star.person ? fingerprint(star.pictures, partNamed(project, 'hero')?.file ?? null) : null; };
 
-// The five pictures. A version belongs to what it was painted from. So when one is painted again, those that go by it are missing until they
-// are painted again too, and going back to the older one brings them back.
+// The five pictures. A version belongs to what it was painted from: the rough film, the hero, and what somebody wished for it. So another
+// wish leaves the older ones where they are, and taking it back brings them back.
 export function picturesOf(project, me = meetingOf(project)) {
   const rough = roughOf(project, me);
-  const done = new Map();
-  for (const id of ORDER) {
-    const of = { rough: rough?.key ?? null };
-    let ready = !!rough;
-    for (const want of wantsOf(id)) {
-      if (want === 'hero') of.hero = heroKey(project);
-      else if (want === 'first') of.first = firstPicture(project);
-      else {
-        of[want] = done.get(want).version?.id ?? null;
-        ready &&= !!of[want];
-      }
-    }
+  const list = MOMENTS.map((moment) => {
+    const { id } = moment;
+    const wish = wishFor(id, project.meeting?.note, me?.name);
+    const of = { rough: rough?.key ?? null, ...(wantsHero(id) && { hero: heroKey(project) }), ...(wish && { wish }) };
     const saved = project.meeting?.keys?.[id];
-    const fits = ready ? (saved?.versions ?? []).filter((v) => fingerprint(v.of) === fingerprint(of) && has(project, v.file)) : [];
-    done.set(id, { id, of, ready, fits, version: fits.find((v) => v.id === saved.now) ?? fits.at(-1) ?? null, stage: rough?.stills[id] ?? null });
+    const fits = rough ? (saved?.versions ?? []).filter((v) => fingerprint(v.of) === fingerprint(of) && has(project, v.file)) : [];
+    return { ...moment, of, ready: !!rough, fits, version: fits.find((v) => v.id === saved.now) ?? fits.at(-1) ?? null, stage: rough?.stills[id] ?? null };
+  });
+  // The first one that was painted says how everything looks, and the others are matched to it, see matchPictures.
+  let before = '';
+  for (const id of ORDER) {
+    const p = list.find((x) => x.id === id);
+    if (!p.version) continue;
+    const name = before && `match-${id}-${fingerprint(before, p.version.id)}.png`;
+    before = fingerprint(before, p.version.id);
+    p.matched = name || p.version.file;
+    p.file = has(project, p.matched) ? p.matched : p.version.file;
   }
-  return MOMENTS.map((m) => ({ ...m, ...done.get(m.id) }));
+  return list;
 }
 export const missingPictures = (project) => picturesOf(project).filter((p) => !p.version).length;
 
@@ -122,7 +123,7 @@ export function describeMeeting(project) {
     name: me.name, him: me.him, vehicle: me.vehicle,
     beats: beatsOf(me),
     rough: rough && { url: url(project, rough.film), seconds: rough.plan.seconds },
-    pictures: pictures.map((p) => ({ id: p.id, title: p.title, second: p.frame / FPS, url: url(project, p.version?.file), now: p.version?.id ?? null, versions: p.fits.map((v) => v.id), ready: p.ready, moved: !!p.version && p.version.like < KEPT })),
+    pictures: pictures.map((p) => ({ id: p.id, title: p.title, second: p.frame / FPS, url: url(project, p.file), now: p.version?.id ?? null, versions: p.fits.map((v) => v.id), ready: p.ready, moved: !!p.version && p.version.like < KEPT })),
     missing: pictures.filter((p) => !p.version).length,
     note: project.meeting?.note ?? '',
     line: lineOf(project, me), usualLine: firstWords(me),
@@ -130,11 +131,13 @@ export function describeMeeting(project) {
     unspoken: project.meeting?.unspoken ?? null,
     way,
     ways: Object.entries(WAYS).map(([id, w]) => ({ id, title: w.title, megabytes: megabytes(w.addon), have: hasAddon(w.addon) })),
-    take: take && { id: take.id, url: url(project, take.film), way: take.way, same: take.of === now, heard: take.sound === soundKey(project, me), seconds: take.seconds },
+    take: take && { id: take.id, url: url(project, take.film), way: take.way, same: take.of === now, heard: take.sound === soundKey(project, me) && !(project.meeting.voice?.who === 'sean' && !project.meeting.voice.file), seconds: take.seconds },
     takes: takes.map((t) => t.id),
     // How often it was filmed from exactly these pictures and in this way, and how far one is that was stopped.
     tries: takes.filter((t) => t.of === now).length, most: TRIES,
     begun: open ? Object.keys(open.pieces).length : 0, pieces: piecesOf(rough?.frames ?? 193).length,
+    // The first piece can be looked at while the next one is filmed, so that nobody waits for a film that begins wrong.
+    first: open?.pieces['part-1'] && has(project, open.pieces['part-1'].file) ? { url: url(project, open.pieces['part-1'].file), seconds: open.pieces['part-1'].frames / FPS } : null,
   };
 }
 
@@ -184,7 +187,7 @@ export function checkMeeting(project, step) {
   if (again) {
     const p = picturesOf(project).find((x) => x.id === again);
     if (!p) throw fail(404, 'That picture no longer exists.');
-    if (!p.ready) throw fail(400, 'Paint the other pictures first.');
+    if (!p.ready) throw fail(400, 'Paint the 5 pictures first.');
     return;
   }
   if (step === 'film') {
@@ -238,7 +241,7 @@ async function drawRough({ look, tell, draw, save }) {
 export async function paintMeeting({ look, tell, draw, paint, save, again = null, next = () => {} }) {
   const rough = await drawRough({ look, tell, draw, save });
   if (again) {
-    next(1, again);
+    next(1 + missingPictures(look()), again);
     await paintOne({ look, tell, paint, save, rough, id: again });
   }
   for (const id of ORDER) {
@@ -251,23 +254,20 @@ async function paintOne({ look, tell, paint, save, rough, id }) {
   const project = look();
   const me = meetingOf(project);
   const { of, title } = picturesOf(project, me).find((p) => p.id === id);
-  const files = { hero: of.hero ? await heroPicture(project, true) : null, first: of.first };
-  for (const p of picturesOf(project, me)) if (of[p.id]) files[p.id] = p.version.file;
-  const refs = wantsOf(id).filter((w) => files[w]);
-  const note = project.meeting?.note ?? '';
-  const prompt = paintWords(project, me, id, { has: refs, note });
+  const hero = of.hero ? await heroPicture(project, true) : null;
+  const prompt = paintWords(project, me, id, { shown: !!hero, note: project.meeting?.note });
   const seed = seedFor(project, project.scenes[0], 7000 + ORDER.indexOf(id) * 100 + (project.meeting?.keys?.[id]?.versions.length ?? 0) * TRIES);
   const what = `"${title}"`;
   let best = null;
   // The same rule as everywhere: at most three times, and then somebody decides.
   for (let n = 0; n < TRIES && !(best?.like >= KEPT); n += 1) {
     const file = `real-${id}-${Date.now()}.png`;
-    const made = await paint(n ? `Painting ${what} once more, because the last one showed another view` : `Painting ${what}`, { prompt, from: [rough.stills[id], ...refs.map((w) => files[w])], seed: seed + n, ...PAINTED }, file);
+    const made = await paint(n ? `Painting ${what} once more, because the last one showed another view` : `Painting ${what}`, { prompt, from: [rough.stills[id], ...(hero ? [hero] : [])], seed: seed + n, ...PAINTED }, file);
     tell('Looking at the picture');
     const like = await sameView(at(project, rough.stills[id]), at(project, file));
     if (!best || like > best.like) {
       if (best) fs.rmSync(at(project, best.file), { force: true });
-      best = { id: `${Date.now()}`, file, of, like: Math.round(like * 100) / 100, made: { ...made, note: note || undefined } };
+      best = { id: `${Date.now()}`, file, of, like: Math.round(like * 100) / 100, made };
     } else fs.rmSync(at(project, file), { force: true });
   }
   save((m) => {
@@ -276,6 +276,19 @@ async function paintOne({ look, tell, paint, save, rough, id }) {
     saved.now = best.id;
     while (saved.versions.length > KEEP.versions) fs.rmSync(at(project, saved.versions.shift().file), { force: true });
   });
+  await matchPictures(look());
+}
+// The picture model decides anew every time how red the paint is and how bright the grass. In the film one picture turns into the next, so
+// the same thing has to look the same in all of them. Made again whenever another version is chosen.
+export async function matchPictures(project) {
+  const pictures = picturesOf(project);
+  const there = ORDER.map((id) => pictures.find((p) => p.id === id)).filter((p) => p.version);
+  if (there.every((p) => has(project, p.matched))) return;
+  const rough = roughOf(project);
+  await match({ flat: at(project, rough.flat), ...PAINTED, pictures: there.map((p, i) => ({ frame: p.frame, stage: at(project, p.stage), painted: at(project, p.version.file), target: i ? at(project, p.matched) : null })) });
+  // Older ones can be made again at any time.
+  const now = new Set(there.map((p) => p.matched));
+  for (const f of fs.readdirSync(mediaDir(project.id))) if (/^match-.*\.png$/.test(f) && !now.has(f)) fs.rmSync(at(project, f), { force: true });
 }
 
 // ---------- Filming ----------
@@ -289,7 +302,7 @@ const picturesFrom = (file, { from, to }, target) => run(FFMPEG(), [...quiet, '-
 const lossless = ['-c:v', 'ffv1'];
 
 // What the video model has to follow for these pictures, all of it. Returns the name of the film.
-async function guideFor({ look, tell, draw, save, take, check }) {
+async function guideFor({ look, tell, draw, save, take, pictures, check }) {
   const project = look();
   const rough = project.meeting.roughs[take.rough];
   if (take.way === 'depth') {
@@ -305,7 +318,7 @@ async function guideFor({ look, tell, draw, save, take, check }) {
   tell('Giving the rough film the colours of your pictures');
   const part = `making-${name}`;
   await likePainted({ film: at(project, rough.film), flat: at(project, rough.flat), target: at(project, part), ...ROUGH, fps: FPS, every: SMOOTH, frames: rough.frames, check,
-    moments: MOMENTS.map((m) => ({ frame: m.frame, painted: at(project, take.pictures[m.id].file) })) });
+    moments: pictures.map((p) => ({ frame: p.frame, painted: at(project, p.file) })) });
   fs.renameSync(at(project, part), at(project, name));
   return name;
 }
@@ -313,18 +326,19 @@ async function guideFor({ look, tell, draw, save, take, check }) {
 // follow(says, { prompt, seed, frames, plan(size) }, name) films one piece, see follower in runs.js. bring(id) fetches an add-on.
 export async function filmMeeting({ look, tell, draw, bring, follow, save, speak, check = () => {}, next = () => {} }) {
   let project = look();
-  const of = takeOf(project);
+  await matchPictures(project);
+  const pictures = picturesOf(project);
+  const of = takeOf(project, pictures);
   // One that was stopped halfway goes on where it was.
   let take = takesOf(project).find((t) => t.of === of && !finished(project, t) && Object.values(t.pieces).every((p) => has(project, p.file)));
   if (!take) {
-    const pictures = Object.fromEntries(picturesOf(project).map((p) => [p.id, { id: p.version.id, file: p.version.file }]));
-    take = { id: `${Date.now()}`, way: wayOf(project), of, rough: roughOf(project).key, seed: seedFor(project, project.scenes[0], 9000 + takesOf(project).filter((t) => t.of === of).length * 10), pictures, pieces: {}, begunAt: new Date().toISOString() };
+    take = { id: `${Date.now()}`, way: wayOf(project), of, rough: roughOf(project).key, seed: seedFor(project, project.scenes[0], 9000 + takesOf(project).filter((t) => t.of === of).length * 10), pictures: Object.fromEntries(pictures.map((p) => [p.id, p.version.id])), pieces: {}, begunAt: new Date().toISOString() };
     save((m) => { m.takes = [...(m.takes ?? []), take]; tidyTakes(look(), m); });
   }
   const keep = (edit) => { save((m) => { const t = m.takes.find((x) => x.id === take.id); if (t) edit(t); }); take = takesOf(look()).find((t) => t.id === take.id); };
   const way = WAYS[take.way];
   await bring(way.addon);
-  const guide = await guideFor({ look, tell, draw, save, take, check });
+  const guide = await guideFor({ look, tell, draw, save, take, pictures, check });
   project = look();
   const me = meetingOf(project);
   const { frames } = project.meeting.roughs[take.rough];
@@ -342,16 +356,16 @@ export async function filmMeeting({ look, tell, draw, bring, follow, save, speak
       temporary.push(cut, end);
       await pieceOf(at(project, guide), at(project, cut), { ...piece, ...wanted });
       if (before) await picturesFrom(at(project, before.file), { from: before.frames - piece.carry, to: before.frames - 1 }, at(project, end));
-      const here = MOMENTS.filter((m) => m.frame >= piece.from + piece.carry && m.frame <= piece.to);
+      const here = pictures.filter((p) => p.frame >= piece.from + piece.carry && p.frame <= piece.to);
       return {
         loras: [[addonFile(way.addon), 1]], guides: [[at(project, cut), 1]],
-        pictures: here.map((m) => [at(project, take.pictures[m.id].file), m.frame - piece.from, m.frame === piece.from ? 1 : way.firm]),
+        pictures: here.map((p) => [at(project, p.file), p.frame - piece.from, p.frame === piece.from ? 1 : way.firm]),
         before: before ? at(project, end) : null, passes: 1,
       };
     };
     try {
       const made = await follow(pieces.length > 1 ? `Filming seconds ${Math.round((piece.from + piece.carry) / FPS)} to ${Math.round(piece.to / FPS)}` : 'Filming', {
-        id: piece.id, prompt: filmWords(project, me, piece, { way: take.way, note: project.meeting.note }), seed: take.seed + i, frames: long, plan, size, from: [guide, ...Object.values(take.pictures).map((p) => p.file)],
+        id: piece.id, prompt: filmWords(project, me, piece, { way: take.way, note: project.meeting.note }), seed: take.seed + i, frames: long, plan, size, from: [guide, ...pictures.map((p) => p.file)],
       }, name);
       size = { width: made.width, height: made.height };
       const seen = await probe(at(project, name));

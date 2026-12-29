@@ -113,6 +113,90 @@ export function recolour(picture, flat, { base, keep }, made = new Uint8ClampedA
   return made;
 }
 
+// ---------- One picture like the other ----------
+const SMALL = { width: 360, height: 640 }; // large enough to know how a part looks on the whole
+const [LEAST, MOST] = [0.6, 1.65]; // more than this isn't another light any more, but another thing
+const SOFT = 3; // points over which one part goes over into the next, because the painting lies a point or two beside the stage
+
+// What each part of a picture has to be multiplied with, in red, green and blue, to look as it does in the pictures before it.
+// One entry for each picture: { stage, painted, inner }, measured parts, see measure. The stage tells how much of a difference is only
+// because the thing is further away or in the shadow now.
+function gainsFor(now, before) {
+  const gains = Array(PARTS).fill(null);
+  const all = { n: 0, log: [0, 0, 0] };
+  for (let p = 0; p < PARTS; p += 1) {
+    const mine = now.stage[p];
+    if (!mine || mine.n < ENOUGH) continue;
+    const others = before.filter((b) => (b.stage[p]?.n ?? 0) >= ENOUGH);
+    if (!others.length) continue;
+    const total = others.reduce((sum, b) => sum + b.stage[p].n, 0);
+    const wanted = [0, 0, 0];
+    for (const b of others) {
+      const { base, keep } = turn(b.stage[p], b.painted[p]);
+      const l = light(...mine.mean);
+      for (let c = 0; c < 3; c += 1) wanted[c] += (Math.max(0, base[l * 3 + c] + mine.mean[c] * keep) * b.stage[p].n) / total;
+    }
+    gains[p] = wanted.map((w, c) => Math.min(MOST, Math.max(LEAST, (w + FAINT) / (now.painted[p].mean[c] + FAINT))));
+    all.n += mine.n;
+    for (let c = 0; c < 3; c += 1) all.log[c] += Math.log(gains[p][c]) * mine.n;
+  }
+  // What none of them shows changes as everything else does, or the hand would stay in another evening than the grass behind it.
+  const rest = all.n ? all.log.map((v) => Math.exp(v / all.n)) : [1, 1, 1];
+  return gains.map((g) => g ?? rest);
+}
+// Soft on the way from one part to the next: a moving average, twice in each direction.
+function soften(plane, width, height, radius) {
+  const other = new Float32Array(plane.length);
+  const pass = (from, to, count, long, next, step) => {
+    for (let i = 0; i < count; i += 1) {
+      const at = (k) => i * next + Math.min(long - 1, Math.max(0, k)) * step;
+      let sum = 0;
+      for (let k = -radius; k <= radius; k += 1) sum += from[at(k)];
+      for (let k = 0; k < long; k += 1) {
+        to[at(k)] = sum / (2 * radius + 1);
+        sum += from[at(k + radius + 1)] - from[at(k - radius)];
+      }
+    }
+  };
+  for (let n = 0; n < 2; n += 1) {
+    pass(plane, other, height, width, width, 1);
+    pass(other, plane, width, height, 1, width);
+  }
+  return plane;
+}
+// pictures: [{ frame, stage, painted, target }], the one that says how things look first. Everybody goes by all those before. frame: which
+// picture of the flat film shows its parts. target: where the matched one goes, or null to leave it as it is. Returns how much had to change.
+export async function match({ flat, pictures, width, height }) {
+  const read = (file, size, flags) => single(['-i', file, '-vf', `scale=${size.width}:${size.height}:flags=${flags}+${EXACTLY}`, '-frames:v', '1']);
+  const frames = [...new Set(pictures.map((p) => p.frame))].sort((a, b) => a - b);
+  const [small, large] = await Promise.all([SMALL, { width, height }].map((size) => some(flat, frames, size, 'neighbor')));
+  const partsOf = (all, frame, size) => { const bytes = size.width * size.height * 3; const i = frames.indexOf(frame); return all.subarray(i * bytes, (i + 1) * bytes); };
+  const before = [];
+  const changed = [];
+  for (const p of pictures) {
+    const inner = innerParts(partsOf(small, p.frame, SMALL), SMALL);
+    const [stage, painted] = await Promise.all([read(p.stage, SMALL, 'area'), read(p.painted, SMALL, 'area')]);
+    const now = { stage: measure(stage, inner), painted: measure(painted, inner) };
+    const gains = before.length ? gainsFor(now, before) : Array(PARTS).fill([1, 1, 1]);
+    // From here on it counts the way it looks when it is matched.
+    now.painted = now.painted.map((m, i) => m && { ...m, mean: m.mean.map((v, c) => v * gains[i][c]) });
+    before.push(now);
+    changed.push(Math.max(...now.stage.map((m, i) => (m?.n >= ENOUGH ? Math.max(...gains[i].map((g) => Math.abs(Math.log(g)))) : 0))));
+    if (!p.target) continue;
+    const full = await read(p.painted, { width, height }, 'bicubic');
+    const flatNow = partsOf(large, p.frame, { width, height });
+    const planes = [0, 1, 2].map((c) => soften(Float32Array.from({ length: width * height }, (_, i) => gains[partOf(flatNow[i * 3], flatNow[i * 3 + 1])][c]), width, height, SOFT));
+    const made = new Uint8ClampedArray(full.length);
+    for (let i = 0; i < full.length; i += 1) made[i] = full[i] * planes[i % 3][(i / 3) | 0];
+    await new Promise((resolve, reject) => {
+      const child = execFile(FFMPEG(), [...quiet, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${width}x${height}`, '-i', '-', '-frames:v', '1', p.target], (err) => (err ? reject(err) : resolve()));
+      child.stdin.on('error', () => {}); // the end of the program tells what went wrong
+      child.stdin.end(Buffer.from(made.buffer));
+    });
+  }
+  return changed;
+}
+
 // The pictures of a film, one after the other, as pixels.
 async function* pictures(film, filter, bytes) {
   const child = spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', film, '-vf', filter, '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });

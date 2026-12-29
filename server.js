@@ -43,7 +43,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
-import { changeMeeting, describeMeeting, ownVoice } from './src/encounter/film.js';
+import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
 
@@ -698,10 +698,14 @@ async function handle(req, res) {
       // A meeting that is seen through the viewer's own eyes: which picture, which film, who says the words, or the older way.
       if (b && c === 'meeting' && !d && m === 'PUT') {
         const body = await readBody(req);
-        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        // Who says the words can also be chosen while it is filmed, because the sound comes last.
+        const [now, words] = [activeRun(b), Object.keys(body).every((k) => ['who', 'line'].includes(k))];
+        if (now && !(words && now.kind === 'meeting' && now.sceneId === 'film')) throw new HttpError(409, 'Stop the work on this video first.');
         const project = needProject(b);
         changeMeeting(project, body);
-        return send(res, 200, view(store.saveProject(project)));
+        store.saveProject(project);
+        if (body.picture || body.note !== undefined) await matchPictures(project).catch(console.error); // or they are shown as they were painted
+        return send(res, 200, view(project));
       }
       if (b && c === 'meeting' && d === 'voice' && m === 'POST') {
         const file = await takeUpload(req, b, { type: 'audio', name: `own-words-${Date.now()}.wav`, convert: async (raw, target) => {

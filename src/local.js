@@ -72,7 +72,7 @@ export async function ensureComfy(checkStopped = () => {}) {
     if (!fs.existsSync(path.join(comfyDir(), 'main.py'))) throw new Error('ComfyUI is not installed on this Mac.');
     fs.mkdirSync(dataDir(), { recursive: true });
     addNode();
-    const log = fs.openSync(path.join(dataDir(), 'comfyui.log'), 'w');
+    const log = fs.openSync(LOG(), 'w');
     // Same options as the local kit: this Mac only, and no downloads or online services.
     const started = spawn(
       pythonPath(),
@@ -116,11 +116,24 @@ export function localEnv() {
 
 function logTail() {
   try {
-    const text = fs.readFileSync(path.join(dataDir(), 'comfyui.log'), 'utf8').trim();
+    const text = fs.readFileSync(LOG(), 'utf8').trim();
     return text.split('\n').slice(-3).join(' | ').slice(-500) || 'nothing';
   } catch {
     return 'nothing';
   }
+}
+
+// How far the video model is with the clip that it makes right now, from the line that the engine writes after every step of it:
+// { step, of, perStep }, with the seconds that a step takes, or null as long as there is nothing. since: how long the log was before.
+const LOG = () => path.join(dataDir(), 'comfyui.log');
+export const logSize = () => { try { return fs.statSync(LOG()).size; } catch { return 0; } };
+export function stepsDone(since = 0) {
+  let text;
+  try { text = fs.readFileSync(LOG()).subarray(since).toString('utf8'); } catch { return null; }
+  const last = [...text.matchAll(/Denoising[^\r\n|]*\|[^|\r\n]*\|\s*(\d+)\/(\d+)\s*\[[^\]\r\n]*?([\d.]+)(s\/it|it\/s)/g)].pop();
+  if (!last) return null;
+  const [, step, of, pace, unit] = last;
+  return { step: Number(step), of: Number(of), perStep: unit === 's/it' ? Number(pace) : 1 / Number(pace) };
 }
 
 // The clock for how long something takes, in ms. It stands still while the Mac sleeps, because with its lid closed a clip stands still too.

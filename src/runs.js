@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as store from './storage.js';
 import { canCopyFour, canEndOnPicture, canFollow, CLIP_SIZES, clipGraph, followGraph, newSeed, PICTURE, pictureGraph, REFERENCES, runJob, SHARP_TIME, uploadImage } from './comfy.js';
 import { watchMemory } from './memory.js';
-import { comfyRunning, ensureComfy, keepAwake, ownsComfy, stopComfy, workClock } from './local.js';
+import { comfyRunning, ensureComfy, keepAwake, logSize, ownsComfy, stepsDone, stopComfy, workClock } from './local.js';
 import { drawClip } from './draw.js';
 import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
@@ -177,7 +177,7 @@ export function publicRun(run) {
   // Count down between updates, but never promise that it's over.
   const passed = run.estimatedAt ? (Date.now() - run.estimatedAt) / 1000 : 0;
   const secondsLeft = run.secondsLeft === null ? null : Math.max(5, Math.round(run.secondsLeft - passed));
-  return { projectId, kind, sceneId, status, step, done, total, error, workingOn, secondsLeft };
+  return { projectId, kind, sceneId, status, step, done, total, error, workingOn, secondsLeft, ...(run.draws && { draws: true }) };
 }
 export const listRuns = () => runs.map((run) => ({ ...publicRun(run), title: store.getProject(run.projectId)?.title }));
 
@@ -1451,14 +1451,16 @@ async function meet(run) {
   const draw = async (shot, target, says, codec) => {
     run.step = says;
     const started = workClock();
-    run.secondsLeft = null;
-    await drawClip(shot, target, { check: check(run), codec, onProgress: (part) => {
-      run.part = part * 0.9;
-      const passed = (workClock() - started) / 1000;
-      if (part > 0.15) { run.secondsLeft = (passed / part) * (1 - part); run.estimatedAt = Date.now(); }
-    } });
-    run.part = 0;
-    run.secondsLeft = null;
+    Object.assign(run, { secondsLeft: null, draws: true, total: run.total || 1 });
+    try {
+      await drawClip(shot, target, { check: check(run), codec, onProgress: (part) => {
+        run.part = part * 0.98;
+        const passed = (workClock() - started) / 1000;
+        if (part > 0.15) { run.secondsLeft = (passed / part) * (1 - part); run.estimatedAt = Date.now(); }
+      } });
+    } finally {
+      Object.assign(run, { part: 0, secondsLeft: null, draws: false });
+    }
   };
   const speak = async (text, name) => {
     const [heard, words] = [`${name}.mp3`, `${name}.wav`].map((f) => path.join(mediaDir(run.projectId), f));
@@ -1532,10 +1534,12 @@ const follower = (run) => async (says, { id, prompt, seed, frames, plan, size, f
     run.workingOn = { sceneId: id, what: 'clip' };
     const started = workClock();
     let job;
+    let watching;
     run.kill = () => { if (ownsComfy()) stopComfy(); };
     try {
       const told = await plan(wanted);
       await engineThatFollows(run);
+      watching = watchSteps(run, started);
       await generate(run, async () => {
         job = { ...followGraph({ prompt, seed, plan: told, ...wanted, frames }), from };
         return { label: run.small ? `${says}, a bit smaller because the full size was too much for this Mac` : says, job };
@@ -1549,9 +1553,27 @@ const follower = (run) => async (says, { id, prompt, seed, frames, plan, size, f
       run.small = true;
     } finally {
       run.kill = null;
+      clearInterval(watching);
     }
   }
 };
+// One piece can take ten minutes, and the first time nobody knows. The engine tells after every step how long it took, so the bar moves, and
+// from the second step on the page can say how long the whole film still takes.
+function watchSteps(run, started) {
+  const since = logSize();
+  let before = null; // how long it took until the first step
+  return setInterval(() => {
+    const now = stepsDone(since);
+    if (!now || run.stopping) return;
+    run.part = 0.04 + 0.88 * (now.step / now.of);
+    before ??= (workClock() - started) / 1000 - now.step * now.perStep;
+    if (now.step < 2) return;
+    const rest = (now.of - now.step) * now.perStep + PICTURES_OUT;
+    run.secondsLeft = rest + Math.max(0, run.total - run.done - 2) * (before + now.of * now.perStep + PICTURES_OUT) + AFTER_MEETING;
+    run.estimatedAt = Date.now();
+  }, 3000);
+}
+const PICTURES_OUT = 60; // turning what the model made into pictures, in seconds
 // In seconds. The first time nobody knows how fast this Mac is.
 const followPatience = (frames, size) => { const usually = frames * usual(followed(size)); return Number.isFinite(usually) ? Math.min(45 * 60, 3 * usually + 180) : 40 * 60; };
 // An AI engine that was open before the app was updated doesn't know how to follow a film yet.

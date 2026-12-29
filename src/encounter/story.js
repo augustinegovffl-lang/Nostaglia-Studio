@@ -129,7 +129,7 @@ export const FPS = 24; // the video model's own pace. Afterwards the movement is
 // The moments that are painted before anything is filmed, by the number of their picture. They are the ones that show something new.
 export const MOMENTS = [
   { id: 'walk', frame: 0, title: 'You walk' },
-  { id: 'glance', frame: 25, title: 'A glance at your shoes' },
+  { id: 'glance', frame: 25, title: 'Your shoes' },
   { id: 'see', frame: 70, title: 'You see somebody' },
   { id: 'ask', frame: 148, title: 'You ask' },
   { id: 'know', frame: 192, title: 'You are recognized' },
