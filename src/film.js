@@ -20,6 +20,8 @@ export const ENDING = 2.6;
 // How loud a finished video is, in LUFS: as loud as others where somebody speaks or music plays. Wind as loud as a voice would be noise.
 export const LIKE_OTHERS = -14;
 export const ONLY_WORLD = -20;
+// Nothing in a finished film is louder. Packing the sound adds up to 1.5 dB to a sharp clink, which has to stay below full.
+export const HOLD = 0.79;
 // How loud the wind and the steps are under a narrator.
 const UNDER = -26;
 export const FINISH = ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
@@ -290,7 +292,8 @@ export async function videoCodec(use = 'final') {
 }
 
 // finish of a shot: { tone, sway, kind, finish }, see finishing. narrator.captions: words appear when they are said.
-// narrator: { voices: [{ file, seconds } or null for each shot], place } for one voice over all shots, see placeLines in narration.js.
+// narrator: { voices: [{ file, seconds } or null for each shot], place, whispers } for one voice over all shots, see placeLines in narration.js.
+// whispers: it stays as quiet as it was said. Any other voice becomes as loud as in other videos.
 // shots: [{ clip, still, seconds, voice, narration }]; for a still, clip is a picture. frames: how many a clip has, when its sound is a
 // little longer than its pictures. Returns warnings for parts that had to be left out.
 // fades: whether it comes out of black and goes back into it. quick: only to look at for now.
@@ -424,13 +427,20 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
     const spoken = shots.some((s) => s.voice);
     const even = spokenAt.length || soundtrack ? 'anull' : levelled(loud, { goal: spoken ? -15 : ONLY_WORLD, raise: spoken ? 12 : 0, peak: 0.84 });
     if (spokenAt.length) {
-      // The wind and the footsteps stay clearly there, and only step back a little while he speaks.
-      const voices = spokenAt.map((v, i) => `[${i + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(v.at * 1000)}:all=1[v${i}]`);
-      const all = spokenAt.map((_, i) => `[v${i}]`).join('');
-      await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', ...spokenAt.flatMap((v) => ['-i', v.file]), '-filter_complex',
-        `${voices.join(';')};${all}amix=inputs=${spokenAt.length}:normalize=0:duration=longest,volume=3dB,apad,atrim=duration=${total},asplit[voice][key];`
+      const voices = spokenAt.flatMap((v) => ['-i', v.file]);
+      const lines = (first) => `${spokenAt.map((v, i) => `[${first + i}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(v.at * 1000)}:all=1[v${i}]`).join(';')};${spokenAt.map((_, i) => `[v${i}]`).join('')}amix=inputs=${spokenAt.length}:normalize=0:duration=longest`;
+      // Somebody who talks is as loud as in other videos, with one step for all lines. A narrator who almost whispers stays as quiet as he is.
+      let raise = 3;
+      if (!narrator.whispers) {
+        await run(FFMPEG(), [...quiet, ...voices, '-filter_complex', `${lines(0)}[a]`, '-map', '[a]', '-c:a', 'pcm_f32le', 'said.wav'], { cwd: workDir, timeoutMs: 600000 });
+        const said = await loudnessOf(path.join(workDir, 'said.wav'));
+        if (said !== null) raise = Math.max(-20, Math.min(24, LIKE_OTHERS - said));
+      }
+      // The wind and the footsteps stay clearly there, and only step back a little while somebody speaks.
+      await run(FFMPEG(), [...quiet, '-f', 'concat', '-i', 'parts.txt', ...voices, '-filter_complex',
+        `${lines(1)},volume=${raise.toFixed(2)}dB,apad,atrim=duration=${total},asplit[voice][key];`
         + `[0:a]${levelled(loud, { goal: UNDER, raise: soundtrack ? 6 : 0, peak: 0.5 })}[world];[world][key]sidechaincompress=threshold=0.02:ratio=2:attack=80:release=700[low];`
-        + '[voice][low]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=0.85:level=false[a]',
+        + `[voice][low]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=${narrator.whispers ? 0.85 : `${HOLD}:attack=3:release=60`}:level=false[a]`,
         '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'pcm_s16le', 'spoken.mov'], { cwd: workDir, timeoutMs: 600000 });
       now(['spoken.mov']);
     }

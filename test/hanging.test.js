@@ -71,6 +71,17 @@ test('when it fails again, somebody who sits in front of it gets the video and r
   assert.equal(mute.state, 'found');
   assert.deepEqual(mute.items.map(({ n, text }) => [n, text]), [[1, 'Nobody says the words of scene 1, because the voice did not work.'], [2, 'Nobody says the words of scene 2, because the voice did not work.']]);
 });
+test('words that somebody only wants to read are not missing in the sound', async () => {
+  const project = story();
+  store.saveProject({ ...project, options: { ...project.options, voice: '' } });
+  const [p, r] = await made(project);
+  assert.equal(r.status, 'done', r.error);
+  assert.deepEqual([p.exports[0].voice, p.exports[0].unspoken, plannedFor(p, p.exports[0]).speaks, plannedFor(p, p.exports[0]).captions], [undefined, undefined, false, true]);
+  const { mute, mix } = findingsIn({ ...plannedFor(p, p.exports[0]), ...await lookAtFile(path.join(store.projectDir(p.id), 'exports', p.exports[0].file)) });
+  assert.deepEqual([mute.state, mix.state], ['fine', 'fine'], JSON.stringify([mute, mix]));
+  // With a voice they are said, also when somebody takes the voice away afterwards.
+  assert.equal(plannedFor(p, { ...p.exports[0], voice: { name: 'Jade' } }).speaks, true);
+});
 test('at night the step has failed instead, so it is tried again later, and only the voice is still missing', async () => {
   tools.hoarse(2);
   const project = story();

@@ -1645,7 +1645,7 @@ async function filmTake(run) {
   const target = path.join(store.projectDir(project.id), 'exports', file);
   run.step = 'Finishing your film';
   const { warnings, seconds, plain, parts } = await joinTake(project, {
-    ...(isNarrated(options) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: spreadLines } }),
+    ...(isNarrated(options) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: spreadLines, whispers: true } }),
     music: at(music), musicLevel: options.musicLevel, target, plain: withoutMusic(target), onStep: check(run),
   });
   warnings.push(...aboutVoice(run, project));
@@ -2218,7 +2218,7 @@ async function join(run) {
   const { warnings, seconds, plain, starts, sounds } = edit ? await cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]), preview)) }) : await joinFilm({
     ...how,
     fps: filmRate(rates),
-    ...((narrated || scened || own) && { narrator: { voices: said, place: own ? placeAsSet(project.scenes) : scened ? placeByReaction(project.scenes) : placeLines, captions: scened || own } }),
+    ...((narrated || scened || own) && { narrator: { voices: said, place: own ? placeAsSet(project.scenes) : scened ? placeByReaction(project.scenes) : placeLines, captions: scened || own, whispers: narrated } }),
     shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), fps: rates[i], still: isStill(project, scene), mute: own && !heard?.file, ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened || own ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: isQuick(options),
     effects: options.effects,

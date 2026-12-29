@@ -289,6 +289,23 @@ test('the sound of the clips is never made louder, only quieter', { timeout: 240
   assert.ok((await film('clicks')).peak < -10);
 });
 
+// Scenes of the scene editor and of own files are joined in another way than planned stories. The voice there was 3 to 7 dB quieter than in other videos.
+test('somebody who talks in a scene is as loud as in other videos, and only a narrator who whispers stays quiet', { timeout: 240000 }, async () => {
+  clip('breeze.mp4', '0x607080', 2, 0.1);
+  ff('-f', 'lavfi', '-i', 'sine=frequency=220:d=1.2', '-af', 'tremolo=f=4:d=0.8,volume=-6dB', '-ar', '44100', '-ac', '1', at('says.wav'));
+  const film = async (whispers) => {
+    const target = at('talks.mp4');
+    const voices = [{ file: at('says.wav'), seconds: 1.2 }, null];
+    await joinFilm({ shots: [0, 1].map(() => ({ clip: at('breeze.mp4'), seconds: 2, narration: '' })), narrator: { voices, place: () => ({ at: [0.4, null], last: 2 }), whispers }, captions: false, fades: false, workDir: at('join'), target });
+    return measure(target, { cuts: [2] });
+  };
+  const loud = await film(false);
+  near(loud.sound.loudness, -14, 1.5);
+  assert.ok(loud.sound.peak < 0);
+  assert.deepEqual(filmProblems(loud, { speaks: false }).map((p) => p.what).filter((w) => w === 'loud'), []);
+  assert.ok((await film(true)).sound.loudness < loud.sound.loudness - 5);
+});
+
 test('a quiet voice gets louder at the end, and the sound of the clip under it does not', { timeout: 240000 }, async () => {
   clicking();
   ff('-f', 'lavfi', '-i', 'sine=frequency=220:d=1.2', '-af', 'tremolo=f=4:d=0.8,volume=-14dB', '-ar', '44100', '-ac', '1', at('soft.wav'));
