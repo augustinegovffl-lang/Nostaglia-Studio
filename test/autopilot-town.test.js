@@ -61,6 +61,7 @@ async function drawAll({ signal }) {
 const openPage = () => { const gone = new AbortController(); page = { gone, over: drawAll(gone).catch((err) => { if (err.name !== 'AbortError') throw err; }) }; };
 const closePage = async () => { page.gone.abort(); await page.over; await call('POST', '/api/draw/left?page=p', {}); };
 openPage();
+await call('PUT', '/api/episode-settings', { length: { ideal: 15 }, words: { least: 20, most: 34 } }); // so the stories have five lines
 test.after(async () => { await closePage(); server.close(); server.closeAllConnections(); }); // also one on which the page never asked anything
 const until = async (what) => {
   for (const end = Date.now() + 240000; ;) {
@@ -74,7 +75,6 @@ const until = async (what) => {
 
 let video;
 test('a rule becomes a video in the look of the town, and the page draws it', async () => {
-  await call('PUT', '/api/episode-settings', { length: { ideal: 15 }, words: { least: 20, most: 34 } }); // so the story has five lines
   await call('POST', '/api/autopilot/jobs', { mode: 'town', idea: 'In this town, geese carry money' });
   const now = await until((n) => n.done.length === 1);
   video = now.done[0].project;
@@ -171,4 +171,28 @@ test('without a page that draws, a town video waits, costs no try and holds noth
   openPage();
   const after = await until((n) => n.done.some((j) => j.id === id));
   assert.equal(store.getProject(after.done.find((j) => j.id === id).project).options.look, 'town');
+});
+
+test('in Copilot mode a town video is drawn small first, a no has another story written, and a yes draws it large', async () => {
+  await call('PUT', '/api/autopilot/settings', { mode: 'copilot' });
+  const { id } = (await call('POST', '/api/autopilot/jobs', { mode: 'town', idea: 'In this town, geese carry money' })).jobs.at(-1);
+  const mine = (n) => [...n.jobs, ...n.done].find((j) => j.id === id);
+  const asked = async (step) => mine(await until((n) => mine(n)?.asks?.step === step));
+  const say = (body) => call('PUT', `/api/autopilot/jobs/${id}`, { what: 'answer', ...body });
+  await asked('story-ok');
+  await say({ yes: true });
+  const { asks, project } = await asked('pictures-ok');
+  assert.deepEqual([asks.pictures, /\.mp4$/.test(asks.preview)], [[], true], 'there are no painted pictures in the town');
+  assert.equal(asks.text, 'This is a quick preview, drawn small. Shall it be drawn in full size?');
+  const films = () => store.getProject(project).exports.map((x) => [x.preview === true, x.width]);
+  assert.deepEqual(films(), [[true, 540]]);
+  await say({ yes: false, words: 'Let the goose win' });
+  await asked('story-ok');
+  assert.ok((await call('GET', '/api/autopilot')).events.some((e) => e.text.includes('Let the goose win')));
+  await say({ yes: true });
+  await asked('pictures-ok');
+  await say({ yes: true });
+  await until((n) => mine(n)?.state === 'done');
+  assert.deepEqual(films()[0], [false, 1080]);
+  await call('PUT', '/api/autopilot/settings', { mode: 'manual' });
 });

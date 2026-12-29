@@ -110,6 +110,7 @@ const inShort = (faults) => [...new Set(faults.filter(helps).map((f) => CHECKS[f
 export async function mend(projectId, hands, { see, most = TRIES, first = null, job = null, aside = true }) {
   const look = () => store.getProject(projectId) ?? (() => { throw fail('This video is not there any more.', 404); })();
   const save = (work) => { const p = look(); work(p); store.saveProject(p); };
+  const free = !hands.may('voice');
   let my = hands.kept ?? { seen: first, first, doing: null, rounds: 0 };
   const keep = (more) => { my = hands.keep({ ...my, ...more }); };
   if (!my.seen) { const seen = await see(null); keep({ seen, first: seen }); }
@@ -118,7 +119,10 @@ export async function mend(projectId, hands, { see, most = TRIES, first = null, 
       const project = look();
       const todo = toMend(project, my.seen.faults, most);
       // What a person noted is made again on the way. Whether it is better now is for them to say.
-      const theirs = toFix(project).filter((s) => project.review[s.id].by !== 'autopilot').map((s) => project.scenes.indexOf(s) + 1);
+      const numbers = (which) => toFix(project, which).filter((s) => project.review[s.id].by !== 'autopilot').map((s) => project.scenes.indexOf(s) + 1);
+      const theirs = numbers({ free });
+      const waits = my.rounds ? [] : numbers().filter((n) => !theirs.includes(n));
+      if (waits.length) hands.note(`You noted something about the voice in ${waits.length === 1 ? 'scene' : 'scenes'} ${waits.join(', ')}. Saying it again takes credits of your voice plan, so that waits for you in the review.`);
       if (!todo.length && !theirs.length) break;
       const at = Date.now();
       const rows = todo.map(({ scene, faults }) => ({ row: newId(), scene: scene.id, n: project.scenes.indexOf(scene) + 1, was: faults, try: triesOf(project, scene) + 1 }));
@@ -140,7 +144,7 @@ export async function mend(projectId, hands, { see, most = TRIES, first = null, 
     }
     const { rows, at } = my.doing;
     if (!my.doing.made) {
-      if (toFix(look()).length) await hands.run(projectId, { kind: 'fix' });
+      if (toFix(look(), { free }).length) await hands.run(projectId, { kind: 'fix' });
       keep({ doing: { ...my.doing, made: true } });
     }
     const seen = await see(my.seen);

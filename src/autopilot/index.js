@@ -18,7 +18,7 @@ import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
 import { advice, finished, helped, history, nameOf, recurring, won } from './learning.js';
-import { nextVideo, settingsIn } from './making.js';
+import { nextVideo, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
 import { sentBack, TEAM } from './team.js';
 
@@ -94,7 +94,10 @@ function asksOf(job) {
   if (job.step === 'idea-ok') return { ...asks, idea: gave('ideas').idea, ideas: (gave('ideas').ideas ?? []).slice(0, 5).map(({ text }) => text) };
   if (!project) return asks;
   if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: s.visual ?? '', later: i >= project.scenes.length })), script: gave('story').script ?? null };
-  if (job.step === 'pictures-ok') return { ...asks, pictures: project.scenes.map((s, i) => { const p = currentPicture(project, s); return { n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; }) };
+  if (job.step === 'pictures-ok') {
+    const pictures = project.scenes.map((s, i) => { const p = currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; });
+    return { ...asks, preview: previewOf(project)?.url ?? null, pictures: pictures.some((p) => p.url) ? pictures : [] }; // the town has none
+  }
   return asks;
 }
 

@@ -69,8 +69,8 @@ test('the app draws a few words for every new idea, and the writer is asked behi
     const { system, user } = ideasPrompt(mode, { given });
     assert.ok(given.every((g) => user.includes(g)) && !given.some((g) => system.includes(g)));
     // The real Gemma goes on with whatever it reads last. After a list it would write more of the list.
-    assert.match(user, /6\. [^\n]+\n\nNow write one sentence for each of these, numbered from 1 to 6, and nothing else\.$/);
-    assert.match(ideasPrompt(mode, { wish: 'animals in the 90s' }).user, /asked for this: animals in the 90s\n\nNow write 6 sentences/);
+    assert.match(user, /6\. [^\n]+\n\nNow write (one sentence|two sentences on one line) for each of these, numbered from 1 to 6, and nothing else\.$/);
+    assert.match(ideasPrompt(mode, { wish: 'animals in the 90s' }).user, /asked for this: animals in the 90s\nEvery idea has to fit this wish.*\n\nNow write 6 ideas/);
   }
   assert.deepEqual(SPARKS.cartoon.one.filter((hero) => !kindOf(hero)), [], 'the eyes of the app know every hero');
   assert.deepEqual(draw('pov', 2, { random: () => 0 }), ['my grandmother, a jar of buttons', 'my grandfather, a torch']);

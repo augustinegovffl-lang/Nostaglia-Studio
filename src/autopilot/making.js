@@ -9,12 +9,15 @@
 //   finish     what came out of it, in plain words, and what the next video learns from it
 //
 // In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
-import { listModes, MODES, startIn, withSetup } from '../modes.js';
+import { hasPreview, listModes, MODES, startIn, withSetup } from '../modes.js';
 import { copyAssets } from '../assets.js';
 import { pageIsOpen } from '../draw.js';
-import { currentPicture, mediaDir } from '../media.js';
+import { currentClip, currentPicture, filmKey, mediaDir } from '../media.js';
 import { lengthFor } from '../production/editor.js';
 import { alike, howMany, list, plain } from '../production/words.js';
+import { isStuck } from '../repair.js';
+import { answer as noted, say, toFix } from '../review.js';
+import { filmMinutes } from '../runs.js';
 import * as store from '../storage.js';
 import { isFilm, isQuick, isStage, sanitizeOptions } from '../storyboard.js';
 import { checkScript, forWriter, KINDS, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
@@ -251,6 +254,7 @@ const pictures = {
   async does(me) {
     const { id } = projectOf(me);
     if (!painted(projectOf(me))) return { rounds: 0, stuck: [], painted: false };
+    await paintAgain(me, id);
     const missing = (p) => p.scenes.some((s) => !currentPicture(p, s));
     if (missing(projectOf(me))) await me.run(id, { kind: 'pictures' });
     // A wrong picture costs a minute now, and ten minutes once it is filmed.
@@ -258,21 +262,61 @@ const pictures = {
     return { rounds, stuck, painted: true };
   },
 };
+// What somebody said about the pictures in Copilot mode. Their words go into the review of those scenes, as if they had written them there, so
+// the cause is looked for and the scene gets other words before it is painted again. Without words it is one more try with the same ones.
+async function paintAgain(me, id) {
+  const said = me.sentBack();
+  if (!said) return;
+  const about = projectOf(me).scenes.filter((s) => !said.scenes?.length || said.scenes.includes(s.id)).map((s) => s.id);
+  if (said.text) {
+    change(id, (p) => {
+      for (const s of p.scenes.filter((x) => about.includes(x.id))) {
+        if (isStuck(p.review?.[s.id])) say(p, s, { state: 'more' }); // three tries are for the app, and here a person asks for it
+        noted(p, s, { state: 'wrong', note: said.text, from: 'start' });
+      }
+    });
+  } else for (const sceneId of about) await me.run(id, { kind: 'picture', sceneId });
+  me.heard();
+}
 const picturesOk = {
-  id: 'pictures-ok', name: 'Your OK for the pictures', back: 'pictures',
-  asks(me) {
+  id: 'pictures-ok', name: 'Your OK for the pictures',
+  // In the town there is nothing that could be painted again, so there it is the story that is written once more.
+  back: (gave) => (gave('pictures')?.painted ? 'pictures' : 'story'),
+  // With the voice, the sounds and the words over the pictures somebody hears a weak story before the long filming. The finished video takes
+  // the same pictures and the same voice, so nothing is made twice.
+  async asks(me) {
     const { stuck, painted: are } = me.gave('pictures');
-    if (!are) return 'The pictures of this kind of video are drawn while it is made. Shall it go on?';
-    return `The pictures are painted.${stuck.length ? ` The app is not happy with ${stuck.length === 1 ? 'scene' : 'scenes'} ${list(stuck.map(String))}.` : ''} Shall they be filmed? You can note what is wrong with a scene in its review first.`;
+    const { id } = projectOf(me);
+    const now = previewOf(projectOf(me));
+    if (hasPreview(projectOf(me)) && now?.key !== filmKey(projectOf(me), { preview: true })) {
+      me.say('Making a quick preview for you');
+      await me.run(id, { kind: 'preview' });
+    }
+    const seen = previewOf(projectOf(me));
+    const minutes = are ? filmMinutes(projectOf(me)) : null;
+    return [
+      seen ? `This is a quick preview${are ? ': the painted pictures with the voice and the words. Nothing is filmed yet.' : ', drawn small.'}` : are ? 'The pictures are painted.' : 'The pictures of this kind of video are drawn while it is made.',
+      stuck.length ? `The app is not happy with ${stuck.length === 1 ? 'scene' : 'scenes'} ${list(stuck.map(String))}.` : '',
+      are ? `Shall ${stuck.length || !seen ? 'they' : 'it'} be filmed?` : seen ? 'Shall it be drawn in full size?' : 'Shall it go on?',
+      minutes ? `That takes about ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.` : '',
+    ].filter(Boolean).join(' ');
   },
 };
+// The newest quick preview, as long as no finished video came after it.
+export const previewOf = (project) => { const film = (project.exports ?? []).find((x) => x.film); return film?.preview ? film : null; };
 const film = {
   id: 'film', name: 'Film it', says: 'Filming',
   async does(me) {
     const { id } = projectOf(me);
+    if (me.gave('pictures-ok')?.by === 'person' && painted(projectOf(me))) {
+      // A new picture that somebody asked for, saw and had filmed is the one they want. What they only noted in the review is put right first.
+      const theirs = (p, s, state) => p.review?.[s.id]?.state === state && p.review[s.id].by !== 'autopilot';
+      change(id, (p) => { for (const s of p.scenes) if (theirs(p, s, 'again') && !currentClip(p, s)) noted(p, s, { state: 'kept' }); });
+      if (toFix(projectOf(me)).some((s) => theirs(projectOf(me), s, 'wrong'))) await me.run(id, { kind: 'fix' });
+    }
     await me.run(id, { kind: 'video' });
-    const [made] = projectOf(me).exports;
-    if (!made?.film) throw new Error('No finished video came out of it.');
+    const made = projectOf(me).exports.find((x) => x.film && !x.preview);
+    if (!made) throw new Error('No finished video came out of it.');
     return { file: made.file, seconds: made.durationSec, warnings: made.warnings ?? [] };
   },
 };

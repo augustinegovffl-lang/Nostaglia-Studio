@@ -22,7 +22,8 @@ const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 // ---------- Kinds of jobs ----------
 // { name, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
 //   says   what stands on the page while it does this           does   the work. What it gives is kept, and later steps can read it
-//   asks   a question for the person, in Copilot mode only      back   the step it goes back to after a no
+//   asks   a question for the person, in Copilot mode only. It may do some work first, so that there is something to look at
+//   back   the step it goes back to after a no, or a function that says which: back(gave), with what the earlier steps gave
 //   skip   whether this job doesn't need the step
 const kinds = {};
 export const register = (kind, about) => { kinds[kind] = about; };
@@ -269,7 +270,10 @@ function handsOf(me, step) {
     // How often a step was done again, because a person or a later step wanted that, and what should be different.
     turns: (name = step.id) => turnsOf(me.id, name),
     // by: 'person' or 'step', when only one of the two counts.
-    wishes: (name = step.id, by = null) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name && (!by || w.by === by)).map((w) => w.text),
+    wishes: (name = step.id, by = null) => (jobOf(me.id).wants.wishes ?? []).filter((w) => w.step === name && w.text && (!by || w.by === by)).map((w) => w.text),
+    // The no of a person that this step is done again for: { text, scenes }, or null. Once it was heard it doesn't count a second time.
+    sentBack: () => (jobOf(me.id).wants.wishes ?? []).findLast((w) => w.step === step.id && w.by === 'person' && !w.heard) ?? null,
+    heard() { const { wants } = jobOf(me.id); edit('jobs', me.id, { wants: { ...wants, wishes: (wants.wishes ?? []).map((w) => (w.step === step.id ? { ...w, heard: true } : w)) } }); },
     // Has a video worked on. Somebody else may still be busy with it.
     async run(projectId, job) {
       while (activeRun(projectId)) { check(); await new Promise((r) => { setTimeout(r, Math.min(400, every())); }); }
@@ -279,6 +283,8 @@ function handsOf(me, step) {
     // Has one of the AI models think, or something else that needs the whole Mac, outside of a video.
     think: (title, work, more) => { check(); return orHalt(takeTurn({ title, auto: me.id, limits: limits(), ...more }, work)); },
     // Goes back to an earlier step, with a reason for it. No step is done more often than anything else that this Mac makes, see tries.js.
+    // Whether this job may ask a paid service: 'claude' or 'voice'.
+    may: (service) => limitsFor(jobOf(me.id)?.wants).but.includes(service),
     canGoBack: (name) => turnsOf(me.id, name) + 1 < TRIES,
     back(name, wish) { throw new Back(name, wish); },
     pause: (text) => { throw new Halt('paused', text); },
@@ -343,25 +349,28 @@ export function jobFirst(id) {
   edit('jobs', job.id, { place: one('SELECT min(place) - 1 AS place FROM jobs').place, later: null });
   soon();
 }
-// The answer to what a job asks. words: what should be different, after a no.
-export function answer(id, { yes, words = '', pick = null }) {
+// The answer to what a job asks. words: what should be different, after a no. scenes: which ones that is about, or none for all of them.
+export function answer(id, { yes, words = '', pick = null, scenes = [] }) {
   const job = needJob(id);
   const step = kinds[job.kind]?.steps.find((s) => s.id === job.step);
   if (job.state !== 'asking' || !step?.asks) throw fail('This job doesn\'t wait for an answer.', 409);
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
   if (yes === true) setStep(job.id, step.id, { state: 'done', gave: { yes: true, by: 'person', words: said, pick }, ended: now() });
-  else sendBack(job, step.back ?? step.id, said, 'person');
+  else {
+    const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
+    sendBack(job, back ?? step.id, said, 'person', { scenes });
+  }
   note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
 const turnsOf = (id, name) => jobOf(id)?.wants.turns?.[name] ?? 0;
 // Everything from this step on is done again.
-function sendBack(job, name, wish, by) {
+function sendBack(job, name, wish, by, more = null) {
   const { steps } = kinds[job.kind];
   const from = steps.findIndex((s) => s.id === name);
   together(() => {
-    const wants = { ...job.wants, turns: { ...job.wants.turns, [name]: turnsOf(job.id, name) + 1 }, wishes: [...(job.wants.wishes ?? []), ...(wish ? [{ step: name, text: wish, by }] : [])] };
+    const wants = { ...job.wants, turns: { ...job.wants.turns, [name]: turnsOf(job.id, name) + 1 }, wishes: [...(job.wants.wishes ?? []), ...(wish || more ? [{ step: name, text: wish, by, ...more }] : [])] };
     edit('jobs', job.id, { wants });
     for (const step of steps.slice(from)) if (stepOf(job.id, step.id)) setStep(job.id, step.id, { state: 'waiting', gave: null, tries: 0, error: null, ended: null });
   });

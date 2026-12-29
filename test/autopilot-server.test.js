@@ -78,10 +78,38 @@ test('Copilot asks after the idea, the story and the pictures, a no sends it bac
   now = await until(asks('story-ok'));
   assert.ok(now.events.some((e) => e.text.includes('Let the flag fall over')));
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true });
+  // The pictures come with a quick preview: the voice and the words over them, and nothing filmed.
   now = await until(asks('pictures-ok'));
-  assert.ok(now.jobs[0].asks.pictures.every((p) => p.url));
+  const film = async (url) => { const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`); return [res.status, res.headers.get('content-type')]; };
+  const saw = now.jobs[0].asks;
+  assert.deepEqual([saw.pictures.length, saw.pictures.every((p) => p.url && p.id), await film(saw.preview)], [2, true, [200, 'video/mp4']]);
+  assert.match(saw.text, /quick preview.*Nothing is filmed yet.*Shall it be filmed\?/);
+  const shots = async () => { const p = await call('GET', `/projects/${id}`); return p.scenes.map((s) => [p.shots[s.id].picture, !!p.shots[s.id].clip]); };
+  const painted = await shots();
+  assert.ok(painted.every(([url, clip]) => url && !clip));
+  // One of them is wrong. Only that one is painted again, with other words, and it is shown again in a new preview.
+  const [one, two] = saw.pictures.map((p) => p.id);
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, words: 'He should hold a red balloon', scenes: [one] });
+  await until((n) => n.jobs[0]?.asks?.step !== 'pictures-ok');
+  now = await until(asks('pictures-ok'));
+  const next = await shots();
+  assert.deepEqual([next[0][0] === painted[0][0], next[1][0] === painted[1][0], now.jobs[0].asks.preview === saw.preview], [false, true, false]);
+  const { scenes, review } = await call('GET', `/projects/${id}`);
+  assert.match(scenes[0].visual, /red balloon/);
+  assert.ok(!scenes[1].visual.includes('balloon'));
+  assert.equal(review.scenes.find((s) => s.id === one).state, 'again');
+  // Without words it is one more try with the same ones.
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, words: '', scenes: [two] });
+  await until((n) => n.jobs[0]?.asks?.step !== 'pictures-ok');
+  now = await until(asks('pictures-ok'));
+  const last = await shots();
+  assert.deepEqual([last[0][0] === next[0][0], last[1][0] === next[1][0]], [true, false]);
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true });
   now = await until((n) => n.done.length);
+  // What was filmed is exactly what somebody said yes to, and the two pictures that they had asked for are written down as the right ones.
+  assert.deepEqual((await shots()).map(([url, clip]) => [url, clip]), last.map(([url]) => [url, true]));
+  const right = (await call('GET', '/record?kind=picture&verdict=kept')).found;
+  assert.deepEqual(right.map((x) => [x.n, x.prompt.includes('red balloon')]), [[2, false], [1, true]]);
   await call('PUT', '/autopilot/on', { on: false });
   await quiet();
   assert.deepEqual([now.done[0].state, now.done[0].project], ['done', id]);

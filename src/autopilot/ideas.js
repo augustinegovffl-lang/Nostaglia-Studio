@@ -83,7 +83,8 @@ export const OWN_IDEAS = {
 };
 
 // What pulls people into a video of this kind, what one sentence has to say, and what it must not do. given: with words that the app has drawn
-// (sparks.js). free: without them, because somebody asked for something of their own.
+// (sparks.js). free: without them, because somebody asked for something of their own. two: in two sentences. Asked for one, Gemma left out
+// what this person has to do now, in five of six ideas, and then it is a picture and no story.
 const SAYS = {
   cartoon: {
     film: 'You think up very short vertical videos, as cartoons. In each of them somebody has a job or a task today that is almost impossible for them, because of what they are. People stay and watch because they want to see how this one manages it all the same.',
@@ -93,8 +94,8 @@ const SAYS = {
   },
   cinematic: {
     film: 'You think up very short vertical videos, as quiet little films. In each of them an object is somewhere where it can\'t be, or comes back when it should be long gone. People stay and watch because they want to know why. It could really happen, or nearly.',
-    given: 'You get a list, each time with an object and a place. For each of them write one sentence', free: 'Each sentence is about another object in another place. It says',
-    says: 'who finds or brings the object there, what about it can\'t be true, and what this person has to do now.', rules: [],
+    given: 'You get a list, each time with an object and a place. For each of them write two short sentences', free: 'Each idea is about another object in another place, and has two short sentences:',
+    says: 'the first says who finds or brings the object there, and what about it can\'t be true. The second says what this person has to do now, and until when.', rules: [], two: true,
   },
   pov: {
     film: 'You think up very short vertical videos in which somebody remembers their childhood, as "I", "my" or "we". People stay and listen because it sounds as if it had really happened, and because one day everything was different.',
@@ -109,16 +110,17 @@ const SAYS = {
 };
 // The real Gemma goes on with whatever it reads last. So what it is asked to do always comes behind the list.
 export function ideasPrompt(mode, { count = 6, wish = '', given = null } = {}) {
-  const { film, given: from, free, says, rules } = SAYS[mode] ?? SAYS.cartoon;
+  const { film, given: from, free, says, rules, two = false } = SAYS[mode] ?? SAYS.cartoon;
+  const each = two ? 'two sentences on one line' : 'one sentence';
   return {
     max_tokens: 60 + count * 60, temp: 0.9,
     system: `${film}
 
 ${given ? `${from}${/ says$/.test(from) ? '' : ':'}` : free} ${says}
-${[...rules, 'One plain sentence for each, with at most 26 words, in simple words.', 'Say exact, small things that a camera can show. Never write about feelings, lessons, friendship or dreams.',
+${[...rules, two ? 'Two plain sentences for each, together with at most 30 words, in simple words.' : 'One plain sentence for each, with at most 26 words, in simple words.', 'Say exact, small things that a camera can show. Never write about feelings, lessons, friendship or dreams.',
     'Everything is your own invention. No famous people, nobody from films, shows or games, and no brands.', 'Give nobody a name.'].map((r) => `- ${r}`).join('\n')}`,
-    user: given ? `The list:\n${given.map((g, i) => `${i + 1}. ${g}`).join('\n')}\n\nNow write one sentence for each of these, numbered from 1 to ${given.length}, and nothing else.`
-      : `${wish ? `The person who will watch them asked for this: ${wish}\n\n` : ''}Now write ${count} sentences, numbered from 1 to ${count}, and nothing else.`,
+    user: given ? `The list:\n${given.map((g, i) => `${i + 1}. ${g}`).join('\n')}\n\nNow write ${each} for each of these, numbered from 1 to ${given.length}, and nothing else.`
+      : `${wish ? `The person who will watch them asked for this: ${wish}\nEvery idea has to fit this wish, and names one exact thing that shows it.\n\n` : ''}Now write ${count} ideas, ${each} each, numbered from 1 to ${count}, and nothing else.`,
   };
 }
 

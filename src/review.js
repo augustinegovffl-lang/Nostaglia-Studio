@@ -33,6 +33,7 @@ import { pulseOf } from './takes.js';
 import { episodeView, lineNow } from './town-episode.js';
 import { filesNow, madeOf, sameFiles, whatChanged, whyGone } from './versions.js';
 import { FFMPEG, run } from './video.js';
+import { isEleven, voiceNow } from './voices.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const now = () => new Date().toISOString();
@@ -48,7 +49,10 @@ export function stateOf(project, scene) {
   return { state: said?.state ?? 'open', made, files };
 }
 // The scenes that the app makes again when somebody presses "Fix". One that used up its tries waits for a person instead.
-export const toFix = (project) => project.scenes.filter((s) => project.review?.[s.id]?.state === 'wrong' && !isStuck(project.review[s.id]));
+// free: nothing may be spent. Then a line of a voice that takes credits waits as well: only a free voice could say it once more, and that
+// one would speak in the whole video from then on.
+export const toFix = (project, { free = false } = {}) => project.scenes.filter((s) => project.review?.[s.id]?.state === 'wrong' && !isStuck(project.review[s.id])
+  && !(free && project.review[s.id].mistakes?.includes('voice') && isEleven(voiceNow(project))));
 
 // What can be wrong with a scene of this video, as far as the app can put it right.
 export const canBeWrong = (project, scene) => mistakesFor({

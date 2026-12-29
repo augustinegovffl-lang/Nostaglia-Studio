@@ -478,8 +478,9 @@ async function waitsForYes(run) {
 async function fix(run) {
   const noted = (p, id) => p.scenes.some((s) => s.id === id) && p.review?.[id]?.state === 'wrong'; // or somebody changed their mind meanwhile
   const look = (id) => { const project = store.getProject(run.projectId); return noted(project, id) ? { project, scene: project.scenes[position(project, id)], said: project.review[id] } : null; };
-  const ids = toFix(store.getProject(run.projectId)).map((s) => s.id);
-  const left = () => { const p = store.getProject(run.projectId); return toFix(p).flatMap((s) => todoOf(p, s)).length; };
+  const which = { free: freeBecause('voice') !== null };
+  const ids = toFix(store.getProject(run.projectId), which).map((s) => s.id);
+  const left = () => { const p = store.getProject(run.projectId); return toFix(p, which).flatMap((s) => todoOf(p, s)).length; };
   const all = left();
   const tell = () => { [run.total, run.done] = [all, Math.max(0, all - left())]; run.secondsLeft = fixSeconds(store.getProject(run.projectId)); run.estimatedAt = Date.now(); };
   const stoppable = (stop) => { run.kill = stop; };
@@ -2013,12 +2014,12 @@ const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
 // What can be measured in the finished file, see src/checks.js. Nothing it finds keeps a video from being finished, and nothing it doesn't
 // find makes one good. cuts: when the picture is supposed to change, or null when nobody knows. painted: nothing in it is filmed yet, so
 // of course it stands still.
-async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted }) {
+async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted, drawn }) {
   run.step = 'Checking the finished video';
   try {
     const seen = await measure(file, { cuts: cuts ?? [] });
     if (!cuts) seen.jumps = [];
-    return { problems: filmProblems(seen, { size, speaks, alone }).filter((p) => !(painted && p.what === 'frozen')), cuts: seen.cuts.length, loudness: seen.sound?.loudness ?? null };
+    return { problems: filmProblems(seen, { size, speaks, alone, drawn }).filter((p) => !(painted && p.what === 'frozen')), cuts: seen.cuts.length, loudness: seen.sound?.loudness ?? null };
   } catch (err) {
     console.error(err);
     return undefined;
@@ -2027,7 +2028,8 @@ async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted 
 // take: how many parts a film in one take is made of. meeting: which take of a meeting it is. starts, begins: when each scene begins; begins is for the town, whose lines are
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time.
 async function addFilm(run, { take, meeting, starts, begins, cuts, speaks = false, alone = false, voice, file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
-  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, painted: preview && !isFilm(store.getProject(run.projectId).options) });
+  const drawn = isFilm(store.getProject(run.projectId).options);
+  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, painted: preview && !drawn });
   if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
   change(run, (p) => {
     // A preview is only there to be judged, so the newest one is enough.
