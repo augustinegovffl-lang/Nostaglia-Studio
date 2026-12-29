@@ -120,6 +120,7 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
     const alone = m.way === 'stage'; // the 3D film with the pictures on it, without the video AI
     const turn = (id) => safely(async () => { await send({ way: id }); await work('film'); });
     const link = (textContent, id) => el('button', { type: 'button', class: 'text', textContent, disabled: !able, onclick: turn(id) });
+    const withAI = (props = {}) => el('button', { type: 'button', textContent: 'Film it with the video AI', disabled: !able, onclick: turn('real'), ...props });
     const fetches = (w) => (w.have ? '' : ` The first time, the app fetches the free add-on that you allowed (${w.megabytes} MB).`);
     const time = m.minutes.film ? `${capital(minutes(m.minutes.film))}.` : 'The first time on this Mac nobody knows exactly how long it takes. My guess is 15 to 25 minutes.';
     const painting = paints ? run()?.workingOn?.sceneId ?? null : null;
@@ -152,7 +153,8 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
         say(`This is how it will look. ${m.moving ? 'Below them you see them in motion, as a first look. ' : ''}If one isn't right, press "Paint it again" below it.`),
         ...pictures(),
         row(film(main)), status, hint(`${time}${fetches(way)} Leave the Mac on, and close other big apps.`),
-        !alone && m.moving && !m.begun && el('p', { class: 'hint' }, ['Can\'t wait? ', link('Get the first look with sound', 'stage'), ' in about two minutes, without the video AI. You can film it afterwards.']),
+        alone ? el('p', { class: 'hint' }, ['This makes the first look with sound, without the video AI. Or ', link('film it with the video AI', 'real'), ' right away.'])
+          : m.moving && !m.begun && el('p', { class: 'hint' }, ['Can\'t wait? ', link('Get the first look with sound', 'stage'), ' in about two minutes, without the video AI. You can film it afterwards.']),
       ],
       beside: [voices(m, able)],
     };
@@ -161,10 +163,10 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
       beside: [
         head('Your first 8 seconds'),
         say('Look at them with sound. Does it feel as if you were there?'),
-        row(el('a', { class: 'button primary big', href: m.take.url, download: fileName(', first 8 seconds'), textContent: 'Save these 8 seconds' }), alone && m.take.same ? el('button', { type: 'button', class: 'primary', textContent: 'Film it with the video AI', disabled: !able, onclick: turn('real') }) : film(m.take.same ? {} : { class: 'primary' })),
+        row(el('a', { class: 'button primary big', href: m.take.url, download: fileName(', first 8 seconds'), textContent: 'Save these 8 seconds' }), alone && m.take.same ? withAI({ class: 'primary' }) : film(m.take.same ? {} : { class: 'primary' }), alone && !m.take.same ? withAI() : null),
         through(m.takes, m.take.id, 'film', able, (id) => send({ take: id })),
         status,
-        !m.take.same ? say('Your pictures are newer than this film. Film it again to see them in it.') : tired && !alone && say(`It was filmed ${m.tries} times in this way. I would try the other one now.`),
+        !m.take.same ? say(`Your pictures are newer than this film. ${alone ? 'Make' : 'Film'} it again to see them in it.`) : tired && !alone && say(`It was filmed ${m.tries} times in this way. I would try the other one now.`),
         alone
           ? hint(`This is your pictures on the moving 3D film, without the video AI. The video AI goes over it and makes hands, face and grass more real. ${time}${fetches(other)}`)
           : el('p', { class: 'hint' }, [`${time} There is another way, in which the AI follows ${other.title} instead of ${way.title}.${fetches(other)} `, link('Film it that way', other.id),
