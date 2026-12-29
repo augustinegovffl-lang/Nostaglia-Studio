@@ -54,7 +54,7 @@ async function drawAll({ signal }) {
 const openPage = () => { const gone = new AbortController(); page = { gone, over: drawAll(gone).catch((err) => { if (err.name !== 'AbortError') throw err; }) }; };
 const closePage = async () => { page.gone.abort(); await page.over; await call('POST', '/api/draw/left?page=p', {}); };
 openPage();
-test.after(async () => { await closePage(); server.close(); });
+test.after(async () => { await closePage(); server.close(); server.closeAllConnections(); }); // also one on which the page never asked anything
 const until = async (what) => {
   for (const end = Date.now() + 240000; ;) {
     const now = await call('GET', '/api/autopilot');

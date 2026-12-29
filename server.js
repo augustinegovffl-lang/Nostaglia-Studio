@@ -46,7 +46,7 @@ import { PICTURE } from './src/comfy.js';
 import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, forgetPart, setPartPrompt } from './src/plan.js';
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
-import { drawingFailed, nextDrawing, pageAsks, pageLeft, takeFrames } from './src/draw.js';
+import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
 import { begin, end, inShort } from './src/autopilot/index.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { heardVerdict } from './src/autopilot/feedback.js';
@@ -255,7 +255,6 @@ async function handle(req, res) {
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
 
-    if (a === 'status') pageAsks();
     if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere(), pilot: inShort() });
     // The Autopilot and the AI Lab, see src/autopilot/routes.js.
     if (a === 'autopilot' || a === 'lab') {
@@ -850,6 +849,8 @@ export function createServer() {
   // A connection to the page is usually closed after five quiet seconds. When the computer is so busy that this happens late, a press on a
   // button meets a door that is just closing, and fails. Nobody else talks to this app, so its door stays open.
   server.keepAliveTimeout = 600000;
+  const { close } = server;
+  server.close = (...rest) => { server.keepAliveTimeout = 1; return close.apply(server, rest); }; // and once it is closed, nothing keeps it open
   return server;
 }
 

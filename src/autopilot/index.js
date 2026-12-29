@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claudeStatus } from '../claude.js';
+import { pageAsks } from '../draw.js';
 import { canPerform, elevenStatus } from '../elevenlabs.js';
 import { limitsOf, RULES } from '../inspect/index.js';
 import { BANDS } from '../inspect/score.js';
@@ -143,8 +144,9 @@ export async function describeAutopilot() {
     budget: { dollars: spent.dollars, most: now.claude ? now.dollars : 0, credits: Math.round(spent.credits), plan: eleven.credits, claude: { ready: claude.hasKey, each: claude.usualUsd, most: claude.mostUsd }, voice: planVoice(), onlyHere: claude.onlyHere },
   };
 }
-// The few words about it that stand beside the list of videos, asked for every two seconds.
+// The few words about it that stand beside the list of videos. Every open page asks for them every two seconds, so the app knows that it is open.
 export function inShort() {
+  pageAsks();
   if (!canRemember() || !isThere()) return null;
   const { on, emergency, working } = engine.describeEngine();
   const waits = one("SELECT count(*) AS n FROM jobs WHERE state = 'asking'").n + one("SELECT count(*) AS n FROM experiments WHERE state = 'done' AND mine IS NULL AND at >= ?", new Date(Date.now() - 14 * DAY).toISOString()).n;
