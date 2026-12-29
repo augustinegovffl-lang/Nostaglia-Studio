@@ -272,7 +272,8 @@ src/direct.js        The scene editor: prompts for acting and camera, and when t
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
 src/alone.js         The "Only on this Mac" switch
 src/encounter/       The meeting in gaming nostalgia: its story, the words for the models, colours, filming and sound
-public/encounter/    The 3D stage for it: a walking body, hands, land, car and character, and the memory of what is where
+public/encounter/    The 3D stage for it: a walking body, hands, land, car and character, the memory of what is where, and the paintings
+                     laid onto all that
 src/one-take.js      Gaming nostalgia in one take: films it part by part out of one picture, and joins what is there
 src/one-take-story.js What happens in each part, and how the video model and the picture model are told
 src/key-pictures.js  Paints the picture that each part ends on, and keeps from it only what should be new

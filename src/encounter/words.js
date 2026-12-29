@@ -56,7 +56,8 @@ const LAYOUT = 'Image 1 is a rough 3D layout of a film frame, seen through the e
 // No word about the sun. "The sun itself stays outside the picture, far to the right" put it there, as a yellow disc on the hill, and in no
 // other picture. The clouds are named, or they go.
 const EVENING = 'It is a late evening under a deep red sky, with long, torn clouds in crimson and orange, exactly where they are in image 1. Low, warm orange light falls in from the right side and rolls over everything it touches, and the shadows are long and soft, exactly as bright or dark as in image 1.';
-const LOW_SUN = 'The last warm light of the evening comes in low from the right, glows in the tips of the grass and on the hand, and the shadows are long and soft, exactly as bright or dark as in image 1.';
+// For a look at the ground: the same light, word for word, but no sky, or a red blot comes into a corner. Without the word orange the earth became grey.
+const LOW_SUN = 'Low, warm orange light falls in from the right side and rolls over everything it touches, over the grass, the earth and the hand, and the shadows are long and soft, exactly as bright or dark as in image 1.';
 // Without a number: "five fingers" gave a hand from the side one more than there is to be seen.
 const HAND = 'a real, photographed human hand with fine pores, thin veins, small folds over the knuckles and short nails';
 const SWINGING = `${HAND}, relaxed and empty, the thumb and the index finger in front and the others half hidden behind them, every finger exactly where it is in image 1`;
@@ -107,7 +108,7 @@ export function paintWords(project, me, id, { shown = false, note = '' } = {}) {
     see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paintOf(me), `${WINDSCREEN} A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
     walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${SWINGING}. Further away stands ${car}.`, paintOf(me),
       `${capital(fromAfar(project, me))} sits in it at the wheel, seen from the side exactly as in image 1, with ${me.his} head bowed.`, EVENING, one, wish, CLEAN],
-    glance: () => [LAYOUT, `Somebody walks and looks down at his own feet. The narrow footpath is real, dry, trodden earth with small stones, and beside it stands real, dry evening grass, every blade sharp. At the left edge the walker's own left hand swings forward: ${SWINGING}. At the bottom the walker's own right leg in blue jeans with a real dark canvas shoe with white laces and a white rubber toe steps on the path. The picture shows only the ground.`, LOW_SUN, wish, CLEAN],
+    glance: () => [LAYOUT, `Somebody walks and looks down at his own feet. The narrow footpath is real, dry, trodden earth with small stones, and beside it stands real, dry evening grass, every blade sharp. At the left edge the walker's own left hand swings forward: ${SWINGING}. At the bottom the walker's own right leg in blue jeans with a real dark canvas shoe with white laces and a white rubber toe steps on the path, and at the bottom left the knee of the other leg, in the same blue jeans, just comes into view. The picture shows only the ground.`, LOW_SUN, wish, CLEAN],
   };
   return words[id]().filter(Boolean).join(' ');
 }
