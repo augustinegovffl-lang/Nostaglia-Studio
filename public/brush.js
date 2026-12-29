@@ -22,8 +22,9 @@ export function brushWindow({ title, says, before, now = null, steps = 0, words 
   const ring = el('i', { class: 'brush-ring', hidden: true });
   const stage = el('div', { class: 'brush-stage see-through' }, [picture, paint, ring]);
   const holder = el('div', { class: 'brush-holder' }, [stage]);
-  const line = el('p', { class: 'hint', role: 'status', textContent: says });
-  const problem = el('p', { class: 'warn', role: 'alert', hidden: true });
+  // Both lie over the picture, so that it never moves while somebody paints.
+  const state = el('p', { class: 'brush-says', role: 'status', hidden: true });
+  const problem = el('p', { class: 'brush-says warn', role: 'alert', hidden: true });
   const tools = Object.fromEntries(['keep', 'away'].map((key) => [key, el('button', { type: 'button', class: `brush-tool ${key}`, onclick: () => { what = key; mark(); } }, [el('i'), el('span', { textContent: names[key] })])]));
   const undo = el('button', { type: 'button', textContent: 'One step back', onclick: () => step(back) });
   const done = el('button', { type: 'button', class: 'primary', textContent: 'Done', onclick: () => dialog.close() });
@@ -31,11 +32,11 @@ export function brushWindow({ title, says, before, now = null, steps = 0, words 
   const further = el('button', { type: 'button', textContent: 'Further away', onclick: () => scale(zoom / 1.6) });
   dialog.append(
     el('div', { class: 'between' }, [el('h2', { textContent: title }), el('div', { class: 'row tight' }, [undo, done])]),
-    line, problem,
+    el('p', { class: 'hint', textContent: says }),
     el('div', { class: 'row' }, [tools.keep, tools.away,
       el('label', { class: 'brush-size' }, ['Brush', el('input', { type: 'range', min: 0.004, max: 0.16, step: 0.002, value: size, 'aria-label': 'How large the brush is', oninput: (e) => { size = Number(e.target.value); } })]),
       closer, further]),
-    holder,
+    el('div', { class: 'brush-area' }, [holder, state, problem]),
   );
   document.body.append(dialog);
 
@@ -78,7 +79,7 @@ export function brushWindow({ title, says, before, now = null, steps = 0, words 
     busy = true;
     problem.hidden = true;
     mark();
-    try { await take(await fn()); line.textContent = says; } catch (err) { problem.textContent = err.message; problem.hidden = false; } finally { busy = false; then(); mark(); }
+    try { await take(await fn()); } catch (err) { problem.textContent = err.message; problem.hidden = false; } finally { busy = false; state.hidden = true; then(); mark(); }
   }
 
   // ---------- Painting ----------
@@ -130,7 +131,8 @@ export function brushWindow({ title, says, before, now = null, steps = 0, words 
     if (!key) return;
     waiting.sent = { layer: waiting[key] };
     waiting[key] = null;
-    line.textContent = 'Looking for the edge';
+    state.textContent = 'Looking for the edge';
+    state.hidden = false;
     step(async () => {
       const bytes = await new Promise((ok) => { waiting.sent.layer.toBlob(ok, 'image/png'); });
       return send(key, bytes);
