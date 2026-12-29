@@ -51,10 +51,11 @@ import { bringAddon, megabytes } from './encounter/addons.js';
 import { checkMeeting, filmMeeting, missingPictures, paintMeeting, SIZES, soundMeeting } from './encounter/film.js';
 import { onlyWords } from './encounter/sound.js';
 import { piecesOf } from './encounter/story.js';
-import { onlyHere } from './alone.js';
+import { freeBecause, onlyHere, withLimits } from './alone.js';
 import { corrected, made as writeDown, modeIn, toldTo } from './record.js';
 
 class Stopped extends Error {}
+class MadeRoom extends Error {}
 
 // preview: a small, quick version of the whole video, for the film look only. take: one part of a film in one take, see src/one-take.js,
 // whose id comes as sceneId. fix: everything that somebody noted in the review, and then the video once more. sheet: the clean picture of
@@ -66,6 +67,15 @@ let working = false;
 
 const active = (r) => r.status === 'queued' || r.status === 'running';
 export const activeRun = (projectId) => runs.find((r) => r.projectId === projectId && active(r));
+
+// auto: which job of the Autopilot this belongs to, see src/autopilot. A person always comes first: such a run makes room for whatever
+// somebody starts, as soon as the picture or the clip that is being made is finished, and goes on afterwards. limits: what may be spent on
+// it, see alone.js. over: called once, when nothing more happens with it.
+const newRun = (what) => {
+  let over;
+  const waits = new Promise((resolve) => { over = resolve; });
+  return { sceneId: null, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null, workingOn: null, stopping: false, kill: null, auto: null, limits: null, rests: false, waits, over, ...what };
+};
 
 // ---------- The line survives closing the app ----------
 // Everything that waits or runs is kept in a file. After opening the app again it is not started by itself, because that can take the
@@ -80,7 +90,7 @@ function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, c
   return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, instruction, tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
 function keepLine() {
-  if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping).map(stillToDo).filter(Boolean)]);
+  if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping && !r.auto && r.projectId).map(stillToDo).filter(Boolean)]);
 }
 // Called when the app starts.
 export function openLine() {
@@ -120,11 +130,11 @@ export function putFirst(projectId) {
 // tries: how many versions to make of every missing picture. again: the file of a picture or clip to make once more,
 // from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
 // compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
-// follow by itself.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false }) {
+// follow by itself. With 'look': only the pictures, before they are filmed.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, auto = null, limits = null }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
-  if (activeRun(projectId)) throw Object.assign(new Error('This video is already being worked on.'), { status: 409 });
+  if (activeRun(projectId)) throw Object.assign(new Error(activeRun(projectId).auto && !auto ? 'The Autopilot is working on this video right now. Wait until it is done with it, or pause that job on the Autopilot page.' : 'This video is already being worked on.'), { status: 409 });
   const project = store.getProject(projectId);
   if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
   if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
@@ -134,7 +144,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (kind === 'take') checkTake(project, sceneId);
   if (kind === 'meeting') checkMeeting(project, sceneId);
   if (kind === 'look' && !canLook()) throw Object.assign(new Error('The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
-  if (kind === 'look' && !unseen(project).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
+  if (kind === 'look' && !unseen(project, { pictures: only === true }).length) throw Object.assign(new Error('Gemma has seen every scene already.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
   if (kind === 'sheet' && !isDrawnHere(needAsset(project, sceneId))) throw Object.assign(new Error('This is your own picture, so the app doesn\'t draw it.'), { status: 400 });
   if (!isFilm(project.options)) {
@@ -143,10 +153,10 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   }
   if (again !== null && !recipeOf(project, kind, sceneId, again)) throw Object.assign(new Error('How that one was made was not saved.'), { status: 404 });
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
-  const run = {
-    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null,
-    instruction: String(instruction).trim().slice(0, 500), workingOn: null, stopping: false, kill: null,
-  };
+  const run = newRun({
+    projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true,
+    instruction: String(instruction).trim().slice(0, 500), auto, limits,
+  });
   left = left.filter((job) => job.projectId !== projectId);
   runs.push(run);
   keepLine();
@@ -154,21 +164,55 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   return publicRun(run);
 }
 
+// Something heavy that belongs to no video, such as Gemma thinking up ideas. It waits in the same line as everything else, so two AI
+// models are never in the memory together. work(run, letBy) does it, and what that gives is what this gives. alone: whether it needs all
+// of the memory. letBy() makes room for a person, and then work starts once more from its beginning.
+export async function takeTurn({ title, auto = null, limits = null, alone = true }, work) {
+  const run = newRun({ projectId: null, kind: 'think', title, auto, limits, alone, work });
+  runs.push(run);
+  next();
+  await run.waits;
+  return outcome(run);
+}
+// Has a video worked on, and waits until that is over. For the Autopilot.
+export async function runFor(projectId, job) {
+  startRun(projectId, job);
+  const run = activeRun(projectId);
+  await run.waits;
+  return outcome(run);
+}
+function outcome(run) {
+  if (run.status === 'failed') throw Object.assign(new Error(run.error), { failed: true, ...(run.final && { final: true }), ...(run.noPage && { page: true }) }); // final: trying it again would not help. page: it goes on when the app is open in a browser again
+  if (run.status === 'stopped') throw Object.assign(new Error('It was stopped.'), { stopped: true });
+  return run.gave;
+}
+
 export function stopRun(projectId) {
   const run = activeRun(projectId);
-  if (!run) return;
+  if (run) stopThis(run);
+}
+function stopThis(run) {
   run.stopping = true;
-  if (run.status === 'queued') run.status = 'stopped';
-  else {
+  if (run.status === 'queued') {
+    run.status = 'stopped';
+    run.over();
+    if (!run.projectId) runs.splice(runs.indexOf(run), 1);
+  } else {
     run.step = 'Stopping';
     run.kill?.();
   }
   keepLine();
 }
-
 export function stopAll() {
-  for (const run of runs) stopRun(run.projectId);
+  for (const run of runs.filter(active)) stopThis(run);
   stepAside();
+}
+// The Autopilot is told to stop. Now: right away, and what is being made is lost. Otherwise after the picture or clip that is being made.
+export function restAuto({ atOnce = false } = {}) {
+  for (const run of runs.filter((r) => r.auto && active(r))) {
+    if (atOnce || run.status === 'queued' || !run.projectId) stopThis(run);
+    else Object.assign(run, { rests: true });
+  }
 }
 
 export function publicRun(run) {
@@ -177,13 +221,13 @@ export function publicRun(run) {
   // Count down between updates, but never promise that it's over.
   const passed = run.estimatedAt ? (Date.now() - run.estimatedAt) / 1000 : 0;
   const secondsLeft = run.secondsLeft === null ? null : Math.max(5, Math.round(run.secondsLeft - passed));
-  return { projectId, kind, sceneId, status, step, done, total, error, workingOn, secondsLeft, ...(run.draws && { draws: true }) };
+  return { projectId, kind, sceneId, status, step, done, total, error, workingOn, secondsLeft, ...(run.draws && { draws: true }), ...(run.auto && { auto: true }) };
 }
-export const listRuns = () => runs.map((run) => ({ ...publicRun(run), title: store.getProject(run.projectId)?.title }));
+export const listRuns = () => runs.map((run) => ({ ...publicRun(run), title: run.projectId ? store.getProject(run.projectId)?.title : run.title }));
 
 async function next() {
   if (working) return;
-  const run = runs.find((r) => r.status === 'queued');
+  const run = runs.find((r) => r.status === 'queued' && !r.auto) ?? runs.find((r) => r.status === 'queued');
   if (!run) {
     keepAwake(false);
     return lookSoon();
@@ -193,23 +237,38 @@ async function next() {
   run.status = 'running';
   try {
     await stepAside();
-    await perform(run);
+    run.gave = await withLimits(run.limits, () => (run.projectId ? perform : think)(run));
     run.status = run.stopping ? 'stopped' : 'done';
-    if (run.status === 'done' && run.kind === 'video' && !toSee.includes(run.projectId)) toSee.push(run.projectId);
+    // The Autopilot has its videos looked at itself, see src/inspect.
+    if (run.status === 'done' && run.kind === 'video' && !run.auto && !toSee.includes(run.projectId)) toSee.push(run.projectId);
   } catch (err) {
-    run.status = run.stopping || err instanceof Stopped ? 'stopped' : 'failed';
+    run.status = run.stopping || err instanceof Stopped ? 'stopped' : err instanceof MadeRoom ? (run.rests ? 'stopped' : 'queued') : 'failed';
     if (run.status === 'failed') {
       console.error(err);
       run.error = err.message;
+      run.final = err.final === true;
+      run.noPage = err.page === true;
     }
   }
-  run.kill = null;
-  run.workingOn = null;
-  run.secondsLeft = null;
+  Object.assign(run, { kill: null, workingOn: null, secondsLeft: null, ...(run.status === 'queued' && { step: 'Goes on after your video', done: 0, total: 0 }) });
+  if (!active(run)) {
+    run.over();
+    if (!run.projectId) runs.splice(runs.indexOf(run), 1);
+  }
   keepLine();
   working = false;
   next();
 }
+async function think(run) {
+  run.step = run.title;
+  if (run.alone && ownsComfy()) await stopComfy();
+  return run.work(run, () => letBy(run));
+}
+// Called where nothing is lost, between two pictures or two clips.
+const letBy = (run) => {
+  check(run)();
+  if (run.auto && (run.rests || runs.some((r) => r.status === 'queued' && !r.auto))) throw new MadeRoom();
+};
 
 // ---------- Gemma looks by itself ----------
 // When a video is finished and nothing waits, Gemma goes through its scenes, see src/eyes.js. This is no work on the video: nobody has to
@@ -277,7 +336,7 @@ function change(run, edit) {
 async function perform(run) {
   const compare = ['picture', 'clip'].includes(run.kind) && !run.compare && !run.ask ? toCompare(run) : null;
   try {
-    await work(run);
+    return await work(run);
   } finally {
     compare?.();
   }
@@ -304,8 +363,8 @@ function toCompare({ projectId, sceneId }) {
 async function work(run) {
   if (run.kind === 'own') return dress(run);
   if (run.kind === 'write') {
-    await write(run);
-    if (!run.then) return;
+    const wrote = await write(run);
+    if (!run.then) return wrote;
     run.kind = run.then;
     keepLine();
   }
@@ -359,7 +418,7 @@ async function work(run) {
   const onlyFirst = run.kind === 'video' && firstPictureMissing(store.getProject(run.projectId));
   // Look again after every job, so text changed in the page along the way is picked up.
   while (run.kind !== 'join') {
-    check(run)();
+    letBy(run);
     if (run.kind === 'video' && !onlyFirst) await speak(run);
     const project = change(run, () => {});
     const stage = isStage(project.options);
@@ -425,7 +484,7 @@ async function fix(run) {
   const tell = () => { [run.total, run.done] = [all, Math.max(0, all - left())]; run.secondsLeft = fixSeconds(store.getProject(run.projectId)); run.estimatedAt = Date.now(); };
   const stoppable = (stop) => { run.kill = stop; };
   for (const id of ids) {
-    check(run)();
+    letBy(run);
     const { project, scene, said } = look(id) ?? {};
     if (!said || said.steps) continue;
     run.workingOn = { sceneId: id, what: 'picture' };
@@ -463,8 +522,9 @@ async function fix(run) {
     done(id, 'sheet');
   }
   // All pictures before the first clip, because the picture model and the video model don't fit into the memory together.
-  for (const id of ids) if (look(id)?.said.steps.includes('picture')) { await makePicture(run, id); done(id, 'picture'); }
+  for (const id of ids) if (look(id)?.said.steps.includes('picture')) { letBy(run); await makePicture(run, id); done(id, 'picture'); }
   for (const id of ids) {
+    letBy(run);
     const { project, scene, said } = look(id) ?? {};
     if (said?.steps.includes('clip')) {
       if (!isStill(project, scene)) {
@@ -597,7 +657,7 @@ async function write(run) {
     written = mine ? { title: '', people: options.people, scenes: sanitizeScenes(mine.scenes.slice(0, LIMITS.maxScenes).map((t, i) => ({ title: `Scene ${i + 1}`, visual: callHero(t, heroOf(project)?.name, nameIn), motion: callHero(t, heroOf(project)?.name, nameIn), follows: i > 0, mine: true }))) } : script && isFilm(options) ? linesOnly(script) : await writeShots({
       again: project.scenes.length > 0,
       id: project.id, idea, count, options, episode, script, uses, opening: !!project.opening, ...(setup && { brief: writerBrief(setup, options, assets) }), shape: newShape(project), first: !project.story,
-      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
+      people: assets.filter((a) => a.kind === 'character').map((a) => a.name), learned: [...(project.wishes ?? []), ...lessons(project), ...toldTo('story', modeIn(project))], careful: toldTo('scenes', modeIn(project)),
     }, { onStop: (stop) => { run.kill = stop; }, stopped: () => run.stopping, onStep: (step) => { if (!run.stopping) run.step = step; } });
     // It was written again when something was missing. Whatever is still wrong is said, and a story that is far too short isn't filmed.
     short = !script && written.found?.some((f) => f.short);
@@ -678,6 +738,8 @@ async function write(run) {
   });
   // A template or half a story is only a starting point, so don't spend an hour turning it into a video.
   if (short) run.then = null;
+  // For the Autopilot, which has it written again then: what is wrong with it.
+  return { short, faults: (written.found ?? []).filter((f) => f.short).map((f) => f.text), why: short ? reason : null };
 }
 
 // How the story of a video is built. Two videos of one kind in a row are not built alike, and somebody who asks for a new story gets one
@@ -780,7 +842,7 @@ async function giveTones(run, project) {
 
 // Says the lines of a video that is told scene by scene. Every line is kept, so a change that is taken back costs nothing.
 async function actLines(run, project) {
-  if (!canPerform()) return stepIn(run, whyNot());
+  if (!canPerform()) return stepIn(run, freeBecause('voice') ?? whyNot());
   run.step = `Recording ${nameOf(project.options.voice)}`;
   const dir = path.join(store.projectDir(project.id), 'voice');
   const lines = project.scenes.filter((s) => hasWords(s) && !mediaOf(project, s.id).recording).map((s) => {
@@ -813,16 +875,17 @@ async function actLines(run, project) {
   }
 }
 
-// A planned scene is as long as its line needs, so the picture never waits for the voice. Clips that are finished stay as they are.
+// A planned scene is as long as its line needs, so the picture never waits for the voice. Clips that are finished stay as they are. room: in
+// the AI Lab another version of this line may take longer, see lab/variables.js.
 function followVoice(p, spoken) {
   const { each } = p.setup ? planShots(p.setup, p.options) : {};
   for (const scene of p.scenes) {
     const { seconds } = (scene.plan && spoken.some((s) => s.id === scene.id) && !currentClip(p, scene) && currentSpeech(p, scene)) || {};
-    if (seconds) scene.durationSec = lengthFor(seconds, { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
+    if (seconds) scene.durationSec = lengthFor(seconds * (p.lab?.room?.[scene.id] ?? 1), { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
   }
 }
 
-const withoutSean = () => (canPerform() ? null : { why: onlyHere() ? '"Only on this Mac" is switched on' : 'ElevenLabs is not connected', chosen: true });
+const withoutSean = () => (canPerform() ? null : { why: freeBecause('voice') ?? (onlyHere() ? '"Only on this Mac" is switched on' : 'ElevenLabs is not connected'), chosen: true });
 
 // The emotional narrator says all lines in one take. When he can't, a voice of this Mac says them, and the video says why.
 async function takesOf(run, project) {
@@ -1687,6 +1750,8 @@ function estimatePictures(run, many) {
 const inMinutes = (seconds) => (Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null);
 // How long the pictures take that the film still needs, in minutes, for the page.
 export const paintMinutes = (project) => inMinutes(unpainted(project).length * usual('picture'));
+// How long so many pictures and seconds of clips take, for something that isn't there yet.
+export const roughMinutes = ({ pictures, seconds, quality }) => inMinutes(pictures * usual('picture') + seconds * usualClip(quality));
 // How long the next part takes when nothing goes wrong, in minutes, for the page. Null before the first clip on this Mac.
 export function takeMinutes(project) {
   const clip = 5 * usualClip(bestSize()) + AFTER_CLIP;
@@ -1721,7 +1786,7 @@ async function drawShot(run, sceneId) {
 // this Mac's memory is not large enough for all of them.
 async function lookCloser(run) {
   const project = store.getProject(run.projectId);
-  const scenes = unseen(project).slice(0, run.count || undefined);
+  const scenes = unseen(project, { pictures: run.only }).slice(0, run.count || undefined);
   run.total = scenes.length;
   run.step = 'Waking up Gemma';
   const left = () => { run.secondsLeft = Number.isFinite(usual('look')) ? (run.total - run.done) * usual('look') : null; run.estimatedAt = Date.now(); };
@@ -1761,7 +1826,7 @@ async function makeEpisode(run) {
   const only = run.kind === 'clip' ? run.sceneId : null;
   // Look again after every line, so text changed in the page along the way is picked up.
   while (run.kind !== 'join') {
-    check(run)();
+    letBy(run);
     let project = backToBest(run, change(run, () => {}));
     for (let turn = 0; turn < 2 && !run.mute && needsVoice(project); turn += 1) { // the second turn is for a voice that steps in
       await narrate(run, await giveTones(run, project));
@@ -1804,7 +1869,7 @@ function steppedIn({ spare, options }) {
 async function narrate(run, project) {
   run.step = 'Recording the narrator';
   const acting = isEleven(voiceNow(project));
-  if (acting && !canPerform()) return stepIn(run, whyNot());
+  if (acting && !canPerform()) return stepIn(run, freeBecause('voice') ?? whyNot());
   try {
     const credits = await recordVoice(project, { acts: acting ? howToAct(project, run) : null, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); }, onStep: (step) => { run.step = step === 'voice' ? `Recording ${acting ? nameOf(voiceNow(project)) : 'the narrator'}` : 'Listening for the time of every word'; } });
     if (credits) {

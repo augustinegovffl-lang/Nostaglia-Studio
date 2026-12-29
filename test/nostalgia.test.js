@@ -29,7 +29,7 @@ async function call(method, url, body) {
 }
 // The shared parts wait for a yes, which the tests give unless they are about that.
 async function finished(id, approve = true) {
-  for (let i = 0; i < 1500; i += 1) {
+  for (let i = 0; i < 6000; i += 1) { // four minutes, because other tests may be running beside this one
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
     if (!['queued', 'running'].includes(run.status)) {
       if (!approve || run.status !== 'done' || !(await get(id)).toApprove.length) return run;

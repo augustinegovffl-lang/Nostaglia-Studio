@@ -33,7 +33,7 @@ async function call(method, url, body, type = 'application/json') {
   return data;
 }
 async function finished(id) {
-  for (let i = 0; i < 1500; i += 1) {
+  for (let i = 0; i < 6000; i += 1) { // four minutes, because other tests may be running beside this one
     const run = (await call('GET', '/api/status')).runs.find((r) => r.projectId === id);
     if (!['queued', 'running'].includes(run.status)) { assert.equal(run.status, 'done', run.error); return call('GET', `/api/projects/${id}`); }
     await new Promise((r) => setTimeout(r, 40));

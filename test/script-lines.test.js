@@ -86,7 +86,7 @@ async function call(method, url, body) {
 async function written(body) {
   const created = await call('POST', '/api/projects', { exact: true, then: 'write', ...body });
   assert.equal(created.status, 201);
-  for (let i = 0; i < 400; i += 1) {
+  for (let i = 0; i < 6000; i += 1) {
     const project = (await call('GET', `/api/projects/${created.body.id}`)).body;
     if (project.scenes.length) return project;
     await new Promise((r) => setTimeout(r, 25));

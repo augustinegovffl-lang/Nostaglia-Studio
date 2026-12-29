@@ -75,6 +75,9 @@ export async function measure(file, { cuts = [] } = {}) {
   // Many clips stand for a moment before anything in them moves.
   const usual = middle(frames.slice(1).map((f) => f.moves));
   const wakes = usual < 0.35 ? 0 : frames[Math.max(0, frames.findIndex((f, i) => i > 0 && f.moves > usual * 0.35) - 1)].at;
+  // Pictures that only repeat the one before, while everything around them moves. A movement with many of them looks like it stutters.
+  const between = frames.filter((f, i) => i > 0 && i < frames.length - 1 && !isJump.has(f.at) && !isJump.has(frames[i + 1].at) && frames[i + 1].moves > 0.4 && !(i > 1 && isJump.has(frames[i - 1].at)));
+  const twice = between.filter((f) => f.moves < 0.25 * frames[frames.indexOf(f) + 1].moves).length;
   const away = (key) => mean(last.map((f) => f[key])) - mean(first.map((f) => f[key]));
   const colour = (some) => Object.fromEntries(['light', 'u', 'v'].map((key) => [key, round(mean(some.map((f) => f[key])), 10)]));
   const number = (name) => { const m = [...err.matchAll(new RegExp(`${name}:\\s+(-?[\\d.]+|-inf) (?:LUFS|dBFS)`, 'g'))].at(-1)?.[1]; return m === undefined ? null : Number(m.replace('-inf', '-99')); };
@@ -85,7 +88,7 @@ export async function measure(file, { cuts = [] } = {}) {
     frozen: stretches(frames, (f, i) => (i ? f.moves < 0.06 : frames[1]?.moves < 0.06) && !isJump.has(f.at), 0.7),
     jumps: jumps.filter((at) => !planned(at)).map((at) => round(at)),
     missing: cuts.filter((c) => !jumps.some((at) => Math.abs(c - at) < 0.15)).map((c) => round(c)),
-    flashes, wakes: round(wakes), moves: round(usual), light: round(mean(frames.map((f) => f.light)), 10),
+    flashes, wakes: round(wakes), repeats: between.length > 12 ? round(twice / between.length) : 0, moves: round(usual), light: round(mean(frames.map((f) => f.light)), 10),
     drift: { light: round(away('light'), 10), colour: round(Math.hypot(away('u'), away('v')), 10) }, starts: colour(first), ends: colour(last),
     sound: audio ? { loudness: number('I'), peak: number('Peak'), silent: quiet } : null,
   };

@@ -1,0 +1,81 @@
+// Everything that is known about a finished video before anybody judges it: what is measured in the file itself, what the listener heard in
+// it, and what was planned. It takes less than a minute, needs no AI model but the small listener, and nothing leaves this Mac.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { measure } from '../checks.js';
+import { output, quiet } from '../film.js';
+import { narratorPython } from '../local.js';
+import { currentClip, currentPicture, currentSpeech, hasWords, isStill } from '../media.js';
+import { directionOf } from '../modes.js';
+import { inOneTake } from '../one-take.js';
+import { canListen, hear } from '../own.js';
+import { continuity } from '../production/index.js';
+import { modeIn } from '../record.js';
+import * as store from '../storage.js';
+import { isFilm } from '../storyboard.js';
+import { FFMPEG, run } from '../video.js';
+
+const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SCRIPT = path.join(here, 'scripts', 'inspect_video.py');
+const FACES = path.join(here, 'models', 'face_detection_yunet_2023mar.onnx');
+export const canInspect = () => fs.existsSync(narratorPython());
+
+// file: the finished video. onChild gets every helper program, so that it can be stopped. cuts: when the picture is supposed to change, or
+// null when nobody knows.
+export async function lookAtFile(file, { cuts = null, onChild = () => {}, say = () => {} } = {}) {
+  say('Measuring the picture and the sound');
+  const seen = await measure(file, { cuts: cuts ?? [] });
+  if (!cuts) seen.jumps = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-inspect-'));
+  try {
+    let words = null;
+    const sound = seen.sound ? path.join(dir, 'sound.wav') : null;
+    if (sound) await run(FFMPEG(), [...quiet, '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', sound]);
+    if (sound && canListen()) {
+      say('Listening to every word');
+      words = (await hear(file, path.join(dir, 'words'), onChild)).map((w) => ({ text: w.text ?? w.word, start: w.start, end: w.end }));
+    }
+    let closer = null;
+    if (canInspect()) {
+      say('Following the camera, the faces and the words on screen');
+      const job = { file: path.resolve(file), ffmpeg: FFMPEG(), width: seen.width, height: seen.height, cuts: cuts ?? seen.cuts, faces: fs.existsSync(FACES) ? FACES : null, sound, said: words?.map((w) => [w.start, w.end]) ?? null };
+      closer = JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify(job), onChild)).trim().split('\n').pop());
+    }
+    return { file, seen, words, cutsKnown: cuts !== null, ...(closer ?? { shots: null, moments: null, changes: null, voice: null }) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// What was planned for a finished video of the app: when each scene begins, what is said and who is there. film: one of project.exports.
+// Nothing in here has the name of something that lookAtFile measures, so that both can be put together.
+export function plannedFor(project, film) {
+  const starts = film.starts ?? film.begins ?? null;
+  const plans = continuity.output(project);
+  const at = new Map((starts ?? []).map((s) => [s.id, s.at]));
+  const scenes = starts ? project.scenes.filter((s) => Number.isFinite(at.get(s.id))) : [];
+  return {
+    project: project.id, mode: modeIn(project), title: project.title, oneTake: inOneTake(project), town: isFilm(project.options),
+    captions: !!project.options.captions && project.scenes.some(hasWords), speaks: project.scenes.some(hasWords), speaker: film.voice ? { name: film.voice.name, free: film.voice.free === true } : null, warnings: film.warnings ?? [],
+    // Who holds what, compared from one planned scene to the next. A story that somebody wrote themselves has no plan.
+    plan: plans && !project.scenes.some((s) => s.mine) ? continuity.check(continuity.input(project), plans).map(({ text, at }) => ({ text, n: at + 1 })) : null,
+    melts: directionOf(project)?.edit?.places === 'melt',
+    // The town cuts more often than its lines change, so there nobody knows every cut.
+    cuts: film.take ? [] : film.starts ? scenes.slice(1).map((s) => at.get(s.id)) : null, asked: project.options.seconds ?? project.setup?.seconds ?? null,
+    scenes: scenes.map((s, i) => {
+      const [clip, picture] = [currentClip(project, s), currentPicture(project, s)];
+      const shown = isStill(project, s) ? picture : clip ?? picture;
+      return {
+        id: s.id, n: project.scenes.indexOf(s) + 1, from: at.get(s.id), to: scenes[i + 1] ? at.get(scenes[i + 1].id) : film.durationSec, line: s.narration.trim(), still: isStill(project, s), plan: s.plan ?? null,
+        file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, ...(shown !== picture && picture?.eyes && { began: picture.eyes }), spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
+      };
+    }),
+  };
+}
+// The file of an export, or null when it is gone.
+export function fileOf(project, film) {
+  const file = path.join(store.projectDir(project.id), 'exports', path.basename(film.file));
+  return fs.existsSync(file) ? file : null;
+}

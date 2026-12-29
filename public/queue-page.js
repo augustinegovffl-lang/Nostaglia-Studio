@@ -3,21 +3,23 @@ import { el } from './dom.js';
 
 const count = (n) => (n === 1 ? '1 video was' : `${n} videos were`);
 
-// act(change) sends { what, projectId }, open(id) shows a video, stop(id) ends its work, time(seconds) puts it in words.
-export function queueList(box, { runs, left, openId, act, open, stop, time }) {
+// act(change) sends { what, projectId }, open(id) shows a video, stop(id) ends its work, time(seconds) puts it in words, pilot() opens the
+// Autopilot. What the Autopilot does is stopped there, and it always waits until everything that a person started is made.
+export function queueList(box, { runs, left, openId, act, open, stop, time, pilot = () => {} }) {
   const names = left.map((job) => job.title).join(', ');
   const item = (run, i) => {
     const waiting = run.status === 'queued';
     const about = waiting ? 'Waits for its turn' : [run.step, run.secondsLeft && `${time(run.secondsLeft)} left`].filter(Boolean).join(', ');
     return el('li', {}, [
-      el('button', { type: 'button', class: run.projectId === openId ? 'link active' : 'link', textContent: run.title, onclick: () => open(run.projectId) }),
+      el('button', { type: 'button', class: run.projectId && run.projectId === openId ? 'link active' : 'link', textContent: run.title, onclick: () => (run.projectId ? open(run.projectId) : pilot()) }),
       el('p', { class: 'hint', textContent: about }),
       ...(waiting ? [] : [el('progress', { max: 1, 'aria-label': run.title, ...(run.total > 1 ? { value: run.done / run.total } : {}) })]),
-      el('div', { class: 'row tight' }, [
+      ...(run.auto ? [el('button', { type: 'button', class: 'quiet', textContent: 'By the Autopilot', onclick: pilot })] : []),
+      ...(run.auto ? [] : [el('div', { class: 'row tight' }, [
         // The one that is being made and the next one can't move up.
         ...(waiting && i > 1 ? [el('button', { type: 'button', class: 'quiet', textContent: 'Make this next', onclick: () => act({ what: 'first', projectId: run.projectId }) })] : []),
         el('button', { type: 'button', class: 'quiet', textContent: waiting ? 'Take out' : 'Stop', disabled: run.step === 'Stopping', onclick: () => stop(run.projectId) }),
-      ]),
+      ])]),
     ]);
   };
   box.hidden = !runs.length && !left.length;

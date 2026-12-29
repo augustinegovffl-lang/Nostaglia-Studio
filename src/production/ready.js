@@ -96,8 +96,12 @@ Ending: She orders ten vases a day, and the shop hires another cat
   },
 ];
 
+// Stories for other places than the start page, such as the first experiment of the AI Lab.
+const MORE = [];
+export const bringPlan = (plan) => { MORE.push(plan); return plan; };
+
 // The finished story for an idea, when it has as many scenes as the video needs.
-export const readyPlan = (idea, count) => READY_PLANS.find((p) => plain(p.idea) === plain(idea) && p.count === count) ?? null;
+export const readyPlan = (idea, count) => [...READY_PLANS, ...MORE].find((p) => plain(p.idea) === plain(idea) && p.count === count) ?? null;
 // Answers in the place of the writer: first the story, and then its storyboard.
 export function readyWriter({ story, board }) {
   const answers = [story, JSON.stringify(board)];

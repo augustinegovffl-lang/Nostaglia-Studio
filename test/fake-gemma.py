@@ -37,6 +37,23 @@ def answer(prompt, text):
         return "\n".join(f"{i + 1}. {'' if i or l.startswith('In this town') else 'In this town, '}{l}" for i, l in enumerate(lines))
     if "only one of them is made" in prompt:  # which of several stories is the best: the one that is read first
         return "Order: " + ", ".join(re.findall(r"^Story ([A-H])$", prompt, re.M)) + "\nWhy: its end is a surprise"
+    if "You think up very short vertical videos" in prompt:  # "ideas" in the answer: what it thinks up
+        return "\n".join(f"{n}. {idea}" for n, idea in enumerate((read(text) or {}).get("ideas", []), 1)) or "I have no idea."
+    if "You write the first line of short vertical videos" in prompt:  # "openings" in the answer
+        if read(text) is None:
+            return text
+        return "\n".join(f"{n}. {line}" for n, line in enumerate(read(text).get("openings", []), 1)) or "None."
+    if "You write the last line of very short stories" in prompt:  # "endings" in the answer
+        return "\n".join(f"{n}. {line}" for n, line in enumerate((read(text) or {}).get("endings", []), 1)) or "None."
+    if "Answer with one number, 1 or 2." in prompt:  # which of two texts it likes more: the one with a word from "likes" in it, or the longer one
+        one, two = [part.lower() for part in re.split(r"^\w+ 2: ", re.split(r"^\w+ 1: ", prompt, flags=re.M)[1], flags=re.M)]
+        given = read(text) or {}
+        score = lambda part: (sum(word in part for word in given.get("likes", [])), len(part))
+        return "1" if score(one) >= score(two) else "2"
+    if "Answer with one word" in prompt:  # what is asked about a whole story: "says" in the answer, by a few words of the question
+        for words, said in {"different at the end": "Yes", "just stop in the middle": "No", "Which feeling": "Warmth", **(read(text) or {}).get("says", {})}.items():
+            if words in prompt:
+                return said
     if "You scroll through short videos" in prompt:  # somebody who only hears the lines
         asked = re.findall(r"^([A-Z][a-z]+): ", prompt.split("with a few words each:")[1], re.M)
         said = {"Who": "two sisters", "Want": "to build a fort", "Problem": "the rain", "Change": "the fort stands", "Bored": "none"}

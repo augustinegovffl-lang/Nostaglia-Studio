@@ -18,6 +18,7 @@ import { again, checkLines, checkShots } from './story-check.js';
 import { hears, linesPrompt, readTones, STAR, storyPrompt, ruleOf, tonePrompt } from './stories.js';
 import { blockEnd, readJson } from './answers.js';
 import { planAgain, planVideo } from './production/produce.js';
+import { openingPrompt, readOpenings } from './story/index.js';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'write_shots.py');
 
@@ -304,6 +305,12 @@ async function workIn(text, wish, { key, system, most, onStop = () => {} }) {
   }
 }
 
+// Other first lines for a finished story, by the free writer, so it costs nothing. The rest of the story stays as it is.
+export const newOpenings = ({ mode, lines, count = 5 }, onStop = () => {}) => withWriter(onStop, async (free) => {
+  if (!free.there) throw Object.assign(new Error('The free writer (Gemma 3) is not on this computer.'), { status: 409 });
+  return readOpenings(await free.ask(openingPrompt({ mode, lines, count })), count);
+});
+
 // One scene of a planned video, planned again because of what is wrong with it. Always by the free writer, so it costs nothing. Null
 // when it isn't there or didn't manage it.
 export async function changePlan(job, onStop = () => {}) {
@@ -445,7 +452,7 @@ function openWriter(onStop) {
 }
 const ANSWER = '<<<ANSWER>>>'; // see scripts/write_shots.py
 // Has something done with the free writer and puts it away again afterwards.
-async function withWriter(onStop, work) {
+export async function withWriter(onStop, work) {
   const free = openWriter(onStop);
   try {
     return await work(free);

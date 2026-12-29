@@ -14,8 +14,14 @@ const GIVE_UP_MS = () => Number(process.env.NOSTALGIA_DRAW_WAIT_MS) || 5 * 60 * 
 
 let job = null;
 let waiting = []; // pages asking for work
+let asked = 0; // when a page last wanted something from the app
 
 const problem = (status, message) => Object.assign(new Error(message), { status });
+
+// Whether the app is open in a browser right now. A page that is in the background asks less often.
+const GONE_MS = 5 * 60 * 1000;
+export const pageAsks = () => { asked = Date.now(); };
+export const pageIsOpen = () => Date.now() - asked < GONE_MS;
 
 // Draw one shot. shot: { stage, cast, look, seconds }, or for the film look { episode, first, frames, width, height, fps, ... }
 // from src/town-episode.js, or for a meeting { encounter, encounterKey, frames, width, height, fps, ... } from src/encounter/film.js.
@@ -32,7 +38,7 @@ export async function drawClip(shot, target, { check, onProgress, codec }) {
       job.timer = setInterval(() => {
         try {
           check();
-          if (Date.now() - job.seen > GIVE_UP_MS()) throw new Error('The shots are drawn by this page, so it has to stay open.');
+          if (Date.now() - job.seen > GIVE_UP_MS()) throw Object.assign(new Error('The shots are drawn by this page, so it has to stay open.'), { page: true });
         } catch (err) {
           reject(err);
         }
@@ -75,6 +81,7 @@ function offer(page) {
 // The page's question "is there anything to draw?". It is answered as soon as there is.
 // gone: a signal for when the page closes while it waits, so that no shot is given to a page that isn't there.
 export async function nextDrawing(page, gone) {
+  pageAsks();
   const found = offer(page);
   if (found) return found;
   await new Promise((resolve) => {
@@ -118,6 +125,7 @@ export function drawingFailed({ id, page, message }) {
 
 // The page was closed or reloaded, so another one can go on right away.
 export function pageLeft(page) {
+  asked = 0; // another one that is still open says so in a moment
   if (job?.page !== page) return;
   job.page = null;
   for (const wake of waiting.splice(0)) wake();

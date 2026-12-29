@@ -55,6 +55,34 @@ The example of the nervous delivery cat on the start page brings a finished stor
 
 **Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
 
+## Checking a script before anything is filmed
+
+"Check a script" at the top looks at the words of a story before the Mac spends hours on it. It is free, needs no AI model and works
+without Claude. It gives at most 15 of the 100 points of a finished video, because words alone show no more: 6 for the opening, 4 for the
+story and 5 for the pace. Every kind of video has its own rules, in `src/story/`. "Think up other first lines" asks the free writer.
+
+What it can and can't do, measured on seven good town stories that were damaged on purpose (`test/story.test.js` keeps the main cases):
+
+| Damage | Noticed |
+| --- | --- |
+| A greeting as the opening | 7 of 7 |
+| A rule that is explained away | 7 of 7 |
+| All lines equally long | 7 of 7 |
+| Half of the story is missing | 7 of 7 |
+| The ending of another story | 4 of 7 |
+| Lines in the wrong order | 4 of 7 |
+| Lines from other stories in between | 3 of 7 |
+
+So full points mean that no fault was found, and not that the story is good. Whether it is funny, only a person can say.
+
+The idea comes from the [YouTube agent skill](https://github.com/Jakeschincariol/youtube-agent-skill) by Jake Schincariol (MIT). Four of its
+eleven skills are in `.claude/skills/`, word for word, and `yt-nostalgia` says how they are used here. The app can ask their Python tools
+itself (`src/pack.js`), as a second opinion that isn't counted: they were made for advice on camera. From the Terminal:
+`node scripts/check_script.js --mode town --seconds 70 story.txt`
+
+Nobody has watched these videos online yet, so there are no numbers about viewers. `readRetention` in `src/story/results.js` only reads a
+file that a video platform gave out, and says nothing without one.
+
 ## Checking a video scene by scene
 
 **Check it scene by scene** plays every scene and lets you keep it or say what is wrong with it. Nothing counts as good because it was made: only you can keep a scene, and a kept scene stays as it is, whatever changes around it.
@@ -71,6 +99,41 @@ The app writes down everything it makes, in one file in its data folder, `record
 ## Three short tests
 
 **Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
+
+## The Autopilot
+
+**Autopilot** at the top makes videos while you do something else, also overnight, as long as the Mac is awake. Everything stays on the Mac: it can't post anything, and there is no account to connect.
+
+- **Four ways to work.** In **Manual** you decide everything, and it makes only what you ask for. In **Copilot** it thinks up ideas and makes them, and waits for your OK after the idea, the story and the pictures. In **Internal Autopilot** it thinks up, makes, checks and repairs videos alone and saves them. **Public Autopilot** is locked, because it isn't built.
+- **What it does for one video:** it looks up what worked and what went wrong before, thinks up three ideas and compares them, writes, paints, films, checks the finished video, makes only the faulty scenes again, and keeps the better version. Each step is saved, so after a crash, a restart or a stop it goes on where it was. When you make a video yourself, that one comes first. Cinematic Gaming Nostalgia is not one of its kinds, because there you look at the pictures yourself before anything is filmed. In This Town is drawn by the page of the app, so such a video waits while the page is closed, and other videos are made in the meantime.
+- **It never runs away.** A scene is made again at most three times and then waits for you. There is a most for each day, for each piece and for tries after an error. It waits when the Mac is on battery, short of memory or short of disk space. **Emergency stop** ends everything at once, and only you can start it again.
+- **Money.** It only uses what is free until you allow something else under **Settings**: the voices of your ElevenLabs plan, or Claude up to a limit you set, never more than $45 a month. For a video that you start yourself the page shows beside the button which voice speaks and how many credits that takes. Something paid is asked for a second time at most, and then it waits for you.
+- **New videos are 8 seconds long** until you allow longer ones in the settings.
+- **What it learned** has a report for every day, what goes wrong most often, which repairs helped, and suggestions that you can take over. This is counting: no AI model is trained.
+
+It needs Node 22 or newer, which the install line brings. With an older one the app works as before, without the Autopilot.
+
+## The report of a video
+
+When a video is finished, **Let the app check all of it** (or the Autopilot, by itself) goes through 32 things that can be wrong, from somebody who is there twice to a weak ending. Some are measured in the finished file, some are Gemma's impression, some only you can judge, and the report says which is which and how sure it is.
+
+- **100 points,** with other weights for each kind of video. Points are only given for what was really checked. The rest is shown as "not checked", and when that is most of the video there is no number at all. In the settings of the Autopilot you can change how much each part counts for a kind of video, and what the points mean. Then every report is counted again.
+- **A serious mistake counts more than any points.** A video with a doubled character doesn't pass, however good the rest is.
+- **What you say counts most:** a thumb, a number, a word, or good and bad for the beginning, the story, the feeling, the voice, the look and the sound. The app keeps count of how far off it is from you, and says so.
+- **What Gemma thinks of a story** counts as much as it was right on stories whose mistake was known (`node scripts/count_judge.mjs out.jsonl` counts that on the Mac). Until that is counted it is an impression, and the report calls it one.
+- The points say how well a video is made. They never say how many people will watch it.
+
+Counted on 39 scenes of three older videos whose mistakes are known, with what the real Gemma said about three moments of each: somebody doubled or strange was found in 17 of 18 scenes with 1 false alarm in 18, missing things in 10 of 15 with 1 in 24, changed clothes only in 2 of 7. Hands, legs, sliding feet and how somebody walks are not checked by anything yet, and the report says so.
+
+## The AI Lab
+
+**AI Lab** at the top makes two or three versions of the same few seconds in which exactly one thing is different: the first line, the voice, how it is said, the cutting, the sounds, the camera, the length of a scene (where nobody speaks), the style, how a character stays the same, or the ending of a finished video. What is the same in all of them is made only once. Take a new idea, or one of your videos, which stays as it is.
+
+The first experiment is ready when you open the Lab for the first time, and one press makes it: a small story about a lonely scarecrow with three different first lines. The story came with the app, so nothing has to be written.
+
+You watch the versions and choose first. Only then the app shows which one it would take and why. When you two don't agree, its reasons count less the next time. The version you like can be put among your videos.
+
+Nothing is ever deleted by itself. Under **Autopilot**, **Videos**, the page says how much room your videos take. There you can delete the versions of finished experiments that neither you nor the app chose. What was learned from them stays.
 
 ## Who writes the script
 
@@ -260,6 +323,14 @@ src/repair.js        The likely reason of a mistake, and where to begin again
 src/tries.js         How often the app tries by itself: three times
 src/checks.js        Measures clips and finished videos
 src/versions.js      What belongs to every finished video, so that it can come back
+src/story/           Checks a script before anything is filmed: opening, story, pace, title, cuts, versions side by side
+src/pack.js          Asks the original Python tools of the YouTube agent skill, as a second opinion
+src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and stops. guard.js: limits, memory, disk, money. db.js: its database
+                     (autopilot.sqlite). making.js: a video from the idea to the end. mend.js: repairs. learning.js and feedback.js: what
+                     worked, and what you said. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
+                     learning from real viewers one day, switched off
+src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, the points (score.js), and how somebody changes them (points.js)
+src/lab/             The AI Lab: what can be varied, the copies, how versions are compared, and the first experiment
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
 src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints
@@ -316,6 +387,9 @@ public/              The page (HTML, CSS, plain JS, no build step)
   review-page.js     Checking a video scene by scene
   record-page.js     The window behind "What worked"
   tests-page.js      The window behind "Tests"
+  autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video
+  pilot-parts.js     What these three have in common
+  points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
   stage.js           3D characters, places, things and movement for the older 3D looks, all original designs
   stage-moments.js   Their big moments: crash, chase, wall, rain, grab, dive, stare, 67, explosion, door
@@ -352,7 +426,15 @@ test/                node:test tests
 | POST | `/api/projects/:id/review` | `{ sceneId, state, mistakes, choices, note }`: keep a scene, or say what is wrong with it. `{ approve: file }` for the whole video |
 | POST | `/api/projects/:id/back` | `{ file }`: bring an earlier video back, with its words and settings |
 | GET | `/api/projects/:id/stages` | What each of the ten stages gives, and what it found |
+| POST | `/api/script` | What the words of a script show: `{ mode, text, seconds, title, cover }` |
+| POST | `/api/script/openings` | Other first lines for it, by the free writer |
 | GET | `/api/record` | Search in everything that was made: `?q=&verdict=&kind=&mode=` |
+| GET | `/api/autopilot` | What it is doing, what waits, the Mac, the money. Also `/videos`, `/learned`, `/report?day=2026-12-29`, `/room`, `/points` and `/inspections/:id` |
+| PUT | `/api/autopilot/settings` | Its settings, such as `{ mode: "copilot" }`. `/api/autopilot/on` with `{ on }` starts and stops it, and POST `/api/autopilot/emergency` ends everything. `/api/autopilot/points` changes how the 100 points are given: `{ mode, points }` or `{ limits }`, and `null` for the usual ones |
+| POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
+| GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice }`. `/api/lab/variables` says what can be varied |
+| GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |
+| GET / POST | `/api/projects/:id/inspect` | The report of a video, or a new check. POST `/api/projects/:id/repair` repairs what it found, and PUT `/api/projects/:id/feedback` takes `{ liked, rating, words, parts }` |
 | GET / POST | `/api/tests` | The three short tests: `{ what: "start" }` or `{ what: "stop" }` |
 | PUT | `/api/tests/:id` | `{ verdict, note }`: what you think of a test |
 | POST / DELETE | `/api/projects/:id/music` | Add or remove music |
@@ -368,4 +450,4 @@ Write requests must send `Content-Type: application/json`, or the file's own `im
 
 ## Credits
 
-All characters, places and things are our own designs, and the project isn't connected to Roblox. The soft light of Film town averages many drawings of every picture, an idea from [krisuuu2/code-animation-skill](https://github.com/krisuuu2/code-animation-skill) (MIT). The shot recipes, acting notes and checks were inspired by [nurdamiron/claude-skill-blender-3d-shorts](https://github.com/nurdamiron/claude-skill-blender-3d-shorts), [Haseeburrahmann/3d-animator-skill](https://github.com/Haseeburrahmann/3d-animator-skill) and [manfye/blender-film-making](https://github.com/manfye/blender-film-making) (all MIT). The sound effects are free CC0 recordings from Freesound; `town/sounds/library.json` names every maker.
+All characters, places and things are our own designs, and the project isn't connected to Roblox. The soft light of Film town averages many drawings of every picture, an idea from [krisuuu2/code-animation-skill](https://github.com/krisuuu2/code-animation-skill) (MIT). The shot recipes, acting notes and checks were inspired by [nurdamiron/claude-skill-blender-3d-shorts](https://github.com/nurdamiron/claude-skill-blender-3d-shorts), [Haseeburrahmann/3d-animator-skill](https://github.com/Haseeburrahmann/3d-animator-skill) and [manfye/blender-film-making](https://github.com/manfye/blender-film-making) (all MIT). Four skills with their Python tools come from [Jakeschincariol/youtube-agent-skill](https://github.com/Jakeschincariol/youtube-agent-skill) (MIT), each with its license next to it. The sound effects are free CC0 recordings from Freesound; `town/sounds/library.json` names every maker.

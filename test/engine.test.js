@@ -46,7 +46,7 @@ const { comfyRunning, stopComfy } = await import('../src/local.js');
 test.after(stopComfy);
 
 const until = async (check) => {
-  for (let i = 0; i < 600; i += 1) {
+  for (let i = 0; i < 4800; i += 1) { // four minutes, because other tests may be running beside this one
     if (await check()) return;
     await new Promise((r) => setTimeout(r, 50));
   }

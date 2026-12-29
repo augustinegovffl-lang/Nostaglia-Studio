@@ -1,0 +1,96 @@
+// What Gemma thinks of a story after hearing only the finished video: whether it would stay after the first line, whether it understood who
+// wanted what, and whether the end is one. It is asked about what was really heard, never about the script, and never what it thinks of
+// its own work. These are opinions of a small model, so they count as judged and not as measured, and how sure they are is said.
+//
+// Whatever it reads first it likes more, so everything that is compared is asked in both orders. And it says yes to most questions, so it is
+// never asked whether something is good, but which of two it would rather go on with.
+import { linesOf } from '../own.js';
+import { shapeOf } from '../production/direction.js';
+import { listenerPrompt, readListener } from '../production/screenwriter.js';
+import { ladderFor } from './rules.js';
+
+const YES = /\byes\b/i;
+const NO = /\bno\b/i;
+export const yesOrNo = (answer) => { const text = String(answer ?? '').trim(); const [y, n] = [text.search(YES), text.search(NO)]; return y < 0 && n < 0 ? null : n < 0 || (y >= 0 && y < n); };
+const which = (answer) => /\b(?:video\s*)?([12])\b/i.exec(String(answer ?? ''))?.[1] ?? null;
+const SCROLLS = 'You scroll through short videos on your phone, and you swipe away as soon as something is boring.';
+// What it is asked about two texts, here and in the AI Lab.
+export const WHOLE = {
+  opening: `${SCROLLS} Two videos begin with these words. Which one do you go on watching?`,
+  story: `${SCROLLS} You hear the words of two videos. Which one do you watch to the end?`,
+  idea: `${SCROLLS} Two videos are about these things. Which one do you want to see?`,
+};
+
+// What was said, sentence by sentence, or scene by scene when it is known when they begin.
+export function heardLines(e) {
+  if (!e.words?.length) return [];
+  if (!e.scenes?.length) return linesOf(e.words).map((l) => l.text);
+  return e.scenes.map((s) => e.words.filter((w) => w.start >= s.from - 0.25 && w.start < s.to - 0.25).map((w) => w.text).join(' ')).filter(Boolean);
+}
+
+// Which of two texts it would rather go on with, asked in both orders: 'a', 'b', or null when it only likes whatever comes first.
+export async function prefers(ask, system, a, b, { name = 'Video', most = 4 } = {}) {
+  const one = async (first, second) => which(await ask({ system: `${system}\nAnswer with one number, 1 or 2.`, user: `${name} 1: ${first}\n${name} 2: ${second}`, max_tokens: most, temp: 0 }));
+  const [x, y] = [await one(a, b), await one(b, a)];
+  if (x === '1' && y === '2') return 'a';
+  if (x === '2' && y === '1') return 'b';
+  return null;
+}
+
+// ask(prompt): the answer of the free writer as text. test: a few seconds of a longer story, which has no end yet. feeling: the feeling that
+// it should leave behind, in one word. only: some of the questions, for whoever counts how good the answers are.
+export async function judgeStory(e, ask, { story = null, test = false, feeling = null, check = () => {}, only = ['curious', 'listener', 'ending', 'feeling'] } = {}) {
+  const lines = heardLines(e);
+  if (!lines.length) return { why: 'Nobody says anything in it, so there was no story to hear.' };
+  const said = { heard: lines };
+
+  // The first line next to four others, from dull to strong.
+  const ladder = only.includes('curious') ? ladderFor(e.mode) : [];
+  let points = 0;
+  const lost = [];
+  for (const other of ladder) {
+    check();
+    const better = await prefers(ask, WHOLE.opening, `"${lines[0]}"`, `"${other}"`);
+    points += better === 'a' ? 1 : better === null ? 0.5 : 0;
+    if (better === 'b') lost.push(other);
+  }
+  if (ladder.length) said.curious = { points, of: ladder.length, yes: points >= ladder.length / 2, why: lost.length ? `it would rather go on with "${lost[0]}"` : `it stays for "${lines[0]}"` };
+
+  check();
+  const heard = only.includes('listener') && readListener(await ask(listenerPrompt(lines.map((text) => ({ text })), story)), lines, story);
+  if (heard) {
+    const { ask: asks } = shapeOf(story);
+    // A few seconds can't say how it ends.
+    const counts = asks.filter(([key]) => !(test && key === 'change'));
+    const unknown = /^(["'(]*)(not (said|clear|stated|mentioned|known|given)|unclear|unknown|nothing|n\/a|none|-|\?)/i;
+    said.listener = { answers: heard, of: counts.length, missing: counts.filter(([key]) => !heard[key] || unknown.test(heard[key])).map(([, , , what]) => what), bored: heard.bored };
+  } else if (only.includes('listener')) said.why = 'Gemma did not answer the questions about the story.';
+
+  if (only.includes('ending') && !test && lines.length > 2) {
+    check();
+    const all = lines.map((l, i) => `${i + 1}. ${l}`).join('\n');
+    const ends = yesOrNo(await ask({ system: 'You hear a short story. Is something different at the end than it was at the beginning, because of what happened in between? Answer with one word, yes or no.', user: all, max_tokens: 4, temp: 0 }));
+    const stops = yesOrNo(await ask({ system: 'You hear a short story. Does it just stop in the middle, so that the end is missing? Answer with one word, yes or no.', user: all, max_tokens: 4, temp: 0 }));
+    // Only when both answers say the same it counts.
+    if (ends !== null && stops !== null && ends !== stops) said.ending = { yes: ends, why: ends ? 'something is different at the end' : 'it just stops, and nothing has changed' };
+  }
+  if (feeling && only.includes('feeling')) {
+    check();
+    const left = String(await ask({ system: 'You hear a short story. Which feeling does it leave behind in you? Answer with one word.', user: lines.join('\n'), max_tokens: 6, temp: 0 })).toLowerCase().match(/[a-z]+/)?.[0] ?? null;
+    said.feeling = left && { wanted: feeling, left, same: sameFeeling(left, feeling) };
+  }
+  return said;
+}
+
+// Words for one feeling. "Warm" and "tender" are close enough.
+const FEELINGS = [
+  ['funny', 'amused', 'amusement', 'humor', 'humour', 'silly', 'laughter', 'comedy', 'comic', 'hilarious', 'playful'], ['warm', 'warmth', 'tender', 'tenderness', 'love', 'loved', 'cozy', 'comfort', 'touched', 'touching', 'affection', 'kindness', 'heartwarming'],
+  ['nostalgic', 'nostalgia', 'wistful', 'longing', 'bittersweet', 'memory', 'melancholy', 'melancholic'], ['sad', 'sadness', 'grief', 'lonely', 'loneliness', 'loss', 'sorrow'],
+  ['tense', 'tension', 'suspense', 'suspenseful', 'nervous', 'anxious', 'anxiety', 'fear', 'scared', 'scary', 'dread', 'unease', 'uneasy'], ['curious', 'curiosity', 'mystery', 'mysterious', 'intrigued', 'wonder', 'awe', 'magic', 'magical'],
+  ['happy', 'happiness', 'joy', 'joyful', 'cheerful', 'delight', 'hope', 'hopeful', 'relief', 'relieved', 'proud', 'pride', 'triumph', 'triumphant'],
+];
+export const feelingOf = (word) => FEELINGS.find((all) => all.includes(String(word).toLowerCase()))?.[0] ?? null;
+export function sameFeeling(a, b) {
+  const [x, y] = [a, ...[b]].map((w) => String(w).toLowerCase().match(/[a-z]+/g)?.map(feelingOf).find(Boolean) ?? null);
+  return x && y ? x === y : null;
+}

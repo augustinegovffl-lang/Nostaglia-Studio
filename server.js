@@ -26,6 +26,9 @@ import { describeTests, judgeTest, startTests, stopTests, testsDir, useSize } fr
 import { answer, approve, describeReview, describeStages, keepSeen, lookThrough } from './src/review.js';
 import { byHand } from './src/repair.js';
 import * as record from './src/record.js';
+import { checkScript, checkTitle, KINDS as SCRIPTS, rankOpenings } from './src/story/index.js';
+import { packHooks, packTitle } from './src/pack.js';
+import { newOpenings } from './src/writer.js';
 import { openAgain } from './src/shot-files.js';
 import { bringBack, filesNow, neededFiles } from './src/versions.js';
 import { onlyHere, setOnlyHere } from './src/alone.js';
@@ -46,6 +49,9 @@ import { cleanCast } from './public/stage-words.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames } from './src/draw.js';
+import { begin, end, inShort } from './src/autopilot/index.js';
+import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
+import { heardVerdict } from './src/autopilot/feedback.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -253,7 +259,12 @@ async function handle(req, res) {
 
     if (a === 'health' && m === 'GET') return send(res, 200, { ok: true, ffmpeg: await ffmpegCaps() });
 
-    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere() });
+    if (a === 'status' && m === 'GET') return send(res, 200, { version: VERSION, engine: await engineStatus(), runs: listRuns(), looking: looking(), left: listLeft(), onlyHere: onlyHere(), pilot: inShort() });
+    // The Autopilot and the AI Lab, see src/autopilot/routes.js.
+    if (a === 'autopilot' || a === 'lab') {
+      const said = await (a === 'lab' ? labRoute : autopilotRoute)(m, parts.slice(2), url.searchParams, () => readBody(req));
+      if (said !== undefined) return send(res, 200, said);
+    }
     // The videos that wait for their turn, and those that were not finished when the app closed.
     if (a === 'queue' && m === 'POST') {
       const { what, projectId } = await readBody(req);
@@ -286,6 +297,23 @@ async function handle(req, res) {
       const { mode, id, on } = await readBody(req);
       record.switchNoticed(String(mode), String(id), on === true);
       return send(res, 200, { ok: true });
+    }
+    // Looks at a script before anything is made from it, and thinks up other first lines for it, see src/story.
+    if (a === 'script' && m === 'POST') {
+      const { mode: asked, text, seconds, title, cover } = await readBody(req);
+      const mode = modeOf(asked)?.base;
+      if (!mode || !SCRIPTS[mode]) throw new HttpError(400, 'Choose what kind of video this script is for.');
+      const lines = scriptLines(String(text ?? '').slice(0, 20000));
+      if (!lines.length) throw new HttpError(400, 'Paste a script first.');
+      const script = { mode, lines, seconds };
+      if (b === 'openings') {
+        // The writer needs the memory that a video needs, too.
+        if (listRuns().some((r) => ['running', 'queued'].includes(r.status))) throw new HttpError(409, 'Your Mac is making a video right now. Try again when it is done.');
+        return send(res, 200, { openings: rankOpenings(script, await newOpenings(script)) });
+      }
+      if (b) throw new HttpError(404, 'Not found');
+      const [hooks, pack] = await Promise.all([packHooks([lines[0]]), packTitle(title, cover)]);
+      return send(res, 200, { lines, check: checkScript(script), title: title || cover ? checkTitle({ mode, title, cover, lines }) : null, pack: { hook: hooks?.[0] ?? null, title: pack } });
     }
     // Three short tests next to what was made before, and how sharp this Mac can film.
     if (a === 'tests' && !b && m === 'GET') return send(res, 200, describeTests());
@@ -378,7 +406,8 @@ async function handle(req, res) {
     }
 
     if (a === 'projects') {
-      if (!b && m === 'GET') return send(res, 200, store.listProjects());
+      // The versions of an experiment stay in the AI Lab.
+      if (!b && m === 'GET') return send(res, 200, store.listProjects().filter((p) => p.from !== 'lab'));
       if (!b && m === 'POST') {
         const body = await readBody(req);
         // "Use my script exactly": the lines are the person's own, and nobody writes them again.
@@ -476,7 +505,13 @@ async function handle(req, res) {
         const project = needProject(b);
         judge(project, body);
         record.judged(project, body);
-        return send(res, 200, view(store.saveProject(project)));
+        store.saveProject(project);
+        heardVerdict(project, body);
+        return send(res, 200, view(project));
+      }
+      if (b && PROJECT_ROUTES.includes(c)) {
+        const said = await projectRoute(m, needProject(b), c, url.searchParams, () => readBody(req));
+        if (said !== undefined) return send(res, 200, said);
       }
       if (b && c === 'runs' && m === 'POST') {
         const body = await readBody(req);
@@ -818,6 +853,7 @@ let closing = false;
 async function shutDown() {
   if (closing) return;
   closing = true;
+  end();
   closeLine();
   stopAll();
   await stopComfy();
@@ -826,7 +862,8 @@ async function shutDown() {
 
 export function createServer() {
   openLine();
-  return http.createServer((req, res) => {
+  begin();
+  const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       const status = err.status || (/not found|already running|no scenes|required/i.test(err.message) ? 400 : 500);
       if (status >= 500) console.error(err);
@@ -834,6 +871,12 @@ export function createServer() {
       else res.end();
     });
   });
+  // A connection to the page is usually closed after five quiet seconds. When the computer is so busy that this happens late, a press on a
+  // button meets a door that is just closing, and fails. Nobody else talks to this app, so its door stays open.
+  server.keepAliveTimeout = 600000;
+  const { close } = server;
+  server.close = (...rest) => { server.keepAliveTimeout = 1; return close.apply(server, rest); }; // and once it is closed, nothing keeps it open
+  return server;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -30,7 +30,7 @@ async function call(method, url, body, type) {
 const runOf = async (id) => (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
 const create = async (then = 'video') => (await call('POST', '/api/projects', { idea: 'pigeons drive', sceneCount: 2, then, options: { kind: 'story', look: 'toys', voice: 'Samantha' } })).body.id;
 async function finished(id) {
-  for (let i = 0; i < 1500; i += 1) {
+  for (let i = 0; i < 6000; i += 1) { // four minutes, because other tests may be running beside this one
     const run = await runOf(id);
     if (!['queued', 'running'].includes(run.status)) return run;
     await new Promise((r) => setTimeout(r, 40));

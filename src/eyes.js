@@ -123,7 +123,9 @@ export const isForEyes = (project) => project.scenes.length > 0 && !isStage(proj
 const shown = (project, scene) => (isStill(project, scene) ? currentPicture(project, scene) : currentClip(project, scene));
 // The scenes on screen that it has not seen yet, and what it is asked about them: [{ scene, file, still, seconds, planned, asks, model }].
 // model: the clean picture of a person who is there alone, whose face can be compared.
-export const unseen = (project) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, still: isStill(project, scene), version: shown(project, scene) }))
+// pictures: the pictures that the scenes begin with, before anything is filmed. One picture says less than three moments of a clip: counted
+// on 24 good pictures it saw somebody too many in 4, but it found 20 of 22 wrong ones, and a new picture takes much less time than a clip.
+export const unseen = (project, { pictures = false } = {}) => (isForEyes(project) ? project.scenes : []).map((scene) => ({ scene, still: pictures || isStill(project, scene), version: pictures ? currentPicture(project, scene) : shown(project, scene) }))
   .filter(({ version }) => version && !version.eyes).map(({ scene, still, version }) => {
     const planned = plannedIn(project, scene);
     const asks = [...(planned.people ? [{ id: 'living', ...ASKS.living }] : []), ...planned.things.map((t, k) => ({ id: `thing ${k}`, text: ASKS.thing.text(t), most: ASKS.thing.most }))];
@@ -150,16 +152,19 @@ export function hintsFrom({ people, things, loose = false }, moments, face = '')
   // easily a dog in the next moment.
   const animal = ({ kind }) => !['person', 'robot', 'any'].includes(kind);
   const same = (a) => (b) => a.what === b.what && (a.kind === b.kind || (a.what === 'stranger' && animal(a) && animal(b) && a.where === b.where));
-  const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(wrong)((there) => there?.some(same(w))));
+  // since: a clip that is still right in the first moment goes wrong while it moves, so the picture that it began with is not to blame.
+  const since = (all, test) => { const said = all.filter((x) => x !== undefined); return said.length > 1 && !test(said[0]) ? { since: 'later' } : {}; };
+  const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(wrong)((there) => there?.some(same(w)))).map((w) => ({ ...w, ...since(wrong, (there) => there?.some(same(w))) }));
   if (!hints.length && people && !loose) {
     for (const person of people) {
       const dressed = seen.map((s) => s && dressedWrong(person, s));
-      if (most(dressed)((d) => d?.what === 'look')) hints.push(dressed.find(Boolean));
+      if (most(dressed)((d) => d?.what === 'look')) hints.push({ ...dressed.find(Boolean), ...since(dressed, (d) => d?.what === 'look') });
     }
     if (!hints.length && readYes(face) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });
   }
   things.forEach((thing, n) => {
-    if (most(moments.map((m) => readYes(m.things?.[n] ?? '') ?? undefined))((yes) => yes === false)) hints.push({ what: 'thing', text: `It can't find ${thing}.` });
+    const there = moments.map((m) => readYes(m.things?.[n] ?? '') ?? undefined);
+    if (most(there)((yes) => yes === false)) hints.push({ what: 'thing', text: `It can't find ${thing}.`, ...since(there, (yes) => yes === false) });
   });
   return hints;
 }

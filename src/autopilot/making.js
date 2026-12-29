@@ -1,0 +1,288 @@
+// A video from an idea to a checked result, without anybody pressing a button in between:
+//
+//   research   what was made before, what somebody liked, what went wrong
+//   ideas      a handful of ideas, laid next to each other. One is chosen
+//   story      written, and checked before anything is painted. What is counted as wrong sends it back, at most three times
+//   pictures   painted and looked at, before the long filming begins
+//   film       the voice, the clips and the cut
+//   inspect, repair, compare   see jobs.js and mend.js
+//   finish     what came out of it, in plain words, and what the next video learns from it
+//
+// In Copilot mode it waits for a yes after the idea, the story and the pictures. Nothing here says that a video is good: a person does.
+import { MODES, startIn, withSetup } from '../modes.js';
+import { copyAssets } from '../assets.js';
+import { pageIsOpen } from '../draw.js';
+import { currentPicture, mediaDir } from '../media.js';
+import { lengthFor } from '../production/editor.js';
+import { howMany, list } from '../production/words.js';
+import * as store from '../storage.js';
+import { isFilm, isQuick, isStage, sanitizeOptions } from '../storyboard.js';
+import { checkScript, forWriter, KINDS, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
+import { episodeSettings, lineCount } from '../town-episode.js';
+import { TRIES } from '../tries.js';
+import { kindOf, voiceFor } from '../voices.js';
+import { withWriter } from '../writer.js';
+import { writerModelDir } from '../local.js';
+import { CHECKS } from '../inspect/catalogue.js';
+import { inspectionOf, inWords } from '../inspect/index.js';
+import { prefers, WHOLE } from '../inspect/judge.js';
+import { BANDS } from '../inspect/score.js';
+import { register } from './engine.js';
+import { CAN_MAKE, TEST_SECONDS } from './guard.js';
+import { ideasPrompt, ownIdeas, rankIdeas, readIdeas, whyFirst } from './ideas.js';
+import { REPAIR } from './jobs.js';
+import { advice, knownIdeas, nextMode, recall, wishesFor } from './learning.js';
+import { mend, seePictures } from './mend.js';
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+export const projectOf = (me) => store.getProject(me.job.project ?? '') ?? (() => { throw me.final('This video is not there any more.'); })();
+const change = (id, work) => { const p = store.getProject(id); if (!p) throw fail('This video is not there any more.', 404); work(p); return store.saveProject(p); };
+
+const inShort = (idea) => (idea.length > 48 ? `${idea.slice(0, 45)}...` : idea);
+// A new video in the settings of its kind, with nothing in it yet. from: 'autopilot' or 'lab', so that the list of videos can tell.
+export function newProject({ mode, idea, options = {}, setup = {}, title = null, from = 'autopilot' }) {
+  if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('This kind of video can\'t be made alone yet.');
+  const start = startIn({ mode, options, setup });
+  start.options.look ||= CAN_MAKE[mode].look;
+  const all = withSetup(sanitizeOptions(start.options), start.setup);
+  if (all.voice === 'first') all.voice = voiceFor(kindOf({ options: all, setup: start.setup }));
+  return store.saveProject({
+    id: store.newId(), title: title ?? inShort(idea), idea, options: all, ...(start.setup && { setup: start.setup }), scenes: [], cast: {}, mode: start.mode, ...(isFilm(all) && { episode: start.episode ?? episodeSettings().mine }), exports: [], from, createdAt: new Date().toISOString(),
+  });
+}
+
+// The characters of another video, so that they look the same in a new one. Whoever the writer thought up for that video brings along the
+// clean picture that was drawn of them, and counts as somebody's own from then on.
+export function bringCast(project, from) {
+  const who = (from?.assets ?? []).filter((a) => a.kind === 'character' && (a.file || a.made));
+  if (who.length) project.assets = [...(project.assets ?? []), ...copyAssets(who.map(({ written, ...a }) => ({ ...a, file: a.file ?? a.made.file })), mediaDir(from.id), mediaDir(project.id))];
+}
+
+// ---------- The story, before anything is painted ----------
+const spoken = (project) => project.scenes.map((s) => s.narration).filter((t) => t?.trim());
+// How long a scene was planned. In the town every picture stays exactly as long as its line.
+const lasts = (project, s) => (isFilm(project.options) ? howMany(s.narration) / 2.9 + 0.1 : s.durationSec);
+const longOf = (project) => Math.round(project.scenes.reduce((n, s) => n + lasts(project, s), 0));
+// What the words of a story show, or null for a video in which nobody speaks.
+export const scriptOf = (project) => (spoken(project).length ? checkScript({ mode: project.setup?.base ?? project.mode, lines: spoken(project), seconds: longOf(project) }) : null);
+// Why this story is not good enough to be painted: [sentence for the writer]. Only what was counted sends it back. An impression is said, and
+// a person decides.
+export function whyNotStory(project, wrote = {}) {
+  if (wrote?.short) return wrote.faults?.length ? wrote.faults : [`The story could not be used, because ${wrote.why ?? 'it was too short'}.`];
+  if (!spoken(project).length) return ['Nothing was written.'];
+  const check = scriptOf(project);
+  return check?.stop ? [check.why, ...forWriter(check).map((f) => f.text)] : [];
+}
+
+// Other first lines, when the one of the story does little of what a first line has to do. The rest of the story stays as it is.
+// Gives { tried, took } or null when there was nothing to win.
+async function betterOpening(me, project) {
+  const script = { mode: project.setup?.base ?? project.mode, lines: spoken(project), seconds: longOf(project) };
+  const [now] = rankOpenings(script, []);
+  if (!writerModelDir() || !now.of || now.points >= now.of * 0.7) return null;
+  return me.think('Trying other first lines', (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
+    const others = readOpenings(await free.ask(openingPrompt(script)), 5);
+    letBy();
+    const ranked = rankOpenings(script, others);
+    const [top] = ranked;
+    if (top.now || top.points <= now.points) return { tried: ranked, took: null };
+    // The points only count what is there. So Gemma is asked as well, and when it likes the old one better, that one stays.
+    const liked = await prefers(free.ask, WHOLE.opening, `"${now.text}"`, `"${top.text}"`);
+    return { tried: ranked, took: liked === 'a' ? null : top.text };
+  }));
+}
+
+// How long it will be once it is cut. A quick video follows the voice, whatever was planned, see cutOf in production/editor.js.
+const cutTo = (project, s) => {
+  const { options, setup, mode } = project;
+  if (isFilm(options) || !isQuick(options) || !(options.voice || options.narrator) || !s.narration?.trim()) return lasts(project, s);
+  return lengthFor(howMany(s.narration) / (KINDS[setup?.base ?? mode] ?? KINDS.custom).speaks);
+};
+// A test only shows the first seconds of a story. The rest of it is kept with the video, and is made when somebody asks for it.
+export function onlyBeginning(project, seconds) {
+  let at = 0;
+  const off = project.scenes.map((s) => { at += cutTo(project, s); return Math.abs(at - seconds); });
+  const n = off.indexOf(Math.min(...off)) + 1; // so many scenes come closest to it
+  if (!n || n === project.scenes.length) return;
+  project.later = project.scenes.slice(n);
+  project.scenes = project.scenes.slice(0, n);
+}
+export function putRestBack(project) {
+  if (!project.later?.length) throw fail('This video is whole already.', 409);
+  project.scenes = [...project.scenes, ...project.later];
+  delete project.later;
+}
+
+// ---------- The steps ----------
+export const research = {
+  id: 'research', name: 'Look at what was made before', says: 'Looking at earlier videos',
+  does(me) {
+    const { mode, idea = '' } = me.job.wants;
+    const { liked, failed, of } = recall({ mode, idea });
+    const { wishes, because } = wishesFor(mode);
+    const brief = (v) => ({ project: v.project, title: v.title, percent: v.percent, words: v.words, close: v.close });
+    if (because.length) me.note(`Taken along from earlier videos: ${because.join(' ')}`);
+    return { liked: liked.map(brief), failed: failed.map(brief), judged: of, wishes, because, known: knownIdeas(mode), advice: advice(mode).map(({ text, because: why }) => ({ text, because: why })) };
+  },
+};
+
+export const ideas = {
+  id: 'ideas', name: 'Find an idea', says: 'Thinking up ideas',
+  async does(me) {
+    const { mode, idea, wish = '' } = me.job.wants;
+    if (idea) return { idea, ideas: [{ text: idea, by: 'you' }], why: 'It is your idea.' };
+    const { known } = me.gave('research');
+    const mine = me.wishes('ideas', 'person');
+    const used = me.job.wants.used ?? [];
+    // An idea that no good story came out of makes room for the next one in the list.
+    const next = !mine.length || me.turns() > mine.length ? (me.job.wants.ranked ?? []).filter((i) => !used.includes(i.text)) : [];
+    let ranked = next;
+    let left = [];
+    if (!ranked.length) {
+      const all = [...known, ...used];
+      const own = () => ownIdeas(mode, all, { from: known.length + me.turns() });
+      ({ ranked, left } = !writerModelDir() ? { ranked: own(), left: [] } : await me.think(`Thinking up ideas for ${MODES[mode].name}`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
+        const { good, bad } = readIdeas(await free.ask(ideasPrompt(mode, { wish: [wish, ...mine].filter(Boolean).join('. ') })), { mode, known: all });
+        letBy();
+        // One that came with the app takes part as well, so there is always something good to compare with.
+        const some = good.length >= 3 ? good : [...good, ...own().slice(0, 3)];
+        return { ranked: await rankIdeas(some, free.ask, { check: letBy }), left: bad };
+      })));
+    }
+    const [first] = ranked;
+    me.set({ wants: { ...me.job.wants, ranked, used: [...used, first.text] } });
+    me.note(`The idea: ${first.text}`);
+    return { idea: first.text, ideas: ranked, left, why: whyFirst(first) };
+  },
+};
+export const ideaOk = {
+  id: 'idea-ok', name: 'Your OK for the idea', back: 'ideas',
+  skip: (me) => !!me.job.wants.idea, // nobody has to say yes to their own idea
+  asks: (me) => { const { idea, why } = me.gave('ideas'); return `Shall this one be made? ${idea} ${why}`; },
+};
+
+// Somebody may choose another idea of the list instead.
+const chosen = (me) => { const { pick } = me.gave('idea-ok') ?? {}; const { idea, ideas: all } = me.gave('ideas'); return pick && all.some((i) => i.text === pick) ? pick : idea; };
+
+export const story = {
+  id: 'story', name: 'Write the story', says: 'Writing the story',
+  async does(me) {
+    const { mode, options, setup, wish, seconds = TEST_SECONDS } = me.job.wants;
+    const idea = chosen(me);
+    const old = store.getProject(me.job.project ?? '');
+    // Another idea after one that gave no story: nothing was painted for it yet, so the same video simply gets the new idea.
+    if (old && old.idea !== idea && !old.exports?.length) change(old.id, (p) => { Object.assign(p, { idea, title: inShort(idea), scenes: [] }); delete p.story; delete p.later; });
+    else if (!old || old.idea !== idea) {
+      // Longer than a test, it is as long as somebody asked for. A test is the beginning of a story of the usual length.
+      const { id, title } = newProject({ mode, idea, options, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
+      if (me.job.wants.cast) change(id, (p) => bringCast(p, store.getProject(me.job.wants.cast)));
+      me.set({ project: id, title });
+    }
+    const { project: id } = me.job;
+    const { wishes = [] } = me.gave('research') ?? {};
+    let my = me.kept ?? { round: 0, told: [], done: false };
+    while (!my.done) {
+      change(id, (p) => { p.wishes = [...(wish ? [`The person who watches it asked for this: ${wish}`] : []), ...wishes, ...me.wishes('story'), ...my.told]; delete p.later; });
+      const project = store.getProject(id);
+      const wrote = await me.run(id, { kind: 'write', count: isFilm(project.options) ? lineCount(project.episode) : 6 });
+      const faults = whyNotStory(store.getProject(id), wrote);
+      if (!faults.length) { my = me.keep({ ...my, done: true }); break; }
+      me.note(`Story ${my.round + 1} does not hold up: ${faults.slice(0, 3).join(' ')}`, { level: 'warn' });
+      if (my.round + 1 >= TRIES) {
+        if (me.job.wants.idea || !me.canGoBack('ideas')) throw me.final(`Three stories from this idea did not hold up. The last time: ${faults[0]} Say the idea in other words, or try another one.`);
+        me.back('ideas', `No good story came out of "${idea}", so the next idea gets its turn.`);
+      }
+      my = me.keep({ round: my.round + 1, told: faults, done: false });
+    }
+    me.set({ title: store.getProject(id).title });
+    me.say('Looking at the first line');
+    const opening = my.opening ?? await betterOpening(me, store.getProject(id)) ?? { tried: [], took: null };
+    me.keep({ ...my, opening });
+    const check = scriptOf(store.getProject(id));
+    change(id, (p) => {
+      if (opening.took) {
+        const first = p.scenes.find((s) => s.narration?.trim());
+        me.note(`Another first line: "${opening.took}" instead of "${first.narration}"`);
+        first.narration = opening.took;
+      }
+      if (seconds <= TEST_SECONDS && !p.later) onlyBeginning(p, seconds);
+    });
+    const now = store.getProject(id);
+    const after = opening.took ? scriptOf({ ...now, scenes: [...now.scenes, ...(now.later ?? [])] }) : check;
+    return { tries: my.round + 1, opening: opening.took, openings: opening.tried, script: after && { points: points(after), of: outOf(after), findings: after.findings.map((f) => f.text), unverified: after.unverified }, scenes: now.scenes.length, whole: now.scenes.length + (now.later?.length ?? 0) };
+  },
+};
+export const storyOk = {
+  id: 'story-ok', name: 'Your OK for the story', back: 'story',
+  asks: (me) => { const { scenes, whole } = me.gave('story'); return `The story is written.${whole > scenes ? ` Only its first ${scenes === 1 ? 'scene' : `${scenes} scenes`} of ${whole} are made for now.` : ''} Read it, and say whether the pictures may be painted.`; },
+};
+
+const painted = (project) => !isFilm(project.options) && !isStage(project.options);
+const pictures = {
+  id: 'pictures', name: 'Paint the pictures', says: 'Painting the pictures',
+  async does(me) {
+    const { id } = projectOf(me);
+    if (!painted(projectOf(me))) return { rounds: 0, stuck: [], painted: false };
+    const missing = (p) => p.scenes.some((s) => !currentPicture(p, s));
+    if (missing(projectOf(me))) await me.run(id, { kind: 'pictures' });
+    // A wrong picture costs a minute now, and ten minutes once it is filmed.
+    const { rounds, stuck } = await mend(id, me, { see: seePictures(id, me), most: 2, job: me.job.id, aside: false });
+    return { rounds, stuck, painted: true };
+  },
+};
+const picturesOk = {
+  id: 'pictures-ok', name: 'Your OK for the pictures', back: 'pictures',
+  asks(me) {
+    const { stuck, painted: are } = me.gave('pictures');
+    if (!are) return 'The pictures of this kind of video are drawn while it is made. Shall it go on?';
+    return `The pictures are painted.${stuck.length ? ` The app is not happy with ${stuck.length === 1 ? 'scene' : 'scenes'} ${list(stuck.map(String))}.` : ''} Shall they be filmed? You can note what is wrong with a scene in its review first.`;
+  },
+};
+const film = {
+  id: 'film', name: 'Film it', says: 'Filming',
+  async does(me) {
+    const { id } = projectOf(me);
+    await me.run(id, { kind: 'video' });
+    const [made] = projectOf(me).exports;
+    if (!made?.film) throw new Error('No finished video came out of it.');
+    return { file: made.file, seconds: made.durationSec, warnings: made.warnings ?? [] };
+  },
+};
+
+// From here on what Gemma thinks is trusted enough to have the whole story written again. It is worked out from tests with stories whose
+// faults are known, see catalogue.js. Below that a weakness is only said, because an app that throws away good stories is worse than one that asks.
+const SURE = 0.75;
+const STORY = ['hook', 'story', 'ending'];
+export const weakStory = (row) => Object.values(row.report.findings).filter((f) => STORY.includes(f.id) && f.state === 'found');
+const finish = {
+  id: 'finish', name: 'Sum it up', says: 'Summing it up',
+  does(me) {
+    const last = me.gave('compare');
+    const row = inspectionOf(last.inspection);
+    const weak = weakStory(row);
+    const sure = weak.filter((f) => (f.sure ?? 0) >= SURE);
+    if (sure.length && !me.job.wants.idea && !['top', 'small'].includes(last.band) && me.canGoBack('story')) me.back('story', sure.flatMap((f) => f.items.map((i) => i.text)).join(' '));
+    const { name } = inspectionBand(last.band);
+    const open = row.report.score.open?.length ?? 0;
+    me.note(`${inWords(row)}. ${name}.${last.stuck.length ? ` ${last.stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(last.stuck.map(String))} ${last.stuck.length === 1 ? 'waits' : 'wait'} for you.` : ''}`, { level: last.stops ? 'warn' : 'good' });
+    me.set({ result: { ...last, weak: weak.map((f) => ({ id: f.id, name: CHECKS[f.id].name, text: f.items[0]?.text ?? '', sure: f.sure })), open, idea: projectOf(me).idea } });
+    return { band: last.band };
+  },
+};
+const inspectionBand = (id) => BANDS[id] ?? BANDS.open;
+
+export const MAKING = [pictures, picturesOk, film, ...REPAIR, finish];
+register('video', { name: 'New video', steps: [research, ideas, ideaOk, story, storyOk, ...MAKING] });
+// The rest of a story whose beginning was made as a test. Only a person starts this.
+register('whole', {
+  name: 'The whole video',
+  steps: [{ id: 'rest', name: 'Take the rest of the story', does: (me) => { const p = projectOf(me); if (p.later?.length) change(p.id, putRestBack); return { scenes: projectOf(me).scenes.length }; } }, ...MAKING],
+});
+
+// What the Autopilot makes next when nobody asked for anything, see index.js.
+export function nextVideo({ makes, wish, seconds, long }) {
+  const can = makes.filter((mode) => !CAN_MAKE[mode]?.page || pageIsOpen());
+  if (!can.length) return null;
+  const { mode, why } = nextMode(can);
+  return { kind: 'video', title: `A new video: ${MODES[mode].name}`, wants: { mode, wish, seconds: long ? seconds : TEST_SECONDS, why } };
+}

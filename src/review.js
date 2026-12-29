@@ -6,6 +6,7 @@
 //           { steps } still to do, and { before }
 //   again   it was made again and waits to be compared: { before: { picture, clip, speech, scene } }, with the words from before
 // tried: the steps that were made again for this already, see src/repair.js. After three of them a person has to decide.
+// by: 'autopilot' when no person said it, see src/autopilot/mend.js. That counts as nobody's opinion, and it is never a yes.
 // Nothing in this file ever says yes by itself. What the app measures only says where to look.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,7 +51,7 @@ export function stateOf(project, scene) {
 export const toFix = (project) => project.scenes.filter((s) => project.review?.[s.id]?.state === 'wrong' && !isStuck(project.review[s.id]));
 
 // What can be wrong with a scene of this video, as far as the app can put it right.
-const canBeWrong = (project, scene) => mistakesFor({
+export const canBeWrong = (project, scene) => mistakesFor({
   film: isFilm(project.options), stage: isStage(project.options), captions: project.options.captions && hasWords(scene),
   talks: !!project.options.voice && !isNarrated(project.options) && hasWords(scene) && !project.media?.[scene.id]?.recording,
   heard: !!directionOf(project)?.edit && scene.edit?.sound !== 'off' && (soundOf(project, scene)?.play.length > 0 || (!isHushed(project, scene) && !isStill(project, scene) && currentClip(project, scene)?.seen?.sound !== null)),
@@ -64,11 +65,11 @@ function soundOf(project, scene) {
 // Whether the own sound of a clip is left out: because somebody said that it is wrong, or because recordings took its place.
 const isHushed = (project, scene) => !!scene.edit?.sound || soundOf(project, scene)?.own === false;
 
-// said: { state: 'kept' | 'wrong' | 'open' | 'more', mistakes, choices, note, from, old }.
+// said: { state: 'kept' | 'wrong' | 'open' | 'more', mistakes, choices, note, from, old, by }.
 //   from   'start' when the scene is wrong from its first moment on, 'later' when it begins right
 //   old    take the version from before back, and keep that one
 //   more   three more tries for a scene that used them up
-export function say(project, scene, { state, mistakes = [], choices = {}, note = '', from = null, old = false }) {
+export function say(project, scene, { state, mistakes = [], choices = {}, note = '', from = null, old = false, by = null }) {
   const all = (project.review ??= {});
   const last = all[scene.id];
   const before = last?.before;
@@ -79,6 +80,7 @@ export function say(project, scene, { state, mistakes = [], choices = {}, note =
     return project;
   }
   if (state === 'kept') {
+    if (by) throw fail(409, 'Only a person can keep a scene.');
     if (old) {
       if (!before) throw fail(409, 'There is no earlier version of this scene.');
       scene = takeBack(project, scene, before);
@@ -100,7 +102,7 @@ export function say(project, scene, { state, mistakes = [], choices = {}, note =
   // When it is still wrong after it was made again, the next try begins somewhere else.
   const tried = ['wrong', 'again'].includes(last?.state) ? last.tried : null;
   all[scene.id] = {
-    state: 'wrong', mistakes: wrong, choices: chosen, note: text, ...(['start', 'later'].includes(from) && { from }), ...(tried?.length && { tried }), ...(last?.state === 'wrong' && last.edited && { edited: last.edited }),
+    state: 'wrong', mistakes: wrong, choices: chosen, note: text, ...(['start', 'later'].includes(from) && { from }), ...(tried?.length && { tried }), ...(last?.state === 'wrong' && last.edited && { edited: last.edited }), ...(by === 'autopilot' && { by }),
     ...filesNow(project, scene), at: now(),
   };
   return project;
@@ -143,7 +145,7 @@ export function approve(project, file) {
 // The scene as it is now, to compare with once it was made again: its words too, because they are changed to put the mistake right.
 export const beforeOf = (project, scene) => ({ ...filesNow(project, scene), speech: isFilm(project.options) ? null : currentSpeech(project, scene) ?? null, scene: structuredClone(scene) });
 const CHANGED = ['visual', 'motion', 'plan', 'say', 'edit', 'notes', 'follows', 'still', 'durationSec', 'prompt', 'refs', 'seed', 'stage', 'start', 'direct'];
-function takeBack(project, scene, before) {
+export function takeBack(project, scene, before) {
   for (const k of CHANGED) if (before.scene[k] === undefined) delete scene[k]; else scene[k] = structuredClone(before.scene[k]);
   if (isFilm(project.options)) return scene; // its clips are found by the words
   if (before.picture) chooseVersion(project, scene, 'picture', before.picture);
@@ -297,7 +299,7 @@ function lookClosely(project, scene, i) {
 // The pictures that a scene should look like: its star or its hero, its other characters and its place.
 function likeWhat(project, scene, url) {
   if (isStage(project.options)) return [];
-  const text = ` ${scene.visual.toLowerCase()} `;
+  const text = ` ${(scene.visual ?? '').toLowerCase()} `;
   const star = currentStar(project);
   const own = project.options.kind === 'nostalgia' ? usedIn(project, scene) : isScenes(project.options) ? castOf(project, scene) : [];
   return [
@@ -332,7 +334,7 @@ export function describeReview(project) {
     return {
       id: scene.id, state, made: isMade, ...(changed && { changed }), picture: url(files.picture), clip: url(files.clip), moments: url(clip?.seen?.moments), seconds: clip?.seen?.seconds ?? null,
       voice: isFilm(project.options) ? null : url(currentSpeech(project, scene)?.file), ...(isHushed(project, scene) && { hushed: true }), heard: soundsInWords(soundOf(project, scene)?.play ?? []), film: inFilm(scene, files), can: canBeWrong(project, scene),
-      ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0 }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }),
+      ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0, ...(said.by && { by: said.by }) }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }),
       ...(cause && { cause: { step: cause.step, why: cause.why } }),
       before: state === 'again' && before ? { picture: url(before.picture), clip: url(before.clip), voice: url(before.speech?.file), words: before.scene.narration } : null,
       measured: measured(project, scene, i), close: lookClosely(project, scene, i), hints: isForEyes(project) ? hintsOf(project, scene) : null, like: likeWhat(project, scene, url),

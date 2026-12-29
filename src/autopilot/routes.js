@@ -1,0 +1,160 @@
+// What the pages of the Autopilot, the AI Lab and the report of a video ask the server for. Every one of these gives something that can be
+// sent as it is, or throws an error with a sentence for the page. Where there is nothing under an address it gives undefined.
+import { listModes, MODES, saveUsual } from '../modes.js';
+import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
+import { changePoints, describePoints } from '../inspect/points.js';
+import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
+import * as store from '../storage.js';
+import { LOOKS } from '../storyboard.js';
+import { all, isThere, one } from './db.js';
+import { addJob, answer, goOn, jobFirst, pauseJob, stopEverything, stopJob, turnOn } from './engine.js';
+import { PARTS_ASKED, tell } from './feedback.js';
+import { CAN_MAKE, changeSettings, settings, TEST_SECONDS } from './guard.js';
+import { describeAutopilot, describeJob, describeLearned, describeVideos, planVoice } from './index.js';
+import { nameOf, report } from './learning.js';
+import { canMend, faultsOf, toMend } from './mend.js';
+import { deleteSpare, describeRoom } from './room.js';
+import { describeTeam } from './team.js';
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const text = (value, most) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, most);
+const number = (value, from, to) => (value === undefined || value === null || value === '' ? undefined : Math.min(to, Math.max(from, Math.round(Number(value)) || from)));
+
+// m: GET, POST or PUT. parts: what stands after /api/autopilot. query: what stands behind the question mark. read(): the body.
+export async function autopilotRoute(m, [a, b], query, read) {
+  if (!a && m === 'GET') return describeAutopilot();
+  if (a === 'settings' && m === 'PUT') { changeSettings(await read()); return describeAutopilot(); }
+  if (a === 'on' && m === 'PUT') {
+    const { on } = await read();
+    if (on === true && settings().mode === 'manual') throw fail('Choose Copilot or Internal Autopilot first. In Manual mode it starts nothing by itself.', 409);
+    turnOn(on === true);
+    return describeAutopilot();
+  }
+  if (a === 'emergency' && m === 'POST') { await stopEverything(); return describeAutopilot(); }
+  // One video right now, from somebody's own idea or without one. This works in every mode.
+  if (a === 'jobs' && !b && m === 'POST') {
+    const { mode, idea, wish, free, voice } = await read();
+    if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
+    const own = text(idea, 600);
+    addJob({ kind: 'video', title: own ? (own.length > 60 ? `${own.slice(0, 57)}...` : own) : `A new video: ${MODES[mode].name}`, wants: { mode, idea: own || undefined, wish: text(wish, 500) || settings().wish, seconds: settings().seconds, free: free === true, voice: voice === true } });
+    return describeAutopilot();
+  }
+  if (a === 'jobs' && b && m === 'PUT') {
+    const { what, yes, words, pick } = await read();
+    const does = { pause: pauseJob, 'go-on': goOn, stop: stopJob, first: jobFirst, answer: (id) => answer(id, { yes: yes === true, words, pick: pick ? String(pick) : null }) }[what];
+    if (!does) throw fail('unknown change');
+    does(b);
+    return describeAutopilot();
+  }
+  if (a === 'videos' && m === 'GET') return describeVideos();
+  if (a === 'learned' && m === 'GET') return describeLearned();
+  if (a === 'points' && m === 'GET') return describePoints();
+  if (a === 'points' && m === 'PUT') { changePoints(await read()); return describePoints(); }
+  if (a === 'room' && m === 'GET') return describeRoom();
+  if (a === 'room' && b === 'spare' && m === 'DELETE') return deleteSpare();
+  // A suggestion that somebody wants for every new video of this kind. Nothing else in its settings is touched.
+  if (a === 'advice' && m === 'PUT') {
+    const { mode, change } = await read();
+    const now = listModes().modes.find((x) => x.id === mode)?.settings;
+    if (!now || !change || typeof change !== 'object') throw fail('This suggestion can\'t be used here.');
+    saveUsual(mode, { setup: now.setup, options: { ...now.options, ...change } });
+    return describeLearned();
+  }
+  if (a === 'report' && m === 'GET') {
+    const day = query.get('day');
+    const at = /^\d{4}-\d{2}-\d{2}$/.test(day ?? '') ? new Date(`${day}T12:00:00`) : new Date();
+    if (Number.isNaN(at.getTime())) throw fail('This day is not in the calendar.');
+    return report(at);
+  }
+  if (a === 'inspections' && b && m === 'GET') return describeInspection(isThere() ? inspectionOf(b) : null) ?? (() => { throw fail('This report is not there any more.', 404); })();
+  return undefined;
+}
+
+// What stands after /api/lab.
+export async function labRoute(m, [a, b], query, read) {
+  if (!a && m === 'GET') {
+    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: CAN_MAKE[id].page === true, looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
+  }
+  if (a === 'variables' && m === 'GET') {
+    const base = query.get('base') && store.getProject(query.get('base'));
+    const mode = query.get('mode');
+    if (!base && !Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
+    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, project: base || null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '' }) };
+  }
+  if (!a && m === 'POST') {
+    const body = await read();
+    const base = body.base ? String(body.base) : null;
+    const idea = text(body.idea, 600);
+    const wants = {
+      mode: String(body.mode ?? ''), variable: String(body.variable ?? ''), base, idea: idea || undefined, many: number(body.many, 2, MOST) ?? MOST, niche: text(body.niche, 160), audience: text(body.audience, 160), feeling: text(body.feeling, 160),
+      wish: text(body.wish, 400), tries: number(body.tries, 1, 3), minutes: number(body.minutes, 10, 720), free: body.paid !== true, voice: body.voice === true, cast: body.cast && store.getProject(String(body.cast)) ? String(body.cast) : undefined,
+      options: Object.fromEntries(Object.entries({ look: body.look, quality: body.quality }).filter(([, v]) => typeof v === 'string' && v)),
+    };
+    // With the same idea or the same video every experiment would be the same one.
+    const count = base || idea ? 1 : number(body.count, 1, 5) ?? 1;
+    let first = null;
+    for (let i = 0; i < count; i += 1) { const { id } = await startExperiment(wants); first ??= id; }
+    return { ...describeExperiment(first), started: count };
+  }
+  if (a && !b && m === 'GET') return describeExperiment(a);
+  if (a && !b && m === 'PUT') {
+    const { choose, words, show, keep } = await read();
+    if (show === true) return showChoice(a);
+    if (keep !== undefined) return keepVersion(a, String(keep));
+    if (choose === undefined) throw fail('unknown change');
+    return chooseVersion(a, choose === null ? null : String(choose), { words: words ?? '' });
+  }
+  return undefined;
+}
+
+// What stands after /api/projects/<id>: the report of one video, its repair, and what somebody says about it.
+export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole'];
+const jobFor = (id) => (isThere() ? one("SELECT * FROM jobs WHERE project = ? AND state IN ('working', 'waiting', 'asking', 'paused') ORDER BY state = 'working' DESC, made DESC", id) : null);
+function describeFor(project, file = null) {
+  const film = (project.exports ?? []).some((x) => x.film && !x.preview) ? filmIn(project, file) : null;
+  const row = film && isThere() ? newestFor(project.id, film.file) : null;
+  const job = jobFor(project.id);
+  const steps = job ? Object.fromEntries(all('SELECT name, state FROM steps WHERE job = ?', job.id).map((s) => [s.name, s.state])) : null;
+  return {
+    can: !!film, helpers: canInspect(), file: film?.file ?? null, report: describeInspection(row), team: describeTeam(project, { row, steps: ['video', 'whole'].includes(job?.kind) ? steps : null }), job: job && describeJob(job), // How many scenes a repair would make again. What was found in the story or the voice is not among them.
+    mend: row && project.from !== 'lab' ? toMend(project, faultsOf(row)).length : 0,
+    asked: Object.entries(PARTS_ASKED).map(([id, name]) => ({ id, name })), later: project.later?.length ?? 0, long: settings().long,
+  };
+}
+export async function projectRoute(m, project, what, query, read) {
+  const { id, title } = project;
+  if (what === 'inspect' && m === 'GET') return describeFor(project, query.get('file'));
+  const busy = () => { if (jobFor(id)) throw fail('The Autopilot is at work on this video already.', 409); };
+  if (what === 'inspect' && m === 'POST') {
+    const { file } = await read();
+    busy();
+    filmIn(project, file ?? null);
+    addJob({ kind: 'inspect', title: `Check: ${title}`, project: id, wants: { file: file ?? null } });
+    return describeFor(store.getProject(id));
+  }
+  if (what === 'repair' && m === 'POST') {
+    const { paid } = await read();
+    busy();
+    if (!canMend(project)) throw fail('This kind of video is repaired in its own review.', 409);
+    filmIn(project);
+    addJob({ kind: 'repair', title: `Repair: ${title}`, project: id, wants: { free: paid !== true } });
+    return describeFor(store.getProject(id));
+  }
+  // The rest of a story whose beginning was made as a test.
+  if (what === 'whole' && m === 'POST') {
+    await read();
+    busy();
+    if (!project.later?.length) throw fail('This video is whole already.', 409);
+    if (!settings().long) throw fail('Longer videos are switched off. You can allow them in the settings of the Autopilot when you like the tests.', 409);
+    addJob({ kind: 'whole', title, project: id });
+    return describeFor(store.getProject(id));
+  }
+  if (what === 'feedback' && m === 'PUT') {
+    const { file, liked, rating, words, parts } = await read();
+    const fresh = store.getProject(id);
+    tell(fresh, { file: file ?? filmIn(fresh).file, liked, rating, words, parts });
+    workOutAgain(id);
+    return describeFor(store.getProject(id), file ?? null);
+  }
+  return undefined;
+}
