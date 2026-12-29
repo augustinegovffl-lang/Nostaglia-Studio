@@ -134,7 +134,7 @@ async function settle({ project, part, raw, file, base, holds }) {
   if (!seen) return true;
   if (!looksRight(seen)) return false;
   if (part.ends === 'look') {
-    if (seen.frames[1].moves < SAME_LOOK || !sameFace(seen)) return false;
+    if (seen.frames[1].moves < SAME_LOOK || !similar(seen)) return false;
     // Nothing but the head is new. On a body that was painted again as well, the can or the sleeves would change a little.
     const [now] = peopleIn(seen.frames[1]);
     if (now) await keepHead(below, target, target, now, PICTURE);
@@ -142,7 +142,11 @@ async function settle({ project, part, raw, file, base, holds }) {
   }
   if (holds && seen.frames[1].there === undefined) return false;
   // A small face says little about how it looks from close by. Whoever looks at the picture sees that better.
-  return part.ends === 'enlarged' || sameFace(seen) || (part.ends === 'thing' && await putBack(project, file, base, seen));
+  if (part.ends !== 'thing') return part.ends === 'enlarged' || similar(seen);
+  return sameFace(seen) || putBack(project, file, base, seen);
 }
 // When the most that changes in a picture is less than this, in levels, the look on the face is still the one from before.
 const SAME_LOOK = 9;
+// A new look alone takes the face up to 1.25 away from the one before, and somebody looks at every picture before anything is filmed. So
+// only what is clearly somebody else is painted again.
+const similar = ({ frames }) => (peopleIn(frames[1])[0]?.other ?? 0) < 1.5;
