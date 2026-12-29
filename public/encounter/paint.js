@@ -20,6 +20,8 @@ const OWN = 0.25; // seconds before and after its moment in which a painting is 
 const smooth = (u) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c); };
 
 const WIDE = 8; // so many pictures beside each other
+const GRASS = 0.25; // how much a meadow is to be trusted beside its own moment, as in src/encounter/grade.js
+const FAR_OFF = [9, 22]; // from so many metres on it is trusted like everything else
 // mine: the viewer's own hands and legs, which are in front of everything else.
 // speaks: eyes, lids and lips. brow: a brow, which moves on the skin as it is.
 // round: somebody's head and body. The evening light lies on one side of them, and it doesn't turn along with them.
@@ -96,7 +98,14 @@ const glsl = (keys, { moves = false, ground = false, speaks = false, brow = fals
         ${ground ? `
         vec3 soft = texture2D(picture, at + vec2(${2 / WIDE}, 0.)).rgb;
         sure *= 1. - trust.b; // the ground beside a hand or a shoe
-        colour[k] = mix(soft, full, seen * rim * max(own, sure * smoothstep(.45, .85, close)));
+        // Between a thing and the ground beside its outline the numbers of both are mixed, so the least of those around counts.
+        vec2 next = 1.5 / vec2(textureSize(picture, 0));
+        for (int i = 0; i < 4; i++) sure = min(sure, texture2D(picture, at + vec2(${1 / WIDE}, 0.) + next * vec2(i == 0 ? -1. : i == 1 ? 1. : 0., i == 2 ? -1. : i == 3 ? 1. : 0.)).g);
+        // Blades that are close move in the wind and in front of each other, so the server trusts a meadow little. On far hills nobody sees
+        // that: there the painted ground stays as it was painted, or it would only look real for the moment of each painting.
+        sure = mix(sure, min(1., sure * ${1 / GRASS}.), smoothstep(${FAR_OFF[0]}., ${FAR_OFF[1]}., length(p - eye)));
+        sure *= seen * rim; // what stood behind something then counts as little as what is beside its outline, or that outline stays on the hill
+        colour[k] = mix(soft, full, max(own * seen * rim, sure * smoothstep(.45, .85, close)));
         weight[k] = much * mix(.12, 1., close * close) * mix(.25, 1., sure) * exp(-9. * length(max(-inside, 0.)));
         inner[k] = 1.;` : `
         // Eyes and lips are either exactly the painted ones or those of the stage. Cleaned up to their edges they would be neither.
