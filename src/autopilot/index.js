@@ -11,14 +11,14 @@ import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { list } from '../production/words.js';
 import * as store from '../storage.js';
-import { voiceOf } from '../voices.js';
+import { isEleven, nameOf as voiceName } from '../voices.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
 import { advice, finished, helped, history, nameOf, recurring, won } from './learning.js';
-import { nextVideo } from './making.js';
+import { nextVideo, settingsIn } from './making.js';
 import { notDone } from './mend.js';
 import { sentBack, TEAM } from './team.js';
 
@@ -125,8 +125,13 @@ async function macSoon() {
   if (Date.now() - mac.at > 4000) mac = { at: Date.now(), now: await macNow() };
   return mac.now;
 }
-// Whether there is a voice of somebody's own ElevenLabs plan, how many credits it has left, and which voice fits each kind of video.
-export const planVoice = () => { const ready = canPerform(); return { ready, left: ready ? elevenStatus().credits?.left ?? null : null, names: ready ? Object.fromEntries(Object.keys(CAN_MAKE).map((id) => [id, voiceOf(id).name])) : {} }; };
+// Whether there is a voice of somebody's own ElevenLabs plan, and how many credits it has left. names: which one speaks in a new video of every
+// kind, or null when somebody chose a free one or none at all in their own settings for it. silent: the kinds in which nobody speaks.
+export function planVoice() {
+  const ready = canPerform();
+  const voices = Object.keys(CAN_MAKE).map((id) => [id, settingsIn({ mode: id }).options.voice]);
+  return { ready, left: ready ? elevenStatus().credits?.left ?? null : null, names: Object.fromEntries(voices.map(([id, v]) => [id, ready && isEleven(v) ? voiceName(v) : null])), silent: voices.filter(([, v]) => !v).map(([id]) => id) };
+}
 const lookOf = (id) => { const row = one('SELECT percent, band FROM inspections WHERE id = ?', id); return { percent: row?.percent ?? null, band: BANDS[row?.band]?.name ?? null }; };
 const LIVE = "('working', 'asking', 'waiting', 'paused', 'failed')";
 export async function describeAutopilot() {

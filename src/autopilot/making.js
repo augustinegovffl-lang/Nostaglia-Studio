@@ -39,18 +39,23 @@ export const projectOf = (me) => store.getProject(me.job.project ?? '') ?? (() =
 const change = (id, work) => { const p = store.getProject(id); if (!p) throw fail('This video is not there any more.', 404); work(p); return store.saveProject(p); };
 
 const inShort = (idea) => (idea.length > 48 ? `${idea.slice(0, 45)}...` : idea);
-// A new video in the settings of its kind, with nothing in it yet. from: 'autopilot' or 'lab', so that the list of videos can tell.
-export function newProject({ mode, idea, options = {}, setup = {}, title = null, from = 'autopilot' }) {
+// The settings that a new video of this kind gets here: { mode, options, setup, episode }, see startIn in modes.js. Its voice is "" when nobody
+// speaks. On the page of a new video somebody picks the voice, and until then the town and the first person only show the words. Here nobody
+// picks one, so the one that fits speaks, unless somebody saved their own usual settings for this kind without a voice.
+export function settingsIn({ mode, options = {}, setup = {} }) {
   if (!Object.hasOwn(CAN_MAKE, mode)) throw fail('This kind of video can\'t be made alone yet.');
   const start = startIn({ mode, options, setup });
   start.options.look ||= CAN_MAKE[mode].look;
-  // On the page of a new video somebody picks the voice, and until then the town and the first person only show the words. Here nobody picks
-  // one, so the one that fits speaks, unless somebody saved their own usual settings for this kind without a voice.
   if (!start.options.voice && !listModes().modes.find((m) => m.id === mode).changed) start.options.voice = 'first';
   const all = withSetup(sanitizeOptions(start.options), start.setup);
   if (all.voice === 'first') all.voice = voiceFor(kindOf({ options: all, setup: start.setup }));
+  return { ...start, options: all };
+}
+// A new video with these settings and nothing in it yet. from: 'autopilot' or 'lab', so that the list of videos can tell.
+export function newProject({ mode, idea, options, setup, title = null, from = 'autopilot' }) {
+  const start = settingsIn({ mode, options, setup });
   return store.saveProject({
-    id: store.newId(), title: title ?? inShort(idea), idea, options: all, ...(start.setup && { setup: start.setup }), scenes: [], cast: {}, mode: start.mode, ...(isFilm(all) && { episode: start.episode ?? episodeSettings().mine }), exports: [], from, createdAt: new Date().toISOString(),
+    id: store.newId(), title: title ?? inShort(idea), idea, options: start.options, ...(start.setup && { setup: start.setup }), scenes: [], cast: {}, mode: start.mode, ...(isFilm(start.options) && { episode: start.episode ?? episodeSettings().mine }), exports: [], from, createdAt: new Date().toISOString(),
   });
 }
 

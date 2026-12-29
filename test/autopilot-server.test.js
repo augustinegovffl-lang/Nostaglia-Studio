@@ -25,6 +25,7 @@ const { pretend } = await import('../src/autopilot/guard.js');
 const { quiet } = await import('../src/autopilot/engine.js');
 const { setSetting } = await import('../src/autopilot/db.js');
 const { workOutAgain } = await import('../src/inspect/index.js');
+const { saveUsual } = await import('../src/modes.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal', used: 9 * 2 ** 30, total: 24 * 2 ** 30 });
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => { server.once('listening', r); });
@@ -171,6 +172,11 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   await call('PUT', '/voices', { key: KEY });
   const { budget, settings } = await pilot();
   assert.deepEqual([budget.voice.ready, budget.voice.names.cartoon, budget.voice.left, settings.voice], [true, 'Jade', 100000, false]);
+  // Whoever saved settings of their own for a kind of video, with another voice or with none, reads that and not who would fit.
+  saveUsual('cinematic', { options: { voice: 'Samantha' } });
+  saveUsual('pov', { options: { voice: '' } });
+  assert.deepEqual([(await pilot()).budget.voice.names, (await call('GET', '/lab')).voice.silent], [{ cartoon: 'Jade', cinematic: null, pov: null, town: 'Warren' }, ['pov']]);
+  for (const mode of ['cinematic', 'pov']) saveUsual(mode, null);
   const voiceIn = async (query) => (await call('GET', `/lab/variables?mode=cartoon${query}`)).variables.find((v) => v.id === 'voice').not;
   assert.match(await voiceIn(''), /only one voice/);
   assert.equal(await voiceIn('&voice=1'), null, 'its other voices can be compared then');

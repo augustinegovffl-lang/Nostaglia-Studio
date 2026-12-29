@@ -22,7 +22,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
   const put = (id, body) => api(`/api/lab/${id}`, { method: 'PUT', body });
   const show = (id) => act(async () => { shown = id; box.scrollTop = 0; x = id ? await api(`/api/lab/${id}`) : null; if (!id) data = await api('/api/lab'); });
 
-  const plan = () => data?.voice ?? { ready: false, names: {} };
+  const plan = () => data?.voice ?? { ready: false, names: {}, silent: [] };
 
   // ---------- A new experiment ----------
   async function vary() {
@@ -90,7 +90,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
         el('h3', { textContent: title }), hint(about),
         hint(`${voiceWords(voice, wants.mode, voice.ready, Math.ceil(letters / 50) * 50)}${minutes ? ` This Mac needs about ${many(minutes, 'minute')} for it.` : ''}`),
       ]),
-      el('div', { class: 'stack' }, voice.ready ? [button(`Make it with ${voice.names[wants.mode]}`, begin({ ...wants, voice: true }), { class: 'primary big' }), button('With the free voice', begin(wants), { class: 'quiet' })] : [button('Make it', begin(wants), { class: 'primary big' })]),
+      el('div', { class: 'stack' }, voice.names[wants.mode] ? [button(`Make it with ${voice.names[wants.mode]}`, begin({ ...wants, voice: true }), { class: 'primary big' }), button('With the free voice', begin(wants), { class: 'quiet' })] : [button('Make it', begin(wants), { class: 'primary big' })]),
     ];
   });
 
