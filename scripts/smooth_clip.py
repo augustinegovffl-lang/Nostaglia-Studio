@@ -165,8 +165,9 @@ rest = [n for n in range(COUNT) if n not in gone]
 # ---------- The pace of somebody who walks ----------
 # How much closer everything is in every picture, once the steps are even.
 near = np.exp(np.concatenate([[0], np.cumsum([zooms(s) for s in even])])) if COUNT > 1 else np.ones(1)
-# How much slower and faster than it was filmed any moment may become.
-SLOWEST, FASTEST = 0.35, 2.4
+# How much slower and faster than it was filmed any moment may become. At the very end the camera may nearly stand still, because it does so
+# when the next part begins. A walk that is cut off there would look like a jerk.
+SLOWEST, FASTEST, STOPS = 0.35, 2.4, 0.03
 
 
 def mean(values, wide):
@@ -189,11 +190,12 @@ def walked():
     when = np.interp(wanted / wanted[-1], (done - done[0]) / (done[-1] - done[0]), np.arange(COUNT))
     speed = np.diff(when) * TIMES
     # The whole clip has to fit in again, within what is allowed.
+    slowest = np.interp(along[1:], [0.72, 0.94, 1], [SLOWEST, 2 * STOPS, STOPS])
     low, high = 0.01, 100
     for _ in range(60):
         middle = (low * high) ** 0.5
-        low, high = (middle, high) if np.clip(speed * middle, SLOWEST, FASTEST).mean() < 1 else (low, middle)
-    speed = mean(np.clip(speed * low, SLOWEST, FASTEST), job["fps"] * TIMES / 3)
+        low, high = (middle, high) if np.clip(speed * middle, slowest, FASTEST).mean() < 1 else (low, middle)
+    speed = mean(np.clip(speed * low, slowest, FASTEST), job["fps"] * TIMES / 6)
     when = np.concatenate([[0], np.cumsum(speed)])
     return when * (COUNT - 1) / when[-1]
 
