@@ -5,7 +5,7 @@ import { sandbox } from './helpers.js';
 import { fakeTools } from './fake-ai.js';
 
 const tools = fakeTools(sandbox(), '1. In this town, a goose is the price of a lie. So nobody lies.\n2. "In this town, lying summons geese."\n3. Hey guys, welcome to my town.\n4. My grandma tells everybody exactly how they look.');
-const { aboveUsual, checkScript, checkTitle, compareScripts, cutList, KINDS, openingPrompt, rankOpenings, readOpenings, readRetention, whatWorked } = await import('../src/story/index.js');
+const { aboveUsual, checkScript, checkTitle, compareScripts, cutList, KINDS, likedTraits, openingPrompt, rankOpenings, readOpenings, readRetention, TRAITS, traitsOf, whatWorked } = await import('../src/story/index.js');
 const { MOST } = await import('../src/story/rules.js');
 const { READY } = await import('../src/ready-stories.js');
 const { packCuts, packHooks, packRetention, packTitle } = await import('../src/pack.js');
@@ -105,6 +105,24 @@ test('one point more does not put a new first line above the one that is there',
   const ranked = rankOpenings({ mode: 'cinematic', lines: seagull, seconds: 30 }, ['The suitcase felt unusually heavy.', 'The light always meant dinner.']);
   assert.ok(ranked.some((o) => !o.now && o.points === ranked[0].points + 1), JSON.stringify(ranked));
   assert.equal(ranked[0].now, true);
+});
+
+test('how a story is built can be counted, and what somebody likes is learned only from their own words', () => {
+  assert.deepEqual(traitsOf({ mode: 'town', lines: goose, seconds: 70 }), { opening: 'something simply happens', pace: 'calm', length: 'short lines', talk: 'the characters talk', end: 'with something from the beginning', last: 'very short' });
+  assert.deepEqual(traitsOf({ mode: 'gaming', lines: ['Wait... Gus?', 'You are still here.'], seconds: 8 }), { opening: 'a question', length: 'short lines' }, 'nobody narrates there, and it is only an opening');
+  assert.equal(traitsOf({ mode: 'town', lines: [], seconds: 8 }), null);
+  // Four with short lines that somebody likes, and four with long ones that they don't.
+  const short = ['A cat got a job.', 'It was a bad idea.', 'The vase fell.', 'Nobody clapped.'];
+  const long = ['A cat got a job in the very old glass shop at the corner.', 'It was a bad idea because the shop had only one very tall shelf.', 'The first vase fell down before anybody could say good morning to him.', 'Nobody clapped when the owner came back from the station that evening.'];
+  const judged = (lines, liked, weight = 1) => ({ liked, weight, traits: traitsOf({ mode: 'cartoon', lines, seconds: 12 }) });
+  const all = [...Array(4).fill(judged(short, true)), ...Array(4).fill(judged(long, false))];
+  const length = (list) => likedTraits(list).find((t) => t.id === 'length');
+  assert.deepEqual([length(all).best, length(all).wish, length(all).says], ['short lines', 'Most lines have six words or fewer.', 'You liked 4 of 4 stories that have short lines, and 0 of 4 that have long lines.']);
+  assert.ok(likedTraits(all.slice(1)).every((t) => t.best === null && t.wish === null), 'three are too few');
+  assert.equal(length(all.map((v) => ({ ...v, weight: 0.5 }))).best, null, 'four hints say less than four verdicts');
+  assert.deepEqual(likedTraits(all.map((v) => ({ ...v, liked: null }))), [], 'nobody said anything, so nothing is learned');
+  assert.deepEqual(likedTraits(JSON.parse(JSON.stringify(all))), likedTraits(all), 'it can be kept in a file');
+  for (const t of Object.values(TRAITS)) assert.deepEqual(Object.keys(t.said), Object.keys(t.wish));
 });
 
 test('two versions are only a fair test when one thing is different', () => {

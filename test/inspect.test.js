@@ -114,6 +114,19 @@ test('words on the screen and the voice are measured where they are', () => {
   assert.deepEqual(findingsIn(late).timing.items.map((i) => i.n), [1], 'the words of the first scene go on into the second');
 });
 
+test('a pause that is too long between two lines is found, also when something else can be heard, and the scene before it is cut shorter', () => {
+  const talk = (at) => LINES.flatMap((line, i) => heard(line, at[i], 0.2));
+  const of = (e) => findingsIn(e, { story: STORY }).timing;
+  const slow = of(video({ words: talk([0.2, 4.7, 7.2]) }));
+  assert.deepEqual(slow.items.map((i) => [i.n, i.at, i.wants, i.text]), [[1, 2.16, 'shorter', 'After the words of scene 1 nobody says anything for 2.5 seconds.']]);
+  assert.equal(of(video({ words: talk([0.2, 4.7, 7.2]), mode: 'cinematic' })).state, 'fine', 'a quiet film may take its time');
+  // Nobody knows how long it is quiet when the listener missed the words next to it, and a scene without words is quiet on purpose.
+  assert.equal(of(video({ words: talk([0.2, 4.7, 7.2]).filter((w) => w.text !== 'stairs.') })).state, 'fine');
+  const middle = video({ words: [...heard(LINES[0], 0.2, 0.2), ...heard(LINES[2], 6.3, 0.2)] });
+  middle.scenes[1].line = '';
+  assert.equal(of(middle).state, 'fine');
+});
+
 // What the page measured in the 3D scene of the town while it drew each scene. found: one list for every scene.
 const inTown = (found = [[], [], []], more = {}) => {
   const e = video({ town: true, mode: 'town', ...more });

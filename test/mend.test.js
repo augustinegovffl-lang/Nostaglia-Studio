@@ -104,6 +104,7 @@ test('what helps for a fault follows from the fault, and nothing is tried that c
   assert.deepEqual(noteFor(project, one, [f('covers', { wants: 'higher' })]), { mistakes: ['words'], choices: { words: 'higher' }, from: null, film: false });
   assert.equal(noteFor(project, { ...one, edit: { words: 'higher' } }, [f('covers', { wants: 'higher' })]), null, 'they are higher already');
   assert.equal(noteFor(project, one, [f('small')]), null, 'the letters stay as small as they are');
+  assert.deepEqual(noteFor(project, one, [f('timing', { wants: 'shorter' })]), { mistakes: ['cut'], choices: { cut: 'shorter' }, from: null, film: false }, 'a pause that is too long');
   for (const id of ['hook', 'story', 'ending', 'robot', 'said', 'mix', 'light']) assert.equal(noteFor(project, one, [f(id)]), null, id);
   assert.equal(noteFor(project, { ...one, still: true }, [f('zoom')]).film, true, 'a still picture is filmed');
   assert.ok(badness([f('twice', { stops: true, sure: 0.6 })]) > badness([f('zoom'), f('light'), f('flash')]), 'one critical fault is worse than three small ones');

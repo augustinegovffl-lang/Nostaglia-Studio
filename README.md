@@ -61,6 +61,8 @@ Each kind of video is directed in its own way, in `src/production/direction.js`,
 without Claude. It gives at most 15 of the 100 points of a finished video, because words alone show no more: 6 for the opening, 4 for the
 story and 5 for the pace. Every kind of video has its own rules, in `src/story/`. "Think up other first lines" asks the free writer. Lines that it only copied from the story, that are about something else or that give the ending away are left out, so sometimes fewer than five come back.
 
+Two more parts of the same folder work after a video is finished. The check of a finished video finds a pause in the talking that is too long for its kind, also when a street or rain can still be heard, and the repair cuts the scene before it shorter (`cuts.js`). No line is ever cut, and no voice is asked again for it. And `traits.js` counts how a story is built: how it begins and ends, how fast it is told, how long its lines are and who speaks. Next to somebody's own verdicts that shows what they like. With fewer than four judged videos on each side it only says that it is too early.
+
 What it can and can't do, measured on seven good town stories that were damaged on purpose (`test/story.test.js` keeps the main cases):
 
 | Damage | Noticed |
