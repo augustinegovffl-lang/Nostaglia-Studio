@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { sandbox } from './helpers.js';
 
@@ -149,7 +150,25 @@ test('the report of a day says in plain sentences what happened', () => {
   assert.ok(history(7).length >= 3 && history(8).length === 0, 'points by other rules are never laid next to these');
 });
 
-test('without the database nothing is known, and nothing breaks', () => {
+test('what happened is one text for the chat with Claude, without a key and without the name of a folder', async () => {
+  const { letter, versionIn, withoutPrivate } = await import('../src/autopilot/letter.js');
+  db.note('Filming stopped.', { level: 'bad', more: { file: path.join(os.homedir(), 'NostalgiaLocal/app') } });
+  const text = await letter();
+  assert.match(text, /^Nostalgia Studio, what happened on this Mac\. /);
+  assert.match(text, /NEW VIDEO "The moth", .+, failed, .+\n {2}It stopped: Nothing came back\./);
+  assert.match(text, /At most 18\.0 GB of memory/);
+  assert.match(text, /WHAT WENT WRONG, the newest first\n.+ !! Filming stopped\. \{"file":"~\/NostalgiaLocal\/app"\}/);
+  // The end of what the models wrote down. Of what counts up while it works only the end stays, with its time.
+  const log = [`loading ${os.homedir()}/models/ltx.gguf`, 'Denoising:  25%|##  | 1/4 [00:14<00:43]', 'Denoising: 100%|####| 4/4 [00:58<00:00]', 'RuntimeError: not enough memory', ''];
+  fs.writeFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'comfyui.log'), log.join('\r\n'));
+  const [, models] = (await letter()).split('THE LOG OF THE PICTURE AND VIDEO MODELS, its end\n');
+  assert.deepEqual(models.split('\n').slice(0, 3), ['  loading ~/models/ltx.gguf', '  Denoising: 100%|####| 4/4 [00:58<00:00]', '  RuntimeError: not enough memory']);
+  assert.equal(withoutPrivate('/Users/somebody/Movies: xi-abcdefgh12345678, sk_0123456789ab and 54eff39', '/Users/somebody'), '~/Movies: (a key), (a key) and 54eff39');
+  // GitHub writes the version into its file when the app is downloaded. In a folder of git only the pattern stands there.
+  assert.deepEqual([versionIn('54eff39 2026-12-29\n'), versionIn('$Format:%h %cs$\n')], ['54eff39 of 2026-12-29', 'not known']);
+});
+
+test('without the database nothing is known, and nothing breaks', async () => {
   db.close();
   process.env.NOSTALGIA_DATA_DIR = path.join(process.env.NOSTALGIA_DATA_DIR, 'other');
   fs.mkdirSync(process.env.NOSTALGIA_DATA_DIR, { recursive: true });
@@ -157,5 +176,6 @@ test('without the database nothing is known, and nothing breaks', () => {
   assert.deepEqual(report().lines, ['Nothing happened yet.']);
   assert.equal(nextMode(['pov', 'cartoon']).mode, 'pov');
   heardVerdict({ id: 'x', exports: [] }, { liked: true });
+  assert.match(await (await import('../src/autopilot/letter.js')).letter(), /Nothing was painted or filmed here yet\.$/);
   assert.equal(db.isThere(), false, 'looking does not make a database');
 });

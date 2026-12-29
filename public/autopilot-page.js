@@ -1,7 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { badge, button, creditsFor, gb, hint, long, many, meters, part, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
+import { badge, button, copier, creditsFor, gb, hint, long, many, meters, part, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { scoreHistory } from './score-chart.js';
 import { askFirst, reportView } from './report-page.js';
@@ -178,12 +178,14 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
       button('Let it use the voices of my plan', act('/settings', { voice: true }), { class: 'text' }),
     ]),
   ].filter(Boolean));
+  const forClaude = copier(async () => (await api('/api/autopilot/letter')).text);
   const log = part({ class: 'pilot-log' }, (events, only, all) => {
     const some = events.filter((e) => !only || ['warn', 'bad'].includes(e.level));
     return [
       el('div', { class: 'between' }, [el('h3', { textContent: 'What happened' }), el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: only, onchange: (e) => { problems = e.target.checked; draw(); } }), ' Only problems'])]),
       some.length ? el('ul', {}, some.slice(0, all ? 80 : 7).map((e) => el('li', { class: e.level }, [el('time', { dateTime: e.at, textContent: when(e.at) }), ' ', e.text]))) : hint(only ? 'No problems so far.' : 'Nothing yet.'),
       some.length > 7 ? button(all ? 'Show less' : 'Show more', () => { allEvents = !all; draw(); }, { class: 'text' }) : null,
+      forClaude,
     ];
   });
 

@@ -18,6 +18,7 @@ import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
+import { copier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
 import { scriptWindow } from './script-page.js';
 import { reportList } from './test-picture.js';
@@ -916,8 +917,12 @@ function refresh() {
     ].filter(Boolean).join('. ').replace(/\.\./g, '.');
     $('#stop').disabled = run.step === 'Stopping';
   }
-  $('#failed').hidden = run?.status !== 'failed';
-  $('#failed').textContent = run?.status === 'failed' ? `It stopped: ${run.error} Finished shots are safe, so you can press the button again to carry on.` : '';
+  // What the app says about a fault is often not enough to find its cause, so everything around it is one press away.
+  const failed = run?.status === 'failed';
+  if (failed === $('#failed-copy').hidden) $('#failed-copy').replaceChildren(...(failed ? [copier(async () => (await api('/api/autopilot/letter')).text)] : []));
+  $('#failed-copy').hidden = !failed;
+  $('#failed').hidden = !failed;
+  $('#failed').textContent =run?.status === 'failed' ? `It stopped: ${run.error} Finished shots are safe, so you can press the button again to carry on.` : '';
   $('#notice').hidden = !project.notice;
   $('#notice').textContent = project.notice || '';
   $('#workspace').hidden = !project.scenes.length && !(isOwn() && project.clip && !busy);
