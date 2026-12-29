@@ -1231,6 +1231,194 @@
    "from": {
     "own": "made for Nostalgia Studio"
    }
+  },
+  "wind-soft": {
+   "file": "wind-soft.ogg",
+   "what": "soft wind over open land, 36 seconds without a seam",
+   "kind": "loop",
+   "seconds": 36.0,
+   "hit": 0.0,
+   "channels": 2,
+   "from": [
+    {
+     "freesound": 337692,
+     "title": "Soft Wind Blowing.wav",
+     "by": "Aeonemi",
+     "cut": [
+      0.15,
+      6.15
+     ]
+    },
+    {
+     "freesound": 350578,
+     "title": "Calm Wind",
+     "by": "Equality_X12",
+     "cut": [
+      1.5,
+      10.3
+     ]
+    }
+   ]
+  },
+  "step-dirt-1": {
+   "file": "step-dirt-1.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.46,
+   "hit": 0.038,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     0.405,
+     0.86
+    ]
+   }
+  },
+  "step-dirt-2": {
+   "file": "step-dirt-2.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.47,
+   "hit": 0.075,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     0.925,
+     1.4
+    ]
+   }
+  },
+  "step-dirt-3": {
+   "file": "step-dirt-3.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.46,
+   "hit": 0.079,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     1.585,
+     2.04
+    ]
+   }
+  },
+  "step-dirt-4": {
+   "file": "step-dirt-4.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.47,
+   "hit": 0.114,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     2.145,
+     2.62
+    ]
+   }
+  },
+  "step-dirt-5": {
+   "file": "step-dirt-5.flac",
+   "what": "one step on dirt and small stones",
+   "kind": "hit",
+   "seconds": 0.43,
+   "hit": 0.136,
+   "from": {
+    "freesound": 364702,
+    "title": "Walk Gravel",
+    "by": "alegemaate",
+    "cut": [
+     4.065,
+     4.5
+    ]
+   }
+  },
+  "slosh-1": {
+   "file": "slosh-1.flac",
+   "what": "liquid that sloshes in a metal can",
+   "kind": "hit",
+   "seconds": 0.38,
+   "hit": 0.169,
+   "from": {
+    "freesound": 165197,
+    "title": "Water_Schwapp_Bucket_Metal.wav",
+    "by": "Rincewind87",
+    "cut": [
+     6.12,
+     6.5
+    ]
+   }
+  },
+  "slosh-2": {
+   "file": "slosh-2.flac",
+   "what": "liquid that sloshes in a metal can",
+   "kind": "hit",
+   "seconds": 0.42,
+   "hit": 0.15,
+   "from": {
+    "freesound": 165197,
+    "title": "Water_Schwapp_Bucket_Metal.wav",
+    "by": "Rincewind87",
+    "cut": [
+     6.8,
+     7.22
+    ]
+   }
+  },
+  "slosh-3": {
+   "file": "slosh-3.flac",
+   "what": "liquid that sloshes in a metal can",
+   "kind": "hit",
+   "seconds": 0.43,
+   "hit": 0.129,
+   "from": {
+    "freesound": 165197,
+    "title": "Water_Schwapp_Bucket_Metal.wav",
+    "by": "Rincewind87",
+    "cut": [
+     8.43,
+     8.86
+    ]
+   }
+  },
+  "can-touch": {
+   "file": "can-touch.flac",
+   "what": "a full metal can is touched",
+   "kind": "hit",
+   "seconds": 0.61,
+   "hit": 0.045,
+   "from": {
+    "freesound": 395079,
+    "title": "Metal Water Bottle Movement Filling and Emptying.WAV",
+    "by": "sgcardinal",
+    "cut": [
+     0.44,
+     1.05
+    ]
+   }
+  },
+  "can-handle": {
+   "file": "can-handle.flac",
+   "what": "the handle of a metal can",
+   "kind": "hit",
+   "seconds": 0.43,
+   "hit": 0.039,
+   "from": {
+    "freesound": 395079,
+    "title": "Metal Water Bottle Movement Filling and Emptying.WAV",
+    "by": "sgcardinal",
+    "cut": [
+     3.77,
+     4.2
+    ]
+   }
   }
  }
 }

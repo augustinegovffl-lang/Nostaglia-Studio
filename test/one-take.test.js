@@ -57,7 +57,7 @@ const hill = {
 };
 
 test('the video model is never told about somebody else, or about the can as long as the viewer has it', () => {
-  const parts = storyOf(hill, { brings: true });
+  const parts = storyOf(hill, { brings: true, way: 'comes' });
   assert.deepEqual(parts.map((p) => p.id), ['over', 'see', 'take', 'thanks', 'bye']);
   assert.match(parts[0].text, /^Gus climbs out of the Old Truck/);
   for (const { id } of parts) {
@@ -79,8 +79,8 @@ test('the video model is never told about somebody else, or about the can as lon
   for (const face of [far, whole]) assert.match(says('take', face), /bends down and picks up a big red metal jerrycan from the ground right in front of him/);
   for (const face of [half, near, null]) assert.match(says('take', face), /reaches down with both arms, below the bottom edge/);
   // Without a can there is no handover, and nobody holds one.
-  assert.deepEqual(storyOf(hill).map((p) => p.id), ['over', 'see', 'thanks', 'bye']);
-  for (const { id } of storyOf(hill)) assert.doesNotMatch(wordsFor(hill, id), /jerrycan|below the bottom edge/);
+  assert.deepEqual(storyOf(hill, { way: 'comes' }).map((p) => p.id), ['over', 'see', 'thanks', 'bye']);
+  for (const { id } of storyOf(hill, { way: 'comes' })) assert.doesNotMatch(wordsFor(hill, id), /jerrycan|below the bottom edge/);
 });
 
 test('a handover that is filmed backwards is told from its end, unless smoke or water would give it away', () => {
@@ -89,7 +89,7 @@ test('a handover that is filmed backwards is told from its end, unless smoke or 
   assert.match(back({ y: 0.1, h: 0.16 }), /bends down and lowers the jerrycan/);
   assert.match(back(), /The only sounds are soft wind\.$/);
   assert.doesNotMatch(back(), /clink|picks up|viewer/);
-  const turned = (visual) => storyOf({ ...hill, scenes: [{ visual, motion: '' }] }, { brings: true }).filter((p) => p.turns).map((p) => p.id);
+  const turned = (visual) => storyOf({ ...hill, scenes: [{ visual, motion: '' }] }, { brings: true, way: 'comes' }).filter((p) => p.turns).map((p) => p.id);
   assert.deepEqual(turned(hill.scenes[0].visual), ['take']);
   assert.deepEqual(turned('HERO sits in the Old Truck, thin steam rising from it.'), []);
 });
@@ -196,6 +196,8 @@ test('a new idea stops at its first picture, and the film starts from that one w
   const { body } = await call('POST', '/api/projects', { idea: 'Gus ran out of gas on a hill and I bring him the Fuel Can', sceneCount: 4, uses, then: 'video', options: { kind: 'nostalgia' } });
   id = body.id;
   assert.equal((await finished(id)).status, 'done');
+  // These tests are about the way in which the hero comes over. For the other one see one-take-walk.test.js.
+  await call('PUT', `/api/projects/${id}/take`, { way: 'comes' });
   const p = await get(id);
   assert.deepEqual(p.scenes.map((s) => !!p.shots[s.id].picture), [true, false, false, false], 'only the first picture');
   assert.equal(clips().length, 0);
@@ -237,10 +239,11 @@ test('a part goes on from the last picture of the one before, and the film so fa
   assert.equal(frames, 121 + 120, 'the picture that both parts share is there once');
   // No fading to black between or around the parts.
   assert.ok(colourAt(mediaFile(p, p.oneTake.film.url), 0, 100, 300)[1] > 60);
-  // The model made the wind of the second one much quieter, 20 dB. Nobody hears that, also not where they meet.
-  const loud = (from, long) => Number(/mean_volume: (-?[\d.]+)/.exec(spawnSync('ffmpeg', ['-hide_banner', '-ss', String(from), '-t', String(long), '-i', mediaFile(p, p.oneTake.film.url), '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1]);
-  const [before, meet, after] = [loud(2, 2), loud(5.1, 0.4), loud(7, 2)];
-  assert.ok(Math.abs(before - after) < 1.5 && Math.abs(before - meet) < 1.5, `${before}, ${meet}, ${after}`);
+  // The model made both clips hiss, the first one loudly. Nobody hears that, and one wind blows over the place where they meet.
+  const loud = (from, long, only = '') => Number(/mean_volume: (-?[\d.]+)/.exec(spawnSync('ffmpeg', ['-hide_banner', '-ss', String(from), '-t', String(long), '-i', mediaFile(p, p.oneTake.film.url), '-vn', '-af', `${only}volumedetect`, '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1]);
+  const [before, after] = [loud(4.8, 0.24), loud(5.04, 0.24)];
+  assert.ok(Math.abs(before - after) < 3 && before > -40, `${before}, ${after}`);
+  for (const second of [1, 7]) assert.ok(loud(second, 2, 'highpass=f=10000,highpass=f=10000,') < -55, `the hiss in second ${second}: ${loud(second, 2, 'highpass=f=10000,highpass=f=10000,')}`);
 });
 
 test('a film can be finished early, and once more when the music changes, without a new clip', async () => {

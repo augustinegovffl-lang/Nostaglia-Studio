@@ -162,6 +162,7 @@ test('all lines are said in one take, each in its scene, and no clip is made aga
 });
 
 test('a film in one take has the narrator too, wherever its parts begin', async () => {
+  await call('PUT', `/api/projects/${id}/take`, { way: 'comes' });
   for (const sceneId of ['over', 'finish']) {
     await call('POST', `/api/projects/${id}/runs`, { kind: 'take', sceneId });
     const { run } = await finished(id);

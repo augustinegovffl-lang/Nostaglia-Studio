@@ -35,11 +35,40 @@ export function castOf(project) {
 const ENOUGH = 32;
 const FEELS = /\b(sleepy|half[- ]closed|tired|droopy|drowsy|sad|lonely|happy|cheerful|angry|worried|scared|surprised)\b.*\b(eyes?|eyelids?|mouth|face|expression|smile|look)\b|\b(smil|grin|frown|laugh|cry)(e|s|es|ing|ning)?\b/i;
 const WORN = /\b(shirt|t-shirt|jumper|sweater|pullover|hoodie|jacket|coat|vest|waistcoat|suit|uniform|dress|skirt|blouse|top|overalls|dungarees|apron|jeans|trousers|pants|shorts|leggings|tights|socks|shoes|sneakers|trainers|boots|sandals|slippers|cap|hat|helmet|beanie|hood|scarf|gloves|tie|belt|glasses|goggles|backpack|cape|cloak|armou?r|robe|wears?|wearing|clothes|outfit)\b/i;
+// Whoever sits in a car has no legs in the picture. A model that reads about jeans and boots paints them anyway, hanging out over the door.
+const BELOW = /\b(jeans|trousers|pants|shorts|leggings|tights|socks|shoes|sneakers|trainers|boots|sandals|slippers|belt|legs|feet)\b/i;
+const HAS = /^(.*\b(?:wears|wearing|dressed in|in|has|having))\b/i;
+// Takes back a sentence that has lost what it was about: "a man wearing" is still "a man", but nothing is left of "He wears".
+const without = (text) => {
+  const [, before, last] = /^(.*[.!?]\s+)?(.*)$/s.exec(text.replace(/\s*\b(wears|wearing|dressed in|in|has|having)$/i, ''));
+  return (/\S\s+\S/.test(last) ? `${before ?? ''}${last}` : before ?? '').replace(/[\s.!?]+$/, '');
+};
+function fromTheWaistUp(text) {
+  const [first, ...more] = text.split(/(\s*[,;]\s+|[.!?]\s+|\s+and\s+|\s+with\s+)/);
+  let [said, left, open] = ['', null, false]; // left: how the last thing that was left out began
+  for (const [between, thing] of [['', first], ...more.flatMap((_, i) => (i % 2 ? [] : [[more[i], more[i + 1]]]))]) {
+    const ends = /[.!?]/.test(between);
+    if (ends && open) [said, open] = [without(said), false];
+    // What comes with it belongs to it, such as the holes in the jeans.
+    if (BELOW.test(thing) || (left !== null && !open && /with/.test(between))) {
+      left = said && (ends || /[.!?]/.test(left ?? '')) ? '. ' : between;
+      const before = HAS.exec(thing)?.[1];
+      if (before) [said, open] = [`${said}${said ? left : ''}${before}`, true];
+      continue;
+    }
+    const joins = open ? ' ' : left !== null && /[.!?]/.test(left) ? left : between;
+    said = `${said}${said ? joins : ''}${thing}`;
+    [left, open] = [null, false];
+  }
+  return open ? without(said) : said;
+}
 // The name next to another word for the same hero, as in "Gus, a man with a cap" and "a man named Gus". Said in both ways, it could be two.
 const besides = (name) => { const its = nameIn(name).source; return new RegExp(`^${its}(?:,(?= an? )|:|$) ?|,? (?:named|called) ${its}|, ${its}(?=[,.;]|$)|(?:his|her|its) name is ${its}`, 'giu'); };
-export function looksOf(project) {
+// seated: only what is seen of somebody who sits in a car.
+export function looksOf(project, { seated = false } = {}) {
   const hero = heroOf(project);
-  const own = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim();
+  const all = String((hero ? hero.description : project.options.people) || '').replace(/\s+/g, ' ').trim();
+  const own = seated ? fromTheWaistUp(all) : all;
   const pieces = (hero ? own.replace(besides(hero.name), '').replace(nameIn(hero.name), castOf(project).who) : own).split(/(?<=[.;,])\s/)
     .filter((p) => /\p{L}/u.test(p) && p.search(ANY_CAN) < 0 && !/\b(viewer|you|your|me|my)\b/i.test(p) && (!FEELS.test(p) || WORN.test(p)));
   let room = ENOUGH;
@@ -70,13 +99,57 @@ const COLOURS = /\b(red|green|blue|yellow|orange|black|white|grey|gray|silver)\b
 const jerrycan = (project) => `big ${COLOURS.exec((project.uses ?? []).find((u) => u.type === 'prop' && CAN.test(u.name))?.description ?? '')?.[0].toLowerCase() ?? 'red'} metal jerrycan`;
 
 // ---------- What happens ----------
+// There are two ways to tell it. In "near" the hero stays where he is, for example at the wheel, and the viewer walks up. In "comes" he
+// gets out and walks over to the viewer. That one is hard for the video model: doors vanish, legs jump, and it moves people who walk as
+// in stop motion. When the camera moves instead, everything flows. So "near" is the usual way.
+export const WAYS = ['near', 'comes'];
+const ORDER = { near: ['near', 'wow', 'gets', 'glad', 'wave'], comes: ['over', 'see', 'take', 'thanks', 'bye'] };
 // comes, busy, brings: what the finished clip is checked for, see judgeClip in clip-check.js. holds: the hero has the can.
 // sits: the film begins with the hero in a vehicle.
 // face: where the hero's face is in the picture that the part starts on, { y, h } as parts of the picture, or null.
 // back: the same movement from its end to its beginning, for a clip that is turned around afterwards. Then the only sound may be the wind.
+// camera: how the camera moves, when it doesn't stand still. walks: the viewer walks, so steps are heard.
+// ends: the picture that the part ends on is painted before it is filmed, and this tells how, see key-pictures.js.
+// Whoever can't be heard, because the sound of the clip isn't used, doesn't laugh or sigh either.
 // Below the forehead, a cartoon hero is about four faces tall, a child less and a man more, so this tells whether the feet can be seen.
 const seesFeet = (face) => !!face && face.y + 4 * face.h < 0.95;
+const doors = (vehicle) => /door/.test(leaves(vehicle));
 const PARTS = {
+  near: {
+    walks: true, ends: 'enlarged',
+    title: () => 'You walk up',
+    text: ({ whom, vehicle, sits }) => (sits ? `You walk up to ${whom}, who sits all alone in the ${vehicle} and looks down.` : `You walk up to ${whom}, who stands there all alone and looks down.`),
+    camera: ({ him, his }) => `The camera dollies forward at eye level, straight toward ${him}, slowly and at the same pace from the first moment to the last, until ${his} head and shoulders fill the picture.`,
+    motion: ({ He, his, vehicle, sits }) => `${He} ${sits ? `sits at the wheel of the parked ${vehicle.toLowerCase()}` : 'stands on the same spot'} with ${his} head a little lowered and looks down, lost in thought. ${He} breathes slowly and blinks now and then, and ${his} shoulders sink a little.`,
+  },
+  wow: {
+    ends: 'look',
+    title: () => 'The big surprise',
+    text: ({ name, brings }) => (brings ? `${name} looks up, sees you with the can and can't believe it.` : `${name} looks up, sees who you are and can't believe it.`),
+    camera: () => 'The camera creeps a tiny bit closer, very slowly and evenly.',
+    motion: ({ He, his }) => `Slowly ${He.toLowerCase()} lifts ${his} head and looks straight into the lens. ${capital(his)} eyebrows rise, ${his} eyes open wide and ${his} lips part a little. ${He} blinks twice and leans a tiny bit forward.`,
+  },
+  gets: {
+    busy: true, brings: true, holds: true, ends: 'thing',
+    title: () => 'The can',
+    text: ({ name }) => `You hold out the can. ${name} takes it and hugs it.`,
+    motion: ({ He, his, can }) => `${He} leans forward and reaches down with both arms, below the bottom edge of the picture. ${He} straightens up again with a ${can} in both arms and pulls it against ${his} chest. ${capital(his)} shoulders drop, ${his} eyes close for a moment and a small smile begins.`,
+    back: ({ He, his, him, can }) => `${He} hugs the ${can}, closes ${his} eyes for a moment and smiles a little. Then the smile fades. ${He} leans forward and lowers the jerrycan in front of ${him} with both arms, until it is below the bottom edge of the picture. ${He} lets go of it, straightens up again with empty hands and looks straight into the lens with wide eyes.`,
+  },
+  glad: {
+    holds: true, ends: 'look',
+    title: () => 'Thank you',
+    text: ({ name, his, brings }) => (brings ? `${name} looks at the can, shakes ${his} head and smiles at you.` : `${name} shakes ${his} head and smiles at you.`),
+    camera: () => 'The camera creeps a tiny bit closer, very slowly and evenly.',
+    motion: ({ He, his, can, brings }) => `${brings ? `${He} holds the ${can} tight against ${his} chest with both arms. ${He} looks down at it` : `${He} looks down for a moment`} and slowly shakes ${his} head. Then ${He.toLowerCase()} looks up into the lens again and smiles with ${his} whole face, and ${his} eyes shine.`,
+  },
+  wave: {
+    holds: true, walks: true, ends: 'first',
+    title: () => 'Goodbye',
+    text: ({ name, vehicle, sits }) => (sits ? `You go on your way. ${name} sits in the ${vehicle} and waves goodbye.` : `You go on your way. ${name} waves goodbye.`),
+    camera: ({ he, him, vehicle, sits }) => `The camera dollies backward at eye level, away from ${him}, slowly and at the same pace from the first moment to the last, until ${sits ? `the whole ${vehicle.toLowerCase()} can be seen` : `${he} is seen from head to feet, with the whole place around ${him}`}.`,
+    motion: ({ He, his, can, brings, sits }) => `${He} stays ${sits ? 'in the seat' : 'on the same spot'}${brings ? ` and holds the ${can} against ${his} chest with one arm` : ''}. ${He} lifts ${brings ? `${his} other hand` : 'one hand'} high and waves slowly, again and again, and smiles warmly into the lens.`,
+  },
   over: {
     comes: true,
     title: ({ vehicle, sits }) => (sits ? `Out of the ${vehicle}` : 'Comes over'),
@@ -125,13 +198,13 @@ function about(project, brings) {
   const first = project.scenes[0]?.visual ?? '';
   const cast = castOf(project);
   const vehicle = vehicleIn(first, project.uses);
-  return { ...cast, name: cast.name ?? 'Your hero', He: capital(cast.he), vehicle, sits: !!vehicle && sitsIn(first), brings, can: jerrycan(project), face: null, first };
+  return { ...cast, name: cast.name ?? 'Your hero', whom: cast.name ?? 'your hero', He: capital(cast.he), vehicle, sits: !!vehicle && sitsIn(first), brings, can: jerrycan(project), face: null, first };
 }
-export function storyOf(project, { brings = false } = {}) {
+export function storyOf(project, { brings = false, way = 'near' } = {}) {
   const me = about(project, brings);
-  return ['over', 'see', ...(brings ? ['take'] : []), 'thanks', 'bye'].map((id) => {
-    const { title, text, comes = false, busy = false, brings: gets = false, holds = false } = PARTS[id];
-    return { id, title: title(me), text: text(me), comes, busy, brings: gets, holds: holds && brings, sits: me.sits, turns: 'back' in PARTS[id] && !ONE_WAY.test(me.first) };
+  return ORDER[way].filter((id) => brings || !PARTS[id].brings).map((id) => {
+    const { title, text, comes = false, busy = false, brings: gets = false, holds = false, walks = false, ends = null } = PARTS[id];
+    return { id, way, title: title(me), text: text(me), comes, busy, brings: gets, holds: holds && brings, walks, ends, seated: me.sits, sits: me.sits && way === 'comes', turns: 'back' in PARTS[id] && !ONE_WAY.test(me.first) };
   });
 }
 
@@ -151,23 +224,28 @@ export function inItsWords(text, project, { holds }) {
 }
 
 // What the video model is told for one part. say: somebody's own words, instead of what happens usually. named: whether the words tell
-// what the hero wears. back: for a clip that is turned around, so it tells everything from the end.
-export function wordsFor(project, id, { brings = false, say = null, face = null, named = true, back = false } = {}) {
+// what the hero wears. back: for a clip that is turned around, so it tells everything from the end. free: it ends on no picture, so the
+// camera had better not go where nobody knows how it looks.
+export function wordsFor(project, id, { brings = false, say = null, face = null, named = true, back = false, free = false } = {}) {
   const me = { ...about(project, brings), face };
   const part = PARTS[id];
-  const { He, he, his, who, vehicle, first } = me;
-  const looks = named ? looksOf(project) : null;
+  const { He, he, his, who, vehicle, first, sits } = me;
+  const near = ORDER.near.includes(id);
+  const looks = named ? looksOf(project, { seated: near && sits }) : null;
   const motion = say ? inItsWords(say, project, { holds: brings && !!part.holds }) : (back ? part.back : part.motion)(me);
+  const camera = free && part.ends !== 'enlarged' ? null : part.camera?.(me);
+  const parked = near && sits && doors(vehicle) ? 'stands still on its spot, with its wheels still and its door closed,' : 'stays parked where it is, with its wheels still,';
   return [
-    `One continuous shot ${placeIn(first)} ${LIGHT[project.options.light] ?? 'in natural light'}, with the camera standing completely still at eye level.`,
+    `One continuous shot ${placeIn(first)} ${LIGHT[project.options.light] ?? 'in natural light'}${camera ? '.' : ', with the camera standing completely still at eye level.'}`,
     `${capital(who)} is all alone here.${looks ? ` From beginning to end ${he} looks like this: ${looks}.` : ''}`,
+    camera,
     motion,
-    `${vehicle ? `The ${vehicle.toLowerCase()} stays parked where it is, with its wheels still, and the` : 'The'} grass moves a little in the wind.`,
+    `${vehicle ? `The ${vehicle.toLowerCase()} ${parked} and the` : 'The'} grass moves a little in the wind.`,
     `${He} stays ${looks ? 'this' : 'the'} same ${heroOf(project)?.drawn ? 'hand-drawn' : 'three-dimensional'} character all the time${looks ? '' : `, with ${his} own face, hair, headwear and clothes`}, in a place that looks filmed for real.`,
     // Without this, it often moves a cartoon character as in stop motion.
     'Every movement is smooth, fluid and continuous, with natural motion blur, as filmed by a real camera.',
-    `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : back ? 'soft wind' : part.sounds(me)}.`,
-  ].join(' ');
+    near ? 'The only sound is soft wind.' : `The only sounds are ${say ? 'soft wind and the small sounds of what happens' : back ? 'soft wind' : part.sounds(me)}.`,
+  ].filter(Boolean).join(' ');
 }
 
 // How the picture model dresses the hero like in the person's own picture. Image 1 is the last picture of the first clip, image 2 the hero.
@@ -194,5 +272,42 @@ export function handoverPrompt(project) {
     `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} stays on the same spot.`,
     'Everything else in image 1 stays exactly the same: the ground, the grass, the vehicle, the hills, the sky, the light, the strong colours and the camera. There is one character and one can in the picture.',
     `Leave out the background of image 2. A clean, sharp picture. ${NO_TEXT}`,
+  ].join(' ');
+}
+
+// How the picture model makes the picture that a part of the "near" way ends on. Image 1 is what it goes on from: a part of the first
+// picture, enlarged, or the picture of the part before.
+//   hero   whether image 2 shows the hero in the person's own picture
+export function aimPrompt(project, id, { brings = false, hero = false } = {}) {
+  const { He, he, his, who, vehicle, sits } = about(project, brings);
+  const looks = looksOf(project, { seated: sits });
+  const [car, door] = [vehicle?.toLowerCase() ?? null, !!vehicle && sits && doors(vehicle)];
+  const drawn = heroOf(project)?.drawn;
+  const rest = `Everything else in image 1 stays exactly the same: ${car ? `the ${car}${door ? ' with its closed door, its windscreen and its seats' : ''}, ` : ''}the ground, the grass, the hills, the sky, the light, the strong colours and the camera. There is one character${brings && PARTS[id].holds ? ' and one can' : ''} in the picture.`;
+  const clean = `A clean, sharp picture. ${NO_TEXT}`;
+  const stays = `${sits ? 'sits' : 'stands'} on the same spot`;
+  if (id === 'near') return [
+    'Image 1 is a frame of a film, enlarged and therefore soft. Paint the same frame again, sharp and full of fine detail.',
+    `${capital(who)} in it ${hero ? `is exactly the character from image 2, with the same face, hair, headwear, clothes and body shape${looks ? `: ${looks}` : ''}` : `keeps the same face, hair, headwear and clothes${looks ? `: ${looks}` : ''}`}.`,
+    `${He} ${sits ? `sits in the ${car}${door ? ' behind its closed door' : ''}, ` : 'stands '}on the same spot as in image 1, as large as there and turned the same way, with ${his} arms where they are in image 1. ${He} is tired and lonely: ${his} head is a little lowered and ${his} eyes look down.`,
+    `${He} stays ${drawn ? 'a hand-drawn figure' : 'a three-dimensional figure as in image 1, with real cloth and hair and no drawn outlines'}.`,
+    rest, `${hero ? 'Leave out the background of image 2. ' : ''}${clean}`,
+  ].join(' ');
+  if (PARTS[id].ends === 'look') return [
+    `Image 1 is a frame of a film. Change only one thing in it: the look on the face of ${who}.`,
+    id === 'wow' ? `${He} lifts ${his} eyes and looks straight into the camera. ${capital(his)} eyes are wide open, ${his} eyebrows are raised high and ${his} lips are a little apart. ${He} sees something wonderful and can't believe it.`
+      : `${He} looks straight into the camera and smiles with ${his} whole face, with raised cheeks and shining eyes.`,
+    `${capital(his)} head, hair, headwear, everything ${he} wears${brings && id === 'glad' ? `, the big can in ${his} arms` : `, ${his} arms`}, ${his} size and the spot where ${he} ${sits ? 'sits' : 'stands'} stay exactly the same.`,
+    rest, clean,
+  ].join(' ');
+  if (id === 'gets') return [
+    `Image 1 is a frame of a film. Change only one thing in it: ${who} now holds the big metal can from image 2 with both arms in front of ${his} chest${door ? `, above the door of the ${car}` : ''}, and hugs it. The can is as wide as ${his} whole chest, with its handle on top, and made of real painted metal.`,
+    `${He} looks into the camera with a small, relieved smile. ${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} ${stays}.`,
+    rest, `Leave out the background of image 2. ${clean}`,
+  ].join(' ');
+  return [
+    `Image 1 is a frame of a film. Change only one thing in it: ${who} is happy now. ${He} looks straight into the camera with a wide, warm smile${brings ? `, holds the big metal can from image 2 in one arm in front of ${his} chest and waves with ${his} other hand` : ` and waves with one hand`}, raised high beside ${his} head.`,
+    `${capital(his)} face, headwear, hair, size and everything ${he} wears stay exactly the same as in image 1, and ${he} ${stays}.`,
+    rest, `${brings ? 'Leave out the background of image 2. ' : ''}${clean}`,
   ].join(' ');
 }

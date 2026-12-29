@@ -4,9 +4,10 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
 import { COLOUR_TAGS, EXACT, FILM, NEWER, quiet, toned, videoCodec } from './film.js';
+import { stepsOf } from './take-sound.js';
 import { FFMPEG, run } from './video.js';
 
-const { width: W, height: H, fps } = FILM;
+const { width: W, height: H } = FILM;
 // A hand with something heavy in it is never quite still. Slow waves, added up: [how much, times a second, where it begins].
 const SWAY = {
   x: [[4, 0.17, 0], [2, 0.39, 1]], // in pixels
@@ -16,15 +17,20 @@ const SWAY = {
 const FIST = { x: 0.57 * W, y: 0.63 * H };
 // How long the hand holds the can out, and then goes down with it, in seconds, and how far, in pixels.
 const [OFFER, DOWN, UP, OUT] = [0.6, 0.8, 34, 900];
-const MELT = 8; // pictures
+const MELT = 1 / 3; // seconds
+// While the viewer walks, the picture rises and falls a little with every step, and the hand more than the picture. With the foot that is
+// put down it is at its lowest. Sideways and turning it takes two steps. In pixels, and parts of the circle's radius.
+const STEPS = { picture: { y: 5, x: 4, turn: 0.0011, larger: 0.016 }, hand: { y: 9, x: 5, turn: 0.012 } };
 
 // hand: { file, x, y, width } on a picture of the size `on`, or null when there is none any more.
 // from: how much of the film is over before this clip, so that the hand goes on moving where it was in the clip before.
 // gives: the second at which the hero has taken the can. Just before, the hand holds it out and sinks out of the picture with it.
+// walk: when the viewer walks, see walkOf in take-sound.js, or null.
 // tone: how much red, green and blue it needs, see lightOff.
-// sound: the clip that the sound comes from, when this one has none. louder: by how many dB, see soundOff.
+// sound: the file that the sound comes from, when it isn't the clip's own.
 // begin: the picture that it goes on from, when it was only filmed towards that one, see turnAround. It melts into the clip.
-export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, tone = null, sound = null, louder = 0, begin = null }) {
+// fps: how many pictures a second the clip has.
+export async function finishClip(clip, target, { hand = null, on, from = 0, gives = null, walk = null, tone = null, sound = null, begin = null, fps = FILM.fps }) {
   const time = `(on-1)/${fps}`;
   const waves = (list) => list.map(([much, often, begin]) => `${much}*sin(2*PI*${often}*(${from}+${time})+${begin})`).join('+');
   // From 0 to 1 between two moments, gently.
@@ -35,29 +41,41 @@ export async function finishClip(clip, target, { hand = null, on, from = 0, give
     const up = UP * Math.min(1, begin / OFFER); // without the time for it, it only goes down
     return `-${up}*${ease(Math.max(0, begin - OFFER), Math.max(0.01, begin))}+${OUT + up}*${ease(begin, end)}`;
   })();
-  // Where the four corners of the hand's picture go: turned a little around the fist, and moved.
-  const corner = (x, y) => [`${x}-(${y - FIST.y})*(${waves(SWAY.turn)})+${waves(SWAY.x)}`, `${y}+(${x - FIST.x})*(${waves(SWAY.turn)})+${waves(SWAY.y)}${lowered}`];
-  const corners = [[0, 0], [W, 0], [0, H], [W, H]].flatMap(([x, y], i) => { const [a, b] = corner(x, y); return [`x${i}='${a}'`, `y${i}='${b}'`]; }).join(':');
-  const move = `perspective=${corners}:sense=destination:eval=frame`;
+  // How far the viewer is into a step, for the picture and, a moment later, for the hand.
+  const walking = walk && `${ease(walk.from, walk.from + 0.6)}*(1-${ease(Math.max(walk.from + 0.6, walk.to - 0.5), Math.max(walk.from + 0.7, walk.to + 0.2))})`;
+  const step = (much, both, late) => `${much}*${walking}*${both ? 'sin' : 'cos'}(${both ? 1 : 2}*PI*(${time}-${(stepsOf(walk)[0] + late).toFixed(3)})/${walk.every})`;
+  // Where the four corners of a picture go: turned a little around a point, moved, and made a little larger.
+  const move = ({ around, turn, x: aside, y: up, larger = null }) => {
+    const corner = (x, y) => [`${x}-(${y - around.y})*(${turn})+${aside}`, `${y}+(${x - around.x})*(${turn})+${up}`].map((v, i) => (larger ? `${v}+(${[x, y][i] - [W, H][i] / 2})*${larger}` : v));
+    return `perspective=${[[0, 0], [W, 0], [0, H], [W, H]].flatMap(([x, y], i) => { const [a, b] = corner(x, y); return [`x${i}='${a}'`, `y${i}='${b}'`]; }).join(':')}:interpolation=cubic:sense=destination:eval=frame`;
+  };
 
   const fit = `scale=${W}:${H}:force_original_aspect_ratio=increase:${EXACT},crop=${W}:${H},setsar=1,unsharp=5:5:0.4:5:5:0`;
   const filters = [`[0:v]fps=${fps},${fit},format=gbrp${toned(tone)}[${begin ? 'later' : 'clip'}]`];
   const inputs = ['-i', clip];
   if (begin) {
-    filters.push(`[1:v]${fit},format=rgba,loop=${MELT}:1,settb=1/${fps},setpts=N,fade=out:0:${MELT}:alpha=1[begin]`, '[later][begin]overlay=format=gbrp:eof_action=pass[clip]');
+    const melt = Math.round(MELT * fps);
+    filters.push(`[1:v]${fit},format=rgba,loop=${melt}:1,settb=1/${fps},setpts=N,fade=out:0:${melt}:alpha=1[begin]`, '[later][begin]overlay=format=gbrp:eof_action=pass[clip]');
     inputs.push('-i', begin);
   }
+  if (walk) {
+    const { x, y, turn, larger } = STEPS.picture;
+    filters.push(`[clip]${move({ around: { x: W / 2, y: H * 0.8 }, turn: step(turn, true, 0), x: step(x, true, 0), y: step(-y, false, 0), larger: `${larger}*${walking}` })}[walked]`);
+  }
+  const film = walk ? '[walked]' : '[clip]';
   if (hand) {
     inputs.push('-i', hand.file);
     const k = W / on.width;
     const [width, x, y] = [hand.width * k, hand.x * k, hand.y * k - (on.height * k - H) / 2].map(Math.round);
+    const also = (what, both) => (walk ? `+${step(STEPS.hand[what], both, 0.09)}` : '');
+    const sways = move({ around: FIST, turn: `${waves(SWAY.turn)}${also('turn', true)}`, x: `${waves(SWAY.x)}${also('x', true)}`, y: `${waves(SWAY.y)}${also('y', false)}${lowered}` });
     filters.push(
-      `[${inputs.length / 2 - 1}:v]format=gbrap,scale=${width}:-1:flags=bicubic,pad=${W * 3}:${H * 3}:${W + x}:${H + y}:color=black@0,crop=${W}:${H}:${W}:${H},format=yuva444p,loop=-1:1,settb=1/${fps},setpts=N,${move},format=gbrap[hand]`,
-      `[clip][hand]overlay=format=gbrp:shortest=1,${NEWER}[v]`,
+      `[${inputs.length / 2 - 1}:v]format=gbrap,scale=${width}:-1:flags=bicubic,pad=${W * 3}:${H * 3}:${W + x}:${H + y}:color=black@0,crop=${W}:${H}:${W}:${H},format=yuva444p,loop=-1:1,settb=1/${fps},setpts=N,${sways},format=gbrap[hand]`,
+      `${film}[hand]overlay=format=gbrp:shortest=1,${NEWER}[v]`,
     );
-  } else filters.push(`[clip]${NEWER}[v]`);
+  } else filters.push(`${film}${NEWER}[v]`);
   if (sound) inputs.push('-i', sound);
-  await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', `${sound ? inputs.length / 2 - 1 : 0}:a?`, ...await videoCodec('master'), ...COLOUR_TAGS, '-af', `volume=${louder}dB,alimiter=limit=0.89:level=0`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 600000 });
+  await run(FFMPEG(), [...quiet, ...inputs, '-filter_complex', filters.join(';'), '-map', '[v]', '-map', `${sound ? inputs.length / 2 - 1 : 0}:a?`, ...await videoCodec('master'), ...COLOUR_TAGS, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 600000 });
 }
 
 // Plays a clip from its end to its beginning.
@@ -84,20 +102,4 @@ export async function lightOff(picture, clip) {
     const near = off.sort((a, b) => a - b).slice(Math.floor(off.length * 0.3), Math.ceil(off.length * 0.7));
     return Math.min(most, Math.max(-most, near.reduce((a, b) => a + b, 0) / near.length));
   });
-}
-
-// How many dB louder a clip has to be, so that its quiet moments, in which only the wind is heard, are as loud as in every other part. The
-// video model makes some clips much quieter than others, and the wind would change where two parts meet.
-const [WIND, LEAST, MOST] = [-34, -12, 18];
-export async function soundOff(clip) {
-  const [rate, piece] = [8000, 800]; // a tenth of a second
-  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', clip, '-map', '0:a:0?', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { encoding: 'buffer', maxBuffer: 2 ** 26 }).catch(() => ({ stdout: Buffer.alloc(0) }));
-  const loud = [];
-  for (let i = 0; i + piece * 4 <= stdout.length; i += piece * 4) {
-    let sum = 0;
-    for (let k = i; k < i + piece * 4; k += 4) sum += stdout.readFloatLE(k) ** 2;
-    loud.push(10 * Math.log10(sum / piece));
-  }
-  const quiet = loud.sort((a, b) => a - b)[Math.floor(loud.length / 5)];
-  return quiet > -75 ? Math.round(Math.min(MOST, Math.max(LEAST, WIND - quiet)) * 10) / 10 : 0; // without any sound there is nothing to make louder
 }

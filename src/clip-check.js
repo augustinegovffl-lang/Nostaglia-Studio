@@ -18,12 +18,14 @@ export const canWatch = () => fs.existsSync(narratorPython());
 // What is in the pictures of a clip, see scripts/look_at_clip.py, or null when nothing can look at them here.
 //   hero   a picture that shows the hero as it should look
 //   last   how the clip should end, when something new comes into it
+//   ends   the picture that it was filmed towards. Then the camera may move, and everything but the hero has to be as in the first picture
+//          or in this one
 //   without    a picture from before the hero had what is in the hero's arms, when that has to stay there
 //   covered    the clothes are new, or something is held in front of them, so only the face and what is on the head have to be the same
 //   dressed    a picture of the same place with the hero in the right clothes
 //   chest      whether the clothes on the chest can be compared with it, or only the lower legs
 //   pictures   a few pictures instead of a clip
-export async function watchClip({ clip, pictures = null, hero, last = null, without = null, covered = false, dressed = null, chest = !covered }) {
+export async function watchClip({ clip, pictures = null, hero, last = null, ends = null, without = null, covered = false, dressed = null, chest = !covered }) {
   if (!canWatch()) return null;
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-look-'));
   const fit = `scale=${SIZE.width}:${SIZE.height}:force_original_aspect_ratio=increase:flags=area,crop=${SIZE.width}:${SIZE.height}`;
@@ -32,7 +34,7 @@ export async function watchClip({ clip, pictures = null, hero, last = null, with
     if (pictures) for (const [i, file] of pictures.entries()) await still(file, `at-${i}.png`);
     else await run(FFMPEG(), [...quiet, '-i', clip, '-vf', `fps=${RATE},${fit}`, '-q:v', '2', path.join(workDir, 'at-%03d.jpg')]);
     const frames = fs.readdirSync(workDir).filter((f) => f.startsWith('at-')).sort().map((f) => path.join(workDir, f));
-    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, chest, still: !!pictures, ...(last && { last: await still(last, 'last.png') }), ...(without && { without: await still(without, 'without.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
+    const job = { model: MODEL, frames, hero: await still(hero, 'hero.png'), covered, chest, still: !!pictures, ...(last && { last: await still(last, 'last.png') }), ...(ends && { ends: await still(ends, 'ends.png') }), ...(without && { without: await still(without, 'without.png') }), ...(dressed && { dressed: await still(dressed, 'dressed.png') }) };
     return JSON.parse((await output(narratorPython(), [SCRIPT], JSON.stringify(job))).trim().split('\n').pop());
   } catch (err) {
     console.error(err);

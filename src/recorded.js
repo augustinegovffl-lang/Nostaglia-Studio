@@ -1,0 +1,60 @@
+// Puts real recordings together into the sound of a film: a background that flows on without a seam, and single sounds on the exact
+// moment. The video models make sounds too, but rough ones that crackle and hiss. Where a film can do without those, it gets this instead.
+import path from 'node:path';
+import { decode, library, limit, RATE, SOUNDS, writeWav } from './mix.js';
+
+const db = (v) => 10 ** (v / 20);
+const smooth = (v) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
+const [SOFT, OUT] = [0.3, 0.25]; // how long a background takes to come and go, and a sound that is cut off, in seconds
+
+// seconds: how long the sound is, to the sample.
+// loops: [{ name, gain, at, to, from }]           a background from second `at` to second `to` of the film, or all the time. from: where in
+//                                                 the recording it begins, so that a clip can go on from the one before
+// hits:  [{ name, at, gain, pan, pitch, lasts }]  one sound, whose loudest moment is heard at second `at`. pan: -1 left to 1 right.
+//                                                 lasts: the seconds after which it has faded out
+// The names are those of town/sounds/library.json, gains are in dB. Nothing is made louder afterwards, only what would be too loud quieter.
+// Returns the highest peak in dB.
+export async function layRecordings({ seconds, loops = [], hits = [], target, peak = -3 }) {
+  const all = library();
+  const n = Math.round(seconds * RATE);
+  const mix = [new Float32Array(n), new Float32Array(n)];
+  const known = new Map();
+  const load = async (name) => {
+    if (!all[name]) throw new Error(`There is no recording called "${name}".`);
+    const { file, channels = 1 } = all[name];
+    if (!known.has(name)) known.set(name, { x: await decode(path.join(SOUNDS, file), { channels }), channels });
+    return known.get(name);
+  };
+
+  for (const { name, gain = 0, at = 0, to = seconds, from = 0 } of loops) {
+    const { x, channels } = await load(name);
+    const long = x.length / channels;
+    const start = ((Math.round(from * RATE) % long) + long) % long;
+    // One microphone is heard on both sides at different moments, so that it sounds wide.
+    const apart = channels === 1 ? Math.round(long * 0.47) : 0;
+    const [begin, end] = [Math.max(0, Math.round(at * RATE)), Math.min(n, Math.round(to * RATE))];
+    for (let i = begin; i < end; i += 1) {
+      const much = db(gain) * (at > 0 ? smooth((i - begin) / (SOFT * RATE)) : 1) * (to < seconds ? smooth((end - i) / (SOFT * RATE)) : 1);
+      for (const c of [0, 1]) mix[c][i] += x[((start + i - begin + c * apart) % long) * channels + (channels > 1 ? c : 0)] * much;
+    }
+  }
+  for (const { name, at, gain = 0, pan = 0, pitch = 1, lasts = Infinity } of hits) {
+    const { x, channels } = await load(name);
+    const long = x.length / channels;
+    const begin = at - all[name].hit / pitch;
+    const sides = [Math.cos(((pan + 1) * Math.PI) / 4), Math.sin(((pan + 1) * Math.PI) / 4)].map((v) => v * Math.SQRT2 * db(gain));
+    for (let i = Math.max(0, Math.ceil(begin * RATE)); i < n; i += 1) {
+      const p = (i - begin * RATE) * pitch;
+      const k = Math.floor(p);
+      const left = lasts - (i / RATE - begin);
+      if (k >= long - 1 || left <= 0) break;
+      // One that began before the film does comes in softly.
+      const much = (begin < 0 ? smooth(i / (0.03 * RATE)) : 1) * (left < OUT ? smooth(left / OUT) : 1);
+      for (const c of [0, 1]) {
+        const s = channels > 1 ? c : 0;
+        mix[c][i] += (x[k * channels + s] * (k + 1 - p) + x[(k + 1) * channels + s] * (p - k)) * sides[c] * much;
+      }
+    }
+  }
+  return 20 * Math.log10(writeWav(target, limit(mix, db(peak))) + 1e-9);
+}

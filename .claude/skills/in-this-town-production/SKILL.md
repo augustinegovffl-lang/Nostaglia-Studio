@@ -70,7 +70,7 @@ Each point says where it is made, so you know where to improve it.
 - First words "In this town...", the bizarre rule at once, every part caused by the one before, bigger every time, jokes the narrator doesn't mention, a twist that was there all along.
 
 **Sound**
-- The narrator first, at one fixed loudness; 78 recorded effects on the exact moment (`town/sounds/`), a quiet background for every place, everything makes room while somebody talks (`src/mix.js`).
+- The narrator first, at one fixed loudness; 89 recorded effects on the exact moment (`town/sounds/`), a quiet background for every place, everything makes room while somebody talks (`src/mix.js`).
 - Speed and pitch are settings. The voice itself and the "huss" sounds are settled: leave them alone.
 
 **Words on screen**

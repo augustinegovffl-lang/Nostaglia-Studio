@@ -75,7 +75,7 @@ test('both models are told what the hero wears, in the person\'s own words', () 
   assert.equal(looksOf(gus('On his head, Gus wears a cap.')), 'On his head, the cartoon man wears a cap');
   assert.equal(looksOf(gus('')), null);
   assert.equal(looksOf(gus('Gus')), null);
-  for (const { id, sits } of storyOf(hill, { brings: true })) {
+  for (const { id, sits } of storyOf(hill, { brings: true, way: 'comes' })) {
     const words = wordsFor(hill, id, { brings: true });
     assert.ok(words.includes(`From beginning to end he looks like this: ${LOOKS}.`), id);
     assert.match(words, /smooth, fluid and continuous/);
@@ -209,8 +209,8 @@ const looked = () => { const list = fs.existsSync(log) ? fs.readFileSync(log, 'u
 let id;
 const written = () => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json');
 const saved = () => JSON.parse(fs.readFileSync(written(), 'utf8'));
-const begin = (oneTake) => fs.writeFileSync(written(), JSON.stringify({ ...saved(), oneTake }));
-const fresh = () => begin(undefined);
+const begin = (oneTake) => fs.writeFileSync(written(), JSON.stringify({ ...saved(), oneTake: { parts: {}, ...oneTake, way: 'comes' } }));
+const fresh = () => begin({});
 const film = (...answers) => filmPart('over', ...answers);
 async function filmPart(part, ...answers) {
   fs.writeFileSync(says, JSON.stringify(answers));
@@ -241,6 +241,7 @@ test('when the clothes in the first clip are wrong, the hero is dressed in its l
   const { body } = await call('POST', '/api/projects', { idea: 'Gus waits in the Old Truck on a hill', sceneCount: 4, uses: [gus, truck], then: 'video', options: { kind: 'nostalgia' } });
   id = body.id;
   assert.equal((await finished(id)).status, 'done');
+  fresh();
 
   const { made, looked: seen, part, look, from } = await film(0, 1.6, 0.3);
   assert.deepEqual(made, ['film', 'paint', 'film to the end']);
@@ -288,7 +289,7 @@ test('filmed once more, a clip that ended on the painted picture gets a new one,
 
 test('a clip from before the update becomes smooth when the video is opened, and gets the right clothes when it is filmed again', async () => {
   const { over } = saved().oneTake.parts;
-  over.versions = over.versions.slice(0, 1).map(({ smooth, gives, ...v }) => ({ ...v, problems: [] }));
+  over.versions = over.versions.slice(0, 1).map(({ smooth, gives, fps, carries, finished: _, ...v }) => ({ ...v, problems: [] }));
   over.now = over.versions[0].file;
   begin({ parts: { over } });
   let p = await get(id);
@@ -417,6 +418,7 @@ test('the clothes stay the same in every part, also behind the can, and the can 
   const project = saved();
   project.scenes[0].visual = 'HERO sits at the steering wheel of the Old Truck. The viewer\'s two hands hold the Fuel Can.';
   fs.writeFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'project.json'), JSON.stringify(project));
+  fresh();
   assert.deepEqual((await get(id)).oneTake.parts.map((p) => p.id), ['over', 'see', 'take', 'thanks', 'bye']);
 
   await film(0, 0.3);
