@@ -3,6 +3,7 @@
 import { FIRST, jobsFor, SHAPES, shapeOf, tellJobs } from './direction.js';
 import { exampleFor } from './examples.js';
 import { planRules, readStory } from './director.js';
+import { jumpsInTime } from './tense.js';
 import { alike, content, fault, howMany, list, plain, shared } from './words.js';
 
 // brief: see writerBrief in modes.js, with how this kind of video is directed. shape: how the story is built, see direction.js.
@@ -25,10 +26,11 @@ ${planRules({ firstPerson, shape })}
 The lines:
 - ${tellJobs(count, shape)}
 ${(direction?.lines ?? []).map((l) => `- ${l}\n`).join('')}- Every line is one whole sentence of ${least} to ${most} words, the way somebody tells it to a friend. Never a fragment, a title or a list.
-- The hook starts in the middle of the strangest moment, so that people ask "why?". It never greets, never introduces anybody and never asks the viewer something.
+- The hook says the strangest thing of the story in plain words, right in the middle of it, so that people ask "why?". Whoever hears only this line knows what the story is about. It never greets, never introduces anybody and never asks the viewer something.
 - Every line happens because of the line before it, through somebody or something that the story already has. Nothing falls from the sky to solve it: no sudden storm, no stranger, no lucky find.
-- Say who does what, with exact things, names and numbers, in the words that people say out loud: "tried", not "attempted". Never say what somebody feels, and never use big empty words such as "chaos", "magical", "suddenly" or "little did they know".
+- Say who does what, with exact things, names and numbers, in the words that people say out loud: "tried", not "attempted". Name everything by what it is, never "something" or "things". Never say what somebody feels, and never use big empty words such as "chaos", "magical", "suddenly" or "little did they know".
 - The last line shows what is different now. It is no lesson and no question.
+- The whole story is told in one tense, as in the example.
 - ${silent ? 'Nobody speaks in this video, so the line says what we see happen.' : `In front of every line stands, in square brackets, how the narrator says it, in one to three words. It follows the story and is never the same twice in a row.${direction?.say ? ` The narrator tells it ${direction.say}.` : ''}${voice ? ` How the narrator sounds: ${voice}` : ''}`}
 - No famous people, and no characters, brands or places from existing films, shows or games.
 
@@ -37,12 +39,12 @@ Write a new story for the user's idea, built the same way, but with none of the 
   const rest = (answer) => (/^[ \t>*#-]*Who[ \t*]*:/im.test(answer) && !/^[ \t>*#-]*1[.):]/m.test(answer) ? {
     user: `Idea: ${idea}\n\nThe plan is finished and stays as it is:\n${answer.trim().replace(/\n+Lines:\s*$/i, '')}\n\nNow write exactly ${count} lines for it, numbered from 1 to ${count}, in the form of the lines in the example. Write nothing else. Your answer begins with "1. ${silent ? '' : '['}".`,
   } : null);
-  return { system, user: `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines. You are only finished after line ${count}.`, rest, mend: (story, found) => mendPrompt(story, found, brief) };
+  return { system, user: `Idea: ${idea}\n\nWrite the plan, and then exactly ${count} lines. You are only finished after line ${count}.`, rest, mend: (story, found) => mendPrompt(story, found, { ...brief, idea }) };
 }
 
 // When nothing but the words of a few lines is wrong, only these lines are written again, so a good story doesn't get lost over a long
 // sentence. Gives the question, and read(answer), which puts the new lines into the story. Null when more is wrong.
-function mendPrompt(story, found, { least, most, silent }) {
+function mendPrompt(story, found, { idea, least, most, silent }) {
   const wrong = found.filter((f) => !f.soft); // somebody who listens tells later whether the others are true
   const at = [...new Set(wrong.flatMap((f) => f.lines ?? []))].sort((a, b) => a - b);
   if (!at.length || at.length > story.lines.length / 2 || wrong.some((f) => !f.lines)) return null;
@@ -50,7 +52,7 @@ function mendPrompt(story, found, { least, most, silent }) {
   return {
     max_tokens: 40 + at.length * 50, temp: 0.4,
     system: `You correct single lines of a story that somebody tells in a short video. The story is good and stays the same, with the same people, things and events. A new line says the same as the old one, in one whole sentence of ${least} to ${most} words, the way somebody says it to a friend, and it fits between the line before and the line after it.`,
-    user: `The story:\n${story.lines.map((l, i) => `${i + 1}. ${said(l)}`).join('\n')}\n\nWhat is wrong:\n${wrong.map((f) => `- ${f.text}`).join('\n')}\n\nWrite only ${numbers(at)} again. Begin each with its number${silent ? '' : ' and, in square brackets, how the narrator says it'}. Write nothing else.`,
+    user: `The story, for the idea "${idea}":\n${story.lines.map((l, i) => `${i + 1}. ${said(l)}`).join('\n')}\n\nWhat is wrong:\n${wrong.map((f) => `- ${f.text}`).join('\n')}\n\nWrite only ${numbers(at)} again. Begin each with its number${silent ? '' : ' and, in square brackets, how the narrator says it'}. Write nothing else.`,
     read(answer) {
       const made = readLines(answer).filter((l) => at.includes(l.n - 1));
       if (!made.length) return null;
@@ -97,6 +99,10 @@ const STIFF = Object.entries({
   'precisely': 'exactly', 'merely': 'just', 'subsequent\\w*': 'then', 'therefore': 'so', 'however': 'but',
 }).map(([word, plainly]) => [new RegExp(`\\b(${word})\\b`, 'gi'), plainly]);
 const stiffIn = (text) => STIFF.flatMap(([word, plainly]) => (text.match(word) ?? []).map((w) => `${plainly ? `"${plainly}"` : 'nothing'} for "${w.toLowerCase()}"`));
+// What a line hides although the story knows it: "something hard", "the shiny white things", "that object".
+const LIKE = '(?:hard|soft|shiny|sparkly|glowing|bright|dark|white|black|red|blue|green|yellow|pink|purple|orange|brown|golden|silver|small|tiny|big|large|huge|round|long|heavy|strange|weird|odd|wet|sticky|slimy|cold|warm|fluffy|smooth|sharp|special|mysterious|precious|valuable|important)';
+const HIDDEN = new RegExp(`\\bsomething (?:very |really |so )?${LIKE}\\b|\\b(?:the|that|this|these|those|some|two|an?) (?:(?:${LIKE},? (?:and )?)+things?|(?:${LIKE},? (?:and )?)*(?:objects?|items?))\\b`, 'gi');
+const hiddenIn = (text) => text.match(HIDDEN) ?? [];
 // The lines that something before has to lead to, and whoever was there before and may do something new.
 const LED_TO = new Set(['try', 'worse', 'bigger', 'turn', 'answer', 'after']);
 const SOMEBODY = /\b(he|she|they|we|i|him|her|his|them|their|my|our|us|me)\b/i;
@@ -124,6 +130,11 @@ export default {
     if (texts[0] && WEAK.test(texts[0])) found.push(fault(`Line 1 makes nobody curious: "${texts[0]}" Start in the middle of the strangest moment of the story.`, { at: 0, lines: [0] }));
     say(where(texts, (t) => GRAND.test(t)), 'There are big empty words in', 'Say exactly what happens instead.');
     say(where(texts, (t) => stiffIn(t).length), 'Words that nobody says out loud are in', `A friend would say ${list([...new Set(texts.flatMap(stiffIn))])}.`);
+    const hides = [...new Set(texts.flatMap(hiddenIn).map((w) => w.toLowerCase()))];
+    say(where(texts, (t) => hiddenIn(t).length), 'Nobody learns what it is in', `Say exactly what ${list(hides.map((w) => `"${w}"`))} ${hides.length > 1 || /s$/i.test(hides[0]) ? 'are' : 'is'}.`);
+    const names = story ? [story.who, ...story.others].filter(Boolean).map((p) => p.name) : [];
+    const jump = jumpsInTime(texts, names);
+    if (jump) say(jump.lines, `The story is told in the ${jump.to === 'now' ? 'present' : 'past'} tense, but not in`, `Write ${jump.lines.length > 1 ? 'them' : 'it'} in the ${jump.to === 'now' ? 'present' : 'past'} tense too.`);
     const told = where(texts, (t) => FEELS.test(t));
     if (told.length > 1) say(told, 'Feelings are only named in', 'Show them with something that somebody does.');
     if (texts.length > 1 && LESSON.test(texts.at(-1))) found.push(fault(`The last line is a lesson or a question: "${texts.at(-1)}" Say what is different now.`, { at: texts.length - 1, lines: [texts.length - 1] }));
@@ -138,8 +149,7 @@ export default {
       say(copied.lines, 'Something from the example is in', 'Tell what happens in this story.');
     }
     // What nobody and nothing in the story leads to is luck, and luck is no story.
-    const names = story ? [story.who, ...story.others].filter(Boolean).map((p) => p.name).join(' ') : '';
-    say(where(texts, (t, i) => LED_TO.has(lines[i].job) && !SOMEBODY.test(t) && !shared(t, [names, ...texts.slice(0, i)].join(' ')).length), 'Something falls from the sky, because nobody and nothing in it was there before, in', 'Let it come from somebody or something that the lines before have named.');
+    say(where(texts, (t, i) => LED_TO.has(lines[i].job) && !SOMEBODY.test(t) && !shared(t, [...names, ...texts.slice(0, i)].join(' ')).length), 'Something falls from the sky, because nobody and nothing in it was there before, in', 'Let it come from somebody or something that the lines before have named.');
     // Whoever only hears the lines has to get the whole plan.
     if (story && texts.length > 3) {
       const enough = (part) => Math.min(2, Math.floor(content(part).size / 3)) || 1; // one word in common can be chance

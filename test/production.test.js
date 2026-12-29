@@ -17,6 +17,7 @@ const { default: director, readPerson } = await import('../src/production/direct
 const { default: screenwriter, checkListener, listenerPrompt, readListener, readScript, storyPrompt } = await import('../src/production/screenwriter.js');
 const { default: planner, boardPrompt, cleanPlan, endToday, pictureOf, readBoard } = await import('../src/production/planner.js');
 const { directionFor, DIRECTIONS, JOBS, jobsFor, shapeFor, SHAPES } = await import('../src/production/direction.js');
+const { jumpsInTime, toldWhen } = await import('../src/production/tense.js');
 const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
 const { planVideo } = await import('../src/production/produce.js');
 const { default: consistency } = await import('../src/production/consistency.js');
@@ -301,6 +302,44 @@ Ending: Pip builds a nest inside the lighthouse, using the blankets and Silas's 
   assert.doesNotMatch(check(), /out loud/);
   story.lines[6].text = 'Then the storm took his roof, and Pip sat down on his tea.';
   assert.doesNotMatch(check(), /was there before/);
+});
+
+test('a story that jumps between now and long ago, or hides what it is about, is caught', () => {
+  // Written by the real Gemma for "My cat steals grandma's false teeth".
+  const said = (lines) => `Title: The Missing Dentures
+Who: Clementine = a fluffy grey cat with one green eye and a tiny red bow tie
+Also: Nana Rose = a small woman with bright pink hair and purple spectacles
+Want: to play with a new, sparkly, red ball of yarn
+Obstacle: Nana Rose is knitting with the yarn
+Worse: Clementine jumps onto the table and grabs the dentures
+Turn: Nana Rose thinks that Clementine is helping her
+Ending: Clementine bats the dentures across the floor
+Feeling: amused
+
+${lines.map((l, i) => `${i + 1}. [dry ${i}] ${l}`).join('\n')}`;
+  const lines = ['Clementine was batting something hard across the kitchen floor.', 'Clementine wants to play with the new sparkly red ball of yarn.', 'But Nana Rose is using it to knit a scarf for her parrot.',
+    'So Clementine tried to sneak onto the table, and spilled the juice.', 'She grabbed the shiny white things, thinking they were a toy.', 'Nana Rose smiled, believing Clementine was helping her eat.',
+    'Clementine pushes them with her paw, and they bounce along happily.', 'The parrot is now wearing the dentures, and squawking loudly.'];
+  const check = (list) => { const story = readScript(said(list), 8); return { story, found: screenwriter.check({ idea: 'My cat steals grandma\'s false teeth', story: { ...story, heard: {} }, count: 8, least: 7, most: 11 }, story.lines) }; };
+  const { story, found } = check(lines);
+  assert.deepEqual(found.map((f) => f.text), ['Nobody learns what it is in lines 1 and 5. Say exactly what "something hard" and "the shiny white things" are.',
+    'The story is told in the present tense, but not in lines 1, 4, 5 and 6. Write them in the present tense too.']);
+  // Only these lines are written again.
+  const { mend } = storyPrompt({ idea: 'x', count: 8, brief: { what: 'videos', wishes: [], least: 7, most: 11 } });
+  assert.match(mend(story, found).user, /Write only lines 1, 4, 5 and 6 again/);
+  const now = [...lines];
+  Object.assign(now, { 0: 'Clementine is batting grandma\'s teeth across the kitchen floor.', 3: 'So Clementine sneaks onto the table and spills the juice.', 4: 'She grabs the white teeth, because she thinks they are a toy.', 5: 'Nana Rose smiles, because Clementine seems to help her eat.' });
+  assert.deepEqual(check(now).found, []);
+  // One look back, a habit in the middle and an end that is about today are no jumps.
+  const told = (list, names) => list.map((l) => ({ now: 'N', then: 'T' })[toldWhen(l, names)] ?? '-').join('');
+  assert.equal(told(['Nobody has mentioned to Winston that he is just a dog.', 'Then Agnes asked him to bake a brioche.', 'She said, "I want a dog that is red."', 'Nobody had told Otto that the race ended four hours ago.', 'He still has the cup that she gave him.', 'We listen to the phone.', 'Rusty\'s circuits sparked.', 'The cup is made of gold.']), 'NTT--NTN');
+  assert.equal(told(['Rose waits.', 'The broom man rolls it up.', 'The cars drove past.', 'The cars of the broom man.'], ['Rose', 'the broom man']), 'NNT-');
+  for (const [lines, jumps] of [
+    [['Dex robbed the bank in nine seconds.', 'They had to get away.', 'But Walter always puts on his seat belt first.', 'Then he cleaned the mirror.', 'So Dex got out and pushed the car himself.', 'They can still see the bank.'], null],
+    [['Rusty\'s circuits sparked as he watched the loaf.', 'Today he has to bake three perfect loaves.', 'First, he tried a simple white loaf.', 'Next, he tried a rye loaf.', 'So he baked bread that looked like robots.', 'Now the bakery sells robot bread.'], { to: 'then', lines: [1] }],
+  ]) assert.deepEqual(jumpsInTime(lines), jumps);
+  // The finished stories are clean, and a thing that nobody knows in the story may stay unknown.
+  for (const line of ['Something knocked on my wall every night at nine.', 'It was the only thing he wanted.', 'He put his things into the red suitcase.', 'The first thing she did was wrong.']) assert.doesNotMatch(check([line, ...lines.slice(1)]).found.map((f) => f.text).join(), /it is in line 1\b|it is in lines 1\b/, line);
 });
 
 test('somebody who only hears the lines has to understand the story', () => {
