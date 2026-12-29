@@ -48,7 +48,7 @@ const SMOOTH = 2; // the rough film has as many more pictures a second than the 
 export const SIZES = [{ width: 576, height: 1024 }, { width: 480, height: 864 }];
 const KEEP = { roughs: 3, versions: 12, takes: 8, laid: 3 };
 // Changes when the stage is directed anew. What was drawn and painted before that stays with the videos that have it.
-const DIRECTED = 'opening-9';
+const DIRECTED = 'opening-10';
 // Changes when the painted pictures are matched, or laid onto the stage, in another way. Then only that is done anew.
 const LAID = 'laid-3';
 

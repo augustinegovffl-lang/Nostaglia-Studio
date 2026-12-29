@@ -59,7 +59,7 @@ function measure(picture, inner) {
   });
 }
 const GLASS = 100;
-const [EYES, BROWS, MOUTH] = [[40, 67], [68, 79], [80, 99]]; // and what moves in a face, see flats in public/encounter/encounter.js
+const [HEAD, EYES, BROWS, MOUTH] = [[4, 39], [40, 67], [68, 79], [80, 99]]; // somebody's head, and what moves in his face, see flats in public/encounter/encounter.js
 // Every point's part, or 255 for points at an edge or behind glass. margin: how far from the edge a point has to be. counts: whether a point
 // counts, by the blue that the flat film has there.
 function innerParts(flat, { width, height }, margin = MARGIN, counts = () => true) {
@@ -579,6 +579,27 @@ function strays({ part, wanted, made, width, height }, owners = [...OWNERS, VIEW
   return soften(found, width, height, 1).map((v) => (v > 0.1 ? 1 : 0));
 }
 
+// Light makes a head brighter or darker, and a little warmer or colder. Where there is far less red beside the blue, or far more, something else
+// was painted there: the cap on the tips of the hair, for example. When somebody is far away that can be all of them. It always begins where one
+// part of his head ends and the next one begins, so a badge in the middle of a cap stays. And so does the pattern of a shirt, which is never the
+// one that the stage draws.
+function misplaced({ part, flat, wanted, made, width, height }) {
+  const many = width * height;
+  const warm = (px, i) => Math.log((px[i * 3] + 12) / (px[i * 3 + 2] + 12));
+  const head = Uint8Array.from(part, (p, i) => (p >= FACES[0] && p <= FACES[1] && flat[i * 3 + 2] >= HEAD[0] && flat[i * 3 + 2] <= MOUTH[1] ? p : 0));
+  const other = Uint8Array.from(head, (p, i) => (p && flat[i * 3 + 2] <= HEAD[1] && Math.abs(warm(wanted, i) - warm(made, i)) > ANOTHER ? 1 : 0));
+  const step = Math.max(2, Math.round(width / 144));
+  const found = new Float32Array(many);
+  const next = [];
+  const add = (i) => { if (!found[i]) { found[i] = 1; next.push(i); } };
+  for (let i = step * width; i < many - step * width; i += 1) if (other[i] && [i - step, i + step, i - step * width, i + step * width].some((j) => head[j] && head[j] !== head[i])) add(i);
+  while (next.length) {
+    const i = next.pop();
+    for (const j of [i - 1, i + 1, i - width, i + width]) if (other[j] && head[j] === head[i]) add(j);
+  }
+  return soften(found, width, height, 1).map((v) => (v > 0.4 ? 1 : 0));
+}
+
 async function leftOver({ stage, painted, flat, table, target, width, height }) {
   const size = { width, height };
   const [rough, wanted] = await Promise.all([stage, painted].map((file) => single(['-i', file, '-vf', `scale=${width}:${height}:flags=bicubic+${EXACTLY}`, '-frames:v', '1'])));
@@ -591,11 +612,7 @@ async function leftOver({ stage, painted, flat, table, target, width, height }) 
 
   const inner = innerParts(flat, size);
   const stray = strays({ part, wanted, made, width, height });
-  // Light makes somebody brighter or darker, and a little warmer or colder. Where there is far less red beside the blue, or far more, something
-  // else was painted there: his cap on the tips of his hair, for example. When he is far away that can be all of them.
-  const warm = (px, i) => Math.log((px[i * 3] + 12) / (px[i * 3 + 2] + 12));
-  const another = Float32Array.from(part, (p, i) => (p >= FACES[0] && p <= FACES[1] && flat[i * 3 + 2] < EYES[0] / 2 && Math.abs(warm(wanted, i) - warm(made, i)) > ANOTHER ? 1 : 0));
-  soften(another, width, height, 1).forEach((v, i) => { if (v > 0.4) stray[i] = 1; });
+  misplaced({ part, flat, wanted, made, width, height }).forEach((v, i) => { if (v) stray[i] = 1; });
   stray.forEach((v, i) => { if (v) inner[i] = 255; });
   const sure = soften(Float32Array.from(inner, (p) => (p === 255 ? 0 : 1)), width, height, 2);
   // Grass moves in the wind, so the painted blades of a meadow only fit in their very moment. The path lies still.

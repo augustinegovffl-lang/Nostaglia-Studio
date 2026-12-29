@@ -1,5 +1,6 @@
 // What happened on this Mac, as one text to paste into the chat with Claude. So nobody has to describe a fault in their own words or look for
-// a number. Only what the app wrote down itself is in it: times, faults, and who chose what. No key, no picture, and no name of a folder.
+// a number. Only what the app wrote down itself is in it: times, faults, who chose what, the words that are spoken in a video, and what somebody
+// said about it. No key, no picture, and no name of a folder.
 // As on the page, it doesn't say what the app would choose before a person has chosen.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';

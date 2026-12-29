@@ -150,7 +150,8 @@ test('acting directions stay apart from the words', () => {
 // ---------- Colours and places ----------
 const [RW, RH] = [576, 1024];
 // Two parts that move against each other: the sky, id 0, above the path, id 1, and a red car, id 4.
-const code = (n) => `0x${[((n & 7) * 32 + 16), ((n >> 3) * 32 + 16), 0].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+const code = (n, blue = 0) => `0x${[((n & 7) * 32 + 16), ((n >> 3) * 32 + 16), blue].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+const HEAD = 8; // the blue on everything that belongs to somebody's head
 const layers = ({ sky, path: ground, car }, w = RW, h = RH) => ['-f', 'lavfi', '-i', `color=${sky}:s=${w}x${h}`, '-vf', `drawbox=0:${h * 0.55}:${w}:${h * 0.45}:${ground}:fill,drawbox=${w * 0.3}:${h * 0.4}:${w * 0.4}:${h * 0.3}:${car}:fill`];
 const STAGE = { sky: '0x903030', path: '0x702010', car: '0x700404' };
 const PAINTED = { sky: '0x501018', path: '0x504038', car: '0x601814' };
@@ -322,7 +323,7 @@ test('the light on somebody stays behind when he turns, what was painted in the 
   // A face, part 21, hair, part 22, and a cap, part 35. In front of the cap stands the frame of a window, part 5.
   const somebody = ([skin, hair, cap, frame], ...more) => [box(216, 286, 288, 200, skin), box(216, 226, 288, 60, hair), box(216, 120, 288, 106, cap), ...more, box(276, 100, 24, 124, frame)].join(',');
   const one = (name, colours, more) => { const a = layers(colours, w, h); ff(...a.slice(0, 5), `${a[5]},${more}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
-  one('t-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, somebody([code(21), code(22), code(35), code(5)]));
+  one('t-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, somebody([code(21, HEAD), code(22, HEAD), code(35, HEAD), code(5)]));
   // The sun of the stage makes a part of his cheek white. The painter let the evening light fall onto the right half of the cap, and painted
   // the cap over the hair on the left.
   const rough = somebody(['0xa05030', '0x903010', '0x202060', '0x601008'], box(430, 380, 50, 60, '0xfff8f0'));
@@ -337,6 +338,26 @@ test('the light on somebody stays behind when he turns, what was painted in the 
   near(spot(4, 250, 256), spot(4, 460, 256), 8, 'no cap where his hair is');
   await likePainted({ ...all, target: at('t-out.mp4'), fps: 24, frames: 1 });
   near(colourAt(at('t-out.mp4'), 0, 455 / w, 410 / h), rgb('0xd0a080'), 12, 'his cheek in the sun');
+});
+test('the pattern of a painted shirt stays, although the stage draws another one, and so does a badge on a cap', async () => {
+  const at = (n) => path.join(dir, n);
+  const [w, h] = [720, 1280];
+  const box = (x, y, wide, high, c) => `drawbox=${x}:${y}:${wide}:${high}:${c}:fill`;
+  // A cap, part 35, a face, part 21, and a shirt, part 30. The stage has pale lines on the shirt too, but somewhere else.
+  const somebody = ([skin, cap, shirt], ...more) => [box(216, 226, 288, 200, skin), box(216, 100, 288, 126, cap), box(180, 426, 360, 400, shirt), ...more].join(',');
+  const one = (name, colours, more) => { const a = layers(colours, w, h); ff(...a.slice(0, 5), `${a[5]},${more}`, '-frames:v', '1', ...(/mkv/.test(name) ? ['-c:v', 'ffv1', '-pix_fmt', 'bgr0'] : []), at(name)); };
+  one('p-flat.mkv', { sky: code(0), path: code(1), car: code(4) }, somebody([code(21, HEAD), code(35, HEAD), code(30)]));
+  const lines = (from, c) => [0, 1, 2].map((n) => box(180, from + n * 120, 360, 16, c));
+  for (const name of ['p-stage.png', 'p-film.mkv']) one(name, STAGE, somebody(['0xa05030', '0x801008', '0x801008'], ...lines(460, '0xc09078')));
+  one('p-painted.png', PAINTED, somebody(['0xd0a080', '0xb01818', '0xb01818'], ...lines(520, '0xe8d8c0'), box(330, 140, 60, 50, '0xe8d8c0')));
+  await leftOvers({ film: at('p-film.mkv'), flat: at('p-flat.mkv'), width: w, height: h, large: { width: w, height: h }, moments: [{ frame: 0, stage: at('p-stage.png'), painted: at('p-painted.png'), target: at('p-more.png') }] });
+  const spot = (n, x, y) => [...raw(at('p-more.png'), `crop=6:6:${n * w + x - 3}:${y - 3},scale=1:1:flags=area`).subarray(0, 3)];
+  const half = rgb('0xe8d8c0').map((v, c) => (v - rgb('0xb01818')[c]) / 2); // what the page adds is twice as much
+  for (const [what, line, beside] of [['a pale line', [360, 528], [360, 560]], ['a badge', [360, 165], [270, 165]]]) {
+    const [on, off] = [line, beside].map((place) => spot(3, ...place));
+    near(on.map((v, c) => v - off[c]), half, 8, `${what} is as it was painted`);
+    assert.ok(spot(1, ...line)[0] > 200, `${what} is trusted`);
+  }
 });
 test('the same thing gets the same colour in all pictures, and what no other one shows goes along', async () => {
   const at = (n) => path.join(dir, n);
