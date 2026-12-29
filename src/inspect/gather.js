@@ -14,7 +14,7 @@ import { canListen, hear } from '../own.js';
 import { continuity } from '../production/index.js';
 import { modeIn } from '../record.js';
 import * as store from '../storage.js';
-import { isFilm } from '../storyboard.js';
+import { isComposite, isFilm } from '../storyboard.js';
 import { clipOf } from '../town-episode.js';
 import { FFMPEG, run } from '../video.js';
 
@@ -58,7 +58,7 @@ export function plannedFor(project, film) {
   const at = new Map((starts ?? []).map((s) => [s.id, s.at]));
   const scenes = starts ? project.scenes.filter((s) => Number.isFinite(at.get(s.id))) : [];
   return {
-    project: project.id, mode: modeIn(project), title: project.title, oneTake: inOneTake(project), town: isFilm(project.options),
+    project: project.id, mode: modeIn(project), title: project.title, oneTake: inOneTake(project), town: isFilm(project.options), ...(isComposite(project.options) && { own: true }),
     captions: !!project.options.captions && project.scenes.some(hasWords), speaks: project.scenes.some(hasWords), unspoken: film.unspoken ?? [], speaker: film.voice ? { name: film.voice.name, free: film.voice.free === true } : null, warnings: film.warnings ?? [],
     // Who holds what, compared from one planned scene to the next. A story that somebody wrote themselves has no plan.
     plan: plans && !project.scenes.some((s) => s.mine) ? continuity.check(continuity.input(project), plans).map(({ text, at }) => ({ text, n: at + 1 })) : null,
@@ -72,7 +72,7 @@ export function plannedFor(project, film) {
         id: s.id, n: project.scenes.indexOf(s) + 1, from: at.get(s.id), to: scenes[i + 1] ? at.get(scenes[i + 1].id) : film.durationSec, line: s.narration.trim(), still: isStill(project, s), plan: s.plan ?? null,
         file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, sight: shown?.sight ?? null, ...(shown !== picture && (picture?.eyes || picture?.sight) && { began: { hints: [], ...picture.eyes, sight: picture.sight ?? null } }), spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
         // What the page measured in the 3D scene while it drew this scene, see stage.js. A clip from before that has none.
-        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }),
+        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null }),
       };
     }),
   };

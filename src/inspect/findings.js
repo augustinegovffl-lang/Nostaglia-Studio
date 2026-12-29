@@ -101,8 +101,8 @@ export function findingsIn(e, { story = null } = {}) {
       const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by: what === 'face' ? 'other' : what }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine') ?? 0 : 0));
       return { ...fine(sure, [`Measured in ${known.length} of ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'}.`, only, looked.length && byGemma ? 'Gemma looked as well.' : null].filter(Boolean).join(' ')), by: 'ruler' };
     }
-    if (byGemma) return looked.length ? fine(sureOf(id, 'fine'), of) : open(e.oneTake || e.town ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
-    if (e.town || e.oneTake) return open(LOOK); // these are not looked at scene by scene, so no tool would change that
+    if (byGemma) return looked.length ? fine(sureOf(id, 'fine'), of) : open(e.oneTake || e.town || e.own ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
+    if (e.town || e.own || e.oneTake) return open(LOOK); // these are not looked at scene by scene, so no tool would change that
     if (hasTool(tool)) return open(told.length ? told[0].text : 'It was not measured in this video yet.');
     return { ...open(`Without a tool nothing on this Mac can tell this, so it is for you to look at. The free tool "${TOOLS[tool].name}" (${inMegabytes(bytesOf(tool))}) can measure it.`), tool };
   };
@@ -285,7 +285,7 @@ export function findingsIn(e, { story = null } = {}) {
     answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : end === null ? open(TOO_OFTEN) : story.ending.yes ? fine(end) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], end);
   }
 
-  // ---------- What the 3D scene of the town says about itself ----------
+  // ---------- What a scene that the app draws says about itself ----------
   // It knows better than anything that is guessed from the picture. What was measured in the finished file stays next to it.
   for (const [id, a] of Object.entries(measuredIn(e, item))) answers[id] = ['frozen', 'small'].includes(id) && answers[id].state === 'found' ? { ...answers[id], items: [...answers[id].items, ...a.items] } : a;
 

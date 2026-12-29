@@ -46,7 +46,9 @@ const KINDS = {
   },
   other: { shot: [1.2, 6], words: [1.6, 4], first: 2, change: 3.5, gap: 2.5, still: 0.4, hook: 'Something is odd right away.', needs: ['somebody wants something', 'something stands in the way', 'something is different at the end'] },
 };
-export const rulesFor = (mode) => KINDS[mode] ?? KINDS.other;
+// Whether the characters are filmed by the video AI or moved out of somebody's own files makes no difference for what a good scene is.
+const LIKE = { composite: 'scenes' };
+export const rulesFor = (mode) => KINDS[LIKE[mode] ?? mode] ?? KINDS.other;
 
 // First lines to compare an opening with, from one that makes nobody stop to one that does. An AI that is asked "is this good?" says yes to
 // almost everything, but which of two it would rather go on with it can tell. Written for this, and in no video.
@@ -59,4 +61,4 @@ export const LADDER = {
   scenes: ['Hello, it is nice to meet you.', 'I was just on my way home.', 'Hey. Is that my umbrella?', 'Wait. You have been out here all night?'],
   other: ['Let me tell you about something interesting.', 'Something happened at the shop last week.', 'The shop sold one thing only, and nobody knew what it was.', 'The shop opened for eleven minutes, and everybody who went in came out younger.'],
 };
-export const ladderFor = (mode) => LADDER[mode] ?? LADDER.other;
+export const ladderFor = (mode) => LADDER[LIKE[mode] ?? mode] ?? LADDER.other;

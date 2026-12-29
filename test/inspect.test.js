@@ -18,6 +18,7 @@ const { PARTS } = await import('../src/inspect/rules.js');
 const { eyesOf, lookBack, recorded } = await import('../src/inspect/known.js');
 const { scriptIn } = await import('../src/inspect/index.js');
 const { narratorPython } = await import('../src/local.js');
+const { checkPlan } = await import('../public/composite/check.js');
 // What was counted about Gemma's opinions changes with every count. These tests are about what is made of the numbers.
 for (const id of Object.keys(JUDGED)) JUDGED[id] = null;
 
@@ -176,6 +177,42 @@ test('the town is measured in its own 3D scene, and only what is large and long 
   // And what a person says counts more than all of this.
   good.scenes[0].review = { state: 'wrong', mistakes: ['move'], note: 'he walks like a robot' };
   assert.match(findingsIn(good).feet.items[0].text, /You said that something is wrong in scene 1: "he walks like a robot"/);
+});
+
+// Scenes of somebody's own files are drawn out of a plan, so what is wrong with them is worked out from it. scenes: who stands where in each of them.
+const ownFiles = (scenes) => {
+  const assets = { flat: { id: 'flat', kind: 'picture', width: 1600, height: 3200, box: [0, 0, 1, 1] }, body: { id: 'body', kind: 'model', figure: { moves: ['Stands', 'Walks'], can: {}, size: { x: 0.6, y: 1.8, z: 0.4 } } } };
+  const e = video({ own: true, mode: 'composite' });
+  e.scenes = e.scenes.map((s, i) => ({
+    ...s, eyes: null, seen: { drift: null },
+    measured: scenes[i] && checkPlan({ seconds: 3, view: { horizon: 0.45, eye: 1.6, fov: 55 }, camera: { kind: 'breath' }, background: { kind: 'picture' }, assets, things: scenes[i].map((t, n) => ({ id: `t${n}`, asset: 'flat', tall: 1.2, ...t })) }),
+  }));
+  return e;
+};
+const at = (side, far, t = 0, more = {}) => ({ t, side, far, ...more });
+
+test('a scene of somebody\'s own files says itself who slides, who stands in somebody and who can\'t be seen', () => {
+  const mossWalks = { name: 'Moss', asset: 'body', tall: 1.7, acts: { clip: 'Stands', walk: 'Walks' }, keys: [at(0, 5), at(0, 3.4, 2.4)] };
+  const good = ownFiles([[{ name: 'Moss', keys: [at(0, 3)] }], [mossWalks], [{ name: 'Moss', keys: [at(-0.6, 4)] }, { name: 'Oil lamp', tall: 0.4, keys: [at(0.6, 3)] }]]);
+  const of = (id) => findingsIn(good)[id];
+  assert.deepEqual(['feet', 'floating', 'touch', 'gone', 'face', 'clothes', 'twice', 'stranger', 'hands', 'place'].filter((id) => of(id).state !== 'fine' || of(id).by !== 'ruler'), []);
+  assert.match(of('feet').how, /^Worked out from where everybody stands at 108 moments/);
+  assert.match(of('touch').how, /Whether a hand really holds a thing was not measured/, 'nobody claims more than was looked at');
+  const bad = ownFiles([[{ name: 'Moss', keys: [at(-0.7, 4), at(0.7, 4, 1.5)] }], [mossWalks, { name: 'Oil lamp', tall: 0.4, keys: [at(9, 3)] }], [{ name: 'Moss', keys: [at(0, 4)] }, { name: 'Elias', keys: [at(0.1, 4.05)] }]]);
+  const all = findingsIn(bad);
+  assert.deepEqual(['feet', 'gone', 'touch'].map((id) => [all[id].state, ...all[id].items.map((i) => [i.n, i.at])]), [['found', [1, 0.08]], ['found', [2, 3]], ['found', [3, 6]]]);
+  assert.match(all.feet.items[0].text, /^Moss is one flat picture, so it slides over the ground/);
+  assert.match(all.gone.items[0].text, /^Oil lamp is never in the picture/);
+  assert.match(all.touch.items[0].text, /^Moss and Elias stand at the same spot/);
+  assert.ok(all.touch.stops, 'two people in each other keep a video from passing, whoever drew them');
+  const body = (e) => scoreOf(e, findingsIn(e)).parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === 'body');
+  assert.equal(body(good).points, body(good).of);
+  assert.match(body(good).why, /^Worked out from where everybody stands/);
+  assert.ok(body(bad).points < body(bad).of);
+  // Every scene has to be worked out. A clip from before that says nothing about any of them.
+  const old = findingsIn(ownFiles([[], [], null]));
+  assert.deepEqual(['feet', 'floating', 'touch', 'gone', 'face'].map((id) => old[id].state), Array(5).fill('open'));
+  assert.doesNotMatch(old.face.how, /free tool/, 'and no download is recommended for something that no tool looks at');
 });
 
 test('what a person said about a scene counts more than what Gemma sees', () => {

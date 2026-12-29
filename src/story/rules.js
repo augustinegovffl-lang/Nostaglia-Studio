@@ -27,7 +27,7 @@ export const KINDS = {
   scenes: { name: 'Scene Editor', pace: [0, 1.7], speaks: 2.6, opening: 4, line: 7, rest: 4, talks: true },
   custom: { name: 'Custom Creation', pace: [1.1, 3], speaks: 2.7, opening: 5, line: 7, rest: 1, planned: true },
 };
-export const kindOf = (mode) => (Object.hasOwn(KINDS, mode) ? mode : 'custom');
+export const kindOf = (mode) => (Object.hasOwn(KINDS, mode) ? mode : mode === 'composite' ? 'scenes' : 'custom'); // composite: scenes of somebody's own files
 // Whether the words are only what somebody in the video says to somebody else. Then nobody can follow the story by hearing them.
 export const talksIn = (mode) => KINDS[kindOf(mode)].talks === true;
 

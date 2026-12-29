@@ -17,6 +17,7 @@ import { beforeOf, canBeWrong, say, stateOf, takeBack, toFix } from '../review.j
 import { fixMinutes } from '../runs.js';
 import * as store from '../storage.js';
 import { TRIES } from '../tries.js';
+import { isComposite } from '../storyboard.js';
 import { bringBack, filesNow, madeOf, sameFiles, whyGone } from '../versions.js';
 import { add, change, edit, newId, now } from './db.js';
 
@@ -28,7 +29,8 @@ export const NOT_HERE = {
   mix: 'The app mixes every video in the same way, so making it again would not help.', light: 'The light changes a little in many good clips, so that alone is no reason.',
 };
 const helps = (f) => !NOT_HERE[f.id];
-export const canMend = (project) => project.scenes.length > 0 && !inOneTake(project) && project.options.kind !== 'own';
+// A scene of somebody's own files comes out the same every time, so making it again helps nothing. What is wrong with it is where things stand.
+export const canMend = (project) => project.scenes.length > 0 && !inOneTake(project) && project.options.kind !== 'own' && !isComposite(project.options);
 
 // ---------- What is wrong with each scene ----------
 // { [scene id]: [{ id, text, since, wants, as, sure, stops }] }. as: what it is noted as, when that is something else than usual
