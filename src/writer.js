@@ -420,7 +420,7 @@ function openWriter(onStop) {
 }
 const ANSWER = '<<<ANSWER>>>'; // see scripts/write_shots.py
 // Has something done with the free writer and puts it away again afterwards.
-async function withWriter(onStop, work) {
+export async function withWriter(onStop, work) {
   const free = openWriter(onStop);
   try {
     return await work(free);

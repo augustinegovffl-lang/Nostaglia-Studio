@@ -1,0 +1,248 @@
+// The inspector: what is measured in a finished video, what is only an opinion, what nobody has looked at, and the 100 points of it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+import { ffmpeg } from './fake-ai.js';
+
+const dir = sandbox();
+process.env.NOSTALGIA_LOCAL_DIR = path.join(dir, 'local');
+const { CHECKS, countedFor, sureOf } = await import('../src/inspect/catalogue.js');
+const { findingsIn, nextToEachOther, opening } = await import('../src/inspect/findings.js');
+const { lookAtFile } = await import('../src/inspect/gather.js');
+const { heardLines, judgeStory, prefers, sameFeeling, yesOrNo } = await import('../src/inspect/judge.js');
+const { asYou, howFarOff, scoreOf } = await import('../src/inspect/score.js');
+const { PARTS } = await import('../src/inspect/rules.js');
+const { eyesOf, lookBack, recorded } = await import('../src/inspect/known.js');
+const { narratorPython } = await import('../src/local.js');
+
+// Words that are heard one after the other from a second on.
+const heard = (text, from = 0.3, each = 0.3) => text.split(' ').map((w, i) => ({ text: w, start: Math.round((from + i * each) * 100) / 100, end: Math.round((from + i * each + each * 0.8) * 100) / 100 }));
+const LINES = ['The mouse tried to carry a piano up the stairs.', 'So the piano carried the mouse down again.', 'Now the piano lives in the kitchen.'];
+// A good little video in three scenes, as gather.js brings it together. change: what is different about it.
+function video(change = {}) {
+  const words = LINES.flatMap((line, i) => heard(line, i * 3 + 0.3, 0.25));
+  const scene = (i) => ({ id: `s${i}`, n: i + 1, from: i * 3, to: (i + 1) * 3, line: LINES[i], still: false, plan: { place: 'the stairs' }, file: `${i}.mp4`, seen: { drift: { colour: 1, light: 2 } }, eyes: { moments: 3, hints: [] }, spoken: 2.4, review: null });
+  const e = {
+    seen: { seconds: 9, width: 1080, height: 1920, cuts: [3, 6], frozen: [], dark: [], flashes: [], jumps: [], repeats: 0.02, sound: { loudness: -14.5, peak: -1.5, silent: [] } },
+    words, cutsKnown: true, cuts: [3, 6], shots: [0, 3, 6].map((from) => ({ from, to: from + 3, zoom: 1.02, slide: 0.05, own: 14, most: 20, flat: 0.1, sure: 0.9 })), changes: [],
+    moments: Array.from({ length: 27 }, (_, i) => ({ at: i / 3, faces: [], words: [{ x: 0.3, y: 0.72, w: 0.4, h: 0.03, letters: 9, tall: 0.022 }] })),
+    voice: { tone: 2, span: 6, phrases: 1, swell: 1.6, count: 8, voiced: 7, over: 20, rests: 0.4 },
+    mode: 'cartoon', title: 'The piano', oneTake: false, town: false, captions: true, speaks: true, speaker: { name: 'Jade', free: false }, warnings: [], plan: [], melts: false, scenes: [0, 1, 2].map(scene), ...change,
+  };
+  e.opening = opening(e);
+  return e;
+}
+const STORY = { heard: LINES, curious: { points: 3, of: 4, yes: true, why: '' }, listener: { answers: {}, of: 4, missing: [], bored: [] }, ending: { yes: true, why: 'something is different at the end' }, feeling: { wanted: 'warm', left: 'warmth', same: true } };
+const stateOf = (e, story = STORY) => Object.fromEntries(Object.values(findingsIn(e, { story })).map((f) => [f.id, f.state]));
+
+test('every one of the 32 checks gets an answer, and what nobody looked at is never called fine', () => {
+  const all = findingsIn(video(), { story: STORY });
+  assert.equal(Object.keys(all).length, 32);
+  const open = Object.values(all).filter((f) => f.state === 'open').map((f) => f.id);
+  assert.deepEqual(open.sort(), Object.keys(CHECKS).filter((id) => CHECKS[id].by === 'person').sort(), 'only what a person has to look at is open');
+  assert.ok(Object.values(all).filter((f) => f.state === 'open').every((f) => f.how && f.sure === null));
+  assert.deepEqual(Object.values(all).filter((f) => f.state === 'found'), []);
+  // Without the helpers, the model and the plan it says that nobody looked, and never that all is well.
+  const bare = { ...video({ words: null, shots: null, moments: null, changes: null, voice: null, plan: null, cutsKnown: false, cuts: null }), scenes: [] };
+  const none = stateOf(bare, null);
+  for (const id of ['twice', 'stranger', 'face', 'clothes', 'gone', 'owner', 'zoom', 'small', 'covers', 'robot', 'said', 'timing', 'jump', 'light', 'story', 'ending']) assert.equal(none[id], 'open', id);
+  assert.deepEqual(['black', 'flash', 'frozen', 'mute', 'mix'].map((id) => none[id]), ['fine', 'fine', 'fine', 'fine', 'fine'], 'these need nothing but the file');
+});
+
+test('faults in the picture and the sound are found, with the moment and the scene', () => {
+  const seen = (more) => video({ seen: { ...video().seen, ...more } });
+  const text = (e, id) => findingsIn(e, { story: STORY })[id].items.map((i) => `${i.n ?? '-'}: ${i.text}`);
+  const still = video();
+  Object.assign(still.shots[0], { flat: 0.95, zoom: 1.2, own: 2 });
+  Object.assign(still.shots[1], { flat: 0.9, zoom: -1.15, own: 2 });
+  assert.deepEqual(text(still, 'zoom'), ['1: From 0 to 3 seconds nothing moves by itself. It is a still picture that comes closer.', '2: From 3 to 6 seconds nothing moves by itself. It is a still picture that goes away.']);
+  still.shots[1].flat = 0.2;
+  assert.equal(stateOf({ ...still, mode: 'cinematic' }).zoom, 'fine', 'a slow film may have one still picture of three');
+  assert.deepEqual(text(seen({ frozen: [{ from: 4, to: 5.5 }] }), 'frozen'), ['2: The picture stands completely still from 4 to 5.5 seconds.']);
+  assert.equal(stateOf(seen({ repeats: 0.4 })).frozen, 'found', 'it stutters');
+  assert.equal(stateOf(seen({ dark: [{ from: 3.2, to: 5 }] })).black, 'found');
+  assert.equal(findingsIn(seen({ dark: [{ from: 3.2, to: 5 }] })).black.stops, true, 'and with that it does not pass');
+  assert.equal(stateOf(seen({ dark: [{ from: 3.2, to: 3.7 }] })).black, 'fine', 'half a second before a light goes on is a joke');
+  const night = video({ words: [...heard('Then the light went out and it was completely dark', 2.5), ...heard('for the piano', 7)], seen: { ...video().seen, dark: [{ from: 3.2, to: 5 }] } });
+  assert.equal(stateOf(night).black, 'fine', 'the story says so');
+  assert.equal(stateOf(seen({ flashes: [3.05, 6.1] })).flash, 'fine', 'a cut is no flash');
+  assert.equal(stateOf(seen({ flashes: [4.2] })).flash, 'found');
+  assert.equal(stateOf(video({ changes: [4.4] })).jump, 'found', 'a picture that melts into another one in the middle of a scene');
+  assert.equal(stateOf(video({ changes: [3.1] })).jump, 'fine', 'right at a cut');
+  assert.equal(stateOf(video({ changes: [3.9], melts: true })).jump, 'fine', 'in a film whose places melt into each other');
+  assert.deepEqual(text(video({ oneTake: true, cuts: [], scenes: [], changes: [4.4] }), 'jump'), ['-: At 4.4 seconds the picture melts into a different one, although this film is one long take.']);
+  assert.equal(stateOf(seen({ sound: null })).mute, 'found');
+  assert.equal(findingsIn(seen({ sound: null })).mute.stops, true);
+  assert.equal(stateOf(video({ words: [] })).mute, 'found', 'somebody should speak');
+  assert.equal(stateOf(seen({ sound: { loudness: -26, peak: -9, silent: [] } })).mix, 'found');
+  assert.equal(stateOf(video({ voice: { ...video().voice, over: 5 } })).mix, 'found', 'the voice drowns');
+  const drift = video();
+  drift.scenes[1].seen = { drift: { colour: 9, light: 2 } };
+  assert.equal(stateOf(drift).light, 'found');
+});
+
+test('words on the screen and the voice are measured where they are', () => {
+  const words = (w, more = {}) => video({ moments: video().moments.map((m) => ({ ...m, words: [{ ...m.words[0], ...w }] })), ...more });
+  assert.equal(stateOf(words({ y: 0.46 })).covers, 'found', 'in the middle, where bodies are');
+  assert.equal(stateOf(words({ y: 0.9 })).small, 'found', 'under the buttons of the apps');
+  assert.equal(stateOf(words({ tall: 0.009 })).small, 'found');
+  assert.equal(stateOf(words({ letters: 2 })).small, 'open', 'there should be words, and none were found');
+  assert.equal(stateOf(words({ letters: 2 }, { captions: false })).small, 'fine');
+  const face = video({ moments: video().moments.map((m, i) => ({ ...m, faces: i % 2 ? [{ x: 0.35, y: 0.65, w: 0.2, h: 0.12, sure: 0.9 }] : [] })) });
+  assert.equal(stateOf(face).covers, 'found', 'on a face');
+  const flat = findingsIn(video({ voice: { ...video().voice, swell: 0.7 } })).robot;
+  assert.ok(flat.state === 'found' && flat.sure < 0.5, 'only a weak hint, and it says so');
+  assert.equal(stateOf(video({ speaker: { name: 'Samantha', free: true } })).robot, 'found');
+  // The listener writes some words in another way than the script. Only what was really said wrong counts.
+  assert.deepEqual(nextToEachOther('Otto pays 3 crowns, there and then', heard('auto pays three crowns their and then')).filter((p) => !p.right), []);
+  const wrong = video({ words: [...heard('The house tried to marry a banana up the stairs', 0.3, 0.25), ...heard(LINES[1], 3.3), ...heard(LINES[2], 6.3)] });
+  const said = findingsIn(wrong, { story: STORY }).said;
+  assert.deepEqual([said.state, said.items.map((i) => i.text)], ['found', ['"mouse" sounded like "house".', '"carry" sounded like "marry".', '"piano" sounded like "banana".']]);
+  const late = video({ words: [...heard(LINES[0], 0.3, 0.42), ...heard(LINES[1], 4.4), ...heard(LINES[2], 7.2)] });
+  assert.deepEqual(findingsIn(late).timing.items.map((i) => i.n), [1], 'the words of the first scene go on into the second');
+});
+
+test('what a person said about a scene counts more than what Gemma sees', () => {
+  const twice = [{ what: 'twice', text: 'It sees two mice, and there should be one mouse.' }];
+  const e = video();
+  e.scenes[1].eyes.hints = twice;
+  let f = findingsIn(e, { story: STORY });
+  assert.deepEqual([f.twice.state, f.twice.stops, f.twice.items[0].n, f.stranger.state], ['found', true, 2, 'fine']);
+  assert.equal(f.twice.sure, sureOf('twice', 'found'), 'as sure as it was on scenes that were counted before');
+  e.scenes[1].review = { state: 'kept' };
+  f = findingsIn(e, { story: STORY });
+  assert.deepEqual([f.twice.state, f.twice.said], ['fine', true]);
+  assert.equal(f.hands.state, 'open', 'the other scenes were not looked at yet');
+  for (const s of e.scenes) s.review = { state: 'kept' };
+  assert.equal(findingsIn(e).hands.state, 'fine');
+  e.scenes[2].review = { state: 'wrong', mistakes: ['move'], note: 'the paw goes through the door' };
+  f = findingsIn(e);
+  assert.deepEqual([f.hands.state, f.hands.items[0].text], ['found', 'You said that something is wrong in scene 3: "the paw goes through the door"']);
+  e.scenes[2].review.by = 'autopilot';
+  assert.equal(findingsIn(e).hands.state, 'open', 'what the Autopilot noted is nobody\'s opinion');
+});
+
+test('how sure a check is comes from scenes that were counted, and a few of them never make it certain', () => {
+  assert.deepEqual(countedFor('twice'), countedFor('stranger'));
+  assert.ok(sureOf('twice', 'found') > 0.8 && sureOf('twice', 'found') < 1);
+  assert.ok(sureOf('clothes', 'fine') < 0.65, 'it overlooks most changed clothes, so "fine" says little');
+  assert.equal(countedFor('hands'), null);
+});
+
+test('only what was looked at gives points, and one critical fault outweighs all of them', () => {
+  const e = video();
+  const all = scoreOf(e, findingsIn(e, { story: STORY }), { story: STORY });
+  assert.equal(Object.values(PARTS).reduce((n, p) => n + p.most, 0), 100);
+  assert.equal(all.parts.reduce((n, p) => n + p.most, 0), 100);
+  assert.ok(all.of < 80 && all.of > 60, `without a person ${all.of} points can be checked`);
+  assert.equal(all.percent, Math.round((all.points / all.of) * 100));
+  assert.ok(all.percent > 90 && all.band === 'top', JSON.stringify([all.percent, all.band]));
+  const body = all.parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === 'body');
+  assert.deepEqual([body.points, body.of, body.why], [0, 0, null], 'bodies were not judged by anybody');
+  // The same video, only measured.
+  const bare = scoreOf(e, findingsIn({ ...e, scenes: e.scenes.map((s) => ({ ...s, eyes: null })) }), {});
+  assert.equal(bare.band, 'open', 'too little of it was checked');
+  assert.ok(bare.open.includes('Characters stay the same') && bare.open.includes('Feeling'));
+  // Somebody is there twice, and everything else is perfect.
+  e.scenes[1].eyes.hints = [{ what: 'twice', text: 'It sees two mice.' }];
+  const twice = scoreOf(e, findingsIn(e, { story: STORY }), { story: STORY });
+  assert.ok(twice.percent > 80 && twice.band === 'stops');
+  assert.deepEqual(twice.stops.map((s) => s.id), ['twice']);
+  // Somebody's own opinion fills what no machine can tell.
+  const liked = video({ opinion: { hook: 1, story: 1, feeling: 0, voice: 1, look: 1, sound: 1 } });
+  const mine = scoreOf(liked, findingsIn(liked, { story: STORY }), { story: STORY });
+  assert.ok(mine.of > all.of + 15, `${mine.of} instead of ${all.of}`);
+  assert.equal(mine.parts.find((p) => p.id === 'feeling').points, 4, 'six of ten points are gone because it did not touch them');
+  // Limits and weights can be changed.
+  assert.equal(scoreOf(e, findingsIn({ ...video() }, { story: STORY }), { story: STORY, limits: { top: 101, small: 80, scenes: 70, enough: 55 } }).band, 'small');
+  const heavy = scoreOf(video(), findingsIn(video(), { story: STORY }), { story: STORY, weights: { ...Object.fromEntries(Object.entries(PARTS).map(([id, p]) => [id, p.most])), hook: 25, sound: 0, look: 5 } });
+  assert.deepEqual([heavy.parts[0].most, heavy.parts.at(-1).of], [25, 0]);
+});
+
+test('each kind of video is measured with its own numbers', () => {
+  const slow = video({ shots: [{ from: 0, to: 9, zoom: 1, slide: 0, own: 10, most: 12, flat: 0, sure: 0.9 }], seen: { ...video().seen, cuts: [4.5] }, cuts: [4.5] });
+  const pace = (mode) => scoreOf({ ...slow, mode }, findingsIn({ ...slow, mode }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm');
+  assert.ok(pace('town').points < pace('cinematic').points, 'what is calm in a film is slow in a town');
+  assert.equal(scoreOf({ ...slow, mode: 'gaming', oneTake: true }, findingsIn({ ...slow, mode: 'gaming', oneTake: true }), {}).parts.find((p) => p.id === 'editing').criteria.find((c) => c.id === 'rhythm').of, 0, 'one long take has no cuts to count');
+});
+
+test('Gemma only hears what is really said, and everything that is compared is asked in both orders', async () => {
+  assert.deepEqual(['Yes.', 'no', 'No, yes', 'maybe', ''].map(yesOrNo), [true, false, false, null, null]);
+  const asked = [];
+  // One that always likes what comes first proves nothing.
+  assert.equal(await prefers(async (q) => { asked.push(q.user); return '1'; }, 'Which?', 'a', 'b'), null);
+  assert.deepEqual(asked, ['Video 1: a\nVideo 2: b', 'Video 1: b\nVideo 2: a']);
+  assert.equal(await prefers(async (q) => (q.user.startsWith('Video 1: b') ? '1' : 'Video 2'), 'Which?', 'a', 'b'), 'b');
+  const e = video();
+  assert.deepEqual(heardLines(e), LINES);
+  assert.equal(heardLines({ ...e, scenes: [] }).length, 3, 'without a plan, sentence by sentence');
+  const questions = [];
+  const ask = (rest = {}) => async (q) => {
+    questions.push(q);
+    if (q.system.includes('Two videos begin')) return q.user.indexOf('piano up the stairs."') < q.user.indexOf('Video 2') === !/five minutes/.test(q.user) ? '1' : '2';
+    if (q.system.includes('with a few words each')) return 'Who: a mouse\nWant: to get a piano upstairs\nProblem: it is too heavy\nChange: not said\nBored: 2';
+    if (q.system.includes('Is something different')) return rest.ends ?? 'Yes';
+    if (q.system.includes('just stop in the middle')) return rest.stops ?? 'No';
+    return 'Amused';
+  };
+  const said = await judgeStory(e, ask(), { feeling: 'funny' });
+  assert.ok(said.curious.of === 4 && said.curious.points >= 0);
+  assert.deepEqual([said.listener.missing.length, said.listener.bored, said.ending.yes, said.feeling.same], [1, [2], true, true]);
+  assert.ok(questions.every((q) => !q.user.includes('the stairs"') || !/plan|script/i.test(q.user)));
+  assert.equal((await judgeStory(e, ask({ stops: 'Yes' }), {})).ending, undefined, 'two answers that do not fit together are no answer');
+  const short = await judgeStory(e, ask(), { test: true });
+  assert.deepEqual([short.ending, short.listener.missing], [undefined, []], 'a few seconds of a longer story need no end');
+  assert.match((await judgeStory({ ...e, words: [] }, ask())).why, /Nobody says anything/);
+  assert.deepEqual([sameFeeling('amused', 'funny'), sameFeeling('scared', 'warm and tender'), sameFeeling('purple', 'warm')], [true, false, null]);
+});
+
+test('somebody\'s own numbers show how far the app is off, and two of them prove nothing', () => {
+  assert.deepEqual(howFarOff([]), { ratings: 0, off: 0, usually: null });
+  const [few, many] = [2, 12].map((n) => howFarOff(Array.from({ length: n }, () => ({ app: 80, you: 50 }))));
+  assert.ok(few.off > -15 && many.off < -22, JSON.stringify([few, many]));
+  assert.equal(asYou(80, many), 80 + many.off);
+  assert.equal(asYou(null, many), null);
+});
+
+test('the inspector is checked against videos whose faults somebody wrote down before', async () => {
+  const file = path.join(dir, 'known.mp4');
+  ffmpeg('-f', 'lavfi', '-i', 'testsrc2=s=216x384:r=24:d=4', '-f', 'lavfi', '-i', 'sine=frequency=200:duration=4', '-shortest', '-pix_fmt', 'yuv420p', file);
+  const being = (who, looks) => JSON.stringify([{ who, looks, where: 'left', size: 'large' }]);
+  const line = (shot, k, type, answer) => JSON.stringify({ shot, k, type, answer, s: 2 });
+  const answers = recorded(['a', 'b'].flatMap((shot) => [0, 1, 2].flatMap((k) => [
+    line(shot, k, 'living', shot === 'a' ? being('cat', 'orange fur').replace(']', `,${being('cat', 'orange fur').slice(1)}`) : being('cat', 'orange fur')), line(shot, k, 'thing:a red can', shot === 'a' ? 'Yes' : 'No'),
+  ])).join('\n'));
+  const scene = (id, from, wrong, missing) => ({ id, video: 'v', from, to: from + 2, count: 1, main: { name: 'the cat', looks: 'an orange cat' }, wrong: { twice: wrong, stranger: false, look: false }, things: [{ what: 'a red can', missing }] });
+  const labels = { videos: [{ id: 'v', title: 'Known', file, mode: 'cartoon' }, { id: 'w', title: 'Gone', file: `${file}.gone` }], scenes: [scene('a', 0, true, false), scene('b', 2, true, false)] };
+  assert.equal(eyesOf(labels.scenes[0], answers(labels.scenes[0])).hints[0].what, 'twice');
+  const report = await lookBack(labels, { answers, faults: { v: { black: false, mute: true } }, minutes: { picture: 1, clip: 1 } });
+  const by = Object.fromEntries(report.checks.map((c) => [c.id, [c.found, c.bad, c.wrong, c.good]]));
+  assert.deepEqual([by.who, by.gone, by.black, by.mute], [[1, 2, 0, 0], [0, 0, 1, 2], [0, 0, 0, 1], [0, 1, 0, 0]], 'found of those with it, and wrong of those without it');
+  assert.equal(report.videos[1].gone, true);
+  assert.deepEqual([report.videos[0].again, report.videos[0].repair.once, report.videos[0].repair.dollars], [2, 6, 0], 'two pictures and four seconds of clips');
+});
+
+const able = spawnSync('python3', ['-c', 'import cv2; assert int(cv2.__version__.split(".")[0]) >= 5']).status === 0;
+test('in a real file it tells a zoomed picture from a moving one, sees where one melts into another, and finds the words', { skip: !able && 'this computer has no OpenCV 5' }, async () => {
+  fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
+  fs.writeFileSync(narratorPython(), '#!/bin/sh\nexec python3 "$@"\n', { mode: 0o755 });
+  const [wall, other, file] = ['wall.png', 'other.png', 'real.mp4'].map((f) => path.join(dir, f));
+  const [W, H] = [432, 768];
+  ffmpeg('-f', 'lavfi', '-i', `color=0x406080:s=${W * 2}x${H * 2}`, '-vf', "geq=lum='120+60*sin(X/23)*cos(Y/31)+30*sin(X*Y/9000)':cb=110:cr=140", '-frames:v', '1', wall);
+  ffmpeg('-f', 'lavfi', '-i', `color=0x806040:s=${W * 2}x${H * 2}`, '-vf', "geq=lum='100+70*cos(X/41)*sin(Y/17)+20*cos(X*Y/7000)':cb=140:cr=110", '-frames:v', '1', other);
+  // Three seconds of a still picture that is only enlarged, a hard cut, and two pictures that melt into each other while a box crosses them.
+  const letters = Array.from({ length: 9 }, (_, i) => `drawbox=x=${110 + i * 24}:y=560:w=20:h=28:color=black:t=fill,drawbox=x=${114 + i * 24}:y=564:w=12:h=20:color=white:t=fill`).join(',');
+  ffmpeg('-loop', '1', '-t', '3', '-r', '24', '-i', wall, '-loop', '1', '-t', '3', '-r', '24', '-i', other, '-loop', '1', '-t', '3', '-r', '24', '-i', wall, '-f', 'lavfi', '-i', 'sine=frequency=220:duration=8.5',
+    '-filter_complex', `[0:v]zoompan=z='1+0.1*on/24':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${W}x${H}:fps=24,setsar=1[a];[1:v]scale=${W}:${H},setsar=1,format=yuv420p[b];[2:v]scale=${W}:${H},hflip,setsar=1,format=yuv420p[c];[b][c]xfade=transition=fade:duration=0.5:offset=2.5[bc];[a]format=yuv420p[a1];[a1][bc]concat=n=2:v=1[v0];color=0xe03030:s=90x90:r=24:d=8.5[box];[v0][box]overlay=x='if(lt(t,3),-200,60+50*(t-3))':y=200:shortest=1,${letters}[v]`,
+    '-map', '[v]', '-map', '3:a', '-t', '8.5', '-pix_fmt', 'yuv420p', '-crf', '16', file);
+  const e = await lookAtFile(file, { cuts: [3] });
+  assert.equal(e.shots.length, 3, JSON.stringify(e.shots));
+  assert.ok(e.shots[0].flat > 0.7 && e.shots[0].zoom > 1.15, JSON.stringify(e.shots[0]));
+  assert.ok(e.changes.length === 1 && Math.abs(e.changes[0] - 5.75) < 0.4, JSON.stringify(e.changes));
+  assert.ok(e.moments.filter((m) => m.words.some((w) => w.letters >= 8 && Math.abs(w.y - 564 / H) < 0.02)).length > e.moments.length * 0.8, 'the row of letters is found');
+  const f = findingsIn({ ...e, mode: 'cartoon', scenes: [], speaks: false, captions: true, cuts: [3], plan: null, opening: opening({ ...e, mode: 'cartoon' }) });
+  assert.deepEqual([f.zoom.state, f.jump.state, f.small.state, f.mute.state], ['found', 'found', 'fine', 'fine'], JSON.stringify([f.zoom, f.jump, f.small]));
+});

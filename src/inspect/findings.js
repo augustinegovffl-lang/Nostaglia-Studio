@@ -1,0 +1,244 @@
+// What is wrong with a finished video, worked out from what gather.js brought together and what Gemma said. Every check of catalogue.js
+// gets one answer:
+//   found   something is wrong, with the moments
+//   fine    it was looked at, and nothing was found
+//   open    nobody has looked, or nothing on this Mac can tell it. That is never the same as fine
+// and how sure that is, from 0 to 1. What a person said about a scene counts more than anything that is measured here.
+import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
+import { CHECKS, sureOf } from './catalogue.js';
+import { rulesFor } from './rules.js';
+
+const round = (n, by = 10) => Math.round(n * by) / by;
+const time = (n) => `${round(n)}`;
+const sum = (list) => list.reduce((n, v) => n + v, 0);
+const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? null;
+const near = (list, at, by) => list.some((x) => Math.abs(x - at) < by);
+
+// ---------- Words ----------
+const plain = (text) => String(text).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+const NUMBERS = { 0: 'zero', 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten' };
+const bare = (word) => (NUMBERS[word] ?? word).replace(/'s$|'/g, '');
+// Two words that sound almost the same: the listener writes "their" for "there", and that is nobody's fault.
+function alike(a, b) {
+  if (a === b) return true;
+  const hull = (w) => w.replace(/(.)\1+/g, '$1').replace(/ph/g, 'f').replace(/gh|h/g, '').replace(/ck/g, 'k').replace(/e$/, '').replace(/[aeiouy]+/g, 'a');
+  if (hull(a) === hull(b)) return true;
+  const [long, short] = a.length > b.length ? [a, b] : [b, a];
+  return short.length > 3 && long.startsWith(short) && long.length - short.length < 3;
+}
+// The words of a script next to the words that were heard: [{ said, heard, start, end }], in the order of the script. heard is null for a word
+// that nobody heard.
+export function nextToEachOther(script, heard) {
+  const [a, b] = [plain(script), heard.flatMap((w) => plain(w.text).map((text) => ({ ...w, text })))];
+  const best = Array.from({ length: a.length + 1 }, () => new Float64Array(b.length + 1));
+  const like = (i, j) => (alike(bare(a[i]), bare(b[j].text)) ? 2 : 0);
+  for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], like(i, j) ? best[i + 1][j + 1] + 2 : 0);
+  const pairs = [];
+  let [i, j] = [0, 0];
+  while (i < a.length) {
+    if (j < b.length && like(i, j) && best[i][j] === best[i + 1][j + 1] + 2) { pairs.push({ said: a[i], heard: b[j].text, start: b[j].start, end: b[j].end, right: true, at: j }); i += 1; j += 1; }
+    else if (j < b.length && best[i][j] === best[i][j + 1] && best[i][j] !== best[i + 1][j]) j += 1;
+    else { pairs.push({ said: a[i], heard: null, right: false }); i += 1; }
+  }
+  // What was heard where a word is missing.
+  pairs.forEach((p, n) => {
+    if (p.right) return;
+    const before = pairs.slice(0, n).findLast((x) => x.right)?.at ?? -1;
+    const after = pairs.slice(n).find((x) => x.right)?.at ?? b.length;
+    const between = b.slice(before + 1, after);
+    if (between.length && between.length < 4) Object.assign(p, { heard: between.map((w) => w.text).join(' '), start: between[0].start, end: between.at(-1).end });
+  });
+  return pairs;
+}
+
+// ---------- The answers ----------
+const found = (items, sure) => ({ state: 'found', sure, items });
+const fine = (sure, how = null) => ({ state: 'fine', sure, items: [], ...(how && { how }) });
+const open = (how) => ({ state: 'open', sure: null, items: [], how });
+const LOOK = 'Nothing on this Mac can tell this reliably, so it is for you to look at.';
+
+// e: what gather.js gives, with { scenes, … } of what was planned, or without. story: what judge.js gives, or null.
+export function findingsIn(e, { story = null } = {}) {
+  const rules = rulesFor(e.mode);
+  const scenes = e.scenes ?? [];
+  const sceneAt = (at) => scenes.findLast((s) => s.from <= at + 0.02) ?? null;
+  const item = (at, text, more = {}) => { const s = at === null ? null : sceneAt(at); return { text, at: at === null ? null : round(at, 100), ...(s && { scene: s.id, n: s.n }), ...more }; };
+  const { seen } = e;
+  const total = seen.seconds;
+  const heard = e.words ?? [];
+  const speech = heard.length >= 4;
+  const answers = {};
+
+  // ---------- What Gemma saw in the scenes ----------
+  const looked = scenes.filter((s) => s.eyes);
+  const eyes = (id, kinds) => {
+    if (!looked.length) return open(e.oneTake || e.town ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
+    const items = looked.flatMap((s) => s.eyes.hints.filter((h) => kinds.includes(h.what)).map((h) => ({ text: h.text, at: round(s.from, 100), scene: s.id, n: s.n })));
+    const of = looked.length < scenes.length ? `Gemma looked at ${looked.length} of ${scenes.length} scenes.` : null;
+    return items.length ? { ...found(items, sureOf(id, 'found')), ...(of && { how: of }) } : fine(sureOf(id, 'fine'), of);
+  };
+  answers.twice = eyes('twice', ['twice']);
+  answers.stranger = eyes('stranger', ['stranger']);
+  answers.face = eyes('face', ['face']);
+  answers.clothes = eyes('clothes', ['look']);
+  answers.gone = eyes('gone', ['thing', 'gone']);
+
+  // ---------- The plan ----------
+  answers.owner = e.plan === undefined || e.plan === null ? open('There is no plan of who holds what for this video.')
+    : e.plan.length ? found(e.plan.map(({ text, n }) => { const s = scenes.find((x) => x.n === n); return { text, at: s ? round(s.from, 100) : null, ...(s && { scene: s.id, n }) }; }), 0.7) : fine(0.5, 'Only the plan was compared, not the picture.');
+
+  // ---------- The picture ----------
+  const still = (e.shots ?? []).filter((s) => s.sure > 0.6 && s.flat >= 0.7 && Math.abs(s.zoom) >= 1.08 && s.to - s.from >= 0.6);
+  const share = sum(still.map((s) => s.to - s.from)) / total;
+  answers.zoom = !e.shots ? open('The part that follows the camera is not installed.')
+    : share > rules.still ? { ...found(still.map((s) => item(s.from, `From ${time(s.from)} to ${time(s.to)} seconds nothing moves by itself. It is a still picture that ${s.zoom > 0 ? 'comes closer' : 'goes away'}.`, { to: s.to })), 0.95), share: round(share, 100) }
+      : { ...fine(0.95, still.length ? `${still.length === 1 ? 'One still picture' : `${still.length} still pictures`} with a slow zoom, which is fine in this kind of video.` : null), share: round(share, 100) };
+  const stands = seen.frozen.filter((p) => p.to - p.from > 0.7).map((p) => item(p.from, `The picture stands completely still from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to }));
+  if (seen.repeats >= 0.25) stands.push(item(null, `${Math.round(seen.repeats * 100)} of 100 pictures only repeat the one before, so movements stutter.`));
+  answers.frozen = stands.length ? found(stands, 0.95) : fine(0.9);
+  // When the story says that the light goes out, the picture has to be dark.
+  const toldDark = (p) => /\b(dark(ness)?|black|blackout|pitch|lights?|lamp|moon|switch\w*|blind|see (anything|nothing))\b/i.test(heard.filter((w) => w.end > p.from - 1.5 && w.start < p.to + 0.5).map((w) => w.text).join(' '));
+  // And half a second in the dark before a light goes on is a joke and no fault.
+  const dark = seen.dark.filter((p) => p.to > 0.4);
+  const black = dark.filter((p) => p.to - p.from > 0.8 && !toldDark(p));
+  answers.black = black.length ? found(black.map((p) => item(p.from, `Hardly anything can be seen from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to, long: p.to - p.from })), 0.95)
+    : fine(0.97, dark.length ? `It is dark for a moment at ${dark.map((p) => time(p.from)).join(' and ')} seconds.` : null);
+  const flashes = seen.flashes.filter((at) => !near(seen.cuts, at, 0.15) && !near(e.changes ?? [], at, 0.4));
+  answers.flash = flashes.length ? found(flashes.map((at) => item(at, `It flashes at ${time(at)} seconds.`)), 0.8) : fine(0.9);
+  const jumps = seen.jumps.map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
+  // In a film without cuts, or right inside of a scene, a picture that melts into another one is a break that nobody planned.
+  const melts = (e.changes ?? []).filter((at) => (e.oneTake || !e.cutsKnown || !near(e.cuts ?? [], at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))));
+  const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture melts into a different one${e.oneTake ? ', although this film is one long take' : ', without a cut'}.`));
+  answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
+  const drifts = scenes.filter((s) => s.seen && !s.still && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.'));
+  const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
+    && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`));
+  answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : fine(0.8)) : open('This needs the single scenes of the video.');
+
+  // ---------- Words on the screen ----------
+  const lines = (e.moments ?? []).flatMap((m) => m.words.filter((w) => w.w > 0.12 && w.letters >= 3 && Math.abs(w.x + w.w / 2 - 0.5) < 0.14).map((w) => ({ ...w, at: m.at })));
+  const shown = new Set(lines.map((l) => l.at)).size;
+  const spokenMoments = (e.moments ?? []).filter((m) => heard.some((w) => w.start <= m.at && w.end + 0.2 >= m.at)).length;
+  const missingWords = e.captions && speech && spokenMoments > 5 && shown < spokenMoments * 0.4;
+  const tall = middle(lines.map((l) => l.tall));
+  if (!e.moments) answers.small = answers.covers = open('The part that finds words on the screen is not installed.');
+  else if (!shown) {
+    answers.small = e.captions ? { ...open('There should be words on the screen, but the app could not find them. Look whether you can read them.') } : fine(0.6, 'There are no words on the screen.');
+    answers.covers = e.captions ? open('The app could not find the words on the screen.') : fine(0.6, 'There are no words on the screen.');
+  } else {
+    const hard = [];
+    if (tall < 0.013) hard.push(item(null, `The letters are only ${round(tall * 100)}% of the picture tall, which is small on a phone.`));
+    const low = lines.filter((l) => l.y + l.h > 0.84);
+    if (low.length > lines.length / 4) hard.push(item(low[0].at, 'The words are so low that the buttons of YouTube, Instagram or TikTok would cover them.'));
+    if (missingWords) hard.push(item(null, 'Many words are heard without being on the screen, or they can hardly be told from the picture.'));
+    answers.small = hard.length ? found(hard, 0.7) : fine(0.7);
+    const over = [];
+    for (const m of e.moments) {
+      const face = m.faces.find((f) => f.sure >= 0.8 && m.words.some((w) => w.letters >= 3 && w.x < f.x + f.w && w.x + w.w > f.x && Math.min(w.y + w.h, f.y + f.h) - Math.max(w.y, f.y) > 0.25 * f.h));
+      if (face) over.push(m.at);
+    }
+    // The face finder only knows faces of people. Animals and most drawn figures have none for it, but whoever a scene is about stands in the
+    // middle of the picture.
+    const inside = lines.filter((l) => l.y + l.h / 2 > 0.3 && l.y + l.h / 2 < 0.62);
+    if (over.length > 1) answers.covers = found([item(over[0], `The words stand on somebody's face, for example at ${time(over[0])} seconds.`)], 0.85);
+    else if (inside.length > lines.length / 3) answers.covers = found([item(inside[0].at, `The words stand in the middle of the picture in ${Math.round((new Set(inside.map((l) => l.at)).size / shown) * 100)} of 100 moments, right where faces and bodies are.`)], 0.7);
+    else answers.covers = fine(0.7);
+  }
+
+  // ---------- The voice ----------
+  const nobody = e.speaks === false && !speech;
+  if (!e.words) answers.robot = answers.said = answers.timing = open('The part that listens is not installed.');
+  else if (nobody) answers.robot = answers.said = answers.timing = open('Nobody speaks in this video.');
+  else if (!speech) {
+    answers.robot = open('No words were heard.');
+    answers.said = e.speaks ? found([item(null, 'The listener could not understand a single line.')], 0.8) : open('Nobody knows what should be said in this video.');
+    answers.timing = open('No words were heard.');
+  } else {
+    const { swell, count, voiced } = e.voice ?? {};
+    const flat = swell != null && count >= 5 && voiced > 5 && swell < 0.9;
+    const free = e.voice && e.speaker?.free;
+    answers.robot = flat || free ? found([
+      ...(free ? [item(null, `A free voice of this Mac speaks (${e.speaker.name}). It sounds flatter than a chosen one.`)] : []),
+      ...(flat ? [item(null, `The voice stays almost equally loud from sentence to sentence (${swell} dB). A person who reads aloud changes about twice as much.`)] : []),
+    ], free ? 0.6 : 0.35) : swell != null && count >= 5 ? { ...fine(0.35, 'The voice rises and falls. Whether it sounds like a person is only for your ears.') } : open('Too little is said to tell.');
+    const script = scenes.map((s) => s.line).filter(Boolean).join(' ');
+    if (!script) { answers.said = answers.timing = open('Nobody knows what should be said in this video.'); }
+    else {
+      const pairs = nextToEachOther(script, heard);
+      const right = pairs.filter((p) => p.right).length / pairs.length;
+      // Names and made-up words are written down differently by every listener.
+      const names = new Set((script.match(/(?<![.!?]\s|^)\b[A-Z][a-z]+/g) ?? []).map((w) => w.toLowerCase()));
+      const off = pairs.filter((p) => !p.right && p.said.length > 3 && !names.has(p.said));
+      answers.said = { ...(right < 0.9 && off.length > 1 ? found(off.slice(0, 5).map((p) => item(p.start ?? null, p.heard ? `"${p.said}" sounded like "${p.heard}".` : `"${p.said}" could not be heard.`)), 0.5) : fine(0.7)), right: round(right, 100), how: 'A small listener wrote down what it heard. It makes mistakes too.' };
+      // Every line has to be over before the next scene is well on its way.
+      let k = 0;
+      const late = [];
+      for (const s of scenes) {
+        const many = plain(s.line).length;
+        const mine = pairs.slice(k, k + many).filter((p) => p.right);
+        k += many;
+        if (!mine.length) continue;
+        if (mine[0].start < s.from - 0.3) late.push(item(s.from, `The words of scene ${s.n} begin ${time(s.from - mine[0].start)} seconds before its picture.`));
+        if (mine.at(-1).end > s.to + 0.5 && !e.town) late.push(item(s.from, `The words of scene ${s.n} go on ${time(mine.at(-1).end - s.to)} seconds into the next one.`));
+      }
+      answers.timing = late.length ? found(late, 0.75) : fine(0.75);
+    }
+  }
+
+  // ---------- The sound ----------
+  const { sound } = seen;
+  const silent = !sound || sound.loudness === null || sound.loudness < -50;
+  answers.mute = silent ? found([item(null, 'It has no sound.')], 0.99) : e.speaks && e.words && !speech ? found([item(null, 'Somebody should speak in this video, and no words can be heard.')], 0.85) : fine(0.95);
+  if (silent) answers.mix = open('There is nothing to hear.');
+  else {
+    const goal = speech || e.speaks || e.speaks === undefined ? LIKE_OTHERS : ONLY_WORLD;
+    const mixed = [];
+    if (goal === LIKE_OTHERS ? Math.abs(sound.loudness - goal) > 3 : sound.loudness - goal > 6) mixed.push(item(null, `It is ${sound.loudness < goal ? 'quieter' : 'louder'} than other videos on a phone (${Math.round(sound.loudness)} instead of about ${goal} LUFS).`));
+    if (sound.peak > -0.3) mixed.push(item(null, 'The sound is so loud in places that it breaks up.'));
+    if (speech && e.voice?.over != null && e.voice.over < 9) mixed.push(item(null, `What is heard behind the voice is almost as loud as the voice (${e.voice.over} dB apart).`));
+    if (rules.gap && speech) for (const p of sound.silent.filter((q) => q.to - q.from > rules.gap + 1 && q.to < total - 0.5)) mixed.push(item(p.from, `Nothing can be heard from ${time(p.from)} to ${time(p.to)} seconds.`, { to: p.to }));
+    answers.mix = mixed.length ? found(mixed, 0.85) : fine(0.8);
+  }
+
+  // ---------- What it tells ----------
+  const facts = opening(e, rules);
+  const slow = [
+    ...(facts.word !== null && facts.word > rules.first ? [item(0, `The first word comes only after ${time(facts.word)} seconds.`)] : []),
+    ...(facts.change !== null && facts.change > rules.change ? [item(0, `Nothing new is seen in the first ${time(facts.change)} seconds.`)] : []),
+    ...(story?.curious?.yes === false ? [item(0, `Gemma would not stay after the first line: ${story.curious.why}`)] : []),
+  ];
+  answers.hook = slow.length ? found(slow, story?.curious?.yes === false ? 0.4 : 0.7) : story?.curious ? fine(0.35, 'Gemma would stay after the first line. Whether real viewers would, nobody can know before it is shown.') : open('Only when it begins was measured. Whether it makes anybody curious was not judged.');
+  if (!story?.listener) answers.story = answers.ending = open(story?.why ?? 'Nobody has judged the story yet.');
+  else {
+    const { missing, bored } = story.listener;
+    answers.story = missing.length ? found(missing.map((what) => item(null, `Somebody who only heard the words could not say ${what}.`)), 0.6) : fine(0.6, bored.length ? `Gemma got bored at ${bored.length === 1 ? 'one line' : `${bored.length} lines`}.` : null);
+    answers.ending = !story.ending ? open('A test of a few seconds has no ending yet.') : story.ending.yes ? fine(0.4) : found([item(total - 1, `Gemma does not find the end satisfying: ${story.ending.why}`)], 0.4);
+  }
+
+  // ---------- What only a person can tell ----------
+  const said = scenes.filter((s) => s.review && ['kept', 'wrong'].includes(s.review.state));
+  const kept = said.filter((s) => s.review.state === 'kept');
+  for (const [id, { by, mistake }] of Object.entries(CHECKS)) {
+    const wrong = said.filter((s) => s.review.state === 'wrong' && s.review.by !== 'autopilot' && s.review.mistakes?.includes(mistake));
+    if (by === 'person') {
+      answers[id] = wrong.length && ['move', 'place'].includes(mistake) ? { ...found(wrong.map((s) => item(s.from, `You said that something is wrong in scene ${s.n}${s.review.note ? `: "${s.review.note}"` : '.'}`)), 0.9), said: true }
+        : scenes.length && kept.length === scenes.length ? { ...fine(1, 'You kept every scene.'), said: true } : open(LOOK);
+    } else if (by === 'eyes' && scenes.length && kept.length && answers[id].state === 'found') {
+      // Whoever kept a scene has seen it, so Gemma was wrong about it.
+      const left = answers[id].items.filter((i) => !kept.some((s) => s.id === i.scene));
+      if (left.length < answers[id].items.length) answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, 'You kept the scenes that Gemma was not sure about.'), said: true };
+    }
+  }
+  return Object.fromEntries(Object.entries(CHECKS).map(([id, c]) => [id, { id, name: c.name, by: c.by, part: c.part, stops: !!c.stops && answers[id].state === 'found', ...answers[id] }]));
+}
+
+// When the first word is heard and when something new is seen, in seconds, or null. A slow zoom is nothing new.
+export function opening(e, rules = rulesFor(e.mode)) {
+  const first = e.words?.[0]?.start ?? null;
+  const cut = [...e.seen.cuts, ...(e.changes ?? [])].filter((at) => at > 0.3).sort((a, b) => a - b)[0] ?? null;
+  const [shot] = e.shots ?? [];
+  const alive = shot && shot.own >= 6 ? Math.min(1, shot.to) : null;
+  const seen = [cut, alive].filter((v) => v !== null);
+  return { word: e.words ? first : null, change: e.shots || e.cutsKnown ? (seen.length ? Math.min(...seen) : e.seen.seconds) : null, limit: rules.first };
+}
+export { plain as wordsOf };

@@ -1,0 +1,116 @@
+// The inspector. It looks at a finished video in four steps, and never at how it was meant to be until the end:
+//   1. Gemma looks at every scene that it has not seen yet, see src/eyes.js
+//   2. the finished file is measured, see gather.js
+//   3. Gemma hears the story once, from the words that are really heard, see judge.js
+//   4. all of it is laid next to the plan: what was found, how sure that is, and the 100 points, see findings.js and score.js
+// Everything that the report is made from is kept with it. So it is worked out again when somebody says what they think of the video, and
+// nothing has to be measured twice.
+import path from 'node:path';
+import { add, all, edit, newId, now, one, setting } from '../autopilot/db.js';
+import { howFar, opinionOf, saidAbout } from '../autopilot/feedback.js';
+import { canLook, isForEyes, unseen } from '../eyes.js';
+import { writerModelDir } from '../local.js';
+import * as store from '../storage.js';
+import { withWriter } from '../writer.js';
+import { CHECKS, countedFor } from './catalogue.js';
+import { findingsIn, opening } from './findings.js';
+import { canInspect, fileOf, lookAtFile, plannedFor } from './gather.js';
+import { judgeStory } from './judge.js';
+import { PARTS, rulesFor } from './rules.js';
+import { asYou, BANDS, scoreOf, USUAL_LIMITS } from './score.js';
+
+export { canInspect };
+export const RULES = 1; // goes up whenever a rule or a number changes, so that old points are never laid next to new ones as if they were the same
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+
+// The finished video that is looked at: the one with this name, or the newest that is no quick preview.
+export function filmIn(project, name = null) {
+  const film = (project?.exports ?? []).find((x) => x.film && !x.preview && (!name || x.file === name));
+  if (!film || !fileOf(project, film)) throw fail('There is no finished video to look at yet.', 409);
+  return film;
+}
+export const limitsOf = () => ({ ...USUAL_LIMITS, ...setting('limits', {}) });
+export const weightsOf = (mode) => setting('weights', {})[mode] ?? null;
+
+// hands: what the engine gives to a step, see engine.js: { run(projectId, job), think(title, work, more), say(text), check(), note(text) }.
+// Gives the id of the inspection.
+export async function inspectVideo(projectId, hands, { file = null, job = null, experiment = null } = {}) {
+  const began = Date.now();
+  const took = {};
+  const time = async (name, work) => { const from = Date.now(); const made = await work(); took[name] = Math.round((Date.now() - from) / 100) / 10; return made; };
+  const look = () => { const project = store.getProject(projectId); if (!project) throw fail('This video is not there any more.', 404); return project; };
+  const { file: name } = filmIn(look(), file);
+
+  if (canLook() && unseen(look()).length) await time('eyes', () => hands.run(projectId, { kind: 'look' }));
+  const film = filmIn(look(), name);
+  const planned = plannedFor(look(), film);
+  const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
+    cuts: planned.cuts, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
+  }), { alone: false }));
+  const e = { ...measured, ...planned, file: name };
+  e.opening = opening(e);
+
+  const project = look();
+  const talked = (e.words ?? []).length >= 4;
+  const wanted = { story: project.story ?? null, test: !!project.later?.length, feeling: project.story?.feeling ?? null };
+  const story = !talked ? { why: e.words ? 'Nobody says enough in it to follow a story.' : 'Without the part that listens, nobody knows what is said in it.' }
+    : !writerModelDir() ? { why: 'Gemma is not on this Mac, so nobody judged the story.' }
+      : await time('story', () => hands.think(`Gemma listens to "${planned.title}"`, (run, letBy) => withWriter((stop) => { run.kill = stop; }, (free) => judgeStory(e, free.ask, { ...wanted, check: letBy }))));
+  hands.check();
+  const id = newId();
+  add('inspections', { id, at: now(), job, project: projectId, experiment, file: name, mode: e.mode, title: planned.title, by_rules: RULES, seconds: (Date.now() - began) / 1000, report: { evidence: e, story, took }, band: 'open', critical: 0 });
+  return workOut(id).id;
+}
+
+export const inspectionOf = (id) => one('SELECT * FROM inspections WHERE id = ?', id);
+export const newestFor = (project, file) => one('SELECT * FROM inspections WHERE project = ? AND file = ? ORDER BY at DESC', project, file);
+// Works out what was found and the points from what was gathered, with what somebody said about the video and its scenes until now.
+export function workOut(id) {
+  const row = inspectionOf(id);
+  const { evidence, story, took } = row.report;
+  const project = store.getProject(row.project);
+  const film = (project?.exports ?? []).find((x) => x.file === row.file);
+  if (film) {
+    const now = new Map(plannedFor(project, film).scenes.map((s) => [s.id, s]));
+    // A scene that was made again since then is another one, so what is said about it now is not about this video.
+    for (const s of evidence.scenes) { const is = now.get(s.id); if (is && is.file === s.file) s.review = is.review; }
+  }
+  const e = { ...evidence, opinion: opinionOf(row.project, row.file) };
+  const findings = findingsIn(e, { story });
+  const score = scoreOf(e, findings, { story, weights: weightsOf(row.mode), limits: limitsOf() });
+  edit('inspections', id, { report: { evidence, story, took, findings, score }, earned: score.points, possible: score.of, percent: score.percent, band: score.band, critical: score.stops.length });
+  return inspectionOf(id);
+}
+// After somebody said something about a video or a scene of it.
+export function workOutAgain(projectId) {
+  for (const { id } of all('SELECT id FROM inspections WHERE project = ? AND by_rules = ?', projectId, RULES)) workOut(id);
+}
+
+// ---------- For the page ----------
+const GROUPS = { ruler: 'Measured in the finished video', eyes: 'Judged by Gemma', plan: 'Compared in the plan', person: 'Only you can tell' };
+const KEEP = ({ id, name, state, sure, items, how, stops, part }) => ({ id, name, state, sure, items: items.slice(0, 12), how: how ?? null, stops, part });
+export function describeInspection(row, { whole = true } = {}) {
+  if (!row) return null;
+  const { evidence, findings, score, story, took } = row.report;
+  const usual = howFar(row.mode);
+  const brief = {
+    id: row.id, at: row.at, project: store.getProject(row.project) ? row.project : null, file: row.file, url: urlOf(row), title: row.title, mode: row.mode, points: score.points, of: score.of, percent: score.percent, sure: score.sure,
+    band: { id: score.band, ...BANDS[score.band] }, stops: score.stops, parts: score.parts.map(({ id, name, most, points, of }) => ({ id, name, most, points, of })),
+    // Somebody's own numbers were usually lower or higher than those of the app. That only counts when there are a few of them.
+    asYou: usual.enough ? asYou(score.percent, usual) : null, ratings: usual.ratings, said: saidAbout(row.project, row.file), old: row.by_rules !== RULES,
+  };
+  if (!whole) return brief;
+  return {
+    ...brief, seconds: Math.round(row.seconds), took, long: evidence.seen.seconds, criteria: score.parts.map((p) => ({ id: p.id, name: p.name, most: p.most, points: p.points, of: p.of, sure: p.sure, all: p.criteria })), open: score.open,
+    groups: Object.entries(GROUPS).map(([by, name]) => ({
+      by, name, all: Object.values(findings).filter((f) => f.by === by).map((f) => { const c = countedFor(f.id); return { ...KEEP(f), counted: c && { found: c.found, bad: c.bad, wrong: c.wrong, good: c.good } }; }),
+    })),
+    heard: story?.heard ?? null, needs: rulesFor(row.mode).needs, eyes: evidence.scenes.length ? evidence.scenes.filter((s) => s.eyes).length : null, scenes: evidence.scenes.length,
+  };
+}
+function urlOf(row) {
+  const project = store.getProject(row.project);
+  const film = (project?.exports ?? []).find((x) => x.file === row.file);
+  return film ? film.url ?? `/files/${row.project}/exports/${path.basename(row.file)}` : null;
+}
+export { CHECKS, PARTS, isForEyes };
