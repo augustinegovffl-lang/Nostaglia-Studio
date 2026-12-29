@@ -236,7 +236,7 @@ export async function paintAims({ look, until, again = false, paint, tell, aimed
     if (!part.ends || (part.aim.version && !(again && id === until))) continue;
     const start = startOf(project);
     const seed = seedFor(project, project.scenes[0], part.i * 100 + part.aim.fits.length * TRIES);
-    const made = await paintAim({ project, part, from: part.aim.from, first: start.file, brings: !!start.hand, paint, tell, seed });
+    const made = await paintAim({ project, part, from: part.aim.from, brings: !!start.hand, paint, tell, seed });
     aimed(id, { id: `${Date.now()}`, from: part.aim.from, ...made });
   }
 }
@@ -322,6 +322,7 @@ async function dress({ project, version, hero, paint, tell, seed }) {
 }
 
 // ---------- Filming a part ----------
+const HINTS = ['unsure', 'scene'];
 // Films one part until nothing is wrong with it, or the tries are used up. Then the best one is taken. Returns whether it is clean.
 //   film(says, { prompt, seed, seconds, image, last }, name)   makes a clip with the video model. image and last give the picture for a quality
 //   paint                                                      makes a picture, see painter in runs.js
@@ -384,7 +385,7 @@ export async function filmPart({ look: current, id, film, paint, tell, keep, cho
       { prompt: words(back), seed: seedFor(project, project.scenes[0], tries + n), seconds: SECONDS, ...(back ? { image: ends, last: begins } : { image: begins, last: ends }) }, raw);
     if (back) await turnAround(at(project, raw));
     tell('Watching the clip for strangers, jumps and wrong clothes');
-    const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), without: without && at(project, without), ends: aim?.file && at(project, aim.file), covered: part.holds, dressed: !near && look?.file ? at(project, look.file) : null });
+    const seen = await watchClip({ clip: at(project, raw), hero, last: give && at(project, give), without: without && at(project, without), ends: aim?.file && at(project, aim.file), walks: part.walks, covered: part.holds, dressed: !near && look?.file ? at(project, look.file) : null });
     const { problems, face, meets } = seen ? judgeClip(seen, { ...part, sits: hides(part), goesOn: part.i > 0 }) : { problems: [], face: null, meets: null };
     // Without a picture that it ends on, nothing here can tell whether the hero really gets the can, so somebody has to look at it.
     const unsure = part.brings && !give ? [{ what: 'unsure', weight: 10 }] : [];
@@ -406,8 +407,9 @@ export async function filmPart({ look: current, id, film, paint, tell, keep, cho
         keep(version);
       }
     }
-    if (version.problems.some((p) => p.what !== 'unsure')) continue;
-    if (!hides(part)) return !unsure.length;
+    // What nobody but a person can tell is no reason to film it again, but one to stop there.
+    if (version.problems.some((p) => !HINTS.includes(p.what))) continue;
+    if (!hides(part)) return !version.problems.length;
     // Now that the hero stands there, the clothes can be compared for the first time.
     if (!look?.file && !looked) {
       await wear(version);

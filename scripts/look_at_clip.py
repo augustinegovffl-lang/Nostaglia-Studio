@@ -5,6 +5,10 @@ Reads JSON on stdin:
     hero    a picture of the same size that shows the character as it should look
     model   the face finder
     last    if given, a picture of how the clip should end
+    ends    if given, the picture that the clip was filmed towards. Then the camera may move a little, and the character may also look as
+            in this one, because somebody has seen it before anything was filmed
+    walks   true when the camera goes from one view to quite another one in it
+    second  how many of the pictures are one second
     without if given, a picture from just before the character got what is in its arms at the beginning of the clip
     covered true when only the face and the headwear can be compared, because the clothes are new or something is held in front of them
     dressed if given, a picture of the same place that shows the character with the right clothes
@@ -16,7 +20,10 @@ and prints JSON:
             "step": the same for the picture just before, "moves": how much changes since that one where the most changes, in levels,
             "there": with last, how much the new thing in it is there already, 0 to 1. Without anything new in the arms of the
             character there is no "there", "shows": how much of that thing can be seen anywhere, 0 as long as it could also be the
-            character itself, "kept": with without, how much of what the character holds is still there, 1 for all of it}
+            character itself, "kept": with without, how much of what the character holds is still there, 1 for all of it,
+            "end": with ends, how much it looks like that picture, "patch": when the camera doesn't walk, how large the largest patch is,
+            in tiles, that looks neither like the first picture nor like the last one for a whole second. That is when a door or a car
+            turns into something else for a while}
 A face is {"x", "y", "w", "h"} as shares of the picture, "sure" (0 to 1), and how far it is from the character: "skin" for the face
 alone, "other" for face, headwear and clothes together. The same character stays below 1.1, somebody else is above 1.2.
 With dressed, "wears" is how far the clothes are from the right ones: below 1 for the same, and above for others.
@@ -107,8 +114,9 @@ def find(image):
     return []
 
 
+# The one that the picture is about. A fist or a wheel may be larger than the face, but the finder is never as sure about it.
 def biggest(faces):
-    return max(faces, key=lambda f: f[2] * f[3] * f[14], default=None)
+    return max(faces, key=lambda f: f[2] * f[3] * f[14] ** 4, default=None)
 
 
 def box(face):
@@ -117,8 +125,9 @@ def box(face):
 
 
 hero = read(job["hero"], (width, height))
+aim = read(job["ends"], (width, height)) if job.get("ends") else None
 star = biggest(find(hero))
-own = looks(hero, star) if star else None
+own = [looks(image, face) for image, face in ((hero, star), (aim, biggest(find(aim)) if aim is not None else None)) if face] if star else []
 right = spot = None
 if job.get("dressed"):
     dressed = read(job["dressed"], (width, height))
@@ -128,15 +137,20 @@ if job.get("dressed"):
     spot = face if job.get("still") else None
 
 
+# How far a face alone is from another one, and everything around it with it.
+def how_far(one, other):
+    far = [cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA) if a is not None and b is not None else None for a, b in zip(one, other)]
+    # What lies outside the picture or behind something says nothing, so the rest counts for it.
+    known = [(d, share) for d, share in zip(far, (1, 1, 0 if job.get("covered") else 0.5)) if d is not None]
+    return None if far[0] is None else (round(far[0], 3), round(sum(d * s for d, s in known) / sum(s for _, s in known) * 2.5, 3))
+
+
 def about(image, face):
     out = box(face)
-    if own:
-        far = [cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA) if a is not None and b is not None else None for a, b in zip(own, looks(image, face))]
-        # What lies outside the picture or behind something says nothing, so the rest counts for it.
-        known = [(d, share) for d, share in zip(far, (1, 1, 0 if job.get("covered") else 0.5)) if d is not None]
-        if far[0] is not None:
-            out["skin"] = round(far[0], 3)
-            out["other"] = round(sum(d * s for d, s in known) / sum(s for _, s in known) * 2.5, 3)
+    here = looks(image, face) if own else None
+    nearest = min((f for f in (how_far(o, here) for o in own) if f), key=lambda f: f[1], default=None)
+    if nearest:
+        out["skin"], out["other"] = nearest
     if right:
         # Legs are seen from all sides when somebody walks, so they differ more than a chest does.
         far = [cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA) / most for a, b, most in zip(right[0], clothes(image, spot or face), (0.36, 0.58)) if a is not None and b is not None]
@@ -168,6 +182,59 @@ def same_place(before, image):
             around = image[max(0, top - reach):top + high + reach, max(0, left - reach):left + wide + reach]
             values.append(float(cv2.matchTemplate(around, tile, cv2.TM_CCOEFF_NORMED).max()))
     return round(float(np.median(values)), 3) if values else None
+
+
+# A picture from a little closer, or from further away.
+def enlarged(image, zoom):
+    high, wide = image.shape[:2]
+    return cv2.warpAffine(image, np.float32([[zoom, 0, (1 - zoom) * wide / 2], [0, zoom, (1 - zoom) * high / 2]]), (wide, high), borderMode=cv2.BORDER_REPLICATE)
+
+
+# The same place, also when the camera has moved a little between the two.
+def same_view(before, image, zooms):
+    found = []
+    for zoom in zooms:
+        found.append(same_place(before if zoom == 1 else enlarged(before, zoom), image))
+        if found[-1] is None or found[-1] >= 0.9:
+            return found[-1]
+    return max(found)
+
+
+# Which tiles look neither like the first picture nor like the one at the end, on a picture of 288 x 512. A camera that creeps closer is
+# undone first. What is around the character moves, so it is left out.
+TILE, SIDE = 32, 8
+CREEPS = (1, 1.035, 1.07)
+
+
+def shrunk(image):
+    return cv2.cvtColor(cv2.resize(image, (288, 512), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).astype(np.float32)
+
+
+def alike(before, image):
+    out = np.zeros((512 // TILE, 288 // TILE))
+    for row, column in np.ndindex(out.shape):
+        top, left = row * TILE, column * TILE
+        tile, here = (x[top:top + TILE, left:left + TILE] for x in (before, image))
+        if tile[..., 0].std() < 4 and here[..., 0].std() < 4:  # nothing but a colour
+            out[row, column] = 1 - np.abs(tile.mean((0, 1)) - here.mean((0, 1))).max() / 40
+        elif tile[..., 0].std() >= 1.5:
+            around = image[max(0, top - SIDE):top + TILE + SIDE, max(0, left - SIDE):left + TILE + SIDE]
+            _, much, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(around, tile, cv2.TM_CCOEFF_NORMED))
+            off = np.abs(around[y:y + TILE, x:x + TILE].mean((0, 1)) - tile.mean((0, 1))).max()
+            out[row, column] = min(much, 1 - off / 60)
+    return out
+
+
+def patches(faces, ending):
+    known = [enlarged(shrunk(frames[0]), z) for z in CREEPS] + [enlarged(shrunk(ending), 1 / z) for z in CREEPS]
+    strange = np.array([np.max([alike(k, now) for k in known], axis=0) < 0.4 for now in map(shrunk, frames)])
+    for i in range(len(frames)):
+        for x, y, w, h in ((v / width * 288 for v in f[:4]) for f in [faces[0], faces[-1], *faces[max(0, i - 3):i + 4]] if f):
+            strange[i, max(0, int((y - 0.8 * h) / TILE)):int(np.ceil((y + 2.2 * h) / TILE)), max(0, int((x - 1.2 * w) / TILE)):int(np.ceil((x + 2.2 * w) / TILE))] = False
+    long, second = np.zeros_like(strange), int(job.get("second", 6))
+    for i in range(len(frames) - second + 1):
+        long[i:i + second] |= strange[i:i + second].all(axis=0)
+    return [int(max((s[4] for s in cv2.connectedComponentsWithStats(now.astype(np.uint8), connectivity=4)[2][1:]), default=0)) for now in long]
 
 
 # How much of what the character holds in front of itself is new. Without a face nobody knows where that is.
@@ -255,10 +322,18 @@ def holding(without):
 
 kept = holding(read(job["without"], (width, height))) if job.get("without") else None
 
+target = None if aim is None else cv2.cvtColor(cv2.resize(aim, (144, 256), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+WALK = (1, 1.03, 0.97, 1.06, 0.94, 1.09, 0.91)
+found = [find(image) for image in frames]
+patch = patches([biggest(f) for f in found], aim) if aim is not None and not job.get("walks") else None
+
 out = []
-for image, tiny, before in zip(frames, small, [small[0], *small]):
-    faces = find(image)
-    seen = {"faces": [about(image, f) for f in faces], "place": same_place(small[0], tiny), "step": same_place(before, tiny), "moves": moves(before, tiny)}
+for i, (image, tiny, before, faces) in enumerate(zip(frames, small, [small[0], *small], found)):
+    seen = {"faces": [about(image, f) for f in faces], "place": same_place(small[0], tiny), "step": same_view(before, tiny, WALK if job.get("walks") else (1,)), "moves": moves(before, tiny)}
+    if target is not None:
+        seen["end"] = same_view(target, tiny, WALK[:3])
+    if patch:
+        seen["patch"] = patch[i]
     if there:
         seen["there"] = there(image)
     if shows:

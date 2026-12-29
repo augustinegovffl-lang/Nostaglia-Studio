@@ -135,15 +135,18 @@ export async function uncover(picture, target) {
 // ---------- The same light ----------
 // Which level of a colour becomes which, so that a picture has the light of another one of the same place. What differs most between
 // the two, such as somebody who stands in one of them, doesn't count.
-// Where the two show the same shapes, however light or dark they are.
-function sameShapes(from, to, { width, height }) {
-  const n = width * height;
-  const grey = (p) => Float32Array.from({ length: n }, (_, i) => p[i * 3] * 0.4 + p[i * 3 + 1] * 0.4 + p[i * 3 + 2] * 0.2);
-  const mean = (values) => soften(values, width, height, 5, 1);
+// How alike the shapes around every spot are in two pictures, up to 1, however light or dark they are in each. r: how far around it.
+function alikeShapes(from, to, { width, height }, r = 5) {
+  const grey = (p) => Float32Array.from({ length: width * height }, (_, i) => p[i * 3] * 0.4 + p[i * 3 + 1] * 0.4 + p[i * 3 + 2] * 0.2);
+  const mean = (values) => soften(values, width, height, r, 1);
   const [a, b] = [grey(from), grey(to)];
   const [ma, mb, aa, bb, ab] = [a, b, a.map((v) => v * v), b.map((v) => v * v), a.map((v, i) => v * b[i])].map(mean);
-  const same = a.map((_, i) => ((ab[i] - ma[i] * mb[i]) / Math.sqrt(Math.max(4, aa[i] - ma[i] ** 2) * Math.max(4, bb[i] - mb[i] ** 2)) > 0.7 ? 1 : 0));
-  return same.reduce((sum, v) => sum + v, 0) > n * 0.06 ? same : new Float32Array(n).fill(1);
+  return a.map((_, i) => (ab[i] - ma[i] * mb[i]) / Math.sqrt(Math.max(4, aa[i] - ma[i] ** 2) * Math.max(4, bb[i] - mb[i] ** 2)));
+}
+// Where the two show the same shapes.
+function sameShapes(from, to, size) {
+  const same = alikeShapes(from, to, size).map((v) => (v > 0.7 ? 1 : 0));
+  return same.reduce((sum, v) => sum + v, 0) > same.length * 0.06 ? same : same.fill(1);
 }
 function curvesFrom(from, to, size) {
   const n = size.width * size.height;
@@ -192,7 +195,7 @@ function lightField(pixels, to, trusted, { width, height }) {
 }
 const SMALL = { width: 84, height: 156 };
 // Between the spots of a small field that covers a picture of the size `on`.
-function spread(field, { width, height }, x, y, on = USUAL) {
+function between(field, { width, height }, x, y, on = USUAL) {
   const [sx, sy] = [Math.min(width - 1.001, Math.max(0, ((x + 0.5) * width) / on.width - 0.5)), Math.min(height - 1.001, Math.max(0, ((y + 0.5) * height) / on.height - 0.5))];
   const [x0, y0] = [sx | 0, sy | 0];
   const [a, b, i] = [sx - x0, sy - y0, y0 * width + x0];
@@ -207,11 +210,79 @@ async function inLightOf(picture, reference, size = USUAL) {
   const out = Buffer.alloc(pixels.length);
   for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) for (let c = 0; c < 3; c += 1) {
     const i = (y * size.width + x) * 3 + c;
-    out[i] = Math.min(255, Math.max(0, Math.round(tables[c][pixels[i]] + spread(field[c], SMALL, x, y, size))));
+    out[i] = Math.min(255, Math.max(0, Math.round(tables[c][pixels[i]] + between(field[c], SMALL, x, y, size))));
   }
   return { pixels, out };
 }
 export const matchLight = async (picture, reference, target, size = USUAL) => write((await inLightOf(picture, reference, size)).out, target, size);
+
+// The light of the reference on a picture that shows the same view, only painted anew. A painting often comes back in the light of another
+// time of day, and curves for the whole picture would take the blue out of a cap together with that of the sky. So around every spot it is
+// measured how the colours of the one turn into those of the other (a guided filter). What is new in the picture, such as eyes that are wide
+// open now or a can in somebody's arms, doesn't count there. It gets the light of the things around it.
+// reach: how far around a spot is looked, as a part of the width. It has to be more than the largest new thing.
+export async function colourLike(picture, reference, target, size = USUAL, reach = 0.25) {
+  const s = 4;
+  const [w, h] = [Math.round(size.width / s), Math.round(size.height / s)];
+  const n = w * h;
+  const r = Math.max(2, Math.round(reach * w));
+  const [pixels, from, to] = await Promise.all([read(picture, size), read(picture, { width: w, height: h }), read(reference, { width: w, height: h })]);
+  // The mean of everything around a spot, found from sums, so it takes as long for a large window as for a small one.
+  const sums = new Float64Array((w + 1) * (h + 1));
+  const around = (values) => {
+    for (let y = 0; y < h; y += 1) for (let x = 0, row = 0; x < w; x += 1) { row += values[y * w + x]; sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row; }
+    const out = new Float32Array(n);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const [top, bottom, left, right] = [Math.max(0, y - r) * (w + 1), Math.min(h, y + r + 1) * (w + 1), Math.max(0, x - r), Math.min(w, x + r + 1)];
+      out[y * w + x] = ((sums[bottom + right] - sums[top + right] - sums[bottom + left] + sums[top + left]) * (w + 1)) / ((bottom - top) * (right - left));
+    }
+    return out;
+  };
+  const weight = sameThere(from, to, { width: w, height: h });
+  const much = around(weight);
+  const mean = (values) => around(values.map((v, i) => v * weight[i])).map((v, i) => v / much[i]);
+  const one = (p, c) => Float32Array.from({ length: n }, (_, i) => p[i * 3 + c]);
+  const [g, q] = [from, to].map((p) => [0, 1, 2].map((c) => one(p, c)));
+  const [mg, mq] = [g.map(mean), q.map(mean)];
+  const spread = [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]].map(([a, b]) => mean(g[a].map((v, i) => v * g[b][i])).map((v, i) => v - mg[a][i] * mg[b][i]));
+  const shared = q.map((to, k) => g.map((v, a) => mean(v.map((x, i) => x * to[i])).map((x, i) => x - mg[a][i] * mq[k][i])));
+  // For every spot, how much red, green and blue of the picture goes into every colour of the result, and what is added.
+  const EVEN = 40; // the smallest differences in an even area say nothing
+  const mix = [0, 1, 2].map(() => [0, 1, 2, 3].map(() => new Float32Array(n)));
+  for (let i = 0; i < n; i += 1) {
+    const [a, b, c, d, e, f] = spread.map((v, k) => v[i] + ([0, 3, 5].includes(k) ? EVEN : 0));
+    const inverse = [d * f - e * e, c * e - b * f, b * e - c * d, a * f - c * c, b * c - a * e, a * d - b * b];
+    const all = a * inverse[0] + b * inverse[1] + c * inverse[2];
+    for (let k = 0; k < 3; k += 1) {
+      const [x, y, z] = [shared[k][0][i], shared[k][1][i], shared[k][2][i]];
+      const parts = [inverse[0] * x + inverse[1] * y + inverse[2] * z, inverse[1] * x + inverse[3] * y + inverse[4] * z, inverse[2] * x + inverse[4] * y + inverse[5] * z];
+      let rest = mq[k][i];
+      for (const j of [0, 1, 2]) { const v = parts[j] / all; mix[k][j][i] = v; rest -= v * mg[j][i]; }
+      mix[k][3][i] = rest;
+    }
+  }
+  const even = mix.map((list) => list.map(around));
+  const small = { width: w, height: h };
+  const out = Buffer.alloc(pixels.length);
+  for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) {
+    const i = (y * size.width + x) * 3;
+    for (let k = 0; k < 3; k += 1) {
+      const [a, b, c, d] = even[k];
+      out[i + k] = Math.min(255, Math.max(0, Math.round(between(a, small, x, y, size) * pixels[i] + between(b, small, x, y, size) * pixels[i + 1] + between(c, small, x, y, size) * pixels[i + 2] + between(d, small, x, y, size))));
+    }
+  }
+  await write(out, target, size);
+}
+// The same, softly: 1 where two pictures show the same, and next to nothing where something is new, or right beside it.
+function sameThere(from, to, size) {
+  const same = alikeShapes(from, to, size, Math.round(size.width / 43)).map((v) => Math.min(1, Math.max(0, (v - 0.5) / 0.3)));
+  return same.map((_, i) => {
+    const [x, y] = [i % size.width, Math.floor(i / size.width)];
+    let least = 1;
+    for (let v = Math.max(0, y - 1); v <= Math.min(size.height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(size.width - 1, x + 1); u += 1) least = Math.min(least, same[v * size.width + u]);
+    return least + 0.0005;
+  });
+}
 
 // The same mood for a picture that shows the place from another distance, so that nothing in it is where it was. Only how dark, how
 // red and how blue it is altogether moves towards the place, and not all the way, or faces would lose their colours.
@@ -311,9 +382,9 @@ export async function keepPlace(picture, place, target, { most = Infinity, also 
   const inner = soften(soften(hero, w, h, 1, 2).map((v) => (v > 0.95 ? 1 : 0)), w, h, 1, 2);
   const mixed = Buffer.alloc(out.length);
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-    const m = spread(around, { width: w, height: h }, x, y, size);
+    const m = between(around, { width: w, height: h }, x, y, size);
     // The hero is lit by the same sky, but keeps most of the colours of skin and cloth.
-    const own = m ? spread(inner, { width: w, height: h }, x, y, size) * 0.45 : 0;
+    const own = m ? between(inner, { width: w, height: h }, x, y, size) * 0.45 : 0;
     for (let c = 0; c < 3; c += 1) {
       const i = (y * W + x) * 3 + c;
       mixed[i] = Math.round(behind[i] * (1 - m) + (out[i] * (1 - own) + pixels[i] * own) * m);
@@ -348,7 +419,7 @@ export async function keepHead(picture, before, target, face, size = USUAL) {
   const soft = soften(mask, half.width, half.height, 1, 2);
   const out = Buffer.from(now);
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-    const m = spread(soft, half, x, y, size);
+    const m = between(soft, half, x, y, size);
     if (!m) continue;
     const [dx, dy] = back(x + 0.5, y + 0.5);
     const [px, py] = [Math.min(W - 1.001, Math.max(0, around.x + dx - 0.5)), Math.min(H - 1.001, Math.max(0, around.y + dy - 0.5))];
@@ -374,7 +445,7 @@ function bestCut(now, was, { x: cx, y: cy, wide, high }, size) {
     return sums.map((v) => soften(v, small.width, small.height, 1, 1));
   };
   const [a, b] = [shrink(now), shrink(was)];
-  const colour = (from, x, y) => (x >= 0 && y >= 0 && x < size.width && y < size.height ? from.map((v) => spread(v, small, x, y, size)) : null);
+  const colour = (from, x, y) => (x >= 0 && y >= 0 && x < size.width && y < size.height ? from.map((v) => between(v, small, x, y, size)) : null);
 
   // It never goes through the eyes, the nose or the mouth, and has room to go around hair and hats, also around a new one that is larger.
   const [TURNS, STEPS, BEND] = [360, 80, 2];
