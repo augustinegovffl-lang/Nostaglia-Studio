@@ -36,7 +36,7 @@ import { onlyHere, setOnlyHere } from './src/alone.js';
 import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
-import { cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
+import { cropPicture, cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
 import { blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
 import { changeVoices, heard, kindOf, listenTo, voiceChoices, voiceFor, voiceStatus } from './src/voices.js';
@@ -54,6 +54,9 @@ import { closeDrawer, drawerAsks, drawsAlone, endForgottenDrawer, hello, setDoor
 import { begin, end, inShort } from './src/autopilot/index.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { reportSaved, shownFile, wakeTest } from './src/mactest/index.js';
+import { motionRoute } from './src/motion-routes.js';
+import { motionVideo } from './src/motions.js';
+import { shownIn } from './src/motion-test.js';
 import { reportName, reportPage } from './src/mactest/report.js';
 import { heardVerdict } from './src/autopilot/feedback.js';
 
@@ -70,6 +73,7 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.mp4': 'video/mp4',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
@@ -267,6 +271,11 @@ async function handle(req, res) {
     // The Autopilot and the AI Lab, see src/autopilot/routes.js.
     if (a === 'autopilot' || a === 'lab') {
       const said = await (a === 'lab' ? labRoute : autopilotRoute)(m, parts.slice(2), url.searchParams, () => readBody(req));
+      if (said !== undefined) return send(res, 200, said);
+    }
+    // How things move, see src/motion-routes.js.
+    if (a === 'move') {
+      const said = await motionRoute(m, parts.slice(2), url.searchParams, () => readBody(req), req);
       if (said !== undefined) return send(res, 200, said);
     }
     // The videos that wait for their turn, and those that were not finished when the app closed.
@@ -771,6 +780,27 @@ async function handle(req, res) {
         project.opening = opening;
         return send(res, 200, view(store.saveProject(project)));
       }
+      // The picture that a scene ends on.
+      if (b && c === 'shots' && d && e === 'goal') {
+        if (!isScenes(needProject(b).options)) throw new HttpError(400, 'Only the scene editor can end on a picture.');
+        needScene(needProject(b), d);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        let goal;
+        if (m === 'POST') {
+          const file = await takeUpload(req, b, { type: 'image', name: `goal-${store.newId()}.png`, convert: (raw, target) => cropPicture(raw, target, { ...PICTURE, ...cleanFrame() }) });
+          goal = { file, face: await maybeSomebody(b, file) };
+        } else if (m === 'PUT') {
+          const now = mediaOf(needProject(b), d).goal;
+          if (!now) throw new HttpError(404, 'Add that picture first.');
+          goal = { ...now, made: (await readBody(req)).made === true };
+        } else throw new HttpError(405, 'unknown method');
+        const project = needProject(b);
+        const mine = mediaOf(project, d);
+        if (mine.goal && mine.goal.file !== goal.file) fs.rmSync(path.join(mediaDir(b), mine.goal.file), { force: true });
+        mine.goal = goal;
+        needScene(project, d).end = 'mine';
+        return send(res, 200, view(store.saveProject(project)));
+      }
       if (b && c === 'shots' && d && e === 'base') {
         if (!isScenes(needProject(b).options)) throw new HttpError(400, 'Only the scene editor starts from a picture.');
         needScene(needProject(b), d);
@@ -849,6 +879,8 @@ async function handle(req, res) {
       return res.end(page);
     }
     if (id === 'mac-test' && !file && /^[\w.-]+\.(jpg|mp4)$/.test(folder || '')) return serveFile(req, res, shownFile(folder), store.dataDir());
+    if (id === 'motion-test' && !file && /^[\w.-]+\.(mp4|png)$/.test(folder || '')) return serveFile(req, res, shownIn(folder), store.dataDir());
+    if (id === 'motions' && !file && /^[\w-]+\.mp4$/.test(folder || '')) return serveFile(req, res, motionVideo(folder.slice(0, -4)), store.dataDir());
     if (id === 'tests' && !file && /^[\w.-]+\.mp4$/.test(folder || '')) return serveFile(req, res, path.join(testsDir(), folder), store.dataDir());
     if (folder === 'library' && store.isValidId(id) && /^[\w.-]+\.png$/.test(file || '')) return serveFile(req, res, path.join(library.profileDir(id), file), store.dataDir());
     if (!store.isValidId(id) || !['exports', 'frames', 'media'].includes(folder) || !/^[\w.-]+$/.test(file || '')) {

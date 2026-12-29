@@ -249,6 +249,18 @@ For any character and any place. **Open the scene editor** starts with one empty
 - **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832 and enlarged to 1080x1920. **Tests** finds out whether your Mac can film them sharper.
 - **Photos of real people** are only zoomed. The face finder also finds faces of made-up characters, so you can say that nobody in a picture is real.
 
+## How things move
+
+The page **Move** has the ways to animate a picture, a library of movements, a test, and a table of what every installed model can and can't do.
+
+- **Only words**: the video AI reads what should move. It is suggested, and nothing holds it to that.
+- **A depth film**: the video AI is shown how far away everything is, moved along the camera path. Needs a free add-on (654 MB).
+- **A rough 3D film**: it is shown your own picture with the movement and your hand in it, and makes it look real. Needs a free add-on (164 MB).
+
+**Add a reference video** reads the path of the camera in 3D, its pace, its pauses and its cuts. It doesn't read hands, bodies or faces, and nobody and nothing in the video is ever given to a model. A film that turns too fast or shows too little detail gets no 3D path, and the page says so. In the scene editor, **Follow a movement** uses any of them, and the app measures afterwards how well the clip followed. That number is about the camera only.
+
+The test films the same eight seconds three times, once in each way, in an original garden. It measures time and memory on this Mac. **Save as the way to go** keeps the settings that worked.
+
 ## Install or update on a Mac
 
 Paste this into Terminal once. It puts a Nostalgia Studio icon on the Desktop, and after that a double-click is enough:
@@ -378,6 +390,10 @@ src/answers.js       Reads what a writer answered
 src/stories.js       "In this town" stories: writing rules, ideas, pacing
 src/huss.js          The ready-made huss story, with its scenes
 src/direct.js        The scene editor: prompts for acting and camera, and when the voice starts
+src/motions.js       Movements: reading them out of a video, the library, comparing a clip with one
+src/guide.js         How a movement is shown to the video AI, and what is shown and what only told
+src/motion-test.js   The same eight seconds in three ways, side by side
+src/abilities.js     What every installed model can and can't do
 src/scene-maker.js   The scene editor: which pictures a scene is copied from, own pictures, even colours
 src/alone.js         The "Only on this Mac" switch
 src/encounter/       The meeting in gaming nostalgia: its story, the words for the models, colours, filming and sound
@@ -461,6 +477,7 @@ test/                node:test tests
 | POST | `/api/projects/:id/stop` | Stop the current work |
 | POST | `/api/projects/:id/shots/:shot/picture` | Use an uploaded picture |
 | POST / PUT | `/api/projects/:id/shots/:shot/base` | Scene editor: upload a starting picture, or choose its part with `{ frame: { x, y, zoom }, made }` |
+| POST / PUT | `/api/projects/:id/shots/:shot/goal` | Scene editor: upload the picture that a scene ends on, or say `{ made }` that nobody in it is real |
 | POST / DELETE | `/api/projects/:id/shots/:shot/recording` | Add or remove a voice recording |
 | POST | `/api/projects/:id/shots/:shot/version` | Go back to `{ kind, file }` |
 | POST | `/api/projects/:id/review` | `{ sceneId, state, mistakes, choices, note }`: keep a scene, or say what is wrong with it. `{ approve: file }` for the whole video |
@@ -474,6 +491,10 @@ test/                node:test tests
 | POST | `/api/autopilot/jobs` | One video now: `{ mode, idea, voice }`. PUT `/api/autopilot/jobs/:id` with `{ what }`: `pause`, `go-on`, `stop`, `first`, or `answer` with `{ yes, words, pick }` |
 | GET / PUT | `/api/autopilot/taste` | What somebody likes, with `?mode=cartoon`. PUT `{ mode, aspect, choice }` says it (`null` takes it back), `{ mode, project, file, counts: false }` leaves a video out |
 | GET / POST | `/api/autopilot/test` | The test of this Mac: how far it is and what works, or `{ what }`: `start` (or go on), `stop`, `again`. `/files/mac-test/report` is its report as one file, `/api/autopilot/test/text` as a text |
+| GET | `/api/move` | The ways to animate, the movements, the test and what every model can do |
+| POST | `/api/move/motions?name=` | Read a movement out of a reference video. `/api/move/motions/:id` reads (GET), renames or cuts (PUT `{ name, part }`) and deletes one |
+| POST | `/api/move/addon` | `{ id }`: fetch one free file for following a movement, only after somebody pressed the button that names its size |
+| POST | `/api/move/test` | The same eight seconds three times: `{ what }`: `start`, `stop`, `rate` with `{ id, about, stars }`, or `keep` with `{ id }` |
 | GET / POST | `/api/lab` | The experiments, or a new one: `{ mode, variable, idea, base, many, voice }`. `/api/lab/variables` says what can be varied |
 | GET / PUT | `/api/lab/:id` | One experiment: `{ choose }`, `{ show: true }`, or `{ keep }` to put a version among the videos |
 | GET / POST | `/api/projects/:id/inspect` | The report of a video, or a new check. POST `/api/projects/:id/repair` repairs what it found, and PUT `/api/projects/:id/feedback` takes `{ liked, rating, words, parts }` |

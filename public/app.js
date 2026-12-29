@@ -18,6 +18,7 @@ import { recordWindow } from './record-page.js';
 import { testsWindow } from './tests-page.js';
 import { autopilotWindow } from './autopilot-page.js';
 import { labWindow } from './lab-page.js';
+import { moveWindow } from './move-page.js';
 import { copier, otherStories, part, saysEarlier } from './pilot-parts.js';
 import { reportWindow } from './report-page.js';
 import { scriptWindow } from './script-page.js';
@@ -1272,10 +1273,14 @@ const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'
   api, base, safely, changed, take, flush: () => flushSave(), pickFile, startWork, reloadLibrary: () => library.reload(),
   parts: { change: changeBox, versions: versionPicker, recipe: recipeOf, voice: voiceControls },
 });
-$('#new-scenes').addEventListener('click', safely(async () => {
+// guide: the movement that its first scene follows, or null.
+const newScenes = safely(async (guide = null) => {
   const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, options: { kind: 'scenes' } } });
+  if (guide) await api(`/api/projects/${created.id}`, { method: 'PUT', body: { scenes: created.scenes.map((s, i) => (i ? s : { ...s, guide })) } });
   await openProject(created.id);
-}));
+});
+$('#new-scenes').addEventListener('click', () => newScenes());
+for (const id of ['#move-open', '#new-move']) $(id).addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: () => document.querySelector('#library')?.scrollIntoView() }));
 
 // ---------- One shot ----------
 const NAMES = {

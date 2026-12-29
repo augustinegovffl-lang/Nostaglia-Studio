@@ -15,6 +15,7 @@
     <label class="tick only-here" title="Nothing is sent to paid services such as Claude or ElevenLabs. Your keys stay saved."><input type="checkbox" id="only-here"> Only on this Mac</label>
     <button id="pilot-open" class="quiet">Autopilot</button>
     <button id="lab-open" class="quiet">AI Lab</button>
+    <button id="move-open" class="quiet">Move</button>
     <button id="writer-open" class="quiet">Script writer</button>
     <button id="voices-open" class="quiet">Voices</button>
     <button id="script-open" class="quiet">Check a script</button>
@@ -30,6 +31,7 @@
 
   <dialog id="pilot" class="card" aria-label="Nostalgia Autopilot"></dialog>
   <dialog id="lab" class="card" aria-label="AI Lab"></dialog>
+  <dialog id="move" class="card" aria-label="How things move"></dialog>
   <dialog id="inspection" class="card" aria-label="Check a video"></dialog>
   <dialog id="writer" class="card"></dialog>
   <dialog id="voices" class="card"></dialog>
@@ -41,6 +43,7 @@
     <aside class="sidebar">
       <button id="new" class="primary wide">New video</button>
       <button id="new-scenes" class="wide">Open the scene editor</button>
+      <button id="new-move" class="wide">Animate a picture</button>
       <section id="queue" class="queue" aria-label="Videos being made" hidden></section>
       <ul id="project-list" class="project-list"></ul>
     </aside>

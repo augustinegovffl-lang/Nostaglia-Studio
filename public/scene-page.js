@@ -20,6 +20,8 @@ export function sceneEditor({ people, strip, box, world }, page) {
   let shownStrip = '';
   let shownPeople = '';
   let sound = null;
+  let motions = []; // the movements to choose from, with the ways in which each can be followed
+  const loadMotions = async () => { motions = (await api('/api/move/motions?ways=1')); };
 
   const stateOf = (scene) => project().shots?.[scene.id] || {};
   const now = () => project().scenes.find((s) => s.id === open) || project().scenes[0];
@@ -179,6 +181,53 @@ export function sceneEditor({ people, strip, box, world }, page) {
       ]));
     };
 
+    // The movement that the scene follows, and the picture that it ends on.
+    const moving = el('div', { class: 'begin' });
+    const simple = el('div', { class: 'fields' }, [list('Your movement', 'camera', names(CAMERAS)), list('Your hands', 'hands', names(HANDS))]);
+    const drawMoving = () => {
+      simple.hidden = !!scene.guide; // the movement says both
+      const g = scene.guide;
+      const m = motions.find((x) => x.id === g?.id);
+      const set = (guide) => { if (guide) scene.guide = guide; else delete scene.guide; changed(); drawMoving(); update(); };
+      const ways = m?.ways ?? [];
+      const way = ways.find((w) => w.id === g?.way);
+      moving.replaceChildren(
+        el('label', {}, ['Follow a movement', el('select', { onchange: (e) => { const id = e.target.value; const best = ['depth', 'real', 'words'].find((w) => motions.find((x) => x.id === id)?.ways.find((y) => y.id === w && (!y.addon || y.addon.have))) ?? 'words'; set(id ? { id, way: g?.way ?? best, much: g?.much ?? 1 } : null); } },
+          [['', 'No, only the choices below'], ...motions.map((x) => [x.id, x.name]), ...(g && !m && motions.length ? [[g.id, 'A movement that was deleted']] : [])].map(([value, textContent]) => el('option', { value, textContent, selected: value === (g?.id ?? '') })))]),
+        ...(!m ? [] : [
+          el('label', {}, ['How', el('select', { onchange: (e) => set({ ...g, way: e.target.value }) }, ways.map((w) => el('option', { value: w.id, textContent: `${w.name}${w.addon && !w.addon.have ? ` (needs a free file of ${w.addon.megabytes} MB)` : ''}`, selected: w.id === g.way })))]),
+          el('p', { class: 'hint', textContent: `${way.says}${way.worked ? ` On this Mac so far: ${Math.round(way.worked.score * 100)} of 100 followed.` : ' Not tried on this Mac yet.'}` }),
+          ...(way.addon && !way.addon.have ? [el('p', { class: 'warn', textContent: `This way needs one free file of ${way.addon.megabytes} MB. The page "Move" fetches it when you say so.` })] : []),
+          el('ul', { class: 'hint' }, way.holds.map((h) => el('li', { textContent: `${h.what}: ${h.how === 'shown' ? 'shown to the video AI' : 'only suggested by words'}` }))),
+          ...(g.way === 'words' ? [] : [el('label', {}, [el('span', { class: 'between' }, ['How strongly', el('strong', { textContent: `${Math.round(g.much * 100)} %` })]), el('input', { type: 'range', min: 0.3, max: 1.5, step: 0.1, value: g.much, onchange: (e) => set({ ...g, much: Number(e.target.value) }) })])]),
+        ]),
+      );
+    };
+    drawMoving();
+    loadMotions().then(() => { if (moving.isConnected) drawMoving(); }).catch(() => {});
+    const ending = el('div', { class: 'begin' });
+    let shownEnd = null;
+    const drawEnd = () => {
+      const { goal } = stateOf(scene);
+      const key = JSON.stringify([scene.end, goal]);
+      if (key === shownEnd) return;
+      shownEnd = key;
+      const on = scene.end === 'mine' && goal;
+      const chooseEnd = () => pickFile('image/*', async (f) => {
+        await flush();
+        const saved = await api(`${base()}/shots/${scene.id}/goal`, { method: 'POST', raw: f, type: f.type || 'image/png' });
+        scene.end = 'mine';
+        take(saved);
+        update();
+      });
+      ending.replaceChildren(
+        ...(on ? [el('img', { src: goal.url, alt: 'The picture that this scene ends on', class: 'end-picture' })] : []),
+        el('div', { class: 'row' }, [el('button', { textContent: on ? 'Choose another last picture' : 'Choose the last picture', onclick: chooseEnd }),
+          ...(on ? [el('button', { class: 'quiet', textContent: 'Let it end by itself', onclick: () => { delete scene.end; changed(); update(); } })] : goal ? [el('button', { class: 'quiet', textContent: 'Use the last picture again', onclick: () => { scene.end = 'mine'; changed(); update(); } })] : [])]),
+        ...(on && goal.face ? [el('label', { class: 'tick' }, [el('input', { type: 'checkbox', checked: goal.made, onchange: safely(async (e) => { await flush(); take(await api(`${base()}/shots/${scene.id}/goal`, { method: 'PUT', body: { made: e.target.checked } })); update(); }) }), 'Nobody in this picture is a real person. Everyone is drawn, 3D or made with AI.'])] : []),
+      );
+    };
+
     // The words and the moment of the reaction.
     const moment = el('input', { type: 'range', min: 0.5, max: 4.5, step: 0.1, 'aria-label': 'When the character reacts', oninput: (e) => { d.at = Number(e.target.value); changed(); update(); } });
     const momentText = el('strong');
@@ -207,7 +256,10 @@ export function sceneEditor({ people, strip, box, world }, page) {
           list('Body', 'body', names(BODIES)), list('How strongly', 'strength', names(STRENGTHS)),
         ]),
         el('h3', { textContent: 'What you do' }),
-        el('div', { class: 'fields' }, [list('Your movement', 'camera', names(CAMERAS)), list('Your hands', 'hands', names(HANDS))]),
+        moving,
+        simple,
+        el('h3', { textContent: 'The last picture (optional)' }),
+        ending,
         el('h3', { textContent: 'Your words' }),
         area('What you say to the character (optional)', 'narration', 2, 'I thought you forgot about me.', 400),
         voiceBox,
@@ -255,12 +307,13 @@ export function sceneEditor({ people, strip, box, world }, page) {
         if (label) media.append(el('span', { class: working ? 'tag working' : 'tag', textContent: label }));
       }
       drawBegin();
+      drawEnd();
       change.show(!!state.picture, busy);
       const needsOwn = ['mine', 'blend'].includes(scene.start) && !state.base;
       const blocked = busy || !page.ready() || needsOwn;
       make.textContent = state.clip ? 'Make this scene again' : 'Make this scene';
       make.hidden = !!state.still && !!state.picture;
-      why.textContent = needsOwn ? 'Upload your picture first, or choose another way to start.' : state.still && state.picture ? 'This scene is a slow zoom on the picture, so it is ready.' : '';
+      why.textContent = !needsOwn && state.followed && state.clip ? `The video AI followed the movement to ${Math.round(state.followed.camera * 100)} of 100.${state.followed.steps === false ? ' The bob of the steps can\'t be seen in it.' : ''}` : needsOwn ? 'Upload your picture first, or choose another way to start.' : state.still && state.picture ? 'This scene is a slow zoom on the picture, so it is ready.' : '';
       why.hidden = !why.textContent;
       for (const b of [make, onlyPicture, another, match]) b.disabled = blocked;
       const pictured = ['words', 'blend'].includes(scene.start);

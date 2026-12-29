@@ -1,6 +1,7 @@
 // The scene editor: a starting picture for every scene, made or supplied, and directions for how the character acts and how the
 // viewer moves. Only wording and timing live here; src/scene-maker.js chooses the pictures and src/runs.js does the work.
 import { BODIES, CAMERAS, cleanDirect, EYES, FACES, HANDS, PLAIN, reactionAt, STARTS, STRENGTHS, SWAYS, voiceAt } from '../public/scene-words.js';
+import { needMotion } from './motions.js';
 
 export { cleanDirect };
 export const isScenes = (options) => options.kind === 'scenes';
@@ -95,7 +96,7 @@ export function sceneClipPrompt(scene, options) {
   const acts = d.body === 'still' && d.then === d.face ? `${BODIES.still.clip}` : null;
   return [
     'Animate the starting image exactly as it appears, as one continuous first-person shot without cuts.',
-    CAMERAS[d.camera].clip,
+    scene.guide ? needMotion(scene.guide.id).says : CAMERAS[d.camera].clip,
     options.camera && sentence(options.camera),
     !alone && 'The character keeps exactly the same face, body proportions, clothes, colours and art style from the first frame to the last, blinks and breathes.',
     !alone && (acts ? `The character ${acts}, with ${FACES[d.face].clip}, and ${EYES[d.eyes].clip}.` : [
@@ -103,7 +104,7 @@ export function sceneClipPrompt(scene, options) {
       `${at >= 1 ? `After about ${seconds(at)}, the face changes to` : 'Right away, the face changes to'} ${FACES[d.then].clip}. The character ${BODIES[d.body].clip}, and ${EYES[d.eyes].clip}.`,
     ].filter(Boolean).join(' ')),
     !alone && STRENGTHS[d.strength].clip,
-    HANDS[d.hands].clip,
+    !(scene.guide && needMotion(scene.guide.id).hand) && HANDS[d.hands].clip,
     sentence(talk),
     'The place, the light, the shadows and the colours stay the same from the first frame to the last.',
     `Natural sound of the place only, no speech, no music.${alone ? '' : ' The character\'s mouth stays closed.'}`,

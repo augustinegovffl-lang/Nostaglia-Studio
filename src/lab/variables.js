@@ -6,18 +6,20 @@
 //   part     the part of the 100 points that it should change
 //   choices(project, more)   the versions: [{ label, change }], and the first one is always the video as it is
 //
-// change: { options, first, last, camera, seconds, cut, sound, say }, see applyChange.
+// change: { options, first, last, camera, guide, seconds, cut, sound, say }, see applyChange.
 import { directionOf, isSilent } from '../modes.js';
 import { motionOf } from '../production/animation.js';
 import { howMany } from '../production/words.js';
 import { LIMITS, LOOKS } from '../storyboard.js';
 import { NARRATOR } from '../voice.js';
+import { whyNotGuide } from '../guide.js';
 import { SAID } from '../../public/review-words.js';
 
 const AS_IT_IS = { label: 'As it is', change: {} };
 const round = (n, by = 10) => Math.round(n * by) / by;
 // The looks that are furthest apart come first, because two that are nearly the same show nothing.
 const LOOK_ORDER = ['film3d', 'clay', 'cartoon', 'anime', 'comic', 'painting', 'puppet', 'pixel', 'real', 'film', 'super8', 'camcorder', 'disposable'];
+const GUIDES = { words: 'Only words', depth: 'Shown as a depth film', real: 'Shown as a rough 3D film' };
 const CAMERA = { still: 'The camera stands still', 'push in': 'The camera comes closer', follow: 'The camera moves along', 'pull back': 'The camera moves back' };
 
 export const VARIABLES = {
@@ -38,6 +40,10 @@ export const VARIABLES = {
   camera: {
     name: 'The camera', about: 'The same scenes, and another movement of the camera.', part: 'animation', shares: 'pictures', planned: true,
     choices: (project) => { const may = directionOf(project)?.moves ?? Object.keys(CAMERA); return [{ ...AS_IT_IS, label: 'As it was planned' }, ...['still', 'push in', 'follow', 'pull back'].filter((c) => may.includes(c)).map((c) => ({ label: CAMERA[c], change: { camera: c } }))]; },
+  },
+  guide: {
+    name: 'How the movement is given', about: 'The same pictures and the same movement: only told in words, or shown to the video AI as a film.', part: 'animation', shares: 'pictures', guided: true,
+    choices: (project) => { const now = project.scenes.find((s) => s.guide)?.guide; return [{ ...AS_IT_IS, label: GUIDES[now?.way] ?? 'As it is' }, ...Object.keys(GUIDES).filter((w) => now && w !== now.way && !whyNotGuide({ ...now, way: w })).map((w) => ({ label: GUIDES[w], change: { guide: w } }))]; },
   },
   length: {
     name: 'How long a scene is', about: 'The same scenes, filmed shorter or longer.', part: 'editing', shares: 'pictures', silent: true,
@@ -92,6 +98,7 @@ export function whyNotVary(id, project, more = {}) {
   if (v.silent && (!project || speaks(project))) return 'Where somebody speaks, every picture stays as long as its line. Try the cutting instead.';
   if (v.notFilm && LOOKS[project ? project.options.look : more.look]?.stage) return 'The page draws this kind of video itself, so this can\'t be varied.';
   if (v.planned && !(project ? project.scenes.every((s) => s.plan) : more.kind !== 'town')) return 'This only works for a story that the app planned scene by scene.';
+  if (v.guided && !project?.scenes.some((s) => s.guide)) return 'This only works for scenes that follow a movement. Choose one for a scene in the scene editor first.';
   if (!project) return null;
   // Only the newer way to put a video together knows a scene that is cut faster, or without its sounds.
   if (v.cutter && !directionOf(project)) return 'This video is put together in an older way, where this can\'t be changed.';
@@ -103,7 +110,7 @@ const ONE_PIECE = 'This film was made in one piece, along a 3D film, so the Lab 
 
 // Makes the one change in a copy of the video.
 export function applyChange(project, change) {
-  const { options, first, last, camera, seconds, cut, sound, say } = change;
+  const { options, first, last, camera, guide, seconds, cut, sound, say } = change;
   if (options) Object.assign(project.options, options);
   const spoken = project.scenes.filter((s) => s.narration?.trim());
   if (first !== undefined) spoken[0].narration = first;
@@ -114,6 +121,7 @@ export function applyChange(project, change) {
       s.plan = { ...s.plan, camera, why: 'the experiment asks for it' };
       s.motion = motionOf(s.plan, { firstPerson: project.options.firstPerson, names: s.plan.who });
     }
+    if (guide !== undefined && s.guide) s.guide = { ...s.guide, way: guide };
     if (seconds !== undefined) s.durationSec = seconds;
     if (say !== undefined) s.say = say;
     if (cut !== undefined) s.edit = { ...s.edit, cut };
@@ -139,7 +147,7 @@ export function differences(a, b) {
     const y = b.scenes[i];
     if (x.narration !== y.narration) found.add(i === spoken[0] ? WHAT.first : i === spoken.at(-1) ? WHAT.last : WHAT.words);
     if (x.visual !== y.visual) found.add(WHAT.pictures);
-    if (x.motion !== y.motion || x.still !== y.still) found.add(WHAT.movement);
+    if (x.motion !== y.motion || x.still !== y.still || JSON.stringify(x.guide) !== JSON.stringify(y.guide)) found.add(WHAT.movement);
     if (x.durationSec !== y.durationSec) found.add(WHAT.seconds);
     if ((x.edit?.cut ?? 0) !== (y.edit?.cut ?? 0)) found.add(WHAT.cut);
     if ((x.edit?.sound ?? null) !== (y.edit?.sound ?? null)) found.add(WHAT.sound);
