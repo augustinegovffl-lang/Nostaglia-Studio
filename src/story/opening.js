@@ -1,5 +1,5 @@
 // The first line: does it make somebody stay? Every kind of video is asked other questions about it.
-import { content, howMany, shared } from '../production/words.js';
+import { content, howMany, plain, sentence, shared, wordsIn } from '../production/words.js';
 import { KINDS } from './rules.js';
 
 const GREETS = /^(hi|hey|hello|welcome|today\b|this is (a|the|my) (story|video)|let me |here is |have you ever|did you know|imagine\b|once upon|there (was|once|lived)|one (day|morning|evening|night)\b|meet )/i;
@@ -97,39 +97,78 @@ export const QUESTIONS = {
 QUESTIONS.scenes = QUESTIONS.gaming;
 
 // ---------- Other openings for the same story ----------
-// The shapes an opening can have in each kind of video, for the writer. Only the first line changes, so that two versions of a video can
-// be compared: everything after it stays.
+// The ways to say the same first line, in each kind of video, for the writer. Only the first line changes, so that two versions of a video
+// can be compared: everything after it stays. The ways say nothing about what to tell: asked for "a law that forbids something", the real
+// Gemma thought up a law that the story doesn't have.
 export const SHAPES = {
-  town: ['a law that forbids something everybody does', 'who or what somebody turns into when they do a small everyday thing', 'a chore that has to be done by hand, though nobody ever thinks of it', 'a thing or an animal that has a job or an opinion', 'what happens every time somebody does one small thing'],
-  cartoon: ['somebody gets exactly the job that they are worst at', 'one rule that they will surely break', 'the moment right after it went wrong, told calmly', 'a number that is far too big or far too small'],
-  gaming: ['a half name, because they do not trust their eyes', 'a very short question', 'one small thing that they recognise first', 'two words, and then nothing'],
-  pov: ['a price, a street or a day that only somebody who was there knows', 'what they did every single time', 'the one thing nobody was allowed to do', 'the second right before it happened'],
-  cinematic: ['one object that is where it should not be', 'something that somebody does for the last time', 'something that happens at the same hour every day', 'a door, a light or a letter, and nobody knows who it is from'],
-  custom: ['the strangest moment, without the reason', 'somebody who does the wrong thing at the wrong time', 'one exact number or name that makes people ask why', 'a rule that is about to be broken'],
+  town: ['as a law that everybody keeps', 'as what happens to whoever does it', 'as what every child here learns first', 'as something that visitors never believe', 'in as few words as possible'],
+  cartoon: ['who got which job', 'the one thing that somebody can never resist', 'what somebody should have known before', 'the calm right after the first mistake', 'in as few words as possible'],
+  gaming: ['a half name, because they do not trust their eyes', 'a very short question', 'the one small thing that they recognise first', 'a word, a pause and another word', 'in as few words as possible'],
+  pov: ['with the most exact thing that the story has', 'as what they did every single time', 'as what they did not know yet', 'as the second right before it happened', 'in as few words as possible'],
+  cinematic: ['the one object that matters most', 'what somebody does with it', 'the place, and what is wrong with it', 'what is not the same as on other days', 'in as few words as possible'],
+  custom: ['the strangest thing, without the reason', 'who does it', 'what somebody should have known before', 'the calm right before it goes wrong', 'in as few words as possible'],
 };
 SHAPES.scenes = SHAPES.gaming;
 const TELLS = {
-  town: 'It begins with "In this town," and gives the same rule as now, dead serious, as if it were normal.',
-  gaming: 'The viewer says it out loud to the character in front of them. Six words or fewer. Never a narrator, never a memory.',
+  town: 'Each of them begins with "In this town," and says the same rule as now, dead serious, as if it were normal.',
+  gaming: 'The viewer says each of them out loud to the character in front of them. Six words or fewer. Never a narrator, never a memory.',
 };
 TELLS.scenes = TELLS.gaming;
 
-// The question for whoever writes: Gemma on this Mac, or Claude where somebody switched it on.
+// The question for whoever writes: Gemma on this Mac, or Claude where somebody switched it on. The story comes first, without numbers, and
+// what is wanted comes after it. The other way round, the real Gemma wrote one first line and then the whole story again (4 times of 4).
 export function openingPrompt({ mode, lines, count = 5 }) {
   const { opening, speaks, name } = KINDS[mode];
+  const [first, second, ...rest] = lines.map((l) => String(l.text ?? l).trim());
   return {
     max_tokens: 60 + count * 40, temp: 0.9,
-    system: `You write the first line of short vertical videos of the kind "${name}". People scroll on after a second or two, unless the first line makes them need to know what happens next.
-
-You get a finished story. Write ${count} other first lines for it. Everything after the first line stays exactly as it is, so a new first line has to lead to line 2 and must be true for this story.
-- ${TELLS[mode] ?? 'It starts in the middle of the story. It never greets, never introduces anybody and never explains the reason.'}
+    system: `You write the first line of short vertical videos of the kind "${name}". People scroll on after a second or two, unless the first line makes them need to know what happens next.`,
+    user: `A finished story begins with this line:
+"${first}"
+${second ? `\nAfter it, the story goes on like this:\n${[second, ...rest].map((l) => `- ${l}`).join('\n')}\n` : ''}
+Write ${count} other first lines for this story. Each of them takes the place of "${first}"${second ? `, and right behind it comes "${second}"` : '.'} So it has to be true for this story, with nobody and nothing in it that the story does not have.
+- ${TELLS[mode] ?? 'Each of them starts in the middle of the story. It never greets, never introduces anybody and never explains the reason.'}
 - At most ${Math.floor(opening * speaks)} words, easy to say out loud.
-- Each of them is built in another way: ${SHAPES[mode].join('; ')}.
+- Each says it in another way: ${SHAPES[mode].join('; ')}.
 - Never give away how the story ends. Never use big empty words such as "amazing" or "crazy". No numbers or facts that are not in the story.
 
-Answer with the numbered lines and nothing else.`,
-    user: `The story:\n${lines.map((l, i) => `${i + 1}. ${l.text ?? l}`).join('\n')}`,
+Answer with ${count} lines, numbered 1 to ${count}, and nothing else. Do not write the rest of the story again.`,
   };
 }
 export const readOpenings = (answer, most = 8) => [...new Set([...String(answer ?? '').matchAll(/^[ \t>*#-]*\d+[.):][ \t*]*(.+)$/gm)]
   .map(([, line]) => line.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\*+/g, '').trim().replace(/^"([^"]*)"$/, '$1')).filter((l) => howMany(l) > 0))].slice(0, most);
+
+// Names and numbers that only the last third of a story has. Whoever hears them in the first line knows too much.
+const EXACTLY = /\d+|\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred|thousand)\b/gi;
+const exactly = (text) => {
+  const t = text.replace(/\b(Mrs?|Ms|Dr)\. */g, '');
+  return new Set([...t.matchAll(EXACTLY), ...t.matchAll(/(?<=[\p{L}\p{N},;:'] )(?!I\b)\p{Lu}\p{L}+/gu)].map(([w]) => w.toLowerCase()));
+};
+function onlyLate(lines) {
+  if (lines.length < 6) return new Set();
+  const cut = lines.length - Math.ceil(lines.length / 3);
+  const before = new Set(wordsIn(lines.slice(0, cut).join(' ').toLowerCase()));
+  return new Set([...exactly(lines.slice(cut).join(' '))].filter((w) => !before.has(w)));
+}
+
+// What of the answers really is another first line for this story. The free writer hangs the second line on behind its own, hands back lines
+// that the story already has, and sometimes thinks up another rule for the town. Left out: all of that, and what gives the ending away.
+const SAID_IN_EVERY_TOWN = /\b(town|every(one|body)?|whoever|always|never|law|rule|illegal|against)\b/gi;
+export function realOpenings({ mode, lines }, openings) {
+  const tail = wordsIn(lines[1]);
+  // Only behind the end of a sentence or a comma, so that no sentence loses its own last words.
+  const hung = tail.length > 1 && new RegExp(`(?<=[.!?…,;:]["']?)[^\\p{L}\\p{N}]+${tail.join('[^\\p{L}\\p{N}]+')}[^\\p{L}\\p{N}]*$`, 'iu');
+  const late = onlyLate(lines);
+  const told = lines.map(plain);
+  const copied = (text) => told.includes(text) || (howMany(text) > 3 && told.slice(1).some((l) => ` ${l} `.includes(` ${text} `)));
+  const seen = new Set();
+  return openings.map((o) => (hung && hung.test(o) ? sentence(o.replace(hung, '')) : o)).filter((o) => {
+    const text = plain(o);
+    if (!text || seen.has(text) || copied(text)) return false;
+    seen.add(text);
+    if (wordsIn(o.toLowerCase()).some((w) => late.has(w.replace(/'s$/, '')))) return false;
+    // A town has one rule. A line without a single word of the story is about another one.
+    const about = o.replace(SAID_IN_EVERY_TOWN, ' ');
+    return mode !== 'town' || !/^in this town\b/i.test(o) || shared(about, lines.join(' ').replace(SAID_IN_EVERY_TOWN, ' ')).length > 0;
+  });
+}
