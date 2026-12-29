@@ -20,7 +20,7 @@ import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
 import { advice, finished, helped, history, nameOf, recurring, sameStories, won } from './learning.js';
-import { nextVideo, painted, previewOf, settingsIn } from './making.js';
+import { earlierOf, nextVideo, painted, previewOf, settingsIn } from './making.js';
 import { notDone } from './mend.js';
 import { sentBack, TEAM } from './team.js';
 
@@ -95,9 +95,13 @@ function asksOf(job) {
   const gave = (name) => one('SELECT gave FROM steps WHERE job = ? AND name = ?', job.id, name)?.gave ?? {};
   const project = job.project && store.getProject(job.project);
   const asks = { step: job.step, text: job.note };
-  if (job.step === 'idea-ok') return { ...asks, idea: gave('ideas').idea, ideas: (gave('ideas').ideas ?? []).slice(0, 5).map(({ text }) => text) };
+  if (job.step === 'idea-ok') {
+    const { idea, ideas = [], why } = gave('ideas');
+    const five = ideas.slice(0, 5);
+    return { ...asks, idea, why, ideas: five.map(({ text }) => text), finished: five.filter((i) => i.finished).map(({ text }) => text) };
+  }
   if (!project) return asks;
-  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), script: gave('story').script ?? null, paints: painted(project) };
+  if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project) };
   if (job.step === 'pictures-ok') {
     const pictures = project.scenes.map((s, i) => { const p = currentPicture(project, s); return { id: s.id, n: i + 1, url: urlOf(project.id, p?.file), says: s.narration ?? '', hints: (p?.eyes?.hints ?? []).map((h) => h.text) }; });
     return { ...asks, preview: previewOf(project)?.url ?? null, pictures: pictures.some((p) => p.url) ? pictures : [] }; // the town has none

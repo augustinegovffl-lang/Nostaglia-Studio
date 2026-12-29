@@ -144,12 +144,17 @@ async function readAsViewer(me, project) {
   }));
 }
 // A story that was put aside, with everything that belongs to it, because nothing is painted yet.
-const STAYS = ['id', 'createdAt', 'exports', 'tried'];
+const STAYS = ['id', 'createdAt', 'exports', 'tried', 'before'];
 const without = (p) => Object.fromEntries(Object.entries(p).filter(([name]) => !STAYS.includes(name)));
 function takeBack(p, copy) {
   for (const name of Object.keys(p)) if (!STAYS.includes(name) && !(name in copy)) delete p[name];
   Object.assign(p, copy);
 }
+// A story that a person sent back stays beside the new one, the newest first, so that nothing is lost when the new one is worse.
+const EARLIER = 100; // the number of the first of them, behind those that were written together
+const linesOf = (p) => [...p.scenes, ...(p.later ?? [])].map((s) => s.narration ?? '').filter(Boolean);
+export const earlierOf = ({ before = [] }) => before.map((copy, i) => ({ n: EARLIER + i, earlier: true, title: copy.title, lines: linesOf(copy) }));
+const sameStory = (a, b) => linesOf(a).join('\n') === linesOf(b).join('\n');
 
 // ---------- The steps ----------
 export const research = {
@@ -214,7 +219,7 @@ export const story = {
     const idea = chosen(me);
     const old = store.getProject(me.job.project ?? '');
     // Another idea after one that gave no story: nothing was painted for it yet, so the same video simply gets the new idea.
-    if (old && old.idea !== idea && !old.exports?.length) change(old.id, (p) => { Object.assign(p, { idea, title: inShort(idea), scenes: [] }); delete p.story; delete p.later; });
+    if (old && old.idea !== idea && !old.exports?.length) change(old.id, (p) => { Object.assign(p, { idea, title: inShort(idea), scenes: [] }); delete p.story; delete p.later; delete p.before; });
     else if (!old || old.idea !== idea) {
       // Longer than a test, it is as long as somebody asked for. A test is the beginning of a story of the usual length.
       const { id, title } = newProject({ mode, idea, options: { ...lookIn(idea, mode), ...options }, setup: { ...setup, ...(seconds > TEST_SECONDS && { seconds }) } });
@@ -230,13 +235,19 @@ export const story = {
     };
     let my = me.kept ?? { round: 0, told: [], done: false };
     // Somebody read the other stories as well and took one of them. A person decides, so it is not judged again, and its first line stays.
-    const liked = Number(me.sentBack()?.pick ?? NaN);
-    if (!my.done && store.getProject(id).drafts?.all[liked]) {
-      change(id, (p) => { delete p.later; });
-      await writes({ draft: liked });
+    const sent = me.sentBack();
+    const liked = Number(sent?.pick ?? NaN);
+    const { drafts, before = [] } = store.getProject(id);
+    if (!my.done && (drafts?.all[liked] || before[liked - EARLIER])) {
+      // One from before changes places with the one that is there.
+      if (liked >= EARLIER) change(id, (p) => { const now = without(p); takeBack(p, before[liked - EARLIER]); p.before = before.map((copy, i) => (i === liked - EARLIER ? now : copy)); });
+      else {
+        change(id, (p) => { delete p.later; });
+        await writes({ draft: liked });
+      }
       me.heard();
       my = me.keep({ ...my, done: true, taken: true, opening: { tried: [], took: null } });
-    }
+    } else if (!me.kept && sent && linesOf(store.getProject(id)).length) change(id, (p) => { p.before = [without(p), ...before.filter((copy) => !sameStory(copy, p))].slice(0, 3); });
     const tried = () => store.getProject(id).tried ?? [];
     // As far as Gemma can tell nobody would watch any of them. So it is the best of them, and a person sees what was said about it.
     const takeBest = () => {

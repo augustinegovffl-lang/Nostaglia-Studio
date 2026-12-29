@@ -55,23 +55,29 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
-    'idea-ok': (job, { idea, ideas }) => {
+    // why: what speaks for the first one. finished: those whose story is written already.
+    'idea-ok': (job, { idea, ideas, why = '', finished = [] }) => {
       let pick = idea;
+      const does = () => (finished.includes(pick) ? 'Take this story' : 'Write this story');
+      const box = answers(job, does(), 'Think up other ones', { with: () => ({ pick }) });
+      const choose = (text) => { pick = text; box.querySelector('.primary').textContent = does(); };
       return [
         el('h3', { textContent: 'Which idea shall it make?' }),
-        el('div', { class: 'pick-idea', role: 'radiogroup' }, ideas.map((text) => el('label', {}, [el('input', { type: 'radio', name: `idea-${job.id}`, checked: text === idea, onchange: () => { pick = text; } }), el('span', { textContent: text })]))),
-        hint('The first one is the one that Gemma would rather watch.'), answers(job, 'Write this story', 'Think up other ones', { with: () => ({ pick }) }),
+        el('div', { class: 'pick-idea', role: 'radiogroup' }, ideas.map((text) => el('label', {}, [el('input', { type: 'radio', name: `idea-${job.id}`, checked: text === idea, onchange: () => choose(text) }), el('span', { textContent: text })]))),
+        why ? hint(`The first one: ${why.replace(/^It/, 'it')}`) : null, box,
       ];
     },
-    'story-ok': (job, { lines, others = [], script, paints, text }) => {
+    'story-ok': (job, { lines, others = [], earlier = [], script, paints, text }) => {
       let read = false; // whether somebody looked at the other stories before they say yes to this one
+      const takes = (n) => act(`/jobs/${job.id}`, { what: 'answer', yes: false, pick: n })();
       return [
         el('h3', { textContent: `Is this story good? "${job.title}"` }),
         el('ol', { class: 'story-lines' }, lines.map((l) => el('li', { class: l.later ? 'later' : '' }, [el('p', { textContent: l.says || 'Nobody speaks' }), hint(l.shows)]))),
         lines.some((l) => l.later) ? hint('Only the bright lines are made now. The rest stays written, for when you want the whole video.') : null,
         script?.findings?.length ? el('p', { class: 'warn', textContent: `The script check: ${script.findings.slice(0, 2).join(' ')}` }) : null,
         hint(text), yes(job, paints ? 'Paint the pictures' : 'Show me a preview', { with: () => ({ read }) }),
-        others.length ? otherStories(others, (n) => act(`/jobs/${job.id}`, { what: 'answer', yes: false, pick: n })(), { onRead: () => { read = true; } }) : null,
+        others.length ? otherStories(others, takes, { onRead: () => { read = true; } }) : null,
+        earlier.length ? otherStories(earlier, takes, { says: earlier.length === 1 ? 'The one that you sent back is still here. Read it' : `The ${earlier.length} that you sent back are still here. Read them` }) : null,
         no(job, 'Write it again'),
       ];
     },

@@ -90,6 +90,49 @@ test('a no without another story has three new ones written, and a yes after rea
   await until(asks('pictures-ok'));
   assert.deepEqual((await call('GET', '/autopilot/learned')).stories, { of: 2, same: 1 });
   await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'stop' });
+});
+
+test('a story that somebody sent back stays beside the new one and can be taken again, also a finished one', async () => {
+  const { READY_PLANS } = await import('../src/production/ready.js');
+  const { finishedIdeas } = await import('../src/autopilot/ideas.js');
+  const { readScript } = await import('../src/production/screenwriter.js');
+  await call('PUT', '/autopilot/settings', { mode: 'copilot', makes: ['cartoon'], dollars: 0 });
+  const { stories: start } = await call('GET', '/autopilot/learned');
+  await call('POST', '/autopilot/jobs', { mode: 'cartoon' });
+  let [job] = (await until(asks('idea-ok'))).jobs;
+  const { idea, ideas, why, finished } = job.asks;
+  assert.deepEqual([idea, ideas[0], finished], [finishedIdeas('cartoon')[0].text, idea, [idea]]);
+  assert.match(why, /^Its story is finished already/);
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: true, pick: idea });
+  [job] = (await until(asks('story-ok'))).jobs;
+  const plan = READY_PLANS.find((p) => p.idea === idea);
+  const its = readScript(plan.story, plan.count, plan.shape).lines.map((l) => l.text);
+  const shown = () => job.asks.lines.map((l) => l.says);
+  const before = () => job.asks.earlier.map((o) => o.lines);
+  assert.deepEqual([shown(), job.asks.others, job.asks.earlier], [its, [], []]);
+  // One from before is there at once, so this waits for another question and not for the time between two.
+  const again = async (body) => {
+    const was = JSON.stringify(job.asks);
+    await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'answer', yes: false, ...body });
+    [job] = (await until((now) => asks('story-ok')(now) && JSON.stringify(now.jobs[0].asks) !== was)).jobs;
+  };
+  await again({ words: 'The cat should be braver' });
+  assert.ok(DRAFTS.some((d, n) => lines(n).join() === shown().join()), 'a new one');
+  assert.deepEqual([job.asks.others.length, before()], [2, [its]]);
+  // Two that were sent back, the newest first. Another one of the three is no story that was sent back.
+  await again({ pick: job.asks.others[0].n });
+  const third = shown();
+  assert.deepEqual(before(), [its]);
+  await again({ words: 'Funnier' });
+  const fourth = shown();
+  assert.deepEqual(before(), [third, its]);
+  tools.asked();
+  const { n, title } = job.asks.earlier[1];
+  await again({ pick: n });
+  assert.deepEqual([shown(), job.title, before(), tools.asked()], [its, title, [third, fourth], []], 'word for word as it was, and the one that was there takes its place');
+  assert.equal((await call('GET', `/projects/${job.project}`)).before, undefined, 'the page of a video does not carry them');
+  assert.deepEqual((await call('GET', '/autopilot/learned')).stories, { of: start.of + 1, same: start.same }, 'only the choice among the three says something about Gemma');
+  await call('PUT', `/autopilot/jobs/${job.id}`, { what: 'stop' });
   assert.equal((await call('PUT', '/autopilot/on', { on: false })).code, 200);
 });
 
