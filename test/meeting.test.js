@@ -25,8 +25,9 @@ const { logSize, stepsDone } = await import('../src/local.js');
 const { spansOf } = await import('../public/encounter/memory.js');
 const { inView } = await import('../public/encounter/acting.js');
 const { whereabouts } = await import('../public/encounter/where.js');
+const { fingerprint, sanitizeOptions } = await import('../src/storyboard.js');
+const { mediaDir } = await import('../src/media.js');
 const store = await import('../src/storage.js');
-const { sanitizeOptions } = await import('../src/storyboard.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -90,6 +91,7 @@ test('clothes and paint come out of somebody\'s own words', () => {
   assert.equal(looks.shirt.check[0], '#a3201b');
   assert.equal(meetingOf(hill).looks.car.paint, '#a3201b');
   assert.deepEqual(standIn('a woman in a yellow raincoat with grey hair').cap, null);
+  assert.deepEqual([BILL, 'a girl with a fringe', 'a man with a strand of grey hair', 'a man with a blue cap and ginger hair', 'a boy with curly hair'].map((d) => !!standIn(d).tuft), [true, true, true, false, false]);
 });
 test('only what the stage has is told like this', () => {
   const like = (visual, more = {}) => meetingOf({ ...hill, ...more, scenes: [{ ...hill.scenes[0], visual }] });
@@ -120,6 +122,8 @@ test('every picture is told only what is in it, and Bill has stubble and no bear
     assert.equal(/smooth, clean red paint/.test(words), id !== 'glance', `${id} and the colour of the car`);
   }
   assert.doesNotMatch(paintWords(hill, me, 'know'), /image 2/, 'without a picture of the hero');
+  // His knees are seen over the door, and trousers that nobody names get any colour.
+  assert.match(paintWords(hill, me, 'know'), /Over the door one sees a little of his blue jeans\./);
   // From far away nobody has a nose, or he is painted with a face as large as his door.
   const far = paintWords(hill, me, 'walk');
   assert.match(far, /A small man with red cap worn backwards with a tuft of brown hair sticking out and red plaid shirt sits in it at the wheel/);
@@ -496,7 +500,7 @@ test('from the rough film to eight finished seconds', async () => {
   // The stage draws, and five pictures are painted.
   let run = await work(id, 'paint');
   assert.equal(run.status, 'done', run.error);
-  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 720, 48, 385, false], ['parts', 720, 24, 193, true], ['picture', 720, 1, 5, true], ['painted', 720, 24, 193, true]]);
+  assert.deepEqual(drawn.map((d) => [d.mode, d.width, d.fps, d.frames, !!d.png]), [['picture', 720, 48, 385, true], ['parts', 720, 24, 193, true], ['picture', 720, 1, 5, true], ['painted', 720, 24, 193, true]]);
   assert.deepEqual(drawn[2].times, MOMENTS.map((x) => x.frame / 24));
   // The page lays the paintings onto the stage, each at its own moment, and they can be seen in motion before anything is filmed.
   assert.deepEqual(drawn[3].paintings.map((p) => Math.round(p.at * 24)), [0, 25, 70, 148, 192]);
@@ -665,6 +669,47 @@ test('a picture that lost its view is painted at most three times, and the best 
   assert.equal(comfy.log.length - from, 15);
   const { meeting: m } = await get(id);
   assert.ok(m.pictures.every((p) => p.url && p.moved && p.versions.length === 1), 'they are shown, and the page says that the view may have moved');
+});
+
+test('an update never takes away what was painted, and a better 3D film is used when somebody wants it', () => {
+  const [, newest, before] = /const DIRECTED = '([^']+)';\nconst EARLIER = \['([^']+)'/.exec(fs.readFileSync(new URL('../src/encounter/film.js', import.meta.url), 'utf8'));
+  const project = { ...structuredClone(hill), id: 'painted-before' };
+  const media = mediaDir(project.id);
+  fs.mkdirSync(media, { recursive: true });
+  const file = (name) => { fs.writeFileSync(path.join(media, name), 'x'); return name; };
+  const ids = picturesOf(project).map((p) => p.id);
+  const { looks } = meetingOf(project);
+  assert.ok(looks.someone.tuft);
+  const { tuft, ...someone } = looks.someone;
+  const drawn = (directed) => {
+    // The stage of before knew nothing of a tuft of hair.
+    const key = fingerprint(directed, directed === newest ? looks : { someone, car: looks.car });
+    project.meeting.roughs[key] = { plan: { seconds: 8 }, frames: 193, film: file(`rough-${key}.mp4`), flat: file(`parts-${key}.mkv`), stills: Object.fromEntries(ids.map((id) => [id, file(`rough-${key}-${id}.png`)])) };
+    return key;
+  };
+  const stand = () => { const { missing, better, before: back, rough } = describeMeeting(project); return [missing, better, back, rough?.url.split('rough-')[1].split('.')[0] ?? null]; };
+  project.meeting = { roughs: {}, keys: {} };
+  const old = drawn(before);
+  const painted = (rough, id) => { (project.meeting.keys[id] ??= { versions: [] }).versions.push({ id: `${id}-${rough}`, of: { ...picturesOf(project).find((p) => p.id === id).of, rough }, file: file(`${id}-${rough}.png`) }); };
+  painted(old, 'walk');
+  assert.deepEqual(stand(), [5, null, false, null], 'they were not all painted from the earlier one, so the newer one is drawn');
+  for (const id of ids.filter((x) => x !== 'walk')) painted(old, id);
+  assert.deepEqual(stand(), [0, 'new', false, old], 'all five are still there after the update');
+  assert.throws(() => changeMeeting(structuredClone(hill), { stage: 'before' }), /no earlier/);
+
+  changeMeeting(project, { stage: 'newest' });
+  assert.deepEqual(stand(), [5, null, true, null], 'now a new rough film is to be drawn');
+  const now = drawn(newest);
+  assert.deepEqual(stand(), [5, null, true, now]);
+  changeMeeting(project, { stage: 'before' });
+  assert.deepEqual(stand(), [0, 'new', false, old], 'and the earlier ones can come back');
+  for (const id of ids) painted(now, id);
+  assert.deepEqual(stand(), [0, 'painted', false, old], 'now there are two sets');
+  delete project.meeting.stage;
+  assert.deepEqual(stand(), [0, null, true, now], 'who never chose sees what is newest');
+
+  project.uses[0].description = 'blue cap, brown hair, white shirt';
+  assert.deepEqual(stand(), [5, null, false, null], 'pictures of somebody who looked different are not his');
 });
 
 test('nonsense is refused', async () => {

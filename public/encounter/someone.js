@@ -264,7 +264,7 @@ export class Someone {
     const cap = new THREE.Group();
     // Its edge goes up in front, so that the hair and the brows have room below it, also when they go up.
     cap.position.set(0, this.look.knitted ? 0.132 : 0.124, this.look.knitted ? 0.014 : 0.006);
-    cap.rotation.x = this.look.knitted ? 0.17 : 0.16;
+    cap.rotation.x = this.look.knitted ? 0.17 : 0.2;
     head.add(cap);
     if (this.look.cap && this.look.knitted) {
       // Wool: higher than a cap with a peak, ribs all around, and a rolled edge.
@@ -295,12 +295,17 @@ export class Someone {
       const brim = put(shade, felt, [0, way > 0 ? -0.012 : 0.004, way * 0.16], cap, [1, 1, 0.92]);
       brim.rotation.set(0, way > 0 ? -Math.PI / 2 : Math.PI / 2, way > 0 ? -0.1 : -0.32, 'YXZ'); // a little down, away from the head
     }
-    for (const [x, y, long, thick, turn] of [[-0.052, 0.112, 0.1, 0.013, 0.3], [-0.034, 0.115, 0.118, 0.015, 0.12], [-0.014, 0.117, 0.122, 0.015, -0.02], [0.006, 0.117, 0.11, 0.014, -0.2], [0.024, 0.114, 0.09, 0.012, -0.4], [0.04, 0.11, 0.07, 0.01, -0.6]]) {
-      const way = (u) => V(x + (0.012 + 0.058 * u) * u * (long / 0.1), y + 0.02 * Math.sin(u * 2.9) - 0.034 * u * u * (long / 0.1), -0.158 - 0.034 * Math.sin(u * 2.2) + 0.006 * u);
+    // A tuft that comes out in the middle, below the edge, and ends above the brows also when they go up. Hair that lies over a brow makes one
+    // dark shape with it, and the picture model then paints two brows and no hair, or the other way round.
+    for (const [x, long, thick, lean] of !this.look.tuft ? [] : [[-0.027, 0.034, 0.0095, 0.08], [-0.0165, 0.048, 0.0125, 0.16], [-0.004, 0.053, 0.013, 0.2], [0.0075, 0.041, 0.0115, 0.26], [0.0165, 0.027, 0.0085, 0.3]]) {
+      const way = (u) => {
+        const [a, b] = [x + long * lean * u ** 1.6, 0.144 - long * u ** 1.3];
+        return V(a, b, faceAt(a, Math.min(b, 0.13)) - 0.004 - 0.021 * Math.sin(2.4 * u));
+      };
       const lock = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([0, 0.25, 0.5, 0.75, 1].map(way)), 16, thick, 10);
       const p = lock.attributes.position;
       for (let r = 0; r <= 16; r += 1) {
-        const f = (1 - (r / 16) ** 1.7) * 0.98 + 0.02; // thinner towards its end
+        const f = (1 - (r / 16) ** 1.9) * 0.97 + 0.03; // thinner towards its end
         const mid = V();
         for (let q = 0; q < 10; q += 1) mid.add(V().fromBufferAttribute(p, r * 11 + q));
         mid.multiplyScalar(0.1);
@@ -310,7 +315,7 @@ export class Someone {
         }
       }
       lock.computeVertexNormals();
-      put(lock, hair, [0, 0, 0], head);
+      put(lock, hair, [0, 0, 0], head).name = 'tuft';
     }
 
     // ---------- Arms and legs ----------

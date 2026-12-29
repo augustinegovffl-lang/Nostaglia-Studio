@@ -8,7 +8,7 @@ import { direct, memoryAt, BEATS } from '../public/encounter/memory.js';
 import { actOut, inView } from '../public/encounter/acting.js';
 import { whereabouts, carAt } from '../public/encounter/where.js';
 import { planWalk } from '../public/encounter/walk.js';
-import { Group, ShaderChunk } from '../public/vendor/three/three.module.js';
+import { Group, Matrix4, ShaderChunk, Vector3 } from '../public/vendor/three/three.module.js';
 import { softer } from '../public/encounter/shadows.js';
 import { meetingOf, opening, whole } from '../src/encounter/story.js';
 
@@ -155,6 +155,35 @@ test('the steering wheel is a part of its own, so that brown painted seats don\'
   assert.ok(uses.size <= 16, `the flat film has 16 numbers for the car, and ${uses.size} are needed`);
   const [wheel] = [...uses.values()].filter((all) => all.some((m) => m.geometry.type === 'TorusGeometry' && m.geometry.parameters.radius === 0.175));
   assert.equal(wheel.length, 5, 'the rim, three spokes and the middle');
+});
+
+test('the hair under a cap leaves both brows free, whatever he feels, or the picture model takes one for the other', async () => {
+  // The stage paints cloth and skin on canvases. Here nobody looks at them.
+  const pixels = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+  const brush = new Proxy({}, { get: (_, k) => (k === 'getImageData' ? (x, y, w, h) => pixels(w, h) : k === 'createImageData' ? pixels : () => brush), set: () => true });
+  globalThis.document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => brush }) };
+  const { loadHands } = await import('../public/encounter/hand.js');
+  const { Someone, MOODS } = await import('../public/encounter/someone.js');
+  const { fetch } = globalThis;
+  globalThis.fetch = async (url) => { const b = fs.readFileSync(new URL(`../public${url}`, import.meta.url)); return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; };
+  await loadHands().finally(() => { globalThis.fetch = fetch; });
+  const plain = new Someone(new Group());
+  plain.head.traverse((mesh) => assert.notEqual(mesh.name, 'tuft', 'nobody has one who was not said to have one'));
+  for (const look of [{ tuft: true, capBack: true }, { tuft: true, knitted: true }]) {
+    const he = new Someone(new Group(), look);
+    const point = new Vector3();
+    for (const [mood, face] of Object.entries(MOODS)) {
+      he.set({ face });
+      const onHead = (mesh) => { const m = new Matrix4().copy(he.head.matrixWorld).invert().multiply(mesh.matrixWorld); const p = mesh.geometry.attributes.position; return Array.from({ length: p.count }, (_, i) => point.fromBufferAttribute(p, i).applyMatrix4(m).toArray()); };
+      const tuft = [];
+      he.head.traverse((mesh) => { if (mesh.name === 'tuft') tuft.push(...onHead(mesh)); });
+      assert.ok(tuft.length > 100, 'there is some');
+      for (const { brow } of he.eyes) {
+        const near = Math.min(...onHead(brow).map(([x, y]) => Math.min(...tuft.map((t) => Math.hypot(t[0] - x, t[1] - y)))));
+        assert.ok(near > 0.002, `${mood}: only ${(near * 1000).toFixed(1)} mm between hair and brow`);
+      }
+    }
+  }
 });
 
 test('the page knows how little the server trusts a meadow, so that it can trust far hills fully', () => {

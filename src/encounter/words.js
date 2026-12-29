@@ -52,6 +52,11 @@ function heroWords(project, me, image, does) {
     does,
   ].filter(Boolean).join(' ');
 }
+// What is seen of his trousers over the door. When nobody named them, one picture out of three gave him brown ones instead of blue.
+const trousers = (me) => {
+  const said = (me.words ?? '').split(/[.,;]|\sand\s|\swith\s/).map((t) => t.trim().replace(/^(an?|the|his|her|in|wears|wearing)\s+/i, '')).find((t) => /\b(jeans|trousers|pants|overalls|dungarees)$/i.test(t) && t.split(/\s+/).length < 5);
+  return said ? ` Over the door one sees a little of ${me.his} ${said}.` : '';
+};
 const LAYOUT = 'Image 1 is a rough 3D layout of a film frame, seen through the eyes of somebody who is there. Keep its camera, the place and the size of everything in it, and paint it as a real photograph with real materials, sharp and full of fine detail.';
 // No word about the sun. "The sun itself stays outside the picture, far to the right" put it there, as a yellow disc on the hill, and in no
 // other picture. The clouds are named, or they go.
@@ -102,7 +107,7 @@ export function paintWords(project, me, id, { shown = false, note = '' } = {}) {
   const wish = asSentence(wishFor(id, note, me.name));
   const one = `There is one character and one ${me.kind} in the picture.`;
   const words = {
-    know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.`), paintOf(me), LAND, EVENING, one, wish, drop, CLEAN],
+    know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.${trousers(me)}`), paintOf(me), LAND, EVENING, one, wish, drop, CLEAN],
     ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door. ${capital(me.his)} head is lowered and ${me.his} tired, sad eyes look down at the steering wheel. ${capital(me.he)} hasn't noticed anybody yet.`), paintOf(me),
       `In front, at the bottom right, the viewer's own right hand comes up, half open, as if to ask something: ${HAND}, each finger as in image 1, with the cuff of a dark olive canvas jacket.`, LAND, EVENING, `There is one character, one ${me.kind} and one hand of the viewer in the picture.`, wish, drop, CLEAN],
     see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paintOf(me), `${WINDSCREEN} A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
