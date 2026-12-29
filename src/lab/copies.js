@@ -16,7 +16,9 @@ export function copyOf(base, { title, change = {}, lab = null }) {
   for (const key of ['review', 'verdict', 'notice', 'waiting', 'approved', 'wishes']) delete copy[key];
   Object.assign(copy, { id, title: String(title).slice(0, 80), from: 'lab', lab, exports: [], createdAt: new Date().toISOString() });
   copyFolder(mediaDir(base.id), mediaDir(id));
-  copyFolder(path.join(store.projectDir(base.id), 'episode'), path.join(store.projectDir(id), 'episode'));
+  // The lines that a voice from ElevenLabs has said come along as well. Otherwise every version would say all of them again, a little
+  // differently each time, and more would be different than the one thing.
+  for (const folder of ['episode', 'voice']) copyFolder(path.join(store.projectDir(base.id), folder), path.join(store.projectDir(id), folder));
   // A scene that somebody kept shows its picture and its clip also when the words changed since then. In the copy that has to stay so.
   for (const [i, s] of base.scenes.entries()) for (const [kind, now] of [['picture', currentPicture], ['clip', currentClip]]) {
     const file = now(base, s)?.file;

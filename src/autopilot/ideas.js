@@ -12,7 +12,7 @@ import { RULES } from '../stories.js';
 
 export const OWN_IDEAS = {
   cartoon: [
-    'A snail enters a race because the prize is a house, and he already carries one on his back.',
+    'A hedgehog starts his first day in a balloon shop, and he really needs this job.',
     'A night guard in a toy shop has to keep the toys quiet, because the owner sleeps right upstairs.',
     'A lighthouse has hired a moth as its new keeper, and the lamp is all he can think about.',
     'A scarecrow is so lonely that he starts to pay the crows to stay.',

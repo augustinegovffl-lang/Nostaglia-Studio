@@ -2,7 +2,7 @@
 // sent as it is, or throws an error with a sentence for the page. Where there is nothing under an address it gives undefined.
 import { listModes, MODES, saveUsual } from '../modes.js';
 import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
-import { chooseVersion, describeExperiment, describeLab, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
+import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
 import * as store from '../storage.js';
 import { LOOKS } from '../storyboard.js';
 import { all, isThere, one } from './db.js';
@@ -67,7 +67,7 @@ export async function autopilotRoute(m, [a, b], query, read) {
 // What stands after /api/lab.
 export async function labRoute(m, [a, b], query, read) {
   if (!a && m === 'GET') {
-    return { ...describeLab(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
+    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), looks: (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })) })), voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
   }
   if (a === 'variables' && m === 'GET') {
     const base = query.get('base') && store.getProject(query.get('base'));

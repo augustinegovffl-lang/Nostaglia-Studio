@@ -117,10 +117,23 @@ test('what was counted sends a story back, an impression does not', () => {
   assert.match(whyNotStory({ ...whole, scenes: whole.scenes.map((s) => ({ ...s, narration: 'Otto runs.' })) })[0], /^Only 16 words for 27 seconds/);
   assert.deepEqual(whyNotStory(whole, { short: true, faults: ['No plot.'] }), ['No plot.']);
   assert.deepEqual(whyNotStory({ ...whole, scenes: [] }), ['Nothing was written.']);
-  const later = { ...structuredClone(whole), scenes: whole.scenes.map((x) => ({ ...x, durationSec: 4 })) };
+  // A quick video is cut to the voice, so a test of eight seconds has as many scenes as somebody can tell in that time.
+  const later = structuredClone(whole);
+  const say = (words) => { for (const s of later.scenes) Object.assign(s, { narration: Array(words).fill('word').join(' '), durationSec: 4 }); };
+  say(6);
+  onlyBeginning(later, 8);
+  assert.equal(later.scenes.length, 3);
+  putRestBack(later);
+  say(11);
   onlyBeginning(later, 8);
   assert.equal(later.scenes.length, 2);
   putRestBack(later);
+  const calm = { ...later, options: { ...later.options, pace: 'calm' } };
+  onlyBeginning(calm, 8);
+  assert.equal(calm.scenes.length, 2, 'where the pictures lead, their length counts');
+  const short = { ...later, scenes: later.scenes.slice(0, 2) };
+  onlyBeginning(short, 8);
+  assert.deepEqual([short.scenes.length, short.later], [2, undefined], 'a story that is not longer stays whole');
   assert.deepEqual(later.scenes.map((s) => s.id), whole.scenes.map((s) => s.id));
   assert.throws(() => putRestBack(later), /whole already/);
 });

@@ -28,6 +28,7 @@ const { chooseVersion, describeExperiment, describeLab, nextExperiment, showChoi
 const { decide, pairsOf, trustIn, votesOf } = await import('../src/lab/compare.js');
 const { copyOf } = await import('../src/lab/copies.js');
 const { choicesFor, differences, VARIABLES } = await import('../src/lab/variables.js');
+const { howMany } = await import('../src/production/words.js');
 pretend({ free: 500 * 2 ** 30, plugged: true, pressure: 'normal' });
 test.after(() => comfy.close());
 const over = async (job) => { for (;;) { const j = one('SELECT * FROM jobs WHERE id = ?', job); if (['done', 'failed', 'stopped', 'paused', 'asking'].includes(j.state)) { await quiet(); return j; } await new Promise((r) => { setTimeout(r, 20); }); } };
@@ -45,7 +46,13 @@ test('three beginnings for one story: everything else is made once, and only the
   const [a, b, c] = rows.map((v) => getProject(v.project));
   assert.deepEqual([a, b, c].map((p) => p.scenes.length), [2, 2, 2]);
   assert.equal(a.scenes[0].narration, LINES[0]);
-  assert.ok(OPENINGS.includes(b.scenes[0].narration) && OPENINGS.includes(c.scenes[0].narration));
+  assert.equal(b.scenes[0].narration, OPENINGS[1], 'the only one that can be said in the longest clip there is');
+  assert.ok(OPENINGS.includes(c.scenes[0].narration));
+  // All three show the same clip, so it is long enough for the longest line, and the other one is as long as it was.
+  const [need, clip] = [Math.max(...[a, b, c].map((p) => howMany(p.scenes[0].narration))) / howMany(LINES[0]), a.scenes[0].durationSec];
+  const { seconds } = a.media[a.scenes[0].id].speech;
+  assert.ok(need > 1.2 && clip >= seconds * need && clip > a.scenes[1].durationSec, JSON.stringify([need, clip, seconds, a.scenes[1].durationSec]));
+  assert.deepEqual([b, c].map((p) => p.scenes[0].durationSec), [clip, clip]);
   assert.deepEqual([differences(a, b), differences(a, c), rows[1].change.differs], [['the first line'], ['the first line'], ['the first line']]);
   // One sheet or picture for each thing and two clips, for all three together.
   assert.equal(jobs().filter((k) => k === 'clip').length, 2);
@@ -153,6 +160,32 @@ test('what differs clearly gives a vote, small differences give none, and a draw
   assert.ok(seen.every((p) => p.length === 3 && new Set(p.map((x) => [...x].sort().join())).size === 3));
   const front = seen.flat().filter((p) => p[0] === 'a').length;
   assert.ok(front > 150 && front < 250, `${front} of 400`);
+});
+
+test('the story of the first experiment passes every check, and each of its three first lines can begin it', async () => {
+  const { FIRST, openingsFor } = await import('../src/lab/first.js');
+  const { newProject } = await import('../src/autopilot/making.js');
+  const { planVideo } = await import('../src/production/produce.js');
+  const { readyPlan, readyWriter } = await import('../src/production/ready.js');
+  const { checkScript, outOf, points, rankOpenings } = await import('../src/story/index.js');
+  const { writerBrief } = await import('../src/modes.js');
+  const { options, setup } = newProject({ mode: FIRST.mode, idea: FIRST.idea, options: { look: FIRST.look } });
+  assert.equal(options.look, 'film3d');
+  const plan = readyPlan(FIRST.idea, 8);
+  const { scenes, found } = await planVideo({ idea: FIRST.idea, count: 8, options, brief: writerBrief(setup, options, []), shape: plan.shape }, { ask: readyWriter(plan) });
+  assert.deepEqual([scenes.length, found], [8, []]);
+  // Nothing that is remembered from an earlier scene gets into a picture where it is not, and no sentence is cut off.
+  assert.ok(scenes.every((s) => s.plan.things.every((t) => t.where.length < 80)));
+  assert.doesNotMatch(scenes.slice(3).map((s) => s.visual).join(' '), /queue/);
+  const script = { mode: 'cartoon', lines: scenes.map((s) => s.narration), seconds: 30 };
+  const check = checkScript(script);
+  assert.deepEqual([check.stop, check.findings, points(check)], [false, [], outOf(check)]);
+  const others = openingsFor({ idea: FIRST.idea, first: script.lines[0] });
+  const ranked = rankOpenings(script, others);
+  assert.deepEqual([ranked.length, ranked.map((o) => o.missing).flat()], [FIRST.many, []]);
+  // Whichever of them it begins with, the other two are left to try. No other story has any.
+  assert.deepEqual(openingsFor({ idea: FIRST.idea, first: others[1] }), [script.lines[0], others[0]]);
+  assert.deepEqual([openingsFor({ idea: FIRST.idea, first: 'Another line.' }), openingsFor({ idea: 'A cat', first: script.lines[0] })], [null, null]);
 });
 
 test('by itself it tries out the weakest part of a video that nobody has tried anything with', async () => {

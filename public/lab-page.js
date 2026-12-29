@@ -4,8 +4,6 @@ import { el } from './dom.js';
 import { badge, button, creditsFor, hint, many, part, together, track, voiceChips, voiceWords, when } from './pilot-parts.js';
 
 const NONE = 'none';
-// The first one to try, prepared so that one press is enough.
-const FIRST = { mode: 'cartoon', variable: 'hook', many: 3, idea: 'A snail enters a race because the prize is a house, and he already carries one on his back.' };
 const STATE = { making: 'Being made', asking: 'Waits for you', paused: 'Paused', failed: 'Did not work', stopped: 'Stopped' };
 
 // api(url, { method, body }): asks the server. open(project): shows a video in the app. at: the experiment to show first.
@@ -78,13 +76,18 @@ export function labWindow(box, { api, open, pilot, at = null }) {
     ])))] : []),
     agreement.of ? hint(`You and the app chose the same version in ${agreement.same} of ${many(agreement.of, 'experiment')}.${trust.length ? ` Its reasons count as much as they were right: ${trust.slice(0, 4).map((t) => `${t.aspect.toLowerCase()} ${t.same ?? ''}${t.same !== undefined ? ` of ${t.of}` : ''}`.trim()).join(', ')}.` : ''}`) : null,
   ]);
-  const start = part({ class: 'lab-first' }, (none, voice, seconds) => (none ? [
-    el('div', {}, [
-      el('h3', { textContent: 'The first experiment is ready' }), hint('One snail story for a cartoon, three different first lines, 8 seconds each. The pictures and clips are made once and are the same in all three, so you only judge the beginning.'),
-      hint(voiceWords(voice, FIRST.mode, voice.ready, creditsFor(seconds, FIRST.many))),
-    ]),
-    el('div', { class: 'stack' }, voice.ready ? [button(`Make it with ${voice.names[FIRST.mode]}`, begin({ ...FIRST, voice: true }), { class: 'primary big' }), button('With the free voice', begin(FIRST), { class: 'quiet' })] : [button('Make it', begin(FIRST), { class: 'primary big' })]),
-  ] : null));
+  // One press is enough for the first one: its story and its three first lines came with the app, see src/lab/first.js.
+  const start = part({ class: 'lab-first' }, (first, voice) => {
+    if (!first) return null;
+    const { title, about, minutes, letters, ...wants } = first;
+    return [
+      el('div', {}, [
+        el('h3', { textContent: title }), hint(about),
+        hint(`${voiceWords(voice, wants.mode, voice.ready, Math.ceil(letters / 50) * 50)}${minutes ? ` This Mac needs about ${many(minutes, 'minute')} for it.` : ''}`),
+      ]),
+      el('div', { class: 'stack' }, voice.ready ? [button(`Make it with ${voice.names[wants.mode]}`, begin({ ...wants, voice: true }), { class: 'primary big' }), button('With the free voice', begin(wants), { class: 'quiet' })] : [button('Make it', begin(wants), { class: 'primary big' })]),
+    ];
+  });
 
   // ---------- One experiment ----------
   const one = part({ class: 'lab-one' }, (now) => {
@@ -142,7 +145,7 @@ export function labWindow(box, { api, open, pilot, at = null }) {
     one.show(shown ? x : null);
     for (const p of [start, fresh, list]) p.node.hidden = !!shown;
     if (shown) return;
-    start.show(!data.experiments.length, plan(), data.seconds);
+    start.show(data.experiments.length ? null : data.first, plan());
     fresh.show({ with: form.with, mode: form.mode, base: form.base, variable: form.variable, many: form.many, voice: form.voice }, variables, data.kinds, videos ?? [], data.most, data.seconds, plan(), data.claude);
     list.show(data.experiments.map(({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job }) => ({ id, title, at: made, state, mine, minesLetter, picked, pickedLetter, job: job && { error: job.error } })), data.agreement, data.trust);
   }

@@ -126,7 +126,9 @@ Counted on 39 scenes of three older videos whose mistakes are known, with what t
 
 ## The AI Lab
 
-**AI Lab** at the top makes two or three versions of the same few seconds in which exactly one thing is different: the first line, the voice, how it is said, the cutting, the sounds, the camera, the length of a scene, the style, how a character stays the same, or the ending. What is the same in all of them is made only once. Take a new idea, or one of your videos, which stays as it is.
+**AI Lab** at the top makes two or three versions of the same few seconds in which exactly one thing is different: the first line, the voice, how it is said, the cutting, the sounds, the camera, the length of a scene (where nobody speaks), the style, how a character stays the same, or the ending. What is the same in all of them is made only once. Take a new idea, or one of your videos, which stays as it is.
+
+The first experiment is ready when you open the Lab for the first time, and one press makes it: a small story about a lonely scarecrow with three different first lines. The story came with the app, so nothing has to be written.
 
 You watch the versions and choose first. Only then the app shows which one it would take and why. When you two don't agree, its reasons count less the next time. The version you like can be put among your videos.
 
@@ -321,7 +323,7 @@ src/autopilot/       The Autopilot. engine.js: jobs with saved steps, tries and 
                      worked, and what you said. team.js: the 13 roles. routes.js: what the page can ask for. audience.js: arithmetic for
                      learning from real viewers one day, switched off
 src/inspect/         The report of a finished video: 32 checks (catalogue.js), what is measured and asked, and the points (score.js)
-src/lab/             The AI Lab: what can be varied, the copies, and how versions are compared
+src/lab/             The AI Lab: what can be varied, the copies, how versions are compared, and the first experiment
 src/record.js        Everything that was made and said, searchable, and what is learned from it by counting
 src/eyes.js          Gemma's hints: what it is asked, and how its answers are compared with the plan (scripts/look_closely.py)
 src/living.js        Which words are people and which are animals, for the clean pictures and for Gemma's hints

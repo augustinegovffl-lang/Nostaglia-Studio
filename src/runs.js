@@ -837,12 +837,13 @@ async function actLines(run, project) {
   }
 }
 
-// A planned scene is as long as its line needs, so the picture never waits for the voice. Clips that are finished stay as they are.
+// A planned scene is as long as its line needs, so the picture never waits for the voice. Clips that are finished stay as they are. room: in
+// the AI Lab another version of this line may take longer, see lab/variables.js.
 function followVoice(p, spoken) {
   const { each } = p.setup ? planShots(p.setup, p.options) : {};
   for (const scene of p.scenes) {
     const { seconds } = (scene.plan && spoken.some((s) => s.id === scene.id) && !currentClip(p, scene) && currentSpeech(p, scene)) || {};
-    if (seconds) scene.durationSec = lengthFor(seconds, { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
+    if (seconds) scene.durationSec = lengthFor(seconds * (p.lab?.room?.[scene.id] ?? 1), { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
   }
 }
 
@@ -1559,6 +1560,8 @@ function estimatePictures(run, many) {
 const inMinutes = (seconds) => (Number.isFinite(seconds) ? Math.max(1, Math.round(seconds / 60)) : null);
 // How long the pictures take that the film still needs, in minutes, for the page.
 export const paintMinutes = (project) => inMinutes(unpainted(project).length * usual('picture'));
+// How long so many pictures and seconds of clips take, for something that isn't there yet.
+export const roughMinutes = ({ pictures, seconds, quality }) => inMinutes(pictures * usual('picture') + seconds * usualClip(quality));
 // How long the next part takes when nothing goes wrong, in minutes, for the page. Null before the first clip on this Mac.
 export function takeMinutes(project) {
   const clip = 5 * usualClip(bestSize()) + AFTER_CLIP;

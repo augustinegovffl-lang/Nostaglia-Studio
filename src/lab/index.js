@@ -2,7 +2,8 @@
 // each other. Everything stays on this Mac.
 //
 //   research, ideas, story   like every video, or left out when a finished video is taken
-//   shared     what is the same in all versions is made once
+//   shared     what is the same in all versions is made once. The other first lines are written before that, so that the clips are long enough
+//              for the longest of them
 //   versions   the copies, each with its one change
 //   make       what the change needs is made again
 //   look       every version is inspected on its own
@@ -22,18 +23,21 @@ import { CHECKS } from '../inspect/catalogue.js';
 import { inspectionOf, inspectVideo, inWords } from '../inspect/index.js';
 import { BANDS } from '../inspect/score.js';
 import { writerModelDir } from '../local.js';
-import { currentPicture } from '../media.js';
-import { modeOf, MODES } from '../modes.js';
-import { list } from '../production/words.js';
+import { currentClip, currentPicture, currentSpeech } from '../media.js';
+import { modeOf, MODES, startIn } from '../modes.js';
+import { lengthFor } from '../production/editor.js';
+import { howMany, list } from '../production/words.js';
 import { modeIn } from '../record.js';
 import * as store from '../storage.js';
-import { isFilm, isStage } from '../storyboard.js';
+import { roughMinutes } from '../runs.js';
+import { isFilm, isStage, LIMITS, sanitizeOptions } from '../storyboard.js';
 import { openingPrompt, rankOpenings, readOpenings } from '../story/index.js';
 import { isEleven, kindOf, nameOf, spareVoice, VOICED, voiceChoices, voiceNow } from '../voices.js';
 import { withWriter } from '../writer.js';
 import { aspectName, BY_WORDS, decide, pairsOf, trustIn, votesOf, wordsVote } from './compare.js';
 import { copyOf } from './copies.js';
-import { choicesFor, differences, VARIABLES, whyNotVary } from './variables.js';
+import { FIRST, openingsFor } from './first.js';
+import { choicesFor, differences, roomFor, VARIABLES, whyNotVary } from './variables.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -54,11 +58,19 @@ async function around(project, mode, wants) {
   const can = (paid ? (VOICED[kind] ?? VOICED.custom).fits.map((name) => voices.find((v) => isEleven(v.name) && v.label.startsWith(`${name},`))).filter(Boolean) : voices.filter((v) => !isEleven(v.name))).map(asVoice);
   const now = project ? voiceNow(project) : null;
   const speaks = can.find((v) => v.voice === now) ?? (now && (paid || !isEleven(now)) ? { name: nameOf(now), voice: now } : can.find((v) => v.voice === spare));
-  return { gemma: !!writerModelDir(), acts: paid && (project ? isEleven(now) : true), voices: [speaks, ...can.filter((v) => v !== speaks)].filter(Boolean), looks: modeOf(mode)?.looks ?? [] };
+  return { gemma: !!writerModelDir() || !!openingsFor(project ? { idea: project.idea, first: spokenIn(project)[0]?.narration } : wants), acts: paid && (project ? isEleven(now) : true), voices: [speaks, ...can.filter((v) => v !== speaks)].filter(Boolean), looks: modeOf(mode)?.looks ?? [] };
 }
 export async function variablesFor({ mode, project = null, voice = false }) {
   const more = await around(project, mode, { voice });
   return Object.entries(VARIABLES).map(([id, { name, about, part }]) => ({ id, name, about, part, not: whyNotVary(id, project, more) }));
+}
+
+// The one that comes finished with the app, for the page. minutes: about how long this Mac takes, or null before its first picture and clip.
+export function firstExperiment() {
+  const { needs, ...first } = FIRST;
+  const { quality } = sanitizeOptions(startIn({ mode: first.mode, options: { look: first.look } }).options);
+  const minutes = roughMinutes({ ...needs, quality });
+  return { ...first, minutes: minutes && minutes + 5 }; // the voice, joining three videos and looking at them
 }
 
 // ---------- Starting one ----------
@@ -87,6 +99,21 @@ const short = (text) => (text.length > 60 ? `${text.slice(0, 57)}...` : text);
 const given = (me) => !!me.job.wants.base;
 const unlessGiven = (step) => ({ ...step, skip: (me) => given(me) || !!step.skip?.(me) });
 const drawn = (project) => isFilm(project.options) || isStage(project.options);
+const spokenIn = (project) => project.scenes.filter((s) => s.narration?.trim());
+
+const WORDS = 2.6; // a second, for a voice that hasn't said the line yet
+const AIR = 0.35;
+// The clips are filmed long enough for the longest version, or its picture would stand still while the voice goes on. Where somebody knows
+// already how long the voice takes, runs.js counts with the seconds. This is for all others.
+function makeRoom(p, room) {
+  for (const s of p.scenes) if (room[s.id] > 1 && !drawn(p) && !currentClip(p, s)) s.durationSec = Math.max(s.durationSec, lengthFor(howMany(s.narration) * room[s.id] / WORDS, { most: LIMITS.maxDuration }));
+}
+// How many words the scene of this line has time for: until its clip is over, or as long as a clip can be.
+function timeFor(project, scene) {
+  if (drawn(project)) return Infinity;
+  const said = currentSpeech(project, scene)?.seconds;
+  return ((currentClip(project, scene) ? scene.durationSec : LIMITS.maxDuration) - AIR) * (said ? howMany(scene.narration) / said : WORDS);
+}
 
 const shared = {
   id: 'shared', name: 'Make what stays the same', says: 'Making what is the same in every version',
@@ -95,19 +122,29 @@ const shared = {
     // A video of somebody's own is copied first, so that nothing in it is touched.
     if (wants.base && !me.job.project) me.set({ project: copyOf(store.getProject(wants.base) ?? (() => { throw me.final('The video for this experiment is not there any more.'); })(), { title: 'What the versions have in common', lab: { experiment: me.job.experiment } }).id });
     const { id } = projectOf(me);
-    store.saveProject({ ...projectOf(me), from: 'lab', lab: { experiment: me.job.experiment } });
-    const { shares } = VARIABLES[mine(me).variable];
+    const x = mine(me);
+    const { shares, writes } = VARIABLES[x.variable];
+    // What can't be compared in this story is said before anything is painted, and not after an hour.
+    const why = whyNotVary(x.variable, projectOf(me), await around(projectOf(me), modeIn(projectOf(me)), wants));
+    if (why) throw me.final(why);
+    const { lines } = me.kept ?? me.keep({ lines: writes ? await writeLines(me, projectOf(me), writes) : [] });
+    if (writes && !lines.length) throw me.final('Gemma did not write another line that could be used. Start it once more.');
+    const ours = projectOf(me);
+    const room = roomFor(x.variable, ours, lines.slice(0, x.wants.many - 1));
+    makeRoom(ours, room);
+    store.saveProject({ ...ours, from: 'lab', lab: { experiment: x.id, room } });
     if (shares && !drawn(projectOf(me))) {
       if (projectOf(me).scenes.some((s) => !currentPicture(projectOf(me), s))) await me.run(id, { kind: 'pictures' });
       // A mistake in here would be in every version.
       await mend(id, me, { see: seePictures(id, me), most: Math.min(2, wants.tries ?? 2), job: me.job.id, aside: false });
     }
     if (shares === 'film') await me.run(id, { kind: 'video' });
-    return { shares };
+    return { shares, lines };
   },
 };
 
-// Other first or last lines, by Gemma. The best ones on paper take part, and the one that is there now is always version A.
+// Other first or last lines, by Gemma, or the ones that came with the first experiment. The best ones on paper take part, and the one that is
+// there now is always version A. Lines that the scene has no time for only come when there are no others.
 const ENDINGS = (lines, count) => ({
   max_tokens: 60 + count * 40, temp: 0.9,
   system: `You write the last line of very short stories. You get a finished story. Write ${count} other last lines for it. Everything before the last line stays exactly as it is.
@@ -119,15 +156,18 @@ Answer with the numbered lines and nothing else.`,
   user: `The story:\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}`,
 });
 async function writeLines(me, project, what) {
-  const lines = project.scenes.map((s) => s.narration).filter((t) => t?.trim());
-  const whole = [...lines, ...(project.later ?? []).map((s) => s.narration).filter((t) => t?.trim())];
+  const scenes = spokenIn(project);
+  const ready = what === 'openings' && openingsFor({ idea: project.idea, first: scenes[0].narration });
+  if (ready) return ready;
+  const most = timeFor(project, what === 'openings' ? scenes[0] : scenes.at(-1));
+  const fitting = (texts) => [...texts.filter((t) => howMany(t) <= most), ...texts.filter((t) => howMany(t) > most)];
+  const whole = [...scenes, ...(project.later ?? [])].map((s) => s.narration).filter((t) => t?.trim());
   const script = { mode: modeIn(project), lines: whole, seconds: project.scenes.reduce((n, s) => n + s.durationSec, 0) + (project.later ?? []).reduce((n, s) => n + s.durationSec, 0) };
   return me.think(what === 'openings' ? 'Writing other first lines' : 'Writing other last lines', (run) => withWriter((stop) => { run.kill = stop; }, async (free) => {
     const written = readOpenings(await free.ask(what === 'openings' ? openingPrompt({ ...script, count: 6 }) : ENDINGS(whole, 6)), 8);
     const old = what === 'openings' ? whole[0] : whole.at(-1);
     const fresh = written.filter((t) => t.toLowerCase() !== old.toLowerCase());
-    if (what !== 'openings') return fresh;
-    return rankOpenings(script, fresh).filter((o) => !o.now).map((o) => o.text);
+    return fitting(what === 'openings' ? rankOpenings(script, fresh).filter((o) => !o.now).map((o) => o.text) : fresh);
   }));
 }
 const versions = {
@@ -138,13 +178,11 @@ const versions = {
     const project = projectOf(me);
     const variable = VARIABLES[x.variable];
     const more = await around(project, modeIn(project), me.job.wants);
-    const why = whyNotVary(x.variable, project, more);
-    if (why) throw me.final(why);
     const choices = variable.writes
-      ? [{ label: 'The line it has now', change: {} }, ...(await writeLines(me, project, variable.writes)).map((text) => ({ label: `"${text}"`, change: variable.writes === 'openings' ? { first: text } : { last: text } }))]
+      ? [{ label: `"${spokenIn(project).at(variable.writes === 'openings' ? 0 : -1).narration}"`, change: {} }, ...me.gave('shared').lines.map((text) => ({ label: `"${text}"`, change: variable.writes === 'openings' ? { first: text } : { last: text } }))]
       : choicesFor(x.variable, project, more);
     const some = choices.slice(0, x.wants.many);
-    if (some.length < 2) throw me.final(variable.writes ? 'Gemma did not write another line that could be used. Start it once more.' : 'There is nothing to compare in this video, because it is like that already.');
+    if (some.length < 2) throw me.final('There is nothing to compare in this video, because it is like that already.');
     me.check();
     for (const [i, { label, change: what }] of some.entries()) {
       const copy = copyOf(project, { title: `${x.title}, version ${LETTERS[i]}`, change: what, lab: { experiment: x.id, letter: LETTERS[i] } });

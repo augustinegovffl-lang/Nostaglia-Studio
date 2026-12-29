@@ -1,6 +1,8 @@
 // The Autopilot and the AI Lab as their pages use them: only over the server, from the first yes to what somebody says about the video.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 import { fakeEleven, KEY } from './fake-eleven.js';
@@ -153,6 +155,42 @@ test('the voice of a plan speaks only in what somebody starts with it, whatever 
   assert.equal(eleven.asked.length, 1, 'only the second one asked for it');
   assert.ok(free.spare && !free.voiceCredits && !spoken.spare && spoken.voiceCredits > 0, JSON.stringify([free.spare, free.voiceCredits, spoken.spare, spoken.voiceCredits]));
   assert.equal((await pilot()).budget.credits, spoken.voiceCredits);
+  await call('PUT', '/voices', { key: '' });
+  await call('PUT', '/autopilot/settings', { mode: 'copilot' });
+  eleven.close();
+});
+
+test('the first experiment comes with the app: one press, nobody has to write, and no picture stands still in any version', async () => {
+  const eleven = await fakeEleven(dir);
+  await call('PUT', '/voices', { key: KEY });
+  await call('PUT', '/autopilot/settings', { mode: 'manual' });
+  const { title, about, minutes, letters, ...wants } = (await call('GET', '/lab')).first;
+  assert.ok(title && about && minutes > 0);
+  tools.asked();
+  const begun = await call('POST', '/lab', { ...wants, voice: true });
+  await until((n) => n.needs.some((x) => x.what === 'choose'));
+  await quiet();
+  const x = await call('GET', `/lab/${begun.id}`);
+  assert.deepEqual([x.state, x.versions.map((v) => v.error)], ['done', [null, null, null]]);
+  assert.ok(!tools.asked().some((q) => /Write a plan|other first lines/.test(q)));
+  const films = await Promise.all(x.versions.map((v) => call('GET', `/projects/${v.project}`)));
+  const took = eleven.asked.reduce((n, a) => n + a.text.length, 0);
+  assert.ok(took <= Math.ceil(letters / 50) * 50 && took > letters * 0.8, `the page said ${letters}, and it took ${took}`);
+  // What is the same in all three is said once, and sounds the same in all of them.
+  const voiceOf = (p, i) => fs.readFileSync(path.join(dir, 'data/projects', p.id, 'media', p.media[p.scenes[i].id].speech.file)).toString('base64');
+  assert.deepEqual([1, 2].map((i) => new Set(films.map((p) => voiceOf(p, i))).size), [1, 1]);
+  assert.equal(new Set(films.map((p) => voiceOf(p, 0))).size, 3);
+  assert.deepEqual(films.map((p) => p.scenes[0].narration), ['A lonely scarecrow paid the crows to stay.', 'He was hired to scare the crows. He paid them to stay.', 'Nobody visits a scarecrow for free.']);
+  assert.deepEqual(films.map((p) => [p.scenes.length, p.later.length]), [[3, 5], [3, 5], [3, 5]]);
+  for (const p of films) {
+    assert.deepEqual(p.scenes.slice(1).map((s) => s.narration), films[0].scenes.slice(1).map((s) => s.narration));
+    const { starts, durationSec } = p.exports[0];
+    const ends = [...starts.slice(1).map((s) => s.at), durationSec];
+    // The last picture of a video always stays for a moment.
+    p.scenes.slice(0, -1).forEach((s, i) => assert.ok(ends[i] - starts[i].at <= s.durationSec + 0.05, `scene ${i + 1} is seen for ${ends[i] - starts[i].at} s, and its clip has ${s.durationSec} s`));
+    assert.ok(durationSec > 6 && durationSec < 13, `${durationSec} s, with the long pauses of the stand-in`);
+  }
+  await call('PUT', `/lab/${begun.id}`, { choose: x.versions[2].id });
   await call('PUT', '/voices', { key: '' });
   await call('PUT', '/autopilot/settings', { mode: 'copilot' });
   eleven.close();

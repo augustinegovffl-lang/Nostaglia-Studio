@@ -12,10 +12,11 @@
 import { MODES, startIn, withSetup } from '../modes.js';
 import { copyAssets } from '../assets.js';
 import { currentPicture, mediaDir } from '../media.js';
+import { lengthFor } from '../production/editor.js';
 import { howMany, list } from '../production/words.js';
 import * as store from '../storage.js';
-import { isFilm, isStage, sanitizeOptions } from '../storyboard.js';
-import { checkScript, forWriter, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
+import { isFilm, isQuick, isStage, sanitizeOptions } from '../storyboard.js';
+import { checkScript, forWriter, KINDS, openingPrompt, outOf, points, rankOpenings, readOpenings } from '../story/index.js';
 import { episodeSettings, lineCount } from '../town-episode.js';
 import { TRIES } from '../tries.js';
 import { kindOf, voiceFor } from '../voices.js';
@@ -57,7 +58,7 @@ export function bringCast(project, from) {
 
 // ---------- The story, before anything is painted ----------
 const spoken = (project) => project.scenes.map((s) => s.narration).filter((t) => t?.trim());
-// How long a scene will be. In the town every picture stays exactly as long as its line.
+// How long a scene was planned. In the town every picture stays exactly as long as its line.
 const lasts = (project, s) => (isFilm(project.options) ? howMany(s.narration) / 2.9 + 0.1 : s.durationSec);
 const longOf = (project) => Math.round(project.scenes.reduce((n, s) => n + lasts(project, s), 0));
 // What the words of a story show, or null for a video in which nobody speaks.
@@ -89,11 +90,18 @@ async function betterOpening(me, project) {
   }));
 }
 
+// How long it will be once it is cut. A quick video follows the voice, whatever was planned, see cutOf in production/editor.js.
+const cutTo = (project, s) => {
+  const { options, setup, mode } = project;
+  if (isFilm(options) || !isQuick(options) || !(options.voice || options.narrator) || !s.narration?.trim()) return lasts(project, s);
+  return lengthFor(howMany(s.narration) / (KINDS[setup?.base ?? mode] ?? KINDS.custom).speaks);
+};
 // A test only shows the first seconds of a story. The rest of it is kept with the video, and is made when somebody asks for it.
 export function onlyBeginning(project, seconds) {
   let at = 0;
-  const n = project.scenes.findIndex((s) => { if (at >= seconds - 0.5) return true; at += lasts(project, s); return false; });
-  if (n <= 0) return;
+  const off = project.scenes.map((s) => { at += cutTo(project, s); return Math.abs(at - seconds); });
+  const n = off.indexOf(Math.min(...off)) + 1; // so many scenes come closest to it
+  if (!n || n === project.scenes.length) return;
   project.later = project.scenes.slice(n);
   project.scenes = project.scenes.slice(0, n);
 }

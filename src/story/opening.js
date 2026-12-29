@@ -7,7 +7,7 @@ const EXPLAINS = /\b(because|so that|which means|that is why|that's why|the reas
 const EMPTY = /\b(amazing|incredible|insane|crazy|unbelievable|magical|epic|nice|great|beautiful|special|something|things?|stuff|wonderful)\b/i;
 const LOOKS_BACK = /\b(i (still )?remember|back then|years ago|when i was|when we were|used to|those days|my childhood|as a (kid|child)|takes me back|growing up)\b/i;
 const HAPPENS_TO = /\b(i|we|he|she|they|my|our|his|her|mom|mum|dad|grandma|grandpa|mayor|officer|teacher|police|nobody|everybody|somebody|\w+(man|woman)|the (whole )?town)\b|(?<!^)(?<![.!?"] )\b[A-Z][a-z]+/;
-const TROUBLE = /\b(but|not|no|never|only|must|has to|had to|can't|cannot|won't|didn't|don't|rule|wrong|lost|broke|broken|forgot|stole|until|without|too|last|first|except|alone|stuck|fell|gone)\b/i;
+const TROUBLE = /\b(but|not|no|never|only|must|has to|had to|can't|cannot|won't|didn't|don't|rule|wrong|lost|broke|broken|forgot|stole|until|without|too|last|first|except|alone|stuck|fell|gone|costs?)\b/i;
 const EXACT = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred|thousand|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|june|july|august|september|october|november|december|christmas)\b|(?<!^)(?<![.!?"] )\b[A-Z][a-z]+/;
 export const isNarration = (text) => LOOKS_BACK.test(text);
 
