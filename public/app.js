@@ -1280,10 +1280,19 @@ const scenes = sceneEditor({ people: $('#scene-people'), strip: $('#scene-strip'
   parts: { change: changeBox, versions: versionPicker, recipe: recipeOf, voice: voiceControls },
 });
 // ---------- Somebody's own characters and things ----------
-const shelf = shelfWindow($('#shelf'), { api, safely, newScene: (what) => newComposite(what), changed: () => { newLibrary.reload().catch(() => {}); } });
+let shelfChanged = false;
+const shelf = shelfWindow($('#shelf'), { api, safely, newScene: (what) => newComposite(what), changed: () => { shelfChanged = true; newLibrary.reload().catch(() => {}); } });
+// The open video may use a file that was changed there. Then its page offers the newest version.
+$('#shelf').addEventListener('close', safely(async () => {
+  if (!shelfChanged || project?.options.kind !== 'composite') return;
+  shelfChanged = false;
+  await flushSave();
+  takeAll(await api(base()));
+}));
+const takeAll = (saved) => { project = saved; know(project.scenes); composer.render(); refresh(); };
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
-  takeAll: (saved) => { project = saved; know(project.scenes); composer.render(); refresh(); },
+  takeAll,
 });
 async function newComposite(what = {}) {
   await flushSave();

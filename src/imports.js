@@ -127,21 +127,23 @@ function movingWebp(file) {
 }
 
 // How a file has to be opened, how large its pictures are, and when each of them is shown.
-async function openFilm(file) {
+export async function openFilm(file) {
   const { format, moves } = formatOf(file);
   const webp = format === 'webp' && moves && movingWebp(file);
   if (webp) return webp;
-  const info = JSON.parse(await output(process.env.FFPROBE_PATH || FFMPEG().replace(/ffmpeg([^/]*)$/, 'ffprobe$1'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,duration,color_space:stream_tags=alpha_mode,ALPHA_MODE:format=duration:frame=pts_time,best_effort_timestamp_time,duration_time', '-of', 'json', file], undefined, undefined, { timeoutMs: 10 * 60000 }).catch(() => '{}'));
+  const info = JSON.parse(await output(process.env.FFPROBE_PATH || FFMPEG().replace(/ffmpeg([^/]*)$/, 'ffprobe$1'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,avg_frame_rate,duration,color_space:stream_tags=alpha_mode,ALPHA_MODE:stream_side_data=rotation:format=duration:frame=pts_time,best_effort_timestamp_time,duration_time:frame_side_data=rotation', '-of', 'json', file], undefined, undefined, { timeoutMs: 10 * 60000 }).catch(() => '{}'));
   const [film] = info.streams ?? [];
   if (!film) throw fail('There are no pictures in that file.');
   const at = (info.frames ?? []).map((f) => Number(f.pts_time ?? f.best_effort_timestamp_time)).filter(Number.isFinite);
   const [pictures, over] = String(film.avg_frame_rate ?? '0/0').split('/').map(Number);
   const usual = over && pictures ? over / pictures : 0.1;
+  // A phone often keeps a picture lying on its side and says beside it how to turn it. FFmpeg does that by itself, so here it only changes the size.
+  const turned = [...(info.frames?.[0]?.side_data_list ?? []), ...(film.side_data_list ?? [])].some((d) => Math.abs(Number(d.rotation) % 180) === 90);
   const last = Number(info.frames?.at(-1)?.duration_time) || usual;
   return {
     // FFmpeg's own decoder of VP8 and VP9 leaves the transparency out.
     before: [...({ vp9: ['-c:v', 'libvpx-vp9'], vp8: ['-c:v', 'libvpx'] }[film.codec_name] ?? []), '-i', file],
-    width: film.width, height: film.height,
+    width: turned ? film.height : film.width, height: turned ? film.width : film.height, turned: turned || [...(info.frames?.[0]?.side_data_list ?? [])].some((d) => Number(d.rotation)),
     // Files that don't say how their colours are written: large ones use the newer system, as every player takes them.
     matrix: { bt709: 'bt709', smpte170m: 'bt601', bt470bg: 'bt601', bt2020nc: 'bt2020' }[film.color_space] ?? (Math.min(film.width, film.height) >= 700 ? 'bt709' : 'bt601'),
     seconds: at.map((t, i) => (i + 1 < at.length ? Math.max(0.001, at[i + 1] - t) : last)),
@@ -232,7 +234,7 @@ function likeness(alpha, width, height, columns, rows) {
 
 // A picture as it is: how large, whether it has transparency, where something is, and whether it looks like a sheet.
 export async function measurePicture(file) {
-  const { width, height } = await openFilm(file);
+  const { width, height, turned = false } = await openFilm(file);
   let found;
   await readRaw(['-i', file], { filter: `${SMALLER(LOOKED_AT)},format=rgba,alphaextract`, format: 'gray' }, (alpha, n, size) => {
     if (n) return;
@@ -241,7 +243,7 @@ export async function measurePicture(file) {
     if (found.alpha) found.sheet = sheetIn(alpha, size.width, size.height);
   });
   if (!found.box) throw fail('That picture is empty: everything in it is transparent.');
-  return { width, height, alpha: found.alpha, ...(found.alpha ? { box: found.box, foot: found.foot, sheet: found.sheet } : { box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.3, to: 0.7 }, sheet: null }) };
+  return { width, height, turned, alpha: found.alpha, ...(found.alpha ? { box: found.box, foot: found.foot, sheet: found.sheet } : { box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.3, to: 0.7 }, sheet: null }) };
 }
 
 // ---------- The pictures of a movement ----------
@@ -357,13 +359,16 @@ export async function readClip(file, { dir, name, fps = null }) {
 }
 const total = (seconds, count, fps) => Math.round((fps ? count / fps : Array.from({ length: count }, (_, i) => seconds[i] ?? seconds.at(-1)).reduce((a, b) => a + b, 0)) * 1000) / 1000;
 
-// Pictures in a row: files with a number in their name.
+// Pictures in a row: files with a number in their name. list: a file for their names, which is only needed as long as they are read.
+export function inARow(files, list, fps) {
+  fs.writeFileSync(list, files.map((f) => `file '${path.resolve(f).replaceAll("'", "'\\''")}'\nduration ${1 / fps}\n`).join(''));
+  return ['-f', 'concat', '-safe', '0', '-i', list];
+}
 export async function readSequence(files, { dir, name, fps = 12 }) {
   if (files.length > MOST_FRAMES) throw fail(`These are ${files.length} pictures, and the app takes up to ${MOST_FRAMES} for one movement.`);
   const { width, height } = await openFilm(files[0]);
   const list = path.join(dir, `${name}.txt`);
-  fs.writeFileSync(list, files.map((f) => `file '${path.resolve(f).replaceAll("'", "'\\''")}'\nduration ${1 / fps}\n`).join(''));
-  const before = ['-f', 'concat', '-safe', '0', '-i', list];
+  const before = inARow(files, list, fps);
   // Pictures of different sizes are put onto the size of the first one, with the same lower middle.
   const same = `format=rgba,scale=w='min(${width},iw)':h='min(${height},ih)':force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:oh-ih:color=black@0,`;
   try {
@@ -435,7 +440,7 @@ export function called(stem) {
 
 // A picture that not every browser can show, as one that all of them can.
 export const convertPicture = async (file, target) => {
-  const child = atMost(spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', target], { stdio: ['ignore', 'ignore', 'pipe'] }), 120000);
+  const child = atMost(spawn(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', ...(target.endsWith('.jpg') ? ['-q:v', '1', '-pix_fmt', 'yuvj444p'] : []), target], { stdio: ['ignore', 'ignore', 'pipe'] }), 120000);
   await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', (code) => (code === 0 ? resolve() : reject(fail('That picture could not be read. Save it as a PNG or JPG first.')))); });
 };
 // A small picture for the list, with its transparency.

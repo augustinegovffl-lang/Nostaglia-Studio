@@ -1,6 +1,7 @@
 // The window with the characters, vehicles, objects and environments that somebody brought along: pictures with transparency, sprite sheets, films
 // and 3D files, see src/shelf.js. Files are dropped on it and can be seen moving at once. What the app has worked out about a file can be put
 // right here, and the file itself always stays as it was.
+import { brushWindow } from './brush.js';
 import { Frames } from './composite/frames.js';
 import { el } from './dom.js';
 
@@ -18,10 +19,10 @@ const twoFor = (v) => String(Math.round(v * 100) / 100);
 export const feet = (metres) => { const inches = Math.round(metres / 0.0254); return inches < 24 ? `${inches} in` : `${Math.floor(inches / 12)} ft${inches % 12 ? ` ${inches % 12} in` : ''}`; };
 export const isMoving = (asset) => (asset.made && asset.frames > 1) || (asset.kind === 'model' && asset.figure?.can.move);
 export const whatItIs = (asset) => ({
-  picture: () => (asset.alpha ? 'Picture' : 'Picture without transparency'),
+  picture: () => (asset.alpha ? 'Picture' : 'Picture with its background'),
   sheet: () => `Sprite sheet, ${count(asset.frames ?? 1, 'picture')}`,
   sequence: () => count(asset.frames ?? 1, 'picture'),
-  clip: () => `Film, ${twoFor(asset.seconds ?? 0)} s${asset.alpha ? '' : ', no transparency'}`,
+  clip: () => `Film, ${twoFor(asset.seconds ?? 0)} s${asset.alpha ? '' : ', with its background'}`,
   model: () => (asset.figure?.can.move ? '3D, moves' : '3D'),
 })[asset.kind]();
 
@@ -78,6 +79,29 @@ export async function bringFiles(api, files, to, told = () => {}) {
   return api(`/api/library/trays/${id}`, { method: 'PUT', body: to });
 }
 
+// ---------- Taking a background away ----------
+export const hasBackground = (asset) => !asset.alpha && asset.kind !== 'model';
+const cutPlace = (profile, asset) => `/api/library/${profile}/files/${asset}/cut`;
+// The brush for one single picture. Gives the character as it is afterwards.
+export async function paintOver(api, profile, id, saved) {
+  let last = saved;
+  const now = () => { const a = last.assets.find((x) => x.id === id); return { now: a.cut || a.alpha ? a.urls.shown ?? a.urls.original : null, steps: a.cuts?.length ?? 0, before: a.urls.before }; };
+  const ask = (query, body) => async () => { last = await api(`${cutPlace(profile, id)}${query}`, body); return now(); };
+  await brushWindow({
+    title: now().now ? 'Put the edge right' : 'What belongs to it?',
+    says: now().now ? 'Paint roughly over what is missing or too much. The app finds the exact edge by itself.' : 'Paint one rough line over all of it, from top to bottom. The app finds the exact edge by itself. Then paint over whatever is still missing or too much.',
+    ...now(),
+    send: (what, picture) => ask(`?marks=${what}`, { method: 'POST', raw: picture, type: 'image/png' })(),
+    back: ask('', { method: 'POST', body: { back: true } }),
+  });
+  return last;
+}
+// By itself, and with the brush where the app can't tell what belongs to it.
+export async function cutItOut(api, profile, id, wish = {}) {
+  const { help, ...saved } = await api(cutPlace(profile, id), { method: 'POST', body: wish });
+  return help ? paintOver(api, profile, id, saved) : saved;
+}
+
 // A small picture that starts to move when the mouse is over it.
 export function thumb(asset, { alt = '' } = {}) {
   const box = el('span', { class: 'see-through thumb-box' }, asset.thumbUrl ? [el('img', { src: asset.thumbUrl, alt, draggable: false })] : [el('span', { class: 'hint', textContent: asset.kind === 'model' ? '3D' : '' })]);
@@ -129,6 +153,8 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
   let problems = [];
   let showing = null; // what draws the large preview, to be closed again
   let marking = null; // 'wheels' while somebody marks them
+  let cutting = null; // the id of the file that is being cut out
+  let ground = ''; // what the large preview stands on, to see its edge
 
   const list = el('div', { class: 'shelf-list' });
   const side = el('div', { class: 'shelf-side' });
@@ -236,7 +262,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
         el('h2', { textContent: choose ? choose.title : 'My characters and things' }),
         el('button', { type: 'button', textContent: 'Close', onclick: () => dialog.close() }),
       ]),
-      el('p', { class: 'hint', textContent: 'Drop your own files here: transparent PNG or WebP, sprite sheets, numbered pictures, GIF, WebM or MOV with transparency, and 3D files (GLB, GLTF). They are never changed, and they stay on this Mac.' }),
+      el('p', { class: 'hint', textContent: 'Drop your own files here: pictures, sprite sheets, numbered pictures, GIF, WebM or MOV, and 3D files (GLB, GLTF). With a transparent background they are ready at once, from any other the app can cut them out. Your files are never changed, and they stay on this Mac.' }),
       el('div', { class: 'row' }, [
         ...tabs.map(([id, text]) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(tab === id), textContent: text, onclick: () => { tab = id; draw(); } })),
         el('button', { type: 'button', class: 'quiet', textContent: 'Choose a whole folder', disabled: !!busy, onclick: () => { to = { type: tab === 'all' ? 'character' : tab }; folder.click(); } }),
@@ -264,7 +290,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
   // ---------- One of them ----------
   // The large preview: the picture, the movement or the 3D figure, with the line where it stands on the ground.
   function preview(p, a) {
-    const box = el('div', { class: 'see-through shelf-preview' });
+    const box = el('div', { class: `see-through shelf-preview ${a.kind === 'model' ? '' : ground}` });
     if (a.kind === 'model') {
       const canvas = el('canvas');
       box.append(canvas, el('p', { class: 'hint over-picture', textContent: 'Drag to turn it' }));
@@ -320,8 +346,41 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
       rings.addEventListener('pointerup', () => { if (now?.r > 0.012) edit(p, a, { wheels: [...wheels, { x: now.x, y: now.y, r: now.r }].slice(-4) }); else now?.node.remove(); now = null; });
     }
     inner.append(rings);
+    // Places inside that look like the background. Only somebody who sees it can say whether that is an eye or a gap.
+    if (a.cut?.way === 'plain' && a.kind === 'picture') inner.append(...a.cut.holes.map((h) => { const b = el('button', { type: 'button', class: 'hole', title: 'This is background too: take it out', 'aria-label': 'Take this place out too', textContent: '×', disabled: !!cutting, onclick: () => cut(p, a, { taken: [[h.x, h.y]] }) }); Object.assign(b.style, { left: `${h.x * 100}%`, top: `${h.y * 100}%` }); return b; }));
     box.append(inner);
+    if (a.alpha) box.append(el('div', { class: 'grounds', role: 'group', 'aria-label': 'What it stands on here' }, [['', 'Squares'], ['on-light', 'Light'], ['on-dark', 'Dark'], ['on-evening', 'Evening']].map(([id, text]) => el('button', { type: 'button', class: id || 'see-through', title: text, 'aria-label': text, 'aria-pressed': String(ground === id), onclick: () => { ground = id; for (const g of ['on-light', 'on-dark', 'on-evening']) box.classList.toggle(g, g === id); for (const b of box.querySelectorAll('.grounds button')) b.setAttribute('aria-pressed', String(b.title === text)); } }))));
     return box;
+  }
+  const cut = (p, a, wish) => safely(async () => {
+    cutting = a.id;
+    drawSide();
+    try { take(wish === 'brush' ? await paintOver(api, p.id, a.id, p) : await cutItOut(api, p.id, a.id, wish)); } finally { cutting = null; draw(); }
+  })();
+  function cutParts(p, a) {
+    if (a.kind === 'model') return [];
+    if (cutting === a.id) return [el('p', { class: 'banner' }, [el('progress'), ' Cutting it out. This takes a few seconds, a film a minute or two.'])];
+    const single = a.kind === 'picture';
+    const brush = (text) => (single ? el('button', { type: 'button', textContent: text, onclick: () => cut(p, a, 'brush') }) : null);
+    if (hasBackground(a)) {
+      if (p.type === 'place') return [];
+      return [el('div', { class: 'banner' }, [
+        el('p', { textContent: `This ${a.made && a.kind !== 'sheet' ? 'film' : 'picture'} still has its background, so its whole rectangle would stand in the scene.` }),
+        el('div', { class: 'row' }, [el('button', { type: 'button', class: 'primary', textContent: 'Cut it out', onclick: () => cut(p, a, {}) }), brush('With a brush')]),
+        el('p', { class: 'hint', textContent: single ? 'The app does it on this Mac. Your file itself stays as it is.' : 'This works in front of one plain colour, such as a green or a white wall. Your file itself stays as it is.' }),
+      ])];
+    }
+    if (!a.cut) return a.cuts || !single ? [] : [el('div', { class: 'row' }, [brush('Take something away with a brush')])];
+    const holes = a.cut.way === 'plain' ? a.cut.holes : [];
+    return [
+      holes.length ? el('p', { class: 'hint', textContent: single ? `Is there background left inside, for example between an arm and the body? Click on its ×. ${holes.length > 1 ? 'Leave eyes and teeth as they are.' : 'If it is an eye, leave it.'}` : 'Is there background left inside, for example between an arm and the body?' }) : null,
+      el('div', { class: 'row' }, [
+        brush('Correct it with a brush'),
+        holes.length && !single ? el('button', { type: 'button', textContent: 'Take out the places inside too', onclick: () => cut(p, a, { inside: true }) }) : null,
+        el('button', { type: 'button', textContent: 'One step back', disabled: !a.cuts?.length, onclick: () => cut(p, a, { back: true }) }),
+        el('button', { type: 'button', textContent: 'The whole picture again', onclick: () => cut(p, a, { whole: true }) }),
+      ]),
+    ].filter(Boolean);
   }
   const field = (label, value, use, { min, max, step = 'any', after = null } = {}) => {
     const line = el('input', { type: 'number', value, min, max, step, onchange: (e) => { if (e.target.value !== '' && Number.isFinite(Number(e.target.value))) use(Number(e.target.value)); } });
@@ -357,7 +416,6 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
     }
     if (a.kind === 'picture') out.push(el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'This is a sprite sheet', onclick: () => edit(p, a, { kind: 'sheet' }) })]));
     if (a.kind === 'sheet') out.push(el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'No, it is one single picture', onclick: () => edit(p, a, { kind: 'picture' }) })]));
-    if (!a.alpha && p.type !== 'place') out.push(el('p', { class: 'warn', textContent: 'This file has no transparency, so its whole rectangle would stand in the scene. A PNG or WebP with a transparent background works best.' }));
     if (a.kind === 'model') out.push(...figureParts(p, a));
     if (['vehicle', 'prop'].includes(p.type) && a.kind !== 'model') {
       out.push(el('div', { class: 'row' }, [
@@ -397,7 +455,7 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
     const top = side.scrollTop;
     const wanted = p && which();
     stopShowing();
-    if (!p) return side.replaceChildren(el('p', { class: 'hint', textContent: profiles.some((x) => here(x).length) ? 'Click on one to see it and to set how tall it is.' : 'Nothing here yet. Start with one transparent PNG of your character: drop it on "Add a character".' }));
+    if (!p) return side.replaceChildren(el('p', { class: 'hint', textContent: profiles.some((x) => here(x).length) ? 'Click on one to see it and to set how tall it is.' : 'Nothing here yet. Start with one picture of your character: drop it on "Add a character".' }));
     const files = here(p);
     const old = (p.assets ?? []).filter((a) => a.away);
     const name = el('input', { value: p.name, maxLength: 40, 'aria-label': 'Name', class: 'shelf-name', onchange: (e) => change(() => api(`/api/library/${p.id}`, { method: 'PUT', body: { name: e.target.value } }))() });
@@ -405,11 +463,12 @@ export function shelfWindow(dialog, { api, safely, newScene, changed = () => {} 
     const checked = el('span', { class: 'hint' });
     side.replaceChildren(
       name,
-      ...(large ? [large] : [el('p', { class: 'hint', textContent: 'No file for scenes yet, only reference pictures for the AI. Drop a transparent PNG here.' })]),
+      ...(large ? [large] : [el('p', { class: 'hint', textContent: 'No file for scenes yet, only reference pictures for the AI. Drop a picture here.' })]),
       el('div', { class: 'shelf-files' }, [
         ...files.map((a) => el('button', { type: 'button', class: a === wanted ? 'on' : '', title: `${a.name}, ${whatItIs(a)}`, 'aria-pressed': String(a === wanted), onclick: () => { open = { id: p.id, asset: a.id }; marking = null; drawSide(); } }, [thumb(a), el('small', { textContent: a.name })])),
         el('button', { type: 'button', class: 'more', disabled: !!busy, onclick: () => { to = { profile: p.id }; input.click(); } }, busy?.profile === p.id ? [el('progress'), el('small', { class: 'arriving-text', textContent: busy.text })] : [el('b', { textContent: '+' }), el('small', { textContent: 'Another pose or movement' })]),
       ]),
+      ...(wanted ? cutParts(p, wanted) : []),
       ...(wanted ? [
         choose ? el('button', { type: 'button', class: 'primary big wide', textContent: choose.label, onclick: () => pickOne(p, wanted) })
           : el('button', { type: 'button', class: 'primary big wide', textContent: p.type === 'place' ? 'Make a scene in this place' : 'Put it in a new scene', onclick: safely(async () => { dialog.close(); await newScene(p.type === 'place' ? { background: { profile: p.id, asset: wanted.id } } : { uses: [{ profile: p.id, asset: wanted.id }] }); }) }),

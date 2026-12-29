@@ -6,16 +6,19 @@
 //
 // They are kept in profile.assets: { id, kind, name, original: [{ file, name, bytes, sha256 }], width, height, alpha, box, foot, ... }.
 //   kind: picture, sheet, sequence, clip or model.   box, foot: in parts of the picture, see measureAlpha in imports.js.
-//   grid: of a sheet.   frames, seconds, fps, loop: of what moves.   made: the working copy.   shown: a copy of a picture that not every browser can
-//   open.   whole: a 3D file with everything that lay beside it.   figure: what a 3D file can do, see figures3d.js.   wheels: where the wheels of a
-//   picture are.   away: since when somebody has put it aside.
+//   grid: of a sheet.   frames, seconds, fps, loop: of what moves.   made: the working copy.   whole: a 3D file with everything that lay beside it.
+//   upright: a copy of a picture that not every browser can open, or that a phone has kept lying on its side.   shown: what is shown of a picture
+//   instead of the file itself, when there is something better.   cut: without its background, see cut-out.js: { file, way, holes, inside, taken },
+//   and cuts: the steps before that.   figure: what a 3D file can do, see figures3d.js.   wheels: where the wheels of a picture are.
+//   changedAt: when it was changed here the last time.   away: since when somebody has put it aside.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { cutByMarks, cutFilm, cutPicture } from './cut-out.js';
 import { packFigure, readFigure } from './figures3d.js';
-import { convertPicture, formatOf, groupFiles, measurePicture, onGrey, readClip, readSequence, readSheet, thumbOf } from './imports.js';
+import { convertPicture, formatOf, groupFiles, inARow, measurePicture, onGrey, openFilm, readClip, readSequence, readSheet, thumbOf } from './imports.js';
 import { createProfile, listProfiles, needProfile, profileDir, saveProfile, TYPES } from './library.js';
 import { dataDir, isValidId, newId, readJson, writeJson } from './storage.js';
 
@@ -128,31 +131,40 @@ function change(id, edit) {
   return saveProfile(profile);
 }
 
-// Reads the original and makes the working copy. Called again when somebody says that it is something else.
+// Reads the original, or what was cut out of it, and makes the working copy. Called again when somebody says that it is something else.
 async function work(asset, dir) {
   const from = asset.original.map((o) => path.join(dir, o.file));
   const before = asset.made;
   const name = `made-${Date.now().toString(36)}`;
   const thumb = `thumb-${Date.now().toString(36)}.png`;
   if (asset.kind === 'model') return figureIn(asset, dir); // it is drawn as it is, and its small picture comes from the page
+  const cut = asset.cut && path.join(dir, asset.cut.file);
+  let one = null;
   if (asset.kind === 'picture' || asset.kind === 'sheet') {
-    const found = await measurePicture(from[0]);
+    one = cut ?? (asset.upright ? path.join(dir, asset.upright) : from[0]);
+    let found = await measurePicture(one);
+    if (!cut && !asset.upright && (found.turned || formatOf(from[0]).format === 'heic')) {
+      asset.upright = found.alpha ? 'upright.png' : 'upright.jpg';
+      one = path.join(dir, asset.upright);
+      await convertPicture(from[0], one);
+      found = await measurePicture(one);
+    }
     if (asset.kind === 'picture' && !asset.grid && found.sheet) Object.assign(asset, { kind: 'sheet', grid: found.sheet, guessed: true });
     if (asset.kind === 'picture') {
-      const { sheet, ...is } = found;
-      for (const key of ['made', 'frames', 'seconds', 'fps', 'loop']) delete asset[key];
-      Object.assign(asset, is, asset.placed && { foot: asset.placed });
-      if (formatOf(from[0]).format === 'heic') { asset.shown ??= 'shown.png'; await convertPicture(from[0], path.join(dir, asset.shown)); }
+      const { sheet, turned, ...is } = found;
+      for (const key of ['made', 'frames', 'seconds', 'fps', 'loop', 'shown']) delete asset[key];
+      Object.assign(asset, is, asset.placed && { foot: asset.placed }, one !== from[0] && { shown: path.basename(one) });
     }
   }
   if (asset.kind !== 'picture') {
     if (asset.kind !== 'clip') asset.fps ??= 12;
     asset.loop ??= 'again';
+    delete asset.shown;
     const how = { dir, name, fps: asset.fps };
-    const found = asset.kind === 'sheet' ? await readSheet(from[0], { ...how, grid: asset.grid }) : asset.kind === 'sequence' ? await readSequence(from, how) : await readClip(from[0], how);
+    const found = asset.kind === 'sheet' ? await readSheet(one, { ...how, grid: asset.grid }) : asset.kind === 'sequence' && !cut ? await readSequence(from, how) : await readClip(cut ?? from[0], how);
     Object.assign(asset, found, asset.placed && { foot: asset.placed });
   }
-  await thumbOf(...(asset.made ? [await oneOf(asset, dir), path.join(dir, thumb)] : [['-i', from[0]], path.join(dir, thumb)]));
+  await thumbOf(...(asset.made ? [await oneOf(asset, dir), path.join(dir, thumb)] : [['-i', one], path.join(dir, thumb)]));
   if (asset.made) fs.rmSync(path.join(dir, 'one.png'), { force: true });
   for (const old of [asset.thumb, before?.file, before?.list]) if (old && old !== asset.made?.file && old !== asset.made?.list) fs.rmSync(path.join(dir, old), { force: true });
   asset.thumb = thumb;
@@ -232,17 +244,72 @@ export async function changeAsset(profileId, id, wish) {
     if (wheels.length) asset.wheels = wheels; else delete asset.wheels;
   }
   if (again) await work(asset, assetDir(profileId, id));
+  if (Object.keys(wish).some((k) => k !== 'name')) asset.changedAt = new Date().toISOString();
   return change(profileId, (p) => { p.assets = p.assets.map((a) => (a.id === id ? asset : a)); });
 }
 // How tall it really is, in metres.
 export const setTall = (profileId, tall) => change(profileId, (p) => { p.tall = Math.round((number(tall, 0.02, 40) ?? USUAL_TALL[p.type]) * 1000) / 1000; });
+
+// ---------- Without its background ----------
+const MOST_STEPS = 12; // so many can be taken back
+const cutting = new Set();
+// wish: {} the app does it by itself, { inside: true } also inside of it, { taken: [[x, y]] } also these places inside, { keep, away } pictures of
+// what somebody has painted over, { back: true } the step before this one, { whole: true } the whole picture again.
+export async function cutOut(profileId, id, wish = {}) {
+  const asset = structuredClone(needAsset(needProfile(profileId), id));
+  if (asset.kind === 'model') throw fail('A 3D file has no background.');
+  if (cutting.has(id)) throw fail('This one is being cut out already.', 409);
+  cutting.add(id);
+  const dir = assetDir(profileId, id);
+  try {
+    const now = asset.cut ?? null;
+    const steps = asset.cuts ?? [];
+    if (wish.back) {
+      if (!steps.length) throw fail('This is how it came.');
+      [asset.cut, asset.cuts] = [steps.at(-1), steps.slice(0, -1)];
+    } else {
+      const next = wish.whole ? null : await cutNow(asset, dir, wish);
+      if (next === undefined) return { profile: needProfile(profileId), help: true };
+      [asset.cut, asset.cuts] = [next, [...steps, now].slice(-MOST_STEPS)];
+    }
+    if (!asset.cut) delete asset.cut;
+    if (!asset.cuts.length || (!asset.cut && asset.cuts.every((c) => !c))) delete asset.cuts;
+    // Somebody may have taken the picture of a movement for one single picture until now.
+    if (asset.kind === 'sheet' && asset.guessed) { asset.kind = 'picture'; delete asset.grid; delete asset.guessed; }
+    await work(asset, dir);
+    asset.changedAt = new Date().toISOString();
+    const saved = change(profileId, (p) => { p.assets = p.assets.map((a) => (a.id === id ? asset : a)); });
+    const used = new Set([asset.cut, ...(asset.cuts ?? [])].filter(Boolean).map((c) => c.file));
+    for (const file of fs.readdirSync(dir)) if (/^cut-/.test(file) && !used.has(file)) fs.rmSync(path.join(dir, file), { force: true });
+    return { profile: saved };
+  } finally { cutting.delete(id); }
+}
+// Gives the next step, or undefined when somebody has to say what belongs to it.
+async function cutNow(asset, dir, { inside = null, taken, keep, away }) {
+  const now = asset.cut;
+  const from = asset.original.map((o) => path.join(dir, o.file));
+  if (['picture', 'sheet'].includes(asset.kind)) {
+    const file = asset.upright ? path.join(dir, asset.upright) : from[0];
+    if (keep || away) return cutByMarks(file, dir, { old: now?.file ?? (asset.alpha ? path.basename(file) : null), keep, away });
+    const places = [...(now?.taken ?? []), ...(Array.isArray(taken) ? taken : []).map((p) => [number(p?.[0], 0, 1), number(p?.[1], 0, 1)]).filter((p) => p.every((v) => v !== null))].slice(-40);
+    const made = await cutPicture(file, dir, { inside, taken: places });
+    return made ? { ...made, ...(places.length && { taken: places }) } : undefined;
+  }
+  if (keep || away) throw fail('Only single pictures can be painted over.');
+  const list = path.join(dir, 'cut-list.txt');
+  try {
+    const made = await cutFilm(asset.kind === 'sequence' ? inARow(from, list, asset.fps ?? 12) : (await openFilm(from[0])).before, dir, { inside, rate: Math.max(1, asset.frames / asset.seconds || 24) });
+    if (!made) throw fail('The background of this film is not plain. It works in front of one colour, such as a green or a white wall.');
+    return made;
+  } finally { fs.rmSync(list, { force: true }); }
+}
 
 // Also a reference picture for the AI, on plain grey, because the picture model can't see through anything. The file itself stays as it is.
 export async function asReference(profileId, id, target) {
   const asset = needAsset(needProfile(profileId), id);
   const dir = assetDir(profileId, id);
   if (asset.kind === 'model' && !asset.thumb) throw fail('Open it in the library once, so that there is a picture of it.');
-  const from = asset.kind === 'model' ? ['-i', path.join(dir, asset.thumb)] : asset.made ? await oneOf(asset, dir) : ['-i', path.join(dir, asset.original[0].file)];
+  const from = asset.kind === 'model' ? ['-i', path.join(dir, asset.thumb)] : asset.made ? await oneOf(asset, dir) : ['-i', path.join(dir, asset.cut?.file ?? asset.original[0].file)];
   await onGrey(from, target, asset.made ? [0, 0, 1, 1] : asset.box);
   fs.rmSync(path.join(dir, 'one.png'), { force: true });
 }
@@ -275,12 +342,21 @@ export async function checkOriginals(profileId, id) {
 export const kitDir = (projectDir, asset) => path.join(projectDir, 'kit', asset);
 export function copyAsset(projectDir, profileId, id) {
   const profile = needProfile(profileId);
-  const { away, ...asset } = needAsset(profile, id);
+  const { away, cuts, ...asset } = needAsset(profile, id);
   const [from, to] = [assetDir(profileId, id), kitDir(projectDir, id)];
   fs.mkdirSync(to, { recursive: true });
-  const wanted = [...(asset.whole ? [asset.whole] : ['picture', 'model'].includes(asset.kind) ? asset.original.map((o) => o.file) : []), asset.shown, asset.made?.file, asset.made?.list, asset.thumb].filter(Boolean);
+  const wanted = [...(asset.whole ? [asset.whole] : ['picture', 'model'].includes(asset.kind) && !asset.shown ? asset.original.map((o) => o.file) : []), asset.shown, asset.made?.file, asset.made?.list, asset.thumb].filter(Boolean);
   for (const file of wanted) if (!fs.existsSync(path.join(to, file))) fs.copyFileSync(path.join(from, file), path.join(to, file), fs.constants.COPYFILE_FICLONE);
   return { ...describe(asset), from: { id: profile.id, name: profile.name, type: profile.type }, tall: profile.tall ?? USUAL_TALL[profile.type] };
+}
+
+// The files of a video for the page, and which of them have changed in the library since they came into it.
+export function showKit(kit) {
+  const now = new Map(listProfiles().map((p) => [p.id, p]));
+  return Object.fromEntries(Object.entries(kit).map(([id, asset]) => {
+    const there = now.get(asset.from?.id)?.assets?.find((a) => a.id === id);
+    return [id, { ...asset, ...(there && (there.changedAt ?? null) !== (asset.changedAt ?? null) && { newer: true }) }];
+  }));
 }
 
 // What the page needs to show one.
@@ -288,7 +364,7 @@ export function showAsset(asset, base) {
   const url = (file) => (file ? `${base}/${asset.id}/${file}` : null);
   return {
     ...asset, thumbUrl: url(asset.thumb),
-    urls: { original: url(asset.original[0].file), ...((asset.shown ?? asset.whole) && { shown: url(asset.shown ?? asset.whole) }), ...(asset.made && { frames: url(asset.made.file), list: url(asset.made.list) }) },
+    urls: { original: url(asset.original[0].file), before: url(asset.upright ?? asset.original[0].file), ...((asset.shown ?? asset.whole) && { shown: url(asset.shown ?? asset.whole) }), ...(asset.made && { frames: url(asset.made.file), list: url(asset.made.list) }) },
     bytes: asset.original.reduce((n, o) => n + o.bytes, 0),
   };
 }

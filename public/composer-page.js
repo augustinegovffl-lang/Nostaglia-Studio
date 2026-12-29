@@ -5,7 +5,7 @@ import { checkPlan } from './composite/check.js';
 import { CAMERAS, clamp, eyesAt, focal, seenAt, thingAt, toPictureFrom } from './composite/moves.js';
 import { cleanScene, planOf, widthOf } from './composite/plan.js';
 import { el } from './dom.js';
-import { feet, isMoving, LOOPS } from './shelf-page.js';
+import { cutItOut, feet, hasBackground, isMoving, LOOPS, paintOver } from './shelf-page.js';
 
 const [WIDTH, HEIGHT] = [1080, 1920];
 const two = (v) => Math.round(v * 100) / 100;
@@ -30,6 +30,7 @@ export function composerPage(box, hooks) {
   let grip = null; // the last thing that was changed, so one drag is one step back
   const small = new Map(); // scene id -> a small picture of it
   let shownFor = null;
+  let cutting = null; // the file that is being cut out
 
   const project = () => hooks.project();
   const scene = () => project().scenes.find((s) => s.id === sceneId) ?? project().scenes[0];
@@ -373,12 +374,13 @@ export function composerPage(box, hooks) {
     const setLook = (key, usual) => (v, hold) => editThing((y) => { y.look = { ...y.look, [key]: Math.abs(v - usual) < 1e-6 ? undefined : v }; }, hold);
     return about.replaceChildren(
       el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
+      ...cutParts(a),
       el('p', { class: 'hint', textContent: 'Drag it in the picture. Further up is further away, and it gets smaller by itself.' }),
       slider('How tall it is', x.tall, [0.05, x.tall > 3 ? 12 : 3.5, 0.01], (v, hold) => editThing((y) => { y.tall = v; for (const k of y.keys) delete k.tall; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}` }),
       el('div', { class: 'row' }, [
         model ? null : button(x.turn ? 'Turn it back' : 'Turn it around', () => { editThing((y) => { y.turn = !y.turn; }); fresh(); }),
         button('Use another file of it', () => chooseFrom(`Another file for ${x.name}`, 'Use this one', a.from?.type ?? null, async ({ profile, asset }) => { await ask('swap', { thing: x.id, profile, asset }); draw(); })),
-        a.from && isOld(a) ? button('Take the newest version', safely(async () => { await ask('fresh', { asset: a.id }); draw(); }), { title: 'You have changed this file in the library since it came into this video' }) : null,
+        a.newer ? button('Take the newest version', safely(async () => { await ask('fresh', { asset: a.id }); draw(); }), { title: 'You have changed this file in the library since it came into this video' }) : null,
       ].filter(Boolean)),
       ...(model ? [slider('Which way it looks', lookOf('facing', 0), [-180, 180, 1], setLook('facing', 0), { as: (v) => (Math.abs(v) < 3 ? 'Towards you' : Math.abs(v) > 177 ? 'Away from you' : `${Math.abs(Math.round(v))}° to the ${v > 0 ? 'right' : 'left'}`) })] : []),
       // ---- Its way
@@ -435,7 +437,24 @@ export function composerPage(box, hooks) {
       ]),
     );
   }
-  const isOld = () => false; // set by the page once it knows the library
+  // The background of a picture that came into this video with it. It is taken away in the library, so it is gone everywhere.
+  const withoutBackground = (a, brush) => safely(async () => {
+    cutting = a.id;
+    drawAbout();
+    try {
+      if (brush) await paintOver(api, a.from.id, a.id, (await api('/api/library')).find((p) => p.id === a.from.id)); else await cutItOut(api, a.from.id, a.id);
+      await ask('fresh', { asset: a.id });
+    } finally { cutting = null; draw(); }
+  });
+  function cutParts(a) {
+    if (!a.from || a.kind === 'model' || !(hasBackground(a) || a.cut)) return [];
+    if (cutting === a.id) return [el('p', { class: 'banner' }, [el('progress'), ' Cutting it out'])];
+    if (!hasBackground(a)) return a.kind === 'picture' ? [el('div', { class: 'row' }, [button('Correct its edge with a brush', withoutBackground(a, true))])] : [];
+    return [el('div', { class: 'banner' }, [
+      el('p', { textContent: 'It still has its background, so its whole rectangle stands in the scene.' }),
+      el('div', { class: 'row' }, [button('Cut it out', withoutBackground(a), { class: 'primary' }), a.kind === 'picture' ? button('With a brush', withoutBackground(a, true)) : null].filter(Boolean)),
+    ])];
+  }
   function sendOn(x, all) {
     const last = x.keys.at(-1);
     const at = two(Math.min(all, Math.max(last.t + 1.5, x.keys.length === 1 ? Math.min(3, all) : last.t + 2)));
