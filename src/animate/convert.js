@@ -7,12 +7,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanScene } from '../../public/composite/plan.js';
 import { secondsOf, stillAt } from '../composite/film.js';
+import { layScenes } from '../composite/sound.js';
+import { placeAsSet } from '../direct.js';
 import { listProfiles, useProfile } from '../library.js';
 import { lookAtPicture } from '../look.js';
-import { mediaDir, mediaOf, speechKey } from '../media.js';
+import { currentSpeech, mediaDir, mediaOf, speechKey } from '../media.js';
 import { startIn } from '../modes.js';
 import { cleanFrame, setBase } from '../scene-maker.js';
 import { asReference } from '../shelf.js';
+import { newId } from '../storage.js';
 import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
 import { inWords } from './words.js';
 
@@ -90,8 +93,23 @@ export async function prepare(project, { check = () => {}, say = () => {}, made 
     const { id, type, name, description, person, drawn, size } = profile;
     holder.uses.push({ id, type, name, description, ...(person && { person }), ...(drawn && { drawn }), ...(size && { size }), pictures: [file] });
   }
-  project.animate = { parts, faces, uses: holder.uses, made };
+  // What is heard in it: real recordings of the place, the steps of the viewer, an engine. The clips get the same, so it stays the same place.
+  say('Putting the sound together');
+  const sound = `heard-${newId().slice(0, 8)}.wav`;
+  const spoken = project.scenes.map((s) => currentSpeech(project, s)?.seconds ?? 0);
+  const heard = await layScenes(project, project.scenes, path.join(dir, sound), { last: placeAsSet(project.scenes)(spoken, project.scenes.map(secondsOf)).last });
+  project.animate = { parts, faces, uses: holder.uses, made, sound: heard && sound };
   return project.animate;
+}
+// The recording that lies under clips that were filmed from such a scene: { file }, and file is null where somebody wants to hear nothing. Gives
+// null for every other video, and when the clips are no longer the same ones in the same order. Then each clip is heard with its own sound.
+const lengths = (project) => project.scenes.map((s) => `${s.id} ${s.durationSec}`).join(', ');
+export function soundOfScene(project) {
+  const { file, under } = project.heard ?? {};
+  if (!under || under !== lengths(project)) return null;
+  if (!file) return { file: null };
+  const at = path.join(mediaDir(project.id), path.basename(file));
+  return fs.existsSync(at) ? { file: at } : null;
 }
 
 // ---------- Into a video of the scene editor ----------
@@ -99,7 +117,7 @@ export async function prepare(project, { check = () => {}, say = () => {}, made 
 // where the scene says. dry: only what would be different, without touching a file.
 export function letTheAi(project, way, { dry = false } = {}) {
   if (!isComposite(project.options)) return project;
-  const { parts, faces, uses, made } = project.animate ?? { parts: partsOf(project), faces: {}, uses: [], made: false };
+  const { parts, faces, uses, made, sound } = project.animate ?? { parts: partsOf(project), faces: {}, uses: [], made: false };
   const old = new Map(project.scenes.map((s) => [s.id, s]));
   const spoke = project.media ?? {};
   const { options, setup } = startIn({ mode: 'scenes', options: { kind: 'scenes', look: 'real' } });
@@ -114,10 +132,9 @@ export function letTheAi(project, way, { dry = false } = {}) {
     return {
       id: p.n ? undefined : s.id, title: p.n ? `${s.title}, part ${p.n + 1}` : s.title, narration: speaks ? s.narration : '', ...(speaks && { sayAt: round(says - p.from) }), say: s.say,
       visual: p.words.visual, motion: p.words.motion, direct: p.words.direct, durationSec: round(p.to - p.from), start: p.n ? 'follow' : 'mine', ...(way === 'hybrid' && { end: 'mine' }),
-      // A clip of the video model has a sound of its own, and a drawn scene has none.
-      edit: { ...s.edit, sound: 'off' },
     };
   }));
+  if (sound !== undefined) project.heard = { file: sound, under: lengths(project) };
   delete project.animate;
   delete project.kit;
   if (dry) return project;

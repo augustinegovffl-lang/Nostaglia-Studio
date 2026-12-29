@@ -1,0 +1,136 @@
+// Puts together what is heard in scenes of somebody's own files, see public/composite/sound.js: recordings of the place, the viewer's own steps,
+// an engine that comes closer and goes by, and the sound of the film in the background. Nothing in it is made by an AI model.
+import fs from 'node:fs';
+import path from 'node:path';
+import { isSilent, soundsOf, wordsOf } from '../../public/composite/sound.js';
+import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { around } from '../around.js';
+import { decode, library, RATE, SOUNDS, writeWav } from '../mix.js';
+import { layRecordings } from '../recorded.js';
+import { mediaDir } from '../shot-files.js';
+import { kitDir } from '../shelf.js';
+import { dataDir, projectDir } from '../storage.js';
+import { fingerprint } from '../storyboard.js';
+import { FFMPEG, run } from '../video.js';
+
+const FADE = 0.12; // seconds in which an engine comes and goes
+const smooth = (v) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
+let kept = null;
+const known = () => (kept ??= library());
+
+// Everything that is heard in one scene, as numbers. Recordings that the app doesn't have are left out.
+export function heardIn(project, scene) {
+  const c = cleanScene(scene.composite);
+  const back = project.kit?.[c.background.asset];
+  const all = known();
+  const sounds = soundsOf(planOf(project, c), { words: wordsOf(back) });
+  const goesOn = (h) => all[h.name]?.kind === 'loop';
+  return { ...sounds, loops: [...sounds.loops.filter((l) => all[l.name]), ...sounds.hits.filter(goesOn).map(({ name, at, gain, to = c.seconds }) => ({ name, at, to: Math.max(at + 0.3, Math.min(to, c.seconds)), gain, wide: false }))], hits: sounds.hits.filter((h) => all[h.name] && !goesOn(h)), moving: sounds.moving.filter((m) => all[m.name] || m.asset).map((m) => (m.asset ? { ...m, file: project.kit?.[m.asset]?.original[0].file } : m)), ...(sounds.film && { film: { ...sounds.film, file: back?.original[0].file, asset: back?.id } }) };
+}
+export const soundKey = (project, scene) => { const s = heardIn(project, scene); return isSilent(s) ? null : fingerprint('sound 1', s, scene.composite.seconds); };
+
+// Something that moves through the scene, for both ears. Its engine turns faster and slower along the way.
+async function goesBy({ file, from, to, way, once = false, skip = 0 }) {
+  const x = await decode(file);
+  const n = Math.round((to - from) * RATE);
+  const out = new Float32Array(n);
+  let p = skip * RATE;
+  let k = 0;
+  for (let i = 0; i < n; i += 1) {
+    const t = i / RATE;
+    while (k < way.length - 2 && way[k + 1].at <= t) k += 1;
+    const [a, b] = [way[k], way[k + 1] ?? way[k]];
+    const w = b.at > a.at ? Math.min(1, Math.max(0, (t - a.at) / (b.at - a.at))) : 0;
+    const at = Math.floor(p);
+    if (once && at >= x.length - 1) break;
+    const edge = Math.min(once ? 1 : smooth(t / FADE), smooth((to - from - t) / FADE));
+    out[i] = (x[at % x.length] * (1 - (p - at)) + x[(at + 1) % x.length] * (p - at)) * (a.much + (b.much - a.much) * w) * edge;
+    p += a.rate + (b.rate - a.rate) * w;
+  }
+  return around(out, { path: way });
+}
+// The sound of a film in the background, from the moment on at which it begins, and as fast as it is shown.
+async function ofFilm(file, { from, speed, loop }, seconds) {
+  const x = await decode(file, { channels: 2 });
+  const long = x.length / 2;
+  const n = Math.round(seconds * RATE);
+  const sides = [new Float32Array(n), new Float32Array(n)];
+  if (long < 2) return sides;
+  for (let i = 0; i < n; i += 1) {
+    let p = from * RATE + i * speed;
+    if (p >= long - 1) { if (loop === 'once') break; p %= long - 1; }
+    const k = Math.floor(p);
+    for (const c of [0, 1]) sides[c][i] = x[k * 2 + c] * (k + 1 - p) + x[(k + 1) * 2 + c] * (p - k);
+  }
+  return sides;
+}
+
+// The sound of one or several scenes, one after the other, as one file. Where the same wind blows in two of them, it goes on without a gap.
+// voice: { file, at } what the viewer says in it. last: how long the last scene stays, when its words need longer than it.
+// Gives { file, seconds } or null when there is nothing to hear.
+export async function layScenes(project, scenes, target, { voice = null, last = 0 } = {}) {
+  const [loops, hits, ready] = [[], [], []];
+  let begins = 0;
+  for (const scene of scenes) {
+    const seconds = Math.max(scene.composite.seconds, scene === scenes.at(-1) ? last : 0);
+    const s = heardIn(project, scene);
+    for (const l of s.loops) {
+      const [at, to] = [begins + (l.at ?? 0), begins + (l.to ?? seconds)];
+      const before = l.at === undefined && loops.find((x) => x.name === l.name && x.gain === l.gain && Math.abs(x.to - at) < 1e-6);
+      if (before) before.to = to; else loops.push({ ...l, at, to });
+    }
+    for (const h of s.hits) hits.push({ ...h, at: begins + h.at });
+    for (const m of s.moving) ready.push({ sides: await goesBy({ ...m, file: m.asset ? path.join(kitDir(projectDir(project.id), m.asset), m.file) : path.join(SOUNDS, known()[m.name].file) }), at: begins + m.from, gain: m.gain });
+    if (s.film) ready.push({ sides: await ofFilm(path.join(kitDir(projectDir(project.id), s.film.asset), s.film.file), s.film, seconds), at: begins, gain: s.film.gain });
+    begins += seconds;
+  }
+  if (voice) ready.push({ sides: around(await decode(voice.file), { me: true }), at: voice.at, gain: 3 });
+  if (!loops.length && !hits.length && !ready.length) return null;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  await layRecordings({ seconds: begins, loops, hits, ready, target });
+  return { file: target, seconds: begins };
+}
+// Puts it under a clip. The pictures stay exactly as they are.
+export async function putUnder(clip, sound, target) {
+  await run(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', clip, ...(sound ? ['-i', sound] : []), '-map', '0:v', ...(sound ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '256k', '-shortest'] : ['-an']), '-c:v', 'copy', '-movflags', '+faststart', target], { timeoutMs: 600000 });
+  return target;
+}
+// The same for the page, which plays it while it shows the scene. It is made once, and stays for as long as nothing in it changes.
+const making = new Map(); // file -> the promise of it
+const LAST = 12; // so many of them stay
+// said: the file with the words of the viewer, once a voice has said them. In a finished video they come in at the end, see joinFilm in src/film.js.
+export async function listenTo(project, scene, said = null) {
+  const voice = said && { file: path.join(mediaDir(project.id), said), at: scene.sayAt ?? 0.5 };
+  const alone = soundKey(project, scene);
+  const key = voice ? fingerprint(alone, said, voice.at) : alone;
+  const { place } = heardIn(project, scene);
+  if (!key) return { url: null, place, seconds: 0 };
+  const file = `sound-${key}.wav`;
+  const target = path.join(mediaDir(project.id), file);
+  if (!fs.existsSync(target)) {
+    if (!making.has(target)) making.set(target, layScenes(project, [scene], `${target}.part`, { voice }).then(() => { fs.renameSync(`${target}.part`, target); forgetOld(path.dirname(target)); }).finally(() => making.delete(target)));
+    await making.get(target);
+  }
+  return { url: `/files/${project.id}/media/${file}`, place, seconds: scene.composite.seconds };
+}
+function forgetOld(dir) {
+  const all = fs.readdirSync(dir).filter((f) => /^sound-[\w-]+\.wav$/.test(f)).map((f) => ({ f, at: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at);
+  for (const { f } of all.slice(LAST)) fs.rmSync(path.join(dir, f), { force: true });
+}
+// The recordings that somebody can put into a scene by hand.
+export const recordings = () => Object.entries(known()).filter(([name]) => !name.startsWith('huss-')).map(([name, { what, kind, seconds }]) => ({ name, what, kind, seconds }));
+// One of them in a form that every browser can play. It is made when somebody wants to hear it for the first time.
+export async function playable(name) {
+  const one = Object.hasOwn(known(), name) ? known()[name] : null;
+  if (!one) throw Object.assign(new Error('That sound is not there.'), { status: 404 });
+  const file = path.join(dataDir(), 'heard', `${name}.wav`);
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const { channels = 1 } = one;
+    const x = await decode(path.join(SOUNDS, one.file), { channels });
+    const side = (c) => (channels > 1 ? Float32Array.from({ length: x.length / channels }, (_, i) => x[i * channels + c]) : x);
+    writeWav(`${file}.part`, [side(0), side(channels > 1 ? 1 : 0)]);
+    fs.renameSync(`${file}.part`, file);
+  }
+  return file;
+}

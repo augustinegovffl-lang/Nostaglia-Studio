@@ -195,7 +195,8 @@ test('one scene in three ways: the same first picture, the same length, and only
   // Each has a report of its own, by the same rules.
   const reports = rows.map((v) => inspectionOf(v.inspection).report);
   assert.match(reports[0].findings.feet.how, /^Worked out from where everybody stands/);
-  assert.ok(reports.every((r) => r.evidence.seen.sound === null || (r.evidence.seen.sound.loudness ?? -70) < -40), 'nobody hears a difference');
+  const loud = reports.map((r) => r.evidence.seen.sound?.loudness ?? null);
+  assert.ok(loud.every((l) => l !== null && l > -50 && Math.abs(l - loud[0]) < 0.6), `the same wind is heard in all of them: ${loud}`);
   // Somebody chooses before the app says anything.
   const hidden = describeExperiment(id);
   assert.deepEqual([hidden.state, hidden.told, hidden.picked], ['done', false, null]);

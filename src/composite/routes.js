@@ -1,9 +1,12 @@
 // What the page asks for when somebody puts scenes together from their own files, see src/composite/film.js.
 //   POST /api/composites                       a new video: { title, uses: [{ profile, asset }], background: { profile, asset } or { colour }, seconds }
 //   POST /api/projects/<id>/composite/<what>   a change in one, what is below
+//   GET  /api/projects/<id>/composite/sound?scene=<id>   what is heard in a scene as it is now: { url, place, seconds }
 import * as store from '../storage.js';
 import { needProfile } from '../library.js';
 import { bringAsset, bringVersionBack, createComposite, isComposite, paintFront, usualAsset } from './film.js';
+import { listenTo } from './sound.js';
+import { currentSpeech } from '../media.js';
 import { facingAt } from '../../public/composite/moves.js';
 import { cleanScene, placeNew, usualActs } from '../../public/composite/plan.js';
 import { sanitizeScenes } from '../storyboard.js';
@@ -30,9 +33,9 @@ const CHANGES = {
     else {
       const { who, asset } = picked(body);
       const kit = bringAsset(project, who.id, asset);
-      // A place that was used in this video before keeps its light, its horizon and what stands in front.
+      // A place that was used in this video before keeps its light, its horizon, its sound and what stands in front.
       const same = project.scenes.find((s) => s !== scene && s.composite.background.asset === asset)?.composite;
-      scene.composite = cleanScene({ ...scene.composite, background: { ...(same?.background ?? {}), asset }, front: same?.front ?? [], ...(same && { view: same.view, light: same.light }), ...(kit.seconds && !scene.composite.things.length && { seconds: kit.seconds }) });
+      scene.composite = cleanScene({ ...scene.composite, background: { ...(same?.background ?? {}), asset }, front: same?.front ?? [], ...(same && { view: same.view, light: same.light }), sound: { ...scene.composite.sound, place: same?.sound?.place }, ...(kit.seconds && !scene.composite.things.length && { seconds: kit.seconds }) });
     }
     return {};
   },
@@ -55,13 +58,13 @@ const CHANGES = {
   },
   scene(project, body) {
     const from = project.scenes.find((s) => s.id === body.after) ?? project.scenes.at(-1);
-    // It goes on where the last one ended: the same place, the same light, and everybody where they stood at the end.
+    // It goes on where the last one ended: the same place with the same sound, the same light, and everybody where they stood at the end.
     const c = structuredClone(from.composite);
     const onward = ({ from: _, to: __, ...t }) => {
       const { then, ...acts } = t.acts ?? {};
       return { ...t, keys: [{ ...t.keys.at(-1), t: 0 }], ...(t.rolls && acts.turns && { look: { ...t.look, facing: facingAt(t, c.seconds) } }), ...(t.acts && { acts: then ? { walk: acts.walk, turns: acts.turns, alive: acts.alive, ...then.at(-1) } : acts }) };
     };
-    const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much } });
+    const next = cleanScene({ ...c, things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: undefined }, camera: { kind: c.camera.kind, much: c.camera.much }, sound: { ...c.sound, hits: [] } });
     const at = project.scenes.indexOf(from) + 1;
     const added = sanitizeScenes([{ title: `Scene ${project.scenes.length + 1}`, composite: next }])[0];
     project.scenes = [...project.scenes.slice(0, at), added, ...project.scenes.slice(at)];
@@ -89,4 +92,11 @@ export async function whatStandsInFront(id, sceneId, bytes, { marks, old }) {
   const project = store.getProject(id);
   if (!isComposite(project.options)) throw fail('Only scenes of your own files can be changed like this.');
   return paintFront(project, sceneIn(project, sceneId), { old, [marks === 'away' ? 'away' : 'keep']: bytes });
+}
+// What is heard in a scene as it is saved now, for the preview.
+export async function soundNow(id, sceneId) {
+  const project = store.getProject(id);
+  if (!isComposite(project.options)) throw fail('Only scenes of your own files can be heard like this.');
+  const scene = sceneIn(project, sceneId);
+  return listenTo(project, scene, currentSpeech(project, scene)?.file);
 }

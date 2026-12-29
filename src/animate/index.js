@@ -25,4 +25,4 @@ export function whyNotByAi(project) {
   const real = realIn(project);
   return real ? `${real.name} is a real person. The video AI never animates a real person, so only your own files can move here.` : null;
 }
-export { letTheAi, prepare, shorten } from './convert.js';
+export { letTheAi, prepare, shorten, soundOfScene } from './convert.js';

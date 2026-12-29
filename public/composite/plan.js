@@ -1,8 +1,9 @@
 // What a composed scene is made of, in the form that is saved, and how the drawing gets it. The server and the page go by the same rules here.
 //
-// A scene: { seconds, background, view, light, camera, things, front }, see engine.js for what each of them does. The files behind it are in the
-// kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
+// A scene: { seconds, background, view, light, camera, things, front, sound }, see engine.js for what each of them does, and sound.js for what is
+// heard. The files behind it are in the kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
 import { CAMERAS, clamp, cropOf, highAt, toGround } from './moves.js';
+import { GROUNDS, PLACES } from './sound.js';
 
 export const MOST_SECONDS = 60;
 export const VIEW = { horizon: 0.42, eye: 1.6, fov: 55 };
@@ -49,9 +50,16 @@ function cleanThing(t) {
     play: t.play && only({ speed: number(t.play.speed, 0.05, 8, undefined), loop: one(t.play.loop, LOOPS, undefined), from: number(t.play.from, 0, 600, undefined), wait: number(t.play.wait, 0, MOST_SECONDS, undefined), stride: number(t.play.stride, 0, 40, undefined) }),
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
     look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
-    shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
+    sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: t.eyes && only({ keys: (Array.isArray(t.eyes.keys) ? t.eyes.keys : []).slice(0, 24).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), x: number(k?.x, -1, 1, 0), y: number(k?.y, -1, 1, 0), lid: number(k?.lid, 0, 1, 0) })).sort((a, b) => a.t - b.t) }),
   });
+}
+// What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
+function cleanSound(s) {
+  if (!s || typeof s !== 'object') return undefined;
+  const hits = (Array.isArray(s.hits) ? s.hits : []).slice(0, 40).map((h) => (id(h?.id) && /^[a-z0-9-]{1,40}$/.test(h.name ?? '') ? only({ id: h.id, t: number(h.t, 0, MOST_SECONDS, 0), name: h.name, who: id(h.who) ?? undefined, loud: number(h.loud, 0, 3, undefined), to: number(h.to, 0, MOST_SECONDS, undefined) }) : null)).filter(Boolean);
+  const kept = only({ place: s.place === 'own' || Object.hasOwn(PLACES, s.place ?? '') ? s.place : undefined, loud: number(s.loud, 0, 3, undefined), steps: Object.hasOwn(GROUNDS, s.steps ?? '') && s.steps !== 'grass' ? s.steps : undefined, hits: hits.length ? hits : undefined });
+  return Object.keys(kept).length ? kept : undefined;
 }
 export function cleanScene(s) {
   const blank = blankScene();
@@ -60,6 +68,7 @@ export function cleanScene(s) {
   const [v, l, c] = [s.view ?? {}, s.light ?? {}, s.camera ?? {}];
   const seen = new Set();
   const own = (x) => x && !seen.has(x.id) && seen.add(x.id);
+  const sound = cleanSound(s.sound);
   return {
     seconds: number(s.seconds, 1, MOST_SECONDS, blank.seconds),
     background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined) })
@@ -73,6 +82,7 @@ export function cleanScene(s) {
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
     // touches the ground (foot), both in parts of the whole background. far: only when somebody has said it, otherwise its foot does.
     front: (Array.isArray(s.front) ? s.front : []).slice(0, 12).map((f) => (id(f?.id) && /^front-[\w-]+\.png$/.test(f.file ?? '') ? only({ id: f.id, file: f.file, name: text(f.name, 60) || 'In front', box: [0, 1, 2, 3].map((i) => number(f.box?.[i], 0, 1, i > 1 ? 1 : 0)), foot: { x: number(f.foot?.x, 0, 1, 0.5), y: number(f.foot?.y, 0, 1, 1) }, far: number(f.far, 0.35, 80, undefined) }) : null)).filter(own),
+    ...(sound && { sound }),
   };
 }
 
@@ -94,9 +104,9 @@ export function planOf(video, scene) {
   const back = kit[scene.background.asset];
   const things = scene.things.filter((t) => kit[t.asset]);
   return {
-    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, things,
+    seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, things, ...(scene.sound && { sound: scene.sound }),
     assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
-    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once' } : { url: show(back).urls.original }) },
+    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }) },
     front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),
   };
 }

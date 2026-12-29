@@ -35,7 +35,8 @@ function scenePlayer() {
   const show = () => { box.classList.toggle('playing', !video.paused); box.setAttribute('aria-label', video.paused ? 'Play this scene' : 'Stop'); };
   const play = () => { if (over()) video.currentTime = part?.from ?? 0; video.play().catch(() => {}); }; // the browser may want a click first
   for (const event of ['play', 'pause']) video.addEventListener(event, show);
-  video.addEventListener('timeupdate', () => { if (part && !video.paused && over()) video.pause(); });
+  // The browser says only a few times a second where it is, so it may already show the scene after this one. Then it goes back to this one's end.
+  video.addEventListener('timeupdate', () => { if (part && !video.paused && over()) { video.pause(); if (video.currentTime > end() - 0.04) video.currentTime = Math.max(part.from, end() - 0.05); } });
   // Until the video is at this scene, a picture of the scene is there instead of the last thing that was played.
   video.addEventListener('seeked', () => { if (!part || video.currentTime >= part.from - 0.1) box.classList.remove('waiting'); });
   return {

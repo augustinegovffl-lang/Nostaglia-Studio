@@ -287,6 +287,8 @@ For files that you have made or are allowed to use. Nothing is redrawn and no AI
 - **Light and ground:** the app reads the colour, the direction and the horizon out of the background and lights everybody the same way, with shadows, a contact shadow under the feet, haze, blur far away and reflections on wet ground. All of it can be changed.
 - **In front of somebody:** paint one rough line over a fence, a tree or a wall in the background, and whoever goes behind it is hidden by it. The app takes its distance from where it touches the ground, and fills the background behind it, so nothing is seen twice when the viewer moves.
 - **The camera** walks, looks around and goes closer, also through a flat picture, because the ground lies in the right perspective.
+- **Sound is there by itself:** the wind, the rain or the birds that fit the place, your own steps while you walk, and an engine that is turned on and drives off. Everything is a real recording, comes from the side where it stands and gets quieter further away. Choose another place, add one of about 150 recordings at a moment, use the sound of your own film, or switch it off. When only the sound changes, no picture is drawn again.
+- **What you say** in a scene is your own recording or a voice of the app, and it sounds as if you stand there. The preview plays all of it together.
 - **Everything stays separate.** The background and every character can be changed at any time. Every clip is kept as a version, and going back to one also brings back how the scene was built. **Save the layers** writes the characters with transparency and the background alone, for another program.
 
 A video keeps its own copy of the files it uses, so the library can change without touching it. What was tried only with plain test shapes, and what needs the real Mac: 3D files of real programs, the Mac's own way of finding what stands out, and full size (1080x1920, 48 pictures a second) at the speed of its graphics chip.
@@ -498,7 +500,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   pilot-parts.js     What these pages have in common
   points-part.js     How the 100 points are given, folded away in the settings of the Autopilot
   shelf-page.js      The library's window, and brush.js for painting over a picture
-  composer-page.js   The scene builder. composite/: the engine that draws a scene, the same one for the page and for the clips
+  composer-page.js   The scene builder. composite/: the engine that draws a scene, and what is heard in it, the same for the page and for the clips
                      (plan.js: what a scene is, moves.js: where everybody is when, light.js, check.js: what looks wrong)
   figures/           3D files: which bone is what, the seven movements, hands, eyes, feelings
   episode-page.js    Film town in the page: settings, shot changes, pictures and filming
@@ -553,6 +555,8 @@ test/                node:test tests
 | POST / PUT | `/api/library/trays/:id` | Own files: POST `/api/library/trays`, then every file as it is with `?name=`, then PUT `{ profile }` or `{ type }` to read them all |
 | PUT / DELETE | `/api/library/:id/files/:file` | What is said about a file: `{ foot, grid, fps, loop, wheels }`. `/cut` takes the background away, `/check` compares the original with its checksum, `/reference` also gives it to the AI |
 | POST | `/api/composites` | A video of own files: `{ title, uses: [{ profile, asset }], background, seconds }` |
+| GET | `/api/projects/:id/composite/sound?scene=` | What is heard in a scene as it is now, as a file for the preview |
+| GET | `/api/recordings`, `/api/recordings/:name` | The real recordings that can be put into a scene, and one of them to listen to |
 | POST | `/api/projects/:id/composite/:what` | `things`, `background`, `front`, `fresh`, `swap`, `scene` or `back`. Making it is `{ kind: 'clip', sceneId }`, `video` or `layers` at `/api/projects/:id/runs` |
 | GET | `/api/move` | The ways to animate, the movements, the test and what every model can do |
 | POST | `/api/move/motions?name=` | Read a movement out of a reference video. `/api/move/motions/:id` reads (GET), renames or cuts (PUT `{ name, part }`) and deletes one |

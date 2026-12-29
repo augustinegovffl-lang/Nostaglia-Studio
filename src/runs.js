@@ -12,7 +12,10 @@ import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, wh
 import { sayLines, tidyLines } from './takes.js';
 import { lengthFor } from './production/editor.js';
 import { cutNear, isDrawnHere, needAsset, redrawOptions, referencesFor as addedTo, setRedrawn, setWritten, sheetPrompt, toRedraw } from './assets.js';
-import { drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
+import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
+import { soundAround } from './around.js';
+import { layScenes, putUnder, soundKey } from './composite/sound.js';
+import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
 import { filmRate, smoothInPlace } from './smooth.js';
 import { canMeasure, measure as measureScenes } from './sight/index.js';
@@ -1936,9 +1939,23 @@ async function composeScene(run, sceneId) {
   run.step = project.scenes.length > 1 ? `Drawing scene ${position(project, sceneId) + 1} of ${project.scenes.length}` : 'Drawing your scene';
   const started = Date.now();
   let facts = null;
-  const { seconds } = await drawScene(project, scene, target, { check: check(run), onProgress: (part) => { run.part = part; }, measured: (found) => { facts = found; } });
+  // Where only the sound has changed, the pictures of the clip before are taken as they are.
+  const key = drawnKey(project, scene);
+  const same = project.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && fs.existsSync(path.join(mediaDir(project.id), v.file)));
+  const { seconds } = same ? { seconds: secondsOf(scene) } : await drawScene(project, scene, target, { check: check(run), onProgress: (part) => { run.part = part; }, measured: (found) => { facts = found; } });
   run.part = 0;
-  remember('composite', (Date.now() - started) / 1000 / seconds);
+  if (!same) remember('composite', (Date.now() - started) / 1000 / seconds);
+  facts ??= same?.measured ?? null;
+  if (same || soundKey(project, scene)) {
+    run.step = 'Putting the sound under it';
+    const [sound, whole] = [target.replace(/\.mp4$/, '.wav'), target.replace(/\.mp4$/, '-with-sound.mp4')];
+    try {
+      const heard = await layScenes(project, [scene], sound);
+      check(run)();
+      await putUnder(same ? path.join(mediaDir(project.id), same.file) : target, heard?.file, whole);
+      fs.renameSync(whole, target);
+    } finally { for (const f of [sound, whole]) fs.rmSync(f, { force: true }); }
+  }
   const seen = await watched(target);
   change(run, (p) => {
     const now = p.scenes.find((s) => s.id === sceneId);
@@ -2083,7 +2100,7 @@ async function makeEpisode(run) {
 }
 
 // Nobody says anything and there is no music, so only the wind, the steps and the waves are heard.
-const onlyWorld = (project) => !isComposite(project.options) && !project.music && !(isQuick(project.options) && project.options.tune !== 'none') && !project.scenes.some((s) => currentSpeech(project, s));
+const onlyWorld = (project) => !project.music && !(isQuick(project.options) && project.options.tune !== 'none') && !project.scenes.some((s) => currentSpeech(project, s));
 // Who speaks in a finished video, and why it isn't the chosen voice.
 const speakerIn = (project) => { const voice = voiceNow(project); return voice && { name: nameOf(voice), ...(isEleven(voice) ? { credits: project.voiceCredits || 0 } : { free: true }) }; };
 function steppedIn({ spare, options }) {
@@ -2189,19 +2206,29 @@ async function join(run) {
     },
   };
   const rates = edit || isStage(options) ? [] : await Promise.all(project.scenes.map(async (s, i) => (isStill(project, s) ? null : (await probe(at(clips[i]))).fps)));
-  const own = isComposite(options);
+  // Clips that were filmed from somebody's own scene sound like that scene, see letTheAi in src/animate/convert.js.
+  const filmed = soundOfScene(project);
+  const own = isComposite(options) || !!filmed;
+  // The place is heard through all scenes without a gap, so its sound is put together for the whole video at once. The viewer who speaks stands
+  // in it too, and does not sit at a microphone.
+  const said = project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds });
+  const here = (name) => path.join(store.projectDir(project.id), name);
+  const heard = filmed ?? (own ? await layScenes(project, project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite })), here('heard.wav'), { last: placeAsSet(project.scenes)(said.map((v) => v?.seconds ?? 0), project.scenes.map(secondsOf)).last }) : null);
+  if (own) for (const [i, v] of said.entries()) if (v) { const file = here(`said-${i}.wav`); await soundAround({ file: v.file, target: file, me: true }); v.file = file; }
   const { warnings, seconds, plain, starts, sounds } = edit ? await cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]), preview)) }) : await joinFilm({
     ...how,
     fps: filmRate(rates),
-    ...((narrated || scened || own) && { narrator: { voices: project.scenes.map((s) => currentSpeech(project, s)).map((v) => v && { file: at(v), seconds: v.seconds }), place: own ? placeAsSet(project.scenes) : scened ? placeByReaction(project.scenes) : placeLines, captions: scened || own } }),
-    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), fps: rates[i], still: isStill(project, scene), mute: scene.edit?.sound === 'off', ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened || own ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
+    ...((narrated || scened || own) && { narrator: { voices: said, place: own ? placeAsSet(project.scenes) : scened ? placeByReaction(project.scenes) : placeLines, captions: scened || own } }),
+    shots: project.scenes.map((scene, i) => ({ clip: at(clips[i]), fps: rates[i], still: isStill(project, scene), mute: own && !heard?.file, ...(options.kind === 'nostalgia' && i > 0 && !isStill(project, scene) && shotBefore(project, scene) && { after: at(clips[i - 1]) }), seconds: scene.durationSec, finish: looks[i], voice: narrated || scened || own ? null : at(currentSpeech(project, scene)), parts: currentSpeech(project, scene)?.parts, narration: spokenOnly(scene.narration), ...(isStage(options) && { least: stageSeconds(project, scene), sounds: soundsOf(scene.stage, stageSeconds(project, scene)) }) })),
     story: isQuick(options),
     effects: options.effects,
+    ...(own && { fades: false, soundtrack: heard?.file ?? null }), // a short begins with its first picture, not with black
   });
+  if (own) for (const file of [!filmed && heard?.file, ...said.map((v) => v?.file)]) if (file) fs.rmSync(file, { force: true });
   const unspoken = project.scenes.filter((s) => needsSpeech(project, s)).map((s) => s.id);
   if (unspoken.length) warnings.push('The voice did not work, so some shots have no spoken words.');
   warnings.push(...aboutVoice(run, project), ...(narrated ? [] : steppedIn(project)));
-  await addFilm(run, { file, target, seconds, warnings, plain, preview, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), voice: narrated ? null : speakerIn(project), unspoken });
+  await addFilm(run, { file, target, seconds, warnings, plain, preview, key: notDone(run) || couldSpeakBetter(project) ? null : key, now, starts: project.scenes.map((s, i) => ({ id: s.id, at: starts[i], ...(sounds && { heard: { ...sounds[i], edit: s.edit?.sound } }) })), cuts: starts.slice(1), speaks: isQuick(options) && !!voiceNow(project) && !run.mute, alone: onlyWorld(project), hushed: own && !heard?.file, voice: narrated ? null : speakerIn(project), unspoken });
 }
 
 // A clip the person filmed. Its words are heard once, and can be corrected before making it again.
@@ -2239,13 +2266,13 @@ async function dress(run) {
 const withoutMusic = (file) => file.replace(/\.mp4$/, '-no-music.mp4');
 // What can be measured in the finished file, see src/checks.js. Nothing it finds keeps a video from being finished, and nothing it doesn't
 // find makes one good. cuts: when the picture is supposed to change, or null when nobody knows. painted: nothing in it is filmed yet, so
-// of course it stands still.
-async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted, drawn }) {
+// of course it stands still. hushed: somebody wants no sound in it.
+async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted, drawn, hushed = false }) {
   run.step = 'Checking the finished video';
   try {
     const seen = await measure(file, { cuts: cuts ?? [] });
     if (!cuts) seen.jumps = [];
-    return { problems: filmProblems(seen, { size, speaks, alone, drawn }).filter((p) => !(painted && p.what === 'frozen')), cuts: seen.cuts.length, loudness: seen.sound?.loudness ?? null };
+    return { problems: filmProblems(seen, { size, speaks, alone, drawn }).filter((p) => !(painted && p.what === 'frozen') && !(hushed && p.what === 'mute')), cuts: seen.cuts.length, loudness: seen.sound?.loudness ?? null };
   } catch (err) {
     console.error(err);
     return undefined;
@@ -2254,16 +2281,16 @@ async function watchFilm(run, file, { cuts = null, size, speaks, alone, painted,
 // take: how many parts a film in one take is made of. meeting: which take of a meeting it is. starts, begins: when each scene begins; begins is for the town, whose lines are
 // changed one by one below and not from the finished video. speaks: whether somebody talks all the time. unspoken: the scenes whose words nobody
 // says, because the voice did not work.
-async function addFilm(run, { take, meeting, starts, begins, cuts, speaks = false, alone = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
+async function addFilm(run, { take, meeting, starts, begins, cuts, speaks = false, alone = false, hushed = false, voice, unspoken = [], file, target, seconds, warnings, plain, key, now, preview = false, size = FILM }) {
   const drawn = isFilm(store.getProject(run.projectId).options);
-  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, painted: preview && !drawn });
+  const seen = await watchFilm(run, target, { cuts, size, speaks, alone, drawn, hushed, painted: preview && !drawn });
   if (!preview) writeDown(store.getProject(run.projectId), { kind: 'video', file, seconds: undefined, length: seconds, width: size.width, height: size.height });
   change(run, (p) => {
     // A preview is only there to be judged, so the newest one is enough.
     const old = preview ? (p.exports || []).filter((x) => x.preview) : [];
     for (const x of old) fs.rmSync(path.join(path.dirname(target), x.file), { force: true });
     p.exports = [
-      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(unspoken.length && { unspoken }), ...(take && { take }), ...(meeting && { meeting }), ...(seen && { seen }), createdAt: now },
+      { file, url: `/files/${p.id}/exports/${file}`, plainUrl: plain ? `/files/${p.id}/exports/${withoutMusic(file)}` : null, bytes: fs.statSync(target).size, width: size.width, height: size.height, durationSec: seconds, warnings, costUsd: p.script?.costUsd || 0, film: true, preview, key, ...(starts && { starts }), ...(begins && { begins }), ...(voice && { voice }), ...(unspoken.length && { unspoken }), ...(hushed && { hushed }), ...(take && { take }), ...(meeting && { meeting }), ...(seen && { seen }), createdAt: now },
       ...(p.exports || []).filter((x) => !old.includes(x)),
     ];
     for (const x of [...old, ...p.exports.splice(10)]) forgetVersion(p, x.file);

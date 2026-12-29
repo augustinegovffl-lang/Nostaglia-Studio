@@ -51,7 +51,7 @@ export const VARIABLES = {
     choices: () => [{ ...AS_IT_IS, label: 'All sounds' }, { label: 'Only real recordings', change: { sound: 'real' } }, { label: 'Only the voice', change: { sound: 'off' } }],
   },
   way: {
-    name: 'How it is animated', about: 'The same scene with your own characters: your files moved, animated by the video AI, and both together. All three begin with the same picture. They have no sound of their own, so that only the movement counts.', part: 'animation', shares: null, own: true,
+    name: 'How it is animated', about: 'The same scene with your own characters: your files moved, animated by the video AI, and both together. All three begin with the same picture and have the same sound, so that only the movement counts.', part: 'animation', shares: null, own: true,
     choices: () => Object.entries(WAYS).map(([way, { name }]) => (way === 'manual' ? { ...AS_IT_IS, label: name } : { label: name, change: { way } })),
   },
   camera: {

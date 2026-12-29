@@ -5,6 +5,7 @@ import { brushWindow } from './brush.js';
 import { checkPlan } from './composite/check.js';
 import { CAMERAS, clamp, eyesAt, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
 import { cleanScene, farOf, planOf, widthOf } from './composite/plan.js';
+import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, paintOver } from './shelf-page.js';
 
@@ -32,6 +33,7 @@ export function composerPage(box, hooks) {
   const small = new Map(); // scene id -> a small picture of it
   let shownFor = null;
   let cutting = null; // the file that is being cut out
+  let recordings = null; // the real sounds that the app has, once somebody wants one
 
   const project = () => hooks.project();
   const scene = () => project().scenes.find((s) => s.id === sceneId) ?? project().scenes[0];
@@ -49,6 +51,7 @@ export function composerPage(box, hooks) {
   const line = el('input', { type: 'range', min: 0, step: 0.01, 'aria-label': 'Time in the scene' });
   const spots = el('div', { class: 'composer-spots' });
   const clock = el('span', { class: 'hint clock' });
+  const loudness = el('button', { type: 'button', class: 'round quiet' });
   const undo = el('button', { type: 'button', textContent: 'Undo' });
   const redo = el('button', { type: 'button', textContent: 'Redo' });
   const strip = el('div', { class: 'strip' });
@@ -59,7 +62,7 @@ export function composerPage(box, hooks) {
   const makes = el('div', { class: 'composer-makes' });
   box.replaceChildren(
     el('div', { class: 'composer' }, [
-      el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [spots, line]), clock]), el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
+      el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [spots, line]), clock, loudness]), el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
       el('div', { class: 'composer-right' }, [makes, people, about, parts]),
     ]),
     strip,
@@ -89,6 +92,7 @@ export function composerPage(box, hooks) {
     changed();
     look();
     say();
+    soonHeard();
   }
   const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (x) fn(x, s); }, hold && `${id} ${hold}`); };
   function step(back) {
@@ -177,7 +181,7 @@ export function composerPage(box, hooks) {
     if (!playing) return;
     const all = c().seconds;
     t = playing.from + (now - playing.since) / 1000;
-    if (t >= all) { playing.from = 0; playing.since = now; t = 0; }
+    if (t >= all) { playing.from = 0; playing.since = now; t = 0; ring(); }
     if (engine && !laying) { engine.soon(t, 5); engine.draw(t); }
     marked();
     requestAnimationFrame(onward);
@@ -187,8 +191,67 @@ export function composerPage(box, hooks) {
     playing = on ? { from: t >= c().seconds - 0.05 ? 0 : t, since: performance.now() } : null;
     play.textContent = on ? '❚❚' : '▶';
     play.setAttribute('aria-label', on ? 'Stop' : 'Play');
-    if (on) requestAnimationFrame(onward); else look();
+    if (on) { openEar(); ring(); hearNow(); requestAnimationFrame(onward); } else { hush(); look(); }
   }
+
+  // ---------- What is heard in it ----------
+  // The app puts the sound of the scene together from real recordings, and the page plays it along with the preview. A browser only lets a page
+  // sound after somebody has pressed something, so this opens with the first press on Play.
+  let ear = null; // the browser's way to play sounds
+  let heard = { key: null, buffer: null };
+  let sounding = null;
+  let wantsSound = localStorage.getItem('scenes-sound') !== 'off';
+  function openEar() {
+    const Context = window.AudioContext ?? window.webkitAudioContext;
+    if (!wantsSound || !Context) return;
+    ear ??= new Context();
+    ear.resume?.().catch(() => {});
+  }
+  function hush() { try { sounding?.stop(); } catch { /* it had ended by itself */ } sounding = null; }
+  function ring() {
+    hush();
+    if (!playing || !ear || !wantsSound || !heard.buffer || heard.scene !== scene().id || t >= heard.buffer.duration) return;
+    sounding = ear.createBufferSource();
+    sounding.buffer = heard.buffer;
+    sounding.connect(ear.destination);
+    sounding.start(0, t);
+  }
+  // The sound of the scene as it is now. Only what is new in it is put together and loaded.
+  let asking = 0;
+  async function hearNow() {
+    if (!ear || !wantsSound || !project()) return;
+    asking += 1;
+    const mine = asking;
+    try {
+      await hooks.flush();
+      const s = scene();
+      const { url } = await api(`${hooks.base()}/composite/sound?scene=${s.id}`);
+      if (mine !== asking || (url === heard.key && heard.scene === s.id)) return;
+      const buffer = url ? await new Promise((done, failed) => { fetch(url).then((r) => r.arrayBuffer()).then((b) => ear.decodeAudioData(b, done, failed)).catch(failed); }) : null;
+      if (mine !== asking) return;
+      heard = { key: url, buffer, scene: s.id };
+      ring();
+    } catch (err) { console.warn(err); } // the preview goes on without sound
+  }
+  let hearWait = null;
+  let heardVoice = null; // the voice that the sound was put together with
+  // While nothing plays, the app already puts it together, so it is there with the first press on Play.
+  function soonHeard() {
+    clearTimeout(hearWait);
+    if (!wantsSound) return;
+    hearWait = setTimeout(() => {
+      if (playing) { hearNow(); return; }
+      if (box.hidden || !project() || (!c().things.length && !c().background.asset)) return;
+      const s = scene();
+      hooks.flush().then(() => api(`${hooks.base()}/composite/sound?scene=${s.id}`)).catch(() => {});
+    }, playing ? 500 : 1500);
+  }
+  function showLoudness() { loudness.textContent = wantsSound ? '🔊' : '🔇'; loudness.setAttribute('aria-label', wantsSound ? 'Turn the sound off here' : 'Turn the sound on'); loudness.title = wantsSound ? 'The sound is on' : 'The sound is off here. Your video still has it.'; }
+  loudness.onclick = () => { wantsSound = !wantsSound; localStorage.setItem('scenes-sound', wantsSound ? 'on' : 'off'); showLoudness(); if (wantsSound) { openEar(); if (playing) hearNow(); ring(); } else hush(); };
+  showLoudness();
+  // One recording alone, to find out how it sounds.
+  let single = null;
+  function listen(name) { single?.pause(); single = new Audio(`/api/recordings/${name}`); single.play().catch(() => {}); }
   play.onclick = () => setPlaying(!playing);
   line.addEventListener('input', () => { setPlaying(false); go(Number(line.value)); });
   function go(at) { t = clamp(at, 0, c().seconds); look(); fresh(); }
@@ -325,6 +388,7 @@ export function composerPage(box, hooks) {
   // Parts that are folded away until somebody needs them. Only one is open at a time.
   function fold(id, title, short, inside) {
     const d = el('details', { class: 'fold', open: openPart === id }, [el('summary', {}, [el('span', { textContent: title }), el('small', { textContent: short })]), ...(openPart === id ? inside() : [])]);
+    d.dataset.part = id;
     d.querySelector('summary').addEventListener('click', (e) => { e.preventDefault(); openPart = openPart === id ? null : id; drawParts(); drawAbout(); marked(); });
     return d;
   }
@@ -419,6 +483,7 @@ export function composerPage(box, hooks) {
           x.play?.stride > 0 ? slider('One round of its movement goes', x.play.stride, [0.05, Math.max(4, x.tall * 3), 0.01], (v, hold) => editThing((y) => { y.play.stride = v; }, hold), { as: (v) => `${two(v)} m` }) : null,
         ] : []),
         ...(x.keys.length > 1 && !moves && !model && !a.wheels?.length ? [tick('It glides, and that is how I want it', !!x.glides, (on) => editThing((y) => { y.glides = on || undefined; }))] : []),
+        ...soundOf(x, a),
         slider('Above the ground', now.above, [-0.3, 3, 0.01], (v, hold) => editThing((y) => { const k = y.keys.find((q) => Math.abs(q.t - t) < 0.05); for (const q of k ? [k] : y.keys) q.above = Math.abs(v) < 0.005 ? undefined : v; }, hold), { as: (v) => (Math.abs(v) < 0.005 ? 'Stands on it' : `${Math.round(v * 100)} cm`) }),
         el('div', { class: 'fields' }, [number('Appears at', x.from ?? 0, (v) => editThing((y) => { y.from = v > 0 ? v : undefined; }), { min: 0, max: all, unit: 's' }), number('Is gone after', x.to ?? all, (v) => editThing((y) => { y.to = v < all ? v : undefined; }), { min: 0, max: all, unit: 's' })]),
       ].filter(Boolean)),
@@ -447,6 +512,13 @@ export function composerPage(box, hooks) {
         slider('Mirrored in wet ground or water', x.mirror ?? 0, [0, 1, 0.01], (v, hold) => editThing((y) => { y.mirror = v || undefined; }, hold), { as: (v) => (v < 0.01 ? 'No' : percent(v)) }),
       ]),
     );
+  }
+  // The engine of what drives, or the sound of its own film.
+  function soundOf(x, a) {
+    if (a.speaks) return [tick('The sound of its film is heard', x.sound !== false, (on) => editThing((y) => { y.sound = on ? undefined : false; }))];
+    const drives = engineOf({ ...x, sound: undefined }, a, c().seconds);
+    if (!drives && a.from?.type !== 'vehicle') return [];
+    return [tick('Its engine is heard', drives ? x.sound !== false : x.sound === true, (on) => editThing((y) => { y.sound = drives ? (on ? undefined : false) : on || undefined; }))];
   }
   // The background of a picture that came into this video with it. It is taken away in the library, so it is gone everywhere.
   const withoutBackground = (a, brush) => safely(async () => {
@@ -620,11 +692,12 @@ export function composerPage(box, hooks) {
         ...(camera.kind === 'turn' ? [slider('You begin looking', camera.a ?? -8, [-30, 30, 0.5], (v, hold) => edit((d) => { d.camera.a = v; }, hold), { as: wayOf }), slider('You end looking', camera.b ?? 8, [-30, 30, 0.5], (v, hold) => edit((d) => { d.camera.b = v; }, hold), { as: wayOf })] : []),
         ...(['breath', 'walk'].includes(camera.kind) ? [slider('How much your head moves', camera.much, [0, 2, 0.05], (v, hold) => edit((d) => { d.camera.much = v; }, hold), { as: percent })] : []),
       ]),
-      fold('words', 'What you say', scene().narration ? `"${scene().narration.slice(0, 40)}"` : 'Nothing', () => [
-        el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; changed(); } })]),
-        slider('You start to speak at', scene().sayAt ?? 0.5, [0, Math.max(0.5, s.seconds - 0.5), 0.1], (v) => { scene().sayAt = v; changed(); }, { as: seconds }),
-        hooks.voicePart?.() ?? null,
-      ].filter(Boolean)),
+      fold('words', 'What you say', wordsInShort(), () => [
+        el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; e.target.closest('details').querySelector('summary > small').textContent = wordsInShort(); changed(); speaker(); soonHeard(); } })]),
+        slider('You start to speak at', scene().sayAt ?? 0.5, [0, Math.max(0.5, s.seconds - 0.5), 0.1], (v) => { scene().sayAt = v; changed(); soonHeard(); }, { as: seconds }),
+        voiceOf(),
+      ]),
+      fold('sound', 'Sound', soundInShort(), soundParts),
       fold('time', 'How long it is', seconds(s.seconds), () => [
         slider('This scene lasts', s.seconds, [1, Math.max(20, Math.min(60, s.seconds + 10)), 0.5], (v, hold) => edit((d) => { d.seconds = v; }, hold), { as: seconds }),
         back?.made ? button(`As long as the background (${seconds(back.seconds)})`, () => { edit((d) => { d.seconds = back.seconds; }); fresh(); }) : null,
@@ -632,6 +705,59 @@ export function composerPage(box, hooks) {
       versions(),
     );
   }
+  const wordsInShort = () => { const { narration } = scene(); return narration?.trim() ? `"${narration.trim().slice(0, 40)}${narration.trim().length > 40 ? '…' : ''}"` : 'Nothing'; };
+  // Who says them: a voice of the app, or whoever sits in front of it.
+  let spoken = null; // what of the voice is on screen, and which one was heard last
+  const voiceNow = () => JSON.stringify([scene().id, project().shots?.[scene().id]?.voice?.url, project().shots?.[scene().id]?.recording, !!scene().narration?.trim(), hooks.busy(), project().options.voice]);
+  const voiceOf = () => { spoken = voiceNow(); return el('div', { class: 'composer-voice' }, hooks.voicePart?.(scene()) ?? []); };
+  function speaker() { if (openPart === 'words' && spoken !== voiceNow()) parts.querySelector('.composer-voice')?.replaceWith(voiceOf()); }
+  // ---- Sound: real recordings, and most of it is there by itself.
+  const fits = () => { const back = kit(c().background.asset); return back?.speaks && !back.hushed ? 'the sound of your film' : PLACES[placeFor(wordsOf(back))].label.toLowerCase(); };
+  function soundInShort() {
+    const s = c();
+    const { place, hits = [] } = s.sound ?? {};
+    const all = soundsOf(planOf(project(), s), { words: wordsOf(kit(s.background.asset)) });
+    if (isSilent(all)) return 'Nothing is heard';
+    return [place === 'own' ? 'Your film' : place ? PLACES[place].label : fits(), all.moving.some((m) => m.name === 'engine') ? 'an engine' : null, s.camera.kind === 'walk' && s.sound?.steps !== 'none' ? 'your steps' : null, hits.length ? `${hits.length} more` : null].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase());
+  }
+  const setSound = (key, usual) => (v, hold) => edit((d) => { d.sound = { ...d.sound, [key]: v === usual ? undefined : v }; }, hold);
+  function soundParts() {
+    const s = c();
+    const back = kit(s.background.asset);
+    const { place = '', loud = 1, steps = 'grass', hits = [] } = s.sound ?? {};
+    const changeHit = (h, fn, hold) => edit((d) => { const one = d.sound?.hits?.find((x) => x.id === h.id); if (one) fn(one); }, hold);
+    const goesOn = (name) => recordings?.find((r) => r.name === name)?.kind === 'loop';
+    const named = (name) => recordings?.find((r) => r.name === name)?.what ?? name;
+    const list = (h) => {
+      const known = new Set((recordings ?? []).map((r) => r.name));
+      const inGroups = new Set(GROUPS.flatMap(([, names]) => names));
+      const more = [...known].filter((n) => !inGroups.has(n) && !/^step-dirt/.test(n));
+      return el('select', { 'aria-label': 'Which sound', onchange: (e) => { changeHit(h, (x) => { x.name = e.target.value; }); listen(e.target.value); fresh(); } },
+        [...GROUPS, ['More', more]].map(([label, names]) => el('optgroup', { label }, names.filter((n) => known.has(n)).map((n) => el('option', { value: n, textContent: named(n), selected: n === h.name })))));
+    };
+    if (!recordings && hits.length) loadRecordings();
+    return [
+      choice('Around you', [['', `What fits the place: ${fits()}`], ...(back?.speaks ? [['own', 'The sound of your film']] : []), ...Object.entries(PLACES).map(([k, { label }]) => [k, label])], place, (v) => setSound('place', '')(v || '')),
+      slider('How loud everything is', loud, [0, 2, 0.05], setSound('loud', 1), { as: percent }),
+      s.camera.kind === 'walk' ? choice('Your steps', Object.entries(GROUNDS).map(([k, { label }]) => [k, label]), steps, setSound('steps', 'grass')) : null,
+      ...hits.map((h) => el('div', { class: 'sound-row' }, [
+        el('div', { class: 'row' }, [recordings ? list(h) : el('span', { textContent: h.name }), button('Listen', () => listen(h.name), { class: 'quiet' }), button('Remove', () => { edit((d) => { d.sound.hits = d.sound.hits.filter((x) => x.id !== h.id); }); fresh(); }, { class: 'quiet danger' })]),
+        el('div', { class: 'fields' }, [
+          number('At', h.t, (v) => changeHit(h, (x) => { x.t = v; }), { min: 0, max: s.seconds, unit: 's' }),
+          goesOn(h.name) ? number('Until', h.to ?? s.seconds, (v) => changeHit(h, (x) => { x.to = v < s.seconds ? v : undefined; }), { min: 0, max: s.seconds, unit: 's' }) : s.things.length ? choice('Comes from', [['', 'Right in front of you'], ...s.things.map((x) => [x.id, x.name])], h.who ?? '', (v) => changeHit(h, (x) => { x.who = v || undefined; })) : null,
+        ].filter(Boolean)),
+        slider('How loud it is', h.loud ?? 1, [0.1, 3, 0.05], (v, hold) => changeHit(h, (x) => { x.loud = Math.abs(v - 1) < 0.01 ? undefined : v; }, hold), { as: percent, hold: `loud ${h.id}` }),
+      ])),
+      el('div', { class: 'row' }, [button(hits.length ? 'Add another sound' : 'Add a sound at this moment', safely(async () => {
+        await loadRecordings();
+        edit((d) => { const all = d.sound?.hits ?? []; let n = 1; while (all.some((h) => h.id === `h${n}`)) n += 1; d.sound = { ...d.sound, hits: [...all, { id: `h${n}`, t: two(t), name: 'door-slam' }] }; });
+        fresh();
+      }))]),
+      el('p', { class: 'hint', textContent: 'All of these are real recordings that were given away for free. Press Play to hear everything together.' }),
+    ].filter(Boolean);
+  }
+  const loadRecordings = async () => { if (recordings) return; recordings = await api('/api/recordings'); if (openPart === 'sound') drawParts(); };
+
   // As far as somebody walks calmly in this time, and never into whoever stands there.
   function walkIn(s) {
     const near = Math.min(30, ...s.things.map((x) => thingAt(x, 0)).filter((x) => Math.abs(x.side) < 1.5).map((x) => x.far));
@@ -748,12 +874,14 @@ export function composerPage(box, hooks) {
     marked();
     say();
     look();
+    soonHeard();
   }
   const resized = new ResizeObserver(() => { if (!engine || !project() || box.hidden) return; const s = sizeNow(); engine.resize(s.width, s.height); look(); });
   resized.observe(screen);
 
   function close() {
     setPlaying(false);
+    single?.pause();
     engine?.close();
     engine = null;
     laid = '';
@@ -768,7 +896,7 @@ export function composerPage(box, hooks) {
       draw();
     },
     // Only what the work on it has changed.
-    refresh() { drawMakes(); if (openPart === 'versions') drawParts(); },
+    refresh() { drawMakes(); parts.querySelector('[data-part=versions]')?.replaceWith(versions()); speaker(); const now = project().shots?.[scene().id]?.voice?.url ?? null; if (now !== heardVoice) { heardVoice = now; soonHeard(); } },
     openScene(id) { if (project().scenes.some((s) => s.id === id)) { sceneId = id; t = 0; chosen = null; draw(); } box.scrollIntoView({ block: 'start' }); },
     close,
     // For tests: what is on screen now.
