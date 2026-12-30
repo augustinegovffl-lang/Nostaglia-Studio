@@ -151,6 +151,7 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
 }
 // One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
 // seen: { x, y, z, yaw, pitch, fov } for its place from another spot than the viewer's, see public/composite/nearer.js.
+// It is drawn as finely as the film, with the same smooth edges: who says yes to a picture gets exactly that as the beginning of the film.
 export async function stillAt(project, at, target, { width = 672, height = 1248, only = 'all', check = () => {}, sceneId = null, seen = null } = {}) {
   let left = Math.max(0, at);
   let scene = project.scenes.find((s) => s.id === sceneId) ?? null;
@@ -160,7 +161,7 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   await withItsFilm(project, scene, { check });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const fps = 1000;
-  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes: 1, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
+  await drawClip({ ...jobOf(project, scene, seen ? { seen, aspect: FILM.width / FILM.height } : {}), only, clear: only === 'things', passes: seen ? 1 : size().passes, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });
   return target;
 }
 
