@@ -405,7 +405,7 @@ export function answer(id, { yes, words = '', pick = null, read = false, scenes 
     const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
     sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }) });
   }
-  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick && !step.always ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
+  note(step.told ? step.told({ yes: yes === true, pick }) : yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick && !step.always ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }

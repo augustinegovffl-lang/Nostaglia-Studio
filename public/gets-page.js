@@ -21,7 +21,8 @@ const goesAlong = (s, i) => el('figure', {}, [
 ]);
 const staysOut = (l) => el('li', {}, [l.url ? small(l) : null, el('span', {}, [el('strong', { textContent: `${l.name}: ` }), l.why])].filter(Boolean));
 
-// A scene of somebody's own files: every part of it, where it comes from, and what the app does with it. No AI gets anything here.
+// A scene of somebody's own files: every part of it, where it comes from, and what the app does with it. No AI gets any of them. words: what the video AI was told,
+// when they have taken its film of the place.
 const partOf = (p) => el('figure', {}, [
   small(p.originals[0] ?? p.sent?.[0] ?? { name: p.name }), el('figcaption', {}, [el('strong', { textContent: p.name }), labelOf(p.made, p.by), el('span', { class: 'hint', textContent: [p.says].flat().join(' ') })]),
 ]);
@@ -29,6 +30,7 @@ const ofFiles = (s, i, many) => el('section', { class: 'gets-scene' }, [
   el('h3', { textContent: many ? `${i + 1}. ${s.title}` : s.title }),
   s.pieces.length ? el('div', { class: 'gets-row' }, s.pieces.map(partOf)) : el('p', { class: 'hint', textContent: 'Nothing stands in this scene yet.' }),
   ...(s.left.length ? [el('details', { class: 'pieces' }, [el('summary', { textContent: 'More of yours that this scene doesn\'t use' }), el('ul', { class: 'gets-left' }, s.left.map(staysOut))])] : []),
+  ...words('The exact words that the video AI got', s.words),
 ]);
 
 function sceneOf(s, i, many) {

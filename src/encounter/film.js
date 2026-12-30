@@ -552,7 +552,7 @@ export async function joinPieces(pieces, target) {
     }
     const toned = tone.some((v) => Math.abs(v) > 0.4) ? `,lutrgb=${['r', 'g', 'b'].map((c, k) => `${c}='clip(val+${tone[k].toFixed(2)}*min(val/24,1),0,255)'`).join(':')}` : '';
     const ends = [i ? p.carry : 0, following ? long - following.carry : long];
-    filters.push(`[${i}:v]format=gbrp${toned},settb=1/${FPS},setpts=N,split=${1 + (i ? 1 : 0) + (following ? 1 : 0)}[m${i}]${i ? `[a${i}]` : ''}${following ? `[z${i}]` : ''}`);
+    filters.push(`[${i}:v]setsar=1,format=gbrp${toned},settb=1/${FPS},setpts=N,split=${1 + (i ? 1 : 0) + (following ? 1 : 0)}[m${i}]${i ? `[a${i}]` : ''}${following ? `[z${i}]` : ''}`);
     if (i) {
       filters.push(`[a${i}]trim=start_frame=0:end_frame=${p.carry},setpts=N[b${i}]`, `[y${i - 1}][b${i}]blend=all_expr='A+(B-A)*(N+1)/${p.carry + 1}'[x${i}]`);
       parts.push(`[x${i}]`);

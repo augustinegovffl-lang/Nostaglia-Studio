@@ -1067,8 +1067,9 @@ export function composerPage(box, hooks) {
     return fold('versions', 'Finished clips of this scene', clips.length ? String(clips.length) : 'None yet', () => [
       ...clips.map((v, i) => el('div', { class: 'row clip-row' }, [
         el('a', { class: 'button', href: v.url, target: '_blank', textContent: `Watch ${v.createdAt ? when(v.createdAt) : `clip ${i + 1}`}` }),
+        v.filmed ? el('span', { class: 'hint', textContent: 'Filmed by the video AI, with your files on it' }) : null,
         v.current ? el('span', { class: 'badge', textContent: 'In your video' }) : button('Go back to this one', safely(async () => { await ask('back', { file: v.file }); draw(); }), { title: 'The scene looks again as it did when this clip was made' }),
-      ])),
+      ].filter(Boolean))),
       el('p', { class: 'hint', textContent: 'For editing somewhere else, the app can also save everybody without the background, with transparency (ProRes 4444), and the background alone. Both have the same length and size.' }),
       el('div', { class: 'row' }, [button('Save the layers of this scene', () => startWork({ kind: 'layers', sceneId: scene().id }), { disabled: hooks.busy() || !hooks.canMake() })]),
       ...(layers?.sceneId === scene().id ? layers.files.map((f) => el('div', { class: 'row' }, [el('a', { class: 'button', href: f.url, download: f.file, textContent: `Save: ${f.name}` })])) : []),
@@ -1143,7 +1144,10 @@ export function composerPage(box, hooks) {
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));
-    return done ? said('Your film shows all scenes as you said yes to them.') : said('You said yes to every scene. Now the app joins them to one film, and checks the places where they meet.', button('Join all scenes', toPilot({}), { class: 'big primary', disabled: busy }));
+    // In two of the three versions of the movement test the video AI can film the scenes, see src/autopilot/along.js. The window of the Autopilot asks for that.
+    const canFilm = ['b', 'c'].includes(project().steps?.movement);
+    return done ? said('Your film shows all scenes as you said yes to them.') : said(canFilm ? 'You said yes to every scene. Next you see whether the video AI can film them the way you chose in the movement test. You can also have them joined as they are.'
+      : 'You said yes to every scene. Now the app joins them to one film, and checks the places where they meet.', button(canFilm ? 'Go on' : 'Join all scenes', toPilot({}), { class: 'big primary', disabled: busy }));
   }
 
   // The same scene once more, filmed by the video AI. What it takes is said before.

@@ -128,7 +128,7 @@ export async function firstPerson(t) {
 
   let file = null;
   await t.try('All scenes are joined to one film, and it keeps its direction', async () => {
-    await second.call('POST', '/api/autopilot/film', {});
+    await second.call('POST', '/api/autopilot/film', { join: true }); // with the add-on of the movement test on this Mac, the video AI could film them first
     let job = null;
     await t.until(async () => { const now = await live('joined'); goes(now); job = now.job ?? job; return job && !now.job; }, { minutes: 60, what: 'The film was not joined' });
     const project = projectOf(id);
