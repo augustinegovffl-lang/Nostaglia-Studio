@@ -60,7 +60,7 @@ async function countCuts(file) {
 }
 
 // ---------- Changing and removing ----------
-const filesOf = (a) => [a.file, a.made?.file, a.kind === 'place' && a.made && nearFile(a.made.file), ...(a.stills || []).map((s) => s.file)].filter(Boolean);
+const filesOf = (a) => [a.file, a.made?.file, ...(a.kind === 'place' && a.made ? nearFiles(a.made.file) : []), ...(a.stills || []).map((s) => s.file)].filter(Boolean);
 export function needAsset(project, id) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) throw fail(404, 'That file no longer exists.');
@@ -158,7 +158,7 @@ export const redrawOptions = (options) => ({ ...options, look: madeLook(options)
 export function setRedrawn(project, id, file, options) {
   const asset = project.assets?.find((a) => a.id === id);
   if (!asset) return fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
-  if (asset.made) for (const old of [asset.made.file, nearFile(asset.made.file)]) fs.rmSync(path.join(mediaDir(project.id), old), { force: true });
+  if (asset.made) for (const old of [asset.made.file, ...nearFiles(asset.made.file)]) fs.rmSync(path.join(mediaDir(project.id), old), { force: true });
   asset.made = { file, key: madeKey(asset, options) };
   return asset;
 }
@@ -209,12 +209,15 @@ export function assetsKey(project, scene) {
   return cast.length || style || places.length ? fingerprint(cast.map((a) => [a.name, a.description, a.file, a.person && madeLook(project.options), ...(a.made && !a.file ? [a.made.file] : [])]), style, ...(places.length ? [places.map((a) => [a.name, a.description, a.made?.file])] : [])) : null;
 }
 
-// The closer part of a place, where somebody stands: the lower middle. It lies beside the whole picture.
-const nearFile = (file) => `near-${path.parse(file).name}.png`;
-export async function cutNear(project, file) {
-  const [from, target] = [file, nearFile(file)].map((f) => path.join(mediaDir(project.id), f));
-  if (!fs.existsSync(target)) await cropPicture(from, target, { ...PICTURE, zoom: 1.6, x: 0.5, y: 0.7 });
-  return nearFile(file);
+// The closer part of a place, where somebody stands: the lower middle. And one that is closer still, where a hand reaches for something that
+// stands there. They lie beside the whole picture.
+const NEAR = { near: 1.6, closer: 2.4 };
+const nearFile = (file, how) => `${how}-${path.parse(file).name}.png`;
+const nearFiles = (file) => Object.keys(NEAR).map((how) => nearFile(file, how));
+export async function cutNear(project, file, how = 'near') {
+  const [from, target] = [file, nearFile(file, how)].map((f) => path.join(mediaDir(project.id), f));
+  if (!fs.existsSync(target)) await cropPicture(from, target, { ...PICTURE, zoom: NEAR[how], x: 0.5, y: 0.7 });
+  return nearFile(file, how);
 }
 
 const HELD = /\b(hands?|paws?|arms?|mouth|teeth|beak|head|shoulders?|lap)\b/i;
@@ -228,12 +231,13 @@ const standsIn = (thing, place) => thing.split(/ of (?=(?:the|an?|his|her|my) )/
 // bell from a few steps away, or a second door stood in front of the first one. Painted from its own words alone, the finger was on the bell.
 const FIXED = /\b((door)?bells?|buttons?|switch(es)?|((pad|door)?lock|keyhole|handle|(door)?knob|bolt|knocker|hook|peephole|number|thermostat)s?|latch(es)?|(name|number)[ -]?plates?|(mail|letter)[ -]?(slots?|box(es)?))$/i;
 const WALL = /\b(walls?|\w*doors?|gates?|bricks?|\w*frames?|fences?|houses?|posts?|lockers?|cupboards?|cabinets?|elevators?|lifts?)\b/i;
+const SURFACE = /\b(walls?|wallpaper|floors?|carpets?|rugs?|ceilings?|windows?|curtains?|\w*doors?|streets?|roads?|grounds?|grass|sand|snow|water|stairs?|steps?)$/i;
 const isDetail = ({ what, where }) => !(HELD.test(where) && /\b(in|between)\b/i.test(where)) && WALL.test(`${what} ${where}`) && FIXED.test(whatIs(what));
 // What a picture is copied from: as many pictures as the engine takes, and a sentence for each. other: { file, says, first }, which
 // comes last, when there is room, or first.
-// near: which of them have to be cut closer first. The picture model keeps the distance from which the picture of a place was seen,
-// whatever it is told. There, somebody whose face matters would be a third as tall as the picture, and the table at which the viewer sits
-// far away. And a phone that is seen from close by would be there twice, large in front and once more on its table at the back.
+// near: which of them have to be cut closer first, and how close. The picture model keeps the distance from which the picture of a place
+// was seen, whatever it is told. There, somebody whose face matters would be a third as tall as the picture, and the table at which the
+// viewer sits far away. And a phone that is seen from close by would be there twice, large in front and once more on its table at the back.
 export function referencesFor(project, scene, other, limit = 2) {
   // Whoever the scene names first is copied first.
   const place = (a) => scene.visual.toLowerCase().indexOf(a.name.toLowerCase());
@@ -243,8 +247,11 @@ export function referencesFor(project, scene, other, limit = 2) {
   const style = styleOf(project);
   // Whoever is only in a photograph on the wall is copied small, and nobody stands there.
   const framed = (a) => onlyPictured(a.name, scene.visual);
-  const near = (size === 'medium' && cast.some((a) => !framed(a)))
-    || (['medium', 'close'].includes(size) && ((project.options.firstPerson && ownHands(scene.visual, who) > 0) || things.some((t) => places.some((p) => standsIn(t.what, p)))));
+  const mine = project.options.firstPerson && ownHands(scene.visual, who) > 0;
+  const there = things.filter((t) => places.some((p) => standsIn(t.what, p)));
+  // A hand that reached for the phone held something red in the air, a step before the phone: from the closer part it lay on the receiver.
+  const near = size === 'close' && mine && there.some((t) => !SURFACE.test(whatIs(t.what))) ? 'closer'
+    : (size === 'medium' && cast.some((a) => !framed(a))) || (['medium', 'close'].includes(size) && (mine || there.length)) ? 'near' : '';
   const count = (a, n) => (COUNT[howManyAre(a.name, a.description)] ? `exactly ${COUNT[howManyAre(a.name, a.description)]} of them` : `as many as in image ${n}`);
   const wanted = [
     ...cast.filter((a) => a.file || a.made).map((a) => ({
@@ -275,7 +282,7 @@ export function referencesFor(project, scene, other, limit = 2) {
   if (!cast.length && !places.length && !style) return null;
   return {
     files: wanted.map((r) => r.file),
-    near: wanted.map((r) => r.near === true),
+    near: wanted.map((r) => r.near ?? ''),
     says: [...wanted.map((r, i) => r.says(i + 1)), ...told, ...once, wanted.length ? 'Create a completely new picture with a new camera position:' : ''].filter(Boolean).join(' '),
   };
 }

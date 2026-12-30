@@ -249,12 +249,19 @@ const seenByMe = (plan) => {
   return { ...plan, start: clean(plan.start), things: plan.things.map((t) => ({ ...t, where: clean(t.where) })) };
 };
 
+// Boots that "stand on the mat beside the door" are worn, for the picture AI: somebody's legs grew out of every pair, also when it read that
+// nobody is there. Boots that lie there empty stayed empty.
+const LEFT_THERE = /\b(shoes|boots|sneakers|slippers|sandals|trainers) (?:(?:still|always) )?(stand|sit|wait|are|stands|sits|waits|is)(?: (?:standing|sitting|waiting))?(?= [^.]*\b(mat|\w*doors?|rack|shel(?:f|ves)|porch|closet|wardrobe|corner|bench|dock|shore|fireplace|radiator|hallway)\b)/gi;
+const SOMEBODY_IN = /\b(wear(s|ing)?|legs?|feet|foot|ankles|trousers|jeans|socks?|man|woman|men|women|boys?|girls?|child|children|kids?|somebody|someone|who|whose)\b/i;
+const unworn = (plan) => (plan.who.length || SOMEBODY_IN.test(plan.start) ? plan
+  : { ...plan, start: plan.start.replace(LEFT_THERE, (_, shoes, verb) => `${shoes} ${/s$/i.test(verb) ? 'lies' : 'lie'} empty`) });
+
 // What the picture model reads about a scene. Who everybody is and how the place looks is added when the picture is made, so that it
 // is the same in every scene, see assets.js.
 export function pictureOf(plan, { captions = true, firstPerson = false } = {}) {
   const who = list(plan.who);
   const more = areSeveral(plan.who);
-  const seen = byItself(firstPerson ? seenByMe(plan) : plan);
+  const seen = byItself(unworn(firstPerson ? seenByMe(plan) : plan));
   const start = sentence(seen.start);
   const things = seen.things.map((t) => alsoThere(t, start)).filter(Boolean);
   // The picture AI turns somebody round who is seen from behind when it reads how the face looks.

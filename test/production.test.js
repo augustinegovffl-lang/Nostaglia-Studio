@@ -615,6 +615,15 @@ test('through the viewer\'s own eyes, a thing is not painted twice because it is
   assert.match(at('Dad kneels right in front of me.', { who: ['Dad'] }), /kneels right in front of me/);
 });
 
+test('shoes that stand beside a door are empty, and nobody\'s legs grow out of them', () => {
+  const at = (start, more = {}) => pictureOf(plan({ who: [], start, ...more })).split('. ')[0];
+  assert.equal(at('Grandpa\'s old brown work boots stand on a mat beside the back door.'), 'Grandpa\'s old brown work boots lie empty on a mat beside the back door');
+  assert.equal(at('A pair of small red slippers still stands in front of the door.'), 'A pair of small red slippers lies empty in front of the door');
+  assert.equal(at('Four muddy sneakers are standing in the hallway.'), 'Four muddy sneakers lie empty in the hallway');
+  for (const worn of ['Under the blanket stand the two big black shoes of a grown man who waits at the door', 'Two big black shoes stand on the carpet', 'Two boots stop at the door', 'Blue jeans and brown boots stand at the door']) assert.equal(at(`${worn}.`), worn);
+  assert.match(at('Mia\'s boots stand at the door.', { who: ['Mia'] }), /boots stand at the door/);
+});
+
 test('a closer scene copies from a closer part of the place', async () => {
   const { cutNear, referencesFor, setRedrawn, setWritten } = await import('../src/assets.js');
   const { mediaDir } = await import('../src/shot-files.js');
@@ -626,10 +635,10 @@ test('a closer scene copies from a closer part of the place', async () => {
   setRedrawn(project, hallway.id, 'hallway.png', project.options);
   const asked = (size, visual = 'Biscuit sits at the table. The place is the hallway.') => referencesFor(project, { visual, ...(size && { plan: { size } }) });
   const medium = asked('medium');
-  assert.deepEqual([medium.files, medium.near], [['biscuit.png', 'hallway.png'], [false, true]]);
+  assert.deepEqual([medium.files, medium.near], [['biscuit.png', 'hallway.png'], ['', 'near']]);
   assert.match(medium.says, /Image 2 shows the place, the hallway, from close by, .*stay as close as in image 2/);
   for (const whole of [asked('wide'), asked('close'), asked(), asked('medium', 'The hallway is empty.')]) {
-    assert.ok(!whole.near.includes(true));
+    assert.ok(whole.near.every((how) => !how));
     assert.match(whole.says, /but see it from the distance that is described here/);
   }
   // Seen from close by, a thing that also stands in the picture of its place would be there twice.
@@ -637,28 +646,34 @@ test('a closer scene copies from a closer part of the place', async () => {
   setWritten(hall, [{ kind: 'place', name: 'the hall', description: 'a narrow hall with an old red phone on a small dark table and a round brass bell' }]);
   setRedrawn(hall, hall.assets[0].id, 'hall.png', hall.options);
   const closeUp = (what, size = 'close') => referencesFor(hall, { visual: 'My hand is there. The place is the hall.', plan: { size, things: [{ what, where: '' }] } }).near;
-  for (const what of ['the receiver of the old red phone', 'a round bell', 'the small table']) assert.deepEqual(closeUp(what), [true], what);
-  for (const what of ['a framed photograph of Grandma', 'a fan of playing cards']) assert.deepEqual(closeUp(what), [false], what);
-  assert.deepEqual([closeUp('the old red phone', 'medium'), closeUp('the old red phone', 'wide')], [[true], [false]], 'from further away the whole place is shown');
+  for (const what of ['the receiver of the old red phone', 'a round bell', 'the small table']) assert.deepEqual(closeUp(what), ['near'], what);
+  for (const what of ['a framed photograph of Grandma', 'a fan of playing cards']) assert.deepEqual(closeUp(what), [''], what);
+  assert.deepEqual([closeUp('the old red phone', 'medium'), closeUp('the old red phone', 'wide')], [['near'], ['']], 'from further away the whole place is shown');
   // A bell beside a door: from the picture of the whole house a hand would point at it from a few steps away. So it is painted from its own words.
   const detail = (what, where, more) => referencesFor(hall, { visual: 'My finger is there. The place is the hall.', plan: { size: 'close', things: [{ what, where }], ...more } });
   for (const [what, where] of [['a round brass bell', 'on the bricks beside the dark green door'], ['a white light switch', 'on the wall'], ['the handle of the old door', 'right under my hand'], ['a brass number', 'on the front door']]) assert.equal(detail(what, where), null, what);
   for (const [what, where] of [['a round wall clock', 'on the wall'], ['a small brass bell', 'in my hand beside the door'], ['a white plate', 'in front of the door'], ['an old red phone', 'on the wall']]) assert.equal(detail(what, where).files.length, 1, what);
   assert.equal(detail('a round brass bell', 'beside the door', { size: 'medium' }).files.length, 1, 'from further away the house is seen as well');
   // Through the viewer's own eyes: with their hands in it, the scene is closer than the picture of the place.
-  const mine = (visual, firstPerson = true, size = 'medium') => referencesFor({ ...hall, options: { look: 'film', firstPerson } }, { visual: `${visual} The place is the hall.`, plan: { size, things: [], who: [] } }).near;
-  for (const size of ['medium', 'close']) assert.deepEqual(mine('A red cord is wound around one finger of my small hand.', true, size), [true]);
-  assert.deepEqual(mine('The old red phone stands on its table.'), [false]);
-  assert.deepEqual(mine('A red cord is wound around one finger of my small hand.', false), [false]);
+  const mine = (visual, firstPerson = true, size = 'medium', ...what) => referencesFor({ ...hall, options: { look: 'film', firstPerson } }, { visual: `${visual} The place is the hall.`, plan: { size, things: what.map((w) => ({ what: w, where: '' })), who: [] } }).near;
+  for (const size of ['medium', 'close']) assert.deepEqual(mine('A red cord is wound around one finger of my small hand.', true, size), ['near']);
+  assert.deepEqual(mine('The old red phone stands on its table.'), ['']);
+  assert.deepEqual(mine('A red cord is wound around one finger of my small hand.', false), ['']);
+  // And closest when a hand reaches for something that stands there.
+  const reach = 'My small hand reaches down and lies on the red receiver.';
+  assert.deepEqual([mine(reach, true, 'close', 'the old red phone'), mine(reach, true, 'medium', 'the old red phone'), mine(reach, true, 'close', 'a green marble')], [['closer'], ['near'], ['near']]);
+  assert.deepEqual(mine('My small hand lies on the cold wall.', true, 'close', 'the hall floor'), ['near'], 'a floor or a wall is large by itself');
   // A red picture with a green middle that reaches a little below the half: the closer part is green all over.
   const media = mediaDir(project.id);
   fs.mkdirSync(media, { recursive: true });
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=672x1248,format=rgb24,drawbox=x=120:y=320:w=432:h=800:color=lime:t=fill', '-frames:v', '1', path.join(media, 'hallway.png')]);
-  const near = await cutNear(project, 'hallway.png');
-  const [red, green] = await meanColour(path.join(media, near));
-  assert.ok(red < 5 && green > 240, `${red}, ${green}`);
+  for (const how of ['near', 'closer']) {
+    const [red, green] = await meanColour(path.join(media, await cutNear(project, 'hallway.png', how)));
+    assert.ok(red < 5 && green > 240, `${how}: ${red}, ${green}`);
+  }
+  assert.equal(fs.readdirSync(media).length, 3);
   setRedrawn(project, hallway.id, 'hallway-2.png', project.options);
-  assert.deepEqual(fs.readdirSync(media), [], 'another picture of the place takes the closer part of the old one along');
+  assert.deepEqual(fs.readdirSync(media), [], 'another picture of the place takes the closer parts of the old one along');
 });
 
 test('a storyboard with a broken bracket keeps its other scenes', () => {
