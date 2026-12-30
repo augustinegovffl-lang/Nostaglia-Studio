@@ -217,10 +217,11 @@ export function approveMotionTest() {
 }
 // What the app draws for B and C, see roadside.js. rough: for C, and nothing of the person's own is in it. first, files: its first picture, and their files for
 // laying them over it, or null when the place is empty. depth: for B.
+const DRAWS = 2; // goes up when the app draws them better. 2: whoever looks down gets used to the dark, as in the scenes, so grass, shoes and hands can be seen
 async function guides(tell, check, project) {
   const had = load().guides;
   const own = project.scenes[0].composite.things.length > 0;
-  if (had && 'files' in had && [had.rough, had.depth, ...(own ? [had.first, had.files] : [])].every(has)) return;
+  if (had?.draws === DRAWS && [had.rough, had.depth, ...(own ? [had.first, had.files] : [])].every(has)) return;
   const stamp = Date.now();
   const name = (end) => `scene-${stamp}-${end}`;
   const names = { rough: name('rough.mp4'), depth: name('depth.mp4'), first: own ? name('first.png') : null, files: own ? name('files.mov') : null };
@@ -236,7 +237,7 @@ async function guides(tell, check, project) {
   await depthFilm(project, part(names.depth), more('Drawing how far away everything is'));
   for (const f of Object.values(names).filter(Boolean)) fs.renameSync(part(f), at(f));
   change((t) => {
-    t.guides = names;
+    t.guides = { ...names, draws: DRAWS };
     for (const [id, v] of Object.entries(t.versions)) if (VERSIONS[id].guide && !v.film) t.versions[id] = { tries: (v.tries ?? 1) + 1 }; // begun along another drawing
   });
 }
