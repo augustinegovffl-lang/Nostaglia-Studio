@@ -26,8 +26,11 @@ function theirsIn(project, id) {
 }
 // Filmed before there was this question, or by somebody who had said yes to it.
 const wasFilmed = (project, p) => (project.meeting?.takes ?? []).some((t) => t.film && t.pictures?.[p.id] === p.version.id);
-const waitsFor = (project, p) => !!p.version && theirsIn(project, p.id).length > 0 && saidTo(project, p.version.file)?.said !== 'yes' && !wasFilmed(project, p) && !orders(project).some((o) => o.moment === p.id);
+const isNew = (project, p) => !!p.version && theirsIn(project, p.id).length > 0 && saidTo(project, p.version.file)?.said !== 'yes' && !wasFilmed(project, p);
+const waitsFor = (project, p) => isNew(project, p) && !orders(project).some((o) => o.moment === p.id);
 export const openMoments = (project) => (isMeeting(project) ? picturesOf(project).filter((p) => waitsFor(project, p)) : []);
+// Whether the five may be laid onto the moving 3D film. A painting that they haven't said yes to stands still, also while it is painted once more for them.
+export const mayMove = (project) => !isMeeting(project) || !picturesOf(project).some((p) => isNew(project, p));
 
 export function askAboutMoment(project, p) {
   const theirs = theirsIn(project, p.id);
@@ -38,13 +41,15 @@ export function askAboutMoment(project, p) {
     id: `moment-${p.id}`, about: 'look', sort: 'scene', moment: p.id, name: p.title, made: 'generated',
     says: [
       `The AI has painted this whole picture anew, with ${theirs.length > 1 ? 'your pictures' : 'your picture'} as the example. Nothing in it is your file itself, so compare the face, the shape, the clothes and the colours.`,
-      ...(car ? [p.version.of?.car ? `The outline of ${car.name} is the one of the app's own 3D scene. Only its colours and parts come from your picture.` : `Your picture of ${car.name} was not used here, only the words about it. Choose "Draw it again" to use it.`] : []),
+      'The app matches the colours of the five pictures to each other, so that nothing changes its colour in the film. When one is painted again, the others may follow it a little.',
+      ...(car ? [p.version.of?.car ? `${car.name} keeps the shape and mostly also the wheels of the app's own 3D scene here. Only its colours and some of its parts follow your picture. To have your picture itself in a scene, make it with "My own characters".` : `Your picture of ${car.name} was not used here, only the words about it. Choose "Paint it again" to use it.`] : []),
     ],
     originals: theirs.flatMap((t) => theirsOf(project, t, theirs.length > 1 ? 1 : 2)),
     result: { ...inMedia(project, p.file), kind: 'picture', at: p.frame }, words: p.version.made?.prompt ?? null,
     checks: p.version.like < KEPT ? [{ level: 'warn', text: 'The view may have moved here. Look closely.' }] : [],
     ...(last && { before: { said: said.said, ...(said.note && { note: said.note }), ...(there(project, last.file) && { url: inMedia(project, last.file).url }) } }),
-    choices: ['yes', 'change', 'again'], moves: true,
+    // moves: the last yes films it. Otherwise it is laid onto the moving 3D film first, for them to look at.
+    choices: ['yes', 'change', 'again'], moves: project.waiting?.kind === 'meeting' && project.waiting.sceneId === 'film',
   };
 }
 // What they want to be different is told to that one picture, also when it is painted once more later.

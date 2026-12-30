@@ -24,7 +24,7 @@ import { mediaDir } from '../shot-files.js';
 import { isComposite } from '../storyboard.js';
 import { getsFor } from './gets.js';
 import { answerLook, currentLook, isVersion, oddIn, openLooks } from './look.js';
-import { answerLeft, answerPicture, askAboutLeft, askAboutPicture, broughtTo, isPainted, openLeft, openPictures, pieceOf } from './painted.js';
+import { answerLeft, answerPicture, askAboutLeft, askAboutPicture, broughtTo, isPainted, openLeft, openPictures, pieceOf, STAR } from './painted.js';
 import { keepMeasured, keepWithYes, measureAsks, measuredOf } from './measured.js';
 import { leftOfFiles, piecesOfFiles } from './pieces.js';
 import { answerRedraw, inMedia, openRedraws, orders, setStarWay } from './redraw.js';
