@@ -16,6 +16,7 @@ const { joint } = await import('../src/inspect/joints.js');
 const { describeFilm, whyNotYet } = await import('../src/autopilot/directed.js');
 const { all, one } = await import('../src/autopilot/db.js');
 const { quiet } = await import('../src/autopilot/engine.js');
+const { GB, pretend } = await import('../src/autopilot/guard.js');
 const { currentClip } = await import('../src/media.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
@@ -117,7 +118,14 @@ test('No scene is made before the yes to the opening picture and the choice in t
 
 test('One scene after the other: made, laid next to their pictures and shown to them, and only they say yes', { skip: noBrowser || noPython }, async () => {
   const live = () => one("SELECT * FROM jobs WHERE state IN ('waiting', 'working', 'asking', 'paused')");
+  // A Mac that is almost full. The line of the scene says so, and as soon as there is a little room, whoever looks at the page sees it go on. It
+  // doesn't need the 20 GB that the AI models get, nor the socket, because the app only puts the scene together.
+  pretend({ free: 1.5 * GB, plugged: false, pressure: 'full' });
   await ok('POST', '/api/autopilot/film', {});
+  const waits = await until(async () => { const { film } = await pilot(); return film.scenes[0].job?.why && film; }, 'nobody said why it waits');
+  assert.deepEqual([waits.scenes[0].job.state, waits.scenes[0].job.why], ['waiting', 'Only 1 GB is free on this Mac, and this needs 2 GB. Make some room first.']);
+  pretend({ free: 3 * GB, plugged: false, pressure: 'full' });
+  await until(async () => (await pilot()).film.scenes[0].job.state !== 'waiting', 'it never went on');
   let job = await agreed(live().id);
   assert.deepEqual([job.kind, job.state, job.step, job.title], ['scene', 'asking', 'scene-ok', 'Scene 1 of Wren waits'], job.error ?? job.note);
   let shown = (await pilot()).jobs.find((j) => j.id === job.id).asks;
@@ -173,6 +181,7 @@ test('One scene after the other: made, laid next to their pictures and shown to 
 
 test('Switched on, it takes the next scene by itself and nothing else, and the whole film is joined after the last yes', { skip: noBrowser || noPython }, async () => {
   await settings({ mode: 'internal', daily: 10 });
+  pretend({ free: 12 * GB, plugged: true, pressure: 'normal' }); // enough for a scene, too little for an AI model
   await ok('PUT', '/api/autopilot/on', { on: true });
   const mine = await until(() => one("SELECT * FROM jobs WHERE origin = 'pilot' ORDER BY made DESC"), 'it never began');
   assert.deepEqual([mine.kind, mine.title], ['scene', 'Scene 3 of Wren waits']);
@@ -183,6 +192,12 @@ test('Switched on, it takes the next scene by itself and nothing else, and the w
   job = await answer(job.id, { yes: true });
   assert.equal(job.state, 'done', job.error ?? job.note);
   const whole = await until(() => one("SELECT * FROM jobs WHERE kind = 'joined'"), 'the film was never joined');
+  // It is joined with that little room too. Only for looking at the whole film, for which an AI model may be needed, it waits, and the page says that.
+  const stops = await until(async () => { const p = await pilot(); return p.jobs.find((j) => j.id === whole.id)?.state === 'waiting' && p; }, 'it never waited for room');
+  assert.deepEqual([stops.film.whole, stops.film.joins, getProject(id).exports.filter((x) => x.film && !x.preview).length], [true, null, 1]);
+  assert.match(stops.jobs.find((j) => j.id === whole.id).note, /^Only 12 GB are free on this Mac, and 20 GB should always stay free\./);
+  pretend({ free: 500 * GB, plugged: true, pressure: 'normal' });
+  await pilot(); // somebody looks at it
   const joined = await over(whole.id);
   assert.equal(joined.state, 'done', joined.error ?? joined.note);
   const project = getProject(id);
