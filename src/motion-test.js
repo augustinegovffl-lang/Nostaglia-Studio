@@ -20,7 +20,7 @@ import { canRead, compareWays, FPS, needMotion, readMotion } from './motions.js'
 import { keepWorked } from './motions-worked.js';
 import { lookKey } from './approval/look.js';
 import { originalsOf } from './approval/pieces.js';
-import { approvedOpening, createFromOpening, createRoadside, depthFilm, firstPicture, lookOf, ownFilm, placesIn, roughFilm, seenIn, SLOTS } from './roadside.js';
+import { approvedOpening, createFromOpening, createRoadside, depthFilm, firstPicture, lookOf, ownFilm, placesIn, roughFilm, seenIn, SLOTS, wholeFilm } from './roadside.js';
 import { usualAsset } from './composite/film.js';
 import { openings } from '../public/composite/seen.js';
 import { kitDir } from './shelf.js';
@@ -47,8 +47,12 @@ export const VERSIONS = {
   c: { letter: 'C', name: 'Hybrid with 3D movement', addon: 'real', guide: 'rough',
     how: 'The video AI also gets a rough 3D film of the place, with the same camera path, and with your own legs, shoes and hands, which walk along with it. It never sees your own files. The app lays them over its film exactly as they are.',
     scenes: 'With it the video AI can film your scenes in the same way, one after the other, and only when you say so.' },
+  // This one is no way of the video AI. It stands beside the other three, so that somebody can see and choose how their film looks when none of those is good enough.
+  d: { letter: 'D', name: 'Drawn by the app alone', addon: null, guide: null, drawn: true,
+    how: 'No video AI. The app draws every picture itself, along the camera path that was measured in your reference video: the place, your own legs, shoes and hands, and your files exactly as they are.',
+    scenes: 'With it your scenes stay as the app draws them.' },
 };
-
+const DRAWN = 'd';
 const ORDER = ['c', 'a', 'b']; // the one that the scenes can use is there first
 
 // ---------- The words ----------
@@ -133,21 +137,22 @@ function gardenFilms() {
 export function describeMotionTest() {
   const t = load();
   const project = sceneNow(t);
+  const versions = Object.entries(VERSIONS).map(([id, v]) => {
+    const made = t.versions[id];
+    const older = v.guide === 'rough' && made?.film && !made.laid && !!project?.scenes[0].composite.things.length;
+    return {
+      id, letter: v.letter, name: v.name, how: v.how, scenes: v.scenes, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
+      measured: made?.measured ?? null, size: made?.size ?? null, problems: [...(older ? [OLDER] : []), ...(made?.problems ?? [])], laid: made?.laid ?? null, motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: LIMITS[id], // what was measured is only told after somebody has said what they think
+      cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0, ...(v.drawn && { drawn: true }),
+    };
+  });
   return {
     running: active && { ...active }, start: url(t.start?.file), opening: openingNow(t), ...stateOf(t, project), project: project?.id ?? null,
     slots: Object.entries(SLOTS).map(([id, s]) => ({ id, name: s.name, hint: s.hint, chosen: t.uses?.[id]?.profile ?? null, choices: choices(s.type) })), originals: originals(project, t),
     earlier: [...(t.earlier ?? []).flatMap((e) => Object.entries(e.versions).filter(([, v]) => has(v.film)).map(([id, v]) => ({ letter: VERSIONS[id].letter, name: VERSIONS[id].name, film: url(v.film) }))), ...gardenFilms()],
     failed: t.failed ?? null, can: canRead(),
     guides: { rough: url(t.guides?.rough), depth: url(t.guides?.depth) },
-    versions: Object.entries(VERSIONS).map(([id, v]) => {
-      const made = t.versions[id];
-      const older = v.guide === 'rough' && made?.film && !made.laid && !!project?.scenes[0].composite.things.length;
-      return {
-        id, letter: v.letter, name: v.name, how: v.how, scenes: v.scenes, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
-        measured: made?.measured ?? null, size: made?.size ?? null, problems: [...(older ? [OLDER] : []), ...(made?.problems ?? [])], laid: made?.laid ?? null, motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: LIMITS[id], // what was measured is only told after somebody has said what they think
-        cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0,
-      };
-    }),
+    versions: versions.filter((v) => !v.drawn), drawn: versions.find((v) => v.drawn),
     saved: t.saved ?? null,
   };
 }
@@ -156,6 +161,7 @@ const LIMITS = {
   a: ['Nothing holds the camera. How far it turns and when is only suggested.', 'The second half begins with the last picture of the first, so what was out of view is made up again.', ANEW],
   b: ['Your legs and hands are only suggested, because they are not in the depth film.', 'It needs a free file for the video AI once.', 'Colours and faces are not held by it, only shapes and distances.', ANEW],
   c: ['The legs and hands are worked out by the app so that they fit the measured camera. They were not copied out of your video.', 'It needs a free file for the video AI once.', 'No film follows a drawing exactly. The app measures how far the ground around your files has moved, and moves them along. Whether they stand firmly on it needs your eyes.'],
+  d: ['The legs and hands are worked out by the app so that they fit the measured camera. They were not copied out of your video.', 'The place is made of paintings that the app moves in depth. Nothing new is thought up, so nothing can change on the way, and nothing gets more real than it was painted.'],
 };
 const OLDER = { id: 'older', what: 'made before your own files were laid over it, so the video AI has painted them anew. Film it again to see them exactly as they are' };
 
@@ -246,6 +252,13 @@ export async function makeMotionTest({ generate, follows, check, step, patience 
   active = { id: null, step: 'Getting ready' };
   change((t) => { delete t.failed; });
   try {
+    // What the app draws alone takes only a minute or two, so somebody can look at it while the others are filmed. When it doesn't work out, they are filmed all the same.
+    if (only === DRAWN || !has(load().versions[DRAWN]?.film)) {
+      active.id = DRAWN;
+      try { await drawVersion(project, { check, tell }); } catch (err) { if (err.stopped || only === DRAWN) throw err; console.error(err); }
+      if (only === DRAWN) return;
+      active.id = null;
+    }
     for (const id of bring) if (!hasAddon(id)) await bringAddon(id, { check, onProgress: (p) => { active.step = `Fetching the free file that ${ADDONS[id].does}: ${Math.round(p * 100)} of 100`; step(active.step); } });
     await guides(tell, check, project);
     const cast = castOf(project);
@@ -264,6 +277,22 @@ export async function makeMotionTest({ generate, follows, check, step, patience 
   } finally {
     active = null;
   }
+}
+// The same seconds without the video AI, as large and as smooth as the app draws every scene.
+async function drawVersion(project, { check, tell }) {
+  const { letter } = VERSIONS[DRAWN];
+  const film = `version-${DRAWN}-${Date.now()}.mp4`;
+  const began = Date.now();
+  const raw = at(`making-${film}`);
+  try {
+    const { width, height, fps } = await wholeFilm(project, raw, { check, onProgress: (p) => tell(`Version ${letter}: drawing it, ${Math.round(p * 100)} of 100`) });
+    const seconds = (Date.now() - began) / 1000;
+    tell(`Version ${letter}: looking at it once`);
+    const seen = await measure(raw).catch(() => null);
+    check();
+    fs.renameSync(raw, at(film));
+    change((t) => { t.versions[DRAWN] = { film, size: { width, height, fps }, problems: seen ? clipProblems(seen, { seconds: 8 }) : [], measured: { seconds, memory: null, swap: null, at: new Date().toISOString() } }; });
+  } finally { fs.rmSync(raw, { force: true }); }
 }
 async function makeVersion(id, { generate, follows, check, tell, patience, cast, project }) {
   const v = VERSIONS[id];
@@ -384,8 +413,8 @@ export function rateMotionTest(id, { what, stars }) {
 export function keepMotionTest(id) {
   const made = load().versions[id];
   if (!has(made?.film)) throw fail('That version is not made yet.', 409);
-  const way = { a: 'words', b: 'depth', c: 'real' }[id];
-  keepWorked({ clip: made.film, motion: MOTION, way, score: made.motion?.score ?? null, liked: true, seed: made.pieces['part-1'].seed, size: made.size.id });
+  const way = { a: 'words', b: 'depth', c: 'real' }[id] ?? null;
+  if (way) keepWorked({ clip: made.film, motion: MOTION, way, score: made.motion?.score ?? null, liked: true, seed: made.pieces['part-1'].seed, size: made.size.id });
   change((t) => { t.saved = { id, way }; });
   return describeMotionTest();
 }

@@ -177,7 +177,7 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
   fs.mkdirSync(path.dirname(target), { recursive: true });
   await drawClip({ ...jobOf(project, scene), only, clear, passes, seconds, frames: Math.max(1, Math.round(seconds * fps)), fps, first: Math.round(from * fps), width, height, ...(clear && { png: true }), measured }, target,
     { check, onProgress, codec: codec ?? (clear ? SEE_THROUGH : [...await videoCodec('master'), '-pix_fmt', 'yuv420p']) });
-  return { seconds, fps };
+  return { seconds, fps, width, height };
 }
 // One moment of a scene as a picture, for example as the first picture of a clip that a video model makes. at: in seconds of the video.
 // seen: { x, y, z, yaw, pitch, fov } for its place from another spot than the viewer's, see public/composite/nearer.js.

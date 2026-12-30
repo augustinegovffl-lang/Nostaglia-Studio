@@ -1013,6 +1013,7 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .move-ways .card { display: flex; flex-direction: column; align-items: flex-start; }
 .move-ways .card > button { margin-top: auto; }
 .move-page .three.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.move-page .apart > :last-child { padding-left: 0.9rem; border-left: 1px solid var(--edge); }
 .move-page .three h3 { margin: 0 0 0.4rem; font-size: 0.98rem; }
 .move-page small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 .move-film { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 26rem; object-fit: contain; background: #000; border-radius: 8px; }
@@ -1032,7 +1033,7 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .motions .card { margin: 0; padding: 0.6rem 0.8rem; }
 .move-read { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1rem; }
 .end-picture { display: block; width: 8rem; border-radius: 8px; }
-@media (max-width: 720px) { .move-page .three, .move-page .three.four, .move-read { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { .move-page .three, .move-page .three.four, .move-read { grid-template-columns: minmax(0, 1fr); } .move-page .apart > :last-child { padding-left: 0; border-left: 0; } }
 .move-page h1 { margin: 0; font-size: 1.3rem; }
 .motions { margin-top: 0.8rem; }
 .fields[hidden] { display: none; }

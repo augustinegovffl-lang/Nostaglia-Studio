@@ -1233,7 +1233,7 @@ export function composerPage(box, hooks) {
     ])];
   }
   const theMovement = (busy) => [
-    el('p', { textContent: 'You said yes to the opening picture. Next is the movement test: the same 8 seconds, made in three ways on this Mac, and you keep the best one. It costs nothing.' }),
+    el('p', { textContent: 'You said yes to the opening picture. Next is the movement test: the same 8 seconds, filmed by the video AI in three ways and drawn once by the app alone. You keep the best one. It costs nothing.' }),
     el('div', { class: 'row' }, [
       button('Go to the movement test', () => hooks.movements(), { class: 'big primary' }),
       button('Make this scene now', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || !!project().shots?.[scene().id]?.ready || !hooks.canMake(), title: 'Your own files, moved by the app as it is set here, without the video AI' }),
@@ -1316,7 +1316,7 @@ export function composerPage(box, hooks) {
   const STEPS = [
     ['Your pictures', 'Choose others with a click.'],
     ['Opening picture', 'Drag them in the picture. Size, place, perspective, light, shadow and depth are on the right. Nothing moves yet.'],
-    ['Movement test', 'The same 8 seconds, made in three ways. You keep the best one.'], ['Scenes, one by one', 'Each of them waits for your yes.'], ['Check', 'The app joins your scenes and looks at the places where they meet.'], ['Whole film', 'After your yes to all scenes.'],
+    ['Movement test', 'The same 8 seconds, made in several ways. You keep the best one.'], ['Scenes, one by one', 'Each of them waits for your yes.'], ['Check', 'The app joins your scenes and looks at the places where they meet.'], ['Whole film', 'After your yes to all scenes.'],
   ];
   const howFar = () => [stepNow(), whatIsNext(project())?.name, ...project().scenes.map(isKept)].join();
   let shownFar = null;
