@@ -12,6 +12,8 @@ const NOW = { working: 'At work on it now', waiting: 'Waits for its turn', askin
 const FILMED = { working: 'The video AI films it now', waiting: 'The video AI films it soon', asking: 'Filmed. Choose which version you want', paused: 'Its film is paused', failed: 'Filming it did not work', film: 'You took the film of the video AI', drawn: 'You took the app\'s own drawing', astray: 'The video AI didn\'t follow it, so it stays as the app draws it' };
 const DOES = { make: ({ n }, again) => `Make scene ${n}${again ? ' again' : ''}`, look: ({ n }) => `Look at scene ${n}`, film: ({ n, many: all }) => (all > 1 ? `Let the video AI film all ${all}` : `Let the video AI film scene ${n}`), join: () => 'Join all scenes' };
 const takes = (minutes) => (minutes ? `That takes ${long(minutes * 60)} on this Mac. You can go on working meanwhile.` : 'How long it takes is known after the first one on this Mac.');
+// After "Every scene has your yes", as long as the film isn't joined yet.
+const JOINS = { working: () => ', and they are joined to one film now.', waiting: ({ why }) => (why ? `. Joining them waits. ${why}` : ', and they are joined to one film as soon as it is their turn.'), paused: () => '. Joining them is paused.', failed: () => ', but joining them did not work. Why stands further down.' };
 
 // What was measured in a scene, or is not the way it was decided. What is wrong comes first.
 const ORDER = ['found', 'open', 'fine'];
@@ -29,15 +31,15 @@ export function filmCard({ make, put, open, only, film: shoot, join }) {
     if (!film) {
       return now === 'film' ? [el('h3', { textContent: 'Your film' }), hint('The Autopilot works only on your Gaming Nostalgia film, and it isn\'t begun yet. Close this window and press "First-person meeting".'), button('Let it make other videos too', () => only('all'), { class: 'text' })] : null;
     }
-    const { title, why, scenes, next, comes, whole, ends, films } = film;
-    const filmed = (s) => (s.state === 'kept' ? films?.scenes.find((x) => x.scene === s.scene)?.state ?? null : null);
-    const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : NOW[s.job?.state] ?? FILMED[filmed(s)] ?? SAYS[s.state]);
+    const { title, why, scenes, next, comes, whole, joins, ends, films } = film;
+    const filmed = (s) => { const x = s.state === 'kept' && films?.scenes.find((y) => y.scene === s.scene); return x ? (x.why ? `Its film waits. ${x.why}` : FILMED[x.state]) : null; };
+    const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? filmed(s) ?? SAYS[s.state]);
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
     const kept = scenes.filter((s) => s.state === 'kept').length;
     const waits = scenes.find((s) => s.sent !== null && s.state === 'look');
     const stuck = !next && !comes && !whole && kept === scenes.length && !ends; // nobody knows what comes next, so they have to say it themselves
     const shoots = next?.does === 'film'; // that is always theirs to say
-    const says = why ?? (whole ? 'Every scene has your yes, and the film is joined.' : shoots ? (films.took.film ? `${many(next.many, 'scene')} can still be filmed by the video AI. Each one goes on from the film before it, and you choose for each of them.`
+    const says = why ?? (whole ? `Every scene has your yes${joins ? JOINS[joins.state]?.(joins) ?? '.' : ', and the film is joined.'}` : shoots ? (films.took.film ? `${many(next.many, 'scene')} can still be filmed by the video AI. Each one goes on from the film before it, and you choose for each of them.`
       : `Every scene has your yes. In the movement test you chose version ${films.letter}, so the video AI can film the place and your own hands, with your files on it exactly as they are. Try one scene first. Then you see both versions side by side, and take the one you like better.`)
       : waits ? `Change scene ${waits.n} the way you want it. Then you can have it made again here.`
       : films?.busy && kept === scenes.length ? 'The scenes are joined when you have chosen for every one that is filmed.'

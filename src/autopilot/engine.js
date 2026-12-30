@@ -25,7 +25,8 @@ const NO_PAGE = 'Goes on when this page is open, because the page draws it'; // 
 export const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 
 // ---------- Kinds of jobs ----------
-// { name, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
+// { name, light, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
+//   light  true, or the ids of the steps, when the app only draws or joins something for it. That needs much less room than an AI model, see whyWait in guard.js
 //   says   what stands on the page while it does this           does   the work. What it gives is kept, and later steps can read it
 //   asks   a question for the person, in Copilot mode only. It may do some work first, so that there is something to look at
 //   always whether it is asked in every mode, because only a person can say it
@@ -39,13 +40,15 @@ export const whenIdle = (think) => { thinksUp = think; };
 
 // ---------- The state of the engine ----------
 // What ends the work on a job without anything being wrong with it. state: how the job is left behind.
-class Halt extends Error { constructor(state, text = null, { minutes = null } = {}) { super(text ?? state); Object.assign(this, { state, text, minutes }); } }
+class Halt extends Error { constructor(state, text = null, { minutes = null, what = null } = {}) { super(text ?? state); Object.assign(this, { state, text, minutes, what }); } }
 // A step found something that an earlier one has to do again.
 class Back extends Error { constructor(step, wish) { super(wish); Object.assign(this, { step, wish }); } }
 let doing = null; // { id, step, halt, run }: the job that is being worked on
 let busy = false;
 let timer = null;
 let waiting = null; // { what, text, awake }: why nothing happens although something could. awake: it goes on by itself after a while
+const held = new Map(); // the id of a job: { what, text } why this Mac can't go on with it, as it was when that was last looked at
+let looked = 0; // when somebody last looked at the page while something waited
 let closing = false;
 
 export const isOn = () => setting('on', false) === true;
@@ -129,26 +132,51 @@ function goesOn() {
 // ordered always does.
 const alone = () => isOn() && settings().mode !== 'manual';
 export const sleeps = (job) => job.origin !== 'person' && !job.wants.anyway && !alone();
+// What stands in the way of one job, or null. step: the one that comes next in it. mac: see macNow.
+function whyNotNow(job, mac, { step = kinds[job.kind]?.steps.find((s) => !job.id || stepOf(job.id, s.id)?.state !== 'done')?.id, now = settings(), ...more } = {}) {
+  const { light = false } = kinds[job.kind] ?? {};
+  return whyWait(now, mac, { light: light === true || (Array.isArray(light) && light.includes(step)), here: job.origin === 'person', ...more });
+}
+export const heldBy = (id) => held.get(id) ?? null;
+// Why a job that is in line doesn't go on, in one sentence, or null when it only waits for its turn.
+export const whyItWaits = (job) => (job.state === 'waiting' ? heldBy(job.id)?.text ?? (job.later ? job.note : null) : null);
+// Somebody looks at the page while something waits for room, for the socket or for the night. So it is measured again right away, and not only minutes later.
+export function lookAgain() {
+  if (!held.size || busy || Date.now() - looked < Math.min(5000, every())) return;
+  looked = Date.now();
+  for (const id of held.keys()) if (jobOf(id)?.state === 'waiting') edit('jobs', id, { later: null });
+  soon();
+}
 // The next job that may be worked on, or null. What a person started themselves is made before what the Autopilot thought up, and also when
 // the Autopilot is off or has made enough for today.
 async function nextJob() {
   waiting = null;
   if (!isThere() || emergency()) return null;
   const ready = all("SELECT * FROM jobs WHERE state = 'waiting' AND (later IS NULL OR later <= ?) ORDER BY (origin = 'person') DESC, place", now()).filter((job) => !sleeps(job) && (job.note !== NO_PAGE || canDraw()));
+  for (const id of held.keys()) if (jobOf(id)?.state !== 'waiting') held.delete(id);
   if (!ready.length && !alone()) return null;
   const mac = await macNow();
-  const why = whyWait(settings(), mac);
-  if (why) { waiting = { ...why, awake: ['memory', 'hours'].includes(why.what) && mac.plugged !== false }; return null; }
+  const waitsFor = (why) => { waiting = { ...why, awake: ['memory', 'hours'].includes(why.what) && mac.plugged !== false }; return null; };
   if (ready.length) {
-    const begun = ready.find((job) => job.began) ?? ready[0];
-    return begun;
+    // One that is begun comes first. When this Mac has no room for it, something light may still be made.
+    const [first, ...others] = [...ready.filter((job) => job.began), ...ready.filter((job) => !job.began)];
+    for (const job of [first, ...others]) {
+      const why = whyNotNow(job, mac);
+      if (!why) { held.delete(job.id); return job; }
+      held.set(job.id, why);
+    }
+    return waitsFor(held.get(first.id));
   }
+  const why = whyWait(settings(), mac);
   // Nothing waits, so something new is thought up. A job that waits for an answer or for its next try comes first.
-  if (one("SELECT count(*) AS n FROM jobs WHERE origin = 'pilot' AND state IN ('asking', 'waiting') AND coalesce(note, '') <> ?", NO_PAGE).n) return null;
+  if (one("SELECT count(*) AS n FROM jobs WHERE origin = 'pilot' AND state IN ('asking', 'waiting') AND coalesce(note, '') <> ?", NO_PAGE).n) return why ? waitsFor(why) : null;
   const { daily } = settings();
-  if (madeToday() >= daily) { waiting = { what: 'day', text: `${daily === 1 ? 'The one piece' : `All ${daily} pieces`} for today ${daily === 1 ? 'is' : 'are'} made. It goes on after midnight.` }; return null; }
-  const next = await thinksUp(settings());
+  if (madeToday() >= daily) { if (why) return waitsFor(why); waiting = { what: 'day', text: `${daily === 1 ? 'The one piece' : `All ${daily} pieces`} for today ${daily === 1 ? 'is' : 'are'} made. It goes on after midnight.` }; return null; }
+  // held: this Mac has no room for anything heavy. What only has to be put together may be begun all the same.
+  const next = await thinksUp(settings(), { held: !!why });
   if (next?.lacks) { waiting = { what: 'tools', text: next.lacks }; return null; }
+  const still = next && typeof next !== 'string' ? whyNotNow({ ...next, origin: 'pilot' }, mac) : why;
+  if (still) return waitsFor(still);
   return next ? jobOf(typeof next === 'string' ? next : addJob({ ...next, origin: 'pilot' })) : null;
 }
 
@@ -158,12 +186,13 @@ async function workOn(job) {
   const began = workClock();
   const me = doing = { id: job.id, step: null, halt: null, run: null };
   edit('jobs', job.id, { state: 'working', began: job.began ?? now(), later: null, error: null });
+  held.delete(job.id);
   const watch = watchOver(me, began, job.worked);
   try {
     if (!kind) throw Object.assign(new Error('This version of the app doesn\'t know this kind of work.'), { final: true });
     for (let step; (step = kind.steps.find((s) => stepOf(job.id, s.id)?.state !== 'done'));) {
       if (me.halt) throw me.halt;
-      const why = whyWait(settings(), await macNow());
+      const why = whyNotNow(jobOf(job.id), await macNow(), { step: step.id });
       if (why) throw new Halt('waiting', why.text, why);
       try {
         await doStep(me, step);
@@ -190,6 +219,7 @@ function leave(me, err) {
   if (!job) return; // deleted meanwhile
   if (err instanceof Halt) {
     if (step && stepOf(id, step)?.state === 'working') setStep(id, step, { state: 'waiting' });
+    if (err.state === 'waiting' && err.what) held.set(id, { what: err.what, text: err.text });
     edit('jobs', id, { state: err.state, note: err.text, later: err.minutes ? new Date(Date.now() + err.minutes * minute()).toISOString() : null, ...(err.state === 'stopped' && { ended: now() }) });
     return;
   }
@@ -212,7 +242,7 @@ function watchOver(me, began, before) {
     if (me.halt) { if (workClock() - me.since > LAST * minute()) rests(me, me.halt, { atOnce: true }); return; }
     const { minutes: most, ...rest } = settings();
     const minutes = Math.min(most, jobOf(me.id)?.wants.minutes ?? most); // somebody may allow less for one job
-    const why = whyWait(rest, await macNow(), { busy: true });
+    const why = jobOf(me.id) && whyNotNow(jobOf(me.id), await macNow(), { now: rest, step: me.step, busy: true });
     if (why) rests(me, new Halt('waiting', why.text, why));
     else if ((before + (workClock() - began) / 1000) / 60 > minutes) rests(me, new Halt('paused', `This took longer than the ${minutes} minutes that one piece may take. What is made so far is saved.`));
   };

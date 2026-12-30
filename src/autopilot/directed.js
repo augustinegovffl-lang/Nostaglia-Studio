@@ -22,7 +22,7 @@ import * as store from '../storage.js';
 import { all, isThere, one } from './db.js';
 import { filmToSee } from '../animate/along.js';
 import { filming, lacksToFilm, numberOf, sceneOf, whyNotFilmed } from './along.js';
-import { addJob, answer, goOn, minute, register, stopJob } from './engine.js';
+import { addJob, answer, goOn, minute, register, stopJob, whyItWaits } from './engine.js';
 import { MAKING, projectOf } from './making.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -60,18 +60,19 @@ export function whyNotYet(project) {
   return steps.opening ? 'First it needs your choice in the movement test.' : 'First it needs your yes to the opening picture.';
 }
 
-// How far the film is, for the page: { project, title, name, why, scenes, next, comes, whole, ends, films }. next: { scene, n, does } or null when it waits for a
-// person. does: 'make' a scene, 'look' at one that is there already, 'film' it with the video AI, with many for how many of them and minutes, or 'join' all of
-// them. comes: { name, n } of the scene that has to be put together next, when every scene so far has its yes, see public/composite/stories.js. whole: whether
-// it is being joined, or is joined already. ends: whether its last scene is there. sent: what somebody wrote about a scene that they sent back. films: how far
-// the scenes are with the video AI, see filming() in along.js.
+// How far the film is, for the page: { project, title, name, why, scenes, next, comes, whole, joins, ends, films }. next: { scene, n, does } or null when it waits
+// for a person. does: 'make' a scene, 'look' at one that is there already, 'film' it with the video AI, with many for how many of them and minutes, or 'join' all
+// of them. comes: { name, n } of the scene that has to be put together next, when every scene so far has its yes, see public/composite/stories.js. whole: whether
+// it is being joined, or is joined already. joins: { state, why } of its job as long as that isn't over. ends: whether its last scene is there. sent: what
+// somebody wrote about a scene that they sent back. In a job and in joins, why: what this Mac has too little of right now, so that it doesn't go on. films: how
+// far the scenes are with the video AI, see filming() in along.js.
 export function describeFilm(project = theFilm()) {
   if (!project) return null;
   const jobs = jobsOf(project.id);
   const scenes = scenesNow(project).map((s) => {
     const job = jobs.find((j) => j.wants.scene === s.scene) ?? null;
     const sent = s.state === 'kept' ? null : (job?.wants.wishes ?? []).findLast((w) => w.step === 'film' && w.by === 'person') ?? null;
-    return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state }, sent: sent && sent.text };
+    return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job) }, sent: sent && sent.text };
   });
   const [why, ends] = [whyNotYet(project), hasItsEnd(project)];
   const comes = !why && !ends && scenes.length && scenes.every((s) => s.state === 'kept') ? whatIsNext(project) : null;
@@ -79,7 +80,8 @@ export function describeFilm(project = theFilm()) {
   const next = nextOf(project, scenes, jobs, films);
   // About how long the video AI takes for it, in minutes, or null as long as nobody can know that on this Mac.
   if (next?.does === 'film') next.minutes = alongMinutes(project, next.many > 1 ? films.open.map((n) => project.scenes[n - 1]) : [project.scenes[next.n - 1]]);
-  return { project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, next, comes: comes && { name: comes.name, n: comes.n }, whole: isJoined(project) || jobs.some((j) => j.kind === 'joined'), ends, films };
+  const joining = isJoined(project) ? null : jobs.find((j) => j.kind === 'joined');
+  return { project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why, scenes, next, comes: comes && { name: comes.name, n: comes.n }, whole: isJoined(project) || jobs.some((j) => j.kind === 'joined'), joins: joining ? { state: joining.state, why: whyItWaits(joining) } : null, ends, films };
 }
 // What is said when every scene so far has its yes, and the film isn't over yet.
 export const soFar = (comes) => `Every scene so far has your yes. ${comes ? `The next one is "${comes.name}". It` : 'The next one'} has to be put together first.`;
@@ -151,7 +153,7 @@ const keep = {
     return { kept: true };
   },
 };
-register('scene', { name: 'A scene of your film', steps: [film, look, sceneOk, keep] });
+register('scene', { name: 'A scene of your film', light: true, steps: [film, look, sceneOk, keep] });
 
 // ---------- All of them ----------
 // The same as for every other video that is finished, only that nothing is thought up, written or painted. What was joined is written down, so the page
@@ -176,7 +178,8 @@ const joined = {
   },
 };
 const of = (id) => MAKING.find((s) => s.id === id);
-register('joined', { name: 'Your whole film', steps: [whole, { ...of('film'), name: 'Join the scenes', says: 'Joining the scenes' }, joined, ...['inspect', 'repair', 'compare', 'finish'].map(of)] });
+// Looking at the whole film and repairing it may take an AI model, everything before that only puts files together.
+register('joined', { name: 'Your whole film', light: ['whole', 'film', 'joined'], steps: [whole, { ...of('film'), name: 'Join the scenes', says: 'Joining the scenes' }, joined, ...['inspect', 'repair', 'compare', 'finish'].map(of)] });
 
 // ---------- What a person orders, and what is begun by itself ----------
 const jobFor = (project, { scene, n, does }) => (does === 'join' ? { kind: 'joined', title: project.title, project: project.id, wants: { idea: project.idea || project.title } }
