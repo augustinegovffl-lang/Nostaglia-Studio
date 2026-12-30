@@ -11,6 +11,7 @@ const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
 const { BRIGHTER, duskOf, usedTo } = await import('../public/composite/dark.js');
+const { fadesOf, filmProblems } = await import('../src/checks.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
 const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
@@ -27,7 +28,7 @@ test('eyes get used to the dark when no sky is before them, and to the light aga
   // Gently: nothing flickers, and it comes a moment after the look.
   let last = at(0);
   for (let t = 0.02; t <= 7; t += 0.02) { assert.ok(Math.abs(at(t) - last) < 0.06, `at ${t.toFixed(2)} s from ${last} to ${at(t)}`); last = at(t); }
-  assert.ok(BRIGHTER > 0.3 && BRIGHTER <= 1, 'at most twice as much light');
+  assert.ok(BRIGHTER > 1.8 && BRIGHTER <= 2.4, 'enough to see what the own hand does at a door in the evening, and still an evening');
   // The grass of an evening, a dark forest, a street by day.
   assert.deepEqual([0.01, 0.05, 0.19].map(duskOf).map((v) => Math.round(v * 100) / 100), [1, 0.5, 0]);
 });
@@ -39,6 +40,16 @@ test('a scene that goes on begins as bright as the one before ended', () => {
   assert.ok(Math.abs(usedTo(before, 3.2) - usedTo(next, 0)) < 0.006, `${usedTo(before, 3.2)} and then ${usedTo(next, 0)}`);
   assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 7 } } }).you.start.used, 1);
   assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 0 } } }).you.start.used, undefined, 'in the light nothing has to be known about it');
+});
+
+test('a video that slowly gets dark at its end was made like that, and everywhere else a picture in which nothing can be seen is a fault', () => {
+  const faded = fadesOf([{ from: 0, to: 5, fade: { in: 1 } }, { from: 5, to: 40 }, { from: 40, to: 54, fade: { out: 2.6 } }]);
+  assert.deepEqual(faded.map((p) => p.map((v) => Math.round(v * 10) / 10)), [[0, 1], [51.4, 54]]);
+  const found = (dark, more) => filmProblems({ dark, frozen: [], jumps: [], cuts: [], flashes: [], seconds: 54, sound: { loudness: -14, peak: -2, silent: [] } }, more).filter((p) => p.what === 'dark').map((p) => p.from);
+  const [comes, inside, goes, early] = [{ from: 0, to: 0.7 }, { from: 21, to: 22 }, { from: 53.1, to: 54.1 }, { from: 49, to: 54 }];
+  assert.deepEqual(found([comes, inside, goes], { faded }), [21]);
+  assert.deepEqual(found([early], { faded }), [49], 'it was dark long before that');
+  assert.deepEqual(found([comes, inside, goes], {}), [0, 21, 53.1], 'nobody planned any of it');
 });
 
 test('a camera is not the eyes of somebody', () => {
@@ -76,7 +87,7 @@ test('it is seen: dark grass gets brighter, before the look nothing changes, and
   };
   const [before, after] = await seen('241a10', [0.6, 3.8]);
   before.forEach((v, i) => assert.ok(Math.abs(v - [0x24, 0x1a, 0x10][i]) <= 3, `as it is: ${before}`));
-  after.forEach((v, i) => assert.ok(v > before[i] * 1.2 && v < before[i] * 1.6, `${before} and then ${after}`));
+  after.forEach((v, i) => assert.ok(v > before[i] * 1.5 && v < before[i] * 2.4, `${before} and then ${after}`));
   // By day the ground is bright enough, and the picture stays as it is.
   const [day, still] = await seen('787a76', [0.6, 3.8]);
   still.forEach((v, i) => assert.ok(Math.abs(v - day[i]) < 1.5, `${day} and then ${still}`));
