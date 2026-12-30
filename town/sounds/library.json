@@ -1090,6 +1090,22 @@
     ]
    }
   },
+  "tyres-dirt": {
+   "file": "tyres-dirt.ogg",
+   "what": "car tyres roll over a dirt road",
+   "kind": "loop",
+   "seconds": 5.6,
+   "hit": 0,
+   "from": {
+    "freesound": 97605,
+    "title": "gravel drive.wav",
+    "by": "cognito perceptu",
+    "cut": [
+     8.4,
+     14.6
+    ]
+   }
+  },
   "engine-start": {
    "file": "engine-start.flac",
    "what": "a car engine starts",

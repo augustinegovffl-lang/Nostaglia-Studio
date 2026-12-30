@@ -74,6 +74,19 @@ test('what drives away over the top of a hill gets duller at once, and quieter a
   assert.ok(Math.max(...steps) < 0.06, 'nothing in it jumps');
 });
 
+test('on a dirt road the tyres are heard: nothing while it stands, more and faster the faster it goes', () => {
+  const road = { line: [[-3, 5], [6, 11]], wide: 3 };
+  const heard = (background) => { const p = plan(sceneOf({ things: [drivesOff] })); Object.assign(p.background, background); return soundsOf(p).moving; };
+  assert.ok(!heard({}).some((m) => m.name === 'tyres-dirt'), 'a street sounds different');
+  const [engine, tyres] = ['engine', 'tyres-dirt'].map((name) => heard({ road }).find((m) => m.name === name));
+  assert.equal(tyres.way[0].much, 0);
+  const fast = tyres.way.reduce((a, b) => (b.much > a.much ? b : a));
+  assert.ok(fast.much > 0.3 && fast.rate > tyres.way[0].rate, `${fast.much}`);
+  assert.deepEqual(tyres.way.map((w) => [w.at, w.metres, w.angle]), engine.way.map((w) => [w.at, w.metres, w.angle]), 'they are where the engine is');
+  assert.ok(tyres.gain < engine.gain);
+  assert.equal(library()['tyres-dirt'].kind, 'loop');
+});
+
 test('a hill in the way keeps what is bright in a sound', () => {
   const noise = Float32Array.from({ length: RATE }, (_, i) => Math.sin(i * i * 0.013) * 0.2);
   const bright = (x) => { let [all, high] = [0, 0]; for (let i = 2; i < x.length; i += 2) { all += x[i] ** 2; high += (x[i] - x[i - 2]) ** 2; } return high / all; };
