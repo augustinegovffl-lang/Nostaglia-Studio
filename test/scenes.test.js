@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sandbox } from './helpers.js';
+import { agree, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 
 const dir = sandbox();
@@ -37,6 +37,8 @@ async function finished(id) {
   throw new Error('the run never finished');
 }
 const work = async (id, body) => { const r = await call('POST', `/api/projects/${id}/runs`, body); assert.equal(r.status, 202, r.body.error); const run = await finished(id); return { run, p: (await call('GET', `/api/projects/${id}`)).body }; };
+// The same with a yes to every picture that is shown beside the ones from the library first, see src/approval.
+const workWithYes = async (id, body) => { const { run } = await work(id, body); await agree(id, { call, finished }); return { run, p: (await call('GET', `/api/projects/${id}`)).body }; };
 const save = async (p) => (await call('PUT', `/api/projects/${p.id}`, { scenes: p.scenes, options: p.options })).body;
 const jobs = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|LTX2MLXGenerate/.test(n.class_type)));
 const media = (p, url) => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', path.basename(url));
@@ -186,7 +188,7 @@ test('one press makes a scene with everything it carries on from, and later scen
   p.options.lighting = 'Blue dusk.';
   p = await save(p);
   let from = comfy.log.length;
-  ({ p } = await work(id, { kind: 'clip', sceneId: 'two' }));
+  ({ p } = await workWithYes(id, { kind: 'clip', sceneId: 'two' }));
   assert.deepEqual(jobs(from).map((j) => j.class_type), ['LTX2MLXGenerate', 'LTX2MLXGenerate'], 'the first scene moves, then this one goes on from it');
   from = comfy.log.length;
   ({ p } = await work(id, { kind: 'pictures' }));
@@ -209,7 +211,7 @@ test('the whole video is 1080x1920, and the voice is where the reaction is', asy
   assert.equal(run.status, 'done', run.error);
   const voice = p.shots[p.scenes[2].id].voice;
   assert.ok(Math.abs(voice.seconds - 2.4) < 0.3);
-  ({ run, p } = await work(id, { kind: 'video' }));
+  ({ run, p } = await workWithYes(id, { kind: 'video' }));
   assert.equal(run.status, 'done', run.error);
   const [film] = p.exports;
   assert.deepEqual(film.warnings, []);

@@ -259,7 +259,7 @@ A recurring cast (Kevin, Mike, Dad, Mom, Grandma, the Mayor, Officer Greg, Chad 
 
 You meet a cartoon character from a childhood game in a world that looks filmed, through your own eyes. Everything is generated. No filming, no narrator.
 
-- **You are there.** When somebody sits at the wheel of an open car in a red evening, the video begins with a meeting: you walk, your hands swing, you glance at your shoes, see the car, come closer, stop, and quietly say "Wait... Bill?", and he looks up and knows you. No narrator, and no hand laid over the film. The app draws how everybody moves as a rough 3D film, and the picture model paints five moments of it so that they look real. The app lays these pictures onto the moving 3D film, so you see a first look in motion before anything is filmed. You say yes, and the video model makes it real from there. If it spoils a hand or a face, one press gives you the first look itself as a finished clip, with the sound and without the video model. Every step is heard when the foot comes down. The words come from your ElevenLabs voice, your own microphone, or nobody. The first time, the app fetches a free add-on for the video model (164 MB). The older way below is one press away, and everything you made with it stays.
+- **You are there.** When somebody sits at the wheel of an open car in a red evening, the video begins with a meeting: you walk, your hands swing, you glance at your shoes, see the car, come closer, stop, and quietly say "Wait... Bill?", and he looks up and knows you. No narrator, and no hand laid over the film. The app draws how everybody moves as a rough 3D film, and the picture model paints five moments of it so that they look real. Your own pictures of the character and of the vehicle go along with every moment that shows them, and each of those waits for your yes beside your originals. The app lays these pictures onto the moving 3D film, so you see a first look in motion before anything is filmed. You say yes, and the video model makes it real from there. If it spoils a hand or a face, one press gives you the first look itself as a finished clip, with the sound and without the video model. Every step is heard when the foot comes down. The words come from your ElevenLabs voice, your own microphone, or nobody. The first time, the app fetches a free add-on for the video model (164 MB). The older way below is one press away, and everything you made with it stays.
 - **One sentence is enough.** Naming a saved character or its game brings in the character, vehicle, props and place by itself.
 - **New characters:** drop or paste pictures next to the sentence. They become the hero and are saved for later videos. Under **Saved characters and things** you can also add vehicles, props and places, crop screenshots, and change or delete what is saved. A prepared `.nostalgia` file adds several at once.
 - **The same character in every scene.** Your own pictures of the character, vehicle and things go straight to the picture model in every scene, up to four pictures at once with the place. Only the empty place and the can in your hand are made by the app, once, and shown to you first: nothing else is made until you say yes. No picture is made from another scene, so the face can't drift. Around the character, the approved place is put back, so sky and light stay the same.
@@ -278,7 +278,7 @@ You meet a cartoon character from a childhood game in a world that looks filmed,
 - **The older way** makes one clip from picture to picture, for all scenes. It is still there under **Your pictures, shots and settings**, and videos with your own written scenes ("Scene 1: …") use it.
 - **Repeatable.** The prompt, seed, settings and references of every picture and clip are saved. **Make exactly this again** repeats one.
 
-The picture model takes up to four pictures. The add-on that runs it takes two, so the app brings its own small part for four; it loads when the AI engine next starts. Until then, several of your pictures share one. Characters become 3D figures, unless you tick that they stay drawn. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
+The picture model takes up to four pictures. The add-on that runs it takes two, so the app brings its own small part for four; it loads when the AI engine next starts. Until then, several of your pictures share one. Characters, vehicles and things keep their own style, until you choose another way for them, see below. Vehicles and props have a real size, so a fuel can isn't as small as a keychain. Photos of real people become clearly made-up characters.
 
 ## The Scene Editor
 
@@ -290,6 +290,38 @@ For any character and any place. **Animate something**, then **Open the scene ed
 - **Your words and the reaction:** the clip is made with the reaction at one moment, and the voice is placed so that it lands there. Moving the voice never makes a clip again. **Play it with the words** plays both before the video is joined.
 - **The same light and place** in all scenes, colours evened out between scenes, and optional handheld movement. Clips are made at 448x832 and enlarged to 1080x1920. **Tests** finds out whether your Mac can film them sharper.
 - **Photos of real people** are only zoomed. The face finder also finds faces of made-up characters, so you can say that nobody in a picture is real.
+
+## Nothing of yours is drawn again without your yes
+
+Whatever you bring, a character, a vehicle, clothes, a thing or a place, is used in one of three ways. You choose for every kind of thing, and for every single picture if you like (`src/approval/ways.js`).
+
+| | What happens with your picture |
+| --- | --- |
+| **Preserve** | It stays as it is. In the scene builder your file itself stands in the scene. Where the picture AI paints a scene, your picture goes along with every scene and is copied as closely as the AI can, in its own style: a drawing stays a drawing, also in a landscape that looks real |
+| **Adapt** | It is drawn once in the style of the video, and shown to you beside your picture. No scene uses it before your yes, and every scene copies the one you said yes to |
+| **Create** | It stays out. Something new is drawn from your words, and you see that first as well |
+
+**The question.** Your originals stand on one side, the result on the other, marked as **Imported** (your file as it is), **Composited** (your file, put into a scene with light and shadow) or **Generated by AI**. You say yes, no, or what should be different, and see the new one beside the old one. Until then nothing is drawn from it, filmed or used any further, also not in the Autopilot. A yes belongs to that very picture: when something in it changes, you are asked again, and when only the movement or the sound changes, you are not.
+
+**What the AI gets.** Under **What the AI gets for every scene** stand your originals, what the app made of them for the AI, in which order they go along, what stays out and why, and the exact words. This is there before anything is painted. The picture AI takes four pictures at once, and the older engine two. Whoever the scene names first comes first, then the other characters, vehicles and things that it names, then the place, and at last the picture for the style. Something of yours that a scene names and that doesn't fit in stops that scene, and the app asks you.
+
+**What was measured.** Beside both pictures the app says which colours, proportions and lines are the same and which are not (`src/approval/profile.js`). That is arithmetic and no opinion of an AI, so it can't tell whether a face is still the same face, and it says so when it can't measure something. Every profile in the library has **How it has to look**: what was measured in its first picture, and your own words about face, clothes, body, shape, materials and light. These words go to the AI with every scene.
+
+**What keeps your file exactly, and what an AI paints:**
+
+| | Your file | Who makes the picture |
+| --- | --- | --- |
+| The scene builder (**Animate my own files**), without the video AI | Stands in the scene itself, point for point. The app places it, sizes it, lays light and shadow on it and moves it as a whole | The app, without an AI |
+| A background in the scene builder | Shown as it is, cut to an upright picture. What lies beyond its edges is worked out from the picture itself | The app, without an AI |
+| **Make its eyes move** | Only the pupils and lids move. Everything else stays point for point | The app, without an AI |
+| A photo of a real person in the Scene Editor | Shown as it is, and only the camera moves | The app, without an AI |
+| **Put my character into my own picture**, in the Scene Editor | Around whoever is put into it, your picture stays point for point. Whoever is put in is painted | The picture AI, and the app lays your picture back around them |
+| A scene of your own files that the video AI films | Leads the film and is measured against it, but every picture of the clip is new | The video AI |
+| Preserve in planned videos, in the Scene Editor and in gaming scenes | Is copied closely. Small things can differ, so you see it first | The picture AI |
+| Adapt and Create | See above | The picture AI |
+| Every clip that the video AI makes from a picture | Begins with the picture that you said yes to. Everything after it is new | The video AI |
+
+What was learned from real pictures on 30 December 2026: told only to keep the style, the picture AI made a doll out of a flat drawing. So the app now notices a flat drawing and says so. In a deep red sunset that wasn't enough: painted in one go with two drawings, the hills and the clouds became a drawing as well, whatever the words said. So Cinematic Gaming Nostalgia photographs the empty place first, puts your vehicle into it, then your character, and lays the photograph back around them point for point. An evening place that was drawn in another style came back as a bright day, also when the words said how dark it was. So the app puts the light of your own picture back by arithmetic (`src/approval/own-light.js`).
 
 ## Your own characters and things
 
@@ -494,6 +526,10 @@ src/direct.js        The scene editor: prompts for acting and camera, and when t
 src/shelf.js         The library of somebody's own files: trays, originals, what is set beside them, copies for a video
 src/imports.js       What kind of file it is, and the working copy that the page can draw: pictures one after another in one file
 src/cut-out.js       Takes the background away (scripts/cut_out.py, and scripts/cut_out.swift for what the Mac finds by itself)
+src/approval/        Nothing of somebody's own is drawn again or filmed before their yes. index.js: what waits for one. ways.js: preserve, adapt, create.
+                     redraw.js: what is drawn from their pictures. painted.js, moments.js and look.js: painted scenes, the gaming opening and scenes of
+                     own files, beside the originals. gets.js: what the AI gets for every scene. words.js: what it is told. profile.js and measured.js:
+                     what has to stay the same, and new pictures held against it. own-light.js: a place keeps its light
 src/composite/       Scenes that are put together from own files: their clips, layers and versions, and what the page asks for. follow.js: how the
                      camera of a film moves (scripts/follow_film.py), meeting.js: the opening of a first-person meeting, steps.js: how far such a
                      video has come, and whether its scenes may be made
@@ -609,6 +645,11 @@ test/                node:test tests
 | POST | `/api/projects/:id/shots/:shot/version` | Go back to `{ kind, file }` |
 | POST | `/api/projects/:id/review` | `{ sceneId, state, mistakes, choices, note }`: keep a scene, or say what is wrong with it. `{ approve: file }` for the whole video |
 | POST | `/api/projects/:id/back` | `{ file }`: bring an earlier video back, with its words and settings |
+| POST | `/api/projects/:id/approval/:question` | The answer to what waits for a yes: `{ answer, note }`, with `yes`, `no`, `change`, `again`, `preserve`, `adapt` or `create`. The questions stand in the project as `asks`. `all` says yes to every picture |
+| PUT | `/api/projects/:id/approval/ways` | How pictures are used: `{ of, way, words }` for one of them, `{ all: { vehicle: 'preserve' } }` for a kind, `{ fresh }` to be asked about new ones too |
+| GET | `/api/projects/:id/approval/gets` | What the AI gets for every scene, in its order, what stays out and why, and the words. `/scene/:scene` says it for one |
+| POST | `/api/projects/:id/assets` | A character, thing or place for a planned video: a picture, or `{ from }` for somebody from the library. `/assets/:asset/library` keeps an approved drawing for other videos |
+| GET | `/api/library/:id/looks` | The visual profile of somebody: what was measured, and what was written about them |
 | GET | `/api/projects/:id/stages` | What each of the ten stages gives, and what it found |
 | POST | `/api/script` | What the words of a script show: `{ mode, text, seconds, title, cover }` |
 | POST | `/api/script/openings` | Other first lines for it, by the free writer |

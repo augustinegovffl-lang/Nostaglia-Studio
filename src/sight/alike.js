@@ -17,6 +17,7 @@ export const LIMITS = {
   weak: 0.58, // how well the lines of its worst part have to fit, next to those of the rest. Another face on the same body is below. Dark trousers in the evening are just above
   seen: 0.3, // how much of it has to be seen. What is outside of the picture or behind something else is left out
   colours: 0.12, // how much of it has another colour than the light of the place explains
+  painted: 0.2, // the same in what an AI has painted or filmed, which never meets a colour exactly. In one painting that looked right it was 0.124. Nobody has counted this one
   light: 3.5, // how much more of one colour that light may have. A red evening has twice as much, and a red can seems to have three times as much in it
   wide: 0.08, // how much wider or narrower than the scene has it
   small: 70, // points that its longest side has to have at least
@@ -55,15 +56,15 @@ export function sumUp({ at, file, eyes, ...one }, moments, rate = RATE) {
 }
 
 // What is wrong at one moment, the worst first, as { what, value, high }, or null. high: how high up on it that is, from 0 at the top to 1. numbers: of one
-// moment, see told() in alike.py. "unsure" when it can't be told at that moment.
-export function wrongIn(n) {
+// moment, see told() in alike.py. made: an AI has made it. "unsure" when it can't be told at that moment.
+export function wrongIn(n, made = false) {
   if (!n || n.size < LIMITS.small || n.seen < LIMITS.seen) return { what: 'unsure' };
   if (n.fits === null) return { what: 'unsure', plain: true };
   const [weak, high] = n.weak ?? [1, null];
   const part = { what: 'part', value: weak, high: weak < LIMITS.weak ? high : null };
   const other = weak < LIMITS.weak || (n.same !== null && n.same < LIMITS.same);
   if (n.hidden && (other || n.fits < LIMITS.fits)) return { what: 'unsure' };
-  const tinted = (n.colours !== null && n.colours > LIMITS.colours) || n.tint > LIMITS.light;
+  const tinted = (n.colours !== null && n.colours > (made ? LIMITS.painted : LIMITS.colours)) || n.tint > LIMITS.light;
   const colours = { what: 'colours', value: n.colours, high: null };
   // In other colours nothing fits well either, but then its lines are still there. Of somebody else they never are.
   if (n.fits < LIMITS.fits) return n.firm >= LIMITS.firm ? part : tinted && n.same > LIMITS.lines ? colours : { what: 'other', value: n.fits, high: null };
@@ -107,7 +108,7 @@ const WORDS = {
 export function readAlike(one, { sure = !one.made, still = false, single = false } = {}) {
   const { name, moments, parts = [] } = one;
   const Who = large(name);
-  const all = moments.map(([at, now, then]) => ({ at, wrong: wrongIn(now), then }));
+  const all = moments.map(([at, now, then]) => ({ at, wrong: wrongIn(now, one.made), then }));
   const told = all.filter((m) => m.wrong?.what !== 'unsure');
   const say = (what, at, ...more) => { const text = `${WORDS[what](name, ...more)}.`; return single ? large(text) : `At ${once(at)} seconds ${text}`; };
   const answer = (state, what, at, text) => ({ name, state, what, at, kept: told.filter((m) => !m.wrong).length, of: told.length, text });

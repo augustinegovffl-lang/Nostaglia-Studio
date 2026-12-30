@@ -95,7 +95,7 @@ export async function bring(name, bytes, to) {
 export async function sayYes(project = null) {
   const waits = project ? [project] : (await call('GET', '/api/autopilot')).jobs.filter((j) => j.state === 'asking' && j.project).map((j) => j.project);
   let many = 0;
-  for (const id of new Set(waits)) for (const { id: ask } of (await call('GET', `/api/projects/${id}`)).asks ?? []) { await call('POST', `/api/projects/${id}/approval/${ask}`, { answer: 'yes' }); many += 1; }
+  for (const id of new Set(waits)) for (const { id: ask, choices = ['yes'] } of (await call('GET', `/api/projects/${id}`)).asks ?? []) { await call('POST', `/api/projects/${id}/approval/${ask}`, { answer: choices.includes('yes') ? 'yes' : choices[0] }); many += 1; }
   return many;
 }
 

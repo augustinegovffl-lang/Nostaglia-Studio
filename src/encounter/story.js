@@ -2,7 +2,7 @@
 // second to second. The viewer is somebody who is really there: they walk, look around, talk, and later help with their own hands. What
 // happens is a list of actions for the memory of the scene, see public/encounter/memory.js, so nothing can happen that isn't possible.
 import { castOf } from '../one-take-story.js';
-import { heroOf } from '../library.js';
+import { heroOf, peopleOf } from '../library.js';
 import { sitsIn, vehicleIn } from '../nostalgia.js';
 import { direct } from '../../public/encounter/memory.js';
 import { actOut } from '../../public/encounter/acting.js';
@@ -64,12 +64,13 @@ export function meetingOf(project) {
   if ((project.options.light ?? 'red') !== 'red') return null; // the stage only has this one evening so far
   const hero = heroOf(project);
   const cast = castOf(project);
-  const words = `${hero?.description ?? project.options.people ?? ''}`;
-  const about = `${profile?.description ?? ''}. ${first}`;
-  const kind = OPEN_CAR.exec(vehicle)?.[0] ?? OPEN_CAR.exec(profile?.description ?? '')?.[0] ?? 'jeep';
+  const words = `${hero?.description ?? peopleOf(project) ?? ''}`;
+  const told = profile?.words ?? profile?.description;
+  const about = `${told ?? ''}. ${first}`;
+  const kind = OPEN_CAR.exec(vehicle)?.[0] ?? OPEN_CAR.exec(told ?? '')?.[0] ?? 'jeep';
   const paint = before(about, `${vehicle.replace(/[^\p{L}\d ]/gu, '.')}|${OPEN_CAR.source.slice(3, -3)}`, TINTS) ?? before(about, 'paint', TINTS);
   return {
-    ...cast, name: cast.name ?? null, words, vehicle: vehicle.toLowerCase(), kind: /^(vehicle)$/i.test(kind) ? 'car' : kind.toLowerCase(), about: profile?.description ?? null,
+    ...cast, name: cast.name ?? null, words, vehicle: vehicle.toLowerCase(), kind: /^(vehicle)$/i.test(kind) ? 'car' : kind.toLowerCase(), about: told ?? null, profile,
     colour: Object.keys(TINTS).find((name) => TINTS[name] === paint) ?? null,
     looks: { someone: standIn(words), car: { paint: paint ?? TINTS.red } },
   };

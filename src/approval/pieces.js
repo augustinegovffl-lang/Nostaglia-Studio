@@ -7,13 +7,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanScene } from '../../public/composite/plan.js';
 import { listProfiles } from '../library.js';
+import { ROADSIDE } from '../roadside.js';
 import { assetDir, kitDir } from '../shelf.js';
+import { mediaDir } from '../shot-files.js';
 import { projectDir } from '../storage.js';
 
 const metres = (v) => (v < 0.95 ? `${Math.round(v * 100)} cm` : `${Math.round(v * 10) / 10} m`);
 const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] ?? '');
 // The kinds of the library, in the five that somebody chooses a way for. A look (style) has none.
 export const SORT = { character: 'character', vehicle: 'vehicle', prop: 'prop', place: 'place', style: 'style' };
+// The place of the movement test comes with the app, which has had it painted.
+const isPainted = (asset) => !!asset.painted || (!asset.from && asset.id === ROADSIDE);
 const KIND = { picture: 'picture', sheet: 'sheet of pictures', sequence: 'row of pictures', clip: 'film', model: '3D file' };
 
 // The file as it came. It lies in the library, locked, and in the video when it is not there any more.
@@ -52,7 +56,7 @@ function doneWith(thing, asset) {
   ].filter(Boolean);
   const more = [look.bright && `${look.bright > 0 ? 'brighter' : 'darker'}`, look.warm && `${look.warm > 0 ? 'warmer' : 'cooler'}`].filter(Boolean);
   return [
-    asset.painted ? `This ${KIND[asset.kind]} was newly painted by an AI. It is not your picture.` : asset.joined ? 'The app put it together out of two of your own pictures. Neither of them is painted again.'
+    isPainted(asset) ? `This ${KIND[asset.kind]} was newly painted by an AI. It is not your picture.` : asset.joined ? 'The app put it together out of two of your own pictures. Neither of them is painted again.'
       : asset.kind === 'model' ? 'Your 3D file, drawn from where the viewer stands.' : `Your own ${KIND[asset.kind]}. Nothing in it is painted again.`,
     asset.cut && 'The app took its background away.',
     `It is ${metres(thing.tall)} tall here and ${metres(first.far)} away${thing.turn ? ', turned the other way round' : ''}.`,
@@ -67,23 +71,26 @@ export function piecesOfFiles(project, scene) {
   const piece = (asset, more) => {
     const originals = originalsOf(project, asset, { profiles });
     const copy = preparedOf(project, asset);
-    return { sort: SORT[asset.from?.type] ?? 'prop', name: asset.from?.name ?? asset.name, way: asset.painted ? 'create' : 'preserve', originals, sent: copy ? [copy] : asset.joined ? [] : originals.map((o) => ({ ...o, says: 'The file itself, unchanged.' })), ...more };
+    return { sort: SORT[asset.from?.type] ?? 'prop', name: asset.from?.name ?? asset.name, way: isPainted(asset) ? 'create' : 'preserve', originals, sent: copy ? [copy] : asset.joined ? [] : originals.map((o) => ({ ...o, says: 'The file itself, unchanged.' })), ...more };
   };
   const back = project.kit?.[c.background.asset];
   const pieces = [];
   if (back) {
-    pieces.push(piece(back, { sort: 'place', made: back.painted ? 'generated' : 'imported', says: [
-      back.painted ? `This ${KIND[back.kind]} was newly painted by an AI. It is not your picture.` : `Your own ${KIND[back.kind]}, shown as it is.`,
+    const nearer = (c.background.nearer ?? []).map((n, i) => ({ name: `From another spot, ${i + 1}`, url: `/files/${project.id}/media/${n.file}`, file: path.join(mediaDir(project.id), n.file), says: 'Newly painted by an AI after this place, for the moment in which the viewer comes there.' }));
+    const place = piece(back, { sort: 'place', made: isPainted(back) ? 'generated' : 'imported', says: [
+      isPainted(back) ? `This ${KIND[back.kind]} was newly painted by an AI. It is not your picture.` : `Your own ${KIND[back.kind]}, shown as it is.`,
       c.background.zoom > 1.01 ? 'You see a part of it, larger.' : 'You see the part of it that fits an upright video.',
-      ['you', 'walk'].includes(c.camera.kind) && 'Where the view goes beyond its edges, the app carries on its colours and its ground by itself.',
+      ['you', 'walk', 'led'].includes(c.camera.kind) && 'Where the view goes beyond its edges, the app carries on its colours and its ground by itself.',
       c.front.length > 0 && `${listed(c.front.map((f) => f.name))} out of the same picture ${c.front.length > 1 ? 'stand' : 'stands'} in front.`,
-    ].filter(Boolean) }));
+      nearer.length > 0 && `Where the viewer walks on, ${nearer.length > 1 ? `${nearer.length} more pictures of the same place are used, which an AI has` : 'one more picture of the same place is used, which an AI has'} newly painted after this one.`,
+    ].filter(Boolean) });
+    pieces.push({ ...place, ...(nearer.length && { made: 'generated', sent: [...place.sent, ...nearer] }) });
   }
   for (const t of c.things) {
     const asset = project.kit?.[t.asset];
-    if (asset) pieces.push(piece(asset, { name: t.name, thing: t.id, made: asset.painted ? 'generated' : 'composited', says: doneWith(t, asset) }));
+    if (asset) pieces.push(piece(asset, { name: t.name, thing: t.id, made: isPainted(asset) ? 'generated' : 'composited', says: doneWith(t, asset) }));
   }
-  if (c.camera.kind === 'you') pieces.push({ sort: 'prop', name: c.you?.car ? 'Your car from inside, your hands and legs' : 'Your hands and legs', way: 'create', made: 'generated', by: 'app', says: ['They come with the app and are drawn in 3D. Their skin and cloth were painted by an AI when the app was made. They are not from your pictures.'], originals: [], sent: [] });
+  if (c.camera.kind === 'you' || (c.camera.kind === 'led' && c.camera.body !== false)) pieces.push({ sort: 'prop', name: c.you?.car ? 'Your car from inside, your hands and legs' : 'Your hands and legs', way: 'create', made: 'generated', by: 'app', says: ['They come with the app and are drawn in 3D. Their skin and cloth were painted by an AI when the app was made. They are not from your pictures.'], originals: [], sent: [] });
   return pieces;
 }
 // What somebody has of the same characters and things that this scene doesn't use, and why.
