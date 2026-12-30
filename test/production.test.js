@@ -21,7 +21,7 @@ const { jumpsInTime, toldWhen } = await import('../src/production/tense.js');
 const { directionOf, startIn, writerBrief } = await import('../src/modes.js');
 const { planVideo } = await import('../src/production/produce.js');
 const { default: consistency } = await import('../src/production/consistency.js');
-const { default: camera, cleanMove, cleanSize, direct, inTodaysWords, movedItself, movesInTheEdit, ranAway, standStill } = await import('../src/production/camera.js');
+const { default: camera, cleanMove, cleanSize, direct, inJerks, inTodaysWords, movedItself, movesInTheEdit, ranAway, standStill } = await import('../src/production/camera.js');
 const { default: animation, motionOf } = await import('../src/production/animation.js');
 const { default: continuity, carryOn, ledger } = await import('../src/production/continuity.js');
 const { default: editor, lengthFor } = await import('../src/production/editor.js');
@@ -1048,6 +1048,15 @@ test('coming a little closer is left to the edit, and a camera that runs away is
   assert.equal(ranAway(undefined, { camera: 'still' }), null, 'a clip that nobody measured');
   assert.equal(ranAway([1, 1.5, 2], { camera: 'still', action: 'Grandpa walks up to me and holds out the key.' }, true), null, 'somebody who comes closer grows');
   assert.equal(ranAway([1, 1.5, 2], { camera: 'still', action: 'Otto walks towards the hill.' }).what, 'closer');
+});
+
+test('whoever jumps from pose to pose is noticed, and whoever moves is not', () => {
+  // Measured in clips of the video AI: a cat that turned its head in two jerks, the same cat turning it once, a walk, and hardly anything.
+  const jerky = [1, 1, 1, 1, 6, 22, 59, 44, 5, 1, 1, 1, 1, 1, 6, 39, 39, 28, 11, 1, 1, 1, 1, 1];
+  assert.equal(inJerks(jerky), 2);
+  for (const pace of [
+    [2, 1, 3, 2, 2, 2, 2, 6, 2, 2, 2, 1, 1, 2, 2, 2, 1, 2, 2], [1, 2, 3, 6, 9, 9, 9, 17, 12, 27, 24, 21, 14, 9, 28, 52, 18], [1, 1, 1, 1, 1, 40, 60, 30, 4, 1, 1, 1, 1, 1, 1], jerky.map((v) => v / 5), [], undefined,
+  ]) assert.equal(inJerks(pace), 0, JSON.stringify(pace));
 });
 
 test('one movement a scene, only in words that say what does happen', () => {

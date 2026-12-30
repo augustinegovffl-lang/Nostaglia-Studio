@@ -15,8 +15,9 @@ const MODEL = path.join(here, 'models', 'rife-4.25.onnx');
 // Whether this computer has what it takes.
 export const canSmooth = () => fs.existsSync(narratorPython());
 
-// Returns { moving, repeated, drawn, led, uneven, closer }: how many pictures should show something new, how many of them come too early or
-// too late, how many were drawn, how uneven the movement was and is, and how much closer everything has come, see the script. target, a clip
+// Returns { moving, repeated, drawn, led, uneven, closer, pace }: how many pictures should show something new, how many of them come too
+// early or too late, how many were drawn, how uneven the movement was and is, how much closer everything has come, and how much moves by
+// itself at any time, see the script. target, a clip
 // without sound, is only written when some were drawn. times: how many times as many pictures a second it gets. walks: the camera walks in
 // it, and does so at an even pace afterwards. ways: a film of where everything was in the pictures around those in between, when a 3D stage
 // can tell that. exact: the clip was made out of that stage itself. Null when nothing here can do it.

@@ -41,6 +41,7 @@ export const MEASURED = {
   colours: () => 'The colours at the end are different from those at the start.',
   closer: (p) => `The camera comes much closer than planned. At the end everything is ${time(p.times)} times as large, and what stood at the edge is gone.`,
   further: () => 'The camera goes much further back than planned.',
+  jerks: () => 'It moves in quick jerks and stands still between them. Look at the face in these moments, because the video AI can blur it there.',
   short: (p) => `It is ${time(p.is)} seconds long instead of ${time(p.should)}.`,
   small: (p) => `It is ${p.width}x${p.height} instead of ${p.size}.`,
   loud: (p) => `The sound is ${p.is < p.should ? 'quieter' : 'louder'} than other videos on a phone (${p.is} instead of about ${p.should} LUFS).`,
