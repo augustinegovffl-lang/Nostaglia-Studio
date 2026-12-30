@@ -108,6 +108,8 @@ export function meetingWindow(dialog, { api, open, changed = () => {} }) {
       el('div', { class: 'between' }, [el('h2', { textContent: 'First-person meeting' }), button('Close', () => dialog.close(), { class: 'quiet', disabled: !!busy })]),
       el('p', { class: 'hint', textContent: 'You sit in your car. Across the road somebody waits in their vehicle, and the sun goes down. Choose your own pictures, and the app puts them there. Nothing about them is drawn anew, and your files stay as they are.' }),
       el('div', { class: 'meet-slots' }, SLOTS.map(card)),
+      // One file for both can't be turned, see public/composite/towards.js.
+      ...(vehicle && !vehicle.joined && !who ? [el('p', { class: 'hint', textContent: `Does somebody sit in this picture of ${vehicle.name} already? Then their face looks about half as wide when you stand beside it. Better are two pictures, one of them and one of the vehicle: the app puts them into the seat and turns them towards you.` })] : []),
       ...(wrong ? [el('p', { class: 'banner error', role: 'alert', textContent: wrong })] : []),
       el('div', { class: 'row' }, busy
         ? [el('progress'), el('span', { class: 'meet-says', role: 'status', textContent: busy })]

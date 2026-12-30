@@ -37,7 +37,7 @@ export const PARTS = [
   { id: 'scenes', name: 'A whole first-person film, scene by scene', tests: ['scene-by-scene', 'mac-film'], station: 'film', shows: 'The Autopilot makes a film of seven scenes, and waits for a yes after each one', only: true,
     pretend: null, real: 'A browser without a window drew a film of seven scenes out of plain figures, 53 seconds: your own car, the way there, the can, the fuel, the glance, and how it drives away. After every scene it waited for a yes.' },
   { id: 'direction', name: 'Your direction, checked after every scene', tests: ['direction'], station: 'film', shows: 'All scenes are joined to one film, and it keeps its direction', only: true,
-    pretend: 'A film out of plain shapes that keeps 16 rules, such as one glance, one can and no jump between two scenes, and the same film with one rule broken at a time. Each was found, and no other one with it.', real: null },
+    pretend: 'A film out of plain shapes that keeps 17 rules, such as one glance, one can and no jump between two scenes, and the same film with one rule broken at a time. Each was found, and no other one with it.', real: null },
   { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
     pretend: null, real: 'With three free tools: 91 of 100 scenes with somebody else (2 of 100 false alarms), 11 of 12 missing things (none of 20), 93 of 114 feet that slide (1 of 58). Hands with one finger too many: no tool notices them.' },
 ];

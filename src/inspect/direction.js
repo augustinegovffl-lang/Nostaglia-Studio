@@ -7,8 +7,10 @@
 //
 // "stranded": somebody sits in a vehicle that has run out of fuel. The viewer gets out of their own car, walks over, picks up a can and fills it up. The one in
 // the vehicle never moves, except for one glance to the side, and drives off.
+import { narrowInWords } from '../../public/composite/check.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
-import { eyesSeen } from '../../public/composite/seen.js';
+import { eyesSeen, narrowAt } from '../../public/composite/seen.js';
+import { faceOf } from '../../public/composite/towards.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
 import { currentClip } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
@@ -23,7 +25,7 @@ export const DIRECTIONS = {
   stranded: {
     name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, dark: 1.5, talks: 0.5, rest: 1.5,
     rules: {
-      still: 'The driver stays seated and does not move', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start', cap: 'You open its fuel cap before you pour',
+      still: 'The driver stays seated and does not move', face: 'The face of the driver keeps its shape', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start', cap: 'You open its fuel cap before you pour',
       joins: 'Every scene goes on exactly where the one before ended', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
       lines: 'Your lines, each one once', silence: 'Silence between the lines', drives: 'It drives away from left to right, up the hill', ending: 'The empty sunset stays, and then it fades to black',
       alike: 'Everybody and everything looks like your own pictures', same: 'Your can, your vehicle and the driver are the same files in every scene',
@@ -87,6 +89,18 @@ function planned(project, direction, rule) {
       if (turnsAlong(s, thing)) items.push(say(s, 0, `${who} turns along with you in scene ${s.n}.`));
     }
     answer('still', items, `Worked out four times a second in ${scenes.length === 1 ? 'the scene' : `all ${scenes.length} scenes`}: ${who} stays in the same place and does nothing.`);
+  }
+
+  // Their face, when the viewer stands beside the flat picture. Somebody who is drawn into the vehicle itself is looked at as well, once their eyes are marked.
+  const drawn = driver ?? vehicle;
+  if (!drawn) open('face', 'The place of the driver is still empty.');
+  else if (!faceOf(project.kit?.[drawn])) open('face', project.kit?.[drawn]?.kind === 'picture' ? `The eyes in ${driver ? who : what} are not marked, so the app doesn't know where the face is.` : 'That can only be told about a flat picture.');
+  else {
+    const items = scenes.flatMap((s) => thingsOf(s, drawn).flatMap((thing) => {
+      const all = times(s.seconds).map((t) => ({ t, much: narrowAt(s.plan, thing, t) })).filter((x) => x.much);
+      return all.length < 2 ? [] : [say(s, all[0].t, narrowInWords(driver ? who : what, Math.max(...all.map((x) => x.much)), thing, project.kit[drawn]))];
+    }));
+    answer('face', items, `Worked out four times a second: from where you stand it never looks clearly narrower than it was drawn.`);
   }
 
   answer('silent', [], 'All words belong to the viewer. Nobody else has a voice in these scenes.');

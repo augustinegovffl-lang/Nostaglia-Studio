@@ -36,6 +36,7 @@ const OWN = {
   // What the viewer should do and can't, or what the scene has no time for any more.
   impossible: ['gone', 0, 1, 0.95], 'cut off': ['gone', 0, 1, 0.9],
   'own car': ['gone', 0, 1, 0.9], // it is left out when somebody looks back at it from further away
+  narrow: ['proportions', 0.2, 6, 0.9], // a face in a flat picture that is seen from the side
 };
 // When something new begins in such a scene, in seconds: somebody sets off, does something else, or looks different, or the viewer does something. video: whose
 // scene it is, because what the viewer does has to be played through first, see public/composite/you.js.
@@ -67,7 +68,7 @@ function ownMeasured(e, item) {
     answer('touch', 0.6, 'Nobody stands in somebody else. Whether a hand really holds a thing was not measured.'),
     answer('gone', 0.9, 'Everybody and everything that you put into it is in the picture.'),
     ...(bad.walking ? [answer('walking')] : []), ...(bad.frozen ? [answer('frozen')] : []),
-    ...['face', 'clothes', 'morph', 'proportions', 'hands', 'fingers', 'limbs'].map((id) => built(id, SAME)),
+    ...['face', 'clothes', 'morph', 'proportions', 'hands', 'fingers', 'limbs'].map((id) => (bad[id] ? answer(id) : built(id, SAME))),
     built('twice', 'Everybody is there as often as you put them there.'), built('stranger', 'Nobody is in it whom you did not put there.'),
     built('place', 'The background is one file of yours.'),
   ]);

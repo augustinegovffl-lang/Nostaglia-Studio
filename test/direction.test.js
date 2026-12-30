@@ -7,6 +7,7 @@ import { sandbox } from './helpers.js';
 sandbox();
 const { measuredByScene } = await import('../src/inspect/by-scene.js');
 const { checkDirection, directionOf, DIRECTIONS, openFindings } = await import('../src/inspect/direction.js');
+const { oddIn } = await import('../src/approval/look.js');
 const { compositeKey } = await import('../src/composite/film.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
@@ -16,11 +17,13 @@ const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js')
 
 const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, tall: 1.7, ...more });
 const eye = (x, size = 1) => ({ x, y: 0.3, rx: 0.02 * size, ry: 0.02 * size, edge: [[-0.04, -0.03], [0.04, -0.03], [0.04, 0.03], [-0.04, 0.03]].map((p) => p.map((v) => v * size)) });
+// Pip and the Rover are two files, and the app has put them together. Both are as large as the picture of the two.
+const TWO = { joined: { who: { profile: 'p-pip', asset: 'pip' }, in: { profile: 'p-rover', asset: 'empty' }, x: 0.75, y: 0.5, size: 1, cut: 1 }, layers: { who: { file: 'who.png', width: 1200, height: 800 }, in: { file: 'in.png', width: 1200, height: 800 } } };
 const view = { eye: 1.6, horizon: 0.45, fov: 60 };
 const kit = () => ({
   // Its road runs from the left to the right, up a hill and down behind it.
   hill: flat('hill', 'Hill', 'place', 900, 1600, { alpha: false, from: { id: 'p-hill', name: 'Hill', type: 'place' }, road: { line: [[-2, 7.6, 0], [3, 8.6, 0.2], [8, 11, 0.9], [13, 14, 2], [17, 17, 1.6], [22, 20, -1]], top: 3, of: viewKey({ view, background: { asset: 'hill' } }) } }),
-  rover: flat('rover', 'Pip in the Rover', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)], wheels: [{ x: 0.25, y: 0.85, r: 0.14 }, { x: 0.75, y: 0.85, r: 0.14 }], tall: 1.9 }),
+  rover: flat('rover', 'Pip in the Rover', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)], wheels: [{ x: 0.25, y: 0.85, r: 0.14 }, { x: 0.75, y: 0.85, r: 0.14 }], tall: 1.9, ...TWO }),
   can: flat('can', 'Fuel can', 'prop', 300, 400, { tall: 0.42 }),
 });
 const thing = (id, asset, name, side, far, tall, more = {}) => ({ id, asset, name, tall, keys: [{ t: 0, side, far }], ...more });
@@ -52,7 +55,7 @@ test('Only a video with a direction is checked, and a rule that nobody can tell 
   assert.equal(checkDirection(plain), null);
   const empty = film({ direction: { driver: null, vehicle: null, fuel: null } });
   const rules = rulesOf(empty);
-  for (const id of ['still', 'glance', 'can', 'cap', 'same']) assert.equal(rules[id].state, 'open', `${id} ${told(rules[id])}`);
+  for (const id of ['still', 'face', 'glance', 'can', 'cap', 'same']) assert.equal(rules[id].state, 'open', `${id} ${told(rules[id])}`);
   assert.equal(rules.alike.state, 'open');
   assert.deepEqual(Object.keys(rules), Object.keys(DIRECTIONS.stranded.rules));
 });
@@ -62,7 +65,7 @@ test('A film that keeps every rule', () => {
   const plans = project.scenes.map((s) => planOf(project, s.composite));
   assert.deepEqual(plans.flatMap((p) => p.you.problems), []);
   const rules = rulesOf(project);
-  for (const id of ['still', 'silent', 'glance', 'can', 'cap', 'joins', 'zoom', 'words', 'long', 'drives', 'ending', 'lines', 'same']) assert.equal(rules[id].state, 'fine', `${id} ${told(rules[id])}`);
+  for (const id of ['still', 'face', 'silent', 'glance', 'can', 'cap', 'joins', 'zoom', 'words', 'long', 'drives', 'ending', 'lines', 'same']) assert.equal(rules[id].state, 'fine', `${id} ${told(rules[id])}`);
   assert.match(rules.drives.how, /^It drives from the left to the right, 2 metres up the hill, and the picture stands still when it goes out of sight\.$/);
   assert.match(rules.ending.how, /^The empty sunset stays for 3(\.\d)? seconds, and then it gets dark within 2 seconds\.$/);
   assert.match(rules.still.how, /all 3 scenes/);
@@ -112,6 +115,9 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
   const cases = [
     ['still', () => change(film(), 0, (c) => { who(c).sway = { much: 4, every: 3 }; }), /sways in scene 1/],
     ['still', () => change(film(), 1, (c) => { who(c).keys = [{ t: 0, side: 0.6, far: 8 }, { t: 6, side: 0.6, far: 7.2 }]; }), /moves at .* seconds of scene 2, before the engine/, ['joins']],
+    // From beside the vehicle a flat picture is seen from the side. Two files are turned, and one can't be.
+    ['face', () => { const p = film(); for (const k of Object.keys(TWO)) delete p.kit.rover[k]; return p; }, /^found: You see Pip in the Rover from the side in this scene, and there the face looks up to \d[05] percent narrower than you drew it\. Give the app the vehicle and whoever sits in it as two pictures, and it turns them towards you there\.$/],
+    ['face', () => { const p = film(); for (const s of p.scenes) who(s.composite).flat = true; return p; }, /narrower than you drew it\. Under "Perspective" you can let whoever sits in it keep the shape of their face\./],
     ['glance', () => change(film(), 2, (c) => { c.you.does = c.you.does.filter((d) => !['f', 'g'].includes(d.id)); }), /never looks to the side/],
     ['glance', () => change(film(), 2, (c) => { does(c, 'f').seconds = 4; c.seconds += 2.6; }), /The glance takes 4 seconds/, ['long']],
     ['glance', () => change(film(), 2, (c) => { c.you.does = c.you.does.filter((d) => d.id !== 'g'); }), /doesn't look forward again/],
@@ -145,6 +151,21 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     assert.match(told(rules[id]), text);
     for (const other of Object.keys(rules)) if (other !== id && !besides.includes(other) && kept[other].state !== 'found') assert.notEqual(rules[other].state, 'found', `${text}: ${other} ${told(rules[other])}`);
   }
+});
+
+test('That a face in one single picture gets narrow later is said with the opening, while other files can still be chosen', () => {
+  const said = (project, n = 0) => oddIn(project, project.scenes[n]).map((o) => o.text).filter((text) => /face|beside/.test(text));
+  const one = (more = () => {}) => { const p = film(); for (const k of Object.keys(TWO)) delete p.kit.rover[k]; more(p); return p; };
+  assert.deepEqual([said(film()), said(film(), 1)], [[], []], 'whoever is a file of their own is turned, so nothing has to be said');
+  const LATER = 'Later in this film you stand beside Rover. Whoever is drawn into this picture looks about half as wide there. Give the app the vehicle and whoever sits in it as two pictures, and it turns them towards you, so that the face keeps its shape.';
+  assert.deepEqual(said(one()), [LATER]);
+  // Nobody has marked their eyes yet, and the app doesn't know that somebody is in it. The film is about somebody who is, so it says the same.
+  assert.deepEqual(said(one((p) => { delete p.kit.rover.eyes; p.direction.driver = null; })), [LATER]);
+  assert.match(said(one(), 1).join(' '), /^You see Rover from the side in this scene, and there the face looks up to \d+ percent narrower than you drew it\. Give the app the vehicle and whoever sits in it as two pictures/);
+  const flat = film(); for (const s of flat.scenes) s.composite.things[0].flat = true;
+  assert.deepEqual(said(flat), ['Later in this film you stand beside Rover. You let whoever sits in it stay flat, so the face looks about half as wide there.']);
+  const plain = one(); delete plain.direction;
+  assert.deepEqual(said(plain), [], 'nobody knows what comes later in another video');
 });
 
 test('What is still open or not right, for the page of the scenes', () => {

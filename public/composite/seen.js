@@ -5,7 +5,7 @@
 import { boxOf } from './eyes.js';
 import { RAD, toPicture, toPictureFrom } from './moves.js';
 import { shownFrom } from './drive.js';
-import { layersIn, towards } from './towards.js';
+import { faceOf, layersIn, towards } from './towards.js';
 import { eyesOf, goesAlong, isSomebody, isYou, leansAt, tiltAt, whereOf, youOf } from './you.js';
 
 const about = ([x, y, z], [a, b, c], angle) => { // a point turned around an axis through the middle
@@ -148,4 +148,31 @@ export function eyesSeen(plan, thing, t, aspect = 9 / 16) {
     return [left, right].every((p) => p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1) ? Math.abs(right.x - left.x) : 0;
   });
   return { eyes: all.length, seen: wide.filter(Boolean).length, wide: Math.max(...wide) };
+}
+
+// How somebody's face in a flat picture is seen at a moment, next to how it was drawn: 1 is as wide as there, and 0.5 half as wide. Null while it is outside of the
+// picture or only tiny, and when nobody knows where it is.
+const TINY = { eyes: 0.02, head: 0.05 }; // of the width of the picture, and of its height for a head whose eyes nobody has marked
+export function faceSeen(plan, thing, t, aspect = 9 / 16) {
+  const asset = plan.assets[thing.asset];
+  const face = faceOf(asset);
+  if (!face) return null;
+  const eyes = eyesSeen(plan, thing, t, aspect);
+  if (eyes && (eyes.seen < eyes.eyes || eyes.wide < TINY.eyes)) return null;
+  const STEP = 0.01; // of the height of its file
+  const across = (STEP * asset.height) / asset.width;
+  const [x, y] = face;
+  const at = pointsAt(plan, thing, t, [[x - across, y], [x + across, y], [x, y - STEP], [x, y + STEP]], aspect, { seated: true });
+  if (!at || at.some((p) => !p || (p.away ?? 1) < 0.05 || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1)) return null;
+  const [wide, high] = [[0, 1], [2, 3]].map(([a, b]) => Math.hypot((at[b].x - at[a].x) * aspect, at[b].y - at[a].y));
+  if (!eyes && (high / STEP) * (y - (layersIn(asset)?.box[1] ?? 0)) < TINY.head) return null;
+  return wide / Math.max(1e-9, high);
+}
+// How much narrower than drawn a face is seen then because the viewer stands beside a flat picture, from 0 to 1, and 0 as long as nobody would notice it. What
+// somebody has turned in depth by hand is meant like that, so only what comes on top of it counts.
+const NARROW = 0.2;
+export function narrowAt(plan, thing, t, aspect = 9 / 16) {
+  const face = faceSeen(plan, thing, t, aspect);
+  const much = face === null ? 0 : 1 - face / Math.max(0.2, Math.cos((thing.yaw ?? 0) * RAD));
+  return much < NARROW ? 0 : much;
 }

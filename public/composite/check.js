@@ -6,7 +6,8 @@
 import { clamp, highAt, seenAt, toPicture, toPictureFrom } from './moves.js';
 import { widthOf } from './plan.js';
 import { cornersOf } from './seat.js';
-import { carAt, eyesOf, goesAlong, isYou, whereOf } from './you.js';
+import { narrowAt } from './seen.js';
+import { carAt, eyesOf, goesAlong, isSomebody, isYou, whereOf } from './you.js';
 
 const EVERY = 1 / 12; // seconds between two looks
 const LIMITS = { hover: 0.04, slide: 0.12, jump: 14, still: 3, soft: 1.6 }; // metres, metres a second, metres a second, seconds, times enlarged
@@ -16,6 +17,13 @@ const hasIt = (where) => (where.by ?? where.hold?.then?.by ?? where.hold?.stood?
 // Whether the feet, the wheels or the whole movement go along with the way.
 const steps = (thing, asset) => (thing.play?.stride > 0) || (asset?.kind === 'model' && !!thing.acts?.walk) || (asset?.wheels?.length && thing.rolls) || (asset?.kind === 'model' && asset.figure?.can.roll) || thing.glides;
 const WALKS = 1.35; // metres a second for each metre that somebody is tall: faster than that nobody walks
+// A flat picture that is seen from the side makes a face in it narrow. much: how much narrower, see narrowAt in seen.js.
+export function narrowInWords(who, much, thing, asset) {
+  const how = asset.layers ? 'Under "Perspective" you can let whoever sits in it keep the shape of their face.' : isSomebody(asset) ? `Let ${who} react to you, and it keeps its shape.`
+    : 'Give the app the vehicle and whoever sits in it as two pictures, and it turns them towards you there.';
+  return `You see ${who} from the side in this scene, and there the face looks up to ${Math.round(much * 20) * 5} percent narrower than you drew it. ${how}`;
+}
+const LEAST = { narrow: 6 }; // so many of the looked-at moments, or nobody notices it
 
 export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
   const found = new Map();
@@ -54,6 +62,8 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
       const left = see({ ...stands, side: a.side - wide / 2 });
       const right = see({ ...stands, side: a.side + wide / 2 });
       const top = mine || along ? see({ ...stands, above: stands.above + a.tall }).y : left.y - highAt(plan.view, a.tall, a.far);
+      const much = narrowAt(plan, thing, t, aspect);
+      if (much) note('narrow', who, t, much, narrowInWords(who, much, thing, asset));
       const ahead = !(mine || along) || see(a).away > 0.1;
       if (ahead && right.x > 0.02 && left.x < 0.98 && left.y > 0.02 && top < 0.98) seenOnce.add(thing.id);
       if (asset?.frames > 1 || asset?.kind === 'model' || thing.sway) moves = true;
@@ -92,7 +102,7 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
     before = { here, eyes };
   }
   for (const x of plan.things) if (!seenOnce.has(x.id)) note('hidden', nameOf(x), x.from ?? 0, 0.8, `${nameOf(x)} is never in the picture.`);
-  return { moments, found: [...found.values()].sort((a, b) => b.bad - a.bad), doubles: [] };
+  return { moments, found: [...found.values()].filter((f) => f.times >= (LEAST[f.kind] ?? 1)).sort((a, b) => b.bad - a.bad), doubles: [] };
 }
 // The same, for a clip that is being drawn.
 export const checkScene = (_, { composition, width, height }) => checkPlan(composition, { aspect: width / height, height });

@@ -236,6 +236,10 @@ test('a scene of somebody\'s own files says itself who slides, who stands in som
   assert.match(all.gone.items[0].text, /^Oil lamp is never in the picture/);
   assert.match(all.touch.items[0].text, /^Moss and Elias stand at the same spot/);
   assert.ok(all.touch.stops, 'two people in each other keep a video from passing, whoever drew them');
+  // A flat picture that is seen from the side makes a face in it narrow.
+  const beside = ownFiles([[], [], []]);
+  beside.scenes[1].measured.found.push({ kind: 'narrow', who: 'Rover', at: 0.5, times: 20, bad: 0.4, text: 'You see Rover from the side in this scene, and there the face looks up to 40 percent narrower than you drew it.' });
+  assert.deepEqual([findingsIn(beside).proportions, findingsIn(good).proportions].map((f) => [f.state, f.items.map((i) => i.text)]), [['found', [beside.scenes[1].measured.found[0].text]], ['fine', []]]);
   const body = (e) => scoreOf(e, findingsIn(e)).parts.find((p) => p.id === 'animation').criteria.find((c) => c.id === 'body');
   assert.equal(body(good).points, body(good).of);
   assert.match(body(good).why, /^Worked out from where everybody stands/);
