@@ -32,8 +32,10 @@ export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 // the greens and blues of the film look come out too dark.
 export const COLOUR_TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...COLOUR_TAGS];
-// Pictures and clips of the AI models are in the older system too, without saying so. In a large video, a deep red would turn orange.
-export const NEWER = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
+// Clips that the page has drawn, and pictures and clips of the AI models are in the older system too, some without saying so. In a large video, a deep red would
+// turn orange. FFmpeg's quick way from one to the other makes everything about 2.5 of 255 darker, which takes a tenth of its light from a meadow in the evening. So
+// it is asked for the exact one. With FFmpeg 9 that takes no longer.
+export const NEWER = 'scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp,format=yuv420p';
 
 // ffprobe sits next to ffmpeg.
 const ffprobe = () => {

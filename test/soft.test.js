@@ -14,7 +14,7 @@ const { blankScene, cleanScene, planOf } = await import('../public/composite/pla
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { softly } = await import('../src/animate/soft.js');
 const { drawnKey } = await import('../src/composite/film.js');
-const { joinFilm, probe } = await import('../src/film.js');
+const { EXACT, joinFilm, probe } = await import('../src/film.js');
 const { mediaDir } = await import('../src/shot-files.js');
 const { putUnder } = await import('../src/composite/sound.js');
 const { FFMPEG } = await import('../src/video.js');
@@ -98,8 +98,31 @@ test('Colours stay as they are, also where one clip is in the older system of co
     // One point out of the middle. FFmpeg mixes the two systems up itself when it makes a whole picture as small as one point at once.
     const raw = execFileSync(FFMPEG(), ['-v', 'error', '-i', target, '-vf', 'crop=2:2,format=gbrp,scale=1:1,format=rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
     assert.equal(raw.length, 3 * 96, name);
-    for (let i = 0; i < raw.length / 3; i += 1) [180, 60, 30].forEach((should, c) => near(raw[3 * i + c], should, 7, `${name}, picture ${i}, ${['red', 'green', 'blue'][c]}`));
+    for (let i = 0; i < raw.length / 3; i += 1) [180, 60, 30].forEach((should, c) => near(raw[3 * i + c], should, 3, `${name}, picture ${i}, ${['red', 'green', 'blue'][c]}`));
   }
+});
+
+test('A finished film is as light as the scenes that somebody said yes to', async () => {
+  // Plain squares in the colours of an evening, as the page sends them: most are dark.
+  const [across, down, size] = [9, 16, 12];
+  const some = (n) => (n * 7919) % 97;
+  const colours = Array.from({ length: across * down }, (_, i) => [0, 1, 2].map((c) => Math.round((some(3 * i + c) / 96) * (i % 4 ? 70 : 225)) + 8));
+  const raw = Buffer.alloc(3 * across * down * size * size);
+  for (let y = 0; y < down * size; y += 1) for (let x = 0; x < across * size; x += 1) colours[Math.floor(y / size) * across + Math.floor(x / size)].forEach((v, c) => { raw[3 * (y * across * size + x) + c] = v; });
+  fs.writeFileSync(at('squares.rgb'), raw);
+  const whole = `${across * size}x${down * size}`;
+  execFileSync(FFMPEG(), ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', whole, '-i', at('squares.rgb'), '-q:v', '1', '-pix_fmt', 'yuvj444p', at('squares.jpg')]);
+  execFileSync(FFMPEG(), ['-y', '-v', 'error', '-framerate', '24', '-loop', '1', '-t', '1', '-c:v', 'mjpeg', '-i', at('squares.jpg'), '-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p', '-r', '24', at('squares.mp4')]);
+  await joinFilm({ shots: [{ clip: at('squares.mp4'), seconds: 1, narration: '' }], captions: false, fades: false, fps: 24, workDir: at('join'), target: at('light.mp4') });
+  // The middle of every square, in green, blue and red, read in the same way from what the page has sent and from the film.
+  const seenIn = (file, width, height) => {
+    const planes = execFileSync(FFMPEG(), ['-v', 'error', '-i', at(file), '-frames:v', '1', '-vf', `scale=${EXACT},format=gbrp`, '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+    assert.equal(planes.length, 3 * width * height);
+    return colours.map((_, i) => [2, 0, 1].map((plane) => planes[plane * width * height + Math.floor((Math.floor(i / across) + 0.5) * (height / down)) * width + Math.floor(((i % across) + 0.5) * (width / across))]));
+  };
+  const [sent, shown] = [seenIn('squares.jpg', across * size, down * size), seenIn('light.mp4', ...(({ width, height }) => [width, height])(await probe(at('light.mp4'))))];
+  const off = [0, 1, 2].map((c) => shown.reduce((n, v, i) => n + v[c] - sent[i][c], 0) / colours.length);
+  off.forEach((v, c) => assert.ok(Math.abs(v) < 0.8, `${['red', 'green', 'blue'][c]} is ${v.toFixed(2)} of 255 off on average`));
 });
 
 // ---------- Which of them ----------

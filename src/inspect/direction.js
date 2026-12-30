@@ -17,6 +17,7 @@ import { fitsIn } from '../composite/words.js';
 import { currentClip, currentSpeech } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
 import { fingerprint, isComposite } from '../storyboard.js';
+import { wrongIn } from './shown.js';
 
 const once = (n) => Math.round(n * 10) / 10;
 const large = (text) => text[0].toUpperCase() + text.slice(1);
@@ -28,7 +29,7 @@ export const DIRECTIONS = {
     name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, dark: 1.5, talks: 0.5, rest: 1.5,
     rules: {
       still: 'The driver stays seated and does not move', face: 'The face of the driver keeps its shape', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start', cap: 'You open its fuel cap before you pour',
-      joins: 'Every scene goes on exactly where the one before ended', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
+      joins: 'Every scene goes on exactly where the one before ended', shown: 'The film shows every scene the way you said yes to it', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
       lines: 'Your lines, each one once', silence: 'Silence between the lines', drives: 'It drives away from left to right, up the hill', ending: 'The empty sunset stays, and then it fades to black',
       alike: 'Everybody and everything looks like your own pictures', same: 'Your can, your vehicle and the driver are the same files in every scene',
     },
@@ -372,6 +373,12 @@ function seenIn(project, direction, e, findings) {
       else if (then.includes(false)) answer('glance', [at(should.from, `The glance can't be seen in the finished film.`)], null);
     } else if (looks) answer('glance', looks.length === 1 ? [] : looks.length ? looks.slice(1).map((l) => at(l.from, `${who} looks to the side again.`)) : [never], looks.length === 1 ? `Seen in the finished film from ${once(looks[0].from)} to ${once(looks[0].to)} seconds.` : null);
   }
+  // Every scene in the film next to the clip that somebody said yes to.
+  if (e.shown) {
+    const wrong = wrongIn(e.shown, (id) => e.scenes.find((x) => x.id === id)?.from ?? 0).map((x) => at(x.at, x.text));
+    const [many, left] = ['count', 'left'].map((k) => e.shown.reduce((n, s) => n + (s[k] ?? 0), 0));
+    answer('shown', wrong, `${many.toLocaleString('en')} pictures of the film were laid next to your scenes, one by one. All of them are there, at their moment, and their colours differ by ${once(Math.max(...e.shown.map((s) => s.usual)))} of 255, which nobody sees.${left ? ` Only the ${left} pictures were left out in which one scene goes over softly into the next.` : ''}`);
+  } else answers.shown = { state: 'open', items: [], how: e.own ? 'This film was checked before the app could tell. Check it once more.' : 'The app can only tell that for films out of your own files. Look at it from the beginning to the end.', by: 'film' };
   // The words that can be heard, and how long nobody speaks.
   if (e.words) {
     const spoken = e.words.reduce((n, w) => n + (w.end - w.start), 0);

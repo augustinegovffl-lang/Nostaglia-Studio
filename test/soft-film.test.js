@@ -29,7 +29,7 @@ async function made(body) {
 }
 // Every picture of a clip, small, in its real colours: what the page has drawn and what the video AI has filmed count their greys in different ways.
 function pictures(file) {
-  const raw = spawnSync(FFMPEG(), ['-v', 'error', '-i', file, '-vf', 'scale=36:64:flags=area,format=rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 28 }).stdout;
+  const raw = spawnSync(FFMPEG(), ['-v', 'error', '-i', file, '-vf', 'scale=36:64:flags=area+accurate_rnd+full_chroma_int,format=rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 28 }).stdout;
   return Array.from({ length: raw.length / (3 * 36 * 64) }, (_, i) => raw.subarray(i * 3 * 36 * 64, (i + 1) * 3 * 36 * 64));
 }
 const apart = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length;
