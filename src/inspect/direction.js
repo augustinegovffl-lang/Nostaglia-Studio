@@ -18,6 +18,7 @@ import { currentClip, currentSpeech } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
 import { fingerprint, isComposite } from '../storyboard.js';
 import { wrongIn } from './shown.js';
+import { soundsHeard, soundsPlanned } from './sounding.js';
 
 const once = (n) => Math.round(n * 10) / 10;
 const large = (text) => text[0].toUpperCase() + text.slice(1);
@@ -30,7 +31,7 @@ export const DIRECTIONS = {
     rules: {
       still: 'The driver stays seated and does not move', face: 'The face of the driver keeps its shape', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start', cap: 'You open its fuel cap before you pour',
       joins: 'Every scene goes on exactly where the one before ended', shown: 'The film shows every scene the way you said yes to it', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
-      lines: 'Your lines, each one once', silence: 'Silence between the lines', drives: 'It drives away from left to right, up the hill', ending: 'The empty sunset stays, and then it fades to black',
+      lines: 'Your lines, each one once', silence: 'Silence between the lines', sounds: 'The door, your steps and clothes, the can, the gasoline, the engine and the wind can be heard', quiet: 'In the end its engine fades away, and only the wind is left', drives: 'It drives away from left to right, up the hill', ending: 'The empty sunset stays, and then it fades to black',
       alike: 'Everybody and everything looks like your own pictures', same: 'Your can, your vehicle and the driver are the same files in every scene',
     },
   },
@@ -212,6 +213,11 @@ function planned(project, direction, rule) {
     answer('ending', end, `The empty sunset stays for ${once(left)} seconds, and then it gets dark within ${once(out)} seconds.`);
   }
 
+  const { sounds, quiet } = soundsPlanned(project, scenes, say);
+  answers.sounds = { ...sounds, by: 'plan' };
+  // When the film gets dark too early, its engine can still be heard then. That is the same mistake, and it is told once.
+  if (quiet.state === 'found' && answers.ending.state === 'found') open('quiet', 'First its end has to be long enough.'); else answers.quiet = { ...quiet, by: 'plan' };
+
   // The words, in the order of the scenes.
   const lines = scenes.map((s) => ({ s, text: (s.scene.narration ?? '').trim() })).filter((l) => l.text);
   const twice = lines.filter((l, i) => lines.findIndex((x) => plain(x.text) === plain(l.text)) < i);
@@ -386,6 +392,8 @@ function seenIn(project, direction, e, findings) {
     const longest = rests.slice(1, -1).reduce((n, r) => Math.max(n, r.to - r.from), 0);
     if (e.words.length) answer('silence', [...(spoken > total * rules.talks ? [{ text: `Somebody speaks ${Math.round((spoken / total) * 100)} of 100 seconds.`, scene: null, n: null, at: null }] : []), ...(longest < rules.rest ? [{ text: 'There is no real pause between the lines.', scene: null, n: null, at: null }] : [])], `You speak for ${once(spoken)} of ${once(total)} seconds, and the longest silence between two lines takes ${once(longest)}.`);
   }
+  // Every sound that was laid under the scenes, looked for in the film.
+  if (e.sounds) for (const [id, a] of Object.entries(soundsHeard(e.sounds, (t, text) => (t === null ? { text, scene: null, n: null, at: null } : at(t, text)), (n) => e.scenes.find((x) => x.n === n)?.line))) answers[id] = { ...a, by: 'film' };
   // Black at the end, and slowly.
   const dark = e.seen.dark?.at(-1);
   if (e.seen.dark) answers.ending = dark && dark.to > total - 0.3 ? { state: 'fine', items: [], how: `It is black at the end, from ${once(dark.from)} seconds on.`, by: 'film' } : { state: 'found', items: [at(total - 0.1, 'The film does not end in black.')], by: 'film' };
@@ -399,9 +407,9 @@ export function takenOver(project) {
   const all = [direction.driver, direction.vehicle, direction.fuel].filter(Boolean);
   return { ...direction, names: Object.fromEntries(all.map((id) => [id, nameIn(project, id)])), planned: plannedNow(project, direction) };
 }
-// The app moves somebody's files exactly as planned. The video AI may do something else, so what was right in the plan is for a person to look at. The words
-// and the voice are still laid over it by the app itself.
-const LAID = new Set(['silent', 'words', 'lines', 'long']);
+// The app moves somebody's files exactly as planned. The video AI may do something else, so what was right in the plan is for a person to look at. The words,
+// the voice and all sounds are still laid over it by the app itself.
+const LAID = new Set(['silent', 'words', 'lines', 'long', 'sounds', 'quiet']);
 const asPlanned = (answers) => Object.fromEntries(Object.entries(answers).map(([id, a]) => [id, a.state === 'fine' && !LAID.has(id) ? { state: 'open', items: [], how: 'It was so in the scenes that you put together. The video AI has filmed them since then, so look whether it still is.', by: 'plan' } : a]));
 
 // Everything about the direction of a video: { id, name, rules: [{ id, name, state, items, how, by }] }, or null when it has none.

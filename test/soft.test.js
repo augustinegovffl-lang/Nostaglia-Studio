@@ -38,7 +38,8 @@ for (const [fps, name] of [[24, 'as many pictures a second as its clips'], [48, 
   const [low, high] = [plain.light[2], plain.light.at(-2)];
   assert.ok(high - low > 100, 'without it everything changes at once');
   near(light[Math.round(1.1 * fps)], low, 1, 'before it begins');
-  near(light[Math.round((1.2 + (0.8 - 3 / fps) / 2) * fps)], (low + high) / 2, 0.08 * (high - low), 'half of it');
+  // To the picture: 1.2 seconds are the 29th of 24, and that is where it begins. Rounded down it would come one picture too early, and with it everything that moves.
+  near(light[Math.round((29 / 24 + (0.8 - 3 / fps) / 2) * fps)], (low + high) / 2, 0.035 * (high - low), 'half of it');
   for (const i of [joint - 2, joint - 1, joint, joint + 3]) near(light[i], high, 1, `picture ${i}, where the two meet at ${joint}`);
   const steps = light.slice(1).map((v, i) => Math.abs(v - light[i]));
   assert.ok(Math.max(...steps) < 2.6 * ((high - low) / (0.8 * fps)), `never at once: ${Math.max(...steps)}`);

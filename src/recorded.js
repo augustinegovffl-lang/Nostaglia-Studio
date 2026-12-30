@@ -55,12 +55,15 @@ function through(sides, keys) {
 // fades: [{ from, to, comes }]                    everything gets quieter from one second to the other, until nothing is left, or comes out of nothing
 // The names are those of town/sounds/library.json, gains are in dB. Nothing is made louder afterwards, only what would be too loud quieter.
 // Returns the highest peak in dB.
-export async function layRecordings({ seconds, loops = [], hits = [], ready = [], inside = null, fades = [], target, peak = -3 }) {
+export async function layRecordings({ target, peak = -3, ...what }) {
+  return 20 * Math.log10(writeWav(target, limit(await together(what), db(peak))) + 1e-9);
+}
+// The same as numbers for both ears, [left, right], and nothing in it is made quieter yet. known: a Map that keeps the recordings, for whoever asks again and again.
+export async function together({ seconds, loops = [], hits = [], ready = [], inside = null, fades = [], known = new Map() }) {
   const all = library();
   const n = Math.round(seconds * RATE);
   const mix = [new Float32Array(n), new Float32Array(n)];
   const beside = inside ? [new Float32Array(n), new Float32Array(n)] : mix;
-  const known = new Map();
   const load = async (name, soft) => {
     if (!all[name]) throw new Error(`There is no recording called "${name}".`);
     const { file, channels = 1 } = all[name];
@@ -114,5 +117,5 @@ export async function layRecordings({ seconds, loops = [], hits = [], ready = []
     const k = smooth((i / RATE - from) / Math.max(1e-3, to - from));
     for (const x of mix) x[i] *= comes ? k : 1 - k;
   }
-  return 20 * Math.log10(writeWav(target, limit(mix, db(peak))) + 1e-9);
+  return mix;
 }

@@ -25,6 +25,7 @@ import { PARTS, rulesFor } from './rules.js';
 import { checkScene, scenesNow } from './scene.js';
 import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 import { asApproved } from './shown.js';
+import { soundsIn } from './sounding.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
@@ -62,7 +63,9 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
     .catch((err) => { hands.check(); console.error(`Next to the given pictures: ${err.message}`); return null; });
   const shown = await time('shown', () => hands.think(`Comparing "${planned.title}" with its scenes`, (run) => asApproved(look(), fileOf(look(), film), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
     .catch((err) => { hands.check(); console.error(`Next to its scenes: ${err.message}`); return null; });
-  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }), ...(shown && { shown }) };
+  const sounds = await time('sounds', () => hands.think(`Listening for every sound of "${planned.title}"`, (run, letBy) => soundsIn(look(), fileOf(look(), film), planned, { spoken: film.spoken, check: letBy }), { alone: false }))
+    .catch((err) => { hands.check(); console.error(`Every sound in the film: ${err.message}`); return null; });
+  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }), ...(shown && { shown }), ...(sounds && { sounds }) };
   e.opening = opening(e);
 
   const project = look();

@@ -77,8 +77,9 @@ export async function asApproved(project, file, film, planned, { onChild = () =>
 }
 
 // ---------- In words ----------
-// So far apart nobody sees it. Films that the app has joined since then are apart by 0.3 to 0.6 usually, and by 1.3 at most where everything moves fast.
-export const LIMITS = { light: 1.5, worst: 5 };
+// Up to here nobody sees it. light, worst: of 255. The whole test film was apart from its scenes by 0.3, and by 0.4 at most. held: seconds. Scenes that were drawn
+// by an older version of the app have lost their last picture. Then the one before it stays for a 24th of a second at most.
+export const LIMITS = { light: 1.5, worst: 5, held: 0.045 };
 const once = (v) => String(Math.round(v * 10) / 10);
 const list = (all) => all.length < 2 ? `scene ${all[0]}` : `scenes ${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 // What is wrong in a film: [{ at, text }]. shown: from asApproved. begins: (id) => when a scene begins in the film. at: in seconds of the film.
@@ -96,7 +97,7 @@ export function wrongIn(shown, begins = () => 0) {
     if (s.late) say(s, `The pictures of scene ${s.n} come ${Math.abs(s.late).toFixed(2)} seconds too ${s.late > 0 ? 'late' : 'early'} in the film.`);
     else if (s.worst.much - Math.abs(light(s)) > LIMITS.worst) say(s, `Scene ${s.n} looks different in the film from the scene that you said yes to.`, s.worst.at);
   }
-  const [stays, gone] = [shown.filter((s) => s.held > 0), shown.filter((s) => s.held < 0)];
+  const [stays, gone] = [shown.filter((s) => s.held > LIMITS.held), shown.filter((s) => s.held < -LIMITS.held)];
   if (stays.length) say(stays[0], `At the end of ${list(stays.map((s) => s.n))} nothing moves in the film for ${Math.max(...stays.map((s) => s.held)).toFixed(2)} seconds.`);
   if (gone.length) say(gone[0], `The last ${Math.max(...gone.map((s) => -s.held)).toFixed(2)} seconds of ${list(gone.map((s) => s.n))} are missing in the film.`);
   return said;

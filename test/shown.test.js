@@ -52,10 +52,13 @@ test('it is noticed when a scene comes too late, stops before its end, or stays 
   const own = clip(24);
   const late = twice([own[0], own[0], ...own.slice(0, -2)]);
   assert.deepEqual(told(nextToEachOther(read(late), read(own), { from: 0, to: 48, each: 2 })), ['The pictures of scene 1 come 0.08 seconds too late in the film.']);
-  const short = twice(own).slice(0, -2);
-  assert.deepEqual(told(nextToEachOther(read(short), read(own), { from: 0, to: 46, each: 2 })), ['The last 0.04 seconds of scene 1 are missing in the film.']);
-  const stays = [...twice(own), own.at(-1), own.at(-1)];
-  assert.deepEqual(told(nextToEachOther(read(stays), read(own), { from: 0, to: 50, each: 2 })), ['At the end of scene 1 nothing moves in the film for 0.04 seconds.']);
+  const short = twice(own).slice(0, -4);
+  assert.deepEqual(told(nextToEachOther(read(short), read(own), { from: 0, to: 44, each: 2 })), ['The last 0.08 seconds of scene 1 are missing in the film.']);
+  const stays = [...twice(own), ...Array.from({ length: 4 }, () => own.at(-1))];
+  assert.deepEqual(told(nextToEachOther(read(stays), read(own), { from: 0, to: 52, each: 2 })), ['At the end of scene 1 nothing moves in the film for 0.08 seconds.']);
+  // One picture more is known, but nobody sees that.
+  const one = nextToEachOther(read(stays.slice(0, 50)), read(own), { from: 0, to: 50, each: 2 });
+  assert.deepEqual([one.held, told(one)], [2, []]);
   // In a scene in which hardly anything moves nobody can tell its moments apart, so nothing is said about them.
   const still = Array.from({ length: 24 }, () => own[0]);
   assert.equal(nextToEachOther(read(twice(still)), read(still), { from: 0, to: 48, each: 2 }).late, null);
@@ -65,7 +68,7 @@ test('one mistake of the whole film is told once', () => {
   const scene = (n, more = {}) => ({ id: `s${n}`, n, count: 48, left: 0, usual: 0.3, worst: { much: 0.9, at: n }, light: [0.1, 0, -0.1], late: 0, held: 0, ...more });
   assert.deepEqual(wrongIn([1, 2, 3].map((n) => scene(n))), []);
   assert.deepEqual(wrongIn([1, 2, 3].map((n) => scene(n, { light: [-2.6, -1.7, -2.8 - n / 100] }))).map((x) => x.text), ['The whole film is a little darker than the scenes that you said yes to, by 2.4 of 255. Join them once more.']);
-  assert.deepEqual(wrongIn([scene(1, { held: 0.04 }), scene(2), scene(3, { held: 0.02 }), scene(4, { held: 0.04 })], (id) => Number(id.slice(1)) * 10), [{ at: 10, text: 'At the end of scenes 1, 3 and 4 nothing moves in the film for 0.04 seconds.' }]);
+  assert.deepEqual(wrongIn([scene(1, { held: 0.08 }), scene(2), scene(3, { held: 0.06 }), scene(4, { held: 0.08 }), scene(5, { held: 0.04 })], (id) => Number(id.slice(1)) * 10), [{ at: 10, text: 'At the end of scenes 1, 3 and 4 nothing moves in the film for 0.08 seconds.' }]);
 });
 
 test('the scenes of a film that the app has joined are in it exactly as they are', async () => {

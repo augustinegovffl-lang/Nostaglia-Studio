@@ -395,7 +395,7 @@ export async function joinFilm({ shots, narrator = null, story = false, effects 
         const input = o.last ? add('-sseof', '-0.5', '-i', o.last) : add(...(from ? ['-ss', (from - 0.5 / rate).toFixed(6)] : []), '-t', o.lasts.toFixed(3), '-i', o.file);
         const begins = o.last ? `reverse,trim=end_frame=1,loop=loop=${many}:size=1,setpts=(N+1)/(${fps}*TB)` : `setpts=PTS-STARTPTS,fps=${fps}`;
         const softly = o.comes ? `fade=t=in:st=0:d=${(Math.max(1, many - 3) / fps).toFixed(4)}:alpha=1` : `fade=t=out:st=0:d=${(many / fps).toFixed(4)}:alpha=1`;
-        picture += `[p${n}];[${input}:v]${begins},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,${same},format=yuva420p,${softly},setpts=PTS${o.last ? `-1/(${fps}*TB)` : `+${from.toFixed(6)}/TB`}[o${n}];`
+        picture += `[p${n}];[${input}:v]${begins},scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,${same},format=yuva420p,${softly},setpts=${o.last ? `PTS-1/(${fps}*TB)` : `round(PTS+${from.toFixed(6)}/TB)`}[o${n}];`
           + `[p${n}][o${n}]overlay=0:0:eof_action=${o.comes ? 'repeat' : 'pass'}`;
       }
       if (shot.finish) picture += finishing({ ...shot.finish, sway: shot.still ? 'none' : shot.finish.sway }, fps);

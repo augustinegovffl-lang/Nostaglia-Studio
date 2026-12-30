@@ -65,7 +65,9 @@ test('A film that keeps every rule', () => {
   const plans = project.scenes.map((s) => planOf(project, s.composite));
   assert.deepEqual(plans.flatMap((p) => p.you.problems), []);
   const rules = rulesOf(project);
-  for (const id of ['still', 'face', 'silent', 'glance', 'can', 'cap', 'joins', 'zoom', 'words', 'long', 'drives', 'ending', 'lines', 'same']) assert.equal(rules[id].state, 'fine', `${id} ${told(rules[id])}`);
+  for (const id of ['still', 'face', 'silent', 'glance', 'can', 'cap', 'joins', 'zoom', 'words', 'long', 'drives', 'ending', 'lines', 'same', 'sounds', 'quiet']) assert.equal(rules[id].state, 'fine', `${id} ${told(rules[id])}`);
+  assert.match(rules.sounds.how, /^The wind, your steps, .*the gasoline, .* Nothing in this film makes the sound of your car door/);
+  assert.match(rules.quiet.how, /^Its engine gets softer and softer until [\d.]+ seconds, and then only the wind is left\.$/);
   assert.match(rules.drives.how, /^It drives from the left to the right, 2 metres up the hill, and the picture stands still when it goes out of sight\.$/);
   assert.match(rules.ending.how, /^The empty sunset stays for 3(\.\d)? seconds, and then it gets dark within 2 seconds\.$/);
   assert.match(rules.still.how, /all 3 scenes/);
@@ -135,13 +137,17 @@ test('Each rule that is broken is found, with its scene, and no other rule with 
     ['words', () => film({ options: { captions: true } }), /switched on/],
     ['long', () => change(film(), 0, (c) => { c.seconds = 40; }), /All scenes together take/, ['joins']],
     ['lines', () => { const p = film(); p.scenes[2].narration = 'Wait, Pip!'; return p; }, /You say "Wait, Pip!" a second time/],
-    ['drives', () => change(film({ steps: [DO('s', 'walk', { to: { side: 1.5, far: 6 } }), DO('l', 'look', { to: 't1', seconds: 0.4 })] }), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees right before it is gone/],
+    ['drives', () => change(film({ steps: [DO('s', 'walk', { to: { side: 1.5, far: 6 } }), DO('l', 'look', { to: 't1', seconds: 0.4 })] }), 2, (c) => { does(c, 'h').way = 'right'; }), /It is pushed to the side like a picture\. Let it drive along the road\. .*Your head still turns by \d+ degrees right before it is gone/, ['quiet']],
     ['drives', () => film({ wheels: false }), /Its wheels don't turn, because the app doesn't know where they are/],
     ['drives', () => { const p = film(); p.kit.hill.road.line = p.kit.hill.road.line.map(([side, ...more]) => [1.2 - side, ...more]); return p; }, /It does not drive from the left to the right/, ['ending']],
     ['ending', () => change(film(), 2, (c) => { c.seconds -= 1.5; }), /the empty sunset stays for only 1\.\d seconds\. It should stay for three/],
     ['ending', () => change(film(), 2, (c) => { c.seconds -= 6; }), /The film gets dark before it is gone/],
     ['ending', () => change(film(), 2, (c) => { delete c.fade; }), /The film simply ends\. It should slowly get dark/],
     ['ending', () => change(film(), 2, (c) => { c.fade = { out: 0.5 }; }), /It gets dark within only 0\.5 seconds/],
+    ['sounds', () => change(film(), 1, (c) => { c.sound = { loud: 0 }; }), /^found: The sound of scene 2 is switched off\.$/],
+    ['sounds', () => change(film(), 0, (c) => { c.sound = { steps: 'none' }; }), /^found: In scene 1 your steps can't be heard\. Look at its sound there\.$/],
+    ['sounds', () => change(film(), 0, (c) => { c.sound = { place: 'rain' }; }), /^found: There is no wind in scene 1\.$/],
+    ['quiet', () => change(film(), 2, (c) => { c.sound = { hits: [{ id: 'x', t: c.seconds - 2.2, name: 'dog', loud: 1 }] }; }), /^found: Something else than the wind can be heard after it is gone, at [\d.]+ seconds\.$/],
     ['same', () => { const p = film(); p.kit.other = flat('other', 'Somebody else', 'vehicle', 1200, 800, { eyes: [eye(0.4), eye(0.5)] }); return change(p, 1, (c) => { c.things.push(thing('t8', 'other', 'Somebody else', -4, 12, 1.9)); }); }, /there is Somebody else as well as Pip in the Rover/, ['joins']],
   ];
   const kept = rulesOf(film());
