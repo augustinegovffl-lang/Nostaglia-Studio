@@ -163,9 +163,28 @@ test('what the hands of the viewer do is told as well, and each clip goes on whe
   assert.equal(words(does([], [CAN], { seconds: 4, you: { does: [], has: { left: 't0' } } }), 0, 4).motion, 'The viewer\'s left hand holds the red petrol can the whole time.');
 });
 
+test('getting out of the own car is told by the hand and the door, and a clip that shows a part of it says only that part', () => {
+  const words = (s, from, to) => { const { visual, motion, direct } = inWords({ kit: YOURS }, s, { from, to }); return [visual.split('.')[0], motion, direct.camera]; };
+  const sits = (side, list, more = {}) => does([], [{ asset: 'wren', keys: [at(0, 0.3, 4)] }], { seconds: 9, you: { wait: 0.7, car: { side, ...more }, does: list.map((a, i) => ({ id: `a${i}`, ...a })) } });
+  const out = [{ what: 'out', seconds: 3.7 }];
+  const [INSIDE, OPEN, DOOR] = ['I sit in my car and look out of its open side window', 'I am getting out of my car, and its door is open', (hand) => `The viewer's ${hand} hand pulls the handle of the car door and pushes the door open.`];
+  assert.deepEqual(words(sits('right', out), 0, 5), [INSIDE, `${DOOR('right')} Then the viewer gets out of the car and stands up.`, 'out']);
+  assert.deepEqual(words(sits('left', out), 0, 5), [INSIDE, `${DOOR('left')} Then the viewer gets out of the car and stands up.`, 'out']);
+  assert.deepEqual(words(sits('right', out), 0, 0.6), [INSIDE, '', 'seat']);
+  assert.deepEqual(words(sits('right', out), 0, 1.5).slice(0, 2), [INSIDE, 'The viewer\'s right hand reaches for the handle of the car door.']);
+  assert.deepEqual(words(sits('right', out), 0, 2.6), [INSIDE, `${DOOR('right')} Then the viewer begins to get out of the car.`, 'out']);
+  assert.deepEqual(words(sits('right', out), 2.6, 5), [OPEN, 'The viewer gets out of the car and stands up.', 'out']);
+  assert.deepEqual(words(sits('right', out), 5, 9), ['Wren stands in front of me, about 3 metres away', '', 'stand'], 'and then it is over');
+  // Whoever walks on after that gets out by themselves, also when nobody said so. Whoever has already left it only walks.
+  const [first, then] = cutIn(9).map(({ from, to }) => words(sits('right', [{ what: 'walk', to: 't0' }]), from, to));
+  assert.deepEqual([first[0], first[2]], [INSIDE, 'out']);
+  assert.match(`${first[1]} ${then[1]}`, /pushes the door open\. Then the viewer (gets|begins to get) out of the car.*The viewer walks up to the character\./);
+  assert.doesNotMatch(words(sits('right', [{ what: 'walk', to: 't0' }], { out: true }), 0, 4).join(' '), /car/);
+});
+
 test('the choices that only a picture can answer are never given to the writer, and no sentence is taken for them', () => {
   const { system } = sceneWriterPrompt({ idea: 'x', count: 2, seconds: 5 });
-  assert.doesNotMatch(system, /same \(|told \(|over \(|as in the picture|only what I describe/i);
+  assert.doesNotMatch(system, /same \(|told \(|over \(|seat \(|out \(|as in the picture|only what I describe/i);
   assert.match(system, /calm \(calm\).*leaves \(walks away\)/s);
   assert.deepEqual(readDirection('Moss looks sad, then smiles'), { face: 'sad', then: 'happy' });
   assert.deepEqual(readDirection('a lamp on a table'), {});
