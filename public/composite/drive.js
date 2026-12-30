@@ -2,13 +2,13 @@
 // hangs on springs above them, so every hollow of the road is felt a moment later. Only numbers, no drawing, so the app, the page, the sound and the
 // tests all go by the same ones. It is worked out once, and any moment of it comes out the same however often it is asked for.
 //
-// thing.drive: { from, line, axles, slope, pace, engine, top, stands }
+// thing.drive: { from, line, axles, slope, yaw, pace, engine, top, stands }
 //   from    the second in which it starts to roll. Until then it stands where its keys say
 //   line    where it goes, from the spot where it stands: [[side, far, high, quick], ...] in metres. high: how much higher the ground is there than below
 //           it now. quick: how many times as fast as usual it is there
 //   axles   its two outermost wheels as { x, y, r }: how far to the right of the spot where it touches the ground, how high its lowest point is, and how
 //           large it is, all in metres
-//   slope   how it stands before, in degrees, as thing.slope
+//   slope   how it stands before, in degrees, as thing.slope. yaw: the same for how it is turned in depth, as thing.yaw
 //   pace    metres in a second that it gets to on flat ground
 //   engine  the second in which its engine is turned on
 //   top     metres along the line after which the road goes down behind the top of a hill
@@ -158,23 +158,28 @@ function workedOut(drive) {
   const lying = ([p, q]) => { const angle = Math.asin(clamp((q - p) / Math.hypot(apart, front.y - back.y), -0.9, 0.9)) - usual; return { angle, high: p - back.x * Math.sin(angle) - back.y * Math.cos(angle) }; };
   const stood = lying(rows.up.map((list) => list[0]));
   const off = { angle: (drive.slope ?? 0) * RAD * to - stood.angle, high: -stood.high };
+  // Where its spot is after so many metres, and which way it points, with its wheels on the middle of the road.
+  const k = -back.x / apart; // where between its axles the spot is that touches the ground
+  const onRoad = (way, lean) => {
+    const [p, q] = [back, front].map((x) => { const m = way + x.x * Math.cos(lean); return [road.side(m), road.far(m)]; });
+    return [mix(p[0], q[0], k), mix(p[1], q[1], k), Math.atan2((q[1] - p[1]) * to, (q[0] - p[0]) * to) / RAD];
+  };
+  // The road may turn already where its front wheels stand. It begins exactly as it stood all the same, and gets onto the road within its first metres.
+  const beside = onRoad(0, (drive.slope ?? 0) * RAD * to).map((v, i) => [drive.line[0][0], drive.line[0][1], drive.yaw ?? 0][i] - v);
   // t: seconds of the scene.
   const at = (time) => {
     const x = clamp((time - begins) / (STEP * KEPT), 0, rows.s.length - 1.001);
     const way = read(rows.s, x);
     const { angle, high } = lying(rows.up.map((list) => read(list, x)));
     const lean = angle + off.angle;
-    const [p, q] = [back, front].map((k) => { const m = way + k.x * Math.cos(lean); return [road.side(m), road.far(m)]; });
-    const [dx, dz] = [q[0] - p[0], q[1] - p[1]];
-    const k = -back.x / apart; // where between its axles the spot is that touches the ground
+    const [side, far, yaw] = onRoad(way, lean).map((v, i) => v + beside[i] * (1 - soft(way / 2)));
     const [ga, gb] = rows.gives.map((list) => read(list, x));
     // The engine runs unevenly as long as it stands.
     const runs = drive.engine === undefined || time < drive.engine + 0.45 ? 0 : 0.0011 * (1 - 0.6 * clamp(read(rows.v, x) / 2)) * soft((time - drive.engine - 0.45) / 0.3);
     const shakes = runs * (Math.sin(time * 55) + 0.6 * Math.sin(time * 71.3 + 1));
     return {
       way, speed: read(rows.v, x), faster: read(rows.a, x), rolled: read(rows.rolled, x) * to,
-      side: mix(p[0], q[0], k), far: mix(p[1], q[1], k), ground: high + off.high,
-      slope: (lean * to) / RAD, yaw: Math.atan2(dz * to, dx * to) / RAD,
+      side, far, ground: high + off.high, slope: (lean * to) / RAD, yaw,
       body: { up: mix(ga, gb, k) + shakes, turn: Math.atan2(gb - ga, apart) * to + 0.4 * shakes },
     };
   };

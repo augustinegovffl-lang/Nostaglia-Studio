@@ -52,7 +52,7 @@ test('it stands as it stood until it rolls, and then it starts gently', () => {
   const drive = driveOf(DRIVE);
   assert.equal(drive.begins, 1);
   const still = drive.at(1);
-  near(still.side, 0, 1e-3); near(still.far, 8, 1e-3); near(still.ground, 0, 1e-9); near(still.slope, 5, 1e-6); near(still.yaw, 0, 0.5); near(still.rolled, 0, 1e-9);
+  near(still.side, 0, 1e-9); near(still.far, 8, 1e-9); near(still.ground, 0, 1e-9); near(still.slope, 5, 1e-6); near(still.yaw, 0, 1e-9); near(still.rolled, 0, 1e-9);
   near(still.body.up, 0, 1e-9); near(still.body.turn, 0, 1e-9);
   // The engine shakes its body, and its wheels don't move.
   let shaken = 0;
@@ -74,6 +74,33 @@ test('it stands as it stood until it rolls, and then it starts gently', () => {
   // Any moment is the same whenever it is asked for, also by somebody who only has a copy of the numbers.
   const again = driveOf(structuredClone(DRIVE));
   for (const t of [7, 3, 11.5, 3]) assert.deepEqual(again.at(t), drive.at(t));
+});
+
+test('where the road turns right under its front wheels it doesn\'t jump onto it, however it stood', () => {
+  let most = 0;
+  const axles = [{ x: -0.7, y: 0, r: 0.3 }, { x: 0.7, y: 0.02, r: 0.3 }]; // a short one, so its wheels are in the middle of the first bend
+  const bend = { line: [[-6, 8, 0], [0, 8, 0], [3, 10, 0.3], [6, 14, 0.6], [8, 20, 1], [9, 28, 1.2]], top: 5 };
+  for (const [spot, stands, road = ROAD] of [[{ side: -0.05, far: 9.3 }, { slope: 8.5 }], [{ side: 0.4, far: 7.2 }, { slope: 3, yaw: 14 }], [{ side: -1, far: 8.6 }, { yaw: -20 }], [{ side: 9, far: 8 }, { to: -1, yaw: 6 }], [{ side: 0, far: 8 }, { slope: 2 }, bend], [{ side: 0.1, far: 8.2 }, { yaw: 9 }, bend]]) {
+    const { line, top } = wayFrom(spot, { ...stands, road });
+    const drive = driveOf({ from: 1, engine: 0.2, line, axles, slope: stands.slope ?? 0, ...(stands.yaw && { yaw: stands.yaw }) });
+    const what = JSON.stringify({ ...spot, ...stands });
+    const first = drive.at(drive.begins);
+    near(first.side, spot.side, 1e-9, what); near(first.far, spot.far, 1e-9, what); near(first.yaw, stands.yaw ?? 0, 1e-9, what);
+    // From there it gets onto the road little by little, and after two metres both wheels are on the middle of it.
+    const beside = (n) => {
+      const [p, q] = axles.map((x) => { const m = n.way + x.x * drive.to * Math.cos(n.slope * RAD); return [drive.road.side(m), drive.road.far(m)]; });
+      return { turned: n.yaw - Math.atan2(q[1] - p[1], q[0] - p[0]) / RAD, off: Math.hypot(n.side - (p[0] + q[0]) / 2, n.far - (p[1] + q[1]) / 2) };
+    };
+    let last = beside(first);
+    every(drive.begins, drive.when(Math.min(6, top)), 1 / 24, (t) => {
+      const [n, now] = [drive.at(t), beside(drive.at(t))];
+      assert.ok(Math.abs(now.turned - last.turned) < 0.2 && Math.abs(now.off - last.off) < 0.005, `${what}: at ${t.toFixed(2)} s it jumps, ${JSON.stringify([last, now])}`);
+      if (n.way > 2) { near(now.turned, 0, 1e-6, what); near(now.off, 0, 1e-6, what); }
+      last = now;
+    });
+    most = Math.max(most, Math.abs(beside(first).turned));
+  }
+  assert.ok(most > 0.5, `the road never turned right under it, ${most} degrees at most`);
 });
 
 test('both wheels stay on the ground, and they turn exactly as far as they roll', () => {

@@ -8,6 +8,7 @@ sandbox();
 const { goesOn, goOnAgain, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
+const { cornersAt } = await import('../public/composite/seen.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
 const { RAD, thingAt } = await import('../public/composite/moves.js');
 const { soundsOf } = await import('../public/composite/sound.js');
@@ -58,6 +59,7 @@ test('one after the other all scenes of the story are there, each with only what
 test('each scene goes on exactly where the one before has ended, and nothing jumps', () => {
   const project = whole(opening());
   const plans = plansOf(project);
+  let seen = 0;
   for (let i = 1; i < plans.length; i += 1) {
     const [before, after] = [plans[i - 1], plans[i]];
     const [a, b] = [eyesOf(before, before.seconds), eyesOf(after, 0)];
@@ -66,8 +68,14 @@ test('each scene goes on exactly where the one before has ended, and nothing jum
     for (const one of after.things) {
       const [p, q] = [whereOf(before, before.things.find((x) => x.id === one.id), before.seconds), whereOf(after, one, 0)];
       assert.ok(Math.hypot(p.side - q.side, p.far - q.far, (p.above ?? 0) - (q.above ?? 0)) < 0.02, `scene ${i + 1}: ${one.name} is somewhere else`);
+      // And in the picture nothing of it moves either, for example because it is turned a little where a road begins. In parts of the picture.
+      const [c, d] = [cornersAt(before, before.things.find((x) => x.id === one.id), before.seconds), cornersAt(after, one, 0)].map((all) => (all ?? []).map((k) => k ?? [9, 9]));
+      const jumps = c.filter((k) => k.every((v) => v > -0.1 && v < 1.1)).map((k) => Math.hypot(k[0] - d[c.indexOf(k)][0], k[1] - d[c.indexOf(k)][1]));
+      seen += jumps.length;
+      assert.ok(Math.max(0, ...jumps) < 0.001, `scene ${i + 1}: ${one.name} jumps by ${jumps} in the picture`);
     }
   }
+  assert.ok(seen >= 12, `only ${seen} corners were compared`);
 });
 
 test('the can stands to the right where the viewer stops, and stays in their hand after they have picked it up', () => {
