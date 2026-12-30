@@ -87,6 +87,19 @@ test('a path and the grass beside it are two kinds of ground, and only grass is 
   assert.equal(kindsOf(softGround(bytes(80, 142, (x, y) => (y < 0.45 ? [120, 150, 200] : [70, 90, 40])), at, 0.2), at), null);
 });
 
+test('in a dark evening earth and grass look almost alike, and both are still told apart when other paintings show them from above', () => {
+  const dusk = softGround(bytes(80, 142, (x, y) => (y < 0.45 ? [150, 50, 40] : Math.abs(x - 0.5) < 0.2 ? [42, 22, 17] : [30, 19, 14])), at, 0.2);
+  assert.equal(kindsOf(dusk, at), null, 'a change of light, as far as anybody knows');
+  const { share, colours } = kindsOf(dusk, at, true);
+  const get = (x, y) => share[Math.floor(y * 142) * 80 + Math.floor(x * 80)];
+  assert.ok(Math.abs(get(0.5, 0.9) - get(0.1, 0.9)) > 0.7, `${get(0.5, 0.9)} and ${get(0.1, 0.9)}`);
+  const [earth, grass] = [...colours].sort((a, b) => a[1] / a[0] - b[1] / b[0]);
+  assert.ok(grass[1] / grass[0] > 1.3 * (earth[1] / earth[0]), 'the grass is the greener one');
+  // What is really the same all over stays so, whatever anybody else has painted.
+  const plain = softGround(bytes(80, 142, (x, y) => (y < 0.45 ? [150, 50, 40] : [30, 19, 14])), at, 0.2);
+  assert.equal(kindsOf(plain, at, true), null);
+});
+
 test('the piece of ground that is laid under the feet is taken from close by, and from one kind only', () => {
   const big = bytes(720, 700, (x, y) => placeAt(x, 0.453 + y * 0.547), { x: 0, y: 580, whole: [720, 1280] });
   const { share, colours } = kindsOf(softGround(small, at, 0.2), at);

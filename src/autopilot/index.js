@@ -20,7 +20,7 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
-import { answeredElsewhere, describeFilm, isSettled, nextJobOf, QUIET, theFilm } from './directed.js';
+import { answeredElsewhere, describeFilm, isSettled, nextJobOf, QUIET, soFar, theFilm } from './directed.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
@@ -58,9 +58,9 @@ engine.whenIdle(whatNext);
 const REST = 'It works only on your film, and everything else rests.';
 function whyItRests(film) {
   if (!film) return `${REST} The film has no scenes yet.`;
-  const { why, scenes, whole, ends } = describeFilm();
+  const { why, scenes, whole, ends, comes } = describeFilm();
   const at = scenes.find((s) => s.state !== 'kept');
-  return `${REST} ${why ?? (at ? `Scene ${at.n} waits for you.` : whole ? 'Every scene has your yes, and the film is joined.' : ends ? 'Every scene has your yes.' : 'Every scene so far has your yes. The next one has to be put together first.')}`;
+  return `${REST} ${why ?? (at ? `Scene ${at.n} waits for you.` : whole ? 'Every scene has your yes, and the film is joined.' : ends ? 'Every scene has your yes.' : soFar(comes))}`;
 }
 
 // ---------- When the app starts and closes ----------

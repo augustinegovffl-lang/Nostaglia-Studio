@@ -14,8 +14,8 @@ const ORDER = ['found', 'open', 'fine'];
 export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)).map(({ state, text, at }) => ({ level: state === 'found' ? 'warn' : 'info', text: `${MARK[state]} ${text}${state === 'found' && at && !/\bseconds?\b/.test(text) ? ` At ${at} s.` : ''}` }));
 
 // film: see describeFilm(), or null as long as there is none.   goesOn: whether the Autopilot takes the next scene by itself.   bright: whether nothing else
-// on the page waits for somebody.   make(scene): has it made, or looked at.   only(what): 'film' or 'all'.
-export function filmCard({ make, open, only }) {
+// on the page waits for somebody.   make(scene): has it made, or looked at.   put(project): puts its next scene together.   only(what): 'film' or 'all'.
+export function filmCard({ make, put, open, only }) {
   const others = (now) => el('div', { class: 'row' }, [
     hint(now === 'film' ? 'Only this film is worked on. Everything else rests, also in the night.' : 'It also makes other videos by itself.'),
     button(now === 'film' ? 'Let it make other videos too' : 'Work only on this film', () => only(now === 'film' ? 'all' : 'film'), { class: 'text' }),
@@ -24,13 +24,15 @@ export function filmCard({ make, open, only }) {
     if (!film) {
       return now === 'film' ? [el('h3', { textContent: 'Your film' }), hint('The Autopilot works only on your Gaming Nostalgia film, and it isn\'t begun yet. Close this window and press "First-person meeting".'), button('Let it make other videos too', () => only('all'), { class: 'text' })] : null;
     }
-    const { title, why, scenes, next, whole, ends } = film;
+    const { title, why, scenes, next, comes, whole, ends } = film;
     const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : NOW[s.job?.state] ?? SAYS[s.state]);
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
     const kept = scenes.filter((s) => s.state === 'kept').length;
     const waits = scenes.find((s) => s.sent !== null && s.state === 'look');
+    const stuck = !next && !comes && !whole && kept === scenes.length && !ends; // nobody knows what comes next, so they have to say it themselves
     const says = why ?? (whole ? 'Every scene has your yes, and the film is joined.' : waits ? `Change scene ${waits.n} the way you want it. Then you can have it made again here.`
-      : next && goesOn ? 'It takes the next step by itself, and shows you every scene before it goes on.' : !next && kept === scenes.length && !ends ? 'Every scene so far has your yes. The next one has to be put together first.' : '');
+      : next && goesOn ? 'It takes the next step by itself, and shows you every scene before it goes on.'
+      : comes ? `Every scene so far has your yes. The next one is "${comes.name}". The app puts everything into it that happens there, and you see it before it is made.` : stuck ? 'Every scene so far has your yes. Put the next one together in the film.' : '');
     return [
       el('div', { class: 'between' }, [el('h3', { textContent: `Your film: "${title}"` }), button('Open it', () => open(film.project), { class: 'quiet' })]),
       el('ol', { class: 'film-scenes' }, scenes.map((s) => el('li', { class: s.state === 'kept' ? 'kept' : s === waits || s.state === 'wrong' ? 'wrong' : s.n === next?.n ? 'next' : '' }, [
@@ -38,7 +40,8 @@ export function filmCard({ make, open, only }) {
       ]))),
       says ? el('p', { textContent: says }) : null,
       next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next.n, scenes.find((s) => s.scene === next.scene)?.state === 'changed'), () => make(next.scene), { class: bright ? 'primary big' : '' })])
-        : why || waits ? el('div', { class: 'row' }, [button('Open the film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
+        : comes ? el('div', { class: 'row' }, [button(`Next scene: ${comes.name}`, () => put(film.project), { class: bright ? 'primary big' : '' })])
+          : why || waits || stuck ? el('div', { class: 'row' }, [button('Open the film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
       others(now),
     ].filter(Boolean);
   };
