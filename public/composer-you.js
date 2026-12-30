@@ -47,6 +47,15 @@ export function sentenceOf(a, name = (id) => id) {
 // How long it takes to say something, when nobody has said it yet.
 export const secondsToSay = (words) => { const n = String(words ?? '').trim().split(/\s+/).filter(Boolean).length; return n ? Math.max(0.9, n / WORDS_A_SECOND + 0.3) : 0; };
 
+// Which part of the time for all words is over when their first sentence has been said. What happens next in the scene can begin there, and the rest is said during
+// it. A stop counts as much as five letters, a comma as much as two. With only one sentence it begins while that one is still being said.
+export function firstPart(words) {
+  const all = String(words ?? '').trim();
+  const first = /^(.*?[^.…\s](?:[!?]+|\.)["'”’)]*)\s+\S/s.exec(all)?.[1]; // three dots are no end
+  const long = (x) => x.replace(/[^\p{L}\p{N}]/gu, '').length + 5 * (x.match(/[.!?…]+/g)?.length ?? 0) + 2 * (x.match(/[,;:]/g)?.length ?? 0);
+  return first ? Math.round(clamp((long(first) - 5) / Math.max(1, long(all) - 5), 0.2, 0.6) * 100) / 100 : 0.6;
+}
+
 // ---------- What could come next ----------
 const kindOf = (asset) => (asset?.from?.type === 'vehicle' || asset?.figure?.can?.roll || (asset?.wheels?.length > 1 && asset?.from?.type !== 'character') ? 'vehicle' : asset?.from?.type === 'character' || asset?.figure?.moves?.length ? 'character' : 'thing');
 const canLook = (asset) => !!(asset?.eyes?.length || asset?.figure?.can?.look || asset?.figure?.can?.eyes);
@@ -238,7 +247,8 @@ export function youPart(ui) {
         const next = list()[list().findIndex((x) => x.id === a.id) + 1];
         return [ui.words(), next?.what === 'pour'
           ? tick('You say them while it runs, and it runs as long as your words last', a.runs === true, (on) => change(a.id, (x) => { x.runs = on || undefined; }))
-          : tick('You go on with the next thing while you speak', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))];
+          : tick('You go on with the next thing while you speak', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; })),
+        next && next.what !== 'pour' && a.wait === false ? tick('But only after your first sentence', !!a.upTo, (on) => change(a.id, (x) => { x.upTo = on ? firstPart(ui.scene().narration) : undefined; })) : null].filter(Boolean);
       },
       starts: () => [some(everybody, 'Of what', 'thing'), tick('You go on with the next thing meanwhile', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))],
       drives: () => {

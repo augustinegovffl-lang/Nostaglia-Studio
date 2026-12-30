@@ -779,6 +779,7 @@ export function tell(plan) {
       const long = a.seconds ?? 1.5;
       spoken(a, t);
       if (a.wait !== false && !a.runs) t += long;
+      else if (a.upTo && a.seconds) t += a.upTo * a.seconds; // the rest of them is said during the next thing. Without any words it takes no time
     },
     // ---------- What the things do ----------
     starts(a) {
