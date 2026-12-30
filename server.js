@@ -49,6 +49,7 @@ import { approveParts, bringPlace, chooseVersion as choosePart, describePlan, fo
 import { toApprove } from './src/parts.js';
 import { cleanCast } from './public/stage-words.js';
 import { changeComposite, followNow, newComposite, soundNow, whatStandsInFront } from './src/composite/routes.js';
+import { lastTogether } from './src/composite/meeting.js';
 import { playable, recordings } from './src/composite/sound.js';
 import { changeMeeting, describeMeeting, matchPictures, ownVoice } from './src/encounter/film.js';
 import { onlyWords } from './src/encounter/sound.js';
@@ -439,6 +440,7 @@ async function handle(req, res) {
         if (c && m === 'DELETE') { library.throwProfileAway(c); return send(res, 200, { ok: true }); }
       }
       if (b && c === 'files' && d) {
+        if (d === 'from' && !e && m === 'POST') { const asset = await shelf.fromReference(b, (await readBody(req)).picture); return send(res, 200, { ...show(library.needProfile(b)), asset }); }
         if (e === 'check' && m === 'GET') return send(res, 200, await shelf.checkOriginals(b, d));
         if (e === 'back' && m === 'POST') return send(res, 200, show(shelf.bringBack(b, d)));
         // Without its background: by itself, or as somebody has painted over it. Then the body is a picture of what was painted.
@@ -479,6 +481,7 @@ async function handle(req, res) {
     }
 
     // A video of the person's own characters and things, put together by hand, see src/composite.
+    if (a === 'composites' && !b && m === 'GET') return send(res, 200, lastTogether());
     if (a === 'composites' && !b && m === 'POST') { const body = await readBody(req); const made = await newComposite(body); return send(res, 201, view(body.again === true ? store.orUntouched(made) : made)); }
     // The recordings of real sounds that the app has, to choose one for a scene, and one of them to listen to.
     if (a === 'recordings' && m === 'GET') {

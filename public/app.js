@@ -27,6 +27,7 @@ import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
 import { reviewPanel, whatIsOdd } from './review-page.js';
 import { composerPage } from './composer-page.js';
+import { meetingWindow } from './meet-window.js';
 import { shelfWindow } from './shelf-page.js';
 
 let project = null;
@@ -1294,7 +1295,7 @@ const takeAll = (saved) => { project = saved; know(project.scenes); composer.ren
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
-  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot,
+  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot, meet: () => meet.open(),
   // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
   voicePart(scene) {
     const state = project.shots?.[scene.id] ?? {};
@@ -1317,6 +1318,9 @@ async function newComposite(what = {}) {
   await openProject(made.id);
 }
 $('#shelf-open').addEventListener('click', safely(() => shelf.open()));
+// A meeting at the roadside, with one's own pictures. What the app has worked out about them is kept in the library.
+const meet = meetingWindow($('#meet'), { api, open: (made) => openProject(made.id), changed: () => newLibrary.reload().catch(() => {}) });
+$('#meet-open').addEventListener('click', safely(async () => { await flushSave(); await meet.open(); }));
 // guide: the movement that its first scene follows, or null. again: an empty one that nobody has touched is opened instead of one more.
 const newScenes = safely(async (guide = null) => {
   const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, again: true, options: { kind: 'scenes' } } });

@@ -75,7 +75,7 @@ export function ideasFor(plan, list = [], { words = '' } = {}) {
     // The whole story at once, for whoever has something to bring to somebody. Given to a car it is gone, and whoever fills the car up still has it.
     const [s, x] = [small[0], large.find((y) => y.kind !== 'thing') ?? large[0]];
     const looks = x.looks ? [{ what: 'looks', thing: x.id }] : [];
-    const after = x.kind === 'vehicle' ? [...looks, { what: 'back' }, { what: 'drives', thing: x.id }] : looks;
+    const after = x.kind === 'vehicle' ? [{ what: 'starts', thing: x.id, wait: false }, ...looks, { what: 'back' }, { what: 'drives', thing: x.id }] : looks;
     const first = [...(sits ? [{ what: 'out' }] : []), ...(says ? [{ what: 'say', wait: false }] : [])];
     const story = (how, step) => ({ label: `${sits ? 'Get out of your car, pick up' : 'Pick up'} ${s.name} and ${how}${x.kind === 'vehicle' ? ', then it drives away' : ''}`, does: [...first, { what: 'take', thing: s.id }, step, ...after] });
     ideas.push({ main: true, ...story(`give it to ${x.name}`, giveTo(s.id, x)) });
@@ -211,7 +211,7 @@ export function youPart(ui) {
       wait: () => [last(1)],
       out: () => [last(LONG, 9.8, 3.5)],
       say: () => [ui.words(), tick('You go on with the next thing while you speak', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))],
-      starts: () => [some(everybody, 'Of what', 'thing')],
+      starts: () => [some(everybody, 'Of what', 'thing'), tick('You go on with the next thing meanwhile', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))],
       drives: () => [some(everybody, 'What', 'thing'), choice('Where to', Object.entries(WAYS), a.way ?? 'right', set('way', 'right')), last(4.5, 15)],
       looks: () => [some((x) => x.looks, 'Who', 'thing'), choice('Where to', Object.entries(LOOKS), a.at ?? 'you', set('at', 'you')), tick('With half closed eyes', (a.lid ?? 0) > 0, (on) => change(a.id, (x) => { x.lid = on ? 0.45 : undefined; })), last(1.6)],
       comes: () => [some(everybody, 'What', 'thing')],

@@ -704,7 +704,7 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .examples .link { width: auto; padding: 0.1rem 0; }
 
 /* The library of somebody's own files, and scenes that are put together from them. */
-#animate, #shelf-open { margin-top: 0.5rem; }
+#meet-open, #animate, #shelf-open { margin-top: 0.5rem; }
 .see-through { background-color: #8b8b90; background-image: linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%), linear-gradient(45deg, #77777c 25%, transparent 25% 75%, #77777c 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
 dialog#shelf { width: min(1240px, 96vw); height: min(920px, 94vh); max-height: none; flex-direction: column; gap: 0.6rem; padding: 0; overflow: hidden; }
 dialog#shelf[open] { display: flex; }
@@ -777,6 +777,32 @@ dialog.card.brush p { margin: 0; }
 .eye-stage ellipse { stroke: #ffd84a; }
 .eye-stage circle { pointer-events: auto; cursor: grab; fill: #7dff4a; stroke: rgb(0 0 0 / 0.75); stroke-width: 1.5; }
 .eye-stage circle.iris { fill: #ffd84a; }
+.joint-area { flex: 1; min-height: 0; display: grid; grid-template: 100% / minmax(0, 1.1fr) minmax(0, 1fr); gap: 0.6rem; }
+.joint-side, .joint-show { position: relative; min-width: 0; min-height: 0; border-radius: 8px; overflow: hidden; }
+.aboard-stage { position: relative; min-height: 0; overflow: hidden; border-radius: 8px; cursor: grab; touch-action: none; }
+.aboard-stage:active { cursor: grabbing; }
+.aboard-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.aboard-line { position: absolute; left: 0; right: 0; height: 18px; margin-top: -9px; cursor: ns-resize; }
+.aboard-line::before { content: ''; position: absolute; left: 0; right: 0; top: 8px; border-top: 2px dashed #7dff4a; filter: drop-shadow(0 0 1px #000); }
+.aboard-slides { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.4rem 1.2rem; }
+.joint-stage { position: absolute; inset: 0; background: #2a2d30; cursor: grab; touch-action: none; }
+.joint-stage:active { cursor: grabbing; }
+.joint-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.joint-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.joint-stage polyline { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.joint-stage polyline.under { stroke: rgb(0 0 0 / 0.65); stroke-width: 6; }
+.joint-stage circle { stroke: #000; stroke-width: 1.5; }
+.joint-stage circle.reach { fill: transparent; stroke: none; cursor: grab; }
+.joint-stage g.on circle:not(.reach) { stroke: #fff; stroke-width: 3; }
+.joint-show { background: #8d9298; }
+.joint-show canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.joint-way { display: flex; align-items: center; gap: 0.5rem; margin: 0; white-space: nowrap; }
+.joint-way select { width: auto; min-width: 0; }
+.joint-limbs { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0.3rem 0.8rem; }
+.joint-limbs label { display: flex; align-items: center; gap: 0.45rem; margin: 0; white-space: nowrap; }
+.joint-limbs label.none { opacity: 0.65; }
+.joint-limbs i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.joint-limbs select { flex: 1; min-width: 0; padding: 0.3rem 0.5rem; }
 .eye-row { display: flex; align-items: center; gap: 0.9rem; margin: 0.6rem 0; }
 .eye-pad { position: relative; flex: none; width: 132px; height: 88px; border-radius: 50%; background: #f3f1ec; border: 2px solid var(--line); cursor: grab; touch-action: none; }
 .eye-pad:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -880,6 +906,10 @@ dialog.card.brush p { margin: 0; }
 .fold > summary small { color: var(--muted); max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fold[open] { padding-bottom: 0.8rem; }
 .fold > :nth-child(2) { margin-top: 0; }
+.six { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; margin-top: 0.7rem; }
+.six button { padding: 0.45rem 0.3rem; font-size: 0.82rem; }
+.six button.on { border-color: var(--accent); color: var(--accent); }
+.six-inside { padding: 0.2rem 0 0.4rem; }
 .slide .between { gap: 0.5rem; }
 .slide strong { color: var(--ink); font-weight: 600; font-size: 0.82rem; text-align: right; }
 .slide input { margin-top: 0.35rem; }
@@ -902,6 +932,32 @@ dialog.card.brush p { margin: 0; }
 
 /* How things move */
 dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
+dialog#meet { width: min(1040px, 96vw); max-height: 94vh; overflow: auto; }
+.meet-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin: 0.9rem 0; }
+.meet-slot { padding: 0.8rem; border: 1px solid var(--line); border-radius: 10px; }
+.meet-slot.over { border-color: var(--accent); }
+.meet-slot h3 { margin: 0 0 0.5rem; }
+.meet-large { display: grid; place-items: center; height: 240px; margin-bottom: 0.5rem; border-radius: 8px; overflow: hidden; }
+.meet-large img { max-width: 100%; max-height: 240px; object-fit: contain; }
+.meet-small { display: flex; flex-wrap: wrap; gap: 0.35rem; min-height: 56px; max-height: 118px; margin: 0.5rem 0; overflow: auto; }
+.meet-one { width: 52px; height: 52px; padding: 0; border-radius: 6px; overflow: hidden; }
+.meet-one img { width: 100%; height: 100%; object-fit: contain; }
+.meet-one.on, .meet-none.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.meet-none { height: 52px; padding: 0 0.6rem; font-size: 0.8rem; }
+@media (max-width: 720px) { .meet-slots { grid-template-columns: 1fr; } }
+.composer-story { margin-bottom: 0.9rem; padding-bottom: 0.8rem; border-bottom: 1px solid var(--line); }
+.composer-story .hint { margin: 0.5rem 0 0; }
+.story-steps { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 0; padding: 0; list-style: none; }
+.story-steps li, .story-steps li button { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
+.story-steps li button { padding: 0; }
+.story-steps .later { color: var(--muted); }
+.story-steps .now { font-weight: 700; }
+.story-n { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--line); border-radius: 50%; font-size: 0.78rem; }
+.story-steps .now .story-n { border-color: var(--accent); background: var(--accent); color: #000; }
+.story-steps .done .story-n { border-color: var(--accent); color: var(--accent); }
+dialog.large-picture { width: fit-content; max-width: 96vw; max-height: 96vh; padding: 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: #000; }
+dialog.large-picture img { display: block; width: auto; height: min(calc(96vh - 5.5rem), 1920px); max-width: 92vw; object-fit: contain; border-radius: 6px; }
+dialog.large-picture .row { margin-top: 0.7rem; }
 .move-page h2 { margin: 1.4rem 0 0.4rem; font-size: 1.15rem; }
 .move-page .gap { flex: 1; }
 .move-page .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; margin: 0.6rem 0; }

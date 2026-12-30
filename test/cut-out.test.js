@@ -129,6 +129,23 @@ test('a drawing on white: the outline is exact, eyes stay, and a gap goes when s
   }
 });
 
+test('a drawing on plain grey: the gap goes by itself, and small white places such as eyes stay', { skip }, async () => {
+  const pixels = drawn(() => [217, 217, 217]);
+  // A white button of a few points on the post, with a dark line around it. It is close to the grey, but it isn't the background.
+  for (let y = 270; y < 300; y += 1) for (let x = 145; x < 175; x += 1) {
+    const r = Math.hypot(x - 160, y - 285);
+    if (r < 9) pixels.set(r < 6 ? [250, 250, 250] : COLOURS.black, (y * W + x) * 3);
+  }
+  for (const [name, args] of [['grey.png', []], ['grey.jpg', ['-q:v', '3']]]) {
+    const { asset, error } = await cut(await bring(save(name, [pixels], args)));
+    assert.equal(asset?.cut?.way, 'plain', error);
+    const got = await shown(asset);
+    assert.ok(wrong(got) < 0.004, `${name}: ${wrong(got)} are wrong`);
+    for (const [x, y, what] of [[160, 285, 'the button'], [130, 110, 'the white of the eye']]) assert.equal(got[(y * W + x) * 4 + 3], 255, `${name}: ${what} is see-through`);
+    assert.deepEqual(asset.cut.holes, []);
+  }
+});
+
 test('every step can be taken back, and the whole picture can come back', { skip }, async () => {
   const one = await bring(save('steps.png', [drawn(WHITE)]));
   const first = (await cut(one)).asset;

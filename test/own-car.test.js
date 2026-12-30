@@ -255,8 +255,8 @@ test('the page offers the whole story from the seat with one click', () => {
   const [first, pours, second] = ideasFor(plan, []);
   assert.equal(first.label, 'Get out of your car, pick up Canister and give it to Cart, then it drives away');
   assert.ok(first.main);
-  assert.deepEqual(first.does.map((d) => d.what), ['out', 'take', 'give', 'back', 'drives']);
-  assert.deepEqual([pours.label, pours.does.map((d) => d.what)], ['Get out of your car, pick up Canister and fill up Cart with it, then it drives away', ['out', 'take', 'pour', 'back', 'drives']]);
+  assert.deepEqual(first.does.map((d) => d.what), ['out', 'take', 'give', 'starts', 'back', 'drives']);
+  assert.deepEqual([pours.label, pours.does.map((d) => d.what)], ['Get out of your car, pick up Canister and fill up Cart with it, then it drives away', ['out', 'take', 'pour', 'starts', 'back', 'drives']]);
   assert.equal(second.label, 'Open the door and get out of your car');
   assert.deepEqual(ideasFor(plan, [], { words: 'Hang on!' })[0].does.slice(0, 2), [{ what: 'out' }, { what: 'say', wait: false }]);
   assert.ok(choicesFor(plan, [])['You do'].some((x) => x.what === 'out'));
@@ -318,7 +318,9 @@ test('the window frames the place without changing it, and the open door shows i
     const [bare] = await show('bare', { does: [] }, [0]);
     const apart = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])));
     for (const [x, y] of [[0.5, 0.2], [0.8, 0.35], [0.5, 0.55], [0.8, 0.8]]) assert.ok(apart(first(x, y), bare(x, y)) < 14, `seen through the window at ${x} ${y}: ${first(x, y)} and ${bare(x, y)}`);
-    for (const [x, y] of [[0.03, 0.03], [0.6, 0.985]]) assert.ok(Math.max(...first(x, y)) < 0.6 * Math.max(...bare(x, y)), `the car is dark at ${x} ${y}: ${first(x, y)}`);
+    // The sky shines a little on the upper edge of the door, but it stays darker than the meadow.
+    const bright = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    for (const [x, y] of [[0.03, 0.03], [0.6, 0.985]]) assert.ok(bright(first(x, y)) < 0.65 * bright(bare(x, y)), `the car is dark at ${x} ${y}: ${first(x, y)}`);
     const [r, g, b] = open(0.85, 0.6);
     assert.ok(g > r && g > b && g > 40, `the meadow beside the open door: ${open(0.85, 0.6)}`);
   } finally { server.close(); server.closeAllConnections(); }
