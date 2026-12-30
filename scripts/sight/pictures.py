@@ -7,10 +7,11 @@ import numpy as np
 LARGE = 1280  # larger ones are made this long first, which changes nothing that is looked for here
 
 
-def pictures(ffmpeg, file, rate=None, at=None):
-    """Gives (second, picture) for a clip or a single picture. rate: so many a second. at: only the one at this second."""
+def pictures(ffmpeg, file, rate=None, at=None, exact=False):
+    """Gives (second, picture) for a clip or a single picture. rate: so many a second. at: only the one at this second. exact: the very picture that is
+    shown at that second. Otherwise FFmpeg takes one that comes up to half a step later."""
     fit = f"scale='if(gt(iw,ih),min({LARGE},iw),-2)':'if(gt(iw,ih),-2,min({LARGE},ih))':flags=area"
-    every = [] if rate is None else [f"fps={rate}"]
+    every = [] if rate is None else [f"fps={rate}{':round=up' if exact else ''}"]
     start = [] if at is None else ["-ss", f"{at:.2f}"]
     one = ["-frames:v", "1"] if rate is None else []
     reader = subprocess.Popen([ffmpeg, "-v", "error", "-nostdin", *start, "-i", file, "-an", "-vf", ",".join([*every, fit]), *one, "-c:v", "bmp", "-f", "image2pipe", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)

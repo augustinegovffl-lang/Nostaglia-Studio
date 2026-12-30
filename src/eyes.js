@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jsonIn, objectsOf } from './answers.js';
-import { expectedIn, kindIs } from './expected.js';
+import { expectedIn, kindIs, knownOf } from './expected.js';
 import { quiet } from './film.js';
 import { kindOf, kindsIn } from './living.js';
 import { localEnv, narratorPython, pythonPath, writerModelDir } from './local.js';
@@ -20,6 +20,7 @@ import { currentClip, currentPicture, isStill, mediaDir } from './media.js';
 import { hasPreview } from './modes.js';
 import { inOneTake } from './one-take.js';
 import { list, sentence, wordsIn } from './production/words.js';
+import { givenInClip } from './sight/given.js';
 import { canMeasure, MOMENTS as AT, readNumbers } from './sight/index.js';
 import { toolsHere } from './sight/tools.js';
 import { isComposite, isStage } from './storyboard.js';
@@ -161,7 +162,7 @@ export function dressedWrong(person, seen, people) {
 
 // ---------- Looking at the scenes of a video ----------
 // What the hints of one kind are noted as in the review, see public/review-words.js.
-export const NOTED = { twice: 'twice', stranger: 'twice', gone: 'twice', thing: 'twice', look: 'look', face: 'look', changes: 'look', feet: 'move', walk: 'move' };
+export const NOTED = { twice: 'twice', stranger: 'twice', gone: 'twice', thing: 'twice', look: 'look', face: 'look', changes: 'look', feet: 'move', walk: 'move', alike: 'look' };
 
 // Whether this Mac has it: the free writer, whose files hold the eyes too.
 export const canLook = () => !!writerModelDir() && fs.existsSync(pythonPath());
@@ -203,7 +204,9 @@ export function unmeasured(project, how) {
   const all = onScreen(project, how).map(({ scene, still, version }) => {
     const { things, own, alone: one, walks, like } = expectedIn(project, scene, { still });
     const first = beganWith(project, version, like); // whoever is in it is counted, and then in the clip
-    return { id: scene.id, scene, file: version.file, still, seconds: secondsOf(scene, version), model: one?.model, given: one?.own === true, who: one?.name ?? null, things, own, ...(first && { first: path.join(mediaDir(project.id), first), should: { most: like.most, began: like.began ?? null, stay: like.stay ?? [] } }), feet: !still && walks, only: !!version.sight && tools.every((t) => version.sight.by.includes(t)) };
+    // Everybody's own picture is laid over the clip, from where the scene has it in the beginning.
+    const alike = still ? null : givenInClip(knownOf(project, scene)?.given, secondsOf(scene, version), mediaDir(project.id));
+    return { id: scene.id, scene, file: version.file, still, seconds: secondsOf(scene, version), model: one?.model, given: one?.own === true, who: one?.name ?? null, things, own, ...(first && { first: path.join(mediaDir(project.id), first), should: { most: like.most, began: like.began ?? null, stay: like.stay ?? [] } }), feet: !still && walks, ...(alike && { alike }), only: !!version.sight && tools.every((t) => version.sight.by.includes(t)) };
   });
   // Where one of somebody's own things was found already, the words for it are good ones, see scripts/sight/things.py.
   const seen = (name) => Math.max(0, ...onScreen(project, how).flatMap(({ version }) => version.sight?.things?.[name] ?? []));
@@ -401,10 +404,10 @@ export function hintsOf(project, scene) {
   return version?.eyes || version?.sight ? hintsIn(version).map(({ what, text, by = null }) => ({ id: NOTED[what], text, by })) : null;
 }
 // Who has looked at a scene: { gemma, fine: [what was measured in it and is right, in words] }.
-const ABOUT = { face: 'the face', changes: 'the face', clothes: 'the colours of the clothes', feet: 'the feet', walk: 'the steps', who: 'how many are there' };
+const ABOUT = { face: 'the face', changes: 'the face', clothes: 'the colours of the clothes', feet: 'the feet', walk: 'the steps', who: 'how many are there', alike: 'your own pictures' };
 export function lookedAt(project, scene) {
   const { version } = shown(project, scene);
-  const said = (state) => new Set(readNumbers(version?.sight).filter((r) => r.state === state).map(({ what, name }) => name ?? ABOUT[what]));
+  const said = (state) => new Set(readNumbers(version?.sight).filter((r) => r.state === state).map(({ what, name }) => (what === 'alike' ? `that ${name} looks like your picture` : name ?? ABOUT[what])));
   const odd = said('found');
   return { gemma: !!version?.eyes, fine: [...said('ok')].filter((name) => !odd.has(name)) };
 }

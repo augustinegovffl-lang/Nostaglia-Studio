@@ -119,7 +119,7 @@ export function cleanScene(s) {
   const led = c.kind === 'led' ? cleanLed(c) : null;
   return {
     seconds: number(s.seconds, 1, MOST_SECONDS, blank.seconds),
-    background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined), nearer: cleanNearer(b.nearer) })
+    background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined), wind: number(b.wind, 0, 1, undefined) || undefined, nearer: cleanNearer(b.nearer) })
       : { colour: /^#[0-9a-fA-F]{6}$/.test(b.colour) ? b.colour.toLowerCase() : blank.background.colour },
     // The horizon can be outside of the picture when somebody looks far down or up.
     view: { horizon: number(v.horizon, -1.5, 2.5, VIEW.horizon), eye: number(v.eye, 0.1, 40, VIEW.eye), fov: number(v.fov, 12, 110, VIEW.fov) },

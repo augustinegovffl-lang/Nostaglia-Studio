@@ -647,6 +647,13 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .found .stops { border-color: var(--bad); }
 .found p { margin: 0.15rem 0 0; }
 .found .hint { font-size: 0.82rem; }
+.direction { margin: 0.4rem 0 1.2rem; padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
+.direction ul { list-style: none; margin: 0.4rem 0 0.6rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.5rem 1.6rem; }
+.direction li { display: grid; grid-template-columns: 1.4rem 1fr; font-size: 0.92rem; }
+.direction li :is(p, .hint) { margin: 0.1rem 0 0; font-size: 0.84rem; }
+.direction .mark { font-weight: 700; color: var(--muted); }
+.direction .fine .mark { color: var(--ok); }
+.direction .found .mark { color: var(--bad); }
 .your-word { margin-top: 1.4rem; padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
 .your-word input { flex: 1; margin: 0; }
 .numbers { gap: 0.3rem; }

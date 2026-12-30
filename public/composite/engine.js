@@ -15,6 +15,7 @@ import { jointsWithin } from './joints.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
+import { ACROSS as LEAVES, BLOWN, horizonOf, leavesOf } from './wind.js';
 import { carAt, eyesOf, goesAlong, gripOf, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, turnsAlong, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
@@ -143,6 +144,7 @@ const CARD_FRAGMENT = `
     return sum / 14.;
   }
   float edgeAt(vec2 uv, float lod) { return look(uv, lod).a; }
+  ${BLOWN}
   ${EYES}
   void main() {
     if (use == ${TOUCH} && shoe[0].w + shoe[1].w > 0.) {
@@ -227,6 +229,7 @@ const CARD_FRAGMENT = `
       // Grass and stones of the background stand in front of the feet: right above the ground almost everything, further up only what is
       // brighter than what is around it.
       if (sink > 0.) {
+        back = blownUv(back, crop);
         float here = bright(toLight(textureLod(place, back, fine).rgb));
         float usual = bright(toLight(textureLod(place, back, fine + 4.).rgb));
         float blade = clamp((here - usual) / (usual * .8 + .003), -1., 1.);
@@ -275,15 +278,29 @@ function nearerNumbers() {
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
   return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)) };
 }
-// All of these pictures in one, each as large as the first.
-function stackOf(pictures) {
+// How strong the wind is. In front of a film the grass already moves by itself.
+const windOf = ({ background }) => (background.kind === 'picture' ? background.wind ?? 0 : 0);
+// How much the wind moves each point of a picture, see wind.js. line: where its horizon lies, in parts of its height.
+function leavesIn(picture, line) {
+  const w = Math.min(LEAVES, picture.width);
+  const h = Math.max(2, Math.round((w * picture.height) / picture.width));
+  const pen = canvasOf(w, h).getContext('2d', { willReadFrequently: true });
+  pen.imageSmoothingQuality = 'high';
+  pen.drawImage(picture, 0, 0, w, h);
+  return { data: leavesOf(pen.getImageData(0, 0, w, h), line * h), width: w, height: h };
+}
+// All of these pictures in one, each as large as the first. What the wind moves in them is in the fourth byte, which they don't need themselves.
+function stackOf(pictures, list) {
   const { width, height } = pictures[0];
   const data = new Uint8Array(width * height * 4 * pictures.length);
   pictures.forEach((picture, i) => {
     const pen = canvasOf(width, height).getContext('2d', { willReadFrequently: true });
     pen.imageSmoothingQuality = 'high';
     pen.drawImage(picture, 0, 0, width, height);
-    data.set(pen.getImageData(0, 0, width, height).data, i * width * height * 4);
+    const bytes = pen.getImageData(0, 0, width, height).data;
+    const leaves = leavesIn(picture, horizonOf(list[i]));
+    for (let y = 0, k = 3; y < height; y += 1) { const row = Math.floor((y * leaves.height) / height) * leaves.width; for (let x = 0; x < width; x += 1, k += 4) bytes[k] = leaves.data[row + Math.floor((x * leaves.width) / width)]; }
+    data.set(bytes, i * width * height * 4);
     picture.close?.();
   });
   return Object.assign(new THREE.DataArrayTexture(data, width, height, pictures.length), { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true });
@@ -342,12 +359,13 @@ export async function createComposition(canvas, { width, height, clear = false }
   let glass = null; // what wet ground mirrors
   let figures = null; // the 3D figures, once there are any
   let jointed = null; // and the flat pictures with joints
-  const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 } };
-
-  // The place itself, wherever one looks: see surroundings.js.
   const nothing = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   nothing.needsUpdate = true;
-  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, points: { value: height }, lens: { value: V4() }, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, ...nearerNumbers() };
+  // leaf, wind and windLens: see wind.js.
+  const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 }, leaf: { value: nothing }, wind: { value: V2() }, windLens: { value: V4() } };
+
+  // The place itself, wherever one looks: see surroundings.js.
+  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
   let nearer = { key: '[]', stack: null }; // the same place from other spots, see nearer.js
   const flat = new THREE.PlaneGeometry(1, 1);
@@ -422,7 +440,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   async function layNearer(list) {
     const key = JSON.stringify(list.map((n) => n.url));
     if (key !== nearer.key) {
-      const stack = list.length ? stackOf(await Promise.all(list.map((n) => loadPicture(n.url)))) : null;
+      const stack = list.length ? stackOf(await Promise.all(list.map((n) => loadPicture(n.url))), list) : null;
       nearer.stack?.dispose();
       nearer = { key, stack };
       own.nearer.value = stack ?? own.nearer.none;
@@ -442,7 +460,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // somebody has changed the background or where its horizon is.
   function lookAround() {
     const { view } = plan;
-    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect]);
+    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect, windOf(plan) > 0]);
     if (key === around.key) return;
     around.key = key;
     for (const t of around.laid) t.dispose();
@@ -476,6 +494,10 @@ export async function createComposition(canvas, { width, height, clear = false }
     own.pieceB.value = b ?? nothing;
     around.laid = [own.tone.value, own.soil.value, own.way.value, own.lines.value, own.calm.value, a, b].filter(Boolean);
     own.lens.value.set(at.wide, at.tall, at.horizon, at.eye);
+    // What the wind moves in it, as long as there is a wind.
+    const leaves = windOf(plan) ? leavesIn(picture, at.crop[1] + at.horizon * at.crop[3]) : null;
+    own.leaf.value = leaves ? Object.assign(new THREE.DataTexture(leaves.data, leaves.width, leaves.height, THREE.RedFormat, THREE.UnsignedByteType), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, unpackAlignment: 1, needsUpdate: true }) : nothing;
+    if (leaves) around.laid.push(own.leaf.value);
     own.edge.value.set(at.left, at.right, at.top, at.bottom);
     own.piece.value.set(1 / (pieces[0]?.metres ?? 1), 1 / (pieces[1]?.metres ?? 1), pieces.length, at.begin);
     around.found = { at, pieces: pieces.map((p) => p?.spot ?? null), kinds: share ? 2 : 1, patches };
@@ -784,7 +806,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     // seen: the place from another spot and through another lens, as somebody has to see it who paints it from there, see nearer.js.
     const e = plan.seen ? { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...plan.seen } : eyesOf(plan, t, film);
     // A film that is followed is always seen from where it was filmed.
-    if (!along && Object.values(e).some(Boolean)) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
+    // Whoever paints the place anew has to see it without any wind, and at the first moment it is as it was painted.
+    own.wind.value.set(along || plan.seen || t <= 0 ? 0 : windOf(plan), t);
+    if (!along && (own.wind.value.x || Object.values(e).some(Boolean))) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
     camera.updateMatrixWorld(true);

@@ -7,6 +7,7 @@
 import { linear } from './light.js';
 import { clamp, FAR, mix, RAD, soft as ease } from './moves.js';
 import { NEARER } from './nearer.js';
+import { WIND } from './wind.js';
 
 const RIM = 0.004; // so much at the edges of a picture isn't used: often there is a line, or it gets soft
 const round = Math.round;
@@ -797,7 +798,7 @@ export const AROUND_FRAGMENT = `
     return mix(c, mix(there, top, smoothstep(.1, .7, s.over)), s.far * mix(.88, 1., smoothstep(.25, .75, s.over)));
   }
 
-${NEARER}
+${NEARER}${WIND}
   void main() {
     if (screen.x > 0.) {
       vec2 p = gl_FragCoord.xy / screen;
@@ -809,11 +810,21 @@ ${NEARER}
     vec2 gx = vec2(rayX.x, -rayX.z) * t + along * rayX.y, gy = vec2(rayY.x, -rayY.z) * t + along * rayY.y;
     bool below = ray.y < -1e-5 && dot(g, g) < FAR * FAR;
     Seen s;
+    vec3 look = ray;
+    float light = 1.;
+    if (wind.x > 0. && below) {
+      s = down(g, gx, gy);
+      vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
+      float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);
+      if (many > 0) much = leafNearer(much, 1. - max(s.beyond, s.bare), vec3(g.x, 0., -g.y));
+      g -= blown(g, much, light);
+      light = mix(1., light, smoothstep(1.5, 5., length(g - vec2(from.x, -from.z))));
+    } else if (wind.x > 0.) look = drifted(ray);
     // From afar the ground was seen flat, so a point of the picture is much longer than it is wide there, and whatever stands upright lies on the ground a
     // metre long. From close by that would be streaks, and somebody who paints the place anew would paint them too.
     float coarse = below ? even * max(.03 * length(g), dot(g, g) / lens.w * lens.y / (crop.w * float(textureSize(place, 0).y))) : 0.;
     bool rough = coarse > max(length(gx), length(gy));
-    if (rough) s = down(g, vec2(coarse, 0.), vec2(0., coarse)); else if (below) s = down(g, gx, gy); else s = away(ray);
+    if (rough) s = down(g, vec2(coarse, 0.), vec2(0., coarse)); else if (below) s = down(g, gx, gy); else s = away(look);
     // The picture is looked up here, for every point, and not only where there is ground: to find out how coarse it may be, some renderers look at four
     // points at a time, and two of them can be ground while the others are sky.
     vec3 one = textureGrad(place, s.one, s.oneX, s.oneY).rgb, two = textureGrad(place, s.two, s.twoX, s.twoY).rgb;
@@ -825,14 +836,14 @@ ${NEARER}
       if (rough) { px = (s.oneX * gx.x + s.oneY * gx.y) / coarse * has; py = (s.oneX * gy.x + s.oneY * gy.y) / coarse * has; }
       if (below) { at = vec3(g.x, 0., -g.y); atX = vec3(gx.x, 0., -gx.y); atY = vec3(gy.x, 0., -gy.y); }
       else {
-        float far = farAlong(ray), by = crop.w * has.y / points;
-        at = from + ray * far; atX = rayX * far; atY = rayY * far; px = vec2(by, 0.); py = vec2(0., by);
+        float far = farAlong(look), by = crop.w * has.y / points;
+        at = from + look * far; atX = rayX * far; atY = rayY * far; px = vec2(by, 0.); py = vec2(0., by);
       }
       // What the picture doesn't show itself, but what goes on beyond it, only counts where nobody else has seen anything.
       float goneOn = max(clamp(s.beyond * (below ? 1. : 14.), 0., 1.), max(s.bare, clamp(s.over * 14., 0., 1.)));
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
       c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), px, py), 1. - goneOn, at, atX, atY, grain);
     }
-    gl_FragColor = vec4(c, 1.);
+    gl_FragColor = vec4(c * light, 1.);
   }
 `;

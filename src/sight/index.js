@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { narratorPython } from '../local.js';
 import { FFMPEG } from '../video.js';
+import { COUNTED as COUNTED_ALIKE, readAlike, sumUp } from './alike.js';
 import { filesHere, toolsHere } from './tools.js';
 
 const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -32,6 +33,7 @@ export const COUNTED = {
   thing: { found: 11, bad: 12, wrong: 0, good: 20, what: 'the scenes of two finished videos' },
   feet: { found: 93, bad: 114, wrong: 1, good: 58, what: 'real walks out of films, and the same ones with a slide put in' },
   walk: { found: 17, bad: 18, wrong: 0, good: 23, what: 'real walks that are seen from the side, and the same ones with both legs made to move as one' },
+  alike: COUNTED_ALIKE.alike,
   who: { found: 24, bad: 25, wrong: 0, good: 69, what: 'pictures of five drawn figures, right ones and wrong ones, the clips of two finished videos, and pictures of the viewer\'s own hands' },
 };
 export const LIMITS = {
@@ -92,13 +94,14 @@ function whoIsThere([first, ...moments], { most = 0, began = null, stay = [] }) 
 //   thing     something that should be there (name) can't be found feet      a foot on the ground slides
 //   walk      the legs don't take turns
 //   twice, stranger, gone   somebody more than in the picture that the clip began with, or less     who   as many as there should be
+//   alike     one of somebody's own characters or things (name) doesn't look like the picture that they gave of it any more
 // at is a second of the clip, or null when it is about all of it.
 export function readNumbers(numbers, { who = numbers?.who ?? 'the character', things = Object.keys(numbers?.things ?? {}) } = {}) {
   if (!numbers) return [];
   const { faces, body } = numbers;
   const said = [];
   const Who = `${who[0].toUpperCase()}${who.slice(1)}`; // at the beginning of a sentence
-  const say = (what, state, text, { at = null, value = null, by = null, since = null, name } = {}) => said.push({ what, state, at, value, text, by, since, ...(name && { name }) });
+  const say = (what, state, text, { at = null, value = null, by = null, since = null, name, how } = {}) => said.push({ what, state, at, value, text, by, since, ...(name && { name }), ...(how && { how }) });
   if (faces?.face !== undefined && faces.face !== null) {
     const { face, looks, first, usual, fits } = faces;
     const far = looks !== null && looks !== undefined && face + looks < LIMITS.other;
@@ -135,6 +138,11 @@ export function readNumbers(numbers, { who = numbers?.who ?? 'the character', th
     const { what, state, value, text } = whoIsThere(numbers.beings, numbers.should ?? {});
     say(what, state, text, { value, ...(state === 'found' && { by: 'who', since: 'later' }) });
   }
+  // Next to the pictures that somebody gave of their own characters and things, see alike.js.
+  for (const one of numbers.alike ?? []) {
+    const { state, what, at, kept, of, text } = readAlike(one);
+    say('alike', state === 'same' ? 'ok' : state === 'changed' ? 'found' : 'unsure', text, { at, value: of ? kept / of : null, name: one.name, ...(state === 'changed' && { by: 'alike', since: at > 0.3 ? 'later' : 'start' }), ...(what && { how: what }) });
+  }
   if (body) {
     const { slides, turns, feet } = body;
     if (slides && slides.usual > LIMITS.slides) say('feet', 'found', 'A foot that stands on the ground slides over it.', { at: slides.at, value: slides.usual, by: 'feet', since: 'later' });
@@ -148,18 +156,18 @@ export function readNumbers(numbers, { who = numbers?.who ?? 'the character', th
 // ---------- Measuring ----------
 // clips: [{ id, file, still, seconds, model, things, feet }], see scripts/sight/measure.py. model: the clean picture of the only person in it, or
 // all pictures that somebody gave of their own character (given). own: what is known about things out of somebody's own library, see expected.js.
-// feet: whether somebody may walk in it. first: the picture that it began with, when everybody in it has to be counted, and should: how many there should
+// feet: whether somebody may walk in it. alike: where somebody's own pictures are seen in it, see given.js. first: the picture that it began with, when everybody in it has to be counted, and should: how many there should
 // be, see whoIsThere. only: a clip that is only there so that others can be compared with it. The scenes of one video come together, because a face is
 // compared with the other scenes too.
 // told(id, numbers): called when everything about a clip is known. Its numbers say in "by" which tools were used.
 export function measure(clips, { onChild = () => {}, told = () => {}, onPart = () => {} } = {}) {
   const tools = toolsHere();
-  const parts = (c) => ['faces', ...(tools.includes('things') && (c.things?.length || c.first) && !c.only ? ['things'] : []), ...(tools.includes('body') && c.feet && !c.still && !c.only ? ['body'] : [])];
+  const parts = (c) => [...(c.faces === false ? [] : ['faces']), ...(tools.includes('things') && (c.things?.length || c.first) && !c.only ? ['things'] : []), ...(tools.includes('body') && c.feet && !c.still && !c.only ? ['body'] : []), ...(c.alike && !c.only ? ['alike'] : [])];
   const waits = new Map(clips.map((c) => [c.id, new Set(parts(c))]));
   const numbers = new Map(clips.map((c) => [c.id, { by: tools, model: !!c.model, ...(c.given && { given: true }) }]));
   const job = {
     ffmpeg: FFMPEG(), finder: FINDER, ...filesHere(), moments: MOMENTS, cores: Math.max(1, os.availableParallelism() - 2), own: Object.assign({}, ...clips.map((c) => c.own ?? {})),
-    clips: clips.map((c) => ({ id: c.id, file: path.resolve(c.file), still: !!c.still, seconds: c.seconds ?? null, model: c.model ?? null, things: c.only ? [] : c.things ?? [], ...(c.first && !c.only && { first: path.resolve(c.first) }), feet: !!c.feet && !c.only })),
+    clips: clips.map((c) => ({ id: c.id, file: path.resolve(c.file), still: !!c.still, seconds: c.seconds ?? null, model: c.model ?? null, things: c.only ? [] : c.things ?? [], ...(c.first && !c.only && { first: path.resolve(c.first) }), feet: !!c.feet && !c.only, ...(c.faces === false && { faces: false }), ...(c.alike && !c.only && { alike: { rate: c.alike.rate, all: c.alike.all.map(({ file, eyes, at, made }) => ({ file: path.resolve(file), eyes, search: !!made, at: at.map((a) => a.slice(0, 3)) })) } }) })),
   };
   return new Promise((resolve, reject) => {
     const child = spawn(narratorPython(), [PROGRAM()], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -171,6 +179,7 @@ export function measure(clips, { onChild = () => {}, told = () => {}, onPart = (
       if (!clip) return;
       const all = numbers.get(id);
       if (failed) { all.failed = { ...all.failed, [part]: failed }; console.error(`${part}: ${failed}`); }
+      else if (part === 'alike') all.alike = now.alike.map((moments, i) => sumUp(clip.alike.all[i], moments, clip.alike.rate));
       // Null: the tool doesn't know the words for it, so it has nothing to say.
       else all[part] = part === 'things' ? Object.fromEntries((clip.things ?? []).map((name, i) => [name, now.found[i]]).filter(([, found]) => found)) : now;
       if (now.beings) Object.assign(all, { beings: now.beings, should: clip.should ?? {} });

@@ -4,7 +4,7 @@ import { WAYS } from '../animate/index.js';
 import { TEST_SECONDS } from '../beginning.js';
 import { listModes, MODES, saveUsual } from '../modes.js';
 import { canPerform } from '../elevenlabs.js';
-import { canInspect, describeInspection, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
+import { canInspect, describeInspection, directionNow, filmIn, inspectionOf, newestFor, workOutAgain } from '../inspect/index.js';
 import { changePoints, describePoints } from '../inspect/points.js';
 import { needProfile } from '../library.js';
 import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
@@ -158,7 +158,7 @@ export async function labRoute(m, [a, b], query, read) {
 }
 
 // What stands after /api/projects/<id>: the report of one video, its repair, and what somebody says about it.
-export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole', 'filmed'];
+export const PROJECT_ROUTES = ['inspect', 'repair', 'feedback', 'whole', 'filmed', 'direction'];
 const jobFor = (id) => (isThere() ? one("SELECT * FROM jobs WHERE project = ? AND state IN ('working', 'waiting', 'asking', 'paused') ORDER BY state = 'working' DESC, made DESC", id) : null);
 // Who says the rest of a story whose beginning was made as a test, when that is a voice of somebody's plan.
 function restBy(project) {
@@ -181,6 +181,7 @@ function describeFor(project, file = null) {
 export async function projectRoute(m, project, what, query, read) {
   const { id, title } = project;
   if (what === 'inspect' && m === 'GET') return describeFor(project, query.get('file'));
+  if (what === 'direction' && m === 'GET') return directionNow(project);
   const busy = () => { if (jobFor(id)) throw fail('The Autopilot is at work on this video already.', 409); };
   if (what === 'inspect' && m === 'POST') {
     const { file } = await read();

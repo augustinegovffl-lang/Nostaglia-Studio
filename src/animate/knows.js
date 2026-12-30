@@ -16,7 +16,7 @@ const WINDOW = { left: 0.1, right: 0.9, top: 0.08, bottom: 0.8 }; // the part of
 
 const typeOf = (plan, thing) => plan.assets[thing.asset]?.from?.type ?? 'prop';
 // Where somebody is in the picture, all of them, also what is outside of it: { left, right, top, bottom, away }, or null for whoever is behind the viewer.
-function boxOf(plan, thing, t) {
+export function boxOf(plan, thing, t) {
   if (seenAt(thing, t) < 0.05) return null;
   const [at, eyes] = [whereOf(plan, thing, t), eyesOf(plan, t)];
   const [foot, head] = [0, at.tall].map((more) => toPictureFrom(plan.view, eyes, { ...at, above: (at.above ?? 0) + more }, ASPECT));

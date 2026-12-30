@@ -1180,7 +1180,7 @@ function renderFilm(video, full, next = null) {
       filmNext,
       ...(video.seen?.problems?.length ? [el('p', { class: 'hint' }, ['The app measured something in it. ', el('button', { type: 'button', class: 'text', textContent: 'See what it found', onclick: () => { film.pause(); review.open('all'); } })])] : []),
       ...(canCheck ? [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Check it scene by scene', onclick: () => { film.pause(); review.open(); } }), checked = el('span', { class: 'hint' })])] : []),
-      ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: '32 checks and up to 100 points, for what can be checked' })])]),
+      ...(small || earlier ? [] : [el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Let the app check all of it', onclick: () => { film.pause(); openReport(); } }), el('span', { class: 'hint', textContent: 'More than 30 checks and up to 100 points, for what can be checked' })])]),
       ...(filmChange ? [which, filmChange] : []),
       el('div', { class: 'row' }, small ? (full ? [el('a', { class: 'button', href: full.url, download: fileName(), textContent: 'Save your last full video' })] : []) : [
         el('a', { class: earlier ? 'button' : 'button primary big', href: video.url, download: fileName(), textContent: 'Save to Downloads' }),

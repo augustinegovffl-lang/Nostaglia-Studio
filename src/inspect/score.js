@@ -42,7 +42,7 @@ const CRITERIA = [
   ['animation', 'steps', 3, 'Feet stay where they stand, and legs take turns', (e, f) => scenesSaid(e, 'move', 'You kept every scene.') ?? steps(e, f)],
   ['animation', 'body', 5, 'Bodies and hands', (e, f) => scenesSaid(e, 'move', 'You kept every scene.') ?? bodies(e, f)],
   ['character', 'once', 5, 'Everybody is there once', (e, f) => both(f.twice, f.stranger, f.twice.by === 'ruler' ? 'Counted in the 3D scene.' : 'Gemma counted everybody once.')],
-  ['character', 'same', 3, 'Faces and clothes stay', (e, f) => both(f.face, f.clothes, f.face.by === 'ruler' ? f.face.how : 'Gemma saw the same faces and clothes.')],
+  ['character', 'same', 3, 'Faces and clothes stay', (e, f) => (f.alike && f.alike.state !== 'open' ? clean(f.alike, 0.9, f.alike.how) : null) ?? both(f.face, f.clothes, f.face.by === 'ruler' ? f.face.how : 'Gemma saw the same faces and clothes.')],
   ['character', 'things', 2, 'Everything planned is there', (e, f) => clean(f.gone, 0.7, f.gone.by === 'ruler' ? f.gone.how : 'Gemma found everything that was planned.')],
   ['feeling', 'left', 4, 'It leaves the wanted feeling', (e, f, story) => (story?.feeling && story.feeling.same !== null ? judged('feeling', story.feeling.same ? 1 : 0, 0.3, `Gemma is left with "${story.feeling.left}", and "${story.feeling.wanted}" was wanted.`) : null)],
   ['feeling', 'person', 6, 'It touches you', (e) => said(e, 'feeling')],
