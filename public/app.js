@@ -1364,11 +1364,18 @@ const newScenes = safely(async (guide = null) => {
   await openProject(created.id);
 });
 // One button for the three ways to animate: with one's own files, with the video AI, or both.
-// at: the part of it that is shown first, as soon as it is there.
+// at: the part of it that is shown first, as soon as it is there. It gets the focus too, because Safari goes back to whatever has it a moment after a window opens.
 function openMoves(at = null) {
   const box = $('#move');
   moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) });
-  const found = () => { const part = box.querySelector(at); if (part?.children.length) part.scrollIntoView({ block: 'start' }); return !!part?.children.length; };
+  const found = () => {
+    const part = box.querySelector(at);
+    if (!part?.children.length) return false;
+    part.tabIndex = -1;
+    part.focus({ preventScroll: true });
+    part.scrollIntoView({ block: 'start' });
+    return true;
+  };
   if (!at || found()) return;
   const watch = new MutationObserver(() => { if (found()) watch.disconnect(); });
   watch.observe(box, { childList: true, subtree: true });
