@@ -168,6 +168,22 @@ test('That a face in one single picture gets narrow later is said with the openi
   assert.deepEqual(said(plain), [], 'nobody knows what comes later in another video');
 });
 
+test('The rules are kept until something in the film changes, and then they are worked out again at once', () => {
+  const project = film();
+  const states = () => { const r = rulesOf(project); return ['glance', 'words', 'face', 'can', 'lines'].map((id) => r[id].state).join(' '); };
+  assert.equal(states(), 'fine fine fine fine fine');
+  // Whoever gets an answer may do with it what they like.
+  for (const r of checkDirection(project).rules) { r.state = 'found'; r.items.push('mine'); }
+  assert.equal(states(), 'fine fine fine fine fine');
+  // The very same video, changed in place, as it happens in the app.
+  const undo = (change) => { const was = structuredClone(project); change(); const now = states(); Object.assign(project, was); assert.equal(states(), 'fine fine fine fine fine'); return now; };
+  assert.equal(undo(() => { project.scenes[2].composite.you.does = project.scenes[2].composite.you.does.filter((d) => d.what !== 'looks'); }), 'found fine fine fine fine');
+  assert.equal(undo(() => { project.options.captions = true; }), 'fine found fine fine fine');
+  assert.equal(undo(() => { for (const k of ['eyes', 'layers', 'joined']) delete project.kit.rover[k]; }).split(' ')[2], 'open');
+  assert.equal(undo(() => { project.direction = { ...project.direction, fuel: null }; }), 'fine fine fine open fine');
+  assert.equal(undo(() => { project.scenes[1].narration = project.scenes[0].narration; }), 'fine fine fine fine found');
+});
+
 test('What is still open or not right, for the page of the scenes', () => {
   const project = film();
   project.scenes = project.scenes.slice(0, 1);
