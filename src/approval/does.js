@@ -76,7 +76,7 @@ export function doneWith(plan, scene, thing, asset, { painted = false } = {}) {
     thing.mirror > 0.009 && 'It is mirrored in the wet ground.',
     moves.length > 0 && `In this scene ${listed(moves)}.`,
     pupils && 'For its eyes the app moves the pupils of your own drawing, and fills the gap with the white around them.',
-    lids && 'Its lids get the colour of the skin above its eyes.',
+    lids && `Its lids get the colour ${asset.eyes.every((e) => e.lid) ? 'that you chose' : 'of the skin above its eyes'}.`,
     moves.length > 0 && asset.kind === 'picture' && (inside ? 'The rest of the drawing stays as it is.' : 'The drawing itself stays as it is.'),
   ].filter(Boolean);
 }

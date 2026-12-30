@@ -1073,7 +1073,8 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .side-ways > .way-pick strong { font-size: 1.05rem; }
 .side-ways > .way-pick span { color: var(--muted); font-weight: 400; }
 .side-strip { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.9rem; }
-.side-strip button { padding: 2px; border-radius: 8px; line-height: 0; }
+.side-strip button { position: relative; padding: 2px; border-radius: 8px; line-height: 0; }
+.side-strip .later { position: absolute; right: 4px; bottom: 4px; padding: 0.15em 0.35em; border-radius: 5px; background: rgb(0 0 0 / 0.78); color: #fff; font-size: 0.68rem; line-height: 1.1; }
 .side-strip button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .side-strip img { width: 44px; height: 60px; object-fit: contain; border-radius: 6px; background: var(--blank); }
 .three-ways { display: inline-flex; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }

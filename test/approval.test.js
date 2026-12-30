@@ -210,7 +210,8 @@ test('what is said about a picture is what the scene does with it, also when the
   assert.match(looks('you'), /its eyes look at you/);
   assert.doesNotMatch(looks('you', {}, 0), /its eyes look|pupils/, 'whoever looks straight ahead in the file looks at somebody who stands there already');
   assert.match(looks('left'), /its eyes look somewhere else than in your file.*For its eyes the app moves the pupils of your own drawing, and fills the gap with the white around them\./);
-  assert.match(looks('picture', { lid: 0.4 }), /its lids close a little/);
+  assert.match(looks('picture', { lid: 0.4 }), /its lids close a little.*Its lids get the colour of the skin above its eyes\./);
+  assert.match(said((c, robin, lamp, q) => { robin.eyes = { blinks: true }; for (const e of q.kit[robin.asset].eyes) e.lid = '#a0522d'; }).robin, /it blinks\. Its lids get the colour that you chose\./);
   assert.doesNotMatch(looks('picture'), /its eyes look|pupils/);
   assert.match(said((c, robin) => { robin.eyes = { keys: [{ t: 0.4, x: 1, y: 0 }] }; }).robin, /its eyes look somewhere else than in your file/);
   assert.doesNotMatch(said((c, robin, lamp, q) => { robin.eyes = { keys: [{ t: 0.4, x: 1, y: 0 }], blinks: true }; q.kit[robin.asset].eyes = []; }).robin, /its eyes|blinks/, 'without marked eyes nothing moves');
