@@ -393,6 +393,28 @@ export const starPrompt = (options) => [
   LOOKS[options.look].prompt, NO_TEXT,
 ].join(' ');
 
+// One mistake in a finished picture is put right, and everything else in it stays as it is. A new picture would bring new mistakes. order: how
+// that one thing looks when it is right, see oneThing in writer.js. people: how many people the order is about, see sameAgain in assets.js. Then
+// their faces and clothes are what changes.
+export const touchPrompt = (order, people = 0, look = '') => [
+  `Image 1 is a frame of a film. Keep the whole picture exactly as it is: the place, the size, the outline and the pose of everything in it, ${people ? '' : 'the faces, the clothes, '}the light and the colours.`,
+  `Change only ${people > 1 ? `these ${people} things` : 'one thing'} in it: ${order.trim().replace(/[^.!?]$/, '$&.')}`, look, NO_TEXT,
+].filter(Boolean).join(' ');
+
+// What somebody drew over is covered with plain grey, see src/wipe.js. instead: what should be there now, in their words. where: where in the picture
+// that is, when it is near an edge. All of it was tried with the real model: without it a cat that should sleep on a roof lay on the street, "in the
+// place of the grey shape" gave a cat on a grey board, and "at the bottom" for something in the middle gave a grey street.
+export const wipePrompt = (instead, where = '') => {
+  const now = instead && `${instead.trim().replace(/[^.!?]$/, '$&.')} It has the same light and the same style as everything around it.`;
+  return [
+    `Image 1 is a frame of a film, and a plain grey shape ${where ? `${where} ` : ''}covers one part of it. Paint the same frame without the grey shape.`,
+    now && !where ? `Where it was, this is seen now: ${now}`
+      : 'Where it was, the picture simply goes on, with the same things, the same light and the same colours as all around it.',
+    now && where && `And exactly there, ${where} of the picture, is now this: ${now}`,
+    'Everything else stays exactly as it is in image 1: the place, the people, the faces, the clothes, every object, the light, the colours and the camera.', NO_TEXT,
+  ].filter(Boolean).join(' ');
+};
+
 // Told only "bigger", FLUX changes almost nothing, so it is said how a larger thing looks. shown: what image 2 shows, if there is one.
 const LARGER = /\b(bigger|larger|huge|giant|too small|life[- ]?sized?|full[- ]?sized?)\b|\bbig\b(?! (smile|grin|hug|wave|eyes))/i;
 export const editPrompt = (instruction, shown) => [
@@ -406,8 +428,9 @@ export const clipPrompt = (scene, options, next) => (isScenes(options) ? sceneCl
   // A scene with nobody in it does not hear of faces and hands, because a video model shows what it reads.
   `Animate the starting image exactly as it appears. Everything keeps the same ${scene.plan?.who.length === 0 && !/\bhands?\b/i.test(scene.visual) ? '' : 'faces, hands, '}colours, shapes and size from the first frame to the last.`,
   'One continuous shot, no cuts, no scene change.',
-  // "Clay" or "stop-motion" would make the video model skip pictures, as such films do.
-  isDrawn(options) ? isSolid(options) ? 'Lively, smooth 3D cartoon animation. Everything keeps the look and the materials of the starting image.' : 'Lively, smooth cartoon animation in exactly the same drawn style.' : '',
+  // "Clay" or "stop-motion" would make the video model skip pictures, as such films do. Told "lively", it jumped from pose to pose in a short
+  // scene, and the face melted on the way.
+  isDrawn(options) ? isSolid(options) ? 'Smooth 3D cartoon animation: every movement is fluid and continuous, with soft motion blur. Everything keeps the look and the materials of the starting image.' : 'Smooth cartoon animation in exactly the same drawn style: every movement is fluid and continuous.' : '',
   // A scene that was planned already says how the camera moves.
   options.firstPerson ? 'First-person view at eye level with a gentle natural breathing sway.' : options.camera || /\bthe camera\b/i.test(scene.motion) ? '' : 'Slow, steady camera.',
   options.camera && `Camera: ${options.camera}`,

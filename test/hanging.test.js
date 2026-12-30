@@ -19,7 +19,7 @@ const { decode } = await import('../src/mix.js');
 const store = await import('../src/storage.js');
 const { generateStoryboard, sanitizeOptions } = await import('../src/storyboard.js');
 const { currentSpeech } = await import('../src/media.js');
-const { listRuns, runFor, startRun } = await import('../src/runs.js');
+const { listRuns, runFor, startRun, stopRun } = await import('../src/runs.js');
 const { findingsIn } = await import('../src/inspect/findings.js');
 const { lookAtFile, plannedFor } = await import('../src/inspect/gather.js');
 
@@ -52,6 +52,32 @@ test('what a program said before it was ended is never taken for the whole', asy
 
 const story = () => store.saveProject({ id: store.newId(), title: 'Two scenes', idea: 'fort', options: sanitizeOptions({ movement: 'none', voice: 'Samantha' }), scenes: generateStoryboard('fort', 2).map((s, i) => ({ ...s, narration: `This is line ${i + 1}.` })) });
 const made = async (project) => { startRun(project.id, { kind: 'video' }); await until(() => listRuns().find((r) => r.projectId === project.id)?.status !== 'running' && listRuns().find((r) => r.projectId === project.id)?.status !== 'queued'); return [store.getProject(project.id), listRuns().find((r) => r.projectId === project.id)]; };
+
+test('whoever presses Stop while a film is joined has the program ended at once, and no half film stays behind', async () => {
+  const usual = process.env.FFMPEG_PATH;
+  const [slow, probe] = ['ffmpeg', 'ffprobe'].map((name) => path.join(dir, 'slow', name));
+  fs.mkdirSync(path.dirname(slow));
+  fs.writeFileSync(slow, `#!/bin/sh\nfor last; do :; done\ncase "$last" in */exports/video-*) printf half > "$last"; exec "${stuck}";; esac\nexec '${usual ?? 'ffmpeg'}' "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(probe, `#!/bin/sh\nexec '${(usual ?? 'ffmpeg').replace(/ffmpeg$/, 'ffprobe')}' "$@"\n`, { mode: 0o755 });
+  const project = story();
+  const films = () => fs.readdirSync(path.join(store.projectDir(project.id), 'exports'));
+  fs.rmSync(path.join(dir, 'stuck.pid'), { force: true });
+  process.env.FFMPEG_PATH = slow;
+  try {
+    startRun(project.id, { kind: 'video' });
+    await until(() => fs.existsSync(path.join(dir, 'stuck.pid')));
+    assert.equal(films().length, 1);
+    stopRun(project.id);
+    await until(() => listRuns().find((r) => r.projectId === project.id)?.status === 'stopped');
+    assert.ok(gone());
+    assert.deepEqual([films(), store.getProject(project.id).exports ?? []], [[], []]);
+  } finally {
+    if (usual === undefined) delete process.env.FFMPEG_PATH; else process.env.FFMPEG_PATH = usual;
+  }
+  const [p, r] = await made(project);
+  assert.equal(r.status, 'done', r.error);
+  assert.deepEqual(films(), [p.exports[0].file]);
+});
 
 test('a voice that fails once is asked again', async () => {
   tools.hoarse(1);

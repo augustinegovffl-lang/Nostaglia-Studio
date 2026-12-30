@@ -967,7 +967,7 @@ export function composerPage(box, hooks) {
       ]),
       fold('camera', 'You', camera.kind === 'you' ? you.inShort() : CAMERAS[camera.kind], () => [
         ...you.parts(),
-        choice(camera.kind === 'you' ? 'Something else instead' : 'Or only your eyes', Object.entries(CAMERAS).filter(([k]) => (k !== 'own' || camera.kind === 'own') && (k !== 'film' || (back?.made && isMoving(back)))), camera.kind, (v) => edit((d) => { seeWith(d, { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }); if (v === 'you') d.you ??= { does: [] }; })),
+        choice(camera.kind === 'you' ? 'Something else instead' : 'Or only your eyes', Object.entries(CAMERAS).filter(([k]) => (!['own', 'led'].includes(k) || camera.kind === k) && (k !== 'film' || (back?.made && isMoving(back)))), camera.kind, (v) => edit((d) => { seeWith(d, { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }); if (v === 'you') d.you ??= { does: [] }; })),
         ...(camera.kind === 'walk' ? [
           slider('How far you walk', camera.go ?? 1.5, [-3, 8, 0.1], (v, hold) => edit((d) => { d.camera.go = v; }, hold), { as: (v) => `${two(v)} m${v < 0 ? ', backwards' : ''}` }),
           slider('You start after', camera.from ?? 0.4, [0, Math.max(0.5, s.seconds - 1), 0.1], (v, hold) => edit((d) => { d.camera.from = v; }, hold), { as: seconds }),
@@ -1018,7 +1018,7 @@ export function composerPage(box, hooks) {
     const list = (h) => {
       const known = new Set((recordings ?? []).map((r) => r.name));
       const inGroups = new Set(GROUPS.flatMap(([, names]) => names));
-      const more = [...known].filter((n) => !inGroups.has(n) && !/^step-dirt/.test(n));
+      const more = [...known].filter((n) => !inGroups.has(n) && !/^step-|^cloth-/.test(n));
       return el('select', { 'aria-label': 'Which sound', onchange: (e) => { changeHit(h, (x) => { x.name = e.target.value; }); listen(e.target.value); fresh(); } },
         [...GROUPS, ['More', more]].map(([label, names]) => el('optgroup', { label }, names.filter((n) => known.has(n)).map((n) => el('option', { value: n, textContent: named(n), selected: n === h.name })))));
     };

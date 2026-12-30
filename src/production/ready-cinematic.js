@@ -46,7 +46,7 @@ Feeling: warm, with a small lump in the throat
           line: 3, place: 'the window', who: ['Kiln'],
           things: [{ what: 'an empty clay flowerpot', where: 'on its side in front of Kiln' }],
           start: 'Kiln bends over an empty clay flowerpot that lies on its side on the wooden table, and looks into it. Behind the bars of his round window there is only a weak red glow, and the table around him is nearly dark.',
-          action: 'Kiln lifts the flowerpot and shakes it, and only a little dust falls out.', end: 'The flowerpot is empty, and Kiln lowers it.',
+          action: 'Kiln slowly lifts the flowerpot, and a little dust falls out.', end: 'Kiln holds the empty flowerpot in front of him.',
           size: 'medium', camera: 'still', why: 'the empty pot and the weak glow belong in one look', feeling: 'worried', sound: 'a clay pot on wood',
         },
         {
@@ -119,7 +119,7 @@ Feeling: lonely, and then not any more
           line: 3, place: 'the wooden dock', who: ['Emil'],
           things: [{ what: 'a ring with big old keys', where: 'in both of Emil\'s hands' }, { what: 'an old brown suitcase', where: 'under Emil, who sits on it' }],
           start: 'Emil sits on an old brown suitcase on the wooden dock and holds a ring with big old keys in both hands. The first drops of rain shine on his black wool cap, and he looks down at the keys.',
-          action: 'Emil closes his fingers around the keys and looks up over the sea.', end: 'Emil\'s eyes rest on the tiny light far away.',
+          action: 'Emil slowly looks up from the keys, out over the sea.', end: 'Emil\'s eyes rest on the tiny light far away.',
           size: 'close', camera: 'push in', why: 'closer, because he decides something', feeling: 'sad', sound: 'old keys that clink',
         },
         {
@@ -319,7 +319,7 @@ Feeling: dry and a little lonely, and then warm
           line: 1, place: 'the terrace', who: ['Henry', 'the gull'],
           things: [{ what: 'a sandwich of white bread', where: 'in the yellow beak of the gull' }],
           start: 'Henry sits on the small wooden stool and still holds one empty hand in front of his open mouth. The gull is high in the air above the white wall, with wide open wings and a sandwich of white bread in its yellow beak.',
-          action: 'The gull beats its wings and flies away with the sandwich.', end: 'Henry looks after the gull and slowly closes his mouth.',
+          action: 'The gull beats its wings and flies away with the sandwich.', end: 'Henry looks after the gull, and his hand is empty.',
           size: 'wide', camera: 'still', why: 'the thief, the sea and an old man who knows it already', feeling: 'tired and used to it', sound: 'a seagull that calls',
         },
         {
@@ -340,7 +340,7 @@ Feeling: dry and a little lonely, and then warm
           line: 4, place: 'the lamp room', who: ['Henry'],
           things: [{ what: 'a small white plate with two sandwiches of white bread', where: 'in Henry\'s left hand' }],
           start: 'Heavy rain runs down the tall dark windows. Henry stands close to the glass with one hand flat against it, holds the small white plate with the two sandwiches in his other hand and searches the black rain outside with his eyes.',
-          action: 'Henry wipes the window with his hand and looks out again.', end: 'Henry stands still at the window, and black rain runs down the glass.',
+          action: 'Henry slowly wipes the window with his hand.', end: 'Henry stands still at the window, and black rain runs down the glass.',
           size: 'medium', camera: 'push in', why: 'closer to the dark window that stays empty', feeling: 'worried', sound: 'a storm with heavy rain',
         },
         {

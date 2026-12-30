@@ -3,6 +3,9 @@
 //   a planned scene          its plan says it, see src/production
 //   somebody's own library   whoever and whatever of it is in the scene, and the words of the scene for everybody else
 //   anything else            only words. Whoever they name should not be there twice, and more can't be told from them
+//
+// About a scene that begins with a picture that somebody brought, nobody knows who is in it. There the clip is compared with that picture (like). When
+// the app has drawn it out of a scene of somebody's own files, it knows even who can be seen when, see src/animate/knows.js.
 import path from 'node:path';
 import { modelOf } from './assets.js';
 import { isScenes } from './direct.js';
@@ -12,6 +15,8 @@ import { MANY } from './production/planner.js';
 import { howManyAre } from './production/words.js';
 import { baseOf, castOf } from './scene-maker.js';
 import { mediaDir } from './shot-files.js';
+import { MOMENTS } from './sight/index.js';
+import { fingerprint } from './storyboard.js';
 
 const FEW = 2; // so many things of a scene are looked for
 // What somebody is. kind: said already, or null for somebody's own character when nobody said what they are. A name such as "Robin" says nothing then.
@@ -24,10 +29,12 @@ const named = (words) => kindsIn(words).map(({ word }) => ({ name: `the ${word.t
 
 // { people: [{ name, looks, kind, said }] or null when nobody can count them, things: [what to look for], own: { thing: { says, picture } },
 //   walks: whether somebody may walk in it, loose: only the words are known,
-//   alone: the only person in it, whose face and clothes can be compared, as { name, model, own } or null }
+//   alone: the only person in it, whose face and clothes can be compared, as { name, model, own } or null,
+//   like: what a clip is compared with that begins with a picture of somebody, see below }
 // own, for a thing out of somebody's library: words for it, see wordsFor, and the picture that they gave of it. Whoever can't find it in that picture
 // doesn't know the words, and has nothing to say about the scene either.
-export function expectedIn(project, scene) {
+// still: only the picture is looked at with which the scene begins. When it is theirs, nothing in it can be wrong.
+export function expectedIn(project, scene, { still = false } = {}) {
   const { plan, visual } = scene;
   if (plan) {
     const looks = (name) => (project.assets ?? []).find((a) => a.kind === 'character' && a.name.toLowerCase() === name.toLowerCase())?.description ?? '';
@@ -36,10 +43,76 @@ export function expectedIn(project, scene) {
     const [one, two] = people ?? [];
     return { people, things: plan.things.map((t) => t.what).slice(0, FEW), own: {}, walks: walking(people, visual), loose: false, alone: one && !two && kindOf(one.looks) === 'person' ? { name: one.name, model: modelOf(project, one.name) } : null };
   }
-  if ((project.uses ?? []).some(({ type }) => !['place', 'style'].includes(type))) return ownIn(project, scene);
+  const known = still ? null : knownOf(project, scene);
+  if (known) return filmedIn(project, scene, known);
+  const like = still ? null : likeIt(project, scene);
+  if ((project.uses ?? []).some(({ type }) => !['place', 'style'].includes(type))) return { ...ownIn(project, scene), ...(like && { like }) };
   const said = named(visual ?? '');
-  const people = MANY.test(visual ?? '') || !said.length ? null : said;
-  return { people, things: [], own: {}, walks: walking(people, visual), loose: true, alone: null };
+  const people = theirPicture(project, scene) || MANY.test(visual ?? '') || !said.length ? null : said;
+  return { people, things: [], own: {}, walks: walking(people, visual), loose: true, alone: null, ...(like && { like }) };
+}
+
+// ---------- Clips that begin with somebody's picture ----------
+// Who joins in, who goes away, and whoever comes out of nowhere. Then the first picture says too little about the rest of the clip.
+const COMES = /\b(another|second|third|somebody|someone|friends?|crowds?|others|strangers?|visitors?|guests?|enters?|entering|appears?|appearing|arriv(es?|ing)|joins?|joining|multipl\w+|doubles?|splits?|cop(y|ies)|twins?|(comes?|coming|walks?|walking|runs?|running|jumps?|jumping|fl(y|ies|ying)|drives?|driving|steps?|stepping|rides?|riding) in(to)?)\b/i;
+const GOES = /\b(leaves?|leaving|disappears?|vanish\w*|gone|(goes|going|walks?|walking|runs?|running|fl(y|ies|ying)|drives?|driving) (away|off|out))\b/i;
+// What the clip of a scene is compared with that begins with a picture that somebody brought: { most: how many living beings its words name at least }.
+// Null for every other scene, and where the words bring somebody in or say that there are many. Who it was that began the clip is seen in its picture.
+function likeIt(project, scene) {
+  if (!theirPicture(project, scene)) return null;
+  const text = `${scene.visual ?? ''} ${scene.motion ?? ''}`;
+  if (MANY.test(text) || COMES.test(scene.motion ?? '')) return null;
+  const cast = castOf(project, scene).filter((u) => u.type === 'character');
+  if (cast.some((u) => howManyAre(u.name, u.description ?? ''))) return null;
+  const rest = cast.reduce((t, u) => t.replace(nameIn(u.name), ' '), text);
+  return { first: null, most: cast.length + named(rest).filter(({ looks }) => another(looks, rest)).length };
+}
+// What the app knew about a clip when it drew the picture that this begins with, or null: somebody has changed the scene since, so it may be about
+// something else now. When the app makes a scene again, it only puts sentences in front of the movement, and none of them brings anybody in.
+// Another face, or a reaction that comes later, changes nothing about who is there.
+export function knownKey(project, scene) {
+  const m = project.media?.[scene.id] ?? {};
+  const { who, body, camera, hands, elsewhere } = scene.direct ?? {};
+  return fingerprint([scene.start, scene.end ?? null, scene.visual, [who, body, camera, hands, elsewhere], scene.guide?.id ?? null, scene.durationSec, scene.start === 'mine' ? m.base?.crop : null, scene.end === 'mine' ? m.goal?.file : null]);
+}
+export function knownOf(project, scene) {
+  const known = project.media?.[scene.id]?.knows;
+  if (!known || known.key !== knownKey(project, scene) || !scene.motion.endsWith(known.motion)) return null;
+  const front = scene.motion.slice(0, scene.motion.length - known.motion.length);
+  if (kindsIn(front).length || COMES.test(front) || GOES.test(front) || project.uses?.some((u) => u.type === 'character' && nameIn(u.name).test(front))) return null;
+  // A part of a longer scene goes on from the one before it.
+  const before = known.after && project.scenes[project.scenes.indexOf(scene) - 1];
+  return !known.after || (before?.id === known.after && knownOf(project, before)) ? known : null;
+}
+// How well somebody can be seen around a moment of the clip, 2 for clearly and 0 for not at all, see knows.js. A video model never does something in
+// exactly the same second as the scene, so the seconds before and after count as well.
+const AROUND = 0.2;
+const seenAround = (seen, at) => { const tenth = seen.length - 1; return Math.min(...[...seen].filter((_, i) => Math.abs(i / tenth - at) < AROUND + 0.01).map(Number)); };
+function filmedIn(project, scene, { who, first }) {
+  const use = (w) => project.uses?.find((u) => u.id === w.profile) ?? null;
+  const looks = (w) => use(w)?.description ?? '';
+  const characters = who.filter((w) => w.type === 'character');
+  const text = `${scene.visual ?? ''} ${scene.motion ?? ''}`;
+  const people = characters.map((w) => ({ name: w.name, looks: looks(w), kind: kindOf(looks(w)) }));
+  const clear = (w) => MOMENTS.map((at) => seenAround(w.seen, at) === 2);
+  // A thing counts when it should be there most of the time. In the other moments nobody looks for it.
+  const things = who.filter((w) => w.type !== 'character' && use(w)?.pictures?.length && clear(w).filter(Boolean).length > 1).filter((w, i, all) => all.findIndex((x) => x.profile === w.profile) === i).slice(0, FEW);
+  const media = (file) => path.join(mediaDir(project.id), file);
+  const [one] = people;
+  // Of several who only come later nobody knows how many they are.
+  const several = characters.some((w) => howManyAre(w.name, looks(w)) && w.seen[0] !== '2');
+  return {
+    people: several ? null : people, walks: walking(people, text) || walking(null, text),
+    things: things.map((w) => yours(w.name)), own: Object.fromEntries(things.map((w) => [yours(w.name), { says: wordsFor(use(w)), picture: media(use(w).pictures[0]) }])),
+    loose: false,
+    alone: one && people.length === 1 && !use(characters[0])?.person && [null, 'person'].includes(one.kind) ? { name: one.name, ...(use(characters[0])?.pictures?.length > 0 && { model: use(characters[0]).pictures.map(media), own: true }) } : null,
+    ...(!several && { like: {
+      first, most: people.length, began: characters.filter((w) => w.seen[0] === '2').length,
+      // Who was there from the beginning and should still be there in each of the moments, and in which of them each thing should be there.
+      stay: MOMENTS.map((_, k) => characters.filter((w) => w.seen[0] === '2' && clear(w)[k]).map((w) => w.name)),
+      sees: things.map((w) => ({ began: w.seen[0] === '2', at: clear(w) })),
+    } }),
+  };
 }
 
 // ---------- Somebody's own characters and things ----------

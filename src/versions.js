@@ -62,7 +62,13 @@ export function bringBack(project, name) {
   const old = madeOf(project, name);
   for (const k of PARTS) if (old[k] === undefined) delete project[k]; else project[k] = old[k];
   // A clean picture of somebody that was drawn again since then is gone. Nothing needs it until a scene is made again.
-  project.assets = (project.assets ?? []).map((a) => { const now = structuredClone(a); if (now.made && !fs.existsSync(path.join(mediaDir(project.id), now.made.file))) delete now.made; return now; });
+  const lost = (file) => !!file && !fs.existsSync(path.join(mediaDir(project.id), file));
+  project.assets = (project.assets ?? []).map((a) => {
+    const now = structuredClone(a);
+    if (lost(now.made?.file)) delete now.made;
+    if (now.earlier) now.earlier = now.earlier.filter((e) => !lost(e.file) && !lost(e.made?.file));
+    return now;
+  });
   project.scenes = old.scenes.map((s) => s.scene);
   delete project.review;
   if (!isFilm(project.options)) {

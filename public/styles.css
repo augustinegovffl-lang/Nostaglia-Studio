@@ -438,6 +438,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .mark.again { border-color: var(--cyan); }
 .mark.on { outline: 2px solid var(--ink); outline-offset: 1px; }
 .mark.on :is(img, .first) { opacity: 1; }
+.mark img.was { opacity: 0.35; filter: saturate(0.5); }
 .mark.whole { flex-basis: 62px; width: 62px; white-space: normal; background: var(--field); }
 .mark.whole .n { position: static; background: none; color: inherit; font-size: 0.78rem; line-height: 1.2; }
 #review .next { min-height: 2.6rem; margin: 0.35rem 0 0; padding: 0.35rem 0.35rem 0.35rem 0.8rem; border-radius: 8px; background: var(--field); }
@@ -457,6 +458,10 @@ dialog.compare { width: min(1080px, 96vw); }
 .play-sign::before { content: ''; position: absolute; inset: 0; margin: auto; width: 24px; height: 28px; background: #fff; clip-path: polygon(12% 0, 100% 50%, 12% 100%); }
 .player.playing .play-sign { opacity: 0; }
 .player.waiting video { opacity: 0; }
+/* The picture that a scene begins with, to draw over what is wrong in it. */
+.pad { position: relative; border-radius: 8px; overflow: hidden; background: #000; }
+.pad img { display: block; width: 100%; border-radius: 0; user-select: none; -webkit-user-drag: none; }
+.pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.6; touch-action: none; cursor: crosshair; }
 .line { margin: 0.35rem 0 0; font-size: 1.05rem; }
 .said { margin: 0.5rem 0 0; }
 .said.kept { color: var(--accent); }
@@ -474,6 +479,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .thumbs.named figure { display: grid; gap: 0.1rem; justify-items: start; }
 .thumbs.named img { width: 66px; height: 88px; }
 .thumbs.named button { font-size: 0.8rem; }
+.thumbs.before img { width: 105px; height: 140px; }
 .story.earlier li { padding-left: 0; }
 .story.earlier li::before { content: none; }
 .steps { margin: 0.5rem 0 0; padding-left: 1.4rem; font-size: 0.9rem; }
@@ -967,7 +973,8 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .move-page small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 .move-film { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 26rem; object-fit: contain; background: #000; border-radius: 8px; }
 .move-film.blank { display: grid; place-items: center; background: var(--blank); color: var(--muted); }
-.move-film.waiting { opacity: 0.6; }
+.move-page figure { margin: 0; }
+.move-page figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.86rem; }
 .move-page .wide { overflow-x: auto; }
 .move-page table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 0.88rem; }
 .move-page :is(th, td) { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }

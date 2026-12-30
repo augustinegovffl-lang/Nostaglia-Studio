@@ -34,10 +34,10 @@ const sleeveOf = (own, words, today) => text(own, 60) || (today ? 'the cuff of a
 // What the writer has to say about a scene.
 const sceneRules = ({ seconds, firstPerson, moves = Object.keys(MOVES) }) => `- "place": the name of one of the places.
 - "who": the names of everybody who is seen, written exactly as in the list, two at most.${firstPerson ? ' The viewer is "I", is never seen and is never in this list.' : ''} Empty when nobody is seen.
-- "things": every object that the scene needs, three at most, each with "what" it is and "where" it is.
+- "things": every object that the scene needs, three at most, each with "what" it is and "where" it is. One or two of a kind, or a whole heap of them: the picture model can't count to three.
 - "start": what the picture shows before anything moves: who is where, doing what, with which face. One or two sentences. Everything that moves later is already there to see.
 - "action": the one movement that shows what the line says, in one sentence. One person or thing does one thing that fits into ${seconds} seconds. Only say what does happen.
-- "end": one sentence about what looks different when the movement is over.
+- "end": one sentence about what looks different when the movement is over. It is a picture that stands still, so nobody begins something new in it.
 - "size": "wide", "medium" or "close".
 - "camera": ${moves.map((m) => `"${m}"`).join(', ')}. Most scenes stand still.
 - "why": why the scene is this close or why the camera moves, in a few words.

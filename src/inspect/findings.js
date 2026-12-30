@@ -9,7 +9,7 @@
 //   since   'start' when the picture that the scene begins with is wrong already, 'later' when it goes wrong while it moves
 //   wants   what a person would press for it in the review, see public/review-words.js
 import { inMegabytes } from '../bring.js';
-import { flickers } from '../checks.js';
+import { flickers, runsAway } from '../checks.js';
 import { hintsIn } from '../eyes.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
 import { readNumbers } from '../sight/index.js';
@@ -88,20 +88,22 @@ export function findingsIn(e, { story = null } = {}) {
   const inScenes = (id) => {
     const { tool = null, what = null, only = null, most = 1 } = MEASURED[id] ?? {};
     const byGemma = CHECKS[id].by === 'eyes';
+    const like = byGemma && looked.some((s) => s.eyes.like); // compared with the picture that a clip began with, see countedFor
     const items = scenes.flatMap((s) => hintsIn(s).filter((h) => SEEN_AS[h.what] === id).map((h) => ({ text: h.text, at: round(s.from + Math.min(h.at ?? 0, s.to - s.from), 100), scene: s.id, n: s.n, ...since(s, h), ...(h.by && { by: h.by }) })));
-    const told = what ? scenes.flatMap((s) => readNumbers(s.sight).filter((r) => r.what === what)) : [];
+    const told = what ? scenes.flatMap((s) => readNumbers(s.sight).filter((r) => [what].flat().includes(r.what))) : [];
     const known = told.filter((r) => r.state !== 'unsure');
     const of = byGemma && looked.length && looked.length < scenes.length ? `Gemma looked at ${looked.length} of ${scenes.length} scenes.` : null;
     if (items.length) {
       // Of two that found something, the one that was right more often in the tests says how sure it is.
-      const best = items.map((i) => ({ by: i.by ?? null, sure: sureOf(id, 'found', { by: i.by ?? null }) ?? 0.7 })).sort((x, y) => y.sure - x.sure)[0];
-      return { ...found(items, best.sure), ...(best.by && { by: 'ruler', counted: best.by }), ...(of && { how: of }) };
+      const best = items.map((i) => ({ by: i.by ?? null, sure: sureOf(id, 'found', { by: i.by ?? null, like }) ?? 0.7 })).sort((x, y) => y.sure - x.sure)[0];
+      return { ...found(items, best.sure), ...(best.by ? { by: 'ruler', counted: best.by } : like && { like }), ...(of && { how: of }) };
     }
     if (known.length) {
-      const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by: what === 'face' ? 'other' : what }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine') ?? 0 : 0));
+      const by = what === 'face' ? 'other' : [what].flat().find((w) => known.some((r) => r.what === w));
+      const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine', { like }) ?? 0 : 0));
       return { ...fine(sure, [`Measured in ${known.length} of ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'}.`, only, looked.length && byGemma ? 'Gemma looked as well.' : null].filter(Boolean).join(' ')), by: 'ruler' };
     }
-    if (byGemma) return looked.length ? fine(sureOf(id, 'fine'), of) : open(e.oneTake || e.town || e.own ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
+    if (byGemma) return looked.length ? { ...fine(sureOf(id, 'fine', { like }) ?? 0.6, of), ...(like && { like }) } : open(e.oneTake || e.town || e.own ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');
     if (e.town || e.own || e.oneTake) return open(LOOK); // these are not looked at scene by scene, so no tool would change that
     if (hasTool(tool)) return open(told.length ? told[0].text : 'It was not measured in this video yet.');
     return { ...open(`Without a tool nothing on this Mac can tell this, so it is for you to look at. The free tool "${TOOLS[tool].name}" (${inMegabytes(bytesOf(tool))}) can measure it.`), tool };
@@ -113,7 +115,9 @@ export function findingsIn(e, { story = null } = {}) {
     : e.plan.length ? found(e.plan.map(({ text, n }) => { const s = scenes.find((x) => x.n === n); return { text, at: s ? round(s.from, 100) : null, ...(s && { scene: s.id, n }) }; }), 0.7) : fine(0.5, 'Only the plan was compared, not the picture.');
 
   // ---------- The picture ----------
-  const still = (e.shots ?? []).filter((s) => s.sure > 0.6 && s.flat >= 0.7 && Math.abs(s.zoom) >= 1.08 && s.to - s.from >= 0.6);
+  // Where the app itself comes a little closer to a filmed scene, all that moves in the clip moves by itself, however little of the picture it is.
+  const filmed = (s) => { const scene = sceneAt((s.from + s.to) / 2); return !!scene?.edited && scene.seen?.moves >= 0.35 && !scene.seen.frozen?.length; };
+  const still = (e.shots ?? []).filter((s) => s.sure > 0.6 && s.flat >= 0.7 && Math.abs(s.zoom) >= 1.08 && s.to - s.from >= 0.6 && !filmed(s));
   const share = sum(still.map((s) => s.to - s.from)) / total;
   answers.zoom = !e.shots ? open('The part that follows the camera is not installed.')
     : share > rules.still ? { ...found(still.map((s) => item(s.from, `From ${time(s.from)} to ${time(s.to)} seconds nothing moves by itself. It is a still picture that ${s.zoom > 0 ? 'comes closer' : 'goes away'}.`, { to: s.to })), 0.95), share: round(share, 100) }
@@ -135,15 +139,17 @@ export function findingsIn(e, { story = null } = {}) {
   const bright = seen.flashes.filter((at) => !near(meant, at, 0.15) && !near((e.changes ?? []).filter((c) => !sudden.includes(c)), at, 0.4));
   const flashes = e.town ? flickers(bright) : bright;
   answers.flash = flashes.length ? found(flashes.map((at) => item(at, `It flashes at ${time(at)} seconds.`)), 0.8) : fine(0.9);
-  const jumps = seen.jumps.filter((at) => !near(bright, at, 0.15)).map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
+  // A scene that the app drew out of somebody's own files is one picture from its beginning to its end, with one light. What changes there is where the viewer
+  // looks, and a quick look from a hand up to a face is no cut. Only a film of theirs that is the place may have cuts of its own.
+  const lit = (s) => !!e.own && s.measured?.moments > 0;
+  const isWhole = (at) => { const s = sceneAt(at); return !!s && lit(s) && !s.filmBehind; };
+  const jumps = seen.jumps.filter((at) => !near(bright, at, 0.15) && !isWhole(at)).map((at) => item(at, `The picture suddenly changes at ${time(at)} seconds, where no cut was planned.`));
   // In a film without cuts, or right inside of a scene, a picture that melts into another one is a break that nobody planned.
   // Where nobody knows the planned cuts, a sudden one is taken for one of them.
-  const melts = (e.changes ?? []).filter((at) => !(sudden.includes(at) && near(bright, at, 0.15)) && (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
+  const melts = (e.changes ?? []).filter((at) => !(sudden.includes(at) && near(bright, at, 0.15)) && (e.oneTake || !near(e.cutsKnown ? e.cuts ?? [] : sudden, at, 0.6)) && !(e.town || isWhole(at) || (e.melts && near(e.cuts ?? [], at, 1.2))) && !near(seen.jumps, at, 0.3));
   const breaks = melts.map((at) => item(at, `At ${time(at)} seconds the picture ${sudden.includes(at) ? 'suddenly is' : 'melts into'} a different one${e.oneTake ? ', although this film is one long take' : sudden.includes(at) ? ', where no cut was planned' : ', without a cut'}.`));
   answers.jump = !e.changes && !e.cutsKnown ? open('Nobody knows where this video is supposed to cut.') : jumps.length + breaks.length ? found([...jumps, ...breaks].sort((a, b) => a.at - b.at), 0.85) : fine(e.changes ? 0.85 : 0.6);
-  // A scene of somebody's own files has one light from its beginning to its end. What changes there is where the viewer looks.
-  const lit = (s) => !!e.own && s.measured?.moments > 0;
-  const drifts = scenes.filter((s) => s.seen && !s.still && !lit(s) && (s.seen.drift?.colour > 5 || Math.abs(s.seen.drift?.light ?? 0) > 25)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
+  const drifts = scenes.filter((s) => s.seen?.drift && !s.still && !lit(s) && runsAway(s.seen, s.turns)).map((s) => item(s.from, 'The colours at the end of this scene are different from those at its start.', { since: 'later' }));
   const apart = scenes.filter((s, i) => i && s.plan?.place && s.plan.place === scenes[i - 1].plan?.place && s.seen?.starts && scenes[i - 1].seen?.ends
     && (Math.abs(scenes[i - 1].seen.ends.light - s.seen.starts.light) > 34 || Math.hypot(scenes[i - 1].seen.ends.u - s.seen.starts.u, scenes[i - 1].seen.ends.v - s.seen.starts.v) > 11)).map((s) => item(s.from, `The light changes a lot from scene ${s.n - 1} to ${s.n}, although both are in the same place.`, { since: 'start' }));
   answers.light = scenes.some((s) => s.seen?.drift) ? (drifts.length + apart.length ? found([...drifts, ...apart], 0.8) : scenes.every(lit) ? fine(0.95, 'Every scene has one light, which is worked out from its background.') : fine(0.8)) : open('This needs the single scenes of the video.');

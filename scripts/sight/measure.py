@@ -10,7 +10,8 @@ Reads JSON on stdin:
     moments  the shares of a clip at which a thing is looked for
     own      {thing: {"says", "picture", "seen"}} for things out of somebody's own library, see things.py
     clips    [{"id", "file", "still": a single picture, "seconds", "model": the clean picture of the only person in it, or a list of them, or null,
-             "things": what should be there, "feet": whether somebody may walk in it}]
+             "things": what should be there, "first": the picture that it began with, when somebody has to be counted in it, or null,
+             "feet": whether somebody may walk in it}]
 and prints a line of JSON for each part of each clip, as soon as it is known: {"id", "part": "faces" | "things" | "body", ...}. One part goes
 through all clips before the next one begins, so that never more than one kind of network is in the memory. A part that fails says {"id",
 "part", "failed"}, and the others go on."""
@@ -57,7 +58,7 @@ def main():
         together("faces", clips, lambda: faces.look(faces.Faces(job["finder"], job.get("same"), job.get("looks")), job["ffmpeg"], clips))
     if job.get("things"):
         import things
-        those = [c for c in clips if c.get("things")]
+        those = [c for c in clips if c.get("things") or c.get("first")]
         together("things", those, lambda: things.look(things.Things(job["things"], job["words"]), job["ffmpeg"], those, job["moments"], job.get("own") or {}))
     if job.get("people") and job.get("points"):
         import body

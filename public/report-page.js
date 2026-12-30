@@ -36,7 +36,7 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
     ]),
     el('h3', { textContent: found.length ? `${many(found.length, 'thing')} to look at` : 'Nothing wrong was found' }),
     found.length ? el('ul', { class: 'found' }, found.map((f) => el('li', { class: f.stops ? 'stops' : '' }, [
-      el('strong', { textContent: f.name }), ' ', el('span', { class: 'hint', textContent: [howSure(f.sure), f.counted?.bad ? `in tests it found ${f.counted.found} of ${f.counted.bad} real ones, with ${many(f.counted.wrong, 'false alarm')} in ${f.counted.good} good scenes` : ''].filter(Boolean).join(', ') }),
+      el('strong', { textContent: f.name }), ' ', el('span', { class: 'hint', textContent: [howSure(f.sure), f.counted?.bad ? `in tests it found ${f.counted.found} of ${f.counted.bad} real ones, with ${many(f.counted.wrong, 'false alarm')} in ${f.counted.good} good scenes` : f.like ? 'compared with the picture that the clip began with, and nobody has counted yet how often that is right' : ''].filter(Boolean).join(', ') }),
       ...f.items.slice(0, 6).map((i) => el('p', { textContent: `${i.n ? `Scene ${i.n}: ` : ''}${i.text}` })),
     ]))) : hint('That is no proof that it is good. Have a look at what nobody could check below.'),
     found.length && !mend ? hint('None of this can be put right by making a scene again. It has to change in the story, the voice or the settings.') : null,

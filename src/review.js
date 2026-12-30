@@ -13,11 +13,12 @@ import path from 'node:path';
 import { inWords, MISTAKES, mistakesFor, SAID } from '../public/review-words.js';
 import { CLOSENESS } from '../public/film/choices.js';
 import { showsTwin, takeTwin, twinOf } from './animate/twin.js';
+import { cleanPicture, earlierLooks } from './assets.js';
 import { FOLLOWED } from './motions.js';
 import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
 import { canLook, hintsOf, isForEyes, leftToSee, lookedAt, wasRight } from './eyes.js';
-import { expectedIn } from './expected.js';
+import { expectedIn, knownOf } from './expected.js';
 import { canMeasure } from './sight/index.js';
 import { quiet } from './film.js';
 import { inWords as soundsInWords, recordingsFor, soundsIn } from './heard.js';
@@ -26,10 +27,11 @@ import { directionOf } from './modes.js';
 import { chooseVersion, currentClip, currentPicture, currentSpeech, currentStar, filmKey, hasWords, isStill, mediaDir, mediaOf } from './media.js';
 import { isNarrated } from './narration.js';
 import { risksOf } from './production/animation.js';
-import { framing, moving, MOVES } from './production/camera.js';
+import { framing, inJerks, ranAway, standStill } from './production/camera.js';
 import { inspect } from './production/index.js';
-import { areSeveral, list, onceEach, sentence } from './production/words.js';
-import { causeOf, heardIn, isStuck, stepsOf } from './repair.js';
+import { areSeveral, countedIn, list, onceEach, sentence, shared } from './production/words.js';
+import { canTouch, causeOf, heardIn, isStuck, stepsOf } from './repair.js';
+import { cleanSpots } from './wipe.js';
 import { eyesSoFar, said as writeDown } from './record.js';
 import { castOf } from './scene-maker.js';
 import { isComposite, isFilm, isStage } from './storyboard.js';
@@ -75,12 +77,13 @@ function soundOf(project, scene) {
 // Whether the own sound of a clip is left out: because somebody said that it is wrong, or because recordings took its place.
 const isHushed = (project, scene) => !!scene.edit?.sound || soundOf(project, scene)?.own === false;
 
-// said: { state: 'kept' | 'wrong' | 'open' | 'more' | 'files', mistakes, choices, note, from, old, by }.
+// said: { state: 'kept' | 'wrong' | 'open' | 'more' | 'files', mistakes, choices, note, from, spots, instead, old, by }.
 //   from   'start' when the scene is wrong from its first moment on, 'later' when it begins right
+//   spots  what somebody drew over in the picture, see src/wipe.js. instead: what should be there, when it should not only go away
 //   old    take the version from before back, and keep that one
 //   more   three more tries for a scene that used them up
 //   files  the clip that is only moved from somebody's own files takes the place of the one by the video AI, see animate/twin.js. Then both stand next to each other
-export function say(project, scene, { state, mistakes = [], choices = {}, note = '', from = null, old = false, by = null }) {
+export function say(project, scene, { state, mistakes = [], choices = {}, note = '', from = null, spots: drawn = null, instead = '', old = false, by = null }) {
   const all = (project.review ??= {});
   const last = all[scene.id];
   const before = last?.before;
@@ -116,12 +119,15 @@ export function say(project, scene, { state, mistakes = [], choices = {}, note =
   // Somebody who writes that it crackles does not have to press the button for it as well.
   const heard = heardIn(text, can);
   if (can.includes(heard) && !wrong.includes(heard) && (heard === 'sound' || !wrong.length)) wrong.push(heard);
-  if (!wrong.length && !text) throw fail(400, 'Choose what is wrong first.');
+  const spots = drawn && canTouch(project, scene) ? cleanSpots(drawn) : null;
+  if (drawn?.length && !spots) throw fail(400, 'Draw over a smaller part of the picture, only over what has to go away.');
+  const there = spots ? String(instead ?? '').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+  if (!wrong.length && !text && !spots) throw fail(400, 'Choose what is wrong first.');
   const chosen = Object.fromEntries(wrong.filter((id) => Object.hasOwn(MISTAKES[id].choices ?? {}, choices?.[id])).map((id) => [id, choices[id]]));
   // When it is still wrong after it was made again, the next try begins somewhere else.
   const tried = ['wrong', 'again'].includes(last?.state) ? last.tried : null;
   all[scene.id] = {
-    state: 'wrong', mistakes: wrong, choices: chosen, note: text, ...(['start', 'later'].includes(from) && { from }), ...(tried?.length && { tried }), ...(last?.state === 'wrong' && last.edited && { edited: last.edited }), ...(by === 'autopilot' && { by }),
+    state: 'wrong', mistakes: wrong, choices: chosen, note: text, ...(['start', 'later'].includes(from) && { from }), ...(spots && { spots, ...(there && { instead: there }) }), ...(tried?.length && { tried }), ...(last?.state === 'wrong' && last.edited && { edited: last.edited }), ...(by === 'autopilot' && { by }),
     ...filesNow(project, scene), at: now(),
   };
   return project;
@@ -140,7 +146,7 @@ export function answer(project, scene, body) {
   } else if (body.state === 'wrong') {
     const cause = isStuck(now) ? null : causeOf(project, scene, now);
     const steps = cause ? stepsOf(cause, now) : new Set(['picture', 'clip']);
-    writeDown(project, scene.id, { verdict: 'wrong', files: Object.fromEntries(Object.entries(seen).filter(([k]) => steps.has(k))), ...now, cause, eyes });
+    writeDown(project, scene.id, { verdict: 'wrong', files: Object.fromEntries(Object.entries(seen).filter(([k]) => steps.has(k))), ...now, ...(now.spots && { note: now.instead ? `Drawn over. Instead: ${now.instead}` : 'Drawn over' }), cause, eyes });
   }
   return project;
 }
@@ -206,10 +212,16 @@ function askDirector(project, scene, said) {
 // not: a picture model paints whatever it reads.
 //   change(text, wish, what)   works a wish into a description, by the free writer. what: 'picture' or 'movement'
 //   plan(wrong, keeps)         plans the scene again, by the free writer. Gives { plan, visual, motion }, or null
-// Gives { cause, steps, words }: why it is wrong, what has to be made again, and the parts of the scene that are different.
-export async function putRight(project, scene, said, { change, plan: planAgain = async () => null }) {
+//   one(text, note)            how the one thing that somebody means looks when it is right, by the free writer: { order, visual }, or null
+// Gives { cause, steps, words, touch }: why it is wrong, what has to be made again, the parts of the scene that are different, and what is
+// changed in the picture when the rest of it stays: { order, file }, { same, note, file } when somebody has to look as in their clean picture, or
+// { spots, instead, file } when somebody has drawn over it.
+export async function putRight(project, scene, said, { change, plan: planAgain = async () => null, one = async () => null }) {
   const { mistakes = [], choices = {}, note = '' } = said;
-  const cause = causeOf(project, scene, said);
+  let cause = causeOf(project, scene, said);
+  const byWords = cause.step === 'touch' && !cause.same && !cause.drawn;
+  const right = byWords && await one(scene.visual, note);
+  if (byWords && !right) cause = causeOf(project, scene, { ...said, whole: true });
   if (isFilm(project.options)) return { cause, steps: new Set(), words: askDirector(project, scene, { mistakes, choices, note }) };
   const steps = stepsOf(cause, said);
   const has = (id) => mistakes.includes(id);
@@ -217,7 +229,9 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
   const next = { visual: scene.visual, motion: scene.motion, plan: scene.plan && structuredClone(scene.plan), edit: { ...scene.edit }, ...again };
   const { plan } = next;
   const who = plan?.who ?? [];
-  if (!said.edited && steps.has('picture')) {
+  if (right) next.visual = right.visual; // the clip has to know it as well
+  else if (cause.drawn) { if (said.instead) next.visual = withSentence(next.visual, sentence(said.instead)); }
+  else if (!said.edited && !cause.same && steps.has('picture')) {
     if (has('frame') && plan) {
       const size = NEARER[choices.frame]?.[plan.size] ?? SIZES.find((s) => s !== plan.size);
       const [was, is] = [framing(plan), framing({ ...plan, size })];
@@ -240,7 +254,7 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
       if (has('look')) next.motion = withSentence(next.motion, 'Everybody keeps exactly the same face, colours and clothes as in the first moment.');
     }
     if (has('place')) next.motion = withSentence(next.motion, 'The place and the light stay exactly the same from the first moment to the last.');
-    if (has('frame') && plan && plan.camera !== 'still') [next.motion, plan.camera] = [next.motion.replace(moving(plan, project.options.firstPerson), MOVES.still), 'still'];
+    if (has('frame') && plan && plan.camera !== 'still') [next.motion, plan.camera] = [standStill(next.motion), 'still'];
     if (note && !again) next.motion = await change(next.motion, note, 'movement');
   }
   const how = howToSay(scene, { mistakes, choices, note }, steps);
@@ -253,7 +267,10 @@ export async function putRight(project, scene, said, { change, plan: planAgain =
   if (has('words')) next.edit.words = choices.words ?? 'higher';
   if (has('cut')) next.edit.cut = Math.max(-3, Math.min(3, (next.edit.cut ?? 0) + (choices.cut === 'longer' ? 1 : -1)));
   if (!Object.keys(next.edit).length) delete next.edit;
-  return { cause, steps, words: Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)) };
+  return {
+    cause, steps, words: Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined)),
+    ...((right || cause.same || cause.drawn) && { touch: { ...(right ? { order: right.order } : cause.drawn ? { spots: said.spots, instead: said.instead } : { same: true, note }), file: currentPicture(project, scene).file } }),
+  };
 }
 // What is wrong, for the writer who plans the scene again.
 const WRONG = {
@@ -298,10 +315,13 @@ function measured(project, scene, i) {
   if (!seen) return null;
   if (seen.failed) return [...checks, 'This clip could not be opened. Have it made again.'];
   const drawn = isDrawnHere(project.options);
-  const found = clipProblems(seen, { seconds: drawn ? 0 : scene.durationSec, drawn });
+  const found = clipProblems(seen, { seconds: drawn ? 0 : scene.durationSec, drawn, turns: knownOf(project, scene)?.turns });
   const before = project.scenes[i - 1];
   const other = before && !drawn && clipOf(project, before)?.seen;
   if (other?.ends && scene.plan && before.plan?.place === scene.plan.place && farApart(other, seen)) found.push({ what: 'colourJump', scene: i + 1 });
+  const ran = scene.plan && !drawn && ranAway(clip.smooth?.closer, scene.plan, project.options.firstPerson);
+  if (ran) found.push(ran);
+  if (scene.plan && !drawn && inJerks(clip.smooth?.pace)) found.push({ what: 'jerks' });
   // The video model shows many pictures twice. The ones that are missing are drawn right after filming, see src/smooth.js, if that works here.
   if (clip.smooth?.repeated > 3 && !clip.smooth.drawn) checks.push('The movement stutters, because it could not be made smooth on this computer.');
   const { guide, followed } = clip;
@@ -314,9 +334,14 @@ function lookClosely(project, scene, i) {
   if (!plan) return ownClosely(project, scene);
   const before = project.scenes[i - 1]?.plan;
   const moves = !!clipOf(project, scene); // a painted picture shows only how the scene begins
+  // The picture model can't count. A number that only the line names counts when the picture shows these things.
+  const inPicture = [...plan.who, plan.start, ...plan.things.map((t) => t.what)].join('. ');
+  const [many, told] = [countedIn(inPicture), countedIn(scene.narration)];
+  const count = many ?? (told && shared(told.split(' ').at(-1), inPicture).length ? told : null);
   return [
     plan.who.length ? `${onceEach(plan.who).replace(/\.$/, '')}, and nobody else.` : 'Nobody is in it.',
     ...plan.things.slice(0, 2).map((t) => `${sentence(t.what).replace(/\.$/, '')}: ${t.where}.`),
+    count && `Count them: ${count}. The picture AI often paints one too many or too few.`,
     moves && plan.end && `At the end: ${plan.end.replace(/[.]*$/, '.')}`,
     before && before.place === plan.place && before.end && `It goes on from: ${before.end.replace(/[.]*$/, '.')}`,
     ...(moves ? risksOf(plan.action) : []).slice(0, 1).map((why) => `Look twice, because ${why}.`),
@@ -345,8 +370,17 @@ function likeWhat(project, scene, url) {
     ...(star ? [{ name: 'Your star', kind: 'character', url: url(star.file) }] : []),
     ...own.filter((u) => u.pictures?.length && u.type !== 'style').map((u) => ({ name: u.name, kind: u.type, url: url(u.pictures[0]) })),
     ...(project.assets ?? []).filter((a) => ['character', 'place'].includes(a.kind) && text.includes(a.name.toLowerCase()) && (a.made?.file || (a.file && !a.person)))
-      .map((a) => ({ id: a.id, name: a.name, kind: a.kind, url: url(a.made?.file ?? a.file), ...(a.written && { written: true }) })),
+      .map((a) => ({
+        id: a.id, name: a.name, kind: a.kind, url: url(a.made?.file ?? a.file), ...(a.written && { written: true }),
+        ...(cleanPicture(a, project.options) && { change: true }), earlier: earlierLooks(a, project.options).map((e) => url(e.file)),
+      })),
   ].slice(0, 4);
+}
+
+// The picture that a scene had until something changed. It is still in the finished video, so the row of all scenes goes on showing it.
+function lastPicture(project, scene) {
+  const { pictures = [], picture } = project.media?.[scene.id] ?? {};
+  return (pictures.find((v) => v.file === picture) ?? pictures.at(-1))?.file ?? null;
 }
 
 // Everything the page shows in the review.
@@ -372,9 +406,9 @@ export function describeReview(project) {
     const cause = state === 'wrong' && !steps && !isStuck(said) ? causeOf(project, scene, said) : null;
     const clip = clipOf(project, scene);
     return {
-      id: scene.id, state, made: isMade, ...(changed && { changed }), picture: url(files.picture), clip: url(files.clip), moments: url(clip?.seen?.moments), seconds: clip?.seen?.seconds ?? null,
+      id: scene.id, state, made: isMade, ...(changed && { changed }), picture: url(files.picture), ...(!files.picture && lastPicture(project, scene) && { was: url(lastPicture(project, scene)) }), clip: url(files.clip), moments: url(clip?.seen?.moments), seconds: clip?.seen?.seconds ?? null,
       voice: isFilm(project.options) ? null : url(currentSpeech(project, scene)?.file), ...(isHushed(project, scene) && { hushed: true }), heard: soundsInWords(soundOf(project, scene)?.play ?? []), film: inFilm(scene, files), can: canBeWrong(project, scene),
-      ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0, ...(said.by && { by: said.by }) }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }), ...(twinOf(project, scene) && { twin: showsTwin(project, scene) ? 'is' : 'can' }),
+      ...(canTouch(project, scene) && { draw: true }), ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0, ...(said.by && { by: said.by }), ...(said.spots && { over: said.instead ?? '', ...(state === 'wrong' && !steps && { spots: said.spots }) }) }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }), ...(twinOf(project, scene) && { twin: showsTwin(project, scene) ? 'is' : 'can' }),
       ...(cause && { cause: { step: cause.step, why: cause.why } }),
       before: state === 'again' && before ? { picture: url(before.picture), clip: url(before.clip), voice: url(before.speech?.file), words: before.scene.narration } : null,
       measured: measured(project, scene, i), close: lookClosely(project, scene, i), hints: isForEyes(project) ? hintsOf(project, scene) : null, ...(isForEyes(project) && { looked: { ...lookedAt(project, scene), left: left.has(scene.id) } }), like: likeWhat(project, scene, url),

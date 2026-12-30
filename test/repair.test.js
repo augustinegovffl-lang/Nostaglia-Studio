@@ -13,6 +13,7 @@ const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const { getProject, saveProject } = await import('../src/storage.js');
 const { byHand, causeOf, hardFaults, heardIn, isStuck, stepsOf } = await import('../src/repair.js');
+const { describeReview } = await import('../src/review.js');
 const { TRIES } = await import('../src/tries.js');
 const { sanitizeOptions } = await import('../src/storyboard.js');
 const server = createServer().listen(0, '127.0.0.1');
@@ -39,6 +40,14 @@ const film = (plans, { looks = LOOKS, review = {} } = {}) => ({
   scenes: plans.map((p, i) => ({ id: `s${i}`, visual: `${p.start} Only Otto is in the picture. The place is the hill.`, motion: p.action, narration: 'Otto wants to win.', durationSec: 5, plan: p })), review,
 });
 const why = (project, said, i = 0) => causeOf(project, project.scenes[i], said);
+
+test('whoever looks at a picture is told what to count in it', () => {
+  const close = (p, narration = 'Otto wants to win.') => { const made = film([plan(p)]); made.scenes[0].narration = narration; return describeReview(made).scenes[0].close.filter((c) => /Count/.test(c)); };
+  assert.deepEqual(close({ things: [{ what: 'three white posts', where: 'beside the path' }] }), ['Count them: three white posts. The picture AI often paints one too many or too few.']);
+  // A number that only the line says counts when these things are in the picture.
+  assert.equal(close({ things: [{ what: 'white posts', where: 'beside the path' }] }, 'Otto has to pass four posts.')[0], 'Count them: four posts. The picture AI often paints one too many or too few.');
+  assert.deepEqual([close({}, 'Otto has to pass four posts.'), close({}, 'Otto tried it eleven times.')], [[], []]);
+});
 
 test('the reason follows from what is wrong, and from when it goes wrong', () => {
   const p = film([plan(), plan({ size: 'close' })]);
@@ -239,4 +248,23 @@ test('the same mistake in two scenes draws the character again once, for both of
   const [then] = getProject(id).assets.filter((a) => a.name === 'Otto');
   assert.notEqual(then.made.file, otto.made.file);
   assert.ok(fs.existsSync(path.join(dir, 'data', 'projects', id, 'media', then.made.file)));
+});
+
+// Told "The camera slowly moves closer", the video AI came more than twice as close. Now the edit makes this move, see production/camera.js.
+test('a scene from before the edit made the small camera move is told that the camera stands still, with its next clip', async () => {
+  const now = getProject(id);
+  Object.assign(now.scenes[1], { motion: 'Otto looks up. The camera slowly moves closer. A soft wind.' });
+  now.scenes[1].plan.camera = 'push in';
+  Object.assign(now.scenes[0], { motion: 'The camera races up into the sky.' });
+  now.scenes[0].plan.camera = 'push in';
+  saveProject(now);
+  comfy.log.length = 0;
+  await does(id, { kind: 'clip', sceneId: scenes[1] });
+  assert.deepEqual(jobs(), ['clip']);
+  const asked = JSON.stringify(comfy.log[0]);
+  assert.match(asked, /Otto looks up\. The camera stands still\. A soft wind\./);
+  assert.doesNotMatch(asked, /slowly moves closer/);
+  assert.equal(getProject(id).scenes[1].motion, 'Otto looks up. The camera stands still. A soft wind.');
+  await does(id, { kind: 'clip', sceneId: scenes[0] });
+  assert.equal(getProject(id).scenes[0].motion, 'The camera races up into the sky.', 'what somebody wrote themselves stays');
 });

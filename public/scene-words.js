@@ -62,6 +62,8 @@ export const CAMERAS = {
   lean: { label: 'You lean in', clip: 'The camera is the eyes of somebody who leans in slowly, until the face fills more of the picture.', sway: 'stand', says: /\bI (slowly )?lean\b/i },
   look: { label: 'You look around', clip: 'The camera is the eyes of somebody who looks slowly to one side, takes in the place, and then looks back.', sway: 'stand', says: /\bI (slowly )?look (a)?round\b/i },
   up: { label: 'You look up', clip: 'The camera is the eyes of somebody who slowly raises the head, from low in front of them up to the character\'s face.', sway: 'stand', says: /\bI (slowly )?(look|raise my (head|eyes)) up\b/i },
+  seat: { label: 'You sit in your car', clip: 'The camera is the eyes of somebody who sits in a parked car and looks out of its open side window: a gentle natural sway from breathing, with tiny unplanned corrections of the head.', sway: 'stand', shown: true },
+  out: { label: 'You get out of your car', clip: 'The camera is the eyes of somebody who gets out of a car, in one movement: it looks down at the inside of the door, moves out through the open door, sees the ground outside, rises to the height of a standing person and looks up again.', sway: 'walk', shown: true },
   over: { label: 'You look over to the other side', clip: 'The camera is the eyes of somebody who slowly turns the head from one side to the other, and stays there.', sway: 'stand', shown: true },
   follow: { label: 'You follow them with your eyes', clip: 'The camera is the eyes of somebody who turns the head to keep the character in the middle of the view.', sway: 'stand', says: /\bI (follow|watch)\b/i },
 };

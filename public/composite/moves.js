@@ -161,6 +161,7 @@ export const CAMERAS = {
   turn: 'You look from one side to the other',
   own: 'My own way',
   film: 'Goes along with the camera of your film',
+  led: 'Moves as somebody did in a reference video',
 };
 export const STEP = 0.72; // metres that one step of the viewer takes
 // shown: only for a film that is followed: which of its pictures is shown, and in parts of one how far before or after it.

@@ -5,12 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measure } from '../checks.js';
+import { isFilmed } from '../composite/follow.js';
+import { knownOf } from '../expected.js';
 import { output, quiet } from '../film.js';
 import { narratorPython } from '../local.js';
 import { currentClip, currentPicture, currentSpeech, hasWords, isStill } from '../media.js';
 import { directionOf } from '../modes.js';
 import { inOneTake } from '../one-take.js';
 import { canListen, hear } from '../own.js';
+import { movesInTheEdit } from '../production/camera.js';
 import { continuity } from '../production/index.js';
 import { modeIn } from '../record.js';
 import * as store from '../storage.js';
@@ -75,9 +78,12 @@ export function plannedFor(project, film) {
       const shown = isStill(project, s) ? picture : clip ?? picture;
       return {
         id: s.id, n: project.scenes.indexOf(s) + 1, from: at.get(s.id), to: scenes[i + 1] ? at.get(scenes[i + 1].id) : film.durationSec, line: s.narration.trim(), still: isStill(project, s), plan: s.plan ?? null,
+        ...(shown && shown === clip && movesInTheEdit(s.plan ?? {}, s.motion) && { edited: true }), // the app came closer itself, over a clip whose camera stood still
         file: shown?.file ?? null, seen: shown?.seen ?? null, eyes: shown?.eyes ?? null, sight: shown?.sight ?? null, ...(shown !== picture && (picture?.eyes || picture?.sight) && { began: { hints: [], ...picture.eyes, sight: picture.sight ?? null } }), spoken: currentSpeech(project, s)?.seconds ?? null, review: project.review?.[s.id] ?? null,
+        // How the light changes in it because the camera looks somewhere else, see src/animate/knows.js.
+        ...(clip && { turns: knownOf(project, s)?.turns }),
         // What the page measured in the 3D scene while it drew this scene, see stage.js. A clip from before that has none.
-        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project) }),
+        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project), filmBehind: isFilmed(project.kit?.[s.composite?.background?.asset]) }),
       };
     }),
   };

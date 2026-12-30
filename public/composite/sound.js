@@ -10,6 +10,7 @@
 //          of the viewer. to: when one that goes on and on ends
 // thing.sound: false when what drives or has a sound in its own film stays silent, true when its engine also runs while it only stands there
 import { clamp, eyesAt, goingAt, mix, RAD, seenAt, soft, STEP } from './moves.js';
+import { clothesOf, STEPS, underFoot } from './own-sounds.js';
 import { eyesOf, isYou, whereOf, youOf } from './you.js';
 
 // loops: [recording, how much louder or quieter in dB]. Each place comes out about as loud as the others.
@@ -31,8 +32,8 @@ export const PLACES = {
   people: { label: 'Many people in a room', loops: [['murmur', -8]] },
   none: { label: 'Nothing', loops: [] },
 };
-// soft: what is above that many Hz gets quieter. The steps were recorded on small stones, and in grass there is no such crunch.
-export const GROUNDS = { grass: { label: 'On grass or earth', soft: 1600 }, stones: { label: 'On small stones', soft: null }, none: { label: 'Not heard' } };
+// What each of them sounds like is in own-sounds.js. In the grass the steps still sound like earth where the place says that a road is.
+export const GROUNDS = { grass: { label: 'On grass, and on earth where a road is' }, stones: { label: 'On small stones' }, none: { label: 'Not heard' } };
 
 // The place that fits a word for it, and otherwise the wind, which is never wrong outdoors.
 const WORDS = [
@@ -47,8 +48,8 @@ export const placeFor = (words) => WORDS.find(([what]) => what.test(words ?? '')
 
 // The recordings in groups, to choose one. What stands in none of them comes last.
 export const GROUPS = Object.entries({
-  'Cars and machines': 'starter engine-start engine car-horn car-pass car-alarm car-hit car-handle car-door-open car-door-stop motorbike tractor bus-stop bus-pass air-brake siren train plane vacuum sewing hammer saw',
-  'Cans, metal and glass': 'can-handle can-touch slosh-1 slosh-2 slosh-3 pour metal-smash keys coins clink dishes glass-1 glass-2 glass-3 slide-glass bonk-1 bonk-2 bonk-3',
+  'Cars and machines': 'starter engine-start engine car-horn car-pass car-alarm car-hit car-handle car-door-open car-door-stop belt-off motorbike tractor bus-stop bus-pass air-brake siren train plane vacuum sewing hammer saw',
+  'Cans, metal and glass': 'can-handle can-touch slosh-1 slosh-2 slosh-3 canister-1 canister-2 pour fuel-flap cap-off fuel-in fuel-out cap-on metal-smash keys coins clink dishes glass-1 glass-2 glass-3 slide-glass bonk-1 bonk-2 bonk-3',
   'Doors and the house': 'door-open door-slam creak-door creak-wood drawer knock knock-one knock-two knock-three switch lights-on phone clock typewriter typing paper rip-1 rip-2 pencil-1 pencil-2 zipper camera scrape scrub tap drip toilet frying cash-register',
   People: 'sigh sigh-man sigh-woman gasp-man gasp-girl laugh-man laugh-woman laugh-kid kids-laugh kids-woah cough cough-woman breath snore gulp baby scream-1 scream-2 claps applause crowd-cheer crowd-gasp murmur kids-play playground',
   Steps: 'steps-dirt steps-leaves steps-street steps-wood steps-stairs steps-snow',
@@ -132,8 +133,11 @@ export function soundsOf(plan, { words = '' } = {}) {
   const vary = (n, much) => ((((n + 3) * 7919) % 101) / 50 - 1) * much;
   const mine = isYou(plan) ? youOf(plan).steps.filter((x) => x.t < plan.seconds) : stepsOf(plan.camera, plan.seconds);
   if (steps !== 'none') for (const [n, s] of mine.entries()) {
-    hits.push({ name: `step-dirt-${((n * 2) % 5) + 1}`, at: round(s.t), gain: round(vary(n, 1.5) - (s.last ? 5 : 0) + db(loud), 10), pan: s.right ? 0.12 : -0.12, pitch: round(1 + vary(n + 3, 0.04)), ...(GROUNDS[steps]?.soft && { soft: GROUNDS[steps].soft }) });
+    const { names, gain, soft: muffled } = STEPS[underFoot(plan.background?.road, steps, s)];
+    hits.push({ name: names[n % names.length], at: round(s.t), gain: round(gain + vary(n, 1.5) - (s.last ? 5 : 0) + db(loud), 10), pan: s.right ? 0.12 : -0.12, pitch: round(1 + vary(n + 3, 0.04)), ...(muffled && { soft: muffled }) });
   }
+  // Their clothes, when they get up, bend down or reach out.
+  if (isYou(plan)) for (const c of clothesOf({ back: plan.you.back, leaves: plan.you.car?.leaves })) if (c.t < plan.seconds) hits.push({ name: c.name, at: c.t, near: true, gain: round(HANDS + db(c.loud) + db(loud), 10), pan: 0 });
   const moving = [];
   for (const thing of plan.things) {
     const asset = plan.assets[thing.asset];

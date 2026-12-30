@@ -14,6 +14,7 @@ const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
 const store = await import('../src/storage.js');
 const { bestOf, strained, provedSizes, keepSizes } = await import('../src/sizes.js');
+const { endOfTest } = await import('../src/tests.js');
 const { startIn } = await import('../src/modes.js');
 const { DIRECTED } = await import('../src/ready-stories.js');
 const { asText, eyesLine, numbersOf, sizeLine } = await import('../public/tests-page.js');
@@ -122,11 +123,12 @@ test('one button makes the tests, next to the same seconds from before, and meas
       assert.equal(t.error, null, t.id);
       assert.ok(Math.abs(await secondsOf(t.before) - 8) < 0.2, `${t.id}: 8 seconds of the old one`);
       const long = await secondsOf(t.after);
-      assert.ok(long > 5.5 && long < 8.2, `${t.id}: ${long} seconds of the new one`);
+      assert.ok(long > 5.5 && long < (t.id === 'gaming' ? 8.2 : 16), `${t.id}: ${long} seconds of the new one`);
       assert.ok(t.took >= 0 && t.at && t.verdict === null, 'nobody has said yet whether it is good');
       assert.ok(Array.isArray(t.problems));
     }
     assert.deepEqual([first.width, first.height], [1080, 1920]);
+    assert.ok(Math.abs(await secondsOf(first.after) - store.getProject(first.project).exports[0].durationSec) < 0.2, 'the whole film of the first three scenes, and not half a sentence');
     const story = store.getProject(first.project);
     assert.deepEqual(story.scenes.map((s) => s.narration), Object.values(DIRECTED)[0].slice(0, 3).map(([line]) => line));
     assert.deepEqual(second.tries, [0, 1], 'what was filmed before the test is not one of its tries');
@@ -167,6 +169,29 @@ test('the third test waits for somebody to look at the second or to want only th
   assert.equal(p.story.shape, 'three');
   assert.equal(comfy.log.slice(from).filter((g) => Object.values(g).some((n) => n.inputs.num_frames)).length, 3);
   assert.equal(store.getProject(cat.id).exports.length, 1);
+  assert.ok(Math.abs(await secondsOf(third.after) - p.exports[0].durationSec) < 0.2, 'nobody can judge a joke that is cut off');
+
+  // An update that tells the story better: the test is out of date and made anew, next to what somebody saw last. The video of last time stays.
+  const file = path.join(store.dataDir(), 'tests.json');
+  const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal((await call('GET', '/api/tests')).body.tests[2].old, false);
+  fs.writeFileSync(file, JSON.stringify({ ...all, cartoon: { ...all.cartoon, told: 'as it was before', telling: 'as it was before', verdict: 'better' } }));
+  assert.equal((await call('GET', '/api/tests')).body.tests[2].old, false, 'whoever liked it is not asked again');
+  fs.writeFileSync(file, JSON.stringify({ ...all, cartoon: { ...all.cartoon, told: 'as it was before', telling: 'as it was before' } }));
+  assert.equal((await call('GET', '/api/tests')).body.tests[2].old, true);
+  assert.equal((await call('POST', '/api/tests', { what: 'start', only: 'cartoon' })).status, 200);
+  const { tests: [, , anew] } = await until((now) => !now.running, 'the cartoon test once more');
+  assert.deepEqual([anew.error, anew.old, anew.again], [null, false, true]);
+  assert.notEqual(anew.project, third.project);
+  assert.equal(store.getProject(third.project).exports.length, 1);
+  assert.match(anew.before, /cartoon-last\.mp4$/);
+});
+
+test('a test ends with a scene, as near to 8 seconds as there is one', () => {
+  assert.equal(endOfTest([2.1, 6.3, 9.4, 15]), 9.4);
+  assert.equal(endOfTest([2.1, 7.2, 9.4]), 7.2);
+  assert.equal(endOfTest([3, 14]), 8, 'none of its scenes ends near them');
+  assert.equal(endOfTest([]), 8, 'an old film doesn\'t say when its scenes end');
 });
 
 test('Gemma looks at the oldest video about the cat, which has no plan, and what it notices decides nothing', async () => {

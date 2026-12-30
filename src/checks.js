@@ -97,7 +97,24 @@ export async function measure(file, { cuts = [] } = {}) {
   };
 }
 
+// The light and the colours of a single picture, in the numbers that measure() has for the beginning and the end of a clip: { light, u, v }.
+export async function tonesOf(file) {
+  const { out } = await say(['-hide_banner', '-nostats', '-i', file, '-frames:v', '1', '-vf', `scale=${WIDE}:-2:out_color_matrix=bt709:out_range=tv,format=yuv420p,signalstats,metadata=mode=print:file=-`, '-f', 'null', '-']);
+  const [{ light, u, v }] = framesIn(out);
+  return { light, u, v };
+}
+
 // ---------- What is wrong with it ----------
+// Whether the light or the colours of a clip run away from its beginning to its end. turns: how much they change by themselves, because the camera looks
+// somewhere else: { light, u, v }. A clip may do as much of that as it likes.
+const TURNS = { light: 25, colour: 5 };
+export function runsAway({ drift, starts, ends }, turns = null) {
+  if (!turns || !starts || !ends) return drift.colour > TURNS.colour || Math.abs(drift.light) > TURNS.light;
+  const [light, u, v] = ['light', 'u', 'v'].map((key) => ends[key] - starts[key]);
+  const long = turns.u ** 2 + turns.v ** 2;
+  const share = long ? Math.min(1, Math.max(0, (u * turns.u + v * turns.v) / long)) : 0;
+  return Math.hypot(u - share * turns.u, v - share * turns.v) > TURNS.colour || light > Math.max(0, turns.light) + TURNS.light || light < Math.min(0, turns.light) - TURNS.light;
+}
 // A strong flash looks like a sudden cut to FFmpeg. After a cut the new picture stays, after a flash the old one is back.
 const noFlash = (seen) => seen.jumps.filter((at) => !seen.flashes.some((f) => Math.abs(f - at) < 0.15));
 // Light that comes and goes three times within a second. That is no camera and no lightning any more, and it hurts to look at.
@@ -106,7 +123,8 @@ export const flickers = (flashes) => flashes.filter((at) => flashes.filter((b) =
 //   seconds   how long it should be
 //   moves     whether something is supposed to move
 //   drawn     a clip that the page drew. It may cut inside, nothing in it runs away, and it flashes once when a photo is taken.
-export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } = {}) {
+//   turns     how much its light and its colours are supposed to change, see runsAway
+export function clipProblems(seen, { seconds = 0, moves = true, drawn = false, turns = null } = {}) {
   const found = [
     ...seen.dark.map((p) => ({ what: 'dark', ...p })),
     ...seen.frozen.filter(() => moves).map((p) => ({ what: 'frozen', ...p })),
@@ -114,7 +132,7 @@ export function clipProblems(seen, { seconds = 0, moves = true, drawn = false } 
     ...(drawn ? flickers(seen.flashes) : seen.flashes).map((at) => ({ what: 'flash', at })),
   ];
   if (moves && !seen.frozen.length && seen.moves < 0.35) found.push({ what: 'still' });
-  if (!drawn && (seen.drift.colour > 5 || Math.abs(seen.drift.light) > 25)) found.push({ what: 'colours' });
+  if (!drawn && runsAway(seen, turns)) found.push({ what: 'colours' });
   if (seen.seconds < seconds - 0.3) found.push({ what: 'short', is: seen.seconds, should: seconds });
   return found;
 }

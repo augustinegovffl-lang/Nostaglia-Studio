@@ -6,6 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
+import { content, root, unnamed, whatIs, wordsIn } from './production/words.js';
 import { READY_PLANS, readyPlan, readyWriter } from './production/ready.js';
 import { bestOf, checkListener, listenerPrompt, readListener } from './production/screenwriter.js';
 import { READY, readyScenes } from './ready-stories.js';
@@ -304,16 +305,75 @@ export const changeMotion = (motion, wish, onStop) => workIn(motion, wish, {
 });
 // The same for a picture. The remark says what is wrong ("he has two tails"), and the picture model has to read what is right ("he has
 // one long tail").
-export const changePicture = (visual, remark, onStop) => workIn(visual, remark, {
-  key: 'picture', most: 420, onStop,
+export const changePicture = (visual, remark, onStop, free) => workIn(visual, remark, {
+  key: 'picture', most: 420, onStop, free,
   system: 'You correct the description of one picture. Somebody looked at the picture and says what is wrong with it. Change the description so that this can not happen again. Write what is right instead of what was wrong: "he has two tails" becomes "he has exactly one tail". Never write what is not there. Keep every other sentence of the description word for word, with all names. Answer with JSON only: {"picture": "..."}',
 });
-async function workIn(text, wish, { key, system, most, onStop = () => {} }) {
-  const plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${text}`.trim();
+// The words for how somebody or a place looks, with a wish worked in. They stand in every picture that shows them, and what somebody is comes
+// first in them. When the free writer isn't there, or answers with somebody else, the wish is said at the end.
+export const addLooks = (looks, more) => `${looks.trim().replace(/[.!]+$/, '')}, ${more.trim().replace(/[.!]+$/, '')}${/\.\s*$/.test(looks) ? '.' : ''}`;
+export async function changeLooks(looks, wish, onStop, free) {
+  const plain = addLooks(looks, wish);
+  const made = await workIn(looks, wish, {
+    key: 'looks', most: 160, onStop, free, plain,
+    system: 'You correct the short description of how somebody or a place looks. Somebody says what should be different. Change only that, and keep every other word. Write what is there, never what is not there: for "a small brown dog with a red scarf and a long tail", "no scarf" gives "a small brown dog with a long tail", and "the scarf should be blue" gives "a small brown dog with a blue scarf and a long tail". Keep it as short as it is, without a full sentence. Answer with JSON only: {"looks": "..."}',
+  });
+  const [was, is] = [looks, made].map((t) => root(wordsIn(whatIs(t)).at(-1) ?? ''));
+  const [begins, begun] = [looks, made].map((t) => /^(an?|the) /i.test(t.trim())); // "He has light stubble" says nothing about who he is
+  return made.length <= 300 && made.length > looks.length / 3 && begins === begun && (was === is || content(wish).has(is)) ? made : plain;
+}
+// How the one thing that somebody means in a picture looks when it is right, as an order for the picture model, which leaves everything else
+// as it is: { order, visual }, visual with the same in the description of the scene. Null when the free writer can't say it.
+// who: everybody in it, see whoIsIn in assets.js. change: how the description is changed.
+export const oneThing = (visual, remark, who = [], onStop = () => {}, change = changePicture) => withWriter(onStop, async (free) => {
+  const order = free.there ? readOrder(await free.ask(orderPrompt(visual, remark, who))) : null;
+  if (!order || takesAway(order, `${unnamed(visual, who)} ${who.map((w) => w.looks).join(' ')}`, unnamed(remark, who))) return null;
+  return { order: unnamed(order, who), visual: await change(visual, remark, onStop, free) };
+}).catch(() => null);
+export const orderPrompt = (visual, remark, who = []) => ({
+  max_tokens: 70, temp: 0.2,
+  system: `A painter can change one thing in a finished picture and leaves everything else as it is. Somebody looked at the picture and says what is wrong with it. You write the order for the painter.
+
+- Say how it looks when it is right, never what is wrong and never how it was before: the painter paints everything that you name.
+- When something should not be there, begin with "Remove", say where it is, and say what is seen in its place. What the description names belongs there, so never remove that, unless the remark names it too.
+- About a part of a body, say how many there are, where they are and how they end.
+- Say exactly who or what it is, and where in the picture. Only this one thing, in one or two short sentences.
+
+For a picture of a brown dog with a red scarf on a bench in a park:
+Remark: "he has two tails"
+Order: The dog has exactly one tail, short and brown.
+Remark: "whats that thing on the left"
+Order: Remove the object at the left edge of the picture. The grass of the park goes on there.
+Remark: "something weird on his head"
+Order: The dog's head is covered with smooth brown fur, and nothing else is on it.
+Remark: "his paw is a mess"
+Order: The dog's front paw is a clean brown paw with four round toes.
+Remark: "legs look weird"
+Order: The dog sits on the edge of the bench, and its two short brown hind legs hang down side by side, each with one paw at its end.
+Remark: "scarf should be blue"
+Order: The dog wears a blue scarf.
+Remark: "can the bench be green"
+Order: The bench is green.`,
+  user: `The picture: ${unnamed(visual, who)}${who.map((w) => ` The ${w.is} is ${w.looks}.`).join('')}\nRemark: "${unnamed(remark, who)}"\nOrder:`,
+});
+// "There is something weird on his hand" once came back as "Remove the hay fork", and the scene is about a farmer with a hay fork. What
+// belongs to a scene is only taken out of its picture when the remark names it.
+export function takesAway(order, scene, remark) {
+  const what = /^remove (.+?)(?=[.,;]| (?:from|at|in|on|of|under|over|above|behind|beside|next|near|between|that|which|who|leaning|standing|lying|hanging|held|with)\b|$)/i.exec(order)?.[1];
+  const thing = what && root(wordsIn(what).at(-1) ?? '');
+  return Boolean(thing) && content(scene).has(thing) && !content(remark).has(thing);
+}
+export function readOrder(answer) {
+  const order = String(answer ?? '').split('\n').map((l) => l.replace(/^\s*(?:order\s*:)?\s*/i, '').replace(/^["“](.*)["”]$/, '$1').trim()).find(Boolean) ?? '';
+  const words = order.split(/\s+/).filter(Boolean).length;
+  return words >= 3 && words <= 60 && !/[{}[\]]/.test(order) ? order : null;
+}
+async function workIn(text, wish, { key, system, most, onStop = () => {}, free, plain = `${wish.trim().replace(/[^.!?]$/, '$&.')} ${text}`.trim() }) {
   if (!text.trim()) return plain;
   try {
     const user = `The description:\n${text}\n\nThe ${key === 'motion' ? 'wish' : 'remark'}:\n${wish}`;
-    const answer = await withWriter(onStop, (free) => free.ask({ system, user, max_tokens: most }));
+    const ask = (writer) => writer.ask({ system, user, max_tokens: most });
+    const answer = await (free ? ask(free) : withWriter(onStop, ask));
     const made = readJson(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1))?.[key];
     return typeof made === 'string' && made.trim() ? made.trim() : plain;
   } catch {

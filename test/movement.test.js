@@ -9,6 +9,10 @@ import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools, ffmpeg } from './fake-ai.js';
 
 const dir = sandbox();
+// A browser without a window draws the scenes, where there is one.
+const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
+if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
+process.env.NOSTALGIA_SCENES = '180x320x24x1';
 fakeTools(dir, '{}');
 const local = process.env.NOSTALGIA_LOCAL_DIR;
 const PYTHON = process.env.NOSTALGIA_TEST_PYTHON || 'python3';
@@ -24,7 +28,9 @@ const { createServer } = await import('../server.js');
 const motions = await import('../src/motions.js');
 const { LIBRARY } = await import('../src/motion-library.js');
 const { ADDONS, addonFile } = await import('../src/encounter/addons.js');
-const { eyesOf, FRAMES, filmWords, START_WORDS } = await import('../src/motion-test.js');
+const { eyesOf, FRAMES, filmWords } = await import('../src/motion-test.js');
+const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { eyesOf: eyesFrom, youOf } = await import('../public/composite/you.js');
 const { keepWorked, workedFor } = await import('../src/motions-worked.js');
 const { sanitizeScenes, clipKey, clipPrompt } = await import('../src/storyboard.js');
 const { whyNotGuide } = await import('../src/guide.js');
@@ -104,16 +110,43 @@ test('A film is only called followed when it moves like the reference', () => {
   assert.equal(motions.compareWays(want, { frames: FRAMES, cuts: [], way: null }).score, null, 'what can\'t be measured gets no number');
 });
 
+test('The own body goes along with a measured way, and the feet stay where they stand', () => {
+  const eyes = eyesOf();
+  const plan = planOf({ id: 'x' }, cleanScene({ seconds: FRAMES / 24, view: { horizon: 0.405, eye: 1.6, fov: 76 }, camera: { kind: 'led', eyes } }));
+  const me = youOf(plan);
+  let before = null;
+  for (let i = 0; i < FRAMES; i += 1) {
+    const t = i / 24;
+    const seen = eyesFrom(plan, t);
+    assert.ok(Math.abs(seen.x - eyes[i][0]) < 1e-3 && Math.abs(seen.y - eyes[i][1]) < 1e-3 && Math.abs(seen.z - eyes[i][2]) < 1e-3 && Math.abs(seen.yaw - eyes[i][3]) < 1e-3, 'the eyes are where they were measured');
+    const { walk } = me.body(t);
+    for (const k of ['right', 'left']) {
+      assert.ok(Math.hypot(walk[k].x - walk.x, walk[k].z - walk.z) < 0.75, `${k} foot at ${t.toFixed(2)}: a leg is not longer than that`);
+      if (before?.[k].down && walk[k].down) assert.ok(Math.hypot(walk[k].x - before[k].x, walk[k].z - before[k].z) < 0.03, `${k} foot slides at ${t.toFixed(2)}`);
+    }
+    before = walk;
+  }
+  assert.ok(me.steps.length >= 4);
+  assert.equal(cleanScene({ camera: { kind: 'led' } }).camera.kind, 'still', 'no way, no movement');
+});
+
 test('The three versions get the same words, and nobody else\'s character is in them', () => {
   for (const i of [0, 1]) {
     assert.equal(filmWords('a', i), filmWords('b', i));
     assert.equal(filmWords('c', i), `3DREAL. Make it photorealistic. ${filmWords('a', i)}`);
   }
-  assert.doesNotMatch(START_WORDS + filmWords('c', 0) + filmWords('c', 1), /fire|water|lava|temple|pool|bill|jeep/i);
-  assert.ok(START_WORDS.length < 1980);
+  // Whoever is in the scene is called by what the person has written about them, and never by a name. An empty spot stays empty.
+  const cast = { vehicle: { name: 'Rusty', description: 'A grey block on four wheels' }, who: null, thing: { name: 'Tin' } };
+  for (const i of [0, 1]) {
+    assert.match(filmWords('a', i, cast), /The stranded vehicle: A grey block on four wheels\./);
+    assert.doesNotMatch(filmWords('a', i, cast), /Rusty|Tin\b|the driver/);
+    assert.match(filmWords('a', i), /no vehicle/);
+    assert.doesNotMatch(filmWords('a', i), /stranded|driver|can\b/);
+    assert.ok(filmWords('c', i, cast).length < 1980);
+  }
 });
 
-test('The same eight seconds three times, and a movement out of a video', { ...opencv, timeout: 900000 }, async (t) => {
+test('The same eight seconds three times, and a movement out of a video', { skip: opencv.skip || (!BROWSER && 'there is no browser here that could draw the scene'), timeout: 900000 }, async (t) => {
   pretend('real');
   comfy.film = (inputs, target) => {
     const frames = String(inputs.num_frames);
@@ -122,6 +155,26 @@ test('The same eight seconds three times, and a movement out of a video', { ...o
     ffmpeg(...(guide ? ['-i', guide] : ['-f', 'lavfi', '-i', `testsrc2=size=${inputs.width}x${inputs.height}:rate=24,trim=end_frame=1,loop=-1:1`]), '-frames:v', frames, '-r', '24', '-pix_fmt', 'yuv420p', target);
     return true;
   };
+  const shown = async () => { const { test: x } = (await call('GET', '/api/move')).body; return !x.running && !x.waits && x; };
+  await t.test('Nothing is filmed before somebody has said yes to the first picture', async () => {
+    assert.equal((await call('POST', '/api/move/test', { what: 'start' })).status, 409);
+    assert.equal((await call('POST', '/api/move/test', { what: 'approve' })).status, 409);
+    assert.equal((await call('POST', '/api/move/test', { what: 'prepare', uses: {} })).status, 200);
+    const said = await until(shown);
+    assert.equal(said.failed, null);
+    assert.ok(said.start && said.fresh && !said.approved && !said.originals.length);
+    assert.equal((await call('POST', '/api/move/test', { what: 'start' })).status, 409);
+    // Whoever changes the scene in the scene builder has to look again.
+    assert.equal((await call('POST', '/api/move/test', { what: 'approve' })).body.test.approved, true);
+    const { body: project } = await call('GET', `/api/projects/${said.project}`);
+    const [scene] = project.scenes;
+    assert.equal((await call('PUT', `/api/projects/${project.id}`, { scenes: [{ ...scene, composite: { ...scene.composite, light: { ...scene.composite.light, shadow: 0.9 } } }] })).status, 200);
+    const later = await until(shown);
+    assert.ok(!later.fresh && !later.approved);
+    await call('POST', '/api/move/test', { what: 'prepare' });
+    assert.ok((await until(shown)).fresh);
+    assert.equal((await call('POST', '/api/move/test', { what: 'approve' })).body.test.approved, true);
+  });
   await t.test('A and C are made, and B says what it needs', async () => {
     assert.equal((await call('POST', '/api/move/test', { what: 'start' })).status, 200);
     const said = await until(async () => { const { test: x } = (await call('GET', '/api/move')).body; return !x.running && !x.waits && x; });
@@ -148,7 +201,7 @@ test('The same eight seconds three times, and a movement out of a video', { ...o
     assert.equal(body.motions.find((m) => m.id === 'step-down').worked.real.liked, 1);
   });
   await t.test('Out of a video come the way of the camera and the pauses, and only numbers go on', async () => {
-    const rough = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', 'test.json'))).guides.rough);
+    const rough = path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', JSON.parse(fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'motion-test', 'roadside.json'))).guides.rough);
     const { status, body } = await call('POST', '/api/move/motions?name=Leaves', fs.readFileSync(rough), 'video/mp4');
     assert.equal(status, 200, body.error);
     assert.equal(body.name, 'Leaves');
