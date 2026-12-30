@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { cleanJoined } from '../public/composite/aboard.js';
+import { cleanJoined, pictureIn, shownOf, touchedUp, twoIn } from '../public/composite/aboard.js';
 import { cleanEyes } from '../public/composite/eyes.js';
 import { cutByMarks, cutFilm, cutPicture } from './cut-out.js';
 import { packFigure, readFigure } from './figures3d.js';
@@ -388,29 +388,36 @@ export function copyAsset(projectDir, profileId, id) {
 }
 // The two files that somebody in a vehicle was put together of, once more beside their picture, so that whoever sits in it can be turned towards a viewer who
 // walks up to them, see public/composite/towards.js. dir: where the picture is kept. Gives { who, in }, each { file, width, height, box }, or null when one of them
-// is not in the library any more. Then everybody stays as they are in the picture.
-export function layersFor({ joined }, dir) {
-  if (!joined) return null;
+// is not in the library any more. Then everybody stays as they are in the picture. When one of them was touched up since then, it is still the picture that it was
+// made of, as long as the library has that one: only those two fit together.
+export function layersFor(both, dir) {
+  const two = both.joined && twoIn(listProfiles(), both);
+  if (!two) return null;
   const all = ['who', 'in'].map((part) => {
-    const { profile, asset: id } = joined[part];
-    const asset = listProfiles().find((p) => p.id === profile)?.assets?.find((a) => a.id === id);
-    if (asset?.kind !== 'picture' || !(asset.width > 0 && asset.height > 0)) return null;
-    const file = asset.shown ?? asset.original[0].file;
-    const from = path.join(assetDir(profile, id), file);
-    if (!fs.existsSync(from)) return null;
+    const { profile, asset } = two[part];
+    if (asset.kind !== 'picture' || !(asset.width > 0 && asset.height > 0)) return null;
+    const place = (file) => path.join(assetDir(profile.id, asset.id), file);
+    const file = [pictureIn(both, part, asset), shownOf(asset)].find((f) => f && fs.existsSync(place(f)));
+    if (!file) return null;
     const kept = `${part}-${file}`;
-    if (!fs.existsSync(path.join(dir, kept))) fs.copyFileSync(from, path.join(dir, kept), fs.constants.COPYFILE_FICLONE);
+    if (!fs.existsSync(path.join(dir, kept))) fs.copyFileSync(place(file), path.join(dir, kept), fs.constants.COPYFILE_FICLONE);
     return [part, { file: kept, width: asset.width, height: asset.height, box: asset.box ?? [0, 0, 1, 1] }];
   });
   return all.every(Boolean) ? Object.fromEntries(all) : null;
 }
 
-// The files of a video for the page, and which of them have changed in the library since they came into it.
+// The files of a video for the page, and which of them have changed in the library since they came into it (newer). touched: the names of those whose cut-out
+// was corrected there, so that the video still shows an older picture of them. Of somebody in a vehicle that can be one of the two, or both. two: what both of
+// them are called, { who, in }, as long as the library has their files.
 export function showKit(kit) {
-  const now = new Map(listProfiles().map((p) => [p.id, p]));
+  const library = listProfiles();
   return Object.fromEntries(Object.entries(kit).map(([id, asset]) => {
-    const there = now.get(asset.from?.id)?.assets?.find((a) => a.id === id);
-    return [id, { ...asset, ...(there && (there.changedAt ?? null) !== (asset.changedAt ?? null) && { newer: true }) }];
+    const home = library.find((p) => p.id === asset.from?.id);
+    const there = home?.assets?.find((a) => a.id === id);
+    const two = asset.joined && twoIn(library, asset);
+    const touched = two ? touchedUp(library, asset).map((part) => two[part].profile.name) : there?.alpha && there.cut?.file !== asset.cut?.file ? [home.name] : [];
+    const newer = touched.length > 0 || (there && (there.changedAt ?? null) !== (asset.changedAt ?? null));
+    return [id, { ...asset, ...(two && { two: { who: two.who.profile.name, in: two.in.profile.name } }), ...(newer && { newer: true }), ...(touched.length && { touched }) }];
   }));
 }
 
