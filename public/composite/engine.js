@@ -6,11 +6,12 @@
 // takes a step, the ground near the feet passes faster than the hills. Everything works in real amounts of light, and a picture that nothing is
 // put into comes out exactly as it went in.
 import * as THREE from 'three';
+import { AROUND_FRAGMENT, AROUND_VERTEX, coveredBy, PIECE, smaller, surroundings, TURNS } from './surroundings.js';
 import { eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
 import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
-import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
+import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { eyesOf, isSomebody, isYou, leansAt, takenAt, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
@@ -325,34 +326,31 @@ export async function createComposition(canvas, { width, height, clear = false }
   let figures = null; // the 3D figures, once there are any
   const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 } };
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), placeMaterial(shared));
-  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), ground.material);
-  for (const m of [ground, backdrop]) Object.assign(m, { frustumCulled: false });
-  ground.rotation.x = -Math.PI / 2;
-  ground.scale.set(FAR * 6, FAR + 2, 1);
-  ground.position.set(0, 0, -(FAR - 2) / 2);
-  backdrop.scale.set(FAR * 6, FAR * 6, 1);
-  backdrop.renderOrder = 0;
-  ground.renderOrder = 1;
-  scene.add(backdrop, ground);
-
+  // The place itself, wherever one looks: see surroundings.js.
+  const nothing = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+  nothing.needsUpdate = true;
+  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, points: { value: height }, lens: { value: V4() }, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() } };
+  const around = { mesh: null, key: null, laid: [] };
   const flat = new THREE.PlaneGeometry(1, 1);
   flat.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
   flat.setIndex([0, 2, 1, 1, 2, 3]);
   const screen = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), null);
   screen.frustumCulled = false;
   const eye = new THREE.Camera();
+  around.mesh = new THREE.Mesh(screen.geometry, new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: AROUND_VERTEX, fragmentShader: `precision highp float; ${COLOUR}${AROUND_FRAGMENT}`, uniforms: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own } }));
+  around.mesh.frustumCulled = false;
+  scene.add(around.mesh);
   const pass = (fragmentShader, uniforms, more = {}) => new THREE.ShaderMaterial({ vertexShader: SCREEN, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...more });
   const adding = pass('varying vec2 uv_; uniform sampler2D from; uniform float share; void main() { gl_FragColor = texture2D(from, uv_) * share; }', { from: { value: null }, share: { value: 1 } }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
   const showing = pass(`varying vec2 uv_; uniform sampler2D from; ${COLOUR} void main() { vec4 c = texture2D(from, uv_); float a = clamp(c.a, 0., 1.); gl_FragColor = a > 0. ? vec4(toShown(c.rgb / a) * a, a) : vec4(0.); }`, { from: { value: null } });
   // What wet ground mirrors lies on the ground, so whoever stands in front of it hides it.
-  const puddle = new THREE.Mesh(ground.geometry, new THREE.ShaderMaterial({
+  const puddle = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
     uniforms: { from: { value: null }, size: { value: V2(width, height) } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'precision highp float; uniform sampler2D from; uniform vec2 size; void main() { vec4 c = texture2D(from, gl_FragCoord.xy / size); if (c.a < .002) discard; gl_FragColor = c; }',
   }));
-  puddle.rotation.copy(ground.rotation);
-  puddle.scale.copy(ground.scale);
-  puddle.position.copy(ground.position);
+  puddle.rotation.x = -Math.PI / 2;
+  puddle.scale.set(FAR * 6, FAR + 2, 1);
+  puddle.position.set(0, 0, -(FAR - 2) / 2);
   Object.assign(puddle, { frustumCulled: false, visible: false, renderOrder: 90 });
   scene.add(puddle);
   const fill = (material, to) => { screen.material = material; renderer.setRenderTarget(to); renderer.render(screen, eye); };
@@ -378,8 +376,9 @@ export async function createComposition(canvas, { width, height, clear = false }
       } else if (b.kind === 'film') {
         next.frames = await Frames.open(b);
         next.size = [next.frames.width, next.frames.height];
-        next.picture = await next.frames.get(0);
-        next.texture = textureOf(next.picture, { wrap: THREE.MirroredRepeatWrapping });
+        const first = await next.frames.get(0);
+        next.picture = cutOut(first, [0, 0, first.width, first.height], most); // a copy: those that were shown a while ago are thrown away
+        next.texture = textureOf(first, { wrap: THREE.MirroredRepeatWrapping });
         next.at = 0;
       } else {
         next.picture = canvasOf(8, 8);
@@ -399,6 +398,48 @@ export async function createComposition(canvas, { width, height, clear = false }
   function crop(b) {
     shared.crop.value.set(...cropOf(b, back.size, width / height));
     shared.fine.value = Math.max(0, Math.log2((shared.crop.value.z * back.picture.width) / width));
+  }
+  // How the place goes on beyond the picture, and its ground from close by. It is worked out when the viewer moves for the first time, and again when
+  // somebody has changed the background or where its horizon is.
+  function lookAround() {
+    const { view } = plan;
+    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, width / height]);
+    if (key === around.key) return;
+    around.key = key;
+    for (const t of around.laid) t.dispose();
+    const at = coveredBy(view, shared.crop.value.toArray(), width / height);
+    const picture = clean.texture?.image ?? back.picture;
+    const [w, h] = [picture.width, picture.height];
+    const rows = (y, many) => { const strip = canvasOf(w, many); const pen = strip.getContext('2d', { willReadFrequently: true }); pen.drawImage(picture, 0, y, w, many, 0, 0, w, many); return pen.getImageData(0, 0, w, many).data; };
+    const s = Math.min(clamp(Math.round(80 / shared.crop.value.z), 48, 200) / w, 260 / h, 1);
+    const small = smaller(rows, w, h, Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)));
+    // Its lower part, where the ground is seen from close by, as large as it is.
+    const top = clamp(Math.floor((at.crop[1] + (at.horizon + (at.bottom - at.horizon) / 2.5) * at.crop[3]) * h), 0, h - 2);
+    const k = Math.min(1, 2400 / w);
+    const lower = () => (k === 1 ? { data: rows(top, h - top), width: w, height: h - top } : smaller((y, many) => rows(top + y, many), w, h - top, Math.round(w * k), Math.max(2, Math.round((h - top) * k))));
+    const near = plan.background.kind === 'colour' ? null : { ...lower(), x: 0, y: top * k, whole: [w * k, h * k] };
+    const { tones, ground, share, pieces, patches, way, lines, calm } = surroundings(small, near, at);
+    const half = (rgb, wide, high, alpha = null, more = {}) => {
+      const data = new Uint16Array(wide * high * 4);
+      for (let i = 0; i < wide * high; i += 1) { for (let k = 0; k < 3; k += 1) data[i * 4 + k] = THREE.DataUtils.toHalfFloat(rgb[i * 3 + k]); data[i * 4 + 3] = THREE.DataUtils.toHalfFloat(alpha?.[i] ?? 0); }
+      return Object.assign(new THREE.DataTexture(data, wide, high, THREE.RGBAFormat, THREE.HalfFloatType), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, ...more, needsUpdate: true });
+    };
+    own.tone.value = half(tones.data, small.width, small.height);
+    own.soil.value = half(ground.data, small.width, small.height, share);
+    own.patches.value = patches;
+    own.reach.value = at.reach;
+    own.grains.value.set(...[0, 1].map((i) => pieces[i]?.grains ?? 0));
+    own.way.value = Object.assign(new THREE.DataTexture(way, TURNS, 3, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true });
+    own.lines.value = half(lines.flat(), lines.length, 1);
+    own.calm.value = half(calm.data, calm.width, calm.height);
+    const [a, b] = pieces.map((p) => p && half(p.data, PIECE, PIECE, null, { wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }));
+    own.pieceA.value = a ?? nothing;
+    own.pieceB.value = b ?? nothing;
+    around.laid = [own.tone.value, own.soil.value, own.way.value, own.lines.value, own.calm.value, a, b].filter(Boolean);
+    own.lens.value.set(at.wide, at.tall, at.horizon, at.eye);
+    own.edge.value.set(at.left, at.right, at.top, at.bottom);
+    own.piece.value.set(1 / (pieces[0]?.metres ?? 1), 1 / (pieces[1]?.metres ?? 1), pieces.length, at.begin);
+    around.found = { at, pieces: pieces.map((p) => p?.spot ?? null), kinds: share ? 2 : 1, patches };
   }
   // A small copy of what is seen of it, for the light and the grain.
   function readBackground() {
@@ -634,8 +675,21 @@ export async function createComposition(canvas, { width, height, clear = false }
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
     camera.updateMatrixWorld(true);
-    backdrop.position.set(0, view.eye, -FAR);
-    ground.visible = backdrop.visible = only !== 'things';
+    around.mesh.visible = only !== 'things';
+    if (!shared.screen.value.x && around.mesh.visible) {
+      lookAround();
+      own.points.value = height;
+      own.from.value.copy(camera.position);
+      // The first moment is exactly the picture. So its lower edge gets soft only while the viewer moves away from there.
+      own.soft.value = 0.14 * ease(Math.hypot(e.x, e.y, e.z) / 0.4 + Math.hypot(e.yaw, e.pitch) / 12);
+      const { elements: m } = camera.projectionMatrix;
+      const turn = (x, y, z) => V3(x, y, z).applyQuaternion(camera.quaternion);
+      own.ahead.value.copy(turn(m[8] / m[0], m[9] / m[5], -1));
+      own.across.value.copy(turn(1 / m[0], 0, 0));
+      own.upward.value.copy(turn(0, 1 / m[5], 0));
+      own.rayX.value.copy(own.across.value).multiplyScalar(2 / width);
+      own.rayY.value.copy(own.upward.value).multiplyScalar(2 / height);
+    }
     show(back, backAt(t));
 
     // The viewer's own body first: what a hand holds is where the hand is.
@@ -711,7 +765,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = only !== 'place' && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
-      for (const o of [ground, backdrop, puddle]) o.visible = false;
+      for (const o of [around.mesh, puddle]) o.visible = false;
       const flats = [...cards.values()].flatMap((c) => [c.card, c.mirror, c.shade, c.touch]).concat([...pieces.values()].map((p) => p.mesh)).filter((m) => m.visible);
       for (const m of flats) m.visible = false;
       renderer.setRenderTarget(glass);
@@ -720,7 +774,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
       for (const m of flats) m.visible = true;
-      ground.visible = backdrop.visible = only !== 'things';
+      around.mesh.visible = only !== 'things';
       puddle.material.uniforms.from.value = glass.texture;
     });
   }
@@ -841,6 +895,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     clean.texture?.dispose();
     back.texture?.dispose();
     back.frames?.close();
+    for (const x of [...around.laid, nothing]) x.dispose();
     figures?.close();
     for (const x of [one, sum, glass]) x?.dispose();
     renderer.dispose();
@@ -853,6 +908,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     groundAt: (x, y, t = 0) => toGroundFrom(plan.view, eyesOf(plan, t), x, y, width / height),
     footAt: (id, t) => { const thing = plan.things.find((x) => x.id === id); return thing && toPictureFrom(plan.view, eyesOf(plan, t), { ...whereOf(plan, thing, t), above: 0 }, width / height); },
     figureOf: (id) => figures?.of(id) ?? null, // a 3D figure itself, with what it can do in info
+    get around() { return around.found ?? null; }, // how the place goes on beyond the picture
     guess: (view) => guessLight(back.facts.light, view),
     get horizon() { return back.facts?.horizon ?? null; },
     get size() { return back.size; },
