@@ -4,6 +4,7 @@
 // Their colours stay the ones of the file. As with the flat pictures, the place only says how bright it is, which colour the light has and how
 // much haze lies in between, so a flat character and a 3D one beside each other look as if they stood in the same light.
 import * as THREE from 'three';
+import { makeCar, THROUGH } from './car.js';
 import { facingAt, FAR, goingAt, RAD, thingAt } from './moves.js';
 
 const HIGH = 0.09; // of its height: what is closer to the ground than this darkens it
@@ -143,8 +144,9 @@ const SOFTER = `
 `;
 const SCREEN = 'varying vec2 uv_; void main() { uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
 
-// What the place does to one figure, added to whatever its own material does. own: the numbers of this one, see ownLight.
-export function dress(object, own, shared) {
+// What the place does to one figure, added to whatever its own material does. own: the numbers of this one, see ownLight. within: how the light around
+// it is when it sits in a car, see WITHIN.
+export function dress(object, own, shared, within = null) {
   const seen = new Set();
   object.traverse((o) => { for (const m of [o.material].flat().filter(Boolean)) seen.add(m); });
   for (const m of seen) {
@@ -153,7 +155,7 @@ export function dress(object, own, shared) {
     const before = m.onBeforeCompile;
     m.onBeforeCompile = (shader, r) => {
       before?.call(m, shader, r);
-      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine });
+      Object.assign(shader.uniforms, own, { cPlace: shared.place, cCrop: shared.crop, cBase: shared.base, cFine: shared.fine }, within);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 cBase;\nvarying vec4 cSeenAt;\nvarying float cHigh;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 cw = modelMatrix * vec4(transformed, 1.); cHigh = cw.y; cSeenAt = cBase * cw; }');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         uniform vec3 cAll, cAir;
@@ -187,12 +189,45 @@ export function dress(object, own, shared) {
         }
         if (cMirror > 0.) { if (cHigh > 0.) discard; float cf = cMirror * mix(1., .25, clamp(-cHigh / cTall, 0., 1.));
         ${solid ? 'gl_FragColor = vec4(gl_FragColor.rgb * cf, cf);' : 'gl_FragColor.a *= cf;'} }`);
+      if (within) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${WITHIN}`).replace('#include <lights_fragment_maps>', WITHIN_MAIN);
     };
-    m.customProgramCacheKey = () => `a figure in a scene${solid ? '' : ', one can see through'}`;
+    m.customProgramCacheKey = () => `${m.userData.kind ?? 'a figure in a scene'}${solid ? '' : ', one can see through'}${within ? ', in a car' : ''}`;
     m.envMapIntensity = m.envMapIntensity ?? 1;
     m.needsUpdate = true;
   }
 }
+// In a car the light only comes through its windows and its open door. How much of it there is in the air was worked out for a grid of points, see car.js,
+// and further out it is the light of the place again.
+const WITHIN = `
+  uniform mediump sampler3D cAirMap; // for each point of the grid the light on the six sides of a small cube, one after the other
+  uniform vec3 cAirFrom, cAirTo, cAirSize;
+  uniform mat4 cIntoCar;
+  uniform mat3 cTurnIn;
+  ${THROUGH}
+  vec3 cWorldOf(vec3 v) { return (vec4(v, 0.) * viewMatrix).xyz; }
+  vec3 cSideOf(vec2 p, float z, float side) { return texture(cAirMap, vec3(p, (z + cAirSize.z * side) / (cAirSize.z * 6.))).rgb; }
+  vec3 cAirAt(vec3 p, vec3 n) {
+    vec3 u = clamp((p - cAirFrom) / (cAirTo - cAirFrom), 0., 1.) * (cAirSize - 1.) + .5;
+    vec2 q = u.xy / cAirSize.xy;
+    return cSideOf(q, u.z, n.x > 0. ? 0. : 1.) * n.x * n.x + cSideOf(q, u.z, n.y > 0. ? 2. : 3.) * n.y * n.y + cSideOf(q, u.z, n.z > 0. ? 4. : 5.) * n.z * n.z;
+  }
+  float cHere(vec3 p) { vec3 a = min(p - cAirFrom, cAirTo - p); return smoothstep(0., .3, p.z - cAirFrom.z) * smoothstep(-.25, .05, min(a.x, a.y)); }
+`;
+const WITHIN_MAIN = `
+  #if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP )
+  {
+    vec3 cp = (cIntoCar * vec4(cameraPosition - cWorldOf(vViewPosition), 1.)).xyz;
+    float ch = cHere(cp);
+    irradiance += mix(getIBLIrradiance(geometryNormal), PI * cAirAt(cp, cTurnIn * cWorldOf(geometryNormal)), ch);
+    #if defined( RE_IndirectSpecular )
+      radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * mix(1., cThrough(cp, cTurnIn * cWorldOf(reflect(-geometryViewDir, geometryNormal)), material.roughness), ch);
+      #ifdef USE_CLEARCOAT
+        clearcoatRadiance += getIBLRadiance(geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness) * mix(1., cThrough(cp, cTurnIn * cWorldOf(reflect(-geometryViewDir, geometryClearcoatNormal)), material.clearcoatRoughness), ch);
+      #endif
+    #endif
+  }
+  #endif
+`;
 export const ownLight = () => Object.fromEntries(['cHaze', 'cGrain', 'cSeed', 'cSink', 'cAbove', 'cMirror', 'cDark'].map((k) => [k, { value: 0 }]).concat([['cTall', { value: 1 }], ['cAll', { value: new THREE.Vector3(1, 1, 1) }], ['cAir', { value: new THREE.Vector3() }]]));
 
 export function figuresIn({ renderer, scene, shared }) {
@@ -245,14 +280,24 @@ export function figuresIn({ renderer, scene, shared }) {
     here.delete(id);
   }
   function keepOnly(ids) { for (const id of [...here.keys()]) if (!ids.has(id)) drop(id); }
-  // The viewer's own body, see body.js. It stands in the same light as everybody else.
+  // The viewer's own body, see body.js. It stands in the same light as everybody else, and in a car in the light of that.
   let you = null;
   function wear(body) {
     if (you) { you.body.dispose(); for (const x of you.touch) letGo(x.touch); you = null; }
     if (!body) return;
-    you = { body, own: ownLight(), touch: [{ touch: null }, { touch: null }] };
-    dress(body.object, you.own, shared);
+    const inside = car && { cAirMap: { value: car.it.air }, cAirFrom: { value: new THREE.Vector3(...car.it.AIR.from) }, cAirTo: { value: new THREE.Vector3(...car.it.AIR.to) }, cAirSize: { value: new THREE.Vector3(...car.it.AIR.size) }, ...Object.fromEntries(['cIntoCar', 'cTurnIn', 'cPane', 'cGap', 'cWide'].map((k) => [k, car.it.shared[k]])) };
+    you = { body, own: ownLight(), touch: [{ touch: null }, { touch: null }], inside: !!inside };
+    dress(body.object, you.own, shared, inside);
     root.add(body.object);
+  }
+  // The viewer's own car, see car.js. It is there before the body is, because the body sits in its light. place: the numbers for what its mirror shows.
+  let car = null;
+  async function park(wanted, { around, colour } = {}) {
+    if (wanted === !!car) return;
+    if (car) { car.it.dispose(); car = null; return; }
+    const own = ownLight();
+    car = { it: await makeCar({ dress: (object, its) => dress(object, its, shared), own, renderer, around, colour }), own };
+    root.add(car.it.object);
   }
 
   // ---------- Light from all around ----------
@@ -261,7 +306,7 @@ export function figuresIn({ renderer, scene, shared }) {
   const around = new THREE.Scene();
   around.add(ball);
   function lightFrom(key, place, view, much) {
-    if (!(here.size || you) || key === globeKey) return;
+    if (!(here.size || you || car) || key === globeKey) return;
     globeKey = key;
     const u = ball.material.uniforms;
     u.up.value.set(...place.part(0, 0, 1, clamp(view.horizon, 0.08, 0.7)));
@@ -425,6 +470,64 @@ export function figuresIn({ renderer, scene, shared }) {
       receiver.scale.set(FAR, FAR, 1);
     }
   }
+  // The car at a moment, after everybody else has been placed. now: { at, size, mirrored, open, pull }, see carAt in you.js. Its shadow falls onto the
+  // ground and into itself, so the sun has to reach all of it.
+  // sky: says which place it is. shines: how bright it is there for everybody, see lightAt.
+  function drive(now, { plan, sunAt, sky, shines, grain, seed, only }) {
+    if (!car) return;
+    const { it, own } = car;
+    it.object.visible = !!now && only !== 'place';
+    if (!it.object.visible) return;
+    const { light } = plan;
+    const contrast = light.shadow ?? 0.5;
+    it.object.position.set(...now.at);
+    it.object.scale.set(now.mirrored ? -now.size : now.size, now.size, now.size);
+    it.lightFrom(sky, [now.at[0], now.at[1] + 0.2, now.at[2]], now.mirrored);
+    // Only a sun with hard shadows throws a patch of light into it. A soft one is in the light around it already.
+    it.set({ open: now.open, pull: now.pull, sun: smooth((0.7 - (light.blur ?? 0.5)) / 0.35), close: you ? closeBy(you.body.viewer, it, now) : [] });
+    // As bright as everybody else, but in the colours that the light really has there.
+    const warm = light.warm ?? 0;
+    own.cAll.value.set(1 + 0.35 * warm, 1 + 0.03 * warm, 1 - 0.35 * warm).multiplyScalar(0.2126 * shines.all[0] + 0.7152 * shines.all[1] + 0.0722 * shines.all[2]);
+    own.cAir.value.set(...shines.air);
+    own.cGrain.value = grain;
+    own.cSeed.value = seed;
+    it.object.traverse((o) => { if (o.isMesh) o.renderOrder = o.userData.mirrored ? 860 : 850; });
+    const area = new THREE.Box3().setFromObject(it.object);
+    if (sun.intensity > 0) { const l = (sun.shadow.camera.right - sun.shadow.camera.left) / 2; area.union(new THREE.Box3(sun.target.position.clone().subScalar(l), sun.target.position.clone().addScalar(l))); }
+    sunOver(area, { light, contrast, sunAt });
+  }
+  // What of the viewer is close to the seat and the door: hands, forearms, thighs and shoes as balls, in the space of the car, so it gets darker behind them.
+  function closeBy(viewer, it, { size }) {
+    const out = [];
+    const m = it.shared.cIntoCar.value.copy(it.object.updateMatrixWorld(true) ?? it.object.matrixWorld).copy(it.object.matrixWorld).invert();
+    const add = (p, r) => { const q = p.clone().applyMatrix4(m); out.push([q.x, q.y, q.z, (r * viewer.size) / size]); };
+    for (const side of ['right', 'left']) {
+      const hand = viewer.hands[side].object.matrix;
+      const at = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(hand);
+      const out_ = side === 'right' ? 1 : -1;
+      add(at(0, -0.055, 0), 0.036); add(at(-0.02 * out_, -0.12, 0), 0.032); add(at(0, 0.07, 0), 0.036); add(at(0, 0.17, 0), 0.044);
+      const [hip, knee] = viewer.legs[side].object.children.filter((o) => o.isBone).map((b) => new THREE.Vector3().setFromMatrixPosition(b.matrix));
+      add(hip.clone().lerp(knee, 0.4), 0.088); add(hip.clone().lerp(knee, 0.8), 0.075);
+      add(new THREE.Vector3(0, 0.05, -0.07).applyMatrix4(viewer.shoes[side].object.children.find((o) => o.isBone).matrix), 0.055);
+    }
+    return out;
+  }
+  // The sun over everything that it shines on and that throws a shadow.
+  function sunOver(area, { light, contrast, sunAt }) {
+    const middle = area.getCenter(new THREE.Vector3());
+    const large = area.getSize(new THREE.Vector3()).length() / 2;
+    sun.intensity = Math.PI * 1.7 * contrast;
+    scene.environmentIntensity = 1 - 0.42 * contrast;
+    sun.target.position.copy(middle);
+    sun.position.copy(middle).addScaledVector(sunAt, large * 3);
+    Object.assign(sun.shadow.camera, { left: -large, right: large, top: large, bottom: -large, near: large * 0.5, far: large * 3 + middle.y / Math.max(0.07, sunAt.y) + large * 4 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.radius = 1 + (light.blur ?? 0.5) * 9;
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = (large / 1024) * 1.5;
+    sun.target.updateMatrixWorld();
+    receiver.position.set(middle.x, 0.0015, middle.z);
+  }
   // Seen in wet ground or water: everybody upside down below it. Drawn by itself before the rest.
   function mirrored(list, draw) {
     const all = list.filter(({ thing, where }) => (thing.mirror ?? 0) > 0 && where.seen > 0.5 && here.has(thing.id));
@@ -460,6 +563,7 @@ export function figuresIn({ renderer, scene, shared }) {
   function close() {
     for (const id of [...here.keys()]) drop(id);
     wear(null);
+    car?.it.dispose();
     globe?.dispose();
     pmrem?.dispose();
     ball.geometry.dispose();
@@ -470,5 +574,5 @@ export function figuresIn({ renderer, scene, shared }) {
     softer.dispose();
     sun.dispose();
   }
-  return { bring, drop, keepOnly, wear, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0); }, get body() { return you?.body ?? null; }, of: (id) => here.get(id)?.figure ?? null, facing: (thing, t) => short(facingAt(thing, t)) };
+  return { bring, drop, keepOnly, wear, park, drive, lightFrom, place, mirrored, outline, close, get size() { return here.size + (you ? 1 : 0); }, get body() { return you?.body ?? null; }, get car() { return car?.it ?? null; }, get inside() { return !!you?.inside; }, of: (id) => here.get(id)?.figure ?? null, facing: (thing, t) => short(facingAt(thing, t)) };
 }

@@ -12,7 +12,7 @@ import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
-import { eyesOf, isSomebody, isYou, leansAt, takenAt, whereOf, youOf } from './you.js';
+import { carAt, eyesOf, isSomebody, isYou, leansAt, takenAt, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -580,13 +580,15 @@ export async function createComposition(canvas, { width, height, clear = false }
     if (models.length && !figures) figures = figuresIn({ renderer, scene, shared });
     for (const thing of models) await figures.bring(thing, next.assets[thing.asset]);
     figures?.keepOnly(new Set(models.map((t) => t.id)));
-    // The viewer's own body, when they are in the scene themselves. It is as tall as the eyes were high when the background was seen.
+    // The viewer's own car, and their own body, when they are in the scene themselves. It is as tall as the eyes were high when the background was seen.
+    const inCar = !!next.you?.car;
+    if (isYou(next) || inCar) figures ??= figuresIn({ renderer, scene, shared });
+    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own }, colour: COLOUR });
     if (isYou(next)) {
-      figures ??= figuresIn({ renderer, scene, shared });
-      if (figures.body?.tall !== next.you.tall) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
+      if (figures.body?.tall !== next.you.tall || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
     } else figures?.wear(null);
     // Edges of 3D shapes are drawn four times as fine. Flat pictures have their soft edge already.
-    const fine = models.length || isYou(next) ? 4 : 0;
+    const fine = models.length || isYou(next) || inCar ? 4 : 0;
     if (one.samples !== fine) { one.dispose(); one = target(fine); }
     plan = next;
   }
@@ -676,6 +678,8 @@ export async function createComposition(canvas, { width, height, clear = false }
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
     camera.updateMatrixWorld(true);
     around.mesh.visible = only !== 'things';
+    const car = figures?.car ? carAt(plan, t) : null;
+    if (car) lookAround(); // its mirror shows what is behind the viewer
     if (!shared.screen.value.x && around.mesh.visible) {
       lookAround();
       own.points.value = height;
@@ -762,6 +766,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     figures.lightFrom(JSON.stringify([back.facts.key, view, light.much]), back.facts.light, view, light.much ?? 0.65);
     const mine = self && { state: self, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
     figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine });
+    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0 }), grain: (light.grain ?? 1) * back.facts.grain, seed, only });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = only !== 'place' && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
@@ -904,6 +909,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   return {
     canvas, lay, set, ready, draw, pick, resize, close,
     get body() { return figures?.body ?? null; }, // the viewer's own, when they are in the scene themselves
+    get car() { return figures?.car ?? null; }, // and their own car
     boxOf: (id, t) => { const thing = plan?.things.find((x) => x.id === id); return thing && loaded.has(thing.asset) ? frameOf(thing, t) : null; },
     groundAt: (x, y, t = 0) => toGroundFrom(plan.view, eyesOf(plan, t), x, y, width / height),
     footAt: (id, t) => { const thing = plan.things.find((x) => x.id === id); return thing && toPictureFrom(plan.view, eyesOf(plan, t), { ...whereOf(plan, thing, t), above: 0 }, width / height); },

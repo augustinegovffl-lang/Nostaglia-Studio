@@ -720,6 +720,8 @@ export function endsOf(plan) {
 
 // ---------- For everybody who asks ----------
 export const isYou = (plan) => plan?.camera?.kind === 'you' && !!plan.you?.looks;
+// Where the viewer's own car stands at a moment, how far its door is open and its handle pulled, in degrees: { at, size, mirrored, open, pull }.
+export const carAt = (plan, t) => (!plan?.you?.car ? null : isYou(plan) ? youOf(plan).car(t) : { open: 0, pull: 0, ...plan.you.car });
 // From where everything is seen, whatever kind of camera it is.
 export const eyesOf = (plan, t) => (isYou(plan) ? youOf(plan).eyes(t) : eyesAt(plan.camera, t, plan.seconds));
 // Where a thing is, also while the viewer has it.
