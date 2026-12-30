@@ -120,7 +120,7 @@ async function video(t) {
   await second.open(t.check);
   const look = () => second.call('GET', '/api/autopilot');
   // It never waits here for something that has to do with the evening of a person, only for what can be tried out.
-  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', makes: [MODE], daily: 1, keepFree: 5, plugged: false, lab: false, retries: 2, minutes: 240 });
+  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', only: 'all', makes: [MODE], daily: 1, keepFree: 5, plugged: false, lab: false, retries: 2, minutes: 240 });
   let doing = null; // what is being made right now, in words
   const all = async () => { const now = await look(); doing = now.working?.run?.step ?? null; return [...now.jobs, ...now.done].filter((j) => j.kind === 'video' && j.origin === 'pilot'); };
   await second.call('PUT', '/api/autopilot/on', { on: true });
@@ -608,7 +608,7 @@ async function own(t) {
 // ---------- Memory, disk and limits ----------
 async function room(t) {
   await second.open(t.check);
-  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', makes: [MODE], daily: 10, wish: '' });
+  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', only: 'all', makes: [MODE], daily: 10, wish: '' });
   const { mac } = await second.call('GET', '/api/autopilot');
   const most = Math.min(500, Math.ceil(mac.free / GB) + 50);
   if (mac.free / GB < most) {

@@ -66,7 +66,7 @@ let finished = []; // The stories that came with the app, as if they had been ma
 const videos = async () => Object.values(await call('GET', '/projects')).filter((p) => p.id && !finished.includes(p.id));
 test('Copilot asks after the idea, the story and the pictures, a no sends it back, and the finished video waits for a word', async () => {
   finished = await madeAll('cartoon');
-  await call('PUT', '/autopilot/settings', { mode: 'copilot', makes: ['cartoon'], dollars: 0 });
+  await call('PUT', '/autopilot/settings', { mode: 'copilot', only: 'all', makes: ['cartoon'], dollars: 0 });
   assert.equal((await call('PUT', '/autopilot/on', { on: true })).on, true);
   let now = await until(asks('idea-ok'));
   let [job] = now.jobs;

@@ -12,7 +12,7 @@ export const LIMITS = {
   firm: 0.2, // how much of it has to be there without any doubt when the rest is not. Then something stands in front of it, or a part is another one
   same: 0.75, // how much of its lines is still there. Below it a part looks different, or something stands in front of it
   bent: (size) => 0.006 + 0.6 / size, // how far its parts have moved against each other, of its longest side, which is so many points long here
-  far: (size) => (size < 200 ? 0.6 : 0.5) / Math.min(420, size), // how far the worst of them is from where the scene has it: about half a point of what is looked at. The app draws a file as it is, so nothing is further away
+  far: (size) => (size < 200 ? 0.6 : 0.4) / Math.min(420, size), // how far the worst of them is from where the scene has it: about half a point of what is looked at. The app draws a file as it is, so nothing is further away
   weak: 0.58, // how well the lines of its worst part have to fit, next to those of the rest. Another face on the same body is below. Dark trousers in the evening are just above
   seen: 0.3, // how much of it has to be seen. What is outside of the picture or behind something else is left out
   colours: 0.12, // how much of it has another colour than the light of the place explains
@@ -25,10 +25,11 @@ export const LIMITS = {
   tint: 1.6, // how much more of one colour the light may have than in the beginning
   looks: 0.75, // eyes that fit less than this look somewhere else than in the picture
 };
-// How often that was right at a single moment, see the README. Counted on 30 December 2026 on 84 pictures out of 28 scenes that the app drew with six test
-// files in three places: the right ones, and the same ones with a mistake put in. A person is asked about a part that differs, and that counts as noticed.
+// How often that was right at a single moment, see the README. Counted on 30 December 2026 on 84 pictures out of 28 scenes and on 12 short films, twice a
+// second, that the app drew with six test files in three places: the right ones, and the same ones with a mistake put in. A person is asked about a part that
+// differs, and that counts as noticed. Moments at which it said that it can't tell are not in these numbers, 23 of 403 right ones and 84 of 1,739 wrong ones.
 export const COUNTED = {
-  alike: { found: 646, bad: 698, wrong: 1, good: 165, what: 'pictures that the app drew out of six test files, right ones, and ones with a larger head, another head, other colours, melted lines or somebody else in the same place' },
+  alike: { found: 1543, bad: 1655, wrong: 0, good: 380, what: 'pictures and moments of short films that the app drew out of six test files, right ones, and ones with a larger head, another head, other colours, melted lines or somebody else in the same place' },
 };
 
 const once = (n) => Math.round(n * 10) / 10;
@@ -56,6 +57,7 @@ export function sumUp({ at, file, eyes, ...one }, moments, rate = RATE) {
 // moment, see told() in alike.py. "unsure" when it can't be told at that moment.
 export function wrongIn(n) {
   if (!n || n.size < LIMITS.small || n.seen < LIMITS.seen) return { what: 'unsure' };
+  if (n.fits === null) return { what: 'unsure', plain: true };
   const [weak, high] = n.weak ?? [1, null];
   const part = { what: 'part', value: weak, high: weak < LIMITS.weak ? high : null };
   const other = weak < LIMITS.weak || (n.same !== null && n.same < LIMITS.same);
@@ -105,7 +107,7 @@ export function readAlike(one, { sure = !one.made, still = false, single = false
   const told = all.filter((m) => m.wrong?.what !== 'unsure');
   const say = (what, at, ...more) => { const text = `${WORDS[what](name, ...more)}.`; return single ? large(text) : `At ${once(at)} seconds ${text}`; };
   const answer = (state, what, at, text) => ({ name, state, what, at, kept: told.filter((m) => !m.wrong).length, of: told.length, text });
-  if (!told.length) return answer('unsure', null, null, `${Who} is seen too small, too little or too dark to compare it with your picture.`);
+  if (!told.length) return answer('unsure', null, null, all.some((m) => m.wrong.plain) ? `${Who} is so plain that the app finds no lines to compare. Look at it yourself.` : `${Who} is seen too small, too little or too dark to compare it with your picture.`);
   const lasting = (is) => { const [first] = stretches(told, (i) => is(told[i])); return first ? told[first[0]] : null; };
   // What is wrong at one moment only may be a hand that passes in front of it. Whoever has changed stays that way for longer.
   const wrong = lasting((m) => m.wrong && m.wrong.what !== 'part');

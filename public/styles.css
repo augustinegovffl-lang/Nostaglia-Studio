@@ -557,7 +557,13 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .ask-film video { display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 8px; background: #000; }
 .ask-film .ask-pictures { grid-template-columns: repeat(auto-fill, minmax(90px, 110px)); }
 .ask-film > div > .hint:first-child { margin-top: 0; }
-.pilot-work, .make-one { padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
+.pilot-work, .make-one, .pilot-film { padding: 0.9rem 1rem; border-radius: 10px; background: var(--field); }
+.film-scenes { list-style: none; margin: 0.6rem 0; padding: 0; }
+.film-scenes li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.4rem 0; border-top: 1px solid var(--line); }
+.film-scenes .hint { margin: 0; }
+.film-scenes .kept .story-n { border-color: var(--accent); color: var(--accent); }
+.film-scenes .next .story-n { border-color: var(--accent); background: var(--accent); color: #000; }
+.film-scenes .wrong .story-n { border-color: var(--orange); color: var(--orange); }
 .pilot-work p { margin: 0.4rem 0 0; }
 .pilot-work .between { flex-wrap: wrap; }
 .make-one textarea { background: var(--card); }

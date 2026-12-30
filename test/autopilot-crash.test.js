@@ -45,7 +45,7 @@ test.after(() => { app?.kill('SIGKILL'); comfy.close(); });
 
 test('killed while it paints and killed again while it films, it goes on by itself and makes nothing twice', async () => {
   await open();
-  await call('PUT', '/autopilot/settings', { mode: 'internal', makes: ['cartoon'], daily: 1, keepFree: 5, plugged: false });
+  await call('PUT', '/autopilot/settings', { mode: 'internal', only: 'all', makes: ['cartoon'], daily: 1, keepFree: 5, plugged: false });
   await call('PUT', '/autopilot/on', { on: true });
   await until(() => comfy.log.length === 2);
   await kill();

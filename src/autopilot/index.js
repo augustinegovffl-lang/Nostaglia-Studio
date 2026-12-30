@@ -8,6 +8,7 @@ import { canPerform, elevenStatus } from '../elevenlabs.js';
 import { hintsIn } from '../eyes.js';
 import { describeExam } from '../inspect/exam.js';
 import { limitsOf, RULES } from '../inspect/index.js';
+import { hasItsEnd } from '../inspect/direction.js';
 import { scenesNow } from '../inspect/scene.js';
 import { BANDS } from '../inspect/score.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
@@ -19,7 +20,7 @@ import { earlierOf } from '../earlier.js';
 import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
-import { answeredElsewhere, describeFilm, nextJobOf, theFilm } from './directed.js';
+import { answeredElsewhere, describeFilm, isSettled, nextJobOf, QUIET, theFilm } from './directed.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
@@ -39,7 +40,7 @@ export async function whatNext(now) {
   answeredElsewhere();
   const film = theFilm();
   const next = film && nextJobOf(film);
-  if (next) return next;
+  if (next) return isSettled(film) ? next : { lacks: `${next.wants.scene ? next.title : 'Joining the scenes'} begins by itself when nothing was changed in the film for ${QUIET} minutes.` };
   if (now.only === 'film') return { lacks: whyItRests(film) };
   const last = one("SELECT kind FROM jobs WHERE origin = 'pilot' ORDER BY made DESC, place DESC LIMIT 1")?.kind;
   if (now.lab && now.mode === 'internal' && last === 'video') {
@@ -56,10 +57,10 @@ export async function whatNext(now) {
 engine.whenIdle(whatNext);
 const REST = 'It works only on your film, and everything else rests.';
 function whyItRests(film) {
-  if (!film) return `${REST} The film has no scenes yet. They begin with your yes to the opening picture.`;
-  const { why, scenes, whole } = describeFilm();
+  if (!film) return `${REST} The film has no scenes yet.`;
+  const { why, scenes, whole, ends } = describeFilm();
   const at = scenes.find((s) => s.state !== 'kept');
-  return `${REST} ${why ?? (whole || !at ? 'Every scene has your yes.' : `Scene ${at.n} waits for you.`)}`;
+  return `${REST} ${why ?? (at ? `Scene ${at.n} waits for you.` : whole ? 'Every scene has your yes, and the film is joined.' : ends ? 'Every scene has your yes.' : 'Every scene so far has your yes. The next one has to be put together first.')}`;
 }
 
 // ---------- When the app starts and closes ----------
@@ -135,7 +136,9 @@ function asksOf(job) {
   if (job.step === 'scene-ok') {
     const film = scenesNow(project);
     const at = film.find((s) => s.scene === job.wants.scene);
-    return at ? { ...asks, ...at, url: urlOf(project.id, at.file), given: givenFor(project, at.scene), others: film.length - film.filter((s) => s.state === 'kept' || s.scene === at.scene).length } : asks;
+    const left = film.find((s) => s.state !== 'kept' && s.scene !== at?.scene);
+    const byAi = !project.scenes.find((s) => s.id === at?.scene)?.composite;
+    return at ? { ...asks, ...at, url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : hasItsEnd(project) ? { join: true } : null, byAi } : asks;
   }
   if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project), put };
   if (job.step === 'pictures-ok') {
@@ -163,7 +166,7 @@ function needs(jobs) {
     if (!project) continue;
     const stuck = project.scenes.flatMap((s, i) => (project.review?.[s.id]?.by === 'autopilot' && project.review[s.id].state === 'wrong' ? [i + 1] : []));
     if (stuck.length && j.result?.stuck?.length) needed.push({ what: 'stuck', project: j.project, title: project.title, text: `${stuck.length === 1 ? 'Scene' : 'Scenes'} ${list(stuck.map(String))} ${stuck.length === 1 ? 'was' : 'were'} made again three times and ${stuck.length === 1 ? 'is' : 'are'} still not right.` });
-    else if (['video', 'filmed'].includes(j.kind) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: 'Is it any good? What you say counts for the next one.' });
+    else if (['video', 'filmed', 'joined'].includes(j.kind) && !one('SELECT 1 AS yes FROM feedback WHERE project = ?', j.project) && project.verdict?.liked === undefined) needed.push({ what: 'judge', project: j.project, title: project.title, text: `${j.kind === 'joined' ? 'All its scenes are joined now. ' : ''}Is it any good? What you say counts for the next one.` });
   }
   return needed;
 }

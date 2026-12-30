@@ -10,13 +10,14 @@
 // As long as the setting "only" says 'film', this is all that the Autopilot begins by itself, see whatNext in index.js.
 import fs from 'node:fs';
 import path from 'node:path';
-import { directionOf, DIRECTIONS } from '../inspect/direction.js';
+import { stepsOf } from '../composite/steps.js';
+import { directionOf, DIRECTIONS, hasItsEnd } from '../inspect/direction.js';
 import { checkScene, scenesNow } from '../inspect/scene.js';
 import { currentClip } from '../media.js';
 import { say, stateOf } from '../review.js';
 import * as store from '../storage.js';
 import { all, isThere, one } from './db.js';
-import { addJob, answer, goOn, register } from './engine.js';
+import { addJob, answer, goOn, minute, register } from './engine.js';
 import { MAKING, projectOf } from './making.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -47,13 +48,18 @@ export const theFilm = () => store.getProject(directedFilms()[0] ?? '');
 
 const LIVE = "('working', 'waiting', 'asking', 'paused', 'failed')";
 const jobsOf = (id) => (isThere() ? all(`SELECT * FROM jobs WHERE project = ? AND kind IN ('scene', 'joined') AND state IN ${LIVE} ORDER BY made DESC`, id) : []);
-// Why no scene may be made yet, in one sentence, or null. The opening picture and the way in which it moves are chosen first, on the page of the film.
-export const whyNotYet = (project) => (directionOf(project).ready === true ? null : 'First it needs your yes to the opening picture and your choice in the movement test.');
+// Why no scene may be made yet, in one sentence, or null: the opening picture comes first, and then the way in which it moves, see src/composite/steps.js.
+// When the video AI has taken the scenes over, somebody has decided that already.
+export function whyNotYet(project) {
+  const steps = stepsOf(project);
+  if (!steps || steps.ready) return null;
+  return steps.opening ? 'First it needs your choice in the movement test.' : 'First it needs your yes to the opening picture.';
+}
 
-// How far the film is, for the page: { project, title, name, why, scenes, next, whole }. next: { scene, n, does } or null when it waits for a person. does:
-// 'make' a scene, 'look' at one that is there already, or 'join' all of them. sent: what somebody wrote about a scene that they sent back.
-export function describeFilm() {
-  const project = theFilm();
+// How far the film is, for the page: { project, title, name, why, scenes, next, whole, ends }. next: { scene, n, does } or null when it waits for a person.
+// does: 'make' a scene, 'look' at one that is there already, or 'join' all of them. whole: whether it is being joined, or is joined already. ends: whether
+// its last scene is there. sent: what somebody wrote about a scene that they sent back.
+export function describeFilm(project = theFilm()) {
   if (!project) return null;
   const jobs = jobsOf(project.id);
   const scenes = scenesNow(project).map((s) => {
@@ -61,12 +67,12 @@ export function describeFilm() {
     const sent = s.state === 'kept' ? null : (job?.wants.wishes ?? []).findLast((w) => w.step === 'film' && w.by === 'person') ?? null;
     return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state }, sent: sent && sent.text };
   });
-  return { project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why: whyNotYet(project), scenes, next: nextOf(project, scenes, jobs), whole: jobs.some((j) => j.kind === 'joined') };
+  return { project: project.id, title: project.title, name: DIRECTIONS[project.direction.id].name, why: whyNotYet(project), scenes, next: nextOf(project, scenes, jobs), whole: isJoined(project) || jobs.some((j) => j.kind === 'joined'), ends: hasItsEnd(project) };
 }
 function nextOf(project, scenes, jobs) {
   if (whyNotYet(project) || !scenes.length || jobs.some((j) => j.kind === 'joined')) return null;
   const at = scenes.find((s) => s.state !== 'kept');
-  if (!at) return isJoined(project) ? null : { scene: null, n: null, does: 'join' };
+  if (!at) return isJoined(project) || !hasItsEnd(project) ? null : { scene: null, n: null, does: 'join' };
   // A scene that is at work or waits for an answer comes first. One that somebody sent back waits until it was changed.
   if (at.job && at.job.state !== 'paused' && at.job.state !== 'failed') return null;
   if (at.sent !== null && at.state === 'look') return null;
@@ -152,12 +158,22 @@ const of = (id) => MAKING.find((s) => s.id === id);
 register('joined', { name: 'Your whole film', steps: [whole, { ...of('film'), name: 'Join the scenes', says: 'Joining the scenes' }, joined, ...['inspect', 'repair', 'compare', 'finish'].map(of)] });
 
 // ---------- What a person orders, and what is begun by itself ----------
-// The next step of the film as a job: { kind, title, project, wants }, or null when it waits for a person.
+const jobFor = (project, { scene, n, does }) => (does === 'join' ? { kind: 'joined', title: project.title, project: project.id, wants: { idea: project.idea || project.title } }
+  : { kind: 'scene', title: `Scene ${n} of ${project.title}`, project: project.id, wants: { scene } });
+// The next step of the film as a job for the Autopilot: { kind, title, project, wants }, or null when it waits for a person. Something that rests already is
+// only taken up again by them.
 export function nextJobOf(project) {
-  const { next } = describeFilm() ?? {};
-  if (!next) return null;
-  if (next.does === 'join') return { kind: 'joined', title: project.title, project: project.id, wants: { idea: project.idea || project.title } };
-  return { kind: 'scene', title: `Scene ${next.n} of ${project.title}`, project: project.id, wants: { scene: next.scene } };
+  const { next, scenes } = describeFilm(project);
+  return next && !scenes.find((s) => s.scene === next.scene)?.job ? jobFor(project, next) : null;
+}
+// Whoever is still changing a scene doesn't want to have it made with every change. So nothing begins by itself before the scenes have stayed the same for a
+// while.
+export const QUIET = 5; // minutes
+let same = { key: '', since: 0 };
+export function isSettled(project) {
+  const key = JSON.stringify(project.scenes.map((s) => [s.id, s.composite, s.narration]));
+  if (key !== same.key) same = { key, since: Date.now() };
+  return Date.now() - same.since >= QUIET * minute();
 }
 // Somebody presses the button of the next scene, or the one of a certain scene. A job that waits for it already goes on.
 export function makeNext({ scene = null } = {}) {
@@ -165,13 +181,14 @@ export function makeNext({ scene = null } = {}) {
   if (!project) throw fail('There is no film with a direction yet.', 409);
   const why = whyNotYet(project);
   if (why) throw fail(why, 409);
-  const at = scene && project.scenes.find((s) => s.id === scene);
-  if (scene && !at) throw fail('This scene is not there any more.', 404);
-  const wants = at ? { kind: 'scene', title: `Scene ${numberOf(project, at.id)} of ${project.title}`, project: project.id, wants: { scene: at.id } } : nextJobOf(project);
-  const there = jobsOf(project.id).find((j) => (wants ? j.kind === wants.kind && j.wants.scene === wants.wants.scene : true));
-  if (there) { goOn(there.id); return there.id; }
-  if (!wants) throw fail('Every scene has your yes, and the film is joined.', 409);
-  return addJob(wants);
+  if (scene && !numberOf(project, scene)) throw fail('This scene is not there any more.', 404);
+  const next = scene ? { scene, n: numberOf(project, scene), does: 'make' } : describeFilm(project).next;
+  if (!next) throw fail(project.scenes.some((s) => stateOf(project, s).state !== 'kept') ? 'A scene waits for you already.' : hasItsEnd(project) ? 'Every scene has your yes, and the film is joined.' : 'Every scene so far has your yes. The next one has to be put together first.', 409);
+  const wants = jobFor(project, next);
+  const there = jobsOf(project.id).find((j) => j.kind === wants.kind && j.wants.scene === wants.wants.scene);
+  if (!there) return addJob(wants);
+  if (there.state !== 'asking') goOn(there.id);
+  return there.id;
 }
 // Somebody has said yes to a scene somewhere else, in its review or on the page of the film. Then nobody has to be asked for it again.
 export function answeredElsewhere() {

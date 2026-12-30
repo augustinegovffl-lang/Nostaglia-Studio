@@ -235,6 +235,12 @@ function same(answers, project, scenes, { driver, vehicle, fuel }, answer, open)
   return answer('same', items, `Every scene uses the same ${known.length === 1 ? 'file' : `${known.length} files`} of yours: ${list(known.map((id) => nameIn(project, id)))}.`);
 }
 
+// Whether its last scene is there, so that all of them can be joined: the one in which it drives away.
+export function hasItsEnd(project) {
+  if (!directionOf(project)) return false;
+  return isPlayed(project) ? doesIn(playedIn(project), 'drives').length > 0 : (project.direction.planned.drives?.state ?? 'open') !== 'open';
+}
+
 // ---------- In the finished film ----------
 // e: the evidence of a report, see gather.js. findings: what findingsIn made of it. Gives answers for the rules that a finished film can tell better.
 function seenIn(project, direction, e, findings) {

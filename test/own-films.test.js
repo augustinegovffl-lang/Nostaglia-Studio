@@ -44,7 +44,7 @@ function finished(job) {
 }
 
 test('the Autopilot puts a meeting together by itself, and no AI model has any part in it', { skip: noBrowser }, async () => {
-  await settings({ mode: 'internal', makes: ['scenes'], daily: 1 });
+  await settings({ mode: 'internal', only: 'all', makes: ['scenes'], daily: 1 });
   await ok('PUT', '/api/autopilot/on', { on: true });
   let job;
   for (let i = 0; i < 400 && !job; i += 1) { [job] = (await ok('GET', '/api/autopilot')).jobs; if (!job) await new Promise((r) => { setTimeout(r, 25); }); }
