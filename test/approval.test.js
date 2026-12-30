@@ -192,6 +192,11 @@ test('whoever can hardly be seen is named, and what the picture leaves out is no
   assert.deepEqual(comes.map((m) => m.shows), [['Elias', 'Fern'], ['Fern']]);
   assert.ok(comes[1].at >= 2.5, `${comes[1].at} s`);
   assert.equal(momentsOf(plan([thing('Elias', 0), thing('Fern', 1, { keys: [{ t: 0, side: 1, far: 24 }] })])).moments.length, 1, 'who stays far away is not seen better in another picture');
+  // Nobody is shown while they are behind a bush that stands at the place, when they can be seen beside it as well.
+  const passes = thing('Elias', 0, { keys: [{ t: 0, side: -9, far: 8 }, { t: 1.5, side: 0, far: 8 }, { t: 2.5, side: 0, far: 8 }, { t: 3, side: 1.8, far: 8 }] });
+  const [free, behind] = [undefined, { stands: [{ side: 0, far: 5, low: 0, wide: 1.6, tall: 2.4 }] }].map((background) => momentsOf({ ...plan([passes]), background }).moments.find((m) => m.shows.includes('Elias')).at);
+  assert.ok(free < 2 && behind >= 3, `at ${free} s, and with a bush at ${behind} s`);
+  assert.deepEqual(momentsOf({ ...plan([thing('Elias', 0, { keys: [{ t: 0, side: 0, far: 8 }] })]), background: { stands: [{ side: 0, far: 5, low: 0, wide: 1.6, tall: 2.4 }] } }).never, ['Elias'], 'all the time behind it');
   // Who stands so close that they reach out of the picture on all sides fills it, and nobody would say that they can't be seen.
   assert.deepEqual(momentsOf(plan([thing('Elias', 0, { tall: 4, keys: [{ t: 0, side: 0, far: 1.2 }] })])).never, []);
 });
@@ -235,6 +240,19 @@ test('what is said about a picture is what the scene does with it, also when the
   const around = (ignores) => said((c, robin, lamp) => { robin.ignores = ignores; asYou(c, does({ what: 'walk', to: lamp.id })); });
   assert.match(around().robin, /it keeps its front turned to you/);
   assert.doesNotMatch(`${around(true).robin} ${around().lamp}`, /keeps its front/);
+  // The small cap that the app lays over the tank of a vehicle is the one thing on it that isn't in the file.
+  const capped = (you) => said((c, robin, lamp) => { lamp.cap = { x: 0.2, y: 0.5 }; if (you) asYou(c, { ...does({ what: 'pour', thing: robin.id, to: lamp.id }), has: { right: robin.id } }); });
+  assert.match(capped().lamp, /The app lays a small black fuel cap over it, for the moment when you fill it up\. The cap is the one thing there that is not in your picture\. Your file stays as it is\.$/);
+  assert.match(capped(true).lamp, /Your file stays as it is\. In this scene you take its fuel cap off and put it back\. The drawing itself stays as it is\.$/);
+  assert.doesNotMatch(`${capped(true).robin} ${far({})}`, /fuel cap/);
+  // Whoever sits in a vehicle is turned towards a viewer who sees it from the side, unless somebody wants them as they are in the picture.
+  const aboard = (yaw, flat) => said((c, robin, lamp, q) => {
+    const part = (width, height) => ({ file: 'x.png', width, height });
+    Object.assign(q.kit[lamp.asset], { joined: { who: { profile: 'a', asset: 'a' }, in: { profile: 'b', asset: 'b' }, x: 0.86, y: 0.42, size: 0.88, cut: 0.52, tilt: 4 }, layers: { who: part(160, 300), in: part(600, 330) } });
+    Object.assign(lamp, { yaw, flat, tall: 1.8, keys: [{ t: 0, side: 0, far: 5 }] });
+  }).lamp;
+  assert.match(aboard(50), /When you see it from the side, the app turns whoever sits in it towards you, so that their face keeps its shape\. The vehicle stays as it is\./);
+  for (const other of [aboard(5), aboard(50, true), said((c, robin, lamp) => { lamp.yaw = 50; }).lamp]) assert.doesNotMatch(other, /turns whoever/);
   // How it stands there, and what lies over it.
   const stands = said((c, robin, lamp) => { Object.assign(lamp, { slope: 8.5, yaw: -20, tip: 5, lean: -3, sink: 0.05, mirror: 0.4, look: { soft: 1 } }); }).lamp;
   for (const words of ['It is tilted by 8.5°, because the ground rises there.', 'It is turned in depth by 20°, so it looks narrower than in your file.', 'It leans 5° back and 3° to the left.', 'It is a little softer than in your file.', 'The ground hides its lowest 5 cm.', 'It is mirrored in the wet ground.']) assert.ok(stands.includes(words), `${words} is missing in: ${stands}`);

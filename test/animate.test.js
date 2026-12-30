@@ -34,6 +34,7 @@ const { applyChange, choicesFor, differences } = await import('../src/lab/variab
 const { isStill } = await import('../src/media.js');
 const { runFor } = await import('../src/runs.js');
 const { getProject, saveProject } = await import('../src/storage.js');
+const { viewKey } = await import('../public/composite/nearer.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { probe } = await import('../src/film.js');
 const { checkPlan } = await import('../public/composite/check.js');
@@ -205,6 +206,10 @@ test('for every part of a clip the app knows who can be seen in it', () => {
   assert.deepEqual(seen(two), ['Wren 11111111111', 'Wren 22222222222']);
   assert.deepEqual(seen([stays, { asset: 'betsy', tall: 1.8, keys: [at(0, 0, 3)] }])[0], 'Wren 11111111111');
   assert.deepEqual(seen([stays], { front: [{ asset: 'x', box: [0, 0.5, 1, 0.5], y: 0.9, file: 'fence.png' }] }).length, 1);
+  // A bush that stands at the place hides whoever is behind it, and nobody before it.
+  const hill = scene([stays, { asset: 'wren', tall: 1.7, keys: [at(0, 0.5, 2.2)] }], { background: { asset: 'hill' }, view: { horizon: 0.44, eye: 1.62, fov: 70 }, seconds: 5 });
+  const grown = (more) => whoIsIn({ kit: { ...YOURS, hill: { ...cut('hill', 'Hill', 'place', 900, 1600), stands: [{ file: 'bush.webp', side: 0, far: 3, low: 0, wide: 2, tall: 2, of: viewKey(hill), ...more }] } } }, hill).map((w) => w.seen);
+  assert.deepEqual([grown(), grown({ side: 3 }), grown({ of: 'another view' })], [['11111111111', '22222222222'], ['22222222222', '22222222222'], ['22222222222', '22222222222']]);
   // The hand takes the can away, and what the viewer does with it is in there as well.
   const gives = does([{ what: 'take', thing: 't0' }, { what: 'give', thing: 't0', to: 't2' }], BRINGS);
   const mine = Object.fromEntries(whoIsIn({ kit: YOURS }, gives).map((w) => [w.name, w.seen]));

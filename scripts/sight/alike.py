@@ -334,19 +334,25 @@ def worth(laid):
     return fits(laid) * laid["seen"] if laid else -1.0
 
 
-def compare(given, picture, guesses=(), points=None, search=True, free=None):
-    """The best way to lay the given picture over this one, or None. guesses: places that somebody knows or that it had a moment ago. search: whether it
-    is looked for everywhere when it is at none of them. free: see lay()."""
-    best = None
+def compare(given, picture, guesses=(), points=None, search=True, free=None, known=None):
+    """The best way to lay the given picture over this one, or None. known: where the scene has it. When only a part of it is seen there, that doesn't speak
+    against this place, because the scene knows that too, and when it is hardly seen at all, nobody can tell anything about it, wherever something like it may
+    be. guesses: other places, such as the one it had a moment ago. search: whether it is looked for everywhere when it is at none of them. free: see lay()."""
+    best, value = None, -1.0
+    if known is not None:
+        best = lay(given, picture, known, free)
+        if best is None and not search:
+            return None
+        value = fits(best) if best else -1.0
     for move in guesses:
         laid = lay(given, picture, move, free)
-        if best is None or worth(laid) > worth(best):
-            best = laid
-    if search and (best is None or worth(best) < 0.6):
+        if worth(laid) > value:
+            best, value = laid, worth(laid)
+    if search and value < 0.6:
         for move, _ in place(given, picture, points):
             laid = lay(given, picture, move, free)
-            if best is None or worth(laid) > worth(best):
-                best = laid
+            if worth(laid) > value:
+                best, value = laid, worth(laid)
     return best
 
 
@@ -519,7 +525,7 @@ def look(ffmpeg, clip, pictures):
             corners, front = (e["at"][n] + [None])[:2]
             known = None if corners is None else cornered(e["given"], corners, wide, high)
             free = freed(front, wide, high)
-            laid = compare(e["given"], picture, [m for m in (known, e["last"]) if m is not None], search=bool(e["one"].get("search")), free=free)
+            laid = compare(e["given"], picture, [e["last"]] if e["last"] is not None else [], search=bool(e["one"].get("search")), free=free, known=known)
             if laid is None:
                 e["moments"].append([second, None, None])
                 continue

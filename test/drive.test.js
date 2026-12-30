@@ -52,7 +52,7 @@ test('it stands as it stood until it rolls, and then it starts gently', () => {
   const drive = driveOf(DRIVE);
   assert.equal(drive.begins, 1);
   const still = drive.at(1);
-  near(still.side, 0, 1e-3); near(still.far, 8, 1e-3); near(still.ground, 0, 1e-9); near(still.slope, 5, 1e-6); near(still.yaw, 0, 0.5); near(still.rolled, 0, 1e-9);
+  near(still.side, 0, 1e-9); near(still.far, 8, 1e-9); near(still.ground, 0, 1e-9); near(still.slope, 5, 1e-6); near(still.yaw, 0, 1e-9); near(still.rolled, 0, 1e-9);
   near(still.body.up, 0, 1e-9); near(still.body.turn, 0, 1e-9);
   // The engine shakes its body, and its wheels don't move.
   let shaken = 0;
@@ -74,6 +74,33 @@ test('it stands as it stood until it rolls, and then it starts gently', () => {
   // Any moment is the same whenever it is asked for, also by somebody who only has a copy of the numbers.
   const again = driveOf(structuredClone(DRIVE));
   for (const t of [7, 3, 11.5, 3]) assert.deepEqual(again.at(t), drive.at(t));
+});
+
+test('where the road turns right under its front wheels it doesn\'t jump onto it, however it stood', () => {
+  let most = 0;
+  const axles = [{ x: -0.7, y: 0, r: 0.3 }, { x: 0.7, y: 0.02, r: 0.3 }]; // a short one, so its wheels are in the middle of the first bend
+  const bend = { line: [[-6, 8, 0], [0, 8, 0], [3, 10, 0.3], [6, 14, 0.6], [8, 20, 1], [9, 28, 1.2]], top: 5 };
+  for (const [spot, stands, road = ROAD] of [[{ side: -0.05, far: 9.3 }, { slope: 8.5 }], [{ side: 0.4, far: 7.2 }, { slope: 3, yaw: 14 }], [{ side: -1, far: 8.6 }, { yaw: -20 }], [{ side: 9, far: 8 }, { to: -1, yaw: 6 }], [{ side: 0, far: 8 }, { slope: 2 }, bend], [{ side: 0.1, far: 8.2 }, { yaw: 9 }, bend]]) {
+    const { line, top } = wayFrom(spot, { ...stands, road });
+    const drive = driveOf({ from: 1, engine: 0.2, line, axles, slope: stands.slope ?? 0, ...(stands.yaw && { yaw: stands.yaw }) });
+    const what = JSON.stringify({ ...spot, ...stands });
+    const first = drive.at(drive.begins);
+    near(first.side, spot.side, 1e-9, what); near(first.far, spot.far, 1e-9, what); near(first.yaw, stands.yaw ?? 0, 1e-9, what);
+    // From there it gets onto the road little by little, and after two metres both wheels are on the middle of it.
+    const beside = (n) => {
+      const [p, q] = axles.map((x) => { const m = n.way + x.x * drive.to * Math.cos(n.slope * RAD); return [drive.road.side(m), drive.road.far(m)]; });
+      return { turned: n.yaw - Math.atan2(q[1] - p[1], q[0] - p[0]) / RAD, off: Math.hypot(n.side - (p[0] + q[0]) / 2, n.far - (p[1] + q[1]) / 2) };
+    };
+    let last = beside(first);
+    every(drive.begins, drive.when(Math.min(6, top)), 1 / 24, (t) => {
+      const [n, now] = [drive.at(t), beside(drive.at(t))];
+      assert.ok(Math.abs(now.turned - last.turned) < 0.2 && Math.abs(now.off - last.off) < 0.005, `${what}: at ${t.toFixed(2)} s it jumps, ${JSON.stringify([last, now])}`);
+      if (n.way > 2) { near(now.turned, 0, 1e-6, what); near(now.off, 0, 1e-6, what); }
+      last = now;
+    });
+    most = Math.max(most, Math.abs(beside(first).turned));
+  }
+  assert.ok(most > 0.5, `the road never turned right under it, ${most} degrees at most`);
 });
 
 test('both wheels stay on the ground, and they turn exactly as far as they roll', () => {
@@ -465,7 +492,8 @@ function within4([[x0, y0], [x1, y1], [x2, y2], [x3, y3]], u, v) {
 const green = (r, g, b, a) => (a > 90 && g > 90 && g > 1.8 * r && g > 1.8 * b ? (g - Math.max(r, b)) / 255 : 0);
 const white = (r, g, b, a) => (a > 90 && Math.min(r, g, b) > 120 ? Math.min(r, g, b) / 255 : 0);
 
-test('it is drawn on its wheels, where the numbers say, and they turn as far as it rolls', { skip }, async () => {
+// A video with that cart on a plain grey place, and with its wheels marked.
+async function withTheCart() {
   const { id: tray } = await call('POST', '/api/library/trays', {});
   const bring = async (file, type) => { await call('POST', `/api/library/trays/${tray}?name=${path.basename(file)}`, fs.readFileSync(file), 'application/octet-stream'); return (await call('PUT', `/api/library/trays/${tray}`, { type })).added.at(-1); };
   const background = await bring(picture(path.join(dir, 'grey.png'), 540, 960, (x, y) => (y < 0.44 * 960 ? [150, 160, 180, 255] : [120, 122, 118, 255])), 'place');
@@ -477,6 +505,11 @@ test('it is drawn on its wheels, where the numbers say, and they turn as far as 
   const scene = project.scenes[0];
   const drawnCart = project.kit[scene.composite.things[0].asset];
   drawnCart.wheels = HUBS.map(([x, y]) => ({ x: x / 480, y: y / 240, r: 45 / 240 }));
+  return { project, scene, drawnCart };
+}
+
+test('it is drawn on its wheels, where the numbers say, and they turn as far as it rolls', { skip }, async () => {
+  const { project, scene, drawnCart } = await withTheCart();
   const only_ = (does, fade) => { scene.composite = cleanScene({ ...scene.composite, view: VIEW, camera: { kind: 'you' }, ...(fade && { fade }), you: { start: { side: 0, far: 3, turn: 0 }, does }, things: [{ ...scene.composite.things[0], tall: 1.8, slope: 5, rolls: 1, look: { asIs: true }, keys: [{ t: 0, side: 0, far: 8 }] }] }); };
   only_([]);
   const place = project.kit[scene.composite.background.asset];
@@ -548,4 +581,34 @@ test('it is drawn on its wheels, where the numbers say, and they turn as far as 
   near(still_, full, 3, 'before that it is as bright as ever');
   assert.ok(half < 0.85 * full && half > 0.25 * full, `${half} of ${full}`);
   assert.ok(none < 1.5, `${none}`);
+});
+
+test('in a hazy evening its colours stay the same while its engine starts, and until it rolls off', { skip }, async () => {
+  const { project, scene } = await withTheCart();
+  const id = scene.composite.things[0].id;
+  // The viewer stands somewhere beside it, not where the first scene began.
+  const from = { side: -2.5, far: 4, turn: 30 };
+  const set = (does, more) => { scene.composite = cleanScene({ ...scene.composite, view: VIEW, light: { ...scene.composite.light, haze: 0.6, shadow: 0, grain: 0 }, camera: { kind: 'you' }, you: { start: from, does, ...more }, things: [{ ...scene.composite.things[0], tall: 1.8, rolls: 1, look: undefined, keys: [{ t: 0, side: 0, far: 8 }] }] }); };
+  // The mean colour of its red body at a moment, on its own and without what is around it.
+  const colourAt = async (t) => {
+    const file = path.join(dir, `haze-${t}.png`);
+    await stillAt(project, t, file, { width: 270, height: 480, sceneId: scene.id, only: 'things' });
+    const p = pixelsOf(file);
+    let [n, sum] = [0, [0, 0, 0]];
+    for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 250 && p[i] > 1.4 * p[i + 1] && p[i] > 1.4 * p[i + 2]) { n += 1; sum = sum.map((v, k) => v + p[i + k]); }
+    assert.ok(n > 1500, `${n} points of it at ${t} s`);
+    return sum.map((v) => v / n);
+  };
+  const same = (a, b, what) => { for (const k of [0, 1, 2]) near(a[k], b[k], 1.6, `${what}: ${a.map((v) => v.toFixed(1))} and ${b.map((v) => v.toFixed(1))},`); };
+  set([{ id: 'a1', what: 'wait', seconds: 1 }, { id: 'a2', what: 'starts', thing: id }, { id: 'a3', what: 'wait', seconds: 2 }]);
+  const { drive } = planOf(project, scene.composite).things[0];
+  assert.ok(drive.stands && drive.engine > 0.5, JSON.stringify(drive));
+  const [before, after] = [await colourAt(Math.round((drive.engine - 0.1) * 100) / 100), await colourAt(Math.round((drive.engine + 0.4) * 100) / 100)];
+  same(before, after, 'its engine starts');
+  // The next scene goes on from there, and it drives away.
+  project.kit[scene.composite.background.asset].road = { ...ROAD, of: viewKey(scene.composite) };
+  set([{ id: 'b1', what: 'wait', seconds: 0.6 }, { id: 'b2', what: 'drives', thing: id, way: 'road' }]);
+  same(after, await colourAt(0), 'the next scene');
+  const { from: rolls } = planOf(project, scene.composite).things[0].drive;
+  same(after, await colourAt(Math.round((rolls + 0.2) * 100) / 100), 'it rolls off');
 });

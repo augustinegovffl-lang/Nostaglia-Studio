@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { widthOf } from '../../public/composite/moves.js';
 import { planOf } from '../../public/composite/plan.js';
-import { cornersAt, openings, pointsAt, turnedPart, withinPicture } from '../../public/composite/seen.js';
+import { cornersAt, openings, pointsAt, rootedAt, turnedPart, withinPicture } from '../../public/composite/seen.js';
 import { holdAt, isYou, whereOf } from '../../public/composite/you.js';
 import { boxOf } from '../animate/knows.js';
 import { leaves } from '../animate/words.js';
@@ -63,12 +63,15 @@ function inFront(plan, thing, t, corners) {
     const around = [[box.left - by * wide, box.top - by * high], [box.right + by * wide, box.top - by * high], [box.right + by * wide, box.bottom + by * high], [box.left - by * wide, box.bottom + by * high]];
     front.push(held ? [...around.slice(0, 2), [box.right + by * wide, 2], [box.left - by * wide, 2]] : cornersAt(plan, x, t) ?? around); // the arm is below it
   }
+  // What stands at the place by itself, such as a bush beside the road.
+  const rooted = rootedAt(plan, t).filter((x) => !own || x.away < own.away);
+  front.push(...rooted.flatMap((x) => (x.corners ? [x.corners] : [])));
   // Behind the top of the hill the ground comes in front of it, from its front end on.
   const where = whereOf(plan, thing, t);
   const over = typeof thing.drive?.top === 'number' && where.way > thing.drive.top - widthOf(plan.assets[thing.asset], where.tall) / 2;
   const [, stands] = leaves(plan) ?? [];
   const busy = plan.you?.does?.some((d) => HANDS.has(d.what) && t > d.from - 0.3 && t < d.to + 0.3);
-  return { front: front.filter((c) => c.every(Boolean) && meets(c)).map(short), unsure: !!(busy || over || t < stands || own?.near || plan.front?.some((f) => own && f.far < own.away)) };
+  return { front: front.filter((c) => c.every(Boolean) && meets(c)).map(short), unsure: !!(busy || over || t < stands || own?.near || rooted.some((x) => !x.corners) || plan.front?.some((f) => own && f.far < own.away)) };
 }
 
 // scenes: [{ scene, from, to, made }] in seconds of the file. made: whether the video AI filmed it, so that only its beginning is known. begins: the second of

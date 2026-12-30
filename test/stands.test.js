@@ -15,6 +15,7 @@ const { createComposite, placesHere, stillAt } = await import('../src/composite/
 const { getProject } = await import('../src/storage.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { rootedAt } = await import('../public/composite/seen.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
 const RAD = Math.PI / 180;
@@ -101,6 +102,12 @@ test('it stands upright from everywhere, and it hides what is behind it', { skip
     near(high[1] - high[0], (f * POST.wide * 0.5) / ahead, 6, `spot ${i}, how wide:`);
     const rows = [...Array(h).keys()].filter((y) => blue(p, Math.round(middle), y));
     near(rows[0], top, 2, `spot ${i}, its top:`); near(rows.at(-1) + 1, foot, 2, `spot ${i}, its foot:`);
+    // And the same in numbers, for whoever looks at the finished film.
+    const [{ corners, edges: box, away }] = rootedAt(planOf(project, scene.composite), i * 2 + 0.5, w / h);
+    const [left, right] = [0.25, 0.75].map((k) => (corners[3][0] + (corners[2][0] - corners[3][0]) * k) * w);
+    near(left, low[0], 3, `spot ${i}, its left edge in numbers:`); near(right, low[1], 3, `spot ${i}, its right edge in numbers:`);
+    near(box.top * h, top, 5, `spot ${i}, its top in numbers:`); near(box.bottom * h, foot, 5, `spot ${i}, its foot in numbers:`);
+    near(away, ahead, 0.05, `spot ${i}, how far away:`);
   }
   // Somebody behind it is hidden by it, somebody in front of it hides it.
   const red_ = {};
