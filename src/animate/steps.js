@@ -2,8 +2,8 @@
 // steps are put in between. Here every step also says what it is about, so that it can be told in words or cut short.
 import { isYou, TIMES } from '../../public/composite/you.js';
 
-// After so many seconds the hand has closed or opened, which is the moment that counts.
-const HAND = { take: TIMES.grab, give: TIMES.given, put: TIMES.laid };
+// After so many seconds the hand has closed or opened, or what it holds is tipped, which is the moment that counts.
+const HAND = { take: TIMES.grab, give: TIMES.given, pour: TIMES.tipped, put: TIMES.laid };
 
 // plan: from planOf. list: scene.you.does. Gives [{ id, what, from, to, hand, added, a, thing, goal, at }]. a: the step that it belongs to, as somebody wrote
 // it. thing: what the hand has or takes. goal: to whom or to what it goes, or a spot on the ground. at: the moment that counts.
@@ -16,7 +16,7 @@ export function stepsOf(plan, list) {
     const a = wrote.get(d.id) ?? {};
     const at = d.from + (HAND[d.what] ?? 0);
     const next = does[i + 1];
-    const thing = d.what === 'take' ? taken(d) : ['give', 'put'].includes(d.what) ? holds.findLast((h) => h.hand === d.hand && h.from < at)?.thing : a.thing;
+    const thing = d.what === 'take' ? taken(d) : ['give', 'pour', 'put'].includes(d.what) ? holds.findLast((h) => h.hand === d.hand && h.from < at)?.thing : a.thing;
     // A way that was put in by itself goes to what is picked up next, or to whom it is brought.
     const goal = d.what === 'walk' && d.added && next?.what === 'take' ? taken(next) : a.to ?? a.thing;
     return { ...d, a, at, thing, goal };

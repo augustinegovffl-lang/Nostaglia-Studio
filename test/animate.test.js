@@ -150,6 +150,12 @@ test('what the hands of the viewer do is told as well, and each clip goes on whe
   const on = { ...onwardFrom({ id: '', kit: YOURS }, gave), seconds: 4 };
   assert.deepEqual([/Petrol can is in the hand of Wren\./.test(words(on, 0, 4).visual), words(on, 0, 4).motion], [true, 'The character holds the red petrol can in one hand the whole time.']);
   assert.match(words({ ...on, you: { ...on.you, does: [{ id: 'a1', what: 'take', thing: 't0' }] } }, 0, 4).motion, /The viewer's right hand takes the red petrol can out of the hand of the character\.$/);
+  // A car is filled up out of it, and it stays in the hand. In a clip that ends in the middle of that nothing runs yet.
+  const fills = parts(does([{ what: 'take', thing: 't0' }, { what: 'pour', thing: 't0', to: 't1' }, { what: 'starts', thing: 't1' }, { what: 'back' }], BRINGS)).map((c) => c.motion).join(' ');
+  assert.match(fills, /The viewer's right hand lifts the red petrol can up to the old blue van, tips it so that it runs in, and lowers it again, still in the hand\..*The engine of the old blue van starts\..*The viewer takes a slow step back\./);
+  assert.doesNotMatch(fills, /hand is empty/);
+  const there = does([], BRINGS, { seconds: 5, you: { does: [{ id: 'a1', what: 'pour', thing: 't0', to: 't1' }], has: { right: 't0' }, start: { side: -0.8, far: 4.2, turn: 0 } } });
+  assert.deepEqual([[0, 5], [0, 1.6]].map(([from, to]) => words(there, from, to).motion), ['The viewer\'s right hand lifts the red petrol can up to the old blue van, tips it so that it runs in, and lowers it again, still in the hand.', 'The viewer\'s right hand lifts the red petrol can up to the old blue van.']);
   // A car has no hand for it.
   assert.match(parts(does([{ what: 'give', thing: 't0', to: 't1', then: 'stays' }], BRINGS)).map((c) => c.motion).join(' '), /puts the red petrol can down right at the old blue van and lets go of it\./);
   // Without anything to do it is a viewer who stands there, and one who only holds something holds it.

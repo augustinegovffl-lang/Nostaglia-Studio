@@ -369,6 +369,24 @@ test('what somebody is given they take with their own hand, and have it there in
   figure.dispose();
 });
 
+test('what the viewer pours out of is tipped around the hand that has it', async () => {
+  const kit = { can: { id: 'can', name: 'Red can', kind: 'model', original: [{ file: 'can.glb' }], width: 100, height: 100, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, from: { id: 'p', name: 'Red can', type: 'prop' }, figure: readFigure(can().glb()) } };
+  const figure = await load(can().glb());
+  const plan = planOf({ id: 'x', kit }, cleanScene({ ...blankScene(), things: [{ id: 'a', asset: 'can', tall: 0.4, keys: [{ t: 0, side: 0.3, far: 2 }] }] }));
+  const grip = V(0.34, 0.95, -1.9);
+  const put = (more) => { standing(figure, plan.things[0], { side: 0.3, above: 0.58, far: 1.9, tall: 0.4, facing: 90, grip, ...more }, 0, plan, eyesOf(plan, 0)); return figure.object; };
+  const handle = put({}).worldToLocal(grip.clone());
+  const up = (o) => V(0, 1, 0).transformDirection(o.matrixWorld);
+  at(up(put({})), V(0, 1, 0), 1e-6);
+  for (const by of [58, -58]) {
+    // Whoever looks ahead sees it go down on their right, or on their left. What the hand holds stays in the hand.
+    const o = put({ tipped: { by: (by * Math.PI) / 180, axis: V(0, 0, 1) } });
+    at(up(o), V(Math.sin((by * Math.PI) / 180), Math.cos((by * Math.PI) / 180), 0), 1e-6, `${by}`);
+    at(o.localToWorld(handle.clone()), grip, 1e-6, 'the handle');
+  }
+  figure.dispose();
+});
+
 test('a face blinks, opens its mouth and feels something, with what the file has for it', async () => {
   const figure = await load(robot().glb());
   figure.set(0, { blink: 1 });

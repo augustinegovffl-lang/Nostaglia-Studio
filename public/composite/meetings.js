@@ -17,7 +17,7 @@ const round = (v) => Math.round(v * 100) / 100;
 // What an engine runs with, by its name in the library: a red can, but no trash can and no oil lamp.
 const FUEL = /\b(canister|jerry ?can|gasoline|petrol|fuel|diesel|battery)\b|\b(gas|oil) can\b|^((old|red|green|yellow|blue|black|small|little|big|full|metal|rusty) )*can$/i;
 // What a file can do: { flat, stand, walk, wave, kneel, rolls, looks, feels }. asset: from the kit of a video. fine: sharp enough for somebody who
-// stands right in front of it. light: somebody can pick it up and carry it. fills: a vehicle runs with it again.
+// stands right in front of it. light: somebody can pick it up and carry it. fills: a vehicle runs with it again. pours: because something runs out of it.
 export function skillsOf(asset) {
   const figure = asset?.kind === 'model' ? asset.figure : null;
   const clip = (what) => figure?.clips?.find((c) => what.test(c.label ?? c.name))?.name;
@@ -27,7 +27,7 @@ export function skillsOf(asset) {
     flat: !figure, busy: !figure && ((asset?.frames ?? 1) > 1 || !!asset?.seconds), stand, walk,
     wave: clip(/\bwav(e|es|ing)\b/i) ?? taught('Waves goodbye'), kneel: taught('Kneels down') ?? clip(/\bkneel/i),
     fine: !!figure || ((asset?.box?.[3] ?? 1) * (asset?.height ?? 0)) / (asset?.tall ?? 1.7) >= 600,
-    light: !!asset && (asset.tall ?? 1.7) <= 0.6 && isSmall(asset, asset.tall), fills: FUEL.test(asset?.from?.name ?? ''),
+    light: !!asset && (asset.tall ?? 1.7) <= 0.6 && isSmall(asset, asset.tall), fills: FUEL.test(asset?.from?.name ?? ''), pours: FUEL.test(asset?.from?.name ?? '') && !/battery/i.test(asset.from.name),
     rolls: !!(asset?.wheels?.length || figure?.can?.roll), looks: figure ? !!figure.can?.look : asset?.kind === 'picture' && !!asset.eyes?.length, feels: !!figure?.can?.feelings,
   };
 }
@@ -254,20 +254,23 @@ export const MEETINGS = {
     fits: /\b(gas|fuel|petrol|empty|engine|breaks?|broken|broke)\b|\bstart(s|ing)?\b|\b(bring|fill)(s|ing)?\b/i,
     words: [['Out of gas again, old friend?', 'Listen to that. You still run!'], ['Did you wait here for me?', 'There. Now take me home.']],
     drives: true, with: 'prop', handed: true, can: (s, other) => s.fine && other.light && other.fills,
-    shots(me) {
+    shots(me, { skills: { pours }, spout }) {
       const { side, skills: s, view, tall } = me;
-      const { lies, up } = pickedUp(me);
+      const hand = spout === 'left' ? 'left' : 'right'; // the one on whose side the spout is, and so nothing is in front of it
+      const { lies, up } = pickedUp(me, hand);
       // All of it is in the picture first. A 3D one shows its side, and then stands with it before the viewer.
       const facing = side * 75;
       const [wide, deep] = s.flat ? [me.wide, 0] : [widthOf(me.asset, tall, facing), widthOf(me.asset, tall, facing + 90) / 2];
       const far = round(Math.max(lies + 2.4, (focal(view) * wide) / ASPECT / 0.88 + deep));
       const star = { keys: [{ t: 0, side: round(-0.12 * side), far }], ...(s.flat ? {} : { look: { facing } }) };
       const other = { keys: [{ t: 0, side: round(0.3 * side), far: lies }] };
+      // What runs out of a can is poured, and a battery goes in.
+      const fill = pours ? { what: 'pour', seconds: 0.7 } : { what: 'give' };
       // The rest of the way is left out, and everything stays where it is. From so close by nobody sees that an engine runs, so the viewer steps
       // back when it comes to life, and has more of it in the picture. What they say about it is said when it can be heard.
       return [
         { ...up, star, other },
-        { rest: 0.9, you: { wait: 0.1, start: { side: 0, far: round(far - deep - 1), turn: 0 }, has: { right: 'other' }, does: [{ what: 'give', thing: 'other', to: 'star' }, { what: 'starts', thing: 'star', seconds: 0.2 }, { what: 'say', wait: false }, { what: 'back', near: 1.2, seconds: 1.5 }] }, view: {}, star, other },
+        { rest: 0.9, you: { wait: 0.1, start: { side: 0, far: round(far - deep - (pours ? 0.8 : 1)), turn: 0 }, has: { [hand]: 'other' }, does: [{ ...fill, thing: 'other', to: 'star' }, { what: 'starts', thing: 'star', seconds: 0.2 }, { what: 'say', wait: false }, { what: 'back', near: 1.2, seconds: 1.5 }] }, view: {}, star, other },
       ];
     },
   },
@@ -284,10 +287,10 @@ export function whyNotMeet(id, { star, other = null, type = 'character' }) {
 }
 
 // Puts one together: a list of shots, each { seconds, camera, view, hits, star, other }. star and other hold what changes in a thing of a scene: keys, acts, look,
-// sway, rolls, sound. A shot in which the viewer does something has you instead of seconds and camera, see scenesOf. tall, wide: how large they are in metres, wide is worked out from the file when it is not given. turns: how many degrees the viewer
+// sway, rolls, sound. A shot in which the viewer does something has you instead of seconds and camera, see scenesOf. tall, wide: how large they are in metres, wide is worked out from the file when it is not given. spout: 'left' or 'right', where a flat can has it. turns: how many degrees the viewer
 // can look to each side before the picture of the place ends, see roomToTurn.
 export function meet(id, { star, other = null, side = 1, view = VIEW, turns = 5.5 }) {
-  const about = ({ asset, tall = asset.tall ?? 1.7, wide = widthOf(asset, tall) }) => ({ asset, skills: skillsOf(asset), tall, wide, long: asset.figure ? widthOf(asset, tall, 90) : wide, points: asset.figure ? 0 : (asset.box?.[3] ?? 1) * (asset.height ?? 0), view, side, turns: Math.min(10, turns) });
+  const about = ({ asset, tall = asset.tall ?? 1.7, wide = widthOf(asset, tall), spout }) => ({ asset, spout, skills: skillsOf(asset), tall, wide, long: asset.figure ? widthOf(asset, tall, 90) : wide, points: asset.figure ? 0 : (asset.box?.[3] ?? 1) * (asset.height ?? 0), view, side, turns: Math.min(10, turns) });
   const me = about(star);
   return MEETINGS[id].shots(me, other && about(other)).map((shot) => ({ ...lower(me, 1.3), ...shot }));
 }

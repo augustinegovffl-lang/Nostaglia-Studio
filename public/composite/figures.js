@@ -101,6 +101,12 @@ export function standing(figure, thing, where, t, plan, eyes, { alive, seed } = 
   const s = where.tall / Math.max(1e-6, figure.size.y);
   object.position.set(where.side, where.above, -where.far);
   object.rotation.set(0, (where.facing ?? facingAt(thing, t)) * RAD, -((thing.lean ?? 0)) * RAD);
+  // When the viewer pours something out of it, it is tipped around the hand that has it.
+  if (where.tipped) {
+    const over = new THREE.Quaternion().setFromAxisAngle(where.tipped.axis, -where.tipped.by);
+    object.quaternion.premultiply(over);
+    object.position.sub(where.grip).applyQuaternion(over).add(where.grip);
+  }
   object.scale.setScalar(s);
   object.updateMatrixWorld(true);
   const { t: at, state } = actsAt(thing, t, info, s, { eye: [eyes.x, plan.view.eye + eyes.y, -eyes.z], toward: figure.toward, alive, seed });

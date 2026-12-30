@@ -79,21 +79,33 @@ export function whyNoMeeting(star) {
   return meetingsWith(star, { before: [] }).length ? null : `The app knows no meeting that the file of ${star.name} can do.`;
 }
 
-// ---------- The place ----------
+// ---------- The place, and the can ----------
+// A small copy of a part of a picture: { data, width, height }, or null. part: its left and upper edge, its width and its height, from 0 to 1.
+async function smallCopy(project, kit, [x, y, w, h], width, height) {
+  const dir = kitDir(store.projectDir(project.id), kit.id);
+  const file = [kit.shown, kit.made ? kit.thumb : kit.original?.[0]?.file, kit.thumb].filter(Boolean).map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  if (!file) return null;
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', '-vf', `crop=iw*${w}:ih*${h}:iw*${x}:ih*${y},scale=${width}:${height}:flags=area,format=rgba`, '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer', maxBuffer: 2 ** 22 });
+  return stdout.length < width * height * 4 ? null : { data: stdout, width, height };
+}
 // Where the ground ends in the part of it that is seen, and where its light comes from. The page finds both in the same way, from a copy as small as this.
 async function lookAtPlace(project, scene) {
   const kit = project.kit[scene.background.asset];
-  const dir = kitDir(store.projectDir(project.id), kit.id);
-  const file = [kit.shown, kit.made ? kit.thumb : kit.original?.[0]?.file, kit.thumb].filter(Boolean).map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
-  if (!file) return;
-  const [width, height] = [48, Math.round(48 / ASPECT)];
-  const [x, y, w, h] = cropOf(scene.background, [kit.width, kit.height], ASPECT);
-  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', '-vf', `crop=iw*${w}:ih*${h}:iw*${x}:ih*${y},scale=${width}:${height}:flags=area,format=rgba`, '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer', maxBuffer: 2 ** 22 });
-  if (stdout.length < width * height * 4) return;
-  const seen = { data: stdout, width, height };
+  const seen = await smallCopy(project, kit, cropOf(scene.background, [kit.width, kit.height], ASPECT), 48, Math.round(48 / ASPECT));
+  if (!seen) return;
   const found = guessHorizon(seen);
   if (found.sure > 0.3) scene.view.horizon = found.at;
   Object.assign(scene.light, guessLight(readPlace(seen), scene.view));
+}
+
+// On which side a flat can has its spout. It stands out at the top, beside the handle, so there is more of the picture in that corner. Most have it on the
+// right, and so it is when nobody can tell.
+async function spoutOf(project, kit) {
+  if (kit.kind === 'model') return undefined;
+  const seen = await smallCopy(project, kit, kit.box ?? [0, 0, 1, 1], 20, 20);
+  if (!seen) return undefined;
+  const much = (from) => { let sum = 0; for (let y = 0; y < 5; y += 1) for (let x = from; x < from + 4; x += 1) sum += seen.data[(y * 20 + x) * 4 + 3] / 255; return sum / 20; };
+  return much(0) - much(16) > 0.15 ? 'left' : 'right';
 }
 
 // ---------- Putting it together ----------
@@ -109,7 +121,8 @@ export async function putTogether(project, put) {
   await lookAtPlace(project, base);
   for (const kit of [me, it]) if (kit) base.things.push(placeNew(base, kit));
   const { background, ...room } = roomToTurn(base.background, [back.width, back.height], base.view);
-  const shotsOf = (side) => scenesOf(project, base, meet(put.meeting, { star: { asset: me }, other: it && { asset: it }, side, view: base.view, turns: room.turns }), { background });
+  const spout = it && skillsOf(it).pours ? await spoutOf(project, it) : undefined;
+  const shotsOf = (side) => scenesOf(project, base, meet(put.meeting, { star: { asset: me }, other: it && { asset: it, spout }, side, view: base.view, turns: room.turns }), { background });
   const faults = (shots) => shots.reduce((n, c) => n + checkPlan(planOf(project, c)).found.reduce((k, f) => k + f.bad, 0), 0);
   // It can also happen the other way around, and whichever of the two has less wrong with it is taken.
   const [one, two] = [put.side, -put.side].map((side) => { const shots = shotsOf(side); return { side, shots, bad: faults(shots) }; });

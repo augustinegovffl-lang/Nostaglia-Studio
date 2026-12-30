@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { cart, robot } from './figure-shapes.js';
+import { can, cart, robot } from './figure-shapes.js';
 import { sandbox } from './helpers.js';
 
 const dir = sandbox();
@@ -25,6 +25,7 @@ const { checkPlan } = await import('../public/composite/check.js');
 const { guessHorizon, guessLight, readPlace } = await import('../public/composite/light.js');
 const { eyesAt, facingAt, FAR, goingAt, highAt, phaseAt, thingAt, toGround, toGroundFrom, toPicture, toPictureFrom } = await import('../public/composite/moves.js');
 const { blankScene, cleanScene, farOf, placeNew, planOf, usualActs } = await import('../public/composite/plan.js');
+const { TIMES } = await import('../public/composite/you.js');
 const { narratorPython } = await import('../src/local.js');
 const { decode, RATE } = await import('../src/mix.js');
 // Not a link: a Python in an environment of its own would not find its packages then.
@@ -312,6 +313,44 @@ test('a 3D figure stands in the same light as a flat picture, and hides what is 
   const [bright, flat] = [0.2126 * shirt[0] + 0.7152 * shirt[1] + 0.0722 * shirt[2], behind(cx, cy)];
   assert.ok(flat[0] > 1.7 * flat[1], `the red of the post ${flat}`);
   assert.ok(bright > 20 && bright < 150, `neither black nor glowing: ${bright}`);
+});
+
+test('what I pour out of is tipped in my hand, a flat picture as well as a 3D file', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {
+  const [w, h] = [270, 480];
+  const file = path.join(dir, 'Red can.glb');
+  fs.writeFileSync(file, can().glb());
+  for (const thing of [stick, await bring([file], { type: 'prop', name: 'Red can' })]) {
+    const made = (await call('POST', '/api/composites', { title: 'Poured', uses: [thing, wagon], background: hill, seconds: 5 })).body;
+    const c = structuredClone(made.scenes[0].composite);
+    const [mine, box] = c.things.map((x) => x.id);
+    Object.assign(c, { view: VIEW, camera: { kind: 'you' }, light: { ...c.light, haze: 0, grain: 0, bright: 0, warm: 0 } });
+    Object.assign(c.things[0], { tall: 0.4, keys: [{ t: 0, side: 0.3, far: 2 }] });
+    Object.assign(c.things[1], { tall: 1.1, keys: [{ t: 0, side: 0, far: 2.4 }] });
+    c.you = { wait: 0.1, has: { right: mine }, does: [{ id: 'a1', what: 'pour', thing: mine, to: box }] };
+    await call('PUT', `/api/projects/${made.id}`, { part: true, scenes: [{ id: made.scenes[0].id, composite: c }] });
+    const project = getProject(made.id);
+    const does = planOf(project, project.scenes[0].composite).you.does.find((d) => d.what === 'pour');
+    // Everything red of it, as points around its middle.
+    const red = async (name, t) => {
+      const at = pixelsOf(await stillAt(project, t, path.join(dir, `${name}.png`), { width: w, height: h, only: 'things' }), w, h);
+      const all = [];
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const [r, g, b, a] = at(x, y); if (a > 128 && r > 60 && r > 1.9 * g && r > 1.9 * b) all.push([x, y]); }
+      assert.ok(all.length > 300, `${all.length} red points`);
+      const middle = [0, 1].map((i) => all.reduce((sum, p) => sum + p[i], 0) / all.length);
+      return { all: all.map((p) => [p[0] - middle[0], p[1] - middle[1]]), middle };
+    };
+    const [before, tipped, after] = [await red('up', does.from + TIMES.lifted - 0.02), await red('tipped', does.from + TIMES.tipped + 0.3), await red('back', does.to - TIMES.hang + 0.27)];
+    // By how many degrees the one has to be turned so that it lies on the other.
+    const turned = (a, b) => {
+      const there = new Set(b.all.map(([x, y]) => `${Math.round(x)} ${Math.round(y)}`));
+      const fits = (by) => { const [cos, sin] = [Math.cos((by * Math.PI) / 180), Math.sin((by * Math.PI) / 180)]; return a.all.filter(([x, y]) => there.has(`${Math.round(x * cos - y * sin)} ${Math.round(x * sin + y * cos)}`)).length; };
+      return Array.from({ length: 90 }, (_, i) => i - 10).reduce((best, by) => (fits(by) > fits(best) ? by : best), 0);
+    };
+    // The spout goes down on the right. A box is seen from above, so its outline tells less of it.
+    const by = turned(before, tipped);
+    assert.ok(thing === stick ? by > 50 && by < 66 : by > 15, `tipped by ${by}`);
+    near(turned(before, after), 0, 12, 'and upright again');
+  }
 });
 
 test('how far away something of the background stands', () => {
