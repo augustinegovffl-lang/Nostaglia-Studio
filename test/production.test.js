@@ -777,7 +777,7 @@ test('the picture model knows nobody by name, and whoever looks different is cop
 });
 
 test('"the three pigs" are three, and a crowd is painted from its words', async () => {
-  const { howManyAre, isCrowd, onceEach } = await import('../src/production/words.js');
+  const { countedIn, howManyAre, isCrowd, onceEach } = await import('../src/production/words.js');
   for (const [count, name, looks] of [
     [3, 'the three pigs'], [3, 'the big clouds', 'three big fat clouds with round faces'], [Infinity, 'the neighbours', 'an old man in a white shirt, two women in summer dresses'], [10, 'the passengers', 'about ten very different people in warm coats'], [2, 'Mom and Dad'], [2, 'the cook and the waiter'],
     [2, 'the old couple'], [4, 'The Bridge Club', 'four old ladies in cardigans'], [Infinity, 'pigeons', 'a flock of grey pigeons'], [3, 'the boys next door', 'three boys in football shirts'], [Infinity, "Grandma's cats"], [Infinity, 'the crew'], [20, 'the class', 'twenty kids in school uniforms'], [Infinity, 'the wolf pack', 'grey wolves with yellow eyes'],
@@ -787,6 +787,9 @@ test('"the three pigs" are three, and a crowd is painted from its words', async 
   assert.deepEqual([isCrowd('the neighbours'), isCrowd('the three pigs'), isCrowd('Otto')], [true, false, false]);
   assert.equal(onceEach(['Otto', 'the cook'], 'in the picture'), 'There is exactly one Otto and one cook in the picture.');
   assert.equal(onceEach(['Bruno', 'the three pigs']), 'There is exactly one Bruno. The three pigs are there just once.');
+  // The picture model can't count, so somebody has to, but only what is there to be seen.
+  for (const [text, count] of [['Three tall, blue glass vases stand on the table.', 'three tall blue glass vases'], ['Four minutes later six birds land on the roof', 'six birds'], ['Bruno. the three pigs', 'three pigs'], ['5 red balloons', '5 red balloons']]) assert.equal(countedIn(text), count);
+  for (const text of ['He pressed it eleven times, for three years', 'two vases', 'forty cats', 'three of them wait', 'At seven the lights go on', 'It was ten, and nobody came', 'three scissors', '', null]) assert.equal(countedIn(text), null, text);
 
   const { isDrawnHere, referencesFor, setRedrawn, setWritten, sheetPrompt, toRedraw } = await import('../src/assets.js');
   const project = { id: '11111111-2222-4333-8444-555555555559', story: {}, options: { look: 'cartoon' } };

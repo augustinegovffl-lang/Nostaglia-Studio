@@ -438,6 +438,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .mark.again { border-color: var(--cyan); }
 .mark.on { outline: 2px solid var(--ink); outline-offset: 1px; }
 .mark.on :is(img, .first) { opacity: 1; }
+.mark img.was { opacity: 0.35; filter: saturate(0.5); }
 .mark.whole { flex-basis: 62px; width: 62px; white-space: normal; background: var(--field); }
 .mark.whole .n { position: static; background: none; color: inherit; font-size: 0.78rem; line-height: 1.2; }
 #review .next { min-height: 2.6rem; margin: 0.35rem 0 0; padding: 0.35rem 0.35rem 0.35rem 0.8rem; border-radius: 8px; background: var(--field); }

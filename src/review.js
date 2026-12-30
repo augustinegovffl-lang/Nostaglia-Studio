@@ -29,7 +29,7 @@ import { isNarrated } from './narration.js';
 import { risksOf } from './production/animation.js';
 import { framing, ranAway, standStill } from './production/camera.js';
 import { inspect } from './production/index.js';
-import { areSeveral, list, onceEach, sentence } from './production/words.js';
+import { areSeveral, countedIn, list, onceEach, sentence, shared } from './production/words.js';
 import { canTouch, causeOf, heardIn, isStuck, stepsOf } from './repair.js';
 import { cleanSpots } from './wipe.js';
 import { eyesSoFar, said as writeDown } from './record.js';
@@ -333,9 +333,14 @@ function lookClosely(project, scene, i) {
   if (!plan) return ownClosely(project, scene);
   const before = project.scenes[i - 1]?.plan;
   const moves = !!clipOf(project, scene); // a painted picture shows only how the scene begins
+  // The picture model can't count. A number that only the line names counts when the picture shows these things.
+  const inPicture = [...plan.who, plan.start, ...plan.things.map((t) => t.what)].join('. ');
+  const [many, told] = [countedIn(inPicture), countedIn(scene.narration)];
+  const count = many ?? (told && shared(told.split(' ').at(-1), inPicture).length ? told : null);
   return [
     plan.who.length ? `${onceEach(plan.who).replace(/\.$/, '')}, and nobody else.` : 'Nobody is in it.',
     ...plan.things.slice(0, 2).map((t) => `${sentence(t.what).replace(/\.$/, '')}: ${t.where}.`),
+    count && `Count them: ${count}. The picture AI often paints one too many or too few.`,
     moves && plan.end && `At the end: ${plan.end.replace(/[.]*$/, '.')}`,
     before && before.place === plan.place && before.end && `It goes on from: ${before.end.replace(/[.]*$/, '.')}`,
     ...(moves ? risksOf(plan.action) : []).slice(0, 1).map((why) => `Look twice, because ${why}.`),
@@ -371,6 +376,12 @@ function likeWhat(project, scene, url) {
   ].slice(0, 4);
 }
 
+// The picture that a scene had until something changed. It is still in the finished video, so the row of all scenes goes on showing it.
+function lastPicture(project, scene) {
+  const { pictures = [], picture } = project.media?.[scene.id] ?? {};
+  return (pictures.find((v) => v.file === picture) ?? pictures.at(-1))?.file ?? null;
+}
+
 // Everything the page shows in the review.
 export function describeReview(project) {
   const url = (file) => (file ? `/files/${project.id}/media/${file}` : null);
@@ -394,7 +405,7 @@ export function describeReview(project) {
     const cause = state === 'wrong' && !steps && !isStuck(said) ? causeOf(project, scene, said) : null;
     const clip = clipOf(project, scene);
     return {
-      id: scene.id, state, made: isMade, ...(changed && { changed }), picture: url(files.picture), clip: url(files.clip), moments: url(clip?.seen?.moments), seconds: clip?.seen?.seconds ?? null,
+      id: scene.id, state, made: isMade, ...(changed && { changed }), picture: url(files.picture), ...(!files.picture && lastPicture(project, scene) && { was: url(lastPicture(project, scene)) }), clip: url(files.clip), moments: url(clip?.seen?.moments), seconds: clip?.seen?.seconds ?? null,
       voice: isFilm(project.options) ? null : url(currentSpeech(project, scene)?.file), ...(isHushed(project, scene) && { hushed: true }), heard: soundsInWords(soundOf(project, scene)?.play ?? []), film: inFilm(scene, files), can: canBeWrong(project, scene),
       ...(canTouch(project, scene) && { draw: true }), ...(['wrong', 'again'].includes(state) && { mistakes, choices, note, from, tried: tried?.length ?? 0, ...(said.by && { by: said.by }), ...(said.spots && { over: said.instead ?? '', ...(state === 'wrong' && !steps && { spots: said.spots }) }) }), ...(steps && { working: true }), ...(isStuck(said) && { stuck: true }), ...(twinOf(project, scene) && { twin: showsTwin(project, scene) ? 'is' : 'can' }),
       ...(cause && { cause: { step: cause.step, why: cause.why } }),
