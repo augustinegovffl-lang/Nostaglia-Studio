@@ -19,12 +19,13 @@ export async function besideOriginals({ file, seconds = null, originals }, { onC
   return rowsOf(numbers.get('result'), !seconds, false);
 }
 
-// A single picture of a scene that the app has drawn itself out of somebody's own files. There it is known to a hair where each of them should be. scene: with
-// its composite. at: the second of the scene that the picture shows.
-export async function besideScene(project, scene, file, at = 0, { onChild } = {}) {
+// A picture or a film of a scene that is put together from somebody's own files. There it is known to a hair where each of them should be: the app has drawn it
+// itself, or has laid the files over it, see src/animate/laid.js. When one of them is out of the picture nothing is compared, so nothing is said about it
+// either. scene: with its composite. at: the second of the scene that the picture shows, or with which the film begins. seconds: of a film, or null.
+export async function besideScene(project, scene, file, at = 0, { seconds = null, onChild } = {}) {
   if (!canMeasure()) return null;
-  const alike = givenIn(project, [{ scene, from: 0, to: 1, begins: at }], { rate: 1 });
+  const alike = givenIn(project, [{ scene, from: 0, to: seconds ?? 1, begins: at }], seconds ? {} : { rate: 1 });
   if (!alike) return [];
-  const numbers = await measure([{ id: 'result', file, still: true, faces: false, alike }], { onChild });
-  return rowsOf(numbers.get('result'), true, true);
+  const numbers = await measure([{ id: 'result', file, still: !seconds, seconds, faces: false, alike }], { onChild });
+  return rowsOf(numbers.get('result'), !seconds, !seconds);
 }
