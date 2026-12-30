@@ -1,0 +1,101 @@
+// Where somebody's own flat pictures should be seen in a scene, in a clip and in a finished film, so that alike.js can compare them with what is there. It is
+// worked out from the scene, see public/composite/seen.js, and nothing is drawn or guessed for it.
+//
+//   a scene that the app draws      every moment is known
+//   a clip of the video AI          only its first picture is known. From there on every picture is followed as long as it can be
+//
+// A 3D file is another thing from every side, and the pictures of a movement are many different ones, so those are left out. So is whatever somebody has in
+// their hand: nobody knows to a hair where that is, and the hand is in front of it.
+import path from 'node:path';
+import { planOf } from '../../public/composite/plan.js';
+import { cornersAt, openings, withinPicture } from '../../public/composite/seen.js';
+import { holdAt, isYou } from '../../public/composite/you.js';
+import { boxOf } from '../animate/knows.js';
+import { leaves } from '../animate/words.js';
+import { kitDir } from '../shelf.js';
+import * as store from '../storage.js';
+import { FOLLOWED, RATE } from './alike.js';
+
+const PART = 0.55; // how much of a picture has to be within the scene
+const HANDS = new Set(['take', 'give', 'pour', 'put', 'touch', 'wave', 'back', 'out']); // while the viewer does this, a hand of theirs may be in front of it
+const EDGE = 0.08; // seconds around the place where two scenes meet, in which it is not sure which of them is seen
+const short = (corners) => corners.map((p) => p.map((v) => Math.round(v * 1e5) / 1e5));
+
+const pictureOf = (asset) => asset.shown ?? asset.whole ?? asset.original?.[0]?.file ?? null;
+// The flat pictures of a scene that can be compared: [{ thing, asset, file, eyes }].
+function flatIn(project, plan) {
+  return plan.things.flatMap((thing) => {
+    const asset = plan.assets[thing.asset];
+    const file = asset?.kind === 'picture' && pictureOf(asset);
+    return file ? [{ thing, asset, file: path.join(kitDir(store.projectDir(project.id), asset.id), file), eyes: openings(asset) }] : [];
+  });
+}
+
+// What stands in front of it at that moment: { front, unsure }. front: the corners of everything of which the app knows where it is. unsure: whether there may
+// be something else as well, such as a hand of the viewer, the door of their car, or a piece of the place that stands in front.
+function inFront(plan, thing, t, corners) {
+  const own = boxOf(plan, thing, t);
+  const edges = (all) => [0, 1].flatMap((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
+  const [left, right, top, bottom] = edges(corners);
+  const meets = (all) => { const [a, b, c, d] = edges(all); return a < right && b > left && c < bottom && d > top; };
+  const front = [];
+  for (const x of plan.things) {
+    const box = x.id !== thing.id && boxOf(plan, x, t);
+    if (!box || (own && box.away > own.away - 0.02)) continue;
+    const held = isYou(plan) && holdAt(plan.you, x.id, t)?.to > t;
+    const [wide, high] = [box.right - box.left, box.bottom - box.top];
+    const by = held ? 0.4 : 0.15; // nobody knows to a hair how a 3D file stands there, or what is in a hand
+    const around = [[box.left - by * wide, box.top - by * high], [box.right + by * wide, box.top - by * high], [box.right + by * wide, box.bottom + by * high], [box.left - by * wide, box.bottom + by * high]];
+    front.push(held ? [...around.slice(0, 2), [box.right + by * wide, 2], [box.left - by * wide, 2]] : cornersAt(plan, x, t) ?? around); // the arm is below it
+  }
+  const [, stands] = leaves(plan) ?? [];
+  const busy = plan.you?.does?.some((d) => HANDS.has(d.what) && t > d.from - 0.3 && t < d.to + 0.3);
+  return { front: front.filter((c) => c.every(Boolean) && meets(c)).map(short), unsure: !!(busy || t < stands || own?.near || plan.front?.some((f) => own && f.far < own.away)) };
+}
+
+// scenes: [{ scene, from, to, made }] in seconds of the file. made: whether the video AI filmed it, so that only its beginning is known. begins: the second of
+// the scene with which the clip begins. Gives { rate, all: [{ asset, name, sort, made, file, eyes, at }] } for measure() in index.js, or null when there is
+// nothing to compare. at: [[which moment, the four corners or null, the corners of whatever is in front of it, true when there may be more], ...], see look()
+// in scripts/sight/alike.py.
+export function givenIn(project, scenes, { rate = RATE } = {}) {
+  const all = new Map();
+  for (const { scene, from = 0, to, made = false, begins = 0 } of scenes) {
+    if (!scene.composite) continue;
+    const plan = planOf(project, scene.composite);
+    const moments = [];
+    for (let n = Math.ceil((from + (from > 0 ? EDGE : 0)) * rate - 1e-6); n / rate < to - EDGE; n += 1) moments.push(n);
+    for (const { thing, asset, file, eyes } of flatIn(project, plan)) {
+      const key = `${asset.id} ${made}`;
+      const one = all.get(key) ?? { asset: asset.id, name: asset.from?.name ?? thing.name, sort: asset.from?.type ?? 'prop', made, file, eyes, at: [] };
+      moments.forEach((n, i) => {
+        const t = begins + n / rate - from;
+        if (made && i) { if (one.at.length) one.at.push([n, null]); return; }
+        const corners = cornersAt(plan, thing, t);
+        if (corners?.every(Boolean) && withinPicture(corners) >= PART) { const { front, unsure } = inFront(plan, thing, t, corners); one.at.push([n, short(corners), front, unsure]); }
+      });
+      if (one.at.length) all.set(key, one);
+    }
+  }
+  return all.size ? { rate, all: [...all.values()] } : null;
+}
+
+// ---------- Clips of the video AI ----------
+// What such a clip has to know about the scene that it begins with, because that scene is gone afterwards: { asset, name, sort, eyes, corners, front, unsure,
+// from } for everybody and everything in its first picture. from: the file, which the caller brings along.
+export function givenAtFirst(project, scene, at) {
+  const plan = planOf(project, scene);
+  return flatIn(project, plan).flatMap(({ thing, asset, file, eyes }) => {
+    const corners = cornersAt(plan, thing, at);
+    if (!corners?.every(Boolean) || withinPicture(corners) < PART) return [];
+    const { front, unsure } = inFront(plan, thing, at, corners);
+    return [{ asset: asset.id, name: asset.from?.name ?? thing.name, sort: asset.from?.type ?? 'prop', eyes, corners: short(corners), front, unsure, from: file }];
+  });
+}
+// The same as givenIn, for one clip. given: what givenAtFirst gave, with file instead of from. dir: the folder of these files.
+export function givenInClip(given, seconds, dir) {
+  if (!given?.length || !(seconds > 0)) return null;
+  const many = Math.max(1, Math.ceil((seconds - EDGE) * FOLLOWED));
+  return { rate: FOLLOWED, all: given.map(({ asset, name, sort, eyes, corners, front, unsure, file }) => ({
+    asset, name, sort, made: true, file: path.join(dir, file), eyes, at: Array.from({ length: many }, (_, n) => (n ? [n, null] : [0, corners, front, unsure])),
+  })) };
+}

@@ -12,6 +12,7 @@ import { inMegabytes } from '../bring.js';
 import { flickers, runsAway } from '../checks.js';
 import { hintsIn } from '../eyes.js';
 import { LIKE_OTHERS, ONLY_WORLD } from '../film.js';
+import { readAlike } from '../sight/alike.js';
 import { readNumbers } from '../sight/index.js';
 import { bytesOf, hasTool, TOOLS } from '../sight/tools.js';
 import { cutList } from '../story/index.js';
@@ -109,6 +110,16 @@ export function findingsIn(e, { story = null } = {}) {
     return { ...open(`Without a tool nothing on this Mac can tell this, so it is for you to look at. The free tool "${TOOLS[tool].name}" (${inMegabytes(bytesOf(tool))}) can measure it.`), tool };
   };
   for (const id of ['twice', 'stranger', 'face', 'clothes', 'gone', 'morph', 'feet', 'walking']) answers[id] = inScenes(id);
+
+  // Somebody's own characters, vehicles and things next to the pictures that they gave: in the finished film where the app drew the scenes itself, and in
+  // each clip of the video AI. In a clip somebody may turn or walk, and then it is for a person to look at.
+  const next = [...(e.alike ?? []).map((a) => ({ r: readAlike(a), from: 0 })), ...scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ r: readAlike(a), from: s.from })))];
+  if (next.length) {
+    const [bad, unsure] = ['changed', 'unsure'].map((state) => next.filter(({ r }) => r.state === state));
+    const all = (list) => [...new Set(list.map(({ r }) => r.text))].join(' ');
+    answers.alike = bad.length ? { ...found(bad.map(({ r, from }) => item(from + r.at, r.text, { since: r.at > 0.3 ? 'later' : 'start' })), sureOf('alike', 'found', { by: 'alike' }) ?? 0.85), counted: 'alike' }
+      : unsure.length ? open(all(unsure)) : { ...fine(sureOf('alike', 'fine', { by: 'alike' }) ?? 0.8, all(next)), counted: 'alike' };
+  }
 
   // ---------- The plan ----------
   answers.owner = e.plan === undefined || e.plan === null ? open('There is no plan of who holds what for this video.')
@@ -314,7 +325,7 @@ export function findingsIn(e, { story = null } = {}) {
       if (left.length < answers[id].items.length) answers[id] = left.length ? { ...answers[id], items: left } : { ...fine(1, `You kept the scenes that ${answers[id].counted || by === 'person' ? 'the app' : 'Gemma'} was not sure about.`), said: true };
     }
   }
-  return Object.fromEntries(Object.entries(CHECKS).map(([id, c]) => [id, { id, name: c.name, by: c.by === 'tool' ? 'person' : c.by, part: c.part, stops: !!c.stops && answers[id].state === 'found', ...answers[id] }]));
+  return Object.fromEntries(Object.entries(CHECKS).filter(([id]) => answers[id]).map(([id, c]) => [id, { id, name: c.name, by: c.by === 'tool' ? 'person' : c.by, part: c.part, stops: !!c.stops && answers[id].state === 'found', ...answers[id] }]));
 }
 
 // When the first word is heard and when something new is seen, in seconds, or null. A slow zoom is nothing new.

@@ -1,0 +1,270 @@
+// Whether somebody's own character or thing still looks like the picture that they gave of it: what is measured in a picture and in a clip, what the app says
+// about it, and that a finished film out of own files is really compared with them. Everybody in here is drawn by the test itself.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+import { noBrowser, ownLibrary } from './own-library.js';
+
+const { dir, ok, over, add } = await ownLibrary(test);
+process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare something in it
+const { measure, readNumbers } = await import('../src/sight/index.js');
+const { looksIn, readAlike, wrongIn } = await import('../src/sight/alike.js');
+const { givenAtFirst, givenIn, givenInClip } = await import('../src/sight/given.js');
+const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
+const { inspectionOf } = await import('../src/inspect/index.js');
+const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { narratorPython } = await import('../src/local.js');
+const { getProject, saveProject } = await import('../src/storage.js');
+const FF = process.env.FFMPEG_PATH || 'ffmpeg';
+
+const python = spawnSync('python3', ['-c', 'import cv2, numpy, sys; print(sys.executable)'], { encoding: 'utf8' });
+const noPython = python.status !== 0 && 'Python with OpenCV is not here';
+if (!noPython) { fs.mkdirSync(path.dirname(narratorPython()), { recursive: true }); fs.writeFileSync(narratorPython(), `#!/bin/sh\nexec '${python.stdout.trim()}' "$@"\n`, { mode: 0o755 }); }
+
+// ---------- What the numbers mean ----------
+const good = { size: 300, seen: 1, fits: 0.92, same: 0.98, firm: 0.95, bent: 0.001, wide: 1, tint: 1.3, colours: 0, weak: [0.9, 0.4], eyes: null, away: 0.0008, far: [0.0012, 0.4], should: 1 };
+const seen = (list, more = {}) => ({ asset: 'pip', name: 'Pip', sort: 'character', made: false, marked: false, parts: [], moments: list.map((n, i) => [i / 2, n && { ...good, ...n }, null]), ...more });
+
+test('What is wrong is only said when it lasts, and what cannot be told is left open', () => {
+  assert.equal(wrongIn(good), null);
+  const wrong = { other: { fits: 0.3, firm: 0.05, same: 0.2 }, part: { weak: [0.3, 0.1] }, bent: { far: [0.02, 0.1] }, wide: { wide: 1.2 }, colours: { colours: 0.4 }, unsure: { size: 40 } };
+  for (const [what, numbers] of Object.entries(wrong)) assert.equal(wrongIn({ ...good, ...numbers }).what, what);
+  assert.equal(wrongIn({ ...good, ...wrong.part, hidden: true }).what, 'unsure', 'a hand of the viewer may be in front of it');
+  assert.equal(wrongIn({ ...good, seen: 0.2 }).what, 'unsure', 'hardly anything of it is seen');
+
+  const same = readAlike(seen([{}, {}, {}, {}]));
+  assert.deepEqual([same.state, same.kept, same.of], ['same', 4, 4]);
+  assert.match(same.text, /^Pip looks like your picture: the same lines, proportions and colours at all 4 moments/);
+  assert.equal(readAlike(seen([{}, wrong.other, {}, {}])).state, 'same', 'one moment alone may be anything');
+  for (const [what, text] of [['other', /^Pip doesn't look like your picture at 0\.5 seconds\.$/], ['bent', /^At 0\.5 seconds the proportions of Pip are not those of your picture, most of all in the upper part\.$/], ['wide', /^Pip is wider than in your picture at 0\.5/], ['colours', /^Pip has other colours than in your picture at 0\.5/]]) {
+    const said = readAlike(seen([{}, wrong[what], wrong[what], {}]));
+    assert.deepEqual([said.state, said.what, said.at], ['changed', what, 0.5]);
+    assert.match(said.text, text);
+  }
+  // A part that is another one may as well be hidden by something. That is for a person to look at, unless nothing may be in front of it or move.
+  const part = readAlike(seen([{}, wrong.part, wrong.part, {}]));
+  assert.deepEqual([part.state, part.what], ['unsure', 'part']);
+  assert.match(part.text, /^At 0\.5 seconds the upper part of Pip looks different from your picture, or something stands in front of it\.$/);
+  assert.equal(readAlike(seen([wrong.unsure, wrong.unsure])).state, 'unsure');
+  assert.match(readAlike(seen([wrong.unsure, wrong.unsure])).text, /too small, too little or too dark/);
+});
+
+test('In a clip of the video AI somebody may move, so only what lasts and cannot be a movement counts against it', () => {
+  const clip = (list, more) => seen(list, { made: true, ...more });
+  const away = { fits: 0.3, firm: 0.05, same: 0.2 };
+  const moved = readAlike(clip([{}, {}, away, away, away]));
+  assert.deepEqual([moved.state, moved.what], ['unsure', 'other']);
+  assert.match(moved.text, /^From 1 seconds on your picture of Pip doesn't fit over it any more\. It has moved or turned, or it looks different\.$/);
+  assert.equal(readAlike(clip([{}, {}, away, away, away]), { still: true }).state, 'changed', 'whoever has to sit still may not');
+  assert.equal(readAlike(clip([{}, {}, { colours: 0.5 }, { colours: 0.5 }])).state, 'changed', 'nobody changes their colours by moving');
+  // The light of the whole of it, next to its own first moment.
+  const lit = clip([{}, {}, {}, {}]);
+  lit.moments.forEach((m, i) => { m[2] = { ...good, tint: i > 1 ? 2 : 1.05 }; });
+  assert.match(readAlike(lit).text, /^The colour of Pip changes at 1 seconds\.$/);
+  // Only one part of it, such as an arm that goes up.
+  const each = (bad) => [[0.95, 0.001], [0.97, 0.002], bad ? [0.4, 0.04] : [0.96, 0.001], bad ? [0.3, 0.05] : [0.95, 0.001]];
+  const arm = clip([{}, {}, {}, {}], { parts: [[2, 1, 0.1, each(true)], [2, 2, 0.2, each(true)], [5, 9, 0.8, [[0.5, 0.03], [0.9, 0], [0.9, 0], [0.9, 0]]]] });
+  assert.match(readAlike(arm).text, /^From 1 seconds on the upper part of Pip is not as it was in the beginning\. It moves, or it looks different\.$/);
+  assert.equal(readAlike(arm, { still: true }).state, 'changed');
+});
+
+// ---------- Real pictures ----------
+// Somebody in a checked shirt with a hat, in a frame of 400 by 800. big: how large the head is. look: where the pupils are.
+const figure = ({ coat = [176, 52, 44], hat = [52, 88, 150], big = 1, look = 0, hair = [92, 56, 30], melts = 0 } = {}) => (px, py) => {
+  const [x, y] = melts ? [px + melts * Math.sin(py / 23), py + melts * Math.sin(px / 19 + 1)] : [px, py];
+  const [hx, hy] = [200 + (x - 200) / big, 262 + (y - 262) / big];
+  const oval = (cx, cy, rx, ry, u = hx, v = hy) => ((u - cx) / rx) ** 2 + ((v - cy) / ry) ** 2 < 1;
+  if (hy < 262) {
+    if (oval(200, 92, 78, 62) && hy < 96) return Math.abs(hy - 84) < 7 ? [236, 226, 190] : hat;
+    if (Math.abs(hy - 100) < 8 && Math.abs(hx - 200) < 104) return hat.map((v) => v * 0.7);
+    for (const cx of [170, 230]) {
+      if (oval(cx, 150, 17, 13)) return Math.hypot(hx - cx - look * 9, hy - 150) < 8 ? [24, 18, 16] : [246, 243, 236];
+      if (oval(cx, 150, 20, 16) || (Math.abs(hx - cx) < 20 && Math.abs(hy - 124 - (cx - 200) * 0.05) < 3)) return [50, 32, 26];
+    }
+    if (oval(200, 176, 10, 15)) return [206, 140, 110];
+    if (oval(200, 212, 30, 6)) return [120, 40, 44];
+    if (oval(200, 168, 68, 88)) return hy > 196 && !oval(200, 200, 46, 34) ? hair : [232, 184, 148];
+    if (oval(200, 160, 84, 74) && hy < 190) return hair;
+  }
+  if (Math.abs(x - 200) < 26 && y > 240 && y < 278) return [214, 164, 130];
+  const wide = 74 + (y - 268) * 0.06;
+  if (y > 268 && y < 520 && Math.abs(x - 200) < wide) {
+    if (Math.abs(x - 200) < 5 && (y - 268) % 42 < 10) return [240, 236, 226];
+    const [a, b] = [Math.floor((x + 400) / 21) % 2, Math.floor(y / 21) % 2];
+    return coat.map((v) => v * (a && b ? 0.45 : a || b ? 0.75 : 1));
+  }
+  if (y > 275 && y < 500 && Math.abs(Math.abs(x - 200) - 98 - (y - 275) * 0.05) < 20) return y > 462 ? [232, 184, 148] : coat.map((v) => v * (Math.floor(y / 21) % 2 ? 0.55 : 0.9));
+  if (y >= 520 && y < 542 && Math.abs(x - 200) < wide) return Math.abs(x - 200) < 13 ? [226, 196, 90] : [70, 44, 28];
+  if (y >= 542 && y < 760 && Math.abs(Math.abs(x - 200) - 42) < 36) return Math.abs(Math.abs(x - 200) - 42) < 2 ? [120, 140, 170] : [58, 74, 112];
+  if (y >= 760 && y < 796 && Math.abs(Math.abs(x - 200) - 48) < 46) return y > 786 ? [30, 24, 20] : [104, 66, 38];
+  return null;
+};
+const [W, H] = [540, 960];
+// A field in the evening with somebody in it, as raw points. They stand with their feet at (cx, foot) and are so many points tall.
+function field(who, { cx = 270, foot = 760, tall = 430, light = [1.12, 0.74, 0.52], width = W, height = H, front = null } = {}) {
+  const pixels = Buffer.alloc(width * height * 3);
+  const by = 800 / tall;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const rough = Math.sin(x * 0.7 + y * 1.3) * Math.sin(x * 0.13 - y * 0.41) * 14;
+    let c = y < height * 0.45 ? [226 - y * 0.14, 108 + y * 0.12, 60 + y * 0.05] : [74 + rough, 66 + rough, 34 + rough * 0.6];
+    const [u, v] = [(x - cx) * by + 200, (y - foot) * by + 800];
+    if (u > -10 && u < 410 && v > -10 && v < 810) {
+      const sum = [0, 0, 0, 0];
+      for (let j = 0; j < 3; j += 1) for (let i = 0; i < 3; i += 1) { const p = who(u + (i / 3) * by, v + (j / 3) * by); if (p) { sum[3] += 1; for (const k of [0, 1, 2]) sum[k] += p[k] * light[k]; } }
+      c = c.map((value, k) => (value * (9 - sum[3]) + sum[k]) / 9);
+    }
+    if (front && x > front[0] && x < front[2] && y > front[1] && y < front[3]) c = [90, 100, 96];
+    pixels.set(c.map((value) => Math.max(0, Math.min(255, Math.round(value)))), (y * width + x) * 3);
+  }
+  return pixels;
+}
+const save = (name, pixels, format, width, height, more = [], after = []) => { const file = path.join(dir, name); const made = spawnSync(FF, ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', format, '-s', `${width}x${height}`, ...more, '-i', '-', ...after, file], { input: pixels, maxBuffer: 1e9 }); assert.equal(made.status, 0, String(made.stderr)); return file; };
+function cutOut(name, who) {
+  const pixels = Buffer.alloc(400 * 800 * 4);
+  for (let y = 0; y < 800; y += 1) for (let x = 0; x < 400; x += 1) pixels.set([...(who(x, y) ?? [0, 0, 0]).map(Math.round), who(x, y) ? 255 : 0], (y * 400 + x) * 4);
+  return save(name, pixels, 'rgba', 400, 800, [], ['-frames:v', '1']);
+}
+// The whole file is 400 by 800, and what is seen of it is a little smaller. The corners are those of what is seen.
+const SEEN = (() => { const who = figure(); let [a, b, c, d] = [400, 800, 0, 0]; for (let y = 0; y < 800; y += 1) for (let x = 0; x < 400; x += 1) if (who(x, y)) [a, b, c, d] = [Math.min(a, x), Math.min(b, y), Math.max(c, x + 1), Math.max(d, y + 1)]; return [a, b, c, d]; })();
+const cornersOf = ({ cx = 270, foot = 760, tall = 430 } = {}, [width, height] = [W, H]) => { const [a, b, c, d] = SEEN; const at = (x, y) => [((x - 200) * (tall / 800) + cx) / width, ((y - 800) * (tall / 800) + foot) / height]; return [at(a, b), at(c, b), at(c, d), at(a, d)]; };
+const EYES = [170, 230].map((x) => [x / 400, 150 / 800, 17 / 400, 13 / 800]);
+const next = (file, at, more = {}) => ({ rate: 1, all: [{ asset: 'pip', name: 'Pip', sort: 'character', made: false, file, eyes: [], at, ...more }] });
+
+test('In another light and at another size it is still the same, and each change is noticed', { skip: noPython }, async () => {
+  const own = cutOut('pip.png', figure());
+  const others = {
+    'the same': [{}, {}, 'same'], 'the same, far away': [{}, { tall: 190, foot: 640 }, 'same'], 'the same, behind something': [{}, { front: [150, 560, 400, 800] }, 'same'],
+    'a larger head': [{ big: 1.2 }, {}, 'changed', 'bent'], 'another shirt': [{ coat: [52, 120, 60] }, {}, 'changed', 'colours'], 'melted lines': [{ melts: 9 }, {}, 'changed', 'bent'],
+    'too small': [{}, { tall: 55 }, 'unsure'],
+  };
+  const clips = Object.entries(others).map(([id, [who, where]], i) => ({
+    id, still: true, faces: false, file: save(`field-${i}.png`, field(figure(who), where), 'rgb24', W, H, [], ['-frames:v', '1']),
+    alike: next(own, [[0, cornersOf(where), where.front ? [[[where.front[0] / W, where.front[1] / H], [where.front[2] / W, where.front[1] / H], [where.front[2] / W, where.front[3] / H], [where.front[0] / W, where.front[3] / H]]] : [], false]]),
+  }));
+  // Somebody else in the same place, and a picture in which nobody knows where to look.
+  clips.push({ id: 'somebody else', still: true, faces: false, file: clips[0].file, alike: next(cutOut('other.png', (x, y) => (Math.hypot((x - 200) / 90, (y - 130) / 120) < 1 ? [90 + (Math.floor(y / 18) % 3) * 60, 120, 160] : y > 250 && y < 790 && Math.abs(x - 200) < 60 + Math.sin(y / 31) * 34 ? [70, 60 + (Math.floor((x + y) / 26) % 2) * 120, 90] : null)), [[0, cornersOf(), [], false]]) });
+  clips.push({ id: 'found by itself', still: true, faces: false, file: clips[0].file, alike: next(own, [[0, null]], { made: true }) });
+  const numbers = await measure(clips);
+  const told = (id) => readAlike(numbers.get(id).alike[0]);
+  for (const [id, [, , state, what]] of Object.entries(others)) { const r = told(id); assert.deepEqual([r.state, ...(what ? [r.what] : [])], [state, ...(what ? [what] : [])], `${id}: ${r.text} ${JSON.stringify(numbers.get(id).alike[0].moments)}`); }
+  assert.deepEqual([told('somebody else').state, told('somebody else').what], ['changed', 'other']);
+  assert.equal(told('found by itself').state, 'same');
+  assert.ok(numbers.get('the same').alike[0].moments[0][1].away < 0.002, 'it is where the scene has it');
+});
+
+test('A glance to the side is seen, and a clip in which somebody gets another shirt is not taken for a good one', { skip: noPython }, async () => {
+  const [own, size, rate] = [path.join(dir, 'pip.png'), [360, 640], 8];
+  assert.ok(fs.existsSync(own));
+  const at = (t) => ({ cx: 180 + 6 * t, foot: 600, tall: 460 + 20 * t });
+  const film = (name, who) => save(name, Buffer.concat(Array.from({ length: 3 * rate }, (_, n) => field(who(n / rate), { ...at(n / rate), width: size[0], height: size[1] }))), 'rgb24', ...size, ['-r', String(rate)], ['-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p']);
+  const glance = film('glance.mp4', (t) => figure({ look: t >= 1 && t < 2 ? -1 : 0 }));
+  const shirt = film('shirt.mp4', (t) => figure({ coat: t >= 1.5 ? [44, 110, 160] : undefined }));
+  const known = (rateOf) => Array.from({ length: 3 * rateOf }, (_, n) => [n, cornersOf(at(n / rateOf), size), [], false]);
+  const made = (file) => givenInClip([{ asset: 'pip', name: 'Pip', sort: 'character', eyes: EYES, corners: cornersOf(at(0), size), front: [], unsure: false, file: path.basename(file) }], 3, path.dirname(file));
+  const numbers = await measure([
+    { id: 'drawn', file: glance, seconds: 3, faces: false, alike: { ...next(own, known(4), { eyes: EYES }), rate: 4 } },
+    { id: 'followed', file: glance, seconds: 3, faces: false, alike: made(own) },
+    { id: 'shirt', file: shirt, seconds: 3, faces: false, alike: made(own) },
+  ]);
+  for (const id of ['drawn', 'followed']) {
+    const [one] = numbers.get(id).alike;
+    assert.equal(readAlike(one).state, 'same', `${id}: ${readAlike(one).text}`);
+    assert.equal(readAlike(one, { still: true }).state, 'same', `${id}: looking to the side is no movement`);
+    assert.deepEqual(looksIn(one), [{ from: 1, to: 1.75 }], id);
+  }
+  const [other] = numbers.get('shirt').alike;
+  const said = readAlike(other);
+  assert.deepEqual([said.state, said.what], ['changed', 'colours'], said.text);
+  assert.ok(Math.abs(said.at - 1.5) < 0.3, said.text);
+  assert.deepEqual(readNumbers(numbers.get('shirt')).filter((r) => r.what === 'alike').map((r) => [r.state, r.name, r.by]), [['found', 'Pip', 'alike']]);
+  assert.deepEqual(looksIn(other), []);
+});
+
+// ---------- Where they are in a scene ----------
+const eye = (x) => ({ x, y: 0.2, rx: 0.02, ry: 0.02, edge: [[-0.04, -0.03], [0.04, -0.03], [0.04, 0.03], [-0.04, 0.03]] });
+const flat = (id, name, type, width, height, more = {}) => ({ id, kind: 'picture', name, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, tall: 1.7, ...more });
+const project = { id: '00000000-0000-4000-8000-000000000007', kit: { hill: flat('hill', 'Hill', 'place', 900, 1600, { alpha: false }), pip: flat('pip', 'Pip', 'character', 400, 800, { eyes: [eye(0.42), eye(0.58)] }), cart: flat('cart', 'Cart', 'vehicle', 1200, 800), can: flat('can', 'Fuel can', 'prop', 300, 400, { tall: 0.42 }) } };
+const thing = (id, asset, side, far, tall) => ({ id, asset, name: project.kit[asset].from.name, tall, keys: [{ t: 0, side, far }] });
+const scene = (more) => cleanScene({ seconds: 8, view: { eye: 1.6, horizon: 0.45, fov: 60 }, background: { asset: 'hill' }, camera: { kind: 'still' }, things: [], ...more });
+
+test('The scene says where each of the own pictures is seen, and what stands in front of it', () => {
+  const composite = scene({ things: [thing('t1', 'cart', 0, 7, 1.9), thing('t2', 'pip', 0.4, 5, 1.7), thing('t3', 'can', -9, 5, 0.42)] });
+  const { rate, all } = givenIn(project, [{ scene: { composite }, from: 2, to: 4 }]);
+  assert.equal(rate, 2);
+  assert.deepEqual(all.map((a) => [a.name, a.sort, a.eyes.length, a.at.map(([n]) => n)]), [['Cart', 'vehicle', 0, [5, 6, 7]], ['Pip', 'character', 2, [5, 6, 7]]], 'the can is outside of the picture');
+  const [cart, pip] = all;
+  assert.ok(path.isAbsolute(pip.file) && pip.file.endsWith(path.join('pip', 'pip.png')));
+  // Somebody stands in front of the cart, and nothing in front of them.
+  assert.deepEqual([cart.at[0][2].length, cart.at[0][3], pip.at[0][2], pip.at[0][3]], [1, false, [], false]);
+  assert.deepEqual(cart.at[0][2][0], pip.at[0][1]);
+  assert.equal(givenIn(project, [{ scene: {}, from: 0, to: 4 }]), null);
+  assert.equal(givenIn(project, [{ scene: { composite: scene({}) }, from: 0, to: 4 }]), null);
+});
+
+test('While I reach for something, my hand may be in front of it, and what I hold is not compared', () => {
+  const composite = scene({ camera: { kind: 'you' }, things: [thing('t1', 'cart', 0.2, 5, 1.9), thing('t2', 'can', 0.6, 2.2, 0.42)], you: { wait: 2, does: [{ id: 'a', what: 'take', thing: 't2' }] } });
+  const { you } = planOf(project, composite);
+  const [took] = you.does;
+  const { all } = givenIn(project, [{ scene: { composite }, from: 0, to: 8 }]);
+  const can = all.find((a) => a.name === 'Fuel can');
+  const reaches = you.does.find((d) => d.what === 'take');
+  assert.ok(can.at.length > 4 && took.what === 'walk', JSON.stringify(you.does));
+  for (const [n, , , unsure] of can.at) assert.equal(unsure, n / 2 > reaches.from - 0.3 && n / 2 < reaches.to + 0.3, `${n / 2} s, taken from ${reaches.from} to ${reaches.to}`);
+  // In the hand nobody knows to a hair where it is. As long as it is there it hides what is behind it, and the arm below it as well.
+  const [held] = givenIn(project, [{ scene: { composite: scene({ ...composite, things: [thing('t1', 'cart', 0.2, 3, 1.9), thing('t2', 'can', 0.6, 2.2, 0.42)], you: { ...composite.you, does: [...composite.you.does, { id: 'b', what: 'look', thing: 't1' }, { id: 'c', what: 'wait', seconds: 3 }] } }) }, from: 0, to: 8 }]).all;
+  assert.equal(held.name, 'Cart');
+  assert.ok(held.at.length > 3 && held.at.every(([, , front]) => front.length === 1), 'the can stands in front of the cart');
+  const first = givenAtFirst(project, composite, 0.2);
+  assert.deepEqual(first.map((f) => [f.name, f.unsure, path.basename(f.from)]), [['Cart', false, 'cart.png']], 'the can lies below the picture');
+  const clip = givenInClip([{ ...first[0], file: 'given-cart.png' }], 2, '/tmp/x');
+  assert.deepEqual([clip.rate, clip.all[0].at.length, clip.all[0].at[0][1], clip.all[0].at[1], clip.all[0].file, clip.all[0].made], [4, 8, first[0].corners, [1, null], '/tmp/x/given-cart.png', true]);
+  assert.equal(givenInClip([], 2, '/tmp/x'), null);
+  assert.equal(givenInClip(undefined, 2, '/tmp/x'), null);
+});
+
+// ---------- A whole film ----------
+test('A finished film out of own files is compared with these files, and the report says so', { skip: noBrowser || noPython }, async () => {
+  const who = await add('wren', 'hill');
+  const made = await ok('POST', '/api/composites', { title: 'Wren waits', uses: [{ profile: who.wren }], background: { profile: who.hill }, seconds: 5 });
+  const start = getProject(made.id);
+  const [s] = start.scenes;
+  Object.assign(s.composite.things[0], { keys: [{ t: 0, side: 0, far: 3.4 }], tall: 1.7, eyes: { keys: [{ t: 1.9, x: -0.9, y: 0 }, { t: 3.4 }] } });
+  s.composite = cleanScene({ ...s.composite, camera: { kind: 'still' } });
+  saveProject(start);
+  await ok('POST', `/api/projects/${made.id}/runs`, { kind: 'video' });
+  for (let i = 0; i < 1200; i += 1) { const mine = (await ok('GET', '/api/status')).runs.find((x) => x.projectId === made.id); if (!mine || !['queued', 'running'].includes(mine.status)) { assert.ok(!mine?.error, mine?.error); break; } await new Promise((r) => { setTimeout(r, 50); }); }
+  const p = getProject(made.id);
+  const [film] = p.exports;
+  const compared = async () => nextToGiven(p, film, plannedFor(p, film));
+  const all = await compared();
+  assert.deepEqual(all.map((a) => [a.name, a.sort, a.made, a.marked]), [['Wren', 'character', false, true]], 'a place is no picture of somebody');
+  const [one] = all;
+  assert.deepEqual([readAlike(one).state, readAlike(one).kept], ['same', one.moments.length], JSON.stringify(one.moments.slice(3, 9)));
+  assert.ok(one.moments.length >= 9 && one.moments.every(([, n]) => n.away < 0.003), 'to a hair where the scene has it');
+  const looks = looksIn(one);
+  assert.equal(looks.length, 1, JSON.stringify(looks));
+  assert.ok(looks[0].from >= 1.5 && looks[0].from <= 2.5 && looks[0].to >= 2.5 && looks[0].to <= 3.5, JSON.stringify(looks));
+  const report = async () => { const { job } = await ok('POST', `/api/projects/${made.id}/inspect`, {}); const { state, error, result } = await over(job.id); assert.equal(state, 'done', error); return inspectionOf(result.inspection); };
+  const first = await report();
+  assert.equal(first.report.findings.alike.state, 'fine');
+  assert.match(first.report.findings.alike.how, /^Wren looks like your picture: the same lines, proportions and colours at all \d+ moments that were compared\.$/);
+  assert.ok(first.report.score.parts.find((x) => x.id === 'character').points > 0, 'there are points for it');
+  // The same film, when the picture in the library is another one than the one that was filmed.
+  const file = givenIn(p, [{ scene: { composite: p.media[s.id].clips[0].settings }, from: 0, to: 5 }]).all[0].file;
+  const kept = fs.readFileSync(file);
+  const [w, h] = [400, 800];
+  const pixels = Buffer.from(spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1e9 }).stdout);
+  for (let i = 0; i < w * h; i += 1) if (pixels[i * 4] === 170 && pixels[i * 4 + 1] === 70) pixels.set([60, 120, 200], i * 4);
+  save('another.png', pixels, 'rgba', w, h, [], ['-frames:v', '1']);
+  fs.copyFileSync(path.join(dir, 'another.png'), file);
+  try {
+    const [then] = await compared();
+    assert.deepEqual([readAlike(then).state, readAlike(then).what], ['changed', 'colours'], readAlike(then).text);
+    const { report: { findings }, critical } = await report();
+    assert.deepEqual([findings.alike.state, findings.alike.counted, findings.alike.stops], ['found', 'alike', true]);
+    assert.match(findings.alike.items[0].text, /^Wren has other colours than in your picture/);
+    assert.ok(critical, 'with that it does not pass, whatever its points are');
+  } finally { fs.writeFileSync(file, kept); }
+});

@@ -19,6 +19,7 @@ import { startIn } from '../modes.js';
 import { cleanFrame, setBase } from '../scene-maker.js';
 import { newId } from '../storage.js';
 import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
+import { givenAtFirst } from '../sight/given.js';
 import { whoIsIn } from './knows.js';
 import { makeLooks } from './looks.js';
 import { doneBy } from './steps.js';
@@ -103,7 +104,14 @@ export async function prepare(project, { check = () => {}, say = () => {}, made 
     check();
     const [a, b] = await Promise.all([p.first, p.last].map((file) => tonesOf(path.join(dir, file)).catch((err) => { console.error(err.message); return null; })));
     const turns = a && b && Object.fromEntries(['light', 'u', 'v'].map((key) => [key, round(b[key] - a[key])]));
-    p.knows = { who: whoIsIn(project, cleanScene(project.scenes.find((s) => s.id === p.scene).composite), p), ...(turns && { turns }) };
+    const scene = cleanScene(project.scenes.find((s) => s.id === p.scene).composite);
+    // And where everybody's own picture is in the beginning, with a copy of it, so that the clip can be laid next to it, see src/sight/alike.js.
+    const given = givenAtFirst(project, scene, p.from).map(({ from, ...one }) => {
+      const file = `given-${one.asset}${path.extname(from)}`;
+      if (!fs.existsSync(path.join(dir, file))) fs.copyFileSync(from, path.join(dir, file), fs.constants.COPYFILE_FICLONE);
+      return { ...one, file };
+    });
+    p.knows = { who: whoIsIn(project, scene, p), ...(turns && { turns }), ...(given.length && { given }) };
   }
   const alone = twins ? parts.filter((p) => p.of === 1) : [];
   for (const [i, p] of alone.entries()) {

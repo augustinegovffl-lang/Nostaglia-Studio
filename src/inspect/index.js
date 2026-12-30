@@ -17,14 +17,14 @@ import { withWriter } from '../writer.js';
 import { CHECKS, countedFor } from './catalogue.js';
 import { wouldWatch } from './exam.js';
 import { findingsIn, opening } from './findings.js';
-import { canInspect, fileOf, lookAtFile, plannedFor } from './gather.js';
+import { canInspect, fileOf, lookAtFile, nextToGiven, plannedFor } from './gather.js';
 import { heardLines, judgeStory } from './judge.js';
 import { PARTS, rulesFor } from './rules.js';
 import { asYou, BANDS, inWords, scoreOf, USUAL_LIMITS } from './score.js';
 
 export { canInspect };
 // Goes up whenever a rule or a number changes, here or in src/story, so that old points are never laid next to new ones as if they were the same.
-const OWN_RULES = 7;
+const OWN_RULES = 8;
 export const RULES = OWN_RULES * 1e8 + Number(SCRIPT_RULES.replace(/\D/g, ''));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
@@ -53,7 +53,10 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
     cuts: planned.cuts, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
   }), { alone: false }));
-  const e = { ...measured, ...planned, file: name, whole: !look().later?.length };
+  // Nothing else is known when this can't be told, so it never holds up the report.
+  const alike = await time('alike', () => hands.think(`Comparing "${planned.title}" with your pictures`, (run) => nextToGiven(look(), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))
+    .catch((err) => { hands.check(); console.error(`Next to the given pictures: ${err.message}`); return null; });
+  const e = { ...measured, ...planned, file: name, whole: !look().later?.length, ...(alike && { alike }) };
   e.opening = opening(e);
 
   const project = look();

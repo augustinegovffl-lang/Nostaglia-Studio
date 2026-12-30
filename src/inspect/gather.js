@@ -14,6 +14,8 @@ import { directionOf } from '../modes.js';
 import { inOneTake } from '../one-take.js';
 import { canListen, hear } from '../own.js';
 import { movesInTheEdit } from '../production/camera.js';
+import { givenIn } from '../sight/given.js';
+import { measure as measureWith } from '../sight/index.js';
 import { continuity } from '../production/index.js';
 import { modeIn } from '../record.js';
 import * as store from '../storage.js';
@@ -87,6 +89,19 @@ export function plannedFor(project, film) {
       };
     }),
   };
+}
+// Everybody and everything of somebody's own next to the pictures that they gave, in the finished film itself, see src/sight/alike.js. planned: what
+// plannedFor gives. Gives null for a video that wasn't put together out of such files. What the video AI filmed is compared clip by clip, in src/eyes.js.
+export async function nextToGiven(project, film, planned, { onChild = () => {} } = {}) {
+  const file = fileOf(project, film);
+  if (!file || !canInspect() || !isComposite(project.options)) return null;
+  const drawn = planned.scenes.flatMap((s) => {
+    const scene = project.scenes.find((x) => x.id === s.id);
+    const composite = currentClip(project, scene)?.settings; // the way it was when the film was made
+    return composite ? [{ scene: { ...scene, composite }, from: s.from, to: s.to }] : [];
+  });
+  const alike = givenIn(project, drawn);
+  return alike && ((await measureWith([{ id: 'film', file, faces: false, alike }], { onChild })).get('film').alike ?? null);
 }
 // The file of an export, or null when it is gone.
 export function fileOf(project, film) {
