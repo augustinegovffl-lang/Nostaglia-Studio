@@ -21,13 +21,17 @@ const SLOW = 1; // metres in a second, for somebody who can hardly believe whom 
 const BRISK = 1.55; // metres in a second, for somebody who is on their way to help
 const POURS = 2.4; // seconds that the can is held tipped, long enough to look up at who sits there
 const SAY = { what: 'say', wait: false };
+// The eyes are on whoever is met, from the car on and all the way. They only go down for a moment where a hand needs it: to the handle of the door, to what is
+// picked up, and once to what one carries.
+const UP = { glance: false };
+const GETS_OUT = 4.2; // seconds
 const STORIES = {
   stranded: [
-    { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out' }] },
-    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW }] },
+    { name: 'Getting out', key: 'out', does: ({ sits }) => sits && [{ what: 'out', seconds: GETS_OUT, ...UP }] },
+    { name: 'Walking over', key: 'walk', does: ({ who, near }) => who && [SAY, { what: 'walk', to: who, near, pace: SLOW, ...UP }] },
     // First they ask, then the head turns to what stands in the grass, and with the rest of the words they are on their way to it.
-    { name: 'The can', key: 'take', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can }] },
-    { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS }] },
+    { name: 'The can', key: 'take', does: ({ can }) => can && [{ ...SAY, upTo: 0.4 }, { what: 'look', to: can, seconds: 0.8 }, { what: 'take', thing: can, ...UP }] },
+    { name: 'Filling it up', key: 'pour', does: ({ who, can }) => who && can && [{ what: 'say', runs: true }, { what: 'pour', thing: can, to: who, pace: BRISK, seconds: POURS, glance: 0.8 }] },
     // First a step back, because right before a vehicle one sees its side and not who sits in it. Meanwhile the engine starts. There is a moment in which
     // nothing happens, and then the one glance. Everybody else keeps completely still. The empty can stays in the hand of the viewer.
     {
@@ -74,6 +78,21 @@ export function nextOfStory(project) {
   const { seconds, says } = planOf(project, composite).you;
   composite.seconds = Math.ceil(seconds * 20) / 20;
   return { title: next.name, composite: cleanScene(composite), ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
+}
+// The beginning of a film in one short scene, played exactly like its scenes, so that somebody sees how everything moves before any of them is made, see
+// src/motion-test.js. It begins with the opening picture: the viewer sits there for a moment, gets out, walks over, and takes what stands in the grass. Nobody speaks.
+// fits(seconds): how long it may be, when not every length will do.
+const SITS = 1.3; // seconds
+export function shortOf(project, { fits = (s) => Math.ceil(s * 20) / 20 } = {}) {
+  const opening = { ...project, scenes: project.scenes.slice(0, 1) };
+  const from = cleanScene(opening.scenes[0].composite);
+  const story = STORIES[project.direction.id];
+  const steps = (key, more) => (story.find((s) => s.key === key).does({ ...partsOf(opening), ...more }) || []).filter((d) => d.what !== 'say');
+  const made = (does, more = {}) => cleanScene({ ...from, seconds: 60, ...more, camera: { ...from.camera, kind: 'you' }, you: { ...from.you, does: does.map((d, i) => ({ id: `s${i + 1}`, ...d })) } });
+  const first = [{ what: 'wait', seconds: SITS }, ...steps('out')];
+  const walks = (near) => [...first, ...steps('walk', { near })];
+  const does = [...walks(stopsAt(opening, ({ near }) => made(walks(near)))), ...steps('take')];
+  return made(does, { seconds: fits(restsAt(opening, made(does))) });
 }
 // For how many seconds the head still turns when everything in a scene has happened. The next scene begins with a head that is at rest, so without these seconds
 // what one sees would stand still for a moment in the middle of a look, and then start again.

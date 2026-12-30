@@ -7,7 +7,7 @@ import { HANDS, loadHands, mixPose } from '../encounter/hand.js';
 import { clamp, ease, reachEase } from '../encounter/walk.js';
 import { capAt, handOnCap } from './cap.js';
 import { filmTime } from './moves.js';
-import { easedAt, gripAt, shownAt, tiltAt } from './you.js';
+import { easedAt, gripAt, shownAt, swingsAt, tiltAt } from './you.js';
 
 // A pose out of several: { open: 0.4, grip: 0.6 }.
 const posed = (shares) => { let [now, all] = [null, 0]; for (const [name, much] of Object.entries(shares)) if (much > 0) { all += much; now = now ? mixPose(now, HANDS[name], much / all) : HANDS[name]; } return now ?? HANDS.loose; };
@@ -116,7 +116,8 @@ export async function makeBody({ tall }) {
     const holding = you.holds.filter((h) => t >= h.reach && t < (h.to ?? Infinity) + 1);
     const pull = {};
     for (const h of holding) if (t >= h.from && t < (h.to ?? Infinity)) pull[h.hand] = { much: ease((t - h.from) / 0.4), heavy: clamp((h.tall - 0.12) / 0.2) };
-    const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])), shows: Object.fromEntries(holding.filter((h) => t >= h.from).map((h) => [h.hand, shownAt(h, t)])) };
+    const swings = swingsAt(you, t);
+    const more = { ...base, holds: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much])), heavy: Object.fromEntries(Object.entries(pull).map(([k, v]) => [k, v.much * v.heavy])), shows: { right: swings, left: swings, ...Object.fromEntries(holding.filter((h) => t >= h.from).map((h) => [h.hand, shownAt(h, t)])) } };
     // First the body as if nobody did anything with the hands: then it is known where a hanging hand is.
     viewer.set({ ...more, hands: {} });
     // Who sits in the car or gets out of it has the hands on something all the time, see seat.js.

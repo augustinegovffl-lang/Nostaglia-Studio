@@ -207,6 +207,19 @@ export const madeWith = (project, scene) => {
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);
 }
+// Something is another one now that nobody can see in this scene, such as what stands outside of the view. So its clips are still those of the scene as it is.
+export function staysDrawn(project, scene, change) {
+  const keys = () => ({ drawn: drawnKey(project, scene), key: compositeKey(project, scene) });
+  const was = keys();
+  change();
+  const now = keys();
+  for (const v of project.media?.[scene.id]?.clips ?? []) {
+    for (const k of ['drawn', 'key']) if (v[k] === was[k]) v[k] = now[k];
+    if (v.along?.of === was.drawn) v.along.of = now.drawn;
+  }
+  const said = project.along?.[scene.id];
+  if (said?.of === was.drawn) said.of = now.drawn;
+}
 // Back to the way a scene was when one of its films was made.
 export function bringVersionBack(project, scene, file) {
   const version = mediaOf(project, scene.id).clips.find((v) => v.file === file);

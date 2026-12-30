@@ -236,7 +236,7 @@ export function youPart(ui) {
       back: () => [slider('How far', a.near ?? 1.6, [0.4, 5, 0.1], set('near', 1.6), { as: (v) => `${two(v)} m` })],
       closer: () => [last(1.7, 8, 0.6)],
       wait: () => [last(1)],
-      out: () => [last(LONG, 9.8, 3.5)],
+      out: () => [last(LONG, 9.8, 3.5), tick('You look where you put your foot', a.glance !== false, (on) => change(a.id, (x) => { x.glance = on ? undefined : false; }))],
       say: () => {
         const next = list()[list().findIndex((x) => x.id === a.id) + 1];
         return [ui.words(), next?.what === 'pour'

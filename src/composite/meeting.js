@@ -12,11 +12,13 @@ import { sanitizeScenes } from '../storyboard.js';
 import { tankIn } from '../../public/composite/cap.js';
 import { cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { voiceBegins } from '../../public/composite/spoken.js';
-import { bringAsset, bringPlace, createComposite, usualAsset } from './film.js';
+import { planNow } from '../approval/does.js';
+import { momentsOf, staysSaid } from '../approval/look.js';
+import { bringAsset, bringPlace, createComposite, staysDrawn, usualAsset } from './film.js';
+import { broughtAs, ownThing } from './things.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export const LONG = 3.4; // metres that an ordinary small car with an open top is long
-const CAN = 0.42; // metres that a fuel can is tall, with its handle
 // Somebody looks out of the window of their car, for four seconds. After a moment they say something, if there are any words in this scene.
 const LOOKS_OUT = [{ id: 'first', what: 'wait', seconds: 1.5 }, { id: 'near', what: 'closer' }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
 // The same in the versions before this one. There they sat nearly still all the time, like in a photo.
@@ -38,9 +40,11 @@ const picked = (project, one, what) => {
   return { who, asset: bringAsset(project, who.id, id) };
 };
 
-// vehicle, fuel: { profile, asset } from the library. fuel can be left out. Gives the new video, with the opening as its only scene.
+// vehicle, fuel: { profile, asset } from the library. fuel can be left out, or { app } for one that comes with the app, see things.js. Gives the new video, with the
+// opening as its only scene.
 export async function createMeeting({ title, vehicle, fuel = null, place = 'evening-hill' }) {
   if (!vehicle?.profile) throw fail('Choose the vehicle first.');
+  if (fuel?.app) { const { profile, asset } = await ownThing(fuel.app); fuel = { profile: profile.id, asset: asset.id }; }
   const project = await createComposite({ title: title || 'First-person meeting', background: { place } });
   try { return await fillIn(project, { vehicle, fuel, place }); } catch (err) {
     fs.rmSync(projectDir(project.id), { recursive: true, force: true }); // it has just been made, and nothing is in it yet
@@ -59,13 +63,32 @@ async function fillIn(project, { vehicle, fuel, place }) {
   // change about a vehicle that somebody has said yes to.
   if (can && car.asset.kind === 'picture') things[0].cap = tankIn(car.asset) ?? undefined;
   // It stands beside the road from the first moment, outside of what is seen out of the window, so later nothing has to appear.
-  if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), tall: CAN, keys: [{ t: 0, ...spots.fuel }] });
+  if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), ...broughtAs(can.asset, spots.fuel), keys: [{ t: 0, ...spots.fuel }] });
   const opening = cleanScene({ ...scene, things, camera: { kind: 'you' }, you: { does: LOOKS_OUT, car: { side: 'right' } } });
   const { seconds, says } = planOf(project, opening).you;
   opening.seconds = Math.ceil(seconds * 10) / 10;
   project.scenes = sanitizeScenes([{ title: 'The opening', composite: opening, sayAt: Math.round((says + 0.1) * 100) / 100 }]);
   project.direction = { id: 'stranded', driver: someoneIn(car.asset) ? car.asset.id : null, vehicle: car.asset.id, fuel: can?.asset.id ?? null };
   return saveProject(project);
+}
+
+// Something else is brought in a whole film: it stands where the one before stood, in every scene. Where nobody sees it, such as in the opening, a yes still counts, and
+// so does a finished clip. other: { profile, asset } from the library. The one before stays in the library, and direction.before says which it was.
+export function bringInstead(project, other) {
+  const { direction } = project;
+  const was = project.kit?.[direction?.fuel];
+  if (!was) throw fail('Nothing is brought in this film.');
+  const now = bringAsset(project, other.profile, other.asset);
+  if (now.id === was.id) return project;
+  for (const s of project.scenes) {
+    const mine = s.composite?.things.find((t) => t.asset === was.id);
+    if (!mine) continue;
+    const change = () => { s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === was.id ? { ...t, asset: now.id, name: now.from?.name ?? now.name, turn: undefined, yaw: undefined, tip: undefined, lean: undefined, ...broughtAs(now, t.keys[0]) } : t)) }); };
+    const { never } = momentsOf(planNow(project, s));
+    if (never.includes(mine.name)) staysDrawn(project, s, () => staysSaid(project, s, change)); else change();
+  }
+  Object.assign(direction, { fuel: now.id, ...(was.from && { before: { profile: was.from.id, asset: was.id } }) });
+  return project;
 }
 
 // Films that somebody has begun with such a version get the newer opening, too, as long as it was never drawn and nothing that happens in it was changed. Its first
