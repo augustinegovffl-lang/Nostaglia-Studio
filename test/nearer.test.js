@@ -359,6 +359,12 @@ test('a video that was made with less of a place gets the rest when it is opened
   assert.equal(JSON.stringify([has.nearer, has.road]), whole);
   assert.ok(fs.existsSync(path.join(folder, last.file)));
   assert.equal(drawnKey(now, now.scenes[0]), key);
+  // One of them was painted better since, or the app knows by now that it is only for the ground: that reaches a video that has the older one.
+  fs.appendFileSync(path.join(folder, last.file), 'as it was before');
+  assert.equal(bringMore(now), true);
+  assert.ok(fs.readFileSync(path.join(folder, last.file)).equals(fs.readFileSync(new URL(`../public/composite/places/evening-hill/${last.file}`, import.meta.url))));
+  delete has.nearer.find((n) => n.above === false).above;
+  assert.deepEqual([bringMore(now), JSON.stringify([has.nearer, has.road]) === whole, bringMore(now)], [true, true, false]);
   // With another picture of the place, as an older version had one, none of them would fit. And a place of somebody's own is left alone.
   has.nearer.splice(-1);
   fs.appendFileSync(path.join(folder, asset.original[0].file), 'another one');
