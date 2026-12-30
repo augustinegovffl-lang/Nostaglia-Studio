@@ -7,7 +7,7 @@
 // [{ asset, star or scene, note }], with a note when only that is to be changed, and without one when a whole new picture is wanted.
 import fs from 'node:fs';
 import path from 'node:path';
-import { answerMade, earlierLooks, isInShot, needsWay, pictureOf, setWay } from '../assets.js';
+import { answerMade, earlierLooks, isDrawnHere, isInShot, needsWay, pictureOf, setWay } from '../assets.js';
 import { currentStar, starNeeded } from '../media.js';
 import { mediaDir } from '../shot-files.js';
 import { isDrawn, isStage, LOOKS, PERSON_LOOK } from '../storyboard.js';
@@ -27,7 +27,8 @@ const lookOf = (options, person) => (person && !isDrawn(options) ? PERSON_LOOK :
 const inStyle = (options, made) => { const { label } = LOOKS[lookOf(options, made)]; return label.toLowerCase(); };
 
 const isStar = (project) => project.options.kind === 'star' && !isStage(project.options) && !!project.reference;
-export const orders = (project) => project.approval?.orders ?? [];
+// What is to be painted once more. A scene that is not in the video any more, and somebody whose picture stays as it is since they have chosen that, are not.
+export const orders = (project) => (project.approval?.orders ?? []).filter((o) => (o.scene ? project.scenes?.some((s) => s.id === o.scene) : o.star ? isStar(project) && project.reference.way !== 'preserve' : !o.asset || project.assets?.some((a) => a.id === o.asset && isDrawnHere(a))));
 const isOrdered = (project, what) => orders(project).some((o) => Object.entries(what).every(([k, v]) => o[k] === v));
 function order(project, what, note) {
   project.approval ??= {};

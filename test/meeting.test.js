@@ -697,10 +697,26 @@ test('the own picture of the vehicle goes along wherever it is in view, and noth
   assert.deepEqual((await get(id)).waiting, { kind: 'meeting', sceneId: 'film', tries: 1, for: 'yes' });
 
   // One of them should be different. Only that one is painted again, and only that one is told so.
+  // Somebody presses Stop while that is painted, and then another button. It is painted first, whatever the button is, and they are asked about it.
+  const stopped = async (says) => {
+    const begun = comfy.log.length;
+    comfy.delay = 5000;
+    for (const [m, said] of says) assert.equal((await call('POST', `/api/projects/${id}/approval/moment-${m}`, said)).status, 200);
+    for (let i = 0; i < 400 && comfy.log.length === begun; i += 1) await new Promise((r) => { setTimeout(r, 25); });
+    await call('POST', `/api/projects/${id}/stop`);
+    assert.equal((await finished(id)).status, 'stopped');
+    comfy.delay = 30;
+    video = await get(id);
+    assert.deepEqual([video.asks, video.ordered], [[], 1]);
+  };
+  await stopped([['see', { answer: 'again' }], ...['walk', 'ask', 'know'].map((m) => [m, { answer: 'yes' }])]);
   from = comfy.log.length;
-  assert.equal((await call('POST', `/api/projects/${id}/approval/moment-see`, { answer: 'change', note: 'The grass is higher' })).status, 200);
-  for (const m of ['walk', 'ask', 'know']) assert.equal((await call('POST', `/api/projects/${id}/approval/moment-${m}`, { answer: 'yes' })).status, 200);
-  run = await finished(id);
+  run = await work(id, 'film');
+  assert.equal(run.status, 'done', run.error);
+  assert.deepEqual([jobs(from).length, told.length, (await get(id)).asks.map((a) => a.id)], [1, 0, ['moment-see']], 'the one that they did not want is not filmed');
+  await stopped([['see', { answer: 'change', note: 'The grass is higher' }]]);
+  from = comfy.log.length;
+  run = await work(id, 'paint');
   assert.equal(run.status, 'done', run.error);
   assert.deepEqual(jobs(from).map((j) => /The grass is higher\./.test(j.prompt)), [true]);
   video = await get(id);
