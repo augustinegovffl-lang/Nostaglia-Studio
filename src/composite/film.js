@@ -14,6 +14,7 @@ import { measurePicture, readClip } from '../imports.js';
 import { needProfile } from '../library.js';
 import { addVersion, mediaDir, mediaOf } from '../shot-files.js';
 import { copyAsset, kitDir } from '../shelf.js';
+import { cameraFor, withItsFilm } from './follow.js';
 import { newId, projectDir, saveProject } from '../storage.js';
 import { fingerprint, isComposite, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
 import { soundKey } from './sound.js';
@@ -56,19 +57,21 @@ export async function createComposite({ title = 'My scene', uses = [], backgroun
       const film = await bringFilm(project, background.file);
       scene.background = { asset: film.id, loop: background.loop ?? 'once' };
       scene.seconds = seconds ?? background.seconds ?? film.seconds;
+      scene.camera = cameraFor(film, scene.camera);
     } else if (background?.profile) {
       const asset = background.asset ?? usualAsset(needProfile(background.profile))?.id;
       if (!asset) throw fail(`${needProfile(background.profile).name} has no picture or film yet.`);
       const film = bringAsset(project, background.profile, asset);
       scene.background = { asset };
       if (film.seconds) scene.seconds = film.seconds;
+      scene.camera = cameraFor(film, scene.camera);
     } else if (background?.colour) scene.background = { colour: background.colour };
     if (seconds) scene.seconds = seconds;
     for (const { profile, asset } of uses) {
       const who = needProfile(profile);
       const one = asset ?? usualAsset(who)?.id;
       if (!one) throw fail(`${who.name} has no file for scenes yet. Add one in the library first.`);
-      scene.things.push(placeNew(scene, bringAsset(project, profile, one)));
+      scene.things.push(placeNew(scene, bringAsset(project, profile, one), { film: project.kit[scene.background.asset] }));
     }
   } catch (err) {
     fs.rmSync(projectDir(project.id), { recursive: true, force: true });
@@ -103,6 +106,7 @@ export async function drawScene(project, scene, target, { check = () => {}, onPr
   const { width, height, fps, passes } = { ...size(), ...wanted };
   const why = whyNotHere(project, scene);
   if (why) throw fail(why, 409);
+  await withItsFilm(project, scene, { check });
   const seconds = (to ?? secondsOf(scene)) - from;
   const clear = only === 'things';
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -117,6 +121,7 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   if (!scene) for (const s of project.scenes) { scene = s; if (left < secondsOf(s) - 1e-6) break; if (s !== project.scenes.at(-1)) left -= secondsOf(s); }
   const why = whyNotHere(project, scene);
   if (why) throw fail(why, 409);
+  await withItsFilm(project, scene, { check });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const fps = 1000;
   await drawClip({ ...jobOf(project, scene), only, clear: only === 'things', passes: 1, seconds: 1 / fps, frames: 1, fps, first: Math.round(Math.min(left, secondsOf(scene) - 0.001) * fps), width, height, png: true }, target, { check, onProgress: () => {}, codec: ['-frames:v', '1', '-update', '1', '-c:v', 'png'] });

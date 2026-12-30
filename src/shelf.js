@@ -158,6 +158,7 @@ async function work(asset, dir) {
     }
   }
   if (asset.kind !== 'picture') {
+    delete asset.way; // of the pictures before
     if (asset.kind !== 'clip') asset.fps ??= 12;
     asset.loop ??= 'again';
     delete asset.shown;
@@ -249,6 +250,13 @@ export async function changeAsset(profileId, id, wish) {
   if (again) await work(asset, assetDir(profileId, id));
   if (Object.keys(wish).some((k) => k !== 'name')) asset.changedAt = new Date().toISOString();
   return change(profileId, (p) => { p.assets = p.assets.map((a) => (a.id === id ? asset : a)); });
+}
+// How the camera of a film moves, as soon as the app has worked it out for a video, see src/composite/follow.js. Nobody has changed anything by that, so
+// no video says that there is a newer file.
+export function rememberWay(profileId, id, file, way) {
+  const asset = listProfiles().find((p) => p.id === profileId)?.assets?.find((a) => a.id === id);
+  if (asset?.made?.file !== file) return; // it is another one by now, or gone
+  change(profileId, (p) => { needAsset(p, id).way = way; });
 }
 // How tall it really is, in metres.
 export const setTall = (profileId, tall) => change(profileId, (p) => { p.tall = Math.round((number(tall, 0.02, 40) ?? USUAL_TALL[p.type]) * 1000) / 1000; });

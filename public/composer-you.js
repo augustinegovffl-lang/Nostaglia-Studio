@@ -138,7 +138,7 @@ export function withSteps(list, steps, after = null) {
 }
 
 // ---------- On the page ----------
-// ui: what the scene builder lends to it, see composer-page.js.
+// ui: what the scene builder lends to it, see composer-page.js. look(scene, camera) gives a scene another camera.
 export function youPart(ui) {
   const { button, choice, slider, tick, edit, fresh, go } = ui;
   let open = null; // the step whose details are shown
@@ -150,7 +150,7 @@ export function youPart(ui) {
   function add(steps, after = null) {
     let first = null;
     edit((d) => {
-      if (d.camera.kind !== 'you') d.camera = { kind: 'you', much: 1 };
+      if (d.camera.kind !== 'you') ui.look(d, { kind: 'you', much: 1 });
       d.you = { ...d.you, does: withSteps(d.you?.does ?? [], steps, after) };
       const known = new Set(list().map((a) => a.id));
       first = d.you.does.find((a) => !known.has(a.id))?.id;
@@ -247,7 +247,7 @@ export function youPart(ui) {
 
   // How the scene begins for the viewer: they stand there, or sit in their own car, at one of its doors. When the scene goes on from the one before,
   // that is already so.
-  const sit = (side) => { edit((d) => { d.camera = { kind: 'you', much: 1 }; d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
+  const sit = (side) => { edit((d) => { ui.look(d, { kind: 'you', much: 1 }); d.you = { ...(d.you ?? { does: [] }), car: side ? { side } : undefined }; if (!side) d.you.does = d.you.does.filter((a) => a.what !== 'out'); }); go(0); fresh(); };
   function begins() {
     const { start, car } = ui.scene().composite.you ?? {};
     if (start) return car && !car.out ? el('p', { class: 'hint', textContent: 'You still sit in your car, as at the end of the scene before.' }) : null;
@@ -261,7 +261,7 @@ export function youPart(ui) {
     if (!isYou(plan)) return [
       el('p', { class: 'hint', textContent: 'You can be in this scene yourself, with your own hands and feet: walk around, pick things up, hand them over and wave.' }),
       main && !all.length ? el('div', { class: 'row' }, [button(main.label, () => add(main.does), { class: 'primary' })]) : null,
-      el('div', { class: 'row' }, [button(all.length ? 'Go on with what you do there' : main ? 'Or choose step by step what you do' : 'Be there yourself', () => { edit((d) => { d.camera = { kind: 'you', much: 1 }; d.you ??= { does: [] }; }); go(0); fresh(); }, { class: main && !all.length ? '' : 'primary' }), ...(all.length ? [] : [button('Begin in your own car', () => sit('right'))])]),
+      el('div', { class: 'row' }, [button(all.length ? 'Go on with what you do there' : main ? 'Or choose step by step what you do' : 'Be there yourself', () => { edit((d) => { ui.look(d, { kind: 'you', much: 1 }); d.you ??= { does: [] }; }); go(0); fresh(); }, { class: main && !all.length ? '' : 'primary' }), ...(all.length ? [] : [button('Begin in your own car', () => sit('right'))])]),
     ].filter(Boolean);
     const more = choicesFor(plan, all);
     return [

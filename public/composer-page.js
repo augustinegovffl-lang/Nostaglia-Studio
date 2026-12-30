@@ -2,12 +2,13 @@
 // the scene itself, drawn the same way as the finished video, so everything can be seen and played before anything is made. Everybody can be
 // dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
 import { brushWindow } from './brush.js';
+import { horizonIn, levelAt, movesItself, stayBehind, takeOf, tipFor } from './composite/along.js';
 import { checkPlan } from './composite/check.js';
 import { eyesWithin, lookOf as lookInPicture } from './composite/eyes.js';
-import { CAMERAS, clamp, focal, seenAt, thingAt, toGround, toPicture, toPictureFrom } from './composite/moves.js';
-import { cleanScene, farOf, letGo, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
+import { CAMERAS, clamp, focal, RAD, seenAt, thingAt, toGround, toGroundFrom, toPicture, toPictureFrom } from './composite/moves.js';
+import { cleanScene, farOf, joinFilm, letGo, MOST_SECONDS, planOf, widthOf } from './composite/plan.js';
 import { engineOf, GROUNDS, GROUPS, isSilent, PLACES, placeFor, soundsOf, wordsOf } from './composite/sound.js';
-import { eyesOf, isYou, whereOf } from './composite/you.js';
+import { eyesOf, goesAlong, isYou, whereOf } from './composite/you.js';
 import { secondsToSay, youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
@@ -59,6 +60,7 @@ export function composerPage(box, hooks) {
   const spots = el('div', { class: 'composer-spots' });
   const steps = el('div', { class: 'composer-steps' }); // what the viewer does, one thing after the other
   const doing_ = el('p', { class: 'hint composer-doing', hidden: true });
+  const film_ = el('div', { class: 'row composer-film', role: 'status', hidden: true }); // how far the app is with the camera of a film
   const clock = el('span', { class: 'hint clock' });
   const loudness = el('button', { type: 'button', class: 'round quiet' });
   const undo = el('button', { type: 'button', textContent: 'Undo' });
@@ -71,7 +73,7 @@ export function composerPage(box, hooks) {
   const makes = el('div', { class: 'composer-makes' });
   box.replaceChildren(
     el('div', { class: 'composer' }, [
-      el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [steps, spots, line]), clock, loudness]), doing_, el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
+      el('div', { class: 'composer-left' }, [screen, el('div', { class: 'composer-time' }, [play, el('div', { class: 'composer-line' }, [steps, spots, line]), clock, loudness]), doing_, film_, el('div', { class: 'row' }, [undo, redo, el('button', { type: 'button', textContent: 'Save this picture', onclick: safely(savePicture) })]), hints]),
       el('div', { class: 'composer-right' }, [makes, people, about, parts]),
     ]),
     strip,
@@ -116,7 +118,7 @@ export function composerPage(box, hooks) {
   }
   // The words, or how long the voice takes for them, are other ones now.
   function refit() { const s = scene(); const after = fit(cleanScene(s.composite)); if (JSON.stringify(after) !== JSON.stringify(s.composite)) { keep(s, after); return true; } return false; }
-  const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (x) fn(x, s); }, hold && `${id} ${hold}`); };
+  const editThing = (fn, hold) => { const id = chosen; edit((s) => { const x = s.things.find((y) => y.id === id); if (!x) return; const keys = JSON.stringify(x.keys); fn(x, s); if (JSON.stringify(x.keys) !== keys) delete x.loose; }, hold && `${id} ${hold}`); };
   function step(back) {
     const s = scene();
     const steps = past.get(s.id);
@@ -166,6 +168,7 @@ export function composerPage(box, hooks) {
     if (laying) { dirty = true; return working; }
     laying = true;
     working = work().finally(() => { laying = false; });
+    follow();
     return working;
   }
   let working = null;
@@ -218,6 +221,63 @@ export function composerPage(box, hooks) {
     play.textContent = on ? '❚❚' : '▶';
     play.setAttribute('aria-label', on ? 'Stop' : 'Play');
     if (on) { openEar(); ring(); hearNow(); requestAnimationFrame(onward); } else { hush(); look(); }
+  }
+
+  // ---------- The camera of a film ----------
+  // In front of a film the scene goes along with its camera, so that everybody stays in their place in it. How that moves is worked out once for every
+  // film, by itself and while somebody goes on here. Until then the camera of the scene stands still.
+  const following = new Map(); // id of a film -> { at: how far it is, from 0 to 1 } or { why: what went wrong }
+  let done_ = null; // the film whose camera was found a moment ago
+  // The view at a moment, with the line where the ground ends in it.
+  const levelNow = (plan = planNow(), eyes = eyesOf(plan, t)) => (goesAlong(plan) ? levelAt(plan.view, eyes) : plan.view);
+  async function follow() {
+    const film = kit(c().background.asset);
+    if (c().camera.kind !== 'film' || !film || film.kind === 'model' || !isMoving(film)) { tellFilm(); return; }
+    if (film.way) { if (c().camera.of !== film.way.key) goAlongNow(film); tellFilm(); return; }
+    if (following.has(film.id)) { tellFilm(); return; }
+    const { id } = project();
+    following.set(film.id, { at: 0 });
+    tellFilm();
+    try {
+      await working; // its first picture is there then, and says where the ground may end
+      const guess = engine?.horizon;
+      const horizon = horizonIn({ background: c().background, view: guess?.sure > 0.3 ? { horizon: guess.at } : c().view }, film, aspect);
+      for (;;) {
+        const said = await api(`/api/projects/${id}/composite/follow`, { method: 'POST', body: { asset: film.id, horizon } });
+        if (project()?.id !== id || !kit(film.id)) { following.delete(film.id); return; }
+        if (said.way) {
+          project().kit = { ...project().kit, [film.id]: { ...kit(film.id), way: said.way } };
+          following.delete(film.id);
+          done_ = film.id;
+          setTimeout(() => { if (done_ === film.id) { done_ = null; if (project()) tellFilm(); } }, 12000);
+          goAlongNow(kit(film.id));
+          return;
+        }
+        following.get(film.id).at = said.at;
+        tellFilm();
+      }
+    } catch (err) { following.set(film.id, { why: err.message }); if (project()) tellFilm(); }
+  }
+  // In every scene in front of it everybody keeps the point of the picture on which they stand, and from there on they stand in the film.
+  function goAlongNow(film) {
+    for (const s of project().scenes) {
+      if (s.composite.background.asset !== film.id) continue;
+      const after = joinFilm(s.composite, project().kit, aspect);
+      if (after === s.composite) continue;
+      if (s === scene()) keep(s, cleanScene(after)); else s.composite = cleanScene(after);
+    }
+    changed();
+    draw();
+  }
+  function tellFilm() {
+    const s = c();
+    const film = s.camera.kind === 'film' ? kit(s.background.asset) : null;
+    const now = film && following.get(film.id);
+    const said = !film ? '' : now?.why ? now.why : now ? `The app is working out how the camera of your film moves, so that everybody stays in their place in it: ${percent(now.at)}. You can go on meanwhile.`
+      : film.way && !takeOf(film.way, s.background) ? 'The app could not work out how the camera of this film moves, so everybody stays at one spot of the picture. That happens when hardly any ground is seen in it, or when it is very short.'
+        : done_ === film.id ? (movesItself(film.way, s.background) ? 'Done. Everybody has their place in your film now, and goes along with its camera.' : 'The camera of your film stands still, so yours does too.') : '';
+    film_.hidden = !said;
+    film_.replaceChildren(...[said && el('p', { class: now?.why ? 'warn' : 'hint', textContent: said }), now?.why && button('Try once more', () => { following.delete(film.id); follow(); }, { class: 'quiet' })].filter(Boolean));
   }
 
   // ---------- What is heard in it ----------
@@ -297,7 +357,7 @@ export function composerPage(box, hooks) {
     if (openPart === 'place' && !playing) {
       const l = el('div', { class: 'horizon-line' }, [el('span', { textContent: 'Here the ground ends' })]);
       l.dataset.hold = 'horizon';
-      l.style.top = `${clamp(s.view.horizon) * 100}%`;
+      l.style.top = `${clamp(levelNow(plan, eyes).horizon) * 100}%`;
       out.push(l);
     }
     // What stands in front of others has a line on the ground: whoever has their feet above it goes behind it.
@@ -311,7 +371,7 @@ export function composerPage(box, hooks) {
     if (x && engine && laid && !playing) {
       const at = whereOf(plan, plan.things.find((y) => y.id === x.id) ?? x, t);
       if (x.keys.length > 1) {
-        const dots = x.keys.map((k) => toPictureFrom(s.view, eyes, k, aspect));
+        const dots = x.keys.map((k) => toPictureFrom(plan.view, eyes, k, aspect));
         const way = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         way.setAttribute('viewBox', '0 0 100 100');
         way.setAttribute('preserveAspectRatio', 'none');
@@ -322,7 +382,7 @@ export function composerPage(box, hooks) {
       }
       const b = engine.boxOf(x.id, t);
       if (b && at.seen > 0) {
-        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : at.by ? `${x.name}, in the hand of ${nameOf(at.by.who)}` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) ? at.side - eyes.x : 0))} m away` })]);
+        const frame = el('div', { class: 'thing-frame' }, [el('span', { class: 'thing-label', textContent: at.held ? `${x.name}, in your hand` : at.by ? `${x.name}, in the hand of ${nameOf(at.by.who)}` : `${x.name}, ${two(Math.hypot(at.far - eyes.z, isYou(plan) || goesAlong(plan) ? at.side - eyes.x : 0))} m away` })]);
         const size = el('button', { type: 'button', class: 'size-grip', title: 'Drag to make it larger or smaller', 'aria-label': 'Larger or smaller' });
         size.dataset.hold = 'size';
         if (canMove(plan)) frame.append(size);
@@ -372,7 +432,7 @@ export function composerPage(box, hooks) {
     const hold = e.target.dataset?.hold;
     const spot = e.target.dataset?.spot;
     const id = `drag ${Date.now()}`;
-    if (hold === 'horizon') drag = { kind: 'horizon', id, from: y, horizon: c().view.horizon };
+    if (hold === 'horizon') { const plan = planNow(); const eyes = eyesOf(plan, t); drag = { kind: 'horizon', id, from: y, horizon: levelNow(plan, eyes).horizon, ...(goesAlong(plan) && { film: { view: plan.view, eyes, tip: c().camera.tip ?? 0 } }) }; }
     else if (hold?.startsWith('front ')) drag = { kind: 'front', id, piece: hold.slice(6), off: e.target.closest('.front-line').offsetTop / marks.clientHeight - y };
     else if (hold === 'size') { const b = engine.boxOf(chosen, t); const foot = engine.footAt(chosen, t); drag = { kind: 'size', id, foot: foot.y, top: b[1], tall: thingAt(thing(), t).tall, off: b[1] - y }; }
     else {
@@ -390,7 +450,11 @@ export function composerPage(box, hooks) {
     if (!drag) return;
     const [x, y] = at(e);
     if (drag.kind === 'front') { edit((s) => { const f = s.front.find((p) => p.id === drag.piece); if (f) f.far = two(toGround(s.view, 0.5, y + drag.off, aspect).far); }, drag.id); return; }
-    if (drag.kind === 'horizon') { edit((s) => { s.view.horizon = clamp(drag.horizon + y - drag.from, 0, 0.95); }, drag.id); return; }
+    if (drag.kind === 'horizon') {
+      const [ends, { film }] = [clamp(drag.horizon + y - drag.from, 0, 0.95), drag];
+      edit((s) => { if (film) s.camera.tip = two(film.tip + tipFor(film.view, film.eyes, ends)); else s.view.horizon = ends; }, drag.id);
+      return;
+    }
     if (drag.kind === 'size') {
       const tall = clamp((drag.tall * (drag.foot - (y + drag.off))) / Math.max(0.01, drag.foot - drag.top), 0.02, 40);
       editThing((x2) => { x2.tall = tall; for (const k of x2.keys) delete k.tall; }, drag.id);
@@ -418,7 +482,12 @@ export function composerPage(box, hooks) {
     const by = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
     if (e.key === ' ') setPlaying(!playing);
     else if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey)) step(!e.shiftKey);
-    else if (by && thing() && canMove(planNow())) { const now = thingAt(thing(), t); editThing((x, s) => put(x, { side: now.side + by[0] * (e.shiftKey ? 5 : 1), far: Math.max(0.5, now.far + by[1] * (e.shiftKey ? 5 : 1)) }, s), 'keys'); fresh(); }
+    else if (by && thing() && canMove(planNow())) {
+      // To the right and further away as somebody sees it then, wherever the camera looks.
+      const [now, yaw, [right, away]] = [thingAt(thing(), t), eyesOf(planNow(), t).yaw * RAD, by.map((v) => v * (e.shiftKey ? 5 : 1))];
+      editThing((x, s) => put(x, { side: now.side + right * Math.cos(yaw) + away * Math.sin(yaw), far: Math.max(0.5, now.far + away * Math.cos(yaw) - right * Math.sin(yaw)) }, s), 'keys');
+      fresh();
+    }
     else if (['Delete', 'Backspace'].includes(e.key) && thing()) takeOut();
     else return;
     e.preventDefault();
@@ -449,7 +518,7 @@ export function composerPage(box, hooks) {
 
   // What the viewer does there, see composer-you.js.
   const wordsField = () => el('label', {}, ['Your words in this scene', el('textarea', { rows: 2, maxLength: 600, value: scene().narration ?? '', placeholder: 'Leave it empty for no words', oninput: (e) => { scene().narration = e.target.value; const short = parts.querySelector('[data-part=words] > summary > small'); if (short) short.textContent = wordsInShort(); changed(); refit(); speaker(); soonHeard(); } })]);
-  const you = youPart({ button, choice, slider, tick, edit, fresh: () => { fresh(); marked(); }, go: (at) => { setPlaying(false); go(at); }, scene, plan: planNow, time: () => t, words: () => wordsField(), openYou: () => { openPart = 'camera'; } });
+  const you = youPart({ button, choice, slider, tick, edit, fresh: () => { fresh(); marked(); }, go: (at) => { setPlaying(false); go(at); }, scene, look: seeWith, plan: planNow, time: () => t, words: () => wordsField(), openYou: () => { openPart = 'camera'; } });
 
   // ---------- Who and what is in it ----------
   const chooseFrom = (title, label, type, use) => hooks.shelf().open({ choice: { title, label, use: safely(use) }, type });
@@ -687,9 +756,16 @@ export function composerPage(box, hooks) {
     const last = x.keys.at(-1);
     const at = two(Math.min(all, Math.max(last.t + 1.5, x.keys.length === 1 ? Math.min(3, all) : last.t + 2)));
     // Not further than it can still be seen as a whole, and to the side where there is more room.
-    const edge = Math.max(0.1, (0.5 * aspect * last.far) / focal(c().view) - widthOf(kit(x.asset), x.tall) * 0.55);
-    const side = two(clamp(last.side + (last.side > 0.15 * edge ? -1 : 1) * Math.min(1.5, last.far * 0.25), -edge, edge));
-    editThing((y) => { if (last.t >= all - 0.2) { const k = y.keys.at(-1); k.t = two((y.keys.at(-2)?.t ?? 0) + (all - (y.keys.at(-2)?.t ?? 0)) / 2); } y.keys.push({ ...y.keys.at(-1), t: at, side }); });
+    const plan = planNow();
+    const eyes = eyesOf(plan, at);
+    const seen = toPictureFrom(plan.view, eyes, { side: last.side, far: last.far }, aspect);
+    let to = null;
+    if (goesAlong(plan) && seen.away > 0.8) to = toGroundFrom(plan.view, eyes, clamp(seen.x + (seen.x > 0.58 ? -0.25 : 0.25), 0.15, 0.85), seen.y, aspect);
+    else {
+      const edge = Math.max(0.1, (0.5 * aspect * last.far) / focal(plan.view) - widthOf(kit(x.asset), x.tall) * 0.55);
+      to = { side: clamp(last.side + (last.side > 0.15 * edge ? -1 : 1) * Math.min(1.5, last.far * 0.25), -edge, edge), far: last.far };
+    }
+    editThing((y) => { if (last.t >= all - 0.2) { const k = y.keys.at(-1); k.t = two((y.keys.at(-2)?.t ?? 0) + (all - (y.keys.at(-2)?.t ?? 0)) / 2); } y.keys.push({ ...y.keys.at(-1), t: at, side: two(to.side), far: two(to.far) }); });
     setPlaying(false);
     go(at);
     fresh();
@@ -794,19 +870,21 @@ export function composerPage(box, hooks) {
     const s = c();
     const back = kit(s.background.asset);
     const { light, view, camera } = s;
+    const followed = goesAlong(planNow()) ? takeOf(back.way, s.background) : null;
     const setLight = (key) => (v, hold) => edit((d) => { d.light[key] = v; }, hold);
     const wayOf = (v) => (Math.abs(v) < 8 ? 'Straight behind it' : Math.abs(v) > 172 ? 'Behind you' : `${Math.abs(Math.round(v))}° ${v > 0 ? 'right' : 'left'}`);
     parts.replaceChildren(
       fold('place', 'Background', back ? back.from?.name ?? back.name : 'One colour', () => [
         el('div', { class: 'row' }, [button(back ? 'Choose another place' : 'Choose a place', chooseBackground, { class: back ? '' : 'primary' }), back ? button('No background, one colour', safely(async () => { await ask('background', { colour: '#7d8790' }); draw(); }), { class: 'quiet' }) : el('label', { class: 'inline' }, ['Colour', el('input', { type: 'color', value: s.background.colour, oninput: (e) => edit((d) => { d.background.colour = e.target.value; }, 'colour') })])]),
         ...(back ? [
-          el('p', { class: 'hint', textContent: 'Drag the line in the picture to where the ground would end, far away. Then everybody gets the right size at every spot.' }),
+          el('p', { class: 'hint', textContent: followed?.kind !== 'way' ? 'Drag the line in the picture to where the ground would end, far away. Then everybody gets the right size at every spot.' : followed.ground ? 'The app has found the ground of your film. Only when somebody seems to float or to sink in, drag the line in the picture.' : 'The app saw too little ground in your film, so it has guessed. Drag the line in the picture to where the ground would end, far away.' }),
+          followed && camera.tip ? el('div', { class: 'row' }, [button('Take the ground that the app has found', () => { edit((d) => { delete d.camera.tip; }); fresh(); }, { class: 'quiet' })]) : null,
           slider('How high your eyes are', view.eye, [0.3, 6, 0.05], (v, hold) => edit((d) => { d.view.eye = v; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}` }),
-          slider('How wide you see', view.fov, [25, 90, 1], (v, hold) => edit((d) => { d.view.fov = v; }, hold), { as: (v) => (v < 40 ? `${v}°, like a long lens` : v > 65 ? `${v}°, like a phone held wide` : `${v}°, like your eyes`) }),
+          followed ? null : slider('How wide you see', view.fov, [25, 90, 1], (v, hold) => edit((d) => { d.view.fov = v; }, hold), { as: (v) => (v < 40 ? `${v}°, like a long lens` : v > 65 ? `${v}°, like a phone held wide` : `${v}°, like your eyes`) }),
           slider('Go closer into the picture', s.background.zoom ?? 1, [1, 3, 0.01], (v, hold) => edit((d) => { d.background.zoom = v; }, hold), { as: pace }),
           slider('Move it to the side', s.background.x ?? 0.5, [0, 1, 0.01], (v, hold) => edit((d) => { d.background.x = v; }, hold), { as: percent }),
           slider('Move it up or down', s.background.y ?? 0.5, [0, 1, 0.01], (v, hold) => edit((d) => { d.background.y = v; }, hold), { as: percent }),
-        ] : []),
+        ].filter(Boolean) : []),
         ...(back?.made ? [
           slider('It starts at', s.background.from ?? 0, [0, Math.max(0.1, back.seconds - 0.1), 0.05], (v, hold) => edit((d) => { d.background.from = v || undefined; }, hold), { as: seconds }),
           slider('Its speed', s.background.speed ?? 1, [0.1, 3, 0.05], (v, hold) => edit((d) => { d.background.speed = Math.abs(v - 1) < 0.01 ? undefined : v; }, hold), { as: pace }),
@@ -815,7 +893,7 @@ export function composerPage(box, hooks) {
       ]),
       ...(back && !back.made ? [fold('front', 'What stands in front', s.front.length ? s.front.map((f) => f.name).join(', ') : 'Nothing', frontParts)] : []),
       fold('light', 'Light and shadow', wayOf(light.side), () => [
-        el('div', { class: 'row' }, [button('Let the app find the light', () => { if (!engine) return; edit((d) => { Object.assign(d.light, lightIn(d.view)); }); fresh(); }, { class: 'primary' }), el('span', { class: 'hint', textContent: 'It looks at your background. You can change it below.' })]),
+        el('div', { class: 'row' }, [button('Let the app find the light', () => { if (!engine) return; const from = levelNow(planNow(), eyesOf(planNow(), 0)); edit((d) => { Object.assign(d.light, lightIn(from)); }); fresh(); }, { class: 'primary' }), el('span', { class: 'hint', textContent: 'It looks at your background. You can change it below.' })]),
         slider('The sun stands', light.side, [-180, 180, 1], setLight('side'), { as: wayOf }),
         slider('How high it stands', light.high, [4, 88, 1], setLight('high'), { as: (v) => (v < 15 ? `${v}°, long shadows` : v > 60 ? `${v}°, short shadows` : `${v}°`) }),
         slider('How dark the shadows are', light.shadow, [0, 1, 0.01], setLight('shadow'), { as: percent }),
@@ -827,7 +905,7 @@ export function composerPage(box, hooks) {
       ]),
       fold('camera', 'You', camera.kind === 'you' ? you.inShort() : CAMERAS[camera.kind], () => [
         ...you.parts(),
-        choice(camera.kind === 'you' ? 'Something else instead' : 'Or only your eyes', Object.entries(CAMERAS).filter(([k]) => k !== 'own' || camera.kind === 'own'), camera.kind, (v) => edit((d) => { d.camera = { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }; if (v === 'you') d.you ??= { does: [] }; })),
+        choice(camera.kind === 'you' ? 'Something else instead' : 'Or only your eyes', Object.entries(CAMERAS).filter(([k]) => (k !== 'own' || camera.kind === 'own') && (k !== 'film' || (back?.made && isMoving(back)))), camera.kind, (v) => edit((d) => { seeWith(d, { kind: v, much: 1, ...(v === 'walk' && walkIn(d)) }); if (v === 'you') d.you ??= { does: [] }; })),
         ...(camera.kind === 'walk' ? [
           slider('How far you walk', camera.go ?? 1.5, [-3, 8, 0.1], (v, hold) => edit((d) => { d.camera.go = v; }, hold), { as: (v) => `${two(v)} m${v < 0 ? ', backwards' : ''}` }),
           slider('You start after', camera.from ?? 0.4, [0, Math.max(0.5, s.seconds - 1), 0.1], (v, hold) => edit((d) => { d.camera.from = v; }, hold), { as: seconds }),
@@ -905,6 +983,8 @@ export function composerPage(box, hooks) {
   }
   const loadRecordings = async () => { if (recordings) return; recordings = await api('/api/recordings'); if (openPart === 'sound') drawParts(); };
 
+  // Another camera for a scene. Whoever stood in a film that it went along with keeps their point of the picture.
+  function seeWith(d, camera) { if (d.camera.kind !== camera.kind) Object.assign(d, stayBehind(d, kit(d.background.asset), camera, aspect)); else d.camera = camera; }
   // As far as somebody walks calmly in this time, and never into whoever stands there.
   function walkIn(s) {
     const near = Math.min(30, ...s.things.map((x) => thingAt(x, 0)).filter((x) => Math.abs(x.side) < 1.5).map((x) => x.far));

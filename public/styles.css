@@ -835,6 +835,8 @@ dialog.card.brush p { margin: 0; }
 .composer-steps button { position: absolute; top: 0; height: 8px; min-width: 6px; padding: 0; border: 0; border-right: 2px solid var(--bg); border-radius: 3px; background: var(--muted); opacity: 0.55; }
 .composer-steps button:is(.on, :hover, :focus-visible) { background: var(--accent); opacity: 1; }
 .composer-doing { margin: 0.4rem 0 0; text-align: center; }
+.composer-film { justify-content: center; margin: 0.4rem 0 0; text-align: center; }
+.composer-film p { margin: 0; }
 .step-list { display: grid; gap: 0.35rem; margin: 0.2rem 0 0.6rem; }
 .step-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
 .step-row.on .round { border-color: var(--accent); color: var(--accent); }

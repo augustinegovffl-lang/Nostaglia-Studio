@@ -8,11 +8,12 @@
 import * as THREE from 'three';
 import { AROUND_FRAGMENT, AROUND_VERTEX, coveredBy, PIECE, smaller, surroundings, TURNS } from './surroundings.js';
 import { eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
+import { levelAt } from './along.js';
 import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
-import { carAt, eyesOf, gripOf, isSomebody, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, whereOf, youOf } from './you.js';
+import { carAt, eyesOf, goesAlong, gripOf, isSomebody, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -442,19 +443,48 @@ export async function createComposition(canvas, { width, height, clear = false }
     around.found = { at, pieces: pieces.map((p) => p?.spot ?? null), kinds: share ? 2 : 1, patches };
   }
   // A small copy of what is seen of it, for the light and the grain.
-  function readBackground() {
+  function smallOf(picture) {
     const [x, y, w, h] = shared.crop.value.toArray();
-    const { width: pw, height: ph } = back.picture;
+    const { width: pw, height: ph } = picture;
     const small = canvasOf(48, Math.round((48 * height) / width));
     const pen = small.getContext('2d', { willReadFrequently: true });
     pen.imageSmoothingQuality = 'high';
-    pen.drawImage(back.picture, x * pw, y * ph, w * pw, h * ph, 0, 0, small.width, small.height);
+    pen.drawImage(picture, x * pw, y * ph, w * pw, h * ph, 0, 0, small.width, small.height);
+    return pen.getImageData(0, 0, small.width, small.height);
+  }
+  function readBackground() {
+    const [x, y, w, h] = shared.crop.value.toArray();
+    const { width: pw, height: ph } = back.picture;
     const n = Math.min(512, Math.floor(w * pw), Math.floor(h * ph));
     const part = canvasOf(n, n);
     const pen2 = part.getContext('2d', { willReadFrequently: true });
     pen2.drawImage(back.picture, x * pw + (w * pw - n) / 2, y * ph + (h * ph - n) * 0.35, n, n, 0, 0, n, n);
-    const seen = pen.getImageData(0, 0, small.width, small.height);
+    const seen = smallOf(back.picture);
     return { light: readPlace(seen), horizon: guessHorizon(seen), grain: n >= 32 ? grainOf(pen2.getImageData(0, 0, n, n)) : 0 };
+  }
+  // The light in a film changes while its camera goes on. So it is looked at every half second of the film, and goes over softly in between.
+  const LOOK = 0.5;
+  const looksAt = (i) => {
+    const { starts, seconds } = back.frames;
+    const n = starts[clamp(i, 0, starts.length - 1)] / LOOK;
+    const key = shared.crop.value.toArray().join();
+    return { k: n % 1, two: [Math.floor(n), Math.floor(n) + 1].map((m) => ({ key: `${m} ${key}`, i: back.frames.at(Math.min(m * LOOK, seconds), 'once') })) };
+  };
+  async function lookInto(i) {
+    back.small ??= new Map();
+    const { small, frames } = back;
+    await Promise.all(looksAt(i).two.filter((x) => !small.has(x.key)).map(async (x) => { const picture = await frames.get(x.i); if (!small.has(x.key)) small.set(x.key, smallOf(picture)); }));
+  }
+  function lightNow(i) {
+    if (!back.frames || !back.small) return { light: back.facts.light, key: back.facts.key };
+    const { k, two } = looksAt(i);
+    const [a, b] = two.map((x) => back.small.get(x.key));
+    if (!a && !b) return back.now ?? { light: back.facts.light, key: back.facts.key }; // still on its way
+    const key = `${two[0].key} ${a && b ? k.toFixed(3) : ''}`;
+    if (back.now?.at === key) return back.now;
+    const one = a ?? b;
+    const seen = a && b && k ? { width: a.width, height: a.height, data: a.data.map((v, n) => v + (b.data[n] - v) * k) } : one;
+    return (back.now = { at: key, key: `${two[0].key} ${Math.round(k * 8)}`, light: readPlace(seen) });
   }
   async function loadAsset(asset) {
     const key = JSON.stringify([asset.kind, asset.urls, asset.box]);
@@ -607,7 +637,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   const backAt = (t) => { const b = plan.background; return back.frames ? back.frames.at((b.from ?? 0) + t * (b.speed ?? 1), b.loop ?? 'once') : -1; };
   // Everything that this moment needs, before it is drawn for the film.
   async function ready(t) {
-    await Promise.all([back.frames?.get(backAt(t)), ...plan.things.filter((x) => loaded.get(x.asset)?.frames).map((x) => loaded.get(x.asset).frames.get(frameAt(x, t)))]);
+    await Promise.all([back.frames?.get(backAt(t)), back.frames && lookInto(backAt(t)), ...plan.things.filter((x) => loaded.get(x.asset)?.frames).map((x) => loaded.get(x.asset).frames.get(frameAt(x, t)))]);
   }
   function show(had, i) {
     if (!had?.frames || had.at === i) return;
@@ -644,10 +674,21 @@ export async function createComposition(canvas, { width, height, clear = false }
     }
     const { size, pivot } = sizeOf(thing, where);
     const px = thing.turn ? 1 - pivot[0] : pivot[0];
+    if (eyes && goesAlong(plan)) {
+      // Seen from the side it is turned, so all four corners count.
+      const { turn } = leansAt(standing(thing, where), t, [eyes.x, view.eye + eyes.y, -eyes.z], walkOf(eyes));
+      const seen = [-px * size[0], (1 - px) * size[0]].flatMap((x) => [pivot[1] * size[1], (pivot[1] - 1) * size[1]].map((y) => toPicture(view, { side: where.side + Math.cos(turn) * x, far: where.far - Math.sin(turn) * x, above: where.above + y }, aspect)));
+      const [x, y] = ['x', 'y'].map((k) => Math.min(...seen.map((p) => p[k])));
+      return [x, y, Math.max(...seen.map((p) => p.x)) - x, Math.max(...seen.map((p) => p.y)) - y];
+    }
     const a = toPicture(view, { side: where.side - px * size[0], far: where.far, above: where.above + pivot[1] * size[1] }, aspect);
     const b = toPicture(view, { side: where.side + (1 - px) * size[0], far: where.far, above: where.above - (1 - pivot[1]) * size[1] }, aspect);
     return [a.x, a.y, b.x - a.x, b.y - a.y];
   }
+  // For a flat picture: who it is, and to which side it shows its front.
+  const standing = (thing, where) => ({ ...where, ...(thing.faces && { faces: thing.faces }), ...(isSomebody(plan.assets[thing.asset]) && { who: true }) });
+  // A camera that goes through a film stands where its eyes are.
+  const walkOf = (e) => ({ x: e.x, z: -e.z, turn: e.yaw * RAD });
   // The same for the frame around it: a 3D figure is as large as it is in the pose that was drawn last.
   function frameOf(thing, t) {
     const eyes = eyesOf(plan, t);
@@ -659,24 +700,29 @@ export async function createComposition(canvas, { width, height, clear = false }
   }
   const sunOf = (light) => { const [a, h] = [light.side * RAD, Math.max(6, light.high) * RAD]; return { towards: V3(Math.sin(a) * Math.cos(h), Math.sin(h), -Math.cos(a) * Math.cos(h)), steep: 1 / Math.tan(h) }; };
 
-  function place(t, { only = 'all', seed = 0 }) {
+  // film: which picture of the background is shown, and in parts of one how far before or after it, so that what stands in a film gets as soft as the film.
+  function place(t, { only = 'all', seed = 0, film = backAt(t) }) {
     const { view, light } = plan;
     const aspect = width / height;
+    const along = goesAlong(plan);
     // Seen from where the background was seen. The lens is moved up and down instead of the head, so what stands upright stays upright.
     camera.fov = view.fov;
     camera.aspect = aspect;
     camera.position.set(0, view.eye, 0);
     camera.rotation.set(0, 0, 0);
     camera.updateProjectionMatrix();
+    camera.projectionMatrix.elements[8] = 1 - 2 * (view.across ?? 0.5);
     camera.projectionMatrix.elements[9] = 2 * view.horizon - 1;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld(true);
     base.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const e = eyesOf(plan, t);
-    if (Object.values(e).some(Boolean)) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
+    const e = eyesOf(plan, t, film);
+    // A film that is followed is always seen from where it was filmed.
+    if (!along && Object.values(e).some(Boolean)) shared.screen.value.set(0, 0); else shared.screen.value.set(width, height);
     camera.position.set(e.x, view.eye + e.y, -e.z);
     camera.rotation.set(e.pitch * RAD, -e.yaw * RAD, -e.roll * RAD, 'YXZ');
     camera.updateMatrixWorld(true);
+    if (along) base.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     around.mesh.visible = only !== 'things';
     const car = figures?.car ? carAt(plan, t) : null;
     if (car) lookAround(); // its mirror shows what is behind the viewer
@@ -694,7 +740,10 @@ export async function createComposition(canvas, { width, height, clear = false }
       own.rayX.value.copy(own.across.value).multiplyScalar(2 / width);
       own.rayY.value.copy(own.upward.value).multiplyScalar(2 / height);
     }
-    show(back, backAt(t));
+    show(back, Math.round(film));
+    const lit = lightNow(Math.round(film));
+    // Where the ground ends in this picture.
+    const level = along ? levelAt(view, e) : view;
 
     // The viewer's own body first: what a hand holds is where the hand is.
     const self = isYou(plan) && figures?.body ? youOf(plan).body(t) : null;
@@ -715,7 +764,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       if (!had) continue;
       const where = whereNow(thing, t);
       const order = orderOf(thing.id);
-      const shines = lightAt(back.facts.light, view, boxOf(thing, t), { much: thing.look?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (thing.look?.bright ?? 0), warm: (light.warm ?? 0) + (thing.look?.warm ?? 0) });
+      const shines = lightAt(lit.light, level, boxOf(thing, t, along ? e : null), { much: thing.look?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (thing.look?.bright ?? 0), warm: (light.warm ?? 0) + (thing.look?.warm ?? 0) });
       if (had.model) { solid.push({ thing, where, order, shines }); continue; }
       const c = cardOf(thing);
       show(had, frameAt(thing, t));
@@ -729,7 +778,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.lean.value = -((thing.lean ?? 0) + swayAt(thing, t)) * RAD;
       u.flip.value = thing.turn ? -1 : 1;
       u.above.value = where.above;
-      tipping(u, t, isSomebody(plan.assets[thing.asset]) ? { ...where, who: true } : where, e, view, self?.walk);
+      tipping(u, t, standing(thing, where), e, view, along ? walkOf(e) : self?.walk);
       u.tall.value = where.tall;
       u.falls.value.set(-Math.sin(light.side * RAD) * sun.steep, Math.sign(Math.cos(light.side * RAD) || 1) * Math.max(0.3, Math.abs(Math.cos(light.side * RAD))) * sun.steep);
       const wide = Math.max(pivot[0], 1 - pivot[0]) * size[0] + 0.12 * where.tall;
@@ -765,10 +814,10 @@ export async function createComposition(canvas, { width, height, clear = false }
       c.card.renderOrder = 1000 + order;
     }
     if (!figures) return;
-    figures.lightFrom(JSON.stringify([back.facts.key, view, light.much]), back.facts.light, view, light.much ?? 0.65);
-    const mine = self && { state: self, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
+    figures.lightFrom(JSON.stringify([lit.key, view, light.much]), lit.light, level, light.much ?? 0.65);
+    const mine = self && { state: self, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
     figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine });
-    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(back.facts.light, view, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0 }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
+    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0 }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = only !== 'place' && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
@@ -866,9 +915,11 @@ export async function createComposition(canvas, { width, height, clear = false }
   // only: 'things' without the background, 'place' without the things, 'bare' without shadows.
   function draw(t, { passes = 1, shutter = 0.5, fps = 24, only = 'all', seed = Math.round(t * fps) % 997 } = {}) {
     if (!plan) return;
+    const film = backAt(t); // one picture of it, also when the moments of this one reach into the next
     for (let i = 0; i < passes; i += 1) {
-      const at = passes === 1 ? t : Math.max(0, t + ((i + 0.5) / passes - 0.5) * (shutter / fps));
-      place(at, { only, seed });
+      const off = passes === 1 ? 0 : ((i + 0.5) / passes - 0.5) * shutter;
+      const at = Math.max(0, t + off / fps);
+      place(at, { only, seed, film: film < 0 ? film : film + off });
       renderer.setRenderTarget(one);
       renderer.setClearColor(0x000000, 0);
       renderer.clear();
@@ -935,7 +986,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     get horizon() { return back.facts?.horizon ?? null; },
     get size() { return back.size; },
     get plan() { return plan; },
-    soon: (t, n) => { back.frames?.soon(backAt(t), n); for (const x of plan?.things ?? []) loaded.get(x.asset)?.frames?.soon(frameAt(x, t), n); },
+    soon: (t, n) => { back.frames?.soon(backAt(t), n); if (back.frames) lookInto(backAt(t)).catch(() => {}); for (const x of plan?.things ?? []) loaded.get(x.asset)?.frames?.soon(frameAt(x, t), n); },
   };
 }
 
