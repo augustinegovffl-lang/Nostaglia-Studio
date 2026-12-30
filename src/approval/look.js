@@ -20,6 +20,7 @@ import { highAt, seenAt, toPicture, toPictureFrom, widthOf } from '../../public/
 import { onwardFrom } from '../../public/composite/onward.js';
 import { cleanScene } from '../../public/composite/plan.js';
 import { eyesSeen, rootedAt } from '../../public/composite/seen.js';
+import { goesOn } from '../../public/composite/stories.js';
 import { eyesOf, goesAlong, isYou, whereOf } from '../../public/composite/you.js';
 import { drawnKey, finely, stillAt } from '../composite/film.js';
 import { FILM } from '../film.js';
@@ -227,6 +228,20 @@ function isKept(project, scene) {
   const { state, files } = stateOf(project, scene);
   return state === 'kept' && !!project.media?.[scene.id]?.clips.some((v) => v.file === files.clip && v.drawn === drawnKey(project, scene));
 }
+// on: how scene n would begin when it was put together from the end of the one before it now. Another version of the app can have ended that one a little
+// differently: the head turns more calmly since then, or the eyes get used to the dark faster. As long as nobody would see a jump there, this gives on with the
+// numbers that the scene has itself. Without it everybody who gets a new version in the middle of a film would be asked about pictures that they know.
+function asItBegins(project, n, on) {
+  if (!on.you || !goesOn(project, n)) return on;
+  const own = cleanScene(project.scenes[n].composite);
+  const things = on.things.map((t) => {
+    const mine = own.things.find((x) => x.id === t.id);
+    if (!mine) return t;
+    const { tall, slope, yaw, tip, lean, keys: [{ side, far, above }] } = mine;
+    return { ...t, tall, slope, yaw, tip, lean, keys: [{ ...t.keys[0], side, far, above }, ...t.keys.slice(1)] };
+  });
+  return { ...on, you: { ...on.you, start: own.you?.start }, things };
+}
 // In a film that follows a plan every scene waits for a yes once it is made, and stands beside their originals then. So when all scenes before this one have
 // theirs, this one begins exactly with the picture on which the last of them ended, and everything of theirs in it was seen there already, a picture of its
 // beginning would show nothing new, and nobody is asked beforehand once more. What is seen for the first time is still shown before anything is filmed: one
@@ -236,7 +251,8 @@ export function onlyGoesOn(project, scene) {
   if (!project.direction || n < 1) return false;
   const before = project.scenes.slice(0, n);
   if (!before.every((s) => s.composite && isKept(project, s))) return false;
-  if (lookKey(project, { composite: onwardFrom(project, cleanScene(before.at(-1).composite)) }) !== lookKey(project, scene)) return false;
+  const [key, on] = [lookKey(project, scene), onwardFrom(project, cleanScene(before.at(-1).composite))];
+  if (key !== lookKey(project, { composite: on }) && key !== lookKey(project, { composite: asItBegins(project, n, on) })) return false;
   const plans = before.map((s) => planNow(project, s));
   const [plan, looks] = [planNow(project, scene), eyesTold(project, scene)];
   const { best } = judgedIn(plan);
