@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { choicesFor, ideasFor, ideasWith, secondsToSay, sentenceOf, withSteps } from '../public/composer-you.js';
 import { checkPlan } from '../public/composite/check.js';
-import { RAD, widthOf } from '../public/composite/moves.js';
+import { pointOf, RAD, toPictureFrom, widthOf } from '../public/composite/moves.js';
+import { tankIn } from '../public/composite/cap.js';
 import { onwardFrom } from '../public/composite/onward.js';
 import { blankScene, cleanScene, planOf } from '../public/composite/plan.js';
 import { soundsOf } from '../public/composite/sound.js';
@@ -17,7 +18,7 @@ const eye = (x) => ({ x, y: 0.2, r: 0.03, edge: [] });
 const kit = {
   can: picture('can', 'Plain canister', 'prop', 400, 520), box: picture('box', 'Crate', 'prop', 700, 600), cart: picture('cart', 'Cart', 'vehicle', 900, 450, { wheels: [{}, {}] }),
   ned: picture('ned', 'Paper figure', 'character', 300, 900, { eyes: [eye(0.4), eye(0.6)] }), case: { ...picture('case', 'Case', 'prop', 1217, 1000), kind: 'model', original: [{ file: 'case.glb' }], figure: { clips: [], moves: [], can: {}, size: { x: 0.42, y: 0.345, z: 0.13 } } },
-  hill: picture('hill', 'A hill', 'place', 1080, 1920),
+  van: picture('van', 'Van', 'vehicle', 900, 520, { wheels: [0.8, 0.2].map((x) => ({ x, y: 0.86, r: 0.14 })), eyes: [eye(0.45), eye(0.49)] }), hill: picture('hill', 'A hill', 'place', 1080, 1920),
 };
 const video = { id: 'you-test', kit };
 const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
@@ -229,6 +230,20 @@ test('the others do their part: an engine starts, it drives off, and eyes stay o
   assert.equal(hits.filter((h) => /^step-/.test(h.name)).length, youOf(plan).steps.length);
 });
 
+test('what happens by itself can begin while the viewer still does something, and nobody is held up by it', () => {
+  const list = (early) => [{ what: 'walk', to: 't2', near: 2 }, { what: 'starts', thing: 't2', seconds: 1, ...(early && { early }) }, { what: 'wait', seconds: 1 }];
+  const [usual, soon, much] = [undefined, 0.6, 9].map((early) => planned(list(early), { things: [CART, NED] }));
+  const at = (plan, what) => plan.you.does.find((d) => d.what === what);
+  near(at(usual, 'starts').from, at(usual, 'walk').to, 1e-6);
+  near(at(soon, 'starts').from, at(soon, 'walk').to - 0.6, 1e-6);
+  near(at(soon, 'wait').from, at(soon, 'starts').to, 1e-6, 'what comes next goes by it');
+  near(at(much, 'wait').from, at(much, 'walk').to, 1e-6, 'and never begins before the viewer is there');
+  assert.ok(at(much, 'starts').from >= 0.2, 'nor does anything before the scene');
+  // Nobody walks before they have finished what they do.
+  const steps = planned([{ what: 'wait', seconds: 1 }, { what: 'walk', to: 't2', near: 2, early: 0.5 }], { things: [CART] });
+  near(at(steps, 'walk').from, at(steps, 'wait').to, 1e-6);
+});
+
 test('steps and hands are heard at the moment in which they are seen', () => {
   const plan = planned(STORY);
   const { hits } = soundsOf(plan);
@@ -395,4 +410,81 @@ test('the way around things is short, keeps some room, and leaves out tiny corne
   // Between two things that stand close together nobody squeezes through when there is a better way.
   const both = findWay([0, 0], [0, -9], [{ x: -1.3, z: -5, wide: 1, deep: 0.05, room: 0.45 }, { x: 1.3, z: -5, wide: 1, deep: 0.05, room: 0.45 }]).points;
   assert.ok(both.some(([x]) => Math.abs(x) > 2.3));
+});
+
+// ---------- What is seen of it ----------
+const VAN = { id: 't2', asset: 'van', name: 'Van', tall: 1.9, keys: [{ t: 0, side: -0.05, far: 9.3 }], slope: 8.5 };
+const inPicture = (plan, [x, y, z], t) => toPictureFrom(plan.view, eyesOf(plan, t), { side: x, above: y, far: -z }, 9 / 16);
+const eyeOf = (plan, t) => { const e = eyesOf(plan, t); return [e.x, plan.view.eye + e.y, -e.z]; };
+
+test('the hand that picks something up is in the middle of the picture when it closes, and not right before the eyes', () => {
+  // Something at one's feet, further away, and beside one, after having walked somewhere already.
+  for (const [side, far, start] of [[0.75, 3.1], [2.4, 5], [-1.4, 3], [1.9, 6.2, { side: 0.1, far: 6.1, turn: 0 }], [2.4, 5, { side: -0.8, far: 2.5, turn: 0 }], [-1.2, 4.6, { side: 0.3, far: 6, turn: 40 }]]) {
+    for (const tall of [0.3, 0.42, 0.6]) for (const hand of ['right', 'left']) {
+      const plan = planned([{ what: 'take', thing: 't1', hand }], { things: [{ ...CAN, tall, keys: [{ t: 0, side, far }] }, VAN], ...(start && { start }) });
+      const [hold] = youOf(plan).you.holds;
+      const at = inPicture(plan, hold.spot, hold.from);
+      const what = `${tall} m tall at ${side}, ${far} with the ${hand} hand`;
+      assert.ok(at.x > 0.25 && at.x < 0.75 && at.y > 0.25 && at.y < 0.75, `${what}: ${at.x.toFixed(2)}, ${at.y.toFixed(2)}`);
+      assert.ok(away(eyeOf(plan, hold.from), hold.spot) > 0.34 * plan.you.size, `${what}: the eyes are ${away(eyeOf(plan, hold.from), hold.spot).toFixed(2)} away`);
+      // It stands upright there, as something does that is right before one.
+      const foot = inPicture(plan, [side, 0, -far], hold.from);
+      assert.ok(Math.abs(foot.x - at.x) * (9 / 16) < 0.35 * (foot.y - at.y), `${what}: it lies askew`);
+    }
+  }
+});
+
+test('whoever carries something a longer way looks at it once, and sees the hand and most of it', () => {
+  for (const hand of ['right', 'left']) {
+    const plan = planned([{ what: 'take', thing: 't1', hand }, { what: 'walk', to: 't2' }], { things: [{ ...CAN, tall: 0.42 }, VAN] });
+    const walk = plan.you.does.find((d) => d.what === 'walk' && !d.added);
+    let seen = 0;
+    for (let t = walk.from; t < walk.to; t += 0.05) {
+      const p = drawn(plan, 't1', t);
+      const [handle, foot] = [p.slice(0, 3), p.slice(3)].map((q) => inPicture(plan, q, t));
+      const middle = [0, 1].map((i) => (i ? handle.y + foot.y : handle.x + foot.x) / 2);
+      if (handle.x > 0.05 && handle.x < 0.95 && handle.y < 0.9 && middle[0] > 0 && middle[0] < 1 && middle[1] < 1) seen += 0.05;
+    }
+    assert.ok(seen > 0.6 && seen < 2.2, `with the ${hand} hand it is seen for ${seen.toFixed(2)} s`);
+  }
+});
+
+test('whoever sits in a vehicle is looked at, also from right before it, and what is meant for the vehicle goes into its tank', () => {
+  const plan = planned([{ what: 'take', thing: 't1' }, { what: 'pour', thing: 't1', to: 't2' }, { what: 'look', to: 't2', seconds: 1.5 }, { what: 'put' }, { what: 'look', to: 't2', seconds: 2 }], { things: [CAN, VAN] });
+  assert.deepEqual(plan.you.problems, []);
+  const van = thingIn(plan, 't2');
+  const point = (at, t) => pointOf(van, plan.assets.van, whereOf(plan, van, t), at);
+  for (const look of plan.you.does.filter((d) => d.what === 'look')) {
+    const face = inPicture(plan, point({ x: 0.47, y: 0.2 }, look.to - 0.1), look.to - 0.1);
+    assert.ok(Math.hypot(face.x - 0.5, face.y - 0.5) < 0.14, `their face is at ${face.x.toFixed(2)}, ${face.y.toFixed(2)}`);
+  }
+  // Above the rear wheel, and not at the front.
+  const [hold] = plan.you.holds;
+  const pours = hold.acts.find((a) => a.tilt);
+  const tank = point(tankIn(plan.assets.van), pours.at);
+  assert.ok(Math.abs(pours.to[0] - tank[0]) < 0.45, `it is held at ${pours.to}, and the tank is at ${tank.map((v) => v.toFixed(2))}`);
+  assert.ok(tank[0] < point({ x: 0.3, y: 0.5 }, 0)[0]);
+  // Afterwards it is put down where nothing drives over it.
+  const [side, , far] = spotOf(plan, 't1', plan.seconds);
+  assert.ok(9.3 - far > 0.3, `it stands ${(9.3 - far).toFixed(2)} m before the vehicle, at ${side}`);
+});
+
+test('whoever steps back keeps their eyes on whom they step away from', () => {
+  const does = [{ what: 'take', thing: 't1' }, { what: 'pour', thing: 't1', to: 't2' }, { what: 'put' }, { what: 'back', near: 2.4 }];
+  // In one scene, and when the step back is the first thing in the next one.
+  const one = planned(does, { things: [CAN, VAN] });
+  const next = planOf(video, { ...onwardFrom(video, sceneOf(does.slice(0, 2), { things: [CAN, VAN] })), seconds: 20, you: { ...onwardFrom(video, sceneOf(does.slice(0, 2), { things: [CAN, VAN] })).you, does: [{ id: 'z', what: 'back', near: 2.4 }] } });
+  for (const plan of [one, next]) {
+    assert.deepEqual(plan.you.problems, []);
+    const van = thingIn(plan, 't2');
+    const step = plan.you.does.find((d) => d.what === 'back');
+    for (let t = step.from + 1; t <= step.to; t += 0.2) {
+      const face = inPicture(plan, pointOf(van, plan.assets.van, whereOf(plan, van, t), { x: 0.47, y: 0.2 }), t);
+      assert.ok(Math.hypot(face.x - 0.5, face.y - 0.5) < 0.2, `at ${t.toFixed(1)} s their face is at ${face.x.toFixed(2)}, ${face.y.toFixed(2)}`);
+    }
+    const [a, b] = [step.from, step.to].map((t) => eyesOf(plan, t));
+    assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 2.2 && step.to - step.from < 3.8, `${Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)} m in ${(step.to - step.from).toFixed(1)} s`);
+  }
+  // Where nobody is met, one just steps back.
+  assert.deepEqual(planned([{ what: 'back' }], { things: [] }).you.problems, []);
 });

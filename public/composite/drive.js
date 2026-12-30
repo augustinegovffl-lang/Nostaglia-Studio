@@ -2,7 +2,7 @@
 // hangs on springs above them, so every hollow of the road is felt a moment later. Only numbers, no drawing, so the app, the page, the sound and the
 // tests all go by the same ones. It is worked out once, and any moment of it comes out the same however often it is asked for.
 //
-// thing.drive: { from, line, axles, slope, pace, engine, top }
+// thing.drive: { from, line, axles, slope, pace, engine, top, stands }
 //   from    the second in which it starts to roll. Until then it stands where its keys say
 //   line    where it goes, from the spot where it stands: [[side, far, high, quick], ...] in metres. high: how much higher the ground is there than below
 //           it now. quick: how many times as fast as usual it is there
@@ -12,6 +12,7 @@
 //   pace    metres in a second that it gets to on flat ground
 //   engine  the second in which its engine is turned on
 //   top     metres along the line after which the road goes down behind the top of a hill
+//   stands  it goes nowhere, and only its body trembles while its engine runs
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, k) => a + (b - a) * k;
 const soft = (k) => { const c = clamp(k); return c * c * (3 - 2 * c); };
@@ -228,6 +229,27 @@ export function dustOf(drive, time, { wind = 0.35, most = 90 } = {}) {
     }
   }
   return puffs;
+}
+
+// The road of a place was measured in a picture that was painted from one spot, road.from: [side, far]. That picture lies on the flat ground, and further away on
+// a wall all around the viewer. What is painted higher than the flat ground, such as a hill with the road over it, is therefore seen at another spot by somebody
+// who stands somewhere else, and whoever drives there has to go along with it, or their wheels would leave the painted road. at: [side, far] of the viewer. eye:
+// how high their eyes are. wall: how far away that wall is. Gives the road as it is seen from there. Behind its top it goes on as it is.
+export function roadFrom(road, at, { eye, wall }) {
+  const by = road?.from && [at[0] - road.from[0], at[1] - road.from[1]];
+  if (!by || Math.hypot(...by) < 1e-3) return road;
+  let k = 0;
+  const line = road.line.map((p, i) => {
+    if (i <= (road.top ?? Infinity)) {
+      const [dx, dz] = [p[0] - road.from[0], p[1] - road.from[1]];
+      const long = Math.max(1e-6, dx * dx + dz * dz);
+      const aside = by[0] * dx + by[1] * dz;
+      const [ground, far] = [p[2] < eye - 1e-3 ? eye / (eye - p[2]) : Infinity, (aside + Math.sqrt(Math.max(0, aside * aside - long * (by[0] ** 2 + by[1] ** 2 - wall * wall)))) / long];
+      k = 1 - 1 / Math.max(0.3, Math.min(ground, far));
+    }
+    return [p[0] + by[0] * k, p[1] + by[1] * k, ...p.slice(2)];
+  });
+  return { ...road, line, ...(road.rest && { rest: [road.rest[0] + by[0], road.rest[1] + by[1], road.rest[2]] }) };
 }
 
 // ---------- The way from where it stands ----------

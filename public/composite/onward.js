@@ -1,6 +1,7 @@
 // How a scene of somebody's own files goes on from the one before: the same place with the same sound and the same light, and everybody where they stood
 // at the end. What the viewer has done there stays done: they stand where they ended, and everything is where they left it, or still in their hands. Only
 // numbers, no page and no server.
+import { usedTo } from './dark.js';
 import { facingAt } from './moves.js';
 import { cleanScene, planOf } from './plan.js';
 import { endsOf, isYou, whereOf } from './you.js';
@@ -28,5 +29,5 @@ export function onwardFrom(video, from) {
   const pace = c.background.speed ?? 1;
   const begins = (c.background.from ?? 0) + c.seconds * pace;
   const left = film ? (film.seconds - begins) / pace : 0;
-  return cleanScene({ ...c, ...(left >= 1 && { seconds: Math.min(c.seconds, left) }), things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: left >= 1 ? begins : undefined }, camera: { kind: c.camera.kind, much: c.camera.much, of: c.camera.of, tip: c.camera.tip }, sound: { ...c.sound, hits: [] }, fade: undefined, you: ends ? { does: [], start: ends.start, has: ends.has, car: ends.car } : undefined });
+  return cleanScene({ ...c, ...(left >= 1 && { seconds: Math.min(c.seconds, left) }), things: c.things.filter((t) => t.to === undefined || t.to >= c.seconds).map(onward), background: { ...c.background, from: left >= 1 ? begins : undefined }, camera: { kind: c.camera.kind, much: c.camera.much, of: c.camera.of, tip: c.camera.tip }, sound: { ...c.sound, hits: [] }, fade: undefined, you: ends ? { does: [], start: { ...ends.start, used: Math.round(usedTo(plan, plan.seconds) * 100) / 100 }, has: ends.has, car: ends.car } : undefined });
 }

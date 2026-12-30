@@ -268,3 +268,34 @@ test('a place that comes with the app has all its pictures, as large as it says,
     for (const url of (background.nearer ?? []).flatMap((n) => [n.url, n.front?.url]).filter(Boolean)) assert.ok(fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'kit', background.asset, path.basename(url))), url);
   }
 });
+
+test('a video that was made with less of a place gets the rest when it is opened, and nothing that somebody made of it changes', async () => {
+  const { bringMore, bringPlace, createComposite } = await import('../src/composite/film.js');
+  const { saveProject } = await import('../src/storage.js');
+  const { id } = await createComposite({ title: 'Older', background: { place: 'evening-hill' }, uses: [] });
+  const project = getProject(id);
+  const [asset] = Object.values(project.kit).filter((a) => a.place === 'evening-hill');
+  const folder = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'kit', asset.id);
+  const whole = JSON.stringify([asset.nearer, asset.road]);
+  // As an older version of the app left it: the picture alone. And somebody has moved something in the scene since.
+  for (const n of asset.nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) fs.rmSync(path.join(folder, file));
+  delete asset.nearer;
+  delete asset.road;
+  project.scenes[0].composite.light = { ...project.scenes[0].composite.light, haze: 0.123 };
+  saveProject(project);
+  const [picture, scene] = [fs.readFileSync(path.join(folder, asset.original[0].file)), JSON.stringify(getProject(id).scenes)];
+  const opened = await call('GET', `/api/projects/${id}`);
+  const now = getProject(id);
+  const has = now.kit[asset.id];
+  assert.equal(JSON.stringify([has.nearer, has.road]), whole);
+  for (const n of has.nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) assert.ok(fs.existsSync(path.join(folder, file)), file);
+  assert.equal(JSON.stringify(now.scenes), scene, 'the scenes are as they were');
+  assert.ok(fs.readFileSync(path.join(folder, asset.original[0].file)).equals(picture), 'and so is the picture');
+  assert.equal(opened.kit?.[asset.id]?.nearer?.length ?? has.nearer.length, has.nearer.length);
+  // It comes once. Whoever painted the place anew keeps their own paintings, and a place of somebody's own is left alone.
+  assert.equal(bringMore(now), false);
+  const own = { ...now, kit: { a: { ...has, road: undefined, nearer: has.nearer.slice(0, 1) }, b: { id: 'b', kind: 'picture', type: 'place' }, c: { id: 'c', kind: 'picture', place: 'not-there-any-more' } } };
+  const before = JSON.stringify(own);
+  assert.deepEqual([bringMore(own), JSON.stringify(own)], [false, before]);
+  assert.equal((await bringPlace(now, 'evening-hill')).asset.id, asset.id, 'it is never there twice');
+});

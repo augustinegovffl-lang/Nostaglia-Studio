@@ -409,8 +409,9 @@ export class Viewer {
 
   // walk: from planWalk().at(t). look: { yaw, pitch }. hands: what each hand does besides swinging, { right: { pose, at, turn, much } }.
   // fist: true when `at` is not the wrist but the middle of the closed hand. holds: how far a hand is closed around something that hangs
-  // from it, and heavy: how much that pulls, { right: 0 to 1 }. crouch: 0 stands, 1 squats. ground(x, z): the height of the land.
-  set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, crouch = 0, lean = 0 }) {
+  // from it, and heavy: how much that pulls, { right: 0 to 1 }. shows: how much a hanging arm is held to the front, as when somebody looks at what they carry.
+  // crouch: 0 stands, 1 squats. ground(x, z): the height of the land.
+  set({ t, walk, look, ground, hands = {}, holds = {}, heavy = {}, shows = {}, crouch = 0, lean = 0 }) {
     const s = this.size;
     const cos = Math.cos(walk.turn);
     const sin = Math.sin(walk.turn);
@@ -439,9 +440,10 @@ export class Viewer {
       const pull = clamp(heavy[name] ?? 0); // something heavy makes the arm long, takes most of its swing, and pulls the shoulder down
       const brisk = this.brisk * clamp(walk.speed / 1.1) * (1 - pull);
       // The arm in its walk: the shoulder swings it, the elbow bends as it comes forward.
-      const up = (3 + brisk * 6 + swing * (25 - 17 * pull) + walk.still * (2 + 1.5 * drift(t * 0.6, out * 7))) * RAD;
+      const forth = shows[name] ?? 0;
+      const up = (3 + brisk * 6 + 20 * forth + swing * (25 - 17 * pull) + walk.still * (2 + 1.5 * drift(t * 0.6, out * 7))) * RAD;
       const bend = (20 + brisk * 34 + 21 * Math.max(-0.7, swing + 0.25) + walk.still * 3 * drift(t * 0.5, out * 4)) * RAD * (1 - 0.72 * pull);
-      const apart = (7 + 2 * brisk - 2 * swing + 5 * pull) * RAD;
+      const apart = (7 + 2 * brisk - 2 * swing + 5 * pull + 5 * forth) * RAD;
       const from = V(out * 0.183 * s, (BODY.shoulder - 0.022 * pull) * s, 0.006).applyMatrix4(body);
       const turned = (v) => v.transformDirection(body);
       const upper = turned(V(out * Math.sin(apart), -Math.cos(up) * Math.cos(apart), -Math.sin(up)));
@@ -458,22 +460,37 @@ export class Viewer {
       let wrist = (-4 + 7 * Math.sin((walk.steps - 0.25) * Math.PI + (out > 0 ? Math.PI : 0)) * clamp(walk.speed)) * RAD;
       const much = clamp(job.much ?? (job.at ? 1 : 0));
       if (much) {
-        const goal = V(...job.at);
-        if (job.fist) {
-          // The wrist is as far behind what is held as a closed hand is long.
-          const y = V(...job.along).normalize().negate();
-          const x = V(...job.back).addScaledVector(y, -V(...job.back).dot(y)).normalize().multiplyScalar(out);
-          const z = V().crossVectors(x, y);
-          for (const [axis, k] of [[x, FIST[0] * out], [y, FIST[1]], [z, FIST[2]]]) goal.addScaledVector(axis, -k * s * 1.04);
+        const way = job.along ? V(...job.along).normalize() : null;
+        const backs = job.back ? V(...job.back) : null;
+        const bent = joint.clone().sub(from).lerp(turned(V(out * 0.75, -0.65, 0.35)), much);
+        // How the arm gets there with the hand turned like that.
+        const solve = () => {
+          const goal = V(...job.at);
+          if (job.fist) {
+            // The wrist is as far behind what is held as a closed hand is long.
+            const y = way.clone().negate();
+            const x = backs.clone().addScaledVector(y, -backs.dot(y)).normalize().multiplyScalar(out);
+            const z = V().crossVectors(x, y);
+            for (const [axis, k] of [[x, FIST[0] * out], [y, FIST[1]], [z, FIST[2]]]) goal.addScaledVector(axis, -k * s * 1.04);
+          }
+          return between(from, end.clone().lerp(goal, much), UPPER * s, FORE * s, bent);
+        };
+        let solved = solve();
+        // A wrist only bends so far (job.easy, in degrees). Then the hand turns around what it holds, towards the arm.
+        for (let i = 0; job.easy && way && i < 5; i += 1) {
+          const arm = solved.end.clone().sub(solved.joint).normalize();
+          const more = way.angleTo(arm) - job.easy * RAD;
+          if (more < 0.005) break;
+          const axis = V().crossVectors(way, arm).normalize();
+          way.applyAxisAngle(axis, more);
+          backs?.applyAxisAngle(axis, more);
+          solved = solve();
         }
-        const pole = turned(V(out * 0.75, -0.65, 0.35));
-        const place = end.clone().lerp(goal, much);
-        const solved = between(from, place, UPPER * s, FORE * s, joint.clone().sub(from).lerp(pole, much));
         joint = solved.joint;
         end = solved.end;
-        const way = job.along ? V(...job.along).normalize() : end.clone().sub(joint).normalize();
-        along = end.clone().sub(joint).normalize().lerp(way, much).normalize();
-        if (job.back) back = back.lerp(V(...job.back), much);
+        along = end.clone().sub(joint).normalize();
+        if (way) along.lerp(way, much).normalize();
+        if (backs) back = back.lerp(backs, much);
         wrist *= 1 - much;
       }
       this.arms[name].set(from, joint, end, back.clone());
@@ -486,6 +503,7 @@ export class Viewer {
       hand.multiply(new THREE.Matrix4().makeRotationZ(out * wrist));
       if (job.turn) hand.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...job.turn.map((v) => v * RAD * much))));
       this.hands[name].object.matrix.copy(hand).scale(V(s, s, s).multiplyScalar(1.04));
+      this.hands[name].along(joint.clone().sub(end).transformDirection(hand.clone().invert()).toArray());
       const free = mixPose(HANDS.loose, HANDS.walking, clamp(walk.speed / 0.9));
       const alive = 1.6 * drift(t * 0.9, out * 11) + 3 * lag * clamp(walk.speed);
       for (const f of ['index', 'middle', 'ring', 'pinky']) free[f] = free[f].map((v, i) => v + alive * (i ? 1 : 0.6));

@@ -10,9 +10,9 @@ import { sandbox } from './helpers.js';
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
-const { driveOf, dustOf, goneAt, humpsAt, PACE, roadThrough, shownFrom, wayFrom } = await import('../public/composite/drive.js');
+const { driveOf, dustOf, goneAt, humpsAt, PACE, roadFrom, roadThrough, shownFrom, wayFrom } = await import('../public/composite/drive.js');
 const { wheelsApart } = await import('../public/composite/wheels.js');
-const { goingAt, RAD, thingAt, toPictureFrom, widthOf } = await import('../public/composite/moves.js');
+const { FAR, goingAt, RAD, thingAt, toPictureFrom, widthOf } = await import('../public/composite/moves.js');
 const { blankScene, cleanScene, planOf, shownAt } = await import('../public/composite/plan.js');
 const { soundsOf } = await import('../public/composite/sound.js');
 const { viewKey } = await import('../public/composite/nearer.js');
@@ -133,6 +133,29 @@ test('the way out of the spot joins the road, to the right and to the left', () 
   near(free.line.at(-1)[0], 12 * Math.cos(30 * RAD), 1e-9); near(free.line.at(-1)[1], 6 + 12 * Math.sin(30 * RAD), 1e-9);
 });
 
+test('from wherever somebody looks, it stays on the road as it was painted', () => {
+  const [eye, from] = [1.62, [-0.5, 3]];
+  const road = { ...ROAD, from, rest: [38, 8, -1.7] };
+  assert.equal(roadFrom(road, from, { eye, wall: FAR }), road, 'from there it is the road itself');
+  assert.equal(roadFrom(ROAD, [2, 5], { eye, wall: FAR }), ROAD, 'and so is one of which nobody knows from where it was painted');
+  // Where the place shows a point that somebody at a spot sees: on the ground, or on the wall around them.
+  const shown = (at, p) => { const [dx, dz, up] = [p[0] - at[0], p[1] - at[1], p[2] - eye]; const k = Math.min(FAR / Math.hypot(dx, dz), up < 0 ? eye / -up : Infinity); return [at[0] + dx * k, at[1] + dz * k, eye + up * k]; };
+  for (const at of [[-1.1, 6.2], [0, 0], [2.4, 1], [-6, 3]]) {
+    const other = roadFrom(road, at, { eye, wall: FAR });
+    road.line.slice(0, road.top + 1).forEach((p, i) => {
+      const [now, w] = [other.line[i], shown(at, other.line[i])];
+      const [a, b] = [p, w].map((q) => [Math.atan2(q[0] - from[0], q[1] - from[1]), Math.atan2(q[2] - eye, Math.hypot(q[0] - from[0], q[1] - from[1]))]);
+      a.forEach((v, k) => near(b[k] / RAD, v / RAD, 0.02, `point ${i} seen from ${at}, ${k ? 'up' : 'to the side'}`));
+      assert.equal(now[2], p[2]);
+    });
+    assert.deepEqual(other.line[1].map((v, k) => Math.round((v - road.line[1][k]) * 1e6)), [0, 0, 0], 'what lies on the flat ground stays where it is');
+    // Behind the top nothing is painted, and there it goes on as it is. The last look goes in the same direction.
+    const by = (i) => [0, 1].map((k) => other.line[i][k] - road.line[i][k]);
+    for (let i = road.top; i < road.line.length; i += 1) by(i).forEach((v, k) => near(v, by(road.top)[k], 1e-9));
+    [0, 1].forEach((k) => near(other.rest[k] - at[k], road.rest[k] - from[k], 1e-9));
+  }
+});
+
 test('it is gone when all of it is behind the top of the hill, and not before', () => {
   const eye = [0, 1.62, -3];
   const ends = [-1.6, 1.6];
@@ -217,6 +240,51 @@ test('along the road of its place it drives until it is gone, and the head of th
   // Everybody who asks gets the same: how fast it is, and that it is there.
   assert.ok(goingAt(thing, thing.drive.from + 3).speed > 1);
   assert.equal(thingAt(thing, 0.2).ground, undefined, 'before that nothing is known about another ground');
+});
+
+test('whoever steps back to a certain spot keeps the eyes on what drives off next, and from there or from anywhere else it leaves at once', () => {
+  const road = { ...ROAD, from: [-0.5, 2.8] };
+  const start = { side: 1.4, far: 5.6, turn: -30 };
+  const drives = { id: 'a3', what: 'drives', thing: 't1', way: 'road' };
+  const plan = told([{ id: 'a1', what: 'starts', thing: 't1' }, { id: 'a2', what: 'back', to: { side: -0.5, far: 2.8 }, thing: 't1' }, drives], { road, start });
+  const [thing] = plan.things;
+  assert.deepEqual(plan.you.problems, []);
+  const [, back] = plan.you.does;
+  assert.ok(back.to - back.from > 2.5 && back.to - back.from < 6, `${back.to - back.from} s for 3.4 metres`);
+  assert.ok(thing.drive.from >= back.to - 1e-6, 'it waits until the viewer stands');
+  every(thing.drive.from, thing.gone, 0.5, (t) => { const e = eyesOf(plan, t); near(Math.hypot(e.x + 0.5, e.z - 2.8), 0, 0.2, `at ${t.toFixed(1)} s the way to the spot`); });
+  let last = null;
+  every(back.from, thing.drive.from, 0.1, (t) => {
+    const [e, w] = [eyesOf(plan, t), whereOf(plan, thing, t)];
+    const p = toPictureFrom(plan.view, e, { side: w.side, far: w.far, above: 0.9 }, 9 / 16);
+    assert.ok(p && p.x > 0.15 && p.x < 0.85 && p.y > 0.2 && p.y < 0.95, `at ${t.toFixed(1)} s it is at ${JSON.stringify(p)} of the picture`);
+    if (last) assert.ok(Math.hypot(e.x - last.x, e.z - last.z) < 0.16 && Math.abs(e.yaw - last.yaw) < 5, `at ${t.toFixed(1)} s there is a jump`);
+    last = e;
+  });
+  assert.deepEqual(plan.you.turns.filter((x) => x.at >= back.from - 0.01 && x.at < back.to), [], 'nobody turns their back on it');
+  // Nobody has to go anywhere before it drives off: the road is moved to where it is seen from there, see roadFrom().
+  assert.deepEqual(told([drives], { road, start }).you.does.map((x) => x.what), ['drives']);
+});
+
+test('an engine that is turned on shakes its vehicle a little on its wheels, and what already ran before the scene is not turned on again', () => {
+  const plan = told([{ id: 'a1', what: 'wait', seconds: 1 }, { id: 'a2', what: 'starts', thing: 't1' }]);
+  const [thing] = plan.things;
+  const [, starts] = plan.you.does;
+  assert.equal(thingAt(thing, starts.from - 0.1).body, undefined, 'nothing shakes before that');
+  const most = (from, to) => { let m = 0; every(from, to, 0.01, (t) => { const { body } = thingAt(thing, t); m = Math.max(m, Math.abs(body.up) + 1.1 * Math.abs(Math.sin(body.turn))); }); return m; };
+  const [first, later] = [most(starts.from + 0.05, starts.from + 0.8), most(starts.from + 3, starts.from + 4)];
+  assert.ok(first > 0.002 && first < 0.02, `${first} metres when it starts`);
+  assert.ok(later > 0.0005 && later < 0.003, `${later} metres while it runs`);
+  every(0, plan.you.seconds, 0.2, (t) => { const w = thingAt(thing, t); assert.deepEqual([w.side, w.far, w.goes, w.slope ?? 5], [0, 8, null, 5], 'and it stays where it is'); });
+  // In the next scene it still runs.
+  const next = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road' }], { more: { sound: true } });
+  const [on] = next.things;
+  near(on.drive.from, next.you.does[0].from, 1e-6, 'so nobody waits for it');
+  assert.ok(thingAt(on, 0).body, 'it trembles from the first moment on');
+  assert.deepEqual(soundsOf(next).moving.filter((m) => m.name.startsWith('engine')).map((m) => [m.name, m.from]), [['engine', 0]]);
+  assert.deepEqual(soundsOf(told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road' }])).moving.filter((m) => m.name.startsWith('engine')).map((m) => m.name).sort(), ['engine', 'engine-start']);
+  // What has no wheels that the app knows doesn't shake, and neither does anything whose engine is off.
+  assert.equal(thingAt(told([{ id: 'a1', what: 'wait' }]).things[0], 1).body, undefined);
 });
 
 test('somebody can stay looking ahead, say how fast it is, and do without a road', () => {

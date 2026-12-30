@@ -165,7 +165,7 @@ function planned(project, direction, rule) {
     if (vehicle && thing?.asset !== vehicle) items.push(say(s, drives.from, 'Something else drives away, and not your vehicle.'));
     if (b.side - a.side < 1) items.push(say(s, drives.from, 'It does not drive from the left to the right.'));
     const flat = s.plan.assets[thing?.asset]?.kind === 'picture';
-    if (flat && s.plan.background?.road && !thing.drive) items.push(say(s, drives.from, 'It is pushed to the side like a picture. Let it drive along the road.'));
+    if (flat && s.plan.background?.road && (!thing.drive || thing.drive.stands)) items.push(say(s, drives.from, 'It is pushed to the side like a picture. Let it drive along the road.'));
     if (flat && !(s.plan.assets[thing.asset].wheels?.length > 1)) items.push(say(s, drives.from, 'Its wheels don\'t turn, because the app doesn\'t know where they are in its picture.'));
     items.push(...looksAfter(s, drives.from, Math.min(gone, s.seconds)).map((text) => say(s, drives.from, text)));
     const up = thing?.drive ? Math.max(0, ...thing.drive.line.map(([, , high = 0]) => high)) : null;

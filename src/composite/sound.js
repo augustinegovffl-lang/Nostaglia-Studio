@@ -69,7 +69,7 @@ async function ofFilm(file, { from, speed, loop }, seconds) {
 // voice: { file, at } what the viewer says in it. last: how long the last scene stays, when its words need longer than it.
 // Gives { file, seconds } or null when there is nothing to hear.
 export async function layScenes(project, scenes, target, { voice = null, last = 0 } = {}) {
-  const [loops, hits, ready, inside, fades] = [[], [], [], [], []];
+  const [loops, hits, ready, inside, fades, moving] = [[], [], [], [], [], []];
   let begins = 0;
   for (const scene of scenes) {
     const seconds = Math.max(scene.composite.seconds, scene === scenes.at(-1) ? last : 0);
@@ -80,7 +80,15 @@ export async function layScenes(project, scenes, target, { voice = null, last = 
       if (before) before.to = to; else loops.push({ ...l, at, to });
     }
     for (const h of s.hits) hits.push({ ...h, at: begins + h.at });
-    for (const m of s.moving) ready.push({ sides: await goesBy({ ...m, file: m.asset ? path.join(kitDir(projectDir(project.id), m.asset), m.file) : path.join(SOUNDS, known()[m.name].file) }), at: begins + m.from, gain: m.gain });
+    // An engine that still runs in the next scene is one sound, without a gap where the two meet.
+    for (const m of s.moving) {
+      const at = begins + m.from;
+      const before = !m.once && !m.asset && m.from < 0.01 && moving.find((x) => x.id === m.id && x.name === m.name && x.gain === m.gain && Math.abs(x.to - at) < 0.02);
+      if (!before) { moving.push({ ...m, from: at, to: begins + m.to }); continue; }
+      const late = at - before.from;
+      before.way = [...before.way.filter((w) => w.at < late), ...m.way.map((w) => ({ ...w, at: w.at + late }))];
+      before.to = begins + m.to;
+    }
     inside.push(...(s.inside ?? [[0, 1]]).map(([t, much]) => [begins + t, much]));
     if (s.film) ready.push({ sides: await ofFilm(path.join(kitDir(projectDir(project.id), s.film.asset), s.film.file), s.film, seconds), at: begins, gain: s.film.gain });
     // It gets dark, and quiet with it.
@@ -88,6 +96,7 @@ export async function layScenes(project, scenes, target, { voice = null, last = 
     if (s.fade?.out) fades.push({ from: begins + seconds - s.fade.out, to: begins + seconds });
     begins += seconds;
   }
+  for (const m of moving) ready.push({ sides: await goesBy({ ...m, file: m.asset ? path.join(kitDir(projectDir(project.id), m.asset), m.file) : path.join(SOUNDS, known()[m.name].file) }), at: m.from, gain: m.gain });
   if (voice) ready.push({ sides: around(await decode(voice.file), { me: true }), at: voice.at, gain: 3, near: true });
   if (!loops.length && !hits.length && !ready.length) return null;
   fs.mkdirSync(path.dirname(target), { recursive: true });

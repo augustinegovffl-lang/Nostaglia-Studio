@@ -1,0 +1,83 @@
+// Eyes that look away from the bright evening sky, down into the dark grass, get used to it: the picture gets brighter within a second, and as it was as soon as
+// the sky is there again. The opening of a scene, a film as background and a place that is painted stay as they are to the last point.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+
+const dir = sandbox();
+const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
+if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
+const { BRIGHTER, duskOf, usedTo } = await import('../public/composite/dark.js');
+const { onwardFrom } = await import('../public/composite/onward.js');
+const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
+const video = { id: 'dark', kit: {} };
+const sceneOf = (does, seconds, more = {}) => cleanScene({ ...blankScene(), background: { colour: '#402018' }, view: VIEW, seconds, camera: { kind: 'you' }, you: { wait: 0, does: does.map((d, i) => ({ id: `d${i}`, ...d })) }, ...more });
+const DOWN = [{ what: 'look', at: 'ahead', seconds: 1 }, { what: 'look', at: 'feet', seconds: 3 }, { what: 'look', at: 'ahead', seconds: 3 }];
+
+test('eyes get used to the dark when no sky is before them, and to the light again', () => {
+  const plan = planOf(video, sceneOf(DOWN, 7));
+  const at = (t) => usedTo(plan, t);
+  for (const t of [0, 0.5, 1]) assert.equal(at(t), 0, `with the sky before them, at ${t} s`);
+  assert.ok(at(1.4) < 0.4 && at(2.6) > 0.8 && at(3.9) > 0.95, [1.4, 2.6, 3.9].map(at).join());
+  assert.ok(at(4.3) > 0.3 && at(5.4) < 0.1 && at(7) < 0.01, [4.3, 5.4, 7].map(at).join());
+  // Gently: nothing flickers, and it comes a moment after the look.
+  let last = at(0);
+  for (let t = 0.02; t <= 7; t += 0.02) { assert.ok(Math.abs(at(t) - last) < 0.06, `at ${t.toFixed(2)} s from ${last} to ${at(t)}`); last = at(t); }
+  assert.ok(BRIGHTER > 0.3 && BRIGHTER <= 1, 'at most twice as much light');
+  // The grass of an evening, a dark forest, a street by day.
+  assert.deepEqual([0.01, 0.05, 0.19].map(duskOf).map((v) => Math.round(v * 100) / 100), [1, 0.5, 0]);
+});
+
+test('a scene that goes on begins as bright as the one before ended', () => {
+  const first = sceneOf(DOWN.slice(0, 2), 3.2);
+  const [before, next] = [planOf(video, first), planOf(video, cleanScene({ ...onwardFrom(video, first), seconds: 4 }))];
+  assert.ok(usedTo(before, 3.2) > 0.5 && usedTo(before, 3.2) < 0.98, `${usedTo(before, 3.2)}`);
+  assert.ok(Math.abs(usedTo(before, 3.2) - usedTo(next, 0)) < 0.006, `${usedTo(before, 3.2)} and then ${usedTo(next, 0)}`);
+  assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 7 } } }).you.start.used, 1);
+  assert.equal(cleanScene({ ...first, you: { ...first.you, start: { side: 0, far: 0, turn: 0, used: 0 } } }).you.start.used, undefined, 'in the light nothing has to be known about it');
+});
+
+test('a camera is not the eyes of somebody', () => {
+  const plan = planOf(video, sceneOf(DOWN, 7));
+  assert.equal(usedTo({ ...plan, seen: { yaw: 0, pitch: -60, fov: 70 } }, 3), 0, 'whoever paints the place anew sees it as it is');
+  assert.equal(usedTo(planOf(video, sceneOf([], 4, { camera: { kind: 'still' } })), 3), 0);
+});
+
+test('it is seen: dark grass gets brighter, before the look nothing changes, and by day nothing ever does', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  const { createServer } = await import('../server.js');
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  test.after(() => { server.close(); server.closeAllConnections(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body, type = 'application/json') => (await fetch(base + url, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) })).json();
+  const { stillAt } = await import('../src/composite/film.js');
+  const { getProject } = await import('../src/storage.js');
+  const FF = process.env.FFMPEG_PATH || 'ffmpeg';
+  // A place without anything in it: one colour all over, so every point of what is drawn has to be that colour, or the one that the eyes make of it.
+  const seen = async (colour, t) => {
+    const place = path.join(dir, `${colour}.png`);
+    assert.equal(spawnSync(FF, ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=0x${colour}:s=180x320`, '-frames:v', '1', '-pix_fmt', 'rgb24', place]).status, 0);
+    const { id: tray } = await call('POST', '/api/library/trays', {});
+    await call('POST', `/api/library/trays/${tray}?name=${colour}.png`, fs.readFileSync(place), 'application/octet-stream');
+    const background = (await call('PUT', `/api/library/trays/${tray}`, { type: 'place' })).added[0];
+    const project = getProject((await call('POST', '/api/composites', { title: colour, uses: [], background, seconds: 7 })).id);
+    project.scenes[0].composite = sceneOf(DOWN, 7, { background: project.scenes[0].composite.background });
+    const mean = async (at) => {
+      const file = path.join(dir, `${colour}-${at}.png`);
+      await stillAt(project, at, file, { width: 90, height: 160 });
+      const { stdout } = spawnSync(FF, ['-v', 'error', '-i', file, '-vf', 'crop=60:60:15:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e8 }); // above the own feet
+      return [0, 1, 2].map((k) => { let sum = 0; for (let i = k; i < stdout.length; i += 3) sum += stdout[i]; return sum / (stdout.length / 3); });
+    };
+    return [await mean(t[0]), await mean(t[1])];
+  };
+  const [before, after] = await seen('241a10', [0.6, 3.8]);
+  before.forEach((v, i) => assert.ok(Math.abs(v - [0x24, 0x1a, 0x10][i]) <= 3, `as it is: ${before}`));
+  after.forEach((v, i) => assert.ok(v > before[i] * 1.2 && v < before[i] * 1.6, `${before} and then ${after}`));
+  // By day the ground is bright enough, and the picture stays as it is.
+  const [day, still] = await seen('787a76', [0.6, 3.8]);
+  still.forEach((v, i) => assert.ok(Math.abs(v - day[i]) < 1.5, `${day} and then ${still}`));
+});

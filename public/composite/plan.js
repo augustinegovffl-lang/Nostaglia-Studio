@@ -3,6 +3,7 @@
 // A scene: { seconds, background, view, light, camera, things, front, sound }, see engine.js for what each of them does, and sound.js for what is
 // heard. The files behind it are in the kit of the video: its own copies from the library, see copyAsset in src/shelf.js.
 import { alongFilm, facesOf, goAlong, goodSpot, movesItself } from './along.js';
+import { cleanCap } from './cap.js';
 import { CAMERAS, clamp, cropOf, highAt, toGround, widthOf } from './moves.js';
 import { leadOf } from './led.js';
 import { GROUNDS, PLACES } from './sound.js';
@@ -62,6 +63,7 @@ function cleanThing(t) {
     // away. tip: how far its top leans back. shade: its shadow, much, long and soft compared with the others.
     slope: number(t.slope, -40, 40, 0) || undefined, yaw: number(t.yaw, -75, 75, 0) || undefined, tip: number(t.tip, -45, 45, 0) || undefined,
     shade: t.shade && cleanShade(t.shade),
+    cap: cleanCap(t.cap), // the cap of its tank, which the app lays over its picture
     lean: number(t.lean, -180, 180, undefined), sway: t.sway && { much: number(t.sway.much, 0, 30, 1), every: number(t.sway.every, 0.3, 20, 4) },
     play: t.play && only({ speed: number(t.play.speed, 0.05, 8, undefined), loop: one(t.play.loop, LOOPS, undefined), from: number(t.play.from, 0, 600, undefined), wait: number(t.play.wait, 0, MOST_SECONDS, undefined), stride: number(t.play.stride, 0, 40, undefined) }),
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
@@ -84,10 +86,10 @@ function cleanYou(y) {
     id: a.id, what: a.what, thing: id(a.thing) ?? undefined, to: a.to && typeof a.to === 'object' ? { side: number(a.to.side, -60, 60, 0), far: number(a.to.far, -20, 78, 3) } : id(a.to) ?? undefined,
     spot: a.spot && { x: number(a.spot.x, 0, 1, 0.5), y: number(a.spot.y, 0, 1, 0.5) }, near: number(a.near, 0.3, 12, undefined), seconds: number(a.seconds, 0.2, 30, undefined), hand: one(a.hand, ['right', 'left'], undefined),
     at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer', 'road'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : undefined, lid: number(a.lid, 0, 1, undefined),
-    pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined,
+    pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined, early: number(a.early, 0, 10, 0) || undefined,
   }) : null)).filter(Boolean);
   const has = only({ right: id(y.has?.right) ?? undefined, left: id(y.has?.left) ?? undefined });
-  const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined) });
+  const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined), used: number(y.start.used, 0, 1, undefined) || undefined });
   // Their own car: which of its doors they sit at, and whether they have already got out.
   const car = y.car && typeof y.car === 'object' ? only({ side: one(y.car.side, ['right', 'left'], 'right'), out: y.car.out === true || undefined }) : undefined;
   return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, 0, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car });

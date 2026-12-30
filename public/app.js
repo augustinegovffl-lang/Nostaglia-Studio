@@ -357,7 +357,11 @@ const openReport = () => { const at = base(); reportWindow($('#inspection'), { t
 $('#pilot-open').addEventListener('click', openPilot);
 $('#lab-open').addEventListener('click', () => openLab());
 // What a video that the Autopilot made is like now is only known to the server.
-$('#pilot').addEventListener('close', safely(loadProjects));
+$('#pilot').addEventListener('close', safely(async () => {
+  await loadProjects();
+  // Somebody may have said yes there to a scene of the film that is open here.
+  if (project?.direction) { const [{ id }, now] = [project, await api(base())]; if (project?.id === id && !isTyping()) take(now); }
+}));
 // The sizes that this Mac has proved in its tests that it can film can be chosen for every video.
 async function offerSizes() {
   const { sizes: { can } } = await api('/api/tests');
