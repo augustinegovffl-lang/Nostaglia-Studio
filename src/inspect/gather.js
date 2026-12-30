@@ -85,7 +85,7 @@ export function plannedFor(project, film) {
         // How the light changes in it because the camera looks somewhere else, see src/animate/knows.js.
         ...(clip && { turns: knownOf(project, s)?.turns }),
         // What the page measured in the 3D scene while it drew this scene, see stage.js. A clip from before that has none.
-        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project), filmBehind: isFilmed(project.kit?.[s.composite?.background?.asset]) }),
+        ...(isFilm(project.options) && { measured: clipOf(project, s, false)?.measured ?? null }), ...(isComposite(project.options) && { measured: clip?.measured ?? null, begins: newIn(s.composite, project), fade: s.composite?.fade ?? null, filmBehind: isFilmed(project.kit?.[s.composite?.background?.asset]) }),
       };
     }),
   };

@@ -20,7 +20,7 @@ const list = (all) => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${al
 // What is asked of the film. seconds: from, to, and up to where it may be a little longer.
 export const DIRECTIONS = {
   stranded: {
-    name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, fade: 1, talks: 0.5, rest: 1.5,
+    name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, dark: 1.5, talks: 0.5, rest: 1.5,
     rules: {
       still: 'The driver stays seated and does not move', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start',
       joins: 'Every scene goes on exactly where the one before ended', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
@@ -144,24 +144,38 @@ function planned(project, direction, rule) {
 
   const seconds = scenes.at(-1).from + scenes.at(-1).seconds;
   const [least, most, longest] = DIRECTIONS[direction.id].seconds;
+  const slow = scenes.reduce((a, b) => (b.seconds > a.seconds ? b : a));
   if (!drives) open('long', `The scenes so far take ${once(seconds)} seconds.`);
-  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
+  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.${seconds > longest && scenes.length > 1 ? ` The longest one is scene ${slow.n} with ${once(slow.seconds)}.` : ''}`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
 
   // The way it drives off.
   if (!drives) { open('drives', 'That scene is not there yet.'); open('ending', 'The last scene is not there yet.'); }
   else {
     const s = drives.s;
     const thing = s.plan.things.find((x) => x.id === drives.thing);
-    const [a, b] = [drives.from, drives.to].map((t) => whereOf(s.plan, thing, Math.min(t, s.seconds)));
-    const view = times(s.seconds).filter((t) => t > drives.from).map((t) => eyesOf(s.plan, t).yaw);
+    // Out of sight behind the top of a hill, or wherever its way ends.
+    const gone = thing?.gone ?? drives.to;
+    const [a, b] = [drives.from, gone].map((t) => whereOf(s.plan, thing, Math.min(t, s.seconds)));
     const items = [];
     if (vehicle && thing?.asset !== vehicle) items.push(say(s, drives.from, 'Something else drives away, and not your vehicle.'));
     if (b.side - a.side < 1) items.push(say(s, drives.from, 'It does not drive from the left to the right.'));
-    if (view.length && Math.max(...view) - Math.min(...view) > 12) items.push(say(s, drives.from, `You turn your head by ${Math.round(Math.max(...view) - Math.min(...view))} degrees while it drives away. The picture should stand still.`));
-    answer('drives', items, 'It drives from the left to the right, and the picture stands still. Whether its way goes up the hill is for you to see.');
-    const left = seconds - (s.from + Math.min(drives.to, s.seconds));
-    if (left < DIRECTIONS[direction.id].empty) answer('ending', [say(s, Math.min(drives.to, s.seconds), `After it is gone, the film goes on for only ${once(Math.max(0, left))} seconds. The empty sunset should stay for three.`)]);
-    else answer('ending', [], `The empty sunset stays for ${once(left)} seconds.`);
+    const flat = s.plan.assets[thing?.asset]?.kind === 'picture';
+    if (flat && s.plan.background?.road && !thing.drive) items.push(say(s, drives.from, 'It is pushed to the side like a picture. Let it drive along the road.'));
+    if (flat && !(s.plan.assets[thing.asset].wheels?.length > 1)) items.push(say(s, drives.from, 'Its wheels don\'t turn, because the app doesn\'t know where they are in its picture.'));
+    items.push(...looksAfter(s, drives.from, Math.min(gone, s.seconds)).map((text) => say(s, drives.from, text)));
+    const up = thing?.drive ? Math.max(0, ...thing.drive.line.map(([, , high = 0]) => high)) : null;
+    answer('drives', items, `It drives from the left to the right${up > 0.3 ? `, ${once(up)} metres up the hill` : ''}, and the picture stands still when it goes out of sight.${up > 0.3 ? '' : ' Whether its way goes up the hill is for you to see.'}`);
+
+    // Then the place is empty for a while, and it slowly gets dark.
+    const { empty, dark } = DIRECTIONS[direction.id];
+    const last = scenes.at(-1);
+    const out = last.plan.fade?.out ?? 0;
+    const left = seconds - out - (s.from + gone);
+    const end = [];
+    if (left < empty - 0.05) end.push(say(s, Math.min(gone, s.seconds), left <= 0 ? `The film ${out ? 'gets dark' : 'is over'} before it is gone.` : `After it is gone, the empty sunset stays for only ${once(left)} seconds. It should stay for three.`));
+    if (!out) end.push(say(last, last.seconds, 'The film simply ends. It should slowly get dark.'));
+    else if (out < dark) end.push(say(last, last.seconds - out, `It gets dark within only ${once(out)} seconds. It should be slow.`));
+    answer('ending', end, `The empty sunset stays for ${once(left)} seconds, and then it gets dark within ${once(out)} seconds.`);
   }
 
   // The words, in the order of the scenes.
@@ -175,6 +189,21 @@ const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim
 // Whether a flat figure turns to the viewer who walks around it.
 const turnsAlong = (s, thing) => isYou(s.plan) && isSomebody(s.plan.assets[thing.asset]) && s.plan.assets[thing.asset]?.kind === 'picture' && thing.faces === undefined && !thing.fixed && !thing.by
   && times(s.seconds).some((t, _, all) => { const [a, b] = [0, t].map((x) => { const e = eyesOf(s.plan, x); const w = whereOf(s.plan, thing, x); return Math.atan2(w.side - e.x, w.far - e.z); }); return all.length > 1 && Math.abs(a - b) > 0.35; });
+// What isn't calm about the look of the viewer while something drives away, from one second to another: sentences. Their head may turn after it once, and then the
+// picture stands still, until it is gone. Standing there and breathing moves it by less than half a degree.
+function looksAfter(s, from, to) {
+  const at = Array.from({ length: Math.floor((to - from) / 0.1) + 1 }, (_, i) => from + i * 0.1);
+  let turned = 0;
+  const yaws = at.map((t, i) => { const now = eyesOf(s.plan, t).yaw; if (i) turned += ((now - eyesOf(s.plan, at[i - 1]).yaw + 540) % 360) - 180; return turned; });
+  const spread = (list) => (list.length ? Math.max(...list) - Math.min(...list) : 0);
+  const late = spread(yaws.filter((_, i) => at[i] >= to - 3));
+  if (late > 2) return [`Your head still turns by ${Math.round(late)} degrees in the last three seconds before it is gone. The picture should stand still then.`];
+  // Each time that it turns, and how far. Shorter rests than half a second belong to the same one.
+  const turns = [];
+  yaws.forEach((y, i) => { if (!i) return; const v = (y - yaws[i - 1]) / 0.1; if (Math.abs(v) < 1.5) return; const last = turns.at(-1); if (last && at[i] - last.to < 0.5 && Math.sign(last.far) === Math.sign(v)) { last.to = at[i]; last.far += v * 0.1; } else turns.push({ to: at[i], far: v * 0.1 }); });
+  const real = turns.filter((t) => Math.abs(t.far) > 3);
+  return real.length > 1 ? [`Your head turns ${real.length === 2 ? 'twice' : `${real.length} times`} while it drives away. It should follow it once, and then rest.`] : [];
+}
 // When somebody's eyes look to the side: [{ from, to, back }]. back: whether they look forward again after it.
 function asideIn(thing, seconds) {
   const keys = thing.eyes?.keys ?? [];
