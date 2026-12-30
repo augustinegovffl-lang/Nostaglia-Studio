@@ -6,7 +6,7 @@ import { localEnv, pythonPath, writerModelDir } from './local.js';
 import { newSeed } from './comfy.js';
 import { cleanYear, isShort, LIMITS, LOOKS, sanitizeScenes, styleWords } from './storyboard.js';
 import { cleanCast, WORDS } from '../public/stage-words.js';
-import { unnamed } from './production/words.js';
+import { content, root, unnamed, wordsIn } from './production/words.js';
 import { READY_PLANS, readyPlan, readyWriter } from './production/ready.js';
 import { bestOf, checkListener, listenerPrompt, readListener } from './production/screenwriter.js';
 import { READY, readyScenes } from './ready-stories.js';
@@ -314,14 +314,15 @@ export const changePicture = (visual, remark, onStop, free) => workIn(visual, re
 // who: everybody in it, see whoIsIn in assets.js.
 export const oneThing = (visual, remark, who = [], onStop = () => {}) => withWriter(onStop, async (free) => {
   const order = free.there ? readOrder(await free.ask(orderPrompt(visual, remark, who))) : null;
-  return order && { order: unnamed(order, who), visual: await changePicture(visual, remark, onStop, free) };
+  if (!order || takesAway(order, `${unnamed(visual, who)} ${who.map((w) => w.looks).join(' ')}`, unnamed(remark, who))) return null;
+  return { order: unnamed(order, who), visual: await changePicture(visual, remark, onStop, free) };
 }).catch(() => null);
 export const orderPrompt = (visual, remark, who = []) => ({
   max_tokens: 70, temp: 0.2,
   system: `A painter can change one thing in a finished picture and leaves everything else as it is. Somebody looked at the picture and says what is wrong with it. You write the order for the painter.
 
-- Say how it looks when it is right, never what is wrong: the painter paints everything that you name.
-- When something should not be there, begin with "Remove", say where it is, and say what is seen in its place.
+- Say how it looks when it is right, never what is wrong and never how it was before: the painter paints everything that you name.
+- When something should not be there, begin with "Remove", say where it is, and say what is seen in its place. What the description names belongs there, so never remove that, unless the remark names it too.
 - About a part of a body, say how many there are, where they are and how they end.
 - Say exactly who or what it is, and where in the picture. Only this one thing, in one or two short sentences.
 
@@ -330,14 +331,25 @@ Remark: "he has two tails"
 Order: The dog has exactly one tail, short and brown.
 Remark: "whats that thing on the left"
 Order: Remove the object at the left edge of the picture. The grass of the park goes on there.
+Remark: "something weird on his head"
+Order: The dog's head is covered with smooth brown fur, and nothing else is on it.
 Remark: "his paw is a mess"
 Order: The dog's front paw is a clean brown paw with four round toes.
 Remark: "legs look weird"
 Order: The dog sits on the edge of the bench, and its two short brown hind legs hang down side by side, each with one paw at its end.
 Remark: "scarf should be blue"
-Order: The dog wears a blue scarf.`,
+Order: The dog wears a blue scarf.
+Remark: "can the bench be green"
+Order: The bench is green.`,
   user: `The picture: ${unnamed(visual, who)}${who.map((w) => ` The ${w.is} is ${w.looks}.`).join('')}\nRemark: "${unnamed(remark, who)}"\nOrder:`,
 });
+// "There is something weird on his hand" once came back as "Remove the hay fork", and the scene is about a farmer with a hay fork. What
+// belongs to a scene is only taken out of its picture when the remark names it.
+export function takesAway(order, scene, remark) {
+  const what = /^remove (.+?)(?=[.,;]| (?:from|at|in|on|of|under|over|above|behind|beside|next|near|between|that|which|who|leaning|standing|lying|hanging|held|with)\b|$)/i.exec(order)?.[1];
+  const thing = what && root(wordsIn(what).at(-1) ?? '');
+  return Boolean(thing) && content(scene).has(thing) && !content(remark).has(thing);
+}
 export function readOrder(answer) {
   const order = String(answer ?? '').split('\n').map((l) => l.replace(/^\s*(?:order\s*:)?\s*/i, '').replace(/^["“](.*)["”]$/, '$1').trim()).find(Boolean) ?? '';
   const words = order.split(/\s+/).filter(Boolean).length;

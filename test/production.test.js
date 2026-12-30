@@ -753,7 +753,7 @@ test('the picture model knows nobody by name, and whoever looks different is cop
   for (const [looks, is] of [['a fat old king with a long white beard', 'fat old king'], ['a red brick building with a flat roof', 'red brick building'], ['a narrow wooden bed with a red blanket', 'narrow wooden bed'], ['a man standing with a dog', 'man']]) assert.equal(whatIs(looks), is);
 
   const { sameAgain, setRedrawn, setWritten, whoIsIn } = await import('../src/assets.js');
-  const { orderPrompt } = await import('../src/writer.js');
+  const { orderPrompt, takesAway } = await import('../src/writer.js');
   const project = { id: '11111111-2222-4333-8444-555555555558', story: {}, options: { look: 'cartoon' } };
   setWritten(project, [
     { kind: 'character', name: 'Hector', description: 'a small round brown hedgehog with a yellow scarf.' }, { kind: 'character', name: 'Grandma', description: 'a plump old grey hedgehog with a flowered bag' },
@@ -767,6 +767,13 @@ test('the picture model knows nobody by name, and whoever looks different is cop
   assert.deepEqual([sameAgain(project, scene).names, sameAgain(project, scene, "that's not Hector").names], [['Grandma'], ['Hector']]);
   assert.match(orderPrompt('Grandma waves at Hector.', "Hector's scarf is gone", whoIsIn(project, scene)).user,
     /^The picture: The plump old grey hedgehog waves at the small round brown hedgehog\. .*The small round brown hedgehog is a small round brown hedgehog with a yellow scarf\..*\nRemark: "The small round brown hedgehog's scarf is gone"\nOrder:$/);
+  // What the scene is about only goes away when the remark names it.
+  const farm = 'The farmer stands in the wheat with a wooden hay fork in one hand. His eyes are narrow. a big farmer with a green cap';
+  for (const [order, remark, wrong] of [
+    ["Remove the hay fork from the farmer's hand. The hand is large and brown.", 'there is something weird on his hand', true], ['Remove the green cap.', 'whats that on his head', true],
+    ['Remove the hay fork. The wheat goes on there.', 'the fork looks silly', false], ['Remove the eyes from the wheat. The wheat goes on there.', 'why does the wheat have eyes', false],
+    ['Remove the object at the left edge of the picture. The wheat goes on there.', 'whats that thing on the left', false], ["The farmer's hand is a bare hand with five fingers.", 'there is something weird on his hand', false],
+  ]) assert.equal(takesAway(order, farm, remark), wrong, order);
 });
 
 test('"the three pigs" are three, and a crowd is painted from its words', async () => {

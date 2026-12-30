@@ -1176,16 +1176,18 @@ const remembered = (run, kind, file, job, sceneId = null) => writeDown(store.get
 function recipeOf(project, kind, sceneId, file) {
   return ['picture', 'clip'].includes(kind) ? mediaOf(project, sceneId)[`${kind}s`].find((v) => v.file === file)?.made : null;
 }
-async function uploadCovered(project, file, spots) {
-  const covered = path.join(mediaDir(project.id), `covered-${Date.now()}.png`);
-  await cover(path.join(mediaDir(project.id), file), spots, covered);
-  try { return await uploadImage(covered); } finally { fs.rmSync(covered, { force: true }); }
-}
-const uploadFrom = (project, file) => {
+const stillThere = (project, file) => {
   const full = path.join(mediaDir(project.id), file);
   if (!fs.existsSync(full)) throw new Error('A picture that this one was made from has been deleted, so it cannot be made exactly again.');
-  return uploadImage(full);
+  return full;
 };
+const uploadFrom = (project, file) => uploadImage(stillThere(project, file));
+// The same without what somebody drew over, see wipe.js.
+async function uploadCovered(project, file, spots) {
+  const covered = path.join(mediaDir(project.id), `covered-${Date.now()}.png`);
+  await cover(stillThere(project, file), spots, covered);
+  try { return await uploadImage(covered); } finally { fs.rmSync(covered, { force: true }); }
+}
 
 // The pictures have the shape of the usual clips. For any other size they are cut to its shape first, so that nothing gets squeezed.
 async function fitted(project, file, quality) {
