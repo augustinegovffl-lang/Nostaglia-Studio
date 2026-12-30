@@ -79,6 +79,22 @@ test('Whoever begins in their own car sees the same when they get out in the nex
   assert.equal(rulesOf(project).joins.state, 'fine', told(rulesOf(project).joins));
 });
 
+test('However short the wait at the beginning is, a scene goes on with the look on which the one before ended', () => {
+  const project = film();
+  const seen = (c, t) => eyesOf(planOf(project, c), t);
+  const [one, two] = project.scenes.map((s) => s.composite);
+  const carries = cleanScene({ ...onwardFrom(project, one), seconds: 60, you: { ...onwardFrom(project, one).you, does: [DO('a', 'take', { thing: 't2' })] } });
+  carries.seconds = planOf(project, carries).you.seconds;
+  const begins = [[one, DO('x', 'walk', { to: 't2', near: 0.8 })], [one, DO('x', 'take', { thing: 't2' })], [one, DO('x', 'look', { to: 't2' })], [one, DO('x', 'back')], [carries, DO('x', 'pour', { thing: 't2', to: 't1' })], [two, DO('x', 'walk', { to: { side: -2, far: 1 } })]];
+  for (const [from, act] of begins) {
+    const [on, a] = [onwardFrom(project, from), seen(from, from.seconds)];
+    for (const wait of [0, 0.1, 0.3]) {
+      const b = seen(cleanScene({ ...on, seconds: 60, you: { ...on.you, wait, does: [act] } }), 0);
+      for (const k of Object.keys(a)) assert.ok(Math.abs(a[k] - b[k]) < (['x', 'y', 'z'].includes(k) ? 0.002 : 0.1), `${act.what} after ${wait} seconds: ${k} was ${a[k]} and is ${b[k]}`);
+    }
+  }
+});
+
 test('Each rule that is broken is found, with its scene, and no other rule with it', () => {
   const change = (project, n, edit) => { const c = structuredClone(project.scenes[n].composite); edit(c); project.scenes[n].composite = cleanScene(c); return project; };
   const who = (c, id = 't1') => c.things.find((t) => t.id === id);

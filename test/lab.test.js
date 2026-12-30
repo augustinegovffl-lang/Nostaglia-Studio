@@ -205,7 +205,8 @@ test('every change is exactly one difference', async () => {
   const base = getProject(one("SELECT project FROM versions WHERE experiment = ? AND letter = 'A'", first).project);
   const more = { voices: [{ name: 'Samantha', voice: 'Samantha' }, { name: 'Thomas', voice: 'Thomas' }], looks: ['cartoon', 'clay', 'anime'], acts: true };
   for (const [id, v] of Object.entries(VARIABLES)) {
-    if (v.writes || v.locked || v.guided || v.own) continue; // a guided scene is in movement.test.js, and one of somebody's own files in animate.test.js
+    // A guided scene is in movement.test.js, and what needs somebody's own files in animate.test.js and lab-eyes.test.js.
+    if (v.writes || v.locked || v.guided || v.own || v.eyes || v.put) continue;
     const list = choicesFor(id, base, more);
     assert.ok(list.length >= 2 && list.every((c) => c.label), id);
     const [x, y] = list.map((c) => copyOf(base, { title: id, change: c.change }));
