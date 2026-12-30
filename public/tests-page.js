@@ -171,7 +171,7 @@ export function testsWindow(box, { load, start, stop, judge, use, voice, connect
 
   box.replaceChildren(
     el('div', { class: 'between' }, [el('h2', { textContent: 'Three short tests' }), el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => box.close() })]),
-    hint('Each one makes about 8 seconds in the new way, next to the same seconds of your older video. No long video is made for it.'), top, list,
+    hint('Each one makes the first scenes of a story in the new way, about 10 seconds, next to the beginning of your older video. No long video is made for it.'), top, list,
   );
   const look = async () => { try { data = await load(); if (saying === null) draw(); } catch (err) { failed = err.message; if (data) draw(); else top.replaceChildren(el('p', { class: 'warn', textContent: failed })); } };
   look();

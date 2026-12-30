@@ -4,6 +4,7 @@
 //
 //   sheet     the clean picture of a character or a place, which every scene copies
 //   words     what the scene says about itself: who is there, what they do, and where everything is
+//   touch     one thing in the picture, while everything else in it stays as it is
 //   picture   how the scene begins
 //   clip      how it moves
 //   voice     how the line is said
@@ -12,11 +13,12 @@
 // When that didn't help, the next try begins one step earlier. After three tries the app stops, and a person decides, see tries.js.
 // Nothing here decides that a scene is wrong. Only a person does, or something that can be measured, see checks.js.
 import { MISTAKES } from '../public/review-words.js';
-import { isDrawnHere } from './assets.js';
-import { risksOf } from './production/animation.js';
+import { isDrawnHere, sameAgain } from './assets.js';
 import { currentPicture } from './media.js';
+import { risksOf } from './production/animation.js';
 import { consistency, inspect } from './production/index.js';
-import { isStage } from './storyboard.js';
+import { list } from './production/words.js';
+import { isComposite, isStage } from './storyboard.js';
 import { TRIES } from './tries.js';
 
 // The stages of src/production that can explain a mistake, when they have something to say about the scene.
@@ -36,7 +38,7 @@ export function heardIn(note, can) {
 }
 // Whether a note says anything about the picture or the movement. chosen: something else was chosen, so the note belongs to that.
 const isAboutPicture = (note, chosen) => !!note && (SEEN.test(note) || (!chosen && !heardIn(note, [])));
-const NOT_ENOUGH = { sheet: 'A new picture of them', words: 'Another plan for the scene', picture: 'A new picture', clip: 'Another clip' };
+const NOT_ENOUGH = { sheet: 'A new picture of them', words: 'Another plan for the scene', touch: 'Changing only that in the picture', picture: 'A new picture', clip: 'Another clip' };
 
 const inIt = (scene, asset) => ` ${scene.visual.toLowerCase()} `.includes(asset.name.toLowerCase());
 const spotted = (said) => ['wrong', 'again'].includes(said?.state);
@@ -75,10 +77,38 @@ function badPlan(project, scene, mistakes, from) {
 // wrong counts as the fault of the clip, unless a person says that it was wrong from its first moment on, or writes what should be different.
 const isGiven = (project, scene) => !!project.media?.[scene.id] && currentPicture(project, scene)?.own === true;
 
+// A note about the picture as a whole. Everything in it has to be different then.
+const ABOUT_ALL = /\b(dark(er)?|bright(er)?|light(er|ing)?|night|day(light|time)?|morning|evening|noon|sunny|sunset|rain(y|ing)?|snow(y|ing)?|fog(gy)?|blurry|sharp(er)?|unsharp|places?|rooms?|background|every(thing|body|one)|nothing|whole|all (of )?(it|them)|closer|further|(another|new|different) (picture|scene|angle|view|style))\b/i;
+// Two of the same are never put right in the picture. Told to take out the gull in the air and to keep the one on the ground, the real model
+// took out both, two of two times.
+const TOO_MANY = /\b(two|three|four|2|3|4|twice|double[ds]?|duplicate[ds]?|second|third|extra|another|copy|copies|both|too many|more than one)\b/i;
+// Somebody looks different from how they look elsewhere. How they should look is in their clean picture, so nobody has to say it.
+const WISH = /\b(should(n'?t)?|must|make|give|put|want|needs?)\b(?! (look|be) (like|the same|as))/i;
+const ANOTHER = /\b(different(ly)?|(isn'?t|not|doesn'?t|don'?t) (look )?(the same|him|her|them|like)|(another|other|wrong) (face|hair|clothes|person|man|woman|boy|girl|character)|someone else|somebody else|has changed|looked? before)\b/i;
+// Whether something in the picture of a scene can be put right alone: the app has painted it, and nothing else lays something on top of it.
+export function canTouch(project, scene) {
+  const picture = isStage(project.options) || isComposite(project.options) || project.options.kind === 'nostalgia' ? null : currentPicture(project, scene);
+  return !!picture && !picture.own;
+}
+// Whether one thing in a painted picture is wrong. The rest of it is right then, and a new picture would bring new mistakes. Gives the step, or
+// null. whole: nobody can say how that one thing should look.
+function oneThing(project, scene, { mistakes, note, from, whole }) {
+  if (!canTouch(project, scene) || from === 'later' || ['place', 'frame', 'move'].some((id) => mistakes.includes(id))) return null;
+  if (['look', 'twice'].every((id) => mistakes.includes(id))) return null; // two things
+  const same = (note ? ANOTHER.test(note) && !WISH.test(note) : mistakes.includes('look')) && sameAgain(project, scene, note, 2);
+  if (same) return { step: 'touch', same: true, why: `The rest of the picture is right, so only ${list(same.names)} ${same.names.length > 1 ? 'are painted again in it, copied from their clean pictures' : 'is painted again in it, copied from the clean picture'}.` };
+  return note && !whole && !ABOUT_ALL.test(note) && !TOO_MANY.test(note) ? { step: 'touch', why: 'The rest of the picture is right, so only this one thing is changed in it.' } : null;
+}
+
 // said: what somebody noted, see src/review.js. from: 'start' when the scene is wrong from its first moment on, 'later' when it begins
-// right. tried: the steps that were made again for this already. edited: what somebody changed themselves since then.
+// right. tried: the steps that were made again for this already. edited: what somebody changed themselves since then. whole: nobody can say
+// how the one thing should look, so it can't be put right alone.
 // Gives { step, why }, for a sheet with the id of the character or place. keeps: the picture is right, so only what moves is planned again.
-export function causeOf(project, scene, { mistakes = [], note = '', from = null, tried = [], edited = null, by = null }) {
+// same: somebody in the picture has to look as in their clean picture again. drawn: only what somebody drew over is painted again, see src/wipe.js.
+export function causeOf(project, scene, { mistakes = [], note = '', from = null, tried = [], edited = null, whole = false, by = null, spots = null, picture: drawnOn = null }) {
+  // Somebody has drawn over what has to go away, so there is nothing to find out.
+  if (spots && !edited) return currentPicture(project, scene)?.file === drawnOn ? { step: 'touch', drawn: true, why: 'Only what you drew over is painted again. Everything else in the picture stays exactly as it is.' }
+    : { step: 'clip', why: 'It has another picture now, and that has to move.' };
   const seen = mistakes.filter((id) => ['picture', 'clip'].includes(MISTAKES[id].again));
   if (!seen.length && !isAboutPicture(note, mistakes.length > 0)) {
     if (mistakes.some((id) => MISTAKES[id].again === 'voice')) return { step: 'voice', why: 'Only the voice is wrong.' };
@@ -92,12 +122,14 @@ export function causeOf(project, scene, { mistakes = [], note = '', from = null,
   const sheet = badSheet(project, scene, mistakes);
   const plan = badPlan(project, scene, mistakes, from);
   const keeps = moves && from !== 'start' ? { keeps: true } : null;
+  const one = !moves && oneThing(project, scene, { mistakes, note, from, whole });
   const likely = (by === 'autopilot' || (from !== 'start' && seen.length)) && isGiven(project, scene) ? [
     plan && { step: 'words', why: plan, keeps: true },
     { step: 'clip', why: 'The picture that it begins with is given, so it went wrong while it moved.' },
     { step: 'words', why: 'The words for the movement are made clearer, and the picture that it begins with stays.', keeps: true },
   ].filter(Boolean) : [
-    from !== 'later' && sheet && { step: 'sheet', ...sheet },
+    from !== 'later' && sheet && !(one && sheet.thin) && { step: 'sheet', ...sheet },
+    one,
     plan && { step: 'words', why: plan, ...keeps },
     from === 'later' ? { step: 'clip', why: 'It begins right and goes wrong while it moves.' }
       : moves && from !== 'start' ? { step: 'clip', why: 'The picture is right, and the movement is not.' }
@@ -111,11 +143,11 @@ export function causeOf(project, scene, { mistakes = [], note = '', from = null,
   return tried.length ? { ...cause, why: `${NOT_ENOUGH[tried.at(-1)] ?? 'That'} did not help. ${cause.why}` } : cause;
 }
 
-// Which steps that means. A new picture has to move again.
+// Which steps that means. A new or a changed picture has to move again.
 export function stepsOf(cause, { mistakes = [] }) {
   const steps = new Set(mistakes.map((id) => MISTAKES[id].again).filter((s) => ['voice', 'cut'].includes(s)));
-  if (['sheet', 'words', 'picture', 'clip'].includes(cause.step)) steps.add('clip');
-  if (['sheet', 'words', 'picture'].includes(cause.step) && !cause.keeps) steps.add('picture');
+  if (['sheet', 'words', 'touch', 'picture', 'clip'].includes(cause.step)) steps.add('clip');
+  if (['sheet', 'words', 'touch', 'picture'].includes(cause.step) && !cause.keeps) steps.add('picture');
   return steps;
 }
 

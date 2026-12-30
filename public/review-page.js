@@ -1,11 +1,16 @@
 // Checking a video scene by scene: look at it, keep it or say what is wrong, have only that scene made again, compare the two, and bring
 // an earlier video back. There is always one next thing to do. What is behind it is in src/review.js.
 import { el } from './dom.js';
+import { drawPad } from './draw-pad.js';
+import { long as inTime } from './pilot-parts.js';
 import { MISTAKES, STATES } from './review-words.js';
+import { isTooMuch } from './spots.js';
 
 // What is made again because of the likely reason, see src/repair.js.
 const AFTER = {
-  sheet: 'a new clean picture of them, and then this scene again', words: 'the scene is planned again, and then made again', picture: 'a new picture, and then it moves again',
+  sheet: 'a new clean picture of them, and then this scene again', clean: 'what you wrote is changed in the clean picture of them, and then this scene is made again',
+  words: 'the scene is planned again, and then made again',
+  touch: 'only that is changed in the picture, and then it moves again', picture: 'a new picture, and then it moves again',
   clip: 'only the clip is filmed again, with the same picture', voice: 'only the line is said again', cut: 'only the editing changes',
 };
 const TRIES = 3;
@@ -73,8 +78,10 @@ function scenePlayer() {
 //   open(id)        the box of a scene further down, to change it by hand
 export function reviewPanel(box, { project, run, newest, api, base, safely, take, flush, startWork, canMake, openVoices, pickFile, openScene, closed }) {
   const player = scenePlayer();
+  const pad = drawPad(() => draw());
   let at = null; // the id of the scene that is open, 'all' for the whole video, or null when the review is closed
-  let writing = null; // { id, mistakes, choices, note, from } while somebody says what is wrong
+  let writing = null; // { id, mistakes, choices, note, from, spots, instead } while somebody says what is wrong. spots is a list while they draw over it.
+  // { id, sheet, note, spots } while they change the clean picture of somebody or of a place, sheet being its id.
   let shown = '';
   let playing = ''; // what the player shows
   let compared = null; // the file of the earlier video that is beside this one
@@ -83,6 +90,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   let later = false; // something is new, but it waits until nothing plays any more
   const films = new Map(); // the players of whole videos, so that drawing them again doesn't start them again
   const now = el('p', { class: 'hint', role: 'status' });
+  const here = el('p', { class: 'hint', role: 'status' }); // the same, below the button that was pressed for a clean picture
   const data = () => project().review;
   const busy = () => ['queued', 'running'].includes(run()?.status);
   const position = (id) => data().scenes.findIndex((s) => s.id === id);
@@ -96,6 +104,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     return (order.find((s) => s.made && s.state === 'open') ?? order.find((s) => s.state === 'again'))?.id ?? null;
   }
   const go = (id) => { at = id; writing = null; compared = null; draw(); };
+  const makeMissing = () => { writing = null; startWork({ kind: !newest() ? 'pictures' : newest().preview ? 'preview' : 'video' }); };
   // The next scene starts to play in the same moment, because Safari only plays with sound right after a press.
   const judge = (scene, body) => { const next = nextAfter(scene.id); if (next) go(next); send({ sceneId: scene.id, ...body }); };
 
@@ -113,6 +122,17 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     ])),
   ]);
 
+  // How long it takes to make these scenes again. pictures: how many are painted. '' as long as the app doesn't know it.
+  const isFilmed = () => !!newest() && !newest().preview;
+  function takesFor(scenes, pictures = scenes.length) {
+    const { picture, second } = data().takes;
+    if (!picture || (isFilmed() && !second)) return '';
+    const clips = isFilmed() ? scenes.reduce((n, s) => n + project().scenes[position(s.id)].durationSec * second, 0) : 0;
+    return `, ${inTime(pictures * picture + clips)}`;
+  }
+  // What a planned video still needs, because something changed that these scenes copy, or because the painting was stopped.
+  const missing = () => (project().story ? data().scenes.filter((s) => !s.made && s.state === 'open') : []);
+
   // ---------- What comes next, for all scenes together ----------
   function next() {
     const { counts, minutes: takes } = data();
@@ -122,12 +142,21 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     if (busy()) return [el('p', { textContent: counts.wrong ? 'Your notes are being worked in. You can go on looking at the other scenes.' : 'The app is working on this video. You can go on looking.' }), now];
     const asks = data().scenes.findIndex((s) => s.stuck);
     if (asks >= 0 && !counts.wrong) return [el('p', { textContent: `Scene ${asks + 1} needs you: three tries did not put it right.` }), at === data().scenes[asks].id ? null : el('button', { type: 'button', class: 'primary', textContent: `Go to scene ${asks + 1}`, onclick: () => go(data().scenes[asks].id) })];
+    const [copied] = writing?.sheet ? data().scenes.flatMap((x) => x.like.filter((l) => l.id === writing.sheet)) : [];
+    if (copied) return [el('p', { textContent: `The picture of ${copied.name}, which the scenes copy.` })];
     if (counts.wrong) {
       const all = !counts.open && !counts.again;
       return [
         el('p', { textContent: `${counts.wrong === 1 ? 'One scene needs' : `${counts.wrong} ${things} need`} fixing.${all ? '' : ' Look at the others first, or fix it right away.'} Everything else stays as it is.` }),
         button(`Fix ${counts.wrong === 1 ? 'it' : `these ${counts.wrong}`}${takes ? `, ${minutes(takes)}` : ''}`, () => startWork({ kind: 'fix' }), { class: all ? 'primary' : '' }),
       ];
+    }
+    const gone = missing();
+    if (gone.length) {
+      const first = counts.open || counts.again;
+      const [one, some] = [gone.length === 1, film ? 'scenes' : 'pictures'];
+      const what = film ? `${one ? 'One scene has' : `${gone.length} scenes have`} to be ${isFilmed() ? 'filmed' : 'painted'} again` : `${one ? 'One picture is' : `${gone.length} pictures are`} not painted yet`;
+      return [el('p', { textContent: `${what}${takesFor(gone)}. ${first ? `Look at the other ${some} first, or start right away.` : 'Everything else stays as it is.'}` }), button(film ? 'Update my video' : `Paint ${one ? 'it' : 'them'}`, makeMissing, { class: first ? '' : 'primary' })];
     }
     if (counts.again) return [el('p', { textContent: `${scenesOf(counts.again)} ${counts.again === 1 ? 'was' : 'were'} made again. Compare, and choose the better one.` })];
     if (counts.open) return [el('p', { textContent: `Look at each ${film ? 'scene' : 'picture'} and keep it, or say what is wrong. ${counts.open} of ${counts.made} to go. ${whatIsOdd(data())}`.trim() })];
@@ -147,17 +176,15 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     el('h3', { textContent: 'It should look like this' }),
     el('div', { class: 'thumbs named' }, s.like.map((l) => el('figure', {}, [
       el('a', { href: l.url, target: '_blank' }, [el('img', { src: l.url, alt: l.name })]), el('figcaption', { textContent: l.name }),
-      l.written ? el('button', { type: 'button', class: 'text', textContent: 'Draw another', disabled: busy() || !canMake(), onclick: () => redraw(l) }) : null,
-      l.id ? el('button', { type: 'button', class: 'text', textContent: 'Use my own', disabled: busy(), onclick: () => pickFile('image/*', async (file) => { await flush(); take(await api(`${base()}/assets/${l.id}/picture`, { method: 'POST', raw: file, type: file.type })); }) }) : null,
+      l.id ? el('button', { type: 'button', class: 'text', textContent: 'Change this picture', 'aria-label': `Change the picture of ${l.name}`, onclick: () => { writing = { id: s.id, sheet: l.id, note: '', spots: [] }; draw(); box.scrollIntoView({ block: 'start' }); } }) : null,
     ]))),
   ] : []);
-  const redraw = (l) => { if (confirm(`Draw another picture of ${l.name}? Every scene with ${l.kind === 'place' ? 'this place' : l.name} that you did not keep is made again the next time you update the video.`)) startWork({ kind: 'sheet', sceneId: l.id }); };
   const listed = (title, all) => (all.length ? [el('h3', { textContent: title }), el('ul', { class: 'plain-list' }, all.map((textContent) => el('li', { textContent })))] : []);
   // What was measured in a scene, see src/sight, and what Gemma thinks of it, the free model that writes the stories. Both are hints and never
   // more: they are wrong now and then, and nobody here can judge hands. How often they were right is counted by itself, from what somebody
   // says about the same scenes.
   const inList = (s, hints) => hints.map(({ id, text }) => el('li', {}, [`${text} `, ['open', 'again'].includes(s.state) && s.can.includes(id) && writing?.id !== s.id
-    ? el('button', { type: 'button', class: 'text', textContent: 'That is right', onclick: () => { writing = { id: s.id, mistakes: [id], choices: {}, note: '', from: null }; draw(); } }) : null]));
+    ? el('button', { type: 'button', class: 'text', textContent: 'That is right', onclick: () => { writing = { id: s.id, mistakes: [id], choices: {}, note: '', from: null, spots: null, instead: '' }; draw(); } }) : null]));
   function hinted(s) {
     const { eyes } = data();
     const hints = s.hints?.filter((h) => !h.by) ?? [];
@@ -182,21 +209,21 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     if (said.length) return [el('ul', { class: 'plain-list found' }, said), fine ? el('p', { class: 'hint', textContent: fine.trim() }) : null];
     return [el('p', { class: 'hint', textContent: s.clip ? `Nothing is too dark, frozen, flashing or jumping.${fine} That doesn't mean the scene is good.` : `${fine || 'A picture can\'t be measured.'} Only you can say if it is right.`.trim() })];
   }
-  const about = (s) => [
+  const about = (s) => (!s.made ? like(s) : [
     ...listed('Look for yourself, because the app can\'t see this', s.close),
     el('h3', { textContent: 'Measured by the app' }),
     ...measuredIn(s),
     ...hinted(s),
     ...(s.heard.length ? [el('h3', { textContent: 'What you hear besides the voice' }), el('p', { class: 'hint', textContent: `Real recordings: ${s.heard.join(', ')}.${s.clip ? ` The sound that the video AI made itself is ${s.hushed ? 'left out' : 'very quiet under them'}.` : ''}` })] : []),
     ...like(s),
-  ];
+  ]);
   const who = (s) => (s.by === 'autopilot' ? 'The Autopilot' : 'You');
-  const noted = (s) => [...(s.mistakes ?? []).map((id) => { const { label, choices } = MISTAKES[id]; const more = choices?.[s.choices?.[id]]; return more ? `${label}: ${more.toLowerCase()}` : label; }), s.note && `\u201c${s.note}\u201d`].filter(Boolean).join('. ');
+  const noted = (s) => [...(s.mistakes ?? []).map((id) => { const { label, choices } = MISTAKES[id]; const more = choices?.[s.choices?.[id]]; return more ? `${label}: ${more.toLowerCase()}` : label; }), s.note && `\u201c${s.note}\u201d`, s.over === undefined ? null : s.over ? `Drawn over. Instead: \u201c${s.over}\u201d` : 'Drawn over, so that it goes away'].filter(Boolean).join('. ');
 
   function buttons(s) {
     // What was noted before is a good start when it is still wrong.
     const known = ['wrong', 'again'].includes(s.state);
-    const open = (textContent = 'Something is wrong', props = {}) => el('button', { type: 'button', textContent, onclick: () => { writing = { id: s.id, mistakes: known ? [...(s.mistakes ?? [])] : [], choices: { ...s.choices }, note: known ? s.note ?? '' : '', from: known ? s.from ?? null : null }; draw(); }, ...props });
+    const open = (textContent = 'Something is wrong', props = {}) => el('button', { type: 'button', textContent, onclick: () => { writing = { id: s.id, mistakes: known ? [...(s.mistakes ?? [])] : [], choices: { ...s.choices }, note: known ? s.note ?? '' : '', from: known ? s.from ?? null : null, spots: s.spots ? [...s.spots] : null, instead: s.spots ? s.over : '' }; draw(); }, ...props });
     if (s.stuck) return [
       el('p', { class: 'said' }, [el('strong', { textContent: `${who(s)} noted: ` }), noted(s)]),
       el('p', { textContent: `The app made it ${TRIES} times, each time in another way, and it is still wrong. It stops here, so that your Mac doesn't work for nothing. What should happen?` }),
@@ -210,7 +237,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
     ];
     if (s.state === 'wrong') return [
       el('p', { class: 'said' }, [el('strong', { textContent: s.working ? 'Being fixed: ' : `${who(s)} noted: ` }), noted(s)]),
-      s.cause ? el('p', { class: 'hint' }, [el('strong', { textContent: 'Likely reason: ' }), `${s.cause.why} What happens next: ${AFTER[s.cause.step]}.${s.tried ? ` This is try ${s.tried + 1} of ${TRIES}.` : ''}`]) : null,
+      s.cause ? el('p', { class: 'hint' }, [...(s.over === undefined ? [el('strong', { textContent: 'Likely reason: ' }), `${s.cause.why} `] : []), `What happens next: ${s.over === undefined ? AFTER[s.cause.step === 'sheet' && s.note && !s.by ? 'clean' : s.cause.step] : 'only what you drew over is painted again, and then it moves again. Everything else in the picture stays exactly the same'}.${s.tried ? ` This is try ${s.tried + 1} of ${TRIES}.` : ''}`]) : null,
       s.working ? null : el('div', { class: 'row' }, [open('Change the note'), el('button', { type: 'button', class: 'quiet', textContent: 'It is fine after all', onclick: () => send({ sceneId: s.id, state: 'open' }) })]),
       s.working ? null : other(s),
     ];
@@ -227,6 +254,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       el('p', { class: 'said kept', textContent: '\u2713 You kept this one. It stays as it is, whatever else you change.' }),
       el('div', { class: 'row' }, [open(), el('button', { type: 'button', class: 'quiet', textContent: 'Open it again', onclick: () => send({ sceneId: s.id, state: 'open' }) })]),
     ];
+    if (!s.made) return [el('p', { class: 'said', textContent: !newest() ? 'This picture is not painted yet.' : `Something that this scene copies has changed since the video was made, so it is ${isFilmed() ? 'filmed' : 'painted'} again with the next update. What you see here is still the old one.` })];
     return [
       s.changed ? el('p', { class: 'said', textContent: s.clip ? 'You kept this one, but it looks different now. Look at it once more.' : 'You kept this one, but it is different now.' }) : null,
       el('div', { class: 'row' }, [el('button', { type: 'button', class: 'primary', textContent: s.clip || !newest() ? `Keep this ${s.clip ? 'scene' : 'picture'}` : 'Keep this scene', onclick: () => judge(s, { state: 'kept' }) }), open()]),
@@ -240,6 +268,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   // Saying what is wrong: one press for each mistake, and own words when that isn't enough.
   function form(s) {
     const w = writing;
+    if (w.sheet) return changing(s, s.like.find((l) => l.id === w.sheet));
+    if (w.spots) return drawing(s);
     const free = project().spare || !String(project().options.voice).startsWith('eleven:');
     const chip = (id) => el('button', { type: 'button', class: `chip${w.mistakes.includes(id) ? ' on' : ''}`, 'aria-pressed': w.mistakes.includes(id), textContent: MISTAKES[id].label, onclick: () => {
       w.mistakes = w.mistakes.includes(id) ? w.mistakes.filter((x) => x !== id) : [...w.mistakes, id];
@@ -264,10 +294,81 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
         // Whatever is in a picture of somebody's own files stands and moves as the scene says, so nothing gets better by making it again.
         : data().own ? el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: 'Is it something in the picture? Your files stand and move as the scene says.' }), el('button', { type: 'button', textContent: 'Change this scene myself', onclick: () => openScene(s.id) })])
         : el('p', { class: 'hint' }, ['The director films it another way. ', el('button', { type: 'button', class: 'text', textContent: 'Choose the place, the people and the camera yourself', onclick: () => openScene(s.id) })]),
+      s.draw ? el('p', { class: 'hint' }, [el('button', { type: 'button', textContent: 'Draw over it', onclick: () => { w.spots = []; draw(); } }), w.mistakes.includes('twice') ? ' is the surest way here. The one that is too many goes away. Or draw where something is missing, and write what it is.' : ' in the picture, and it goes away. Everything else stays exactly the same.']) : null,
       el('div', { class: 'row' }, [done, el('button', { type: 'button', class: 'quiet', textContent: 'Cancel', onclick: () => { writing = null; draw(); } })]),
       el('p', { class: 'hint', textContent: 'The app looks for the reason first, and only makes that part again. Nothing starts until you press "Fix".' }),
     ];
   }
+
+  // Drawing over what is wrong, in the picture that the scene begins with. Only that spot is painted again, see src/wipe.js.
+  function drawing(s) {
+    const w = writing;
+    const much = isTooMuch(w.spots);
+    return [
+      el('p', {}, [el('strong', { textContent: 'Draw over what should go away' })]),
+      el('p', { class: 'hint', textContent: 'With the mouse, in the picture beside this. Roughly is enough, or a circle around it. Everything that you don\'t draw over stays exactly the same.' }),
+      el('label', {}, ['What should be there instead?', el('textarea', { rows: 2, maxLength: 160, value: w.instead, placeholder: 'Leave it empty, and the picture just goes on there', oninput: (e) => { w.instead = e.target.value; } })]),
+      much ? el('p', { class: 'banner bad', role: 'status', textContent: 'That is more than half of the picture. Start over, and draw only over what is wrong.' }) : null,
+      el('div', { class: 'row' }, [
+        el('button', { type: 'button', class: 'primary', textContent: 'Note it', disabled: !w.spots.length || much, onclick: () => { const { id, ...said } = w; judge(s, { state: 'wrong', ...said }); writing = null; } }),
+        el('button', { type: 'button', textContent: 'Start over', disabled: !w.spots.length, onclick: () => { w.spots = []; draw(); } }),
+        el('button', { type: 'button', class: 'quiet', textContent: 'Back', onclick: () => { w.spots = null; w.instead = ''; draw(); } }),
+      ]),
+      el('p', { class: 'hint', textContent: `${s.clip ? 'This is the picture that the scene begins with. When something only goes wrong later, go back and say it in words. ' : ''}Nothing starts until you press "Fix".` }),
+    ];
+  }
+
+  // The clean picture of somebody or of a place, which every scene copies. When only one thing in it is wrong, only that is changed in it, and
+  // the one before stays there.
+  function changing(s, l) {
+    const w = writing;
+    const copies = data().scenes.filter((x) => x.like.some((y) => y.id === l.id));
+    const again = copies.filter((x) => x.state !== 'kept');
+    const old = copies.filter((x) => !x.made);
+    const doing = isFilmed() ? 'filmed' : 'painted';
+    const what = !again.length ? 'You kept every scene that copies it, so nothing changes there.'
+      : `${copies.length > 1 ? `${copies.length} scenes copy` : 'This scene copies'} it. ${again.length < copies.length ? `The ${again.length === 1 ? 'one' : again.length} that you did not keep ${again.length === 1 ? 'is' : 'are'}` : again.length > 1 ? 'All of them are' : 'It is'} ${doing} again after a change${takesFor(again)}.`;
+    const much = isTooMuch(w.spots);
+    const drawn = w.spots.length > 0;
+    const said = () => drawn || !!w.note.trim();
+    const off = busy() || !canMake();
+    const start = (body) => { startWork({ kind: 'sheet', sceneId: l.id, ...body }); Object.assign(w, { note: '', spots: [] }); };
+    const change = el('button', { type: 'button', class: old.length && !said() ? '' : 'primary', textContent: 'Change only this', disabled: off || much || !said(), onclick: () => start({ instruction: w.note, ...(drawn && { spots: w.spots }) }) });
+    return [
+      el('p', {}, [el('strong', { textContent: `The picture of ${l.name}` })]),
+      old.length ? null : el('p', { class: 'hint', textContent: what }),
+      ...(l.change ? [
+        el('label', {}, [drawn ? 'What should be there instead?' : 'What should be different?', el('textarea', {
+          rows: 2, maxLength: 160, value: w.note, placeholder: drawn ? 'Leave it empty, and the picture just goes on there' : l.kind === 'place' ? 'For example: the walls should be green' : 'For example: a red cap, not a blue one',
+          oninput: (e) => { const had = said(); w.note = e.target.value; if (had !== said()) draw(); },
+        })]),
+        el('p', { class: 'hint', textContent: 'Or draw over what should go away, with the mouse, in the picture beside this. Everything else in it stays the same.' }),
+        much ? el('p', { class: 'banner bad', role: 'status', textContent: 'That is more than half of the picture. Start over, and draw only over what is wrong.' }) : null,
+      ] : []),
+      el('div', { class: 'row' }, [
+        l.change ? change : null, drawn ? el('button', { type: 'button', textContent: 'Start over', onclick: () => { w.spots = []; draw(); } }) : null,
+        el('button', { type: 'button', class: 'quiet', textContent: 'Back', onclick: () => { writing = null; draw(); } }),
+      ]),
+      here,
+      ...(old.length && !busy() ? [
+        el('p', { textContent: `Good like this? ${old.length === 1 ? 'One scene has' : `${old.length} scenes have`} to be ${doing} again with it${takesFor(old)}.` }),
+        el('div', { class: 'row' }, [el('button', { type: 'button', class: said() ? '' : 'primary', textContent: newest() ? 'Update my video' : `Paint ${old.length === 1 ? 'it' : 'them'} again`, disabled: !canMake(), onclick: makeMissing })]),
+      ] : []),
+      ...(l.earlier.length ? [
+        el('h3', { textContent: 'Before' }),
+        el('div', { class: 'thumbs named before' }, l.earlier.map((url, i) => el('figure', {}, [
+          el('a', { href: url, target: '_blank' }, [el('img', { src: url, alt: `${l.name}, ${i + 1} before` })]),
+          el('button', { type: 'button', class: 'text', textContent: 'Take this one back', disabled: busy(), onclick: () => takeBack(l, url) }),
+        ]))),
+      ] : []),
+      el('h3', { textContent: 'Or another picture' }),
+      el('div', { class: 'row' }, [
+        l.written ? el('button', { type: 'button', textContent: 'Draw a new one', disabled: off, onclick: () => start({}) }) : null,
+        el('button', { type: 'button', textContent: 'Use my own', disabled: busy(), onclick: () => pickFile('image/*', async (file) => { await flush(); take(await api(`${base()}/assets/${l.id}/picture`, { method: 'POST', raw: file, type: file.type })); }) }),
+      ]),
+    ];
+  }
+  const takeBack = safely((l, url) => post(`assets/${l.id}/earlier`, { file: url.split('/').at(-1) }));
 
   // Before and after, side by side. When only the voice is different, that is what is played.
   function versions(s) {
@@ -285,20 +386,24 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
   function scene(s) {
     const i = position(s.id);
     const { title, narration } = project().scenes[i];
-    const beside = s.state === 'again' && s.before ? versions(s) : null;
-    const wants = beside ? '' : JSON.stringify([s.id, s.film, s.clip, s.picture, s.hushed]);
-    if (beside) player.stop();
+    if (writing?.sheet && !s.like.some((l) => l.id === writing.sheet)) writing = null;
+    const sheet = writing?.id === s.id && s.like.find((l) => l.id === writing.sheet);
+    const over = writing?.id === s.id && writing.spots;
+    const surface = () => (!sheet ? pad.show(s.picture, over) : sheet.change ? pad.show(sheet.url, over, sheet.name) : el('div', { class: 'pad' }, [el('img', { src: sheet.url, alt: sheet.name })]));
+    const beside = s.state === 'again' && s.before && !over ? versions(s) : null;
+    const wants = beside || over ? '' : JSON.stringify([s.id, s.film, s.clip, s.picture, s.hushed]);
+    if (beside || over) player.stop();
     else if (wants !== playing) player.show(s, { start: !!playing || at !== null });
     playing = wants;
     return el('div', { class: `pane${beside ? ' two' : ''}` }, [
-      beside ?? el('div', { class: 'screen' }, [player.box]),
+      beside ?? el('div', { class: 'screen' }, [over ? surface() : player.box]),
       el('div', {}, [
         el('h2', { textContent: `Scene ${i + 1} of ${project().scenes.length}${title && !/^(Shot|Scene|Line) \d+$/.test(title) ? `, ${title}` : ''}` }),
         narration ? el('p', { class: 'line', textContent: `\u201c${narration}\u201d` }) : null,
         ...(writing?.id === s.id ? form(s) : buttons(s)).filter(Boolean),
-        !beside && s.state === 'again' ? voicesOf(s) ?? el('p', { class: 'hint', textContent: 'Its picture and clip are the same. The change is in the finished video, which plays here.' }) : null,
-        beside ? null : moments(s), !beside && !s.film && s.clip ? el('p', { class: 'hint', textContent: 'This is the clip alone. The voice and the words come with the finished video.' }) : null,
-        ...about(s),
+        !beside && !over && s.state === 'again' ? voicesOf(s) ?? el('p', { class: 'hint', textContent: 'Its picture and clip are the same. The change is in the finished video, which plays here.' }) : null,
+        beside || over ? null : moments(s), !beside && !over && !s.film && s.clip ? el('p', { class: 'hint', textContent: 'This is the clip alone. The voice and the words come with the finished video.' }) : null,
+        ...(over ? [] : about(s)),
       ]),
     ]);
   }
@@ -388,7 +493,7 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
         el('span', { class: 'hint counts', textContent: [`${counts.kept} kept`, counts.wrong && `${counts.wrong} to fix`, counts.stuck && `${counts.stuck} need${counts.stuck > 1 ? '' : 's'} you`, counts.again && `${counts.again} to compare`, counts.open && `${counts.open} not looked at yet`].filter(Boolean).join(', ') }),
         el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: () => close() }),
       ]),
-      strip(), el('div', { class: 'between next' }, next()), busy() ? null : now, at === 'all' ? whole() : scene(s),
+      strip(), el('div', { class: 'between next' }, next()), busy() ? '' : now, at === 'all' ? whole() : scene(s),
     );
     if (focus) { const field = box.querySelector('textarea'); field?.focus(); field?.setSelectionRange(caret, caret); }
     box.querySelector('.mark.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -428,6 +533,8 @@ export function reviewPanel(box, { project, run, newest, api, base, safely, take
       const r = run();
       now.textContent = busy() ? [r.step, r.secondsLeft && `${minutes(Math.max(1, Math.round(r.secondsLeft / 60)))} left`].filter(Boolean).join(', ').replace(/\.*$/, '.') : r?.status === 'failed' && r.kind !== 'write' ? `It stopped: ${r.error} Press the button to go on.` : '';
       now.hidden = !now.textContent;
+      here.textContent = r?.kind === 'sheet' ? now.textContent : '';
+      here.hidden = !here.textContent;
       // Clips from before the app could measure them are measured once.
       const missing = p.review.scenes.filter((s) => s.measured === null).map((s) => s.id).join();
       if (missing && looked !== p.id + missing) { looked = p.id + missing; api(`${base()}/review/look`, { method: 'POST', body: {} }).then((saved) => { if (project()?.id === saved.id) take(saved); }).catch((err) => console.error(err)); }

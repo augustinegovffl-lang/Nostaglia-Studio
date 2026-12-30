@@ -19,6 +19,15 @@ export const MOVES = {
   'tilt down': 'The camera slowly tilts down.',
   follow: 'The camera moves along with them.',
 };
+// How far the camera comes closer or goes back is decided in the edit, see moveOf in cutting.js: a little, with a soft beginning and a soft
+// end, so that nothing slides out of the picture. The video AI then hears that the camera stands still. Told "slowly moves closer", it came
+// more than twice as close in four seconds, and what the line spoke of was gone (measured in a clip from a Mac, 2026-12-30).
+const IN_THE_EDIT = ['push in', 'pull back'];
+// motion: what the video AI was told. In a clip from before that, the camera moves by itself.
+export const movesInTheEdit = ({ camera }, motion) => IN_THE_EDIT.includes(camera) && String(motion ?? '').includes(MOVES.still);
+// What it was told about the camera, in any of the ways there ever were.
+const ANY = /\bThe (?:camera|view) (?:slowly |stands |moves |turns |tilts )[^.]*\./;
+export const standStill = (motion) => (ANY.test(motion) ? motion.replace(ANY, MOVES.still) : motion);
 const OPPOSITE = { 'push in': 'pull back', 'pull back': 'push in', 'pan left': 'pan right', 'pan right': 'pan left', 'tilt up': 'tilt down', 'tilt down': 'tilt up' };
 
 // What a writer calls these, in the words that the app knows.
@@ -50,8 +59,28 @@ export function framing({ size, who = [], start }) {
   const near = who.filter((w) => !far.includes(w));
   return `${SEEN[size ?? 'medium'](list(near), areSeveral(near), near.length && isFaceless(near, start))}${far.length ? ` ${sentence(`${list(far)} ${areSeveral(far) ? 'are' : 'is'} far away and much smaller`)}` : ''}`;
 }
-// Through the viewer's own eyes there is no camera, only a head that turns.
-export const moving = ({ camera }, firstPerson) => (firstPerson ? (camera === 'still' ? '' : MOVES[camera].replace('The camera', 'The view')) : MOVES[camera] ?? MOVES.still);
+// Through the viewer's own eyes there is no camera, only a head that turns, and somebody who takes one step.
+const VIEW = { still: '', 'push in': 'The view moves only a little closer, as with one small step.' };
+export const moving = ({ camera }, firstPerson) => (firstPerson ? VIEW[camera] ?? MOVES[camera].replace('The camera', 'The view') : IN_THE_EDIT.includes(camera) ? MOVES.still : MOVES[camera] ?? MOVES.still);
+
+// The words of a scene that was planned while the video AI still made these moves, as it is told today. What somebody wrote themselves stays.
+export function inTodaysWords(motion, plan, firstPerson) {
+  if (!plan || !IN_THE_EDIT.includes(plan.camera) || !motion) return motion;
+  return ['The camera', 'The view'].reduce((text, who) => text.replace(MOVES[plan.camera].replace('The camera', who), moving(plan, firstPerson)), motion);
+}
+// Whether the camera of a clip moved, whatever it was told. Then the edit adds nothing to it.
+export const movedItself = (closer) => !!closer?.length && (Math.max(...closer) > 1.1 || Math.min(...closer) < 0.9);
+// Whether the camera of a filmed clip ran somewhere else than planned: { what: 'closer' or 'further', times }, or null. closer: how much
+// larger everything becomes from the beginning on, six times a second, see scripts/smooth_clip.py. Cameras that stand still measured between
+// 1 and 1.05. Whoever walks along with somebody comes closer to what is behind them, so there nothing is said.
+// Somebody who comes up to the viewer grows as well, and the camera has not moved.
+const COMES_UP = /\b(?:up to|towards?|closer to|right (?:up )?to|into|straight at) (?:me|us|my face|the (?:camera|viewer|lens))\b/i;
+export function ranAway(closer, { camera, action = '', end = '' }, firstPerson) {
+  if (!closer?.length || camera === 'follow' || COMES_UP.test(`${action} ${end}`)) return null;
+  const [near, far] = [Math.max(...closer), Math.min(...closer)];
+  if (near > (firstPerson && camera === 'push in' ? 1.8 : 1.35)) return { what: 'closer', times: near };
+  return far < 0.74 ? { what: 'further', times: 1 / far } : null;
+}
 
 const together = (a, b) => a && b && a.place === b.place && a.who.join() === b.who.join();
 const OTHER = { wide: 'medium', medium: 'close', close: 'medium' };

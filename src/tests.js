@@ -1,4 +1,4 @@
-// Three tests of 8 seconds, one for each of three kinds of video. Each is made in the new way and shown next to the same seconds of the
+// Three short tests, one for each of three kinds of video. Each is made in the new way and shown next to the beginning of the
 // video that somebody made before. One button makes what may be made now, one after the other, and measures the time, the memory and the
 // credits on the way. The next test waits until somebody has looked at the one before or wants exactly that one, and nothing here ever says
 // by itself that a result is good.
@@ -11,11 +11,12 @@ import { quiet, videoCodec } from './film.js';
 import { watchMemory } from './memory.js';
 import { startIn, withSetup } from './modes.js';
 import { describeTake, inOneTake, wayOf } from './one-take.js';
+import { READY_PLANS } from './production/ready.js';
 import { readyScenes } from './ready-stories.js';
 import { activeRun, listRuns, restEyes, startRun, stopRun } from './runs.js';
 import { chooseSize, provedSizes, sizesHere } from './sizes.js';
 import * as store from './storage.js';
-import { sanitizeOptions, sanitizeScenes } from './storyboard.js';
+import { fingerprint, sanitizeOptions, sanitizeScenes } from './storyboard.js';
 import { episodeSettings } from './town-episode.js';
 import { FFMPEG, run } from './video.js';
 import { kindOf, voiceFor } from './voices.js';
@@ -24,6 +25,9 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 const FILE = () => path.join(store.dataDir(), 'tests.json');
 export const testsDir = () => path.join(store.dataDir(), 'tests');
 const LONG = 8; // seconds
+// Where a test ends in a film that goes on: with the scene that ends nearest to these 8 seconds, because nobody can judge half a sentence.
+// ends: where every scene of it ends. In a film from before that was written down, it is 8 seconds.
+export const endOfTest = (ends) => ends.filter((t) => Math.abs(t - LONG) <= 3).sort((a, b) => Math.abs(a - LONG) - Math.abs(b - LONG))[0] ?? LONG;
 const saved = () => store.readJson(FILE(), {});
 const save = (id, change) => { const all = saved(); store.writeJson(FILE(), { ...all, [id]: { ...all[id], ...change } }); };
 const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -80,18 +84,21 @@ async function work(projectId, job) {
     await pause(400);
   }
 }
-async function cut(file, name) {
+// seconds: only so much of it, from the beginning. The whole film when left out.
+async function cut(file, name, seconds = null) {
   fs.mkdirSync(testsDir(), { recursive: true });
   const target = path.join(testsDir(), name);
-  await run(FFMPEG(), [...quiet, '-i', file, '-t', String(LONG), '-map', '0:v:0', '-map', '0:a:0?', ...await videoCodec(), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 300000 });
+  await run(FFMPEG(), [...quiet, '-i', file, ...(seconds ? ['-t', seconds.toFixed(3)] : []), '-map', '0:v:0', '-map', '0:a:0?', ...await videoCodec(), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target], { timeoutMs: 300000 });
   return name;
 }
 const exportOf = (project, x) => path.join(store.projectDir(project.id), 'exports', x.file);
-// The finished test: the file, and what can be measured in it.
-async function result(file, name, { speaks }) {
-  const after = await cut(file, name);
+// The same seconds of a video from before.
+const cutBefore = (project, x, name) => cut(exportOf(project, x), name, endOfTest([...(x.starts ?? []).slice(1).map((s) => s.at), ...(x.durationSec ? [x.durationSec] : [])]));
+// The finished test: the file, and what can be measured in it. seconds: as above.
+async function result(file, name, { speaks, seconds = null }) {
+  const after = await cut(file, name, seconds);
   const seen = await measure(path.join(testsDir(), after));
-  // It is cut in the middle of the film, so only what is wrong inside of these seconds counts.
+  // It is only the beginning of a film, so only what is wrong inside of these seconds counts.
   const problems = filmProblems(seen, { speaks, alone: !speaks }).filter((p) => !['short', 'small'].includes(p.what)).map(inWords);
   return { after, length: seen.seconds, width: seen.width, height: seen.height, problems };
 }
@@ -105,7 +112,7 @@ function townProject() {
   const options = withSetup(sanitizeOptions(start.options), start.setup);
   if (options.voice === 'first') options.voice = voiceFor(kindOf({ options, setup: start.setup }));
   const project = store.saveProject({
-    id: store.newId(), title: 'Test 1: In This Town, 8 seconds', idea: `In this town, ${MOON}`, options, scenes, cast: {}, mode: start.mode, episode: start.episode ?? episodeSettings().mine, exports: [], createdAt: new Date().toISOString(),
+    id: store.newId(), title: 'Test 1: In This Town, the first three scenes', idea: `In this town, ${MOON}`, options, scenes, cast: {}, mode: start.mode, episode: start.episode ?? episodeSettings().mine, exports: [], createdAt: new Date().toISOString(),
   });
   save('town', { project: project.id });
   return project;
@@ -113,7 +120,7 @@ function townProject() {
 async function makeTown() {
   const { id, voiceCredits: before = 0 } = townProject();
   const was = projects().find((p) => p.id !== id && /^in this town, the moon has to be switched on by hand/i.test(p.scenes[0]?.narration ?? '') && oldest(p, (x) => x.film));
-  if (was) save('town', { before: await cut(exportOf(was, oldest(was, (x) => x.film)), 'town-before.mp4') });
+  if (was) save('town', { before: await cutBefore(was, oldest(was, (x) => x.film), 'town-before.mp4') });
   await work(id, { kind: 'video' });
   const project = store.getProject(id);
   const film = project.exports.find((x) => x.film && !x.preview);
@@ -127,7 +134,7 @@ async function makeGaming() {
   const look = () => store.getProject(id);
   save('gaming', { project: id });
   const was = oldest(look(), (x) => x.film && !x.take);
-  if (was) save('gaming', { before: await cut(exportOf(look(), was), 'gaming-before.mp4') });
+  if (was) save('gaming', { before: await cutBefore(look(), was, 'gaming-before.mp4') });
   // What was filmed before the test does not count for its numbers.
   await over(id);
   const versionsOf = (part) => look().oneTake?.parts?.[part.id]?.versions ?? [];
@@ -152,7 +159,7 @@ async function makeGaming() {
   if (!describeTake(look()).film) await work(id, { kind: 'take', sceneId: 'join' });
   const project = look();
   const { film, parts } = describeTake(project);
-  const made = await result(path.join(store.projectDir(id), 'media', film.url.split('/').pop()), 'gaming-after.mp4', { speaks: false });
+  const made = await result(path.join(store.projectDir(id), 'media', film.url.split('/').pop()), 'gaming-after.mp4', { speaks: false, seconds: LONG });
   const versions = parts.slice(0, 2).map(triesOf);
   const measured = versions.flat().map((v) => v.made?.measured).filter(Boolean);
   return {
@@ -162,19 +169,22 @@ async function makeGaming() {
   };
 }
 
+// An update can tell the story of the cat better. Then a test from before that has another story, and is made anew. telling: the one of the
+// video that is worked on. told: the one of the finished test.
+const catStory = () => fingerprint(READY_PLANS.find((p) => p.idea === CAT));
 async function cartoonProject() {
-  const { project: id, anew } = saved().cartoon ?? {};
-  if (id && !anew && store.getProject(id)?.scenes.length) return id;
+  const { project: id, anew, telling } = saved().cartoon ?? {};
+  if (id && !anew && telling === catStory() && store.getProject(id)?.scenes.length) return id;
   const start = startIn({ mode: 'cartoon', options: { look: 'clay' } });
   const options = withSetup(sanitizeOptions(start.options), start.setup);
   if (options.voice === 'first') options.voice = voiceFor(kindOf({ options, setup: start.setup }));
-  const title = 'Test 3: Cartoon Shorts, 8 seconds';
+  const title = 'Test 3: Cartoon Shorts, the first three scenes';
   const project = store.saveProject({ id: store.newId(), title, idea: CAT, options, setup: start.setup, scenes: [], cast: {}, mode: start.mode, exports: [], createdAt: new Date().toISOString() });
   // The story goes through every stage like any other. The first three scenes of it are the test.
   await work(project.id, { kind: 'write' });
   const written = store.getProject(project.id);
   store.saveProject({ ...written, title, notice: null, scenes: written.scenes.slice(0, 3) });
-  save('cartoon', { project: project.id, anew: false });
+  save('cartoon', { project: project.id, anew: false, telling: catStory() });
   return project.id;
 }
 async function makeCartoon() {
@@ -182,11 +192,11 @@ async function makeCartoon() {
   const { voiceCredits: before = 0 } = store.getProject(id);
   const others = projects().filter((p) => p.id !== id && p.mode === 'cartoon' && oldest(p, (x) => x.film));
   const was = madeFirst(others.filter(aboutCat)) ?? madeFirst(others);
-  if (was) save('cartoon', { before: await cut(exportOf(was, oldest(was, (x) => x.film)), 'cartoon-before.mp4') });
+  if (was) save('cartoon', { before: await cutBefore(was, oldest(was, (x) => x.film), 'cartoon-before.mp4') });
   await work(id, { kind: 'video' });
   const project = store.getProject(id);
   const film = project.exports.find((x) => x.film && !x.preview);
-  return { ...await result(exportOf(project, film), 'cartoon-after.mp4', { speaks: true }), credits: (project.voiceCredits ?? 0) - before, voice: film.voice ?? null, notes: film.warnings ?? [] };
+  return { ...await result(exportOf(project, film), 'cartoon-after.mp4', { speaks: true }), told: catStory(), credits: (project.voiceCredits ?? 0) - before, voice: film.voice ?? null, notes: film.warnings ?? [] };
 }
 
 // Gemma goes through the scenes of an older video, best of all the one with the cat, whose mistakes are known.
@@ -211,9 +221,10 @@ async function measureHere() {
 const MAKE = { town: makeTown, gaming: makeGaming, cartoon: makeCartoon, eyes: lookHere, sizes: measureHere };
 
 // ---------- The button ----------
-// An update can change how a film in one take is told, and then a test from before it doesn't show the film any more.
+// An update can change how a film in one take or the story of the cat is told, and then a test from before it doesn't show the film any more.
 function isOld(id) {
-  const { at, way = 'comes' } = saved()[id] ?? {};
+  const { at, way = 'comes', told, verdict } = saved()[id] ?? {};
+  if (id === 'cartoon') return !!at && verdict !== 'better' && told !== catStory();
   const project = id === 'gaming' && at && gamingProject();
   return !!project && wayOf(project) !== way;
 }

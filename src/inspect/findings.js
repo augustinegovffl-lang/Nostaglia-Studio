@@ -115,7 +115,9 @@ export function findingsIn(e, { story = null } = {}) {
     : e.plan.length ? found(e.plan.map(({ text, n }) => { const s = scenes.find((x) => x.n === n); return { text, at: s ? round(s.from, 100) : null, ...(s && { scene: s.id, n }) }; }), 0.7) : fine(0.5, 'Only the plan was compared, not the picture.');
 
   // ---------- The picture ----------
-  const still = (e.shots ?? []).filter((s) => s.sure > 0.6 && s.flat >= 0.7 && Math.abs(s.zoom) >= 1.08 && s.to - s.from >= 0.6);
+  // Where the app itself comes a little closer to a filmed scene, all that moves in the clip moves by itself, however little of the picture it is.
+  const filmed = (s) => { const scene = sceneAt((s.from + s.to) / 2); return !!scene?.edited && scene.seen?.moves >= 0.35 && !scene.seen.frozen?.length; };
+  const still = (e.shots ?? []).filter((s) => s.sure > 0.6 && s.flat >= 0.7 && Math.abs(s.zoom) >= 1.08 && s.to - s.from >= 0.6 && !filmed(s));
   const share = sum(still.map((s) => s.to - s.from)) / total;
   answers.zoom = !e.shots ? open('The part that follows the camera is not installed.')
     : share > rules.still ? { ...found(still.map((s) => item(s.from, `From ${time(s.from)} to ${time(s.to)} seconds nothing moves by itself. It is a still picture that ${s.zoom > 0 ? 'comes closer' : 'goes away'}.`, { to: s.to })), 0.95), share: round(share, 100) }

@@ -240,3 +240,22 @@ test('the same mistake in two scenes draws the character again once, for both of
   assert.notEqual(then.made.file, otto.made.file);
   assert.ok(fs.existsSync(path.join(dir, 'data', 'projects', id, 'media', then.made.file)));
 });
+
+// Told "The camera slowly moves closer", the video AI came more than twice as close. Now the edit makes this move, see production/camera.js.
+test('a scene from before the edit made the small camera move is told that the camera stands still, with its next clip', async () => {
+  const now = getProject(id);
+  Object.assign(now.scenes[1], { motion: 'Otto looks up. The camera slowly moves closer. A soft wind.' });
+  now.scenes[1].plan.camera = 'push in';
+  Object.assign(now.scenes[0], { motion: 'The camera races up into the sky.' });
+  now.scenes[0].plan.camera = 'push in';
+  saveProject(now);
+  comfy.log.length = 0;
+  await does(id, { kind: 'clip', sceneId: scenes[1] });
+  assert.deepEqual(jobs(), ['clip']);
+  const asked = JSON.stringify(comfy.log[0]);
+  assert.match(asked, /Otto looks up\. The camera stands still\. A soft wind\./);
+  assert.doesNotMatch(asked, /slowly moves closer/);
+  assert.equal(getProject(id).scenes[1].motion, 'Otto looks up. The camera stands still. A soft wind.');
+  await does(id, { kind: 'clip', sceneId: scenes[0] });
+  assert.equal(getProject(id).scenes[0].motion, 'The camera races up into the sky.', 'what somebody wrote themselves stays');
+});

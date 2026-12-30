@@ -55,6 +55,8 @@ Each kind of video is directed in its own way, in `src/production/direction.js`,
 
 **Real sounds.** The video AI makes a sound for every clip, and that one often crackles. So the app reads in the plan of a scene what should be heard, such as a clock or a glass that breaks, and plays a real recording of it instead (`src/heard.js`). What falls or breaks is heard at the moment when it does, because the clip lets hear where that is. Outside, there are birds, crickets, waves or a street far behind the voice. Only a sound that nobody recorded stays the one of the clip, very quietly. Without a plan, such as in scenes that you wrote yourself, the clips keep their own sound, and it is never made louder. Beside somebody who speaks nothing may crackle: ticks, steps and knocks stay well below the voice, however short they are, and whatever ticks or crackles by nature, such as a clock or a fire, is a little softer.
 
+**The camera.** The video AI moves what is in the picture, and the app moves the camera. Told to come "slowly closer", the video AI came twice as close in four seconds, and what the line spoke of slid out of the picture. So in these kinds of video it hears that the camera stands still, and the app comes a little closer or goes back while it cuts the film, by a few percent, with a soft beginning and a soft end (`src/production/camera.js`, `src/cutting.js`). In First-Person the viewer takes one small step. A clip whose camera runs away from the plan is noticed and filmed again, three times at most, and the review says it when none was better.
+
 ## Checking a script before anything is filmed
 
 "Check a script" at the top looks at the words of a story before the Mac spends hours on it. It is free, needs no AI model and works
@@ -91,6 +93,8 @@ file that a video platform gave out, and says nothing without one.
 
 - **What the app measures:** darkness, frozen or flashing pictures, jumps, colours that change, length, size and loudness, and with three free tools also faces, things and steps, see [Measuring instead of guessing](#measuring-instead-of-guessing). It says so in plain words, and says what only eyes can judge: who should be there, where things are, how the scene ends.
 - **When something is wrong,** press what it is, or write it. The app looks for the likely reason first and makes only that part again: the clean picture of a character, the plan of the scene, its picture, its clip, one line of the voice, or the cut. After three tries it stops and asks you (`src/repair.js`, `src/tries.js`).
+- **One mistake in a good picture** is put right in that picture, because a new one would bring new mistakes. Write "why does the car have eyes", and only that changes. Press "Looks different", and whoever looks wrong is copied from their clean picture again. Or press **Draw over it** and draw over what should go away, with a few words for what should be there instead, if you like: only that spot is painted again, and everything else stays dot for dot (`src/wipe.js`). Asked in words to take away one of two gulls, the picture model took both. Drawn over, only the right one went away.
+- **The clean picture of somebody or of a place** is copied by every scene, so a mistake in it comes back everywhere. Press **Change this picture** under it: write what should be different, such as "light stubble, not a full beard", or draw over what should go away. Only that is changed, in the picture and in the words. The ones from before stay under it, up to four, and when you take one back, the scenes that were painted from it count again.
 - **Before and after** play next to each other, and you take the better one. Earlier videos can be compared and brought back whole.
 - **Gemma's hints.** The free writer can also see a little, and the installed files already hold what it needs. When a video is finished and nobody has started anything else for a minute, it goes through the scenes by itself, and it makes room as soon as you start something. It looks at three moments of every clip and says who and what is in them. The app compares that with the plan of the scene, so Gemma never hears what should be there. Whoever it sees is asked for once more, alone, because it makes up small animals in dark pictures. The head of a person who is there alone is cut out and laid next to the one from the clean picture. What most moments agree on is shown as a hint, and the scene gets a question mark. It keeps, rejects and repairs nothing, and the app counts how often it was right from what you say about the same scenes (`src/eyes.js`). Tried on one moment of 39 scenes from three older videos, with the same model in another packing, it noticed all 18 scenes with somebody twice or a stranger in them, with 3 false alarms in 18 good ones, and 10 of 15 missing things, with 1 false alarm in 24. It noticed 5 of 7 changed faces, with no false alarm in 15. It can't judge hands and legs.
 
@@ -100,7 +104,7 @@ The app writes down everything it makes, in one file in its data folder, `record
 
 ## Three short tests
 
-**Tests** at the top makes about 8 seconds of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, next to the same seconds of an older video. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. **Make only this one** below a test makes it by itself, also the one that waits. You say whether a test is better, never the app. When it isn't, **Make it again** films it anew and puts it next to your last try.
+**Tests** at the top makes the first scenes of In This Town, Cinematic Gaming Nostalgia and Cartoon Shorts in the new way, about 10 seconds each, next to the beginning of an older video. Both end where a scene ends, because nobody can judge half a sentence. It measures the time, the memory and the credits, lets Gemma look at an older video, and films the same two seconds in five sizes to find out how sharp this Mac can film. The third test waits until you have said what you think of the second. **Make only this one** below a test makes it by itself, also the one that waits. You say whether a test is better, never the app. When it isn't, or when an update tells the story of a test in another way, **Make it again** films it anew and puts it next to your last try.
 
 ## The Autopilot
 
@@ -436,6 +440,7 @@ src/cutting.js       Cuts a planned video: camera moves, changes of place, words
 src/review.js        What somebody said about every scene, and what is made again because of it
 src/repair.js        The likely reason of a mistake, and where to begin again
 src/tries.js         How often the app tries by itself: three times
+src/wipe.js          What somebody drew over in a picture: covered for the picture model, and only that spot is laid into the old one
 src/checks.js        Measures clips and finished videos
 src/versions.js      What belongs to every finished video, so that it can come back
 src/earlier.js       Stories that a new one has replaced, so that they can come back
@@ -525,7 +530,7 @@ public/              The page (HTML, CSS, plain JS, no build step)
   film/              The Film town engine: people, animals, moves, faces, rooms, streets, light, camera, captions
   ideas-page.js      The examples of the start page. Each has a clip and a first picture in ideas/, own work only, never game artwork
   voices-page.js     The window with the voice of every kind of video
-  review-page.js     Checking a video scene by scene
+  review-page.js     Checking a video scene by scene. draw-pad.js: drawing over what is wrong in a picture, spots.js: what counts as drawn over
   record-page.js     The window behind "What worked"
   tests-page.js      The window behind "Tests"
   autopilot-page.js  The Autopilot's window, with score-chart.js. lab-page.js: the AI Lab. report-page.js: the report of a video

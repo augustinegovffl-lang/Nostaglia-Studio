@@ -235,6 +235,20 @@ test('in all other videos, pictures and the hand of somebody who films glide too
   for (const steps of [closer, hand]) steps.slice(1).forEach((s, i) => assert.ok(Math.abs(s - steps[i]) < 0.3, `${steps.map((n) => n.toFixed(2))}`));
 });
 
+test('over a clip whose camera stood still, the edit makes the planned move', { timeout: 240000 }, async () => {
+  ff('-loop', '1', '-r', '48', '-i', light(), '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '8', '-pix_fmt', 'yuv420p', at('stood.mp4'));
+  const film = async (name, more) => {
+    const target = at(`${name}.mp4`);
+    await cutFilm({ edit: rules('cartoon'), captions: false, workDir: at(name), target, shots: [{ file: at('stood.mp4'), seconds: 2, text: '', camera: 'push in', ...more }] });
+    return stepsIn(target, 'null', 48, 90)[0].map((s) => -s);
+  };
+  const far = (steps) => steps.reduce((n, s) => n + s, 0);
+  assert.ok(Math.abs(far(await film('as-filmed', {}))) < 0.5, 'a clip from before that moved by itself is not moved twice');
+  const steps = await film('travels', { travels: true });
+  assert.ok(far(steps) > 6, `${far(steps)} pixels`); // the light is 140 of 540 pixels away from the middle, and comes 6 percent closer
+  assert.ok(steps.every((s) => s > -0.02 && s < 0.4), `a little in every picture: ${steps.map((s) => s.toFixed(2))}`);
+});
+
 test('a film has as many pictures a second as its clips', { timeout: 240000 }, async () => {
   const film = async (name, ...files) => {
     const target = at(`${name}.mp4`);
