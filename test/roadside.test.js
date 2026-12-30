@@ -88,7 +88,7 @@ test('one request makes the opening out of the files that were chosen, and nothi
   near((vehicle.tall * 540) / (box[3] * height), 3.4, 0.02, 'its length');
   assert.equal(fuel.tall, 0.42);
   assert.deepEqual([c.view, c.light], [place.view, { warm: 0, bright: 0, ...place.light }]);
-  assert.deepEqual([c.camera.kind, c.you.car, c.you.does.map((d) => d.what), c.sound.place], ['you', { side: 'right' }, ['wait'], 'wind']);
+  assert.deepEqual([c.camera.kind, c.you.car, c.you.does.map((d) => d.what), c.sound.place], ['you', { side: 'right' }, ['wait', 'say', 'wait'], 'wind']);
   // Nobody else is there, so nobody is thought up.
   assert.deepEqual(film.direction, { id: 'stranded', driver: null, vehicle: vehicle.asset, fuel: fuel.asset });
   // The place is a copy, painted by the AI model and marked like that, and the files of the person are copies too, byte for byte.

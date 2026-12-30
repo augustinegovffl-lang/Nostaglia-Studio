@@ -488,3 +488,32 @@ test('whoever steps back keeps their eyes on whom they step away from', () => {
   // Where nobody is met, one just steps back.
   assert.deepEqual(planned([{ what: 'back' }], { things: [] }).you.problems, []);
 });
+
+test('after something small the eyes go back to whom one has met, also when nothing else follows', () => {
+  const at = (plan, t) => youOf(plan).body(t).look.yaw / RAD;
+  const towards = (plan, id, t) => { const [e, w] = [eyesOf(plan, t), whereOf(plan, thingIn(plan, id), t)]; return Math.atan2(w.side - e.x, w.far - e.z) / RAD; };
+  // The cart is in the middle of the picture in the first moment, and the can to its right.
+  const taken = planned([{ what: 'take', thing: 't1' }], { stay: 1.5 });
+  const over = taken.seconds - 0.2;
+  assert.ok(Math.abs(at(taken, over) - towards(taken, 't2', over)) < 4, `they look ${at(taken, over)} degrees to the side, and the cart is at ${towards(taken, 't2', over)}`);
+  const put = planned([{ what: 'take', thing: 't1' }, { what: 'wait', seconds: 0.5 }, { what: 'put', thing: 't1' }], { stay: 1.5 });
+  assert.equal(put.you.looks.at(-1).to, 'thing:t2');
+  // Whoever was looked at last comes before whoever was there first.
+  const both = planned([{ what: 'look', to: 't3' }, { what: 'take', thing: 't1' }], { things: [CAN, CART, NED] });
+  assert.equal(both.you.looks.at(-1).to, 'thing:t3');
+  // With nobody there one looks ahead, and nobody stares at something that stood somewhere at the side.
+  assert.equal(planned([{ what: 'take', thing: 't1' }], { things: [CAN] }).you.looks.at(-1).to, 'path');
+  const aside = planned([{ what: 'take', thing: 't1' }], { things: [CAN, { ...CART, keys: [{ t: 0, side: -6, far: 6 }] }] });
+  assert.equal(aside.you.looks.at(-1).to, 'path');
+  // What comes next is still more important, and whoever gets out of their car looks at whom they get out for.
+  const next = planned([{ what: 'take', thing: 't1' }, { what: 'give', thing: 't1', to: 't3' }], { things: [CAN, CART, NED] });
+  assert.ok(next.you.looks.filter((l) => l.at > next.you.does.find((d) => d.what === 'take').from + 1.2)[0].to === 'thing:t3');
+  const out = planned([{ what: 'out' }], { things: [{ ...CART, keys: [{ t: 0, side: 0, far: 9 }] }], car: { side: 'right' } });
+  assert.equal(out.you.looks.at(-1).to, 'thing:t2');
+});
+
+test('the rest after the last step can be cut short, for a scene that goes over into the next one', () => {
+  const [usual, short, long] = [undefined, -0.5, 2].map((stay) => planned([{ what: 'wait', seconds: 1 }], { stay }).you.seconds);
+  assert.ok(Math.abs(usual - short - 0.5) < 0.01 && Math.abs(long - usual - 2) < 0.01, `${usual} ${short} ${long}`);
+  assert.equal(cleanScene({ you: { does: [], stay: -4 } }).you.stay, -0.6);
+});

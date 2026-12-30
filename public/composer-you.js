@@ -226,7 +226,12 @@ export function youPart(ui) {
       back: () => [slider('How far', a.near ?? 1.6, [0.4, 5, 0.1], set('near', 1.6), { as: (v) => `${two(v)} m` })],
       wait: () => [last(1)],
       out: () => [last(LONG, 9.8, 3.5)],
-      say: () => [ui.words(), tick('You go on with the next thing while you speak', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))],
+      say: () => {
+        const next = list()[list().findIndex((x) => x.id === a.id) + 1];
+        return [ui.words(), next?.what === 'pour'
+          ? tick('You say them while it runs, and it runs as long as your words last', a.runs === true, (on) => change(a.id, (x) => { x.runs = on || undefined; }))
+          : tick('You go on with the next thing while you speak', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))];
+      },
       starts: () => [some(everybody, 'Of what', 'thing'), tick('You go on with the next thing meanwhile', a.wait === false, (on) => change(a.id, (x) => { x.wait = on ? false : undefined; }))],
       drives: () => {
         const road = a.way === 'road';
@@ -298,7 +303,8 @@ export function youPart(ui) {
         el('select', { 'aria-label': 'Something else', onchange: (e) => { const [group, n] = e.target.value.split('|'); if (n) add([more[group][Number(n)].step]); } }, [el('option', { value: '', textContent: 'Something else…' }), ...Object.entries(more).map(([group, items]) => el('optgroup', { label: group }, items.map((x, n) => el('option', { value: `${group}|${n}`, textContent: x.label }))))]),
       ]),
       all.length ? slider('Before the first thing you wait', ui.scene().composite.you.wait ?? 0.6, [0, 5, 0.1], (v, hold) => edit((d) => { d.you.wait = Math.abs(v - 0.6) < 0.01 ? undefined : v; }, hold), { as: seconds }) : null,
-      all.length ? slider('And after the last one', ui.scene().composite.you.stay ?? 0, [0, 8, 0.1], (v, hold) => edit((d) => { d.you.stay = v || undefined; }, hold), { as: (v) => (v ? `${seconds(v)} more` : 'It ends') }) : null,
+      // In a film that is one single movement the next scene goes on at once, see stories.js.
+      all.length ? slider('And after the last one', ui.scene().composite.you.stay ?? 0, [Math.min(0, ui.scene().composite.you.stay ?? 0), 8, 0.1], (v, hold) => edit((d) => { d.you.stay = Math.abs(v) < 0.01 ? undefined : v; }, hold), { as: (v) => (v > 0.01 ? `${seconds(v)} more` : v < -0.01 ? 'The next scene goes on at once' : 'It ends') }) : null,
     ].filter(Boolean);
   }
   // What can be done with whoever is selected, as buttons.

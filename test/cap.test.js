@@ -214,6 +214,36 @@ test('it is heard as it is seen: the cap, the gasoline that runs, and the cap ag
   for (const name of ['cap-off', 'pour', 'cap-on']) assert.ok([...hits, ...moving].some((s) => s.name === name), `${name} is in the sound of the scene`);
 });
 
+test('while it runs for a while one looks up at whoever is there, and what is said meanwhile makes it run as long as the words', () => {
+  const driver = { ...CART, eyes: undefined };
+  const kinds = { cap: driver, none: { ...driver, cap: undefined } };
+  for (const [name, thing] of Object.entries(kinds)) {
+    const film = (words, pour = {}) => planned([{ what: 'take', thing: 't1' }, { what: 'say', runs: true, ...words }, { what: 'pour', thing: 't1', to: 't2', ...pour }], [CAN, thing]).you;
+    const runs = (you) => { const [first] = you.sounds.filter((x) => x.name === 'pour'); return you.caps?.[0].run ?? { at: first.t, to: you.does.find((d) => d.what === 'pour').to - 0.3 - 1.3 + 0.2 }; };
+    const looksUp = (you) => { const { at, to } = runs(you); return you.looks.filter((l) => l.at > at && l.at < to && l.to === 'thing:t2'); };
+    // Without any words the scene is as long as without that step, and the eyes stay on what one does.
+    const bare = planned(FILL, [CAN, thing]).you;
+    assert.equal(film({}).seconds, bare.seconds, name);
+    assert.deepEqual([looksUp(film({})).length, looksUp(bare).length], [0, 0], `${name}: there is no time for it`);
+    assert.equal(looksUp(film({}, { seconds: 2.4 })).length, 1, `${name}: now there is`);
+    // Words of three seconds begin when it runs, and it still runs when they are over.
+    const spoken = film({ seconds: 3 });
+    const [says, run] = [spoken.does.find((d) => d.what === 'say'), runs(spoken)];
+    near(says.from, run.at + 0.5, 0.02, name); near(spoken.says, says.from, 0.02, name);
+    assert.ok(says.to < run.to && says.to > run.to - 0.8, `${name}: said until ${says.to}, and it runs until ${run.to}`);
+    const [up] = looksUp(spoken);
+    assert.ok(up && up.at < says.from + 0.15, `${name}: the eyes are on them from the first word on`);
+    if (thing.cap) assert.ok(spoken.looks.some((l) => l.at > says.to - 0.2 && l.at < run.to && Array.isArray(l.to)), 'and back on the opening before the can is tipped back');
+    assert.deepEqual(spoken.problems, []);
+  }
+  // When nothing is filled up after all, the words are still said.
+  const alone = planned([{ what: 'say', runs: true, seconds: 2 }, { what: 'wait', seconds: 1 }]).you;
+  near(alone.says, 0.6, 0.01); assert.deepEqual(alone.does.map((d) => d.what), ['say', 'wait']);
+  const without = planned([{ what: 'say', runs: true, seconds: 2 }, { what: 'pour', thing: 'gone', to: 't2' }]).you;
+  assert.ok(without.says > 0 && without.problems.length === 1);
+  assert.equal(cleanScene({ you: { does: [{ id: 'a', what: 'walk', runs: true }, { id: 'b', what: 'say', runs: true }] } }).you.does.map((d) => d.runs).join(), ',true');
+});
+
 test('a cap belongs to the thing in the scene: it is saved, cleaned, and there in the next scene too', () => {
   const capOf = (cap) => sceneOf(FILL, [CAN, { ...CART, cap }]).things[1].cap;
   assert.deepEqual(capOf({ x: 0.13, y: 0.45, more: 1 }), { x: 0.13, y: 0.45 });

@@ -2,7 +2,7 @@
 // it, hand it over. Only numbers, so the page, the server and the tests mean the same. What it looks like is in body.js.
 //
 // scene.you: { does: [{ id, what, ... }], wait, stay, start, has, car }, and scene.camera.kind 'you'
-//   wait, stay: seconds before the first and after the last of it.  start, has: how the scene before has ended, see endsOf
+//   wait, stay: seconds before the first of it, and how many more than the usual 0.6 after the last.  start, has: how the scene before has ended, see endsOf
 //   car: { side }, when the viewer sits in their own car in the beginning, at its right or left door. With out they have already left it, and it stands there
 //   what the viewer does: walk, back, look, take, give, pour, put, wave, touch, wait, say, and out: they open the door of their car and get out
 //   what happens to a thing in between: starts, drives, looks, comes, goes
@@ -10,6 +10,7 @@
 //   near: how many metres are kept.  seconds: how long, when it isn't the time that it usually takes.  hand: right or left
 //   way: where it drives. road: along the road of the place, up to the top of the hill, see drive.js.  still: the viewer doesn't look after it
 //   early: so many seconds before the step before it is over it begins, for what happens by itself or is said or looked at
+//   runs: what is said waits for the next step, in which something is filled up, until it runs
 // What is filled up and has a cap (thing.cap, see cap.js) is opened first, with the free hand, and closed again afterwards.
 //
 // Nobody can carry what still stands on the ground, or give what somebody else has. tell() plays the list through once and puts in the small steps
@@ -367,7 +368,18 @@ export function tell(plan) {
     return (all.find((x) => x.id === own) ?? all.sort((p, q) => Math.abs(shortest(p.way - looks)) - Math.abs(shortest(q.way - looks)))[0])?.id ?? null;
   };
   const nextGoal = () => { const a = queue.find((x) => x.what !== 'wait' && x.what !== 'say'); if (a?.what === 'back') return met(t); const id = a && (['give', 'pour', 'walk', 'look'].includes(a.what) ? a.to ?? a.thing : a.thing); return typeof id === 'string' && things.has(id) && !missing(id) && !inHand(id) ? id : null; };
+  // Whoever stands large in the middle of the picture when the scene begins, or was looked at last in it. After what is done with something small the eyes
+  // go back to them, also when nothing else follows. Nobody stares at a bush then.
+  const large = (id) => things.has(id) && !inHand(id) && !missing(id) && where(id, t).seen > 0.5 && where(id, t).tall > 0.8;
+  const faced = plan.things.filter((x) => large(x.id)).map((x) => ({ id: x.id, off: Math.abs(shortest((wayOf(`thing:${x.id}`, 0) ?? 9) - state.facing - (out.looks[0].turn ?? 0) * RAD)) })).sort((a, b) => a.off - b.off).find((x) => x.off < 20 * RAD)?.id;
+  const company = () => [...out.looks.map(({ to }) => (typeof to === 'string' && to.startsWith('thing:') ? to.slice(6) : null)).reverse(), faced].find((id) => id && large(id)) ?? null;
+  const onTo = (at, more = {}) => { const next = nextGoal() ?? company(); if (next) lookAt(at, `thing:${next}`, more); else ahead(at, more); };
   const note = (a, from, to, more = {}) => { out.does.push({ id: a.id, what: a.what, from: round(from), to: round(to), ...(a.added && { added: true }), ...more }); end = Math.max(end, to); };
+  const spoken = (a, at) => { out.says ??= round(at); note(a, at, at + (a.seconds ?? 1.5)); };
+  // How long something is held tipped, and what is said while it runs, from at on.
+  const heldFor = (a) => Math.max(a.seconds ?? 1.1, state.words?.seconds ? state.words.seconds + 0.4 : 0);
+  const saidWhile = (at) => { if (state.words) spoken(state.words, at + 0.5); state.words = null; };
+  const LONG_RUN = 2.2; // seconds that something has to run, so that there is time to look up from it
   const change = (id, more) => { out.changes[id] = { ...out.changes[id], ...more }; };
   const keysOf = (id) => [...(out.changes[id]?.keys ?? things.get(id).keys)];
   // Since when its engine runs. sound: true says that it did so already before this scene. Then it isn't turned on a second time.
@@ -467,7 +479,7 @@ export function tell(plan) {
     const from = t;
     const lifts = from + TAKE.out - 0.25; // it comes while the other hand goes
     const tips = lifts + TIMES.lifted;
-    const ends = lifts + TIMES.tipped + (a.seconds ?? 1.1);
+    const ends = lifts + TIMES.tipped + heldFor(a);
     const back = ends + 0.55;
     const run = { from: thing, down, at: round(tips + 0.55 * (TIMES.tipped - TIMES.lifted)), to: round(ends + 0.16) };
     (out.caps ??= []).push({ thing: a.to, hand: free, off: round(from), on: round(back), run, ...Object.fromEntries(Object.entries(cap).map(([key, v]) => [key, v.map((n) => Math.round(n * 1e4) / 1e4)])) });
@@ -475,15 +487,18 @@ export function tell(plan) {
       { at: round(lifts), over: TIMES.lifted, to: V(to), turn: hand === 'right' ? -90 : 90, easy: 1, along: 1, faces }, { at: round(tips), over: round(TIMES.tipped - TIMES.lifted), to: V(to), tilt: down * TIPPED },
       { at: round(ends), over: 0.55, to: V(to), tilt: 0 }, { at: round(ends + 0.3), over: TIMES.hang, to: 'hang', turn: 0, easy: 0, along: 0 },
     );
-    // The eyes are on the cap, then between what the other hand brings and the opening, and on the cap again.
+    // The eyes are on the cap, then between what the other hand brings and the opening, and on the cap again. While it runs for a while they go up to
+    // whoever is there, and come back before the can is tipped back.
     const eyesOn = (at, aside) => lookAt(at, V(cap.at.map((v, i) => v + 0.05 * cap.up[i] - aside * size * down * cap.right[i])));
     eyesOn(from - 0.1, 0);
     eyesOn(lifts + 0.15, 0.12);
+    if (run.to - run.at > LONG_RUN) { lookAt(run.at + 0.55, `thing:${a.to}`); eyesOn(ends - 0.15, 0.06); }
     eyesOn(back - 0.2, 0);
+    saidWhile(run.at);
     out.back.push({ at: round(from + 0.02), ...bend, over: 1.05 }, { at: round(back + BACK.tight), crouch: 0, lean: 0, over: 1.1 });
     const heard = (at, name, loud, by = a.to) => out.sounds.push({ t: round(at), name, who: by, loud });
     heard(from + TAKE.loose - 0.02, 'cap-off', 0.4);
-    heard(tips + 0.3, 'nozzle-in', 0.22);
+    heard(tips - 0.1, 'nozzle-in', 0.22); // it gets there with the first knock, and is loudest when it begins to run
     out.sounds.push(...soundsWith(things.get(thing), assetOf(thing), 'pour', run.at, run.to).filter((x) => x.name === 'pour'));
     heard(ends + 0.12, 'nozzle-out', 0.25);
     heard(back + BACK.tight - 0.06, 'cap-on', 0.4);
@@ -581,8 +596,7 @@ export function tell(plan) {
       state.hands[hand] = a.thing;
       if (state.moved[a.thing]?.by) { const { by, since, ...moved } = state.moved[a.thing]; state.moved[a.thing] = moved; } // taken back
       out.sounds.push(...soundsWith(things.get(a.thing), assetOf(a.thing), 'take', grab));
-      const next = nextGoal();
-      if (next) lookAt(grab + 0.6, `thing:${next}`); else ahead(grab + 0.6);
+      onTo(grab + 0.6);
       note(a, from, from + TIMES.take, { hand });
       t = from + TIMES.take - 0.3;
     },
@@ -661,16 +675,17 @@ export function tell(plan) {
       const { to } = upTo(p, hand, OVER * size, 0.1 + (hold.flat ? 0 : Math.min(...[0, 90].map((a_) => widthOf(assetOf(thing), hold.tall, a_))) / 2));
       const from = t;
       const tips = from + TIMES.lifted;
-      const ends = from + TIMES.tipped + (a.seconds ?? 1.1);
+      const ends = from + TIMES.tipped + heldFor(a);
       const own = hand === 'right' ? 1 : -1;
       const down = { right: 1, left: -1 }[a.way] ?? own;
       hold.acts.push({ at: round(from), over: TIMES.lifted, to: V(to), turn: -90 * own }, { at: round(tips), over: round(TIMES.tipped - TIMES.lifted), to: V(to), tilt: down * TIPPED }, { at: round(ends), over: 0.55, to: V(to), tilt: 0 }, { at: round(ends + 0.3), over: TIMES.hang, to: 'hang', turn: 0 });
-      // One looks at where it runs out.
+      // One looks at where it runs out, and while it runs for a while at whoever is there.
       lookAt(from, V([to[0] + Math.cos(state.facing) * 0.12 * down, to[1] - 0.3 * hold.grip.above, to[2] + Math.sin(state.facing) * 0.12 * down]));
       const bend = bendFor(to, state.at, state.facing, hand, size);
       out.back.push({ at: round(from), ...bend, lean: Math.max(6, bend.lean), over: 1.1 }, { at: round(ends + 0.3), crouch: 0, lean: 0, over: 1 });
       out.sounds.push(...soundsWith(things.get(thing), assetOf(thing), 'pour', tips + 0.3, ends + 0.2));
-      lookAt(ends + 0.25, `thing:${a.to}`);
+      lookAt(ends + 0.2 - tips - 0.3 > LONG_RUN ? tips + 0.85 : ends + 0.25, `thing:${a.to}`);
+      saidWhile(tips + 0.3);
       note(a, from, ends + 0.3 + TIMES.hang, { hand });
       t = ends; // what happens because of it can already begin
     },
@@ -700,8 +715,7 @@ export function tell(plan) {
       state.moved[thing] = at;
       out.back.push({ at: round(from + 0.3), ...bendFor(handle, state.at, state.facing, hand, size), over: 1.05 }, { at: round(laid + 0.15), crouch: 0, lean: 0, over: 1.1 });
       out.sounds.push(...soundsWith(things.get(thing), assetOf(thing), 'put', laid));
-      const next = nextGoal();
-      if (next) lookAt(laid + 0.6, `thing:${next}`); else ahead(laid + 0.6);
+      onTo(laid + 0.6);
       note(a, from, from + TIMES.put, { hand });
       t = from + TIMES.put - 0.3;
     },
@@ -753,15 +767,19 @@ export function tell(plan) {
       // First to the handle, then to where the foot goes, and then to what one gets out for.
       lookAt(from, V(leverAt(ride)));
       lookAt(from + 1.55 * k, V([at[0], 0, at[1] - 0.7 * size]), { over: 0.9 * k });
-      const next = nextGoal();
-      const up = from + 3.25 * k;
-      if (next) lookAt(up, `thing:${next}`, { over: 1.2 * k }); else ahead(up, { over: 1.2 * k });
+      onTo(from + 3.25 * k, { over: 1.2 * k });
       note(a, from, from + LONG * k);
       t = from + (LONG - 0.3) * k;
       return undefined;
     },
     wait(a) { const long = a.seconds ?? 1; note(a, t, t + long); t += long; },
-    say(a) { out.says ??= round(t); const long = a.seconds ?? 1.5; note(a, t, t + long); if (a.wait !== false) t += long; },
+    say(a) {
+      // Words for the moment in which something is filled up wait until it runs, and it runs as long as they last.
+      if (a.runs && queue[0]?.what === 'pour') { state.words = a; return; }
+      const long = a.seconds ?? 1.5;
+      spoken(a, t);
+      if (a.wait !== false && !a.runs) t += long;
+    },
     // ---------- What the things do ----------
     starts(a) {
       if (missing(a.thing)) return say(a, 'What should start is not in the scene any more.');
@@ -842,6 +860,7 @@ export function tell(plan) {
     DO[a.what]?.(a);
     t = Math.max(t, over);
   }
+  if (state.words) spoken(state.words, t); // nothing was filled up after all
   delete out.gone;
   out.ends = { has: Object.fromEntries(Object.entries(state.hands).filter(([, v]) => v)), moved: state.moved };
   // What was put down or handed over stays where it is now. In the hand it is wherever the hand is, see youOf.

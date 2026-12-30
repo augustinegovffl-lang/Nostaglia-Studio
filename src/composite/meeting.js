@@ -14,6 +14,8 @@ import { bringAsset, bringPlace, createComposite, usualAsset } from './film.js';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const LONG = 3.4; // metres that an ordinary small car with an open top is long
 const CAN = 0.42; // metres that a fuel can is tall, with its handle
+// Somebody looks out of the window of their car, for four seconds. After a moment they say something, if there are any words in this scene.
+const LOOKS_OUT = [{ id: 'first', what: 'wait', seconds: 1.9 }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
 
 // How tall the whole picture is when the vehicle in it is so long. asset: as it is in the kit.
 export function tallFor(asset, long) {
@@ -47,9 +49,10 @@ async function fillIn(project, { vehicle, fuel, place }) {
   const things = [{ ...first, tall: tallFor(car.asset, LONG), keys: [{ t: 0, ...there }], ignores: true, ...(slope && { slope }) }];
   // It stands beside the road from the first moment, outside of what is seen out of the window, so later nothing has to appear.
   if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), tall: CAN, keys: [{ t: 0, ...spots.fuel }] });
-  const opening = cleanScene({ ...scene, things, camera: { kind: 'you' }, you: { does: [{ id: 'first', what: 'wait', seconds: 4 }], car: { side: 'right' } } });
-  opening.seconds = Math.ceil(planOf(project, opening).you.seconds * 10) / 10;
-  project.scenes = sanitizeScenes([{ title: 'The opening', composite: opening }]);
+  const opening = cleanScene({ ...scene, things, camera: { kind: 'you' }, you: { does: LOOKS_OUT, car: { side: 'right' } } });
+  const { seconds, says } = planOf(project, opening).you;
+  opening.seconds = Math.ceil(seconds * 10) / 10;
+  project.scenes = sanitizeScenes([{ title: 'The opening', composite: opening, sayAt: Math.round((says + 0.1) * 100) / 100 }]);
   project.direction = { id: 'stranded', driver: car.asset.joined ? car.asset.id : null, vehicle: car.asset.id, fuel: can?.asset.id ?? null };
   return saveProject(project);
 }

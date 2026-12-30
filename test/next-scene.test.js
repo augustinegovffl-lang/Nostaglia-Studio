@@ -44,7 +44,7 @@ test('one after the other all scenes of the story are there, each with only what
   const names = [];
   for (let next = whatIsNext(project); next; next = whatIsNext(project)) { names.push(next.name); assert.equal(next.n, project.scenes.length + 1); assert.equal(add(project).title, next.name); }
   assert.deepEqual(names, ['Getting out', 'Walking over', 'The can', 'Filling it up', 'The engine', 'It drives away']);
-  assert.deepEqual(whats(project).slice(1), [['out'], ['walk'], ['look', 'take'], ['pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
+  assert.deepEqual(whats(project).slice(1), [['out'], ['say', 'walk'], ['look', 'say', 'take'], ['say', 'pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
   assert.equal(nextOfStory(project), null, 'and then there is nothing left to add');
   assert.deepEqual(plansOf(project).flatMap((p) => p.you.problems), []);
   // Nobody stands around: a scene is over as soon as everything in it has happened. And it gets dark only at the very end.
@@ -97,6 +97,24 @@ test('the engine is turned on once and runs until it is out of sight, the glance
   assert.ok(rover.drive.from < 0.3 && thingAt(rover, 2).way > 0.5, 'nobody waits for it');
 });
 
+test('what the viewer says has its place in three of these scenes, takes no time without words, and makes the can run for longer', () => {
+  const project = whole(opening());
+  const plans = plansOf(project);
+  assert.deepEqual(plans.map((p) => p.you.says !== undefined), [false, false, true, true, true, false, false], 'nobody says anything any more once the engine runs');
+  for (const [i, s] of project.scenes.entries()) if (plans[i].you.says !== undefined) assert.ok(Math.abs(s.sayAt - plans[i].you.says - 0.1) < 0.011, `scene ${i + 1} knows when they begin`);
+  const pours = plans[4].you.caps[0].run;
+  const up = plans[4].you.looks.find((l) => l.to === 'thing:t1' && l.at > pours.at && l.at < pours.to);
+  assert.ok(up, 'while it runs one looks at whoever sits there');
+  assert.ok(plans[4].you.says > pours.at && plans[4].you.says < up.at + 0.1);
+  // As the page does it: the step gets as long as the words, and the scene as long as its plan.
+  const spoken = structuredClone(project.scenes[4].composite);
+  spoken.you.does[0].seconds = 3.4;
+  const long = planOf(project, spoken).you;
+  assert.ok(long.seconds > project.scenes[4].composite.seconds + 0.8 && long.caps[0].run.to > long.says + 3.4);
+  // The scenes stay as short as they are when somebody changes something in them.
+  for (const [i, s] of project.scenes.entries()) if (i) assert.ok(Math.abs(plans[i].you.seconds - s.composite.seconds) < 0.051, `scene ${i + 1}`);
+});
+
 test('all rules of the direction are kept, only its length is told', () => {
   const project = whole(opening());
   const rules = Object.fromEntries(checkDirection(project).rules.map((r) => [r.id, r]));
@@ -131,7 +149,7 @@ test('when an earlier scene was changed, the next one goes on from there again, 
   assert.deepEqual(torn(), []);
   const at = (i, id) => project.scenes[i].composite.things.find((t) => t.id === id);
   // The viewer stops earlier while they walk over. Whatever comes after it begins at the old spot still.
-  project.scenes[2].composite.you.does[0].near += 0.8;
+  project.scenes[2].composite.you.does[1].near += 0.8;
   assert.deepEqual(torn(), [4]);
   const [was, does] = [structuredClone(project.scenes[3].composite), structuredClone(project.scenes[3].composite.you.does)];
   project.scenes[3].composite = goOnAgain(project, 3);
@@ -142,7 +160,7 @@ test('when an earlier scene was changed, the next one goes on from there again, 
   for (let i = 4; i < project.scenes.length; i += 1) if (!goesOn(project, i)) project.scenes[i].composite = goOnAgain(project, i);
   assert.deepEqual(torn(), []);
   assert.deepEqual(plansOf(project).flatMap((p) => p.you.problems), []);
-  assert.deepEqual(whats(project).slice(1), [['out'], ['walk'], ['look', 'take'], ['pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
+  assert.deepEqual(whats(project).slice(1), [['out'], ['say', 'walk'], ['look', 'say', 'take'], ['say', 'pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
   assert.deepEqual(project.scenes.map((s) => s.composite.fade?.out ?? 0), [0, 0, 0, 0, 0, 0, 2]);
   // Somebody makes the vehicle larger in the second scene. In the third it is as large then, and nobody is lost who came in only there.
   at(1, 't1').tall = 2.4;
