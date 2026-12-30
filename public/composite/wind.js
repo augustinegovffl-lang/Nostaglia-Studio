@@ -90,13 +90,10 @@ export function leavesOf(small, line, kinds = null) {
 // The row in which the horizon of a picture from another spot lies, in parts of its height.
 export const horizonOf = ({ pitch = 0, fov }) => 0.5 + Math.tan((pitch * Math.PI) / 180) / (2 * Math.tan((fov * Math.PI) / 360));
 
-// Where the grass at a spot of the ground has come from. The place itself uses it, and also whatever stands in it, because blades in front of feet and wheels
-// have to swing like the ones beside them. It depends on the time since the film began and on nothing else, so it is the same every time a scene is drawn, it
-// blows on from one scene to the next, and at the first moment of a film every blade is where it was painted.
-export const BLOWN = `
-  uniform sampler2D leaf; // how much the wind moves each point of the background
+// The gusts themselves, the same ones for the grass and for what stands in it, see stands.js.
+export const GUSTS = `
   uniform vec2 wind; // how strong it is, and for how many seconds it has been blowing
-  uniform vec4 windLens; // how the background was seen: how wide and how high it is at one metre, where its horizon is, and how high the eyes were
+  const vec2 windAlong = vec2(.965, .262), windAcross = vec2(-.262, .965); // to the right and ahead
   float blowDice(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float blowCloud(vec2 p) {
     vec2 i = floor(p), f = fract(p), k = f * f * (3. - 2. * f);
@@ -104,10 +101,17 @@ export const BLOWN = `
   }
   // It blows from the left, and a little away from the viewer: broad fronts, and smaller ones in them. q: a spot along the wind and across.
   float blowGust(vec2 q, float t) { return clamp(.5 + .46 * blowCloud(vec2((q.x - 2.3 * t) / 4.6, q.y / 7.5)) + .26 * blowCloud(vec2((q.x - 3. * t) / 1.9 + 5.3, q.y / 2.7 - 1.7)), 0., 1.); }
+`;
+// Where the grass at a spot of the ground has come from. The place itself uses it, and also whatever stands in it, because blades in front of feet and wheels
+// have to swing like the ones beside them. It depends on the time since the film began and on nothing else, so it is the same every time a scene is drawn, it
+// blows on from one scene to the next, and at the first moment of a film every blade is where it was painted.
+export const BLOWN = `
+  uniform sampler2D leaf; // how much the wind moves each point of the background
+  uniform vec4 windLens; // how the background was seen: how wide and how high it is at one metre, where its horizon is, and how high the eyes were
+  ${GUSTS}
   // g: a spot of the ground in metres, to the right and ahead. much: from leaf. light: how many times as bright it is right now.
   vec2 blown(vec2 g, float much, out float light) {
-    const vec2 D = vec2(.965, .262), E = vec2(-.262, .965);
-    vec2 q = vec2(dot(g, D), dot(g, E));
+    vec2 q = vec2(dot(g, windAlong), dot(g, windAcross));
     vec2 gust = vec2(blowGust(q, wind.y), blowGust(q, 0.));
     // Every tuft swings a little earlier or later than the one beside it, and never so much that a blade between them is torn. Upright blades cover much more of the ground when they are far away, and must not swing in several pieces.
     vec2 tuft = vec2(g.x * 1.4, 3.9 * log(1. + max(0., g.y + .6) * .55));
@@ -115,7 +119,7 @@ export const BLOWN = `
     vec2 swing = .62 * sin(6.2831853 * (vec2(.72 * wind.y, 0.) + own)) + .3 * sin(6.2831853 * (vec2(1.37 * wind.y, 0.) + 1.6 * own + .37));
     vec2 lean = gust * (.75 + .5 * swing) + .22 * swing;
     light = (1. + .2 * wind.x * much * (gust.x - .5)) / (1. + .2 * wind.x * much * (gust.y - .5));
-    return .032 * wind.x * much * (D * (lean.x - lean.y) + E * .16 * (swing.x - swing.y));
+    return .032 * wind.x * much * (windAlong * (lean.x - lean.y) + windAcross * .16 * (swing.x - swing.y));
   }
   // The same for a point of the background. part: which part of it is on the screen.
   vec2 blownUv(vec2 uv, vec4 part) {

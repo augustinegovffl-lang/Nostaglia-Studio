@@ -478,7 +478,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   let masks = { key: '[]', stack: null };
   let bare = null; // the picture for the last of them, once something drives
   const dust = new Map(); // of everybody who drives
-  const stands = standsIn(scene, { load: loadPicture, texture: textureOf, colour: COLOUR }); // what stands at the place, see stands.js
+  const stands = standsIn(scene, { load: loadPicture, texture: textureOf, colour: COLOUR, wind: own.wind }); // what stands at the place, see stands.js
   const flat = new THREE.PlaneGeometry(1, 1);
   flat.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
   flat.setIndex([0, 2, 1, 1, 2, 3]);
