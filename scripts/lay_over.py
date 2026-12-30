@@ -32,6 +32,7 @@ FEW = 0.05
 HOLD = np.array([12.0, 12.0, 3.0, 3.0])  # how much the way of the picture before counts, in the same measure as the lines of a picture. Good ones have hundreds of it
 ENOUGH = 4.0  # in the same measure: with so much around it, the way of a file is known half
 FAR = 0.06  # parts of the width: nothing that follows a drawing is ever so far away from it
+EACH = np.triu_indices(4)
 
 
 def size_of(ffmpeg, file):
@@ -87,15 +88,19 @@ def fit(x, y, dx, dy, m, before, hold):
     """How something around (0, 0) has moved, as (a, b, u, v): each point by (a x - b y + u, b x + a y + v). m: how much every point can tell, in which
     direction. hold: how strongly it is held to what is known before."""
     zero, one = np.zeros_like(x), np.ones_like(x)
-    rows = np.stack([np.stack([x, -y, one, zero], 1), np.stack([y, x, zero, one], 1)], 1)
-    d = np.stack([dx, dy], 1)
-    M = np.stack([np.stack([m[0], m[1]], 1), np.stack([m[1], m[2]], 1)], 1)
+    right, down = [x, -y, one, zero], [y, x, zero, one]
+    # What every point adds to the four equations. Only how much it is trusted changes from one round to the next.
+    adds = [m[0] * p * q + m[1] * (p * s + r * q) + m[2] * r * s for i, (p, r) in enumerate(zip(right, down)) for q, s in zip(right[i:], down[i:])]
+    adds = np.stack(adds + [(m[0] * dx + m[1] * dy) * p + (m[1] * dx + m[2] * dy) * r for p, r in zip(right, down)])
+    size = np.maximum(1e-9, (m[0] + m[2]) / 2)
     trust, got = np.ones(len(x)), before
     for _ in range(8):
-        w = M * trust[:, None, None]
-        got = np.linalg.solve(np.einsum("nki,nkl,nlj->ij", rows, w, rows) + np.diag(hold), np.einsum("nki,nkl,nl->i", rows, w, d) + hold * before)
-        off = np.einsum("nki,i->nk", rows, got) - d
-        far = np.sqrt(np.maximum(0, np.einsum("nk,nkl,nl->n", off, M, off)) / np.maximum(1e-9, (m[0] + m[2]) / 2))
+        sums = adds @ trust
+        both = np.zeros((4, 4))
+        both[EACH] = both.T[EACH] = sums[:10]
+        got = np.linalg.solve(both + np.diag(hold), sums[10:] + hold * before)
+        off = got[0] * x - got[1] * y + got[2] - dx, got[1] * x + got[0] * y + got[3] - dy
+        far = np.sqrt(np.maximum(0, m[0] * off[0] ** 2 + 2 * m[1] * off[0] * off[1] + m[2] * off[1] ** 2) / size)
         trust = 1 / (1 + (far / max(0.3, 1.5 * float(np.median(far)))) ** 2) ** 2
     return got
 
