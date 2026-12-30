@@ -127,7 +127,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
         failed: () => [button('Try it again', act(`/jobs/${n.job}`, { what: 'go-on' }), look), button('Leave it', act(`/jobs/${n.job}`, { what: 'stop' }), { class: 'quiet' })],
         stuck: () => [button('Look at it', () => go(n.project), look)],
         judge: () => [button('Watch it', () => reportOf(n.project, true), look)],
-        answer: () => [],
+        answer: () => (n.project ? [button('See them side by side', () => go(n.project), look)] : []),
       }[n.what]();
     };
     const asks = first.what === 'answer' && asking.find((j) => j.id === first.job);

@@ -2,6 +2,7 @@
 // thing in it is changed. What stays the same is not made again. The video that it was copied from is never touched.
 import fs from 'node:fs';
 import path from 'node:path';
+import { allHaveYes } from '../approval/look.js';
 import { currentClip, currentPicture, chooseVersion, mediaDir } from '../media.js';
 import * as store from '../storage.js';
 import { isComposite } from '../storyboard.js';
@@ -27,6 +28,8 @@ export function copyOf(base, { title, change = {}, lab = null, from = 'lab' }) {
     if (file && now(copy, copy.scenes[i])?.file !== file) chooseVersion(copy, copy.scenes[i], kind, file);
   }
   applyChange(copy, change);
+  // Somebody has seen it beside their originals and said yes, so nobody asks them once more for every version. See src/approval/look.js.
+  if (isComposite(base.options)) copy.approval = { ...copy.approval, base: allHaveYes(base) };
   // The files that a scene of somebody's own is put together from.
   if (isComposite(copy.options)) copyFolder(path.join(store.projectDir(base.id), 'kit'), path.join(store.projectDir(id), 'kit'));
   return store.saveProject(copy);

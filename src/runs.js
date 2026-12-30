@@ -58,6 +58,7 @@ import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly, spreadLines, wordsFromLetters } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
+import { askAgain, currentLook, drawLook, hasYes, keepLook } from './approval/look.js';
 import { isScenes, placeAsSet, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
 import { readDirection, reactionAt } from '../public/scene-words.js';
@@ -171,7 +172,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (kind === 'meeting') checkMeeting(project, sceneId);
   if (kind === 'look' && !leftToSee(project, { pictures: only === true }).size) throw Object.assign(new Error(canLook() || canMeasure() ? 'The app has looked at every scene already.' : 'The free writer is not on this Mac, and its eyes are what looks at the scenes.'), { status: 409 });
   if (isComposite(project.options)) {
-    if (!['video', 'preview', 'clip', 'join', 'voice', 'fix', 'layers'].includes(kind)) throw Object.assign(new Error('Nothing in this video is painted or written by the app, so there is nothing to make again. Change it in the scene itself.'), { status: 409 });
+    if (!['pictures', 'video', 'preview', 'clip', 'join', 'voice', 'fix', 'layers'].includes(kind)) throw Object.assign(new Error('Nothing in this video is painted or written by the app, so there is nothing to make again. Change it in the scene itself.'), { status: 409 });
     for (const s of project.scenes.filter((x) => !['clip', 'layers'].includes(kind) || x.id === sceneId)) { const why = whyNotHere(project, s); if (why) throw Object.assign(new Error(project.scenes.length > 1 ? `Scene ${project.scenes.indexOf(s) + 1}: ${why}` : why), { status: 409 }); }
   } else if (kind === 'layers') throw Object.assign(new Error('This video has no separate layers.'), { status: 409 });
   if (kind === 'fix' && !toFix(project).length) throw Object.assign(new Error('Nothing is noted in the review yet.'), { status: 409 });
@@ -1996,8 +1997,9 @@ async function makeComposite(run) {
   // Look again after every scene, so what somebody moves in the page along the way is picked up.
   while (run.kind !== 'join') {
     letBy(run);
-    const project = change(run, () => {});
-    const todo = project.scenes.filter((s) => (only ? s.id === only && !run.done : !currentClip(project, s)));
+    const project = change(run, (p) => { delete p.waiting; });
+    const todo = project.scenes.filter((s) => (only ? s.id === only && !run.done : run.kind === 'pictures' || !currentClip(project, s)));
+    if (await asksFirst(run, todo) || run.kind === 'pictures') return;
     run.total = run.done + todo.length;
     const left = todo.reduce((n, s) => n + secondsOf(s), 0) * usual('composite');
     Object.assign(run, { secondsLeft: Number.isFinite(left) ? left : null, estimatedAt: Date.now() });
@@ -2009,6 +2011,27 @@ async function makeComposite(run) {
   await speak(run);
   await join(run);
   change(run, dropUnusedKit);
+}
+// Nothing of it is filmed before somebody has seen the first picture beside their own files, and said yes, see src/approval/look.js. Gives true when
+// the work waits for that.
+async function asksFirst(run, scenes) {
+  const ids = scenes.map((s) => s.id);
+  let waits = false;
+  for (const id of ids) {
+    const look = () => { const project = store.getProject(run.projectId); return { project, scene: project?.scenes.find((s) => s.id === id) }; };
+    if (!look().scene || hasYes(...Object.values(look()))) continue;
+    check(run)();
+    await alongItsFilm(run, id);
+    const { project, scene } = look();
+    if (!scene || hasYes(project, scene)) continue;
+    waits = true;
+    run.workingOn = { sceneId: id, what: 'picture' };
+    run.step = ids.length > 1 ? `Drawing the first picture of scene ${position(project, id) + 1}, to show it to you` : 'Drawing the first picture, to show it to you';
+    if (currentLook(project, scene)) change(run, (p) => { askAgain(p, id); });
+    else { const drawn = await drawLook(project, scene, { check: check(run) }); change(run, (p) => { keepLook(p, id, drawn); }); }
+  }
+  if (waits) change(run, (p) => { p.waiting = { kind: run.kind, ...(run.sceneId && { sceneId: run.sceneId }), tries: run.tries, for: 'yes' }; });
+  return waits;
 }
 async function composeScene(run, sceneId) {
   const file = `clip-${shortId(sceneId)}-${Date.now()}.mp4`;
@@ -2057,6 +2080,7 @@ async function alongItsFilm(run, sceneId) {
 }
 // Two films of one scene that fit onto each other exactly: everybody alone, with transparency, and the background alone.
 async function makeLayers(run) {
+  if (await asksFirst(run, [{ id: run.sceneId }])) return;
   const project = store.getProject(run.projectId);
   const scene = project.scenes[position(project, run.sceneId)];
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');

@@ -27,6 +27,7 @@ import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
 import { reviewPanel, whatIsOdd } from './review-page.js';
 import { composerPage } from './composer-page.js';
+import { asksPanel } from './approval-page.js';
 import { meetingWindow } from './meet-window.js';
 import { shelfWindow } from './shelf-page.js';
 
@@ -812,8 +813,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
-  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
+  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -939,6 +940,7 @@ function refresh() {
   showSpeaker(busy);
   $('#pitch').closest('label').hidden = actsByItself(project.options.voice);
   if (project.options.kind === 'nostalgia') references.refresh(busy);
+  asks.refresh(busy);
   meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
@@ -965,7 +967,7 @@ function foldRest() {
   const own = !!project.oneTake || !!project.meeting?.on || isComposite();
   rest.classList.toggle('card', own);
   rest.classList.toggle('begins', !!project.inOneTake && !own);
-  if (!own) { rest.open = true; folded = null; } else if (project.toApprove?.length || project.waiting) rest.open = true;
+  if (!own) { rest.open = true; folded = null; } else if (project.toApprove?.length || (project.waiting && project.waiting.for !== 'yes')) rest.open = true;
   else if (folded !== project.id) { rest.open = false; folded = project.id; }
 }
 
@@ -1267,6 +1269,8 @@ function showChecked() {
   const said = [counts.kept && `you kept ${counts.kept}`, counts.wrong && `${counts.wrong} ${counts.wrong === 1 ? 'needs' : 'need'} fixing`, counts.again && `${counts.again} ${counts.again === 1 ? 'was' : 'were'} made again and can be compared`].filter(Boolean).join(', ');
   checked.textContent = `${said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.'} ${whatIsOdd(project.review)}`.trim();
 }
+// What the app may only go on with after somebody has seen it beside their own pictures.
+const asks = asksPanel($('#asks'), { project: () => project, api, base, safely, take, flush: () => flushSave(), refreshStatus, refresh: () => refresh() });
 const meeting = meetingPanel($('#meeting'), {
   project: () => project, run: () => myRun(), fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
   spoken: () => ({ connected: !!spoken?.ready && !spoken.onlyHere }),

@@ -41,3 +41,14 @@ export async function madeAll(...modes) {
   all.forEach(saveProject);
   return all.map((p) => p.id);
 }
+
+// Says yes to everything that waits for it in a video, as somebody does on its page after they have seen it beside their originals. Gives how many there were.
+export async function sayYes(id) {
+  const { getProject, saveProject } = await import('../src/storage.js');
+  const { answerAsk, asksOf } = await import('../src/approval/index.js');
+  const project = getProject(id);
+  const open = asksOf(project);
+  for (const ask of open) answerAsk(project, ask.id, { answer: 'yes' });
+  if (open.length) saveProject(project);
+  return open.length;
+}

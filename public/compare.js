@@ -11,7 +11,7 @@ export function compare(items, at = 0) {
       el('div', { class: 'between' }, [el('h2', { textContent: title }), el('button', { type: 'button', class: 'quiet', textContent: 'Close', onclick: close })]),
       el('div', { class: 'beside' }, [
         el('figure', {}, [picture ? el('img', { src: picture, alt: title }) : el('div', { class: 'blank', textContent: 'No picture yet' }), el('figcaption', { textContent: 'Made by the app' })]),
-        el('div', { class: 'originals' }, refs.length ? refs.map((r) => el('figure', {}, [el('img', { src: r.url, alt: r.name }), el('figcaption', { textContent: `${r.name} (${r.by === 'you' ? 'your picture' : 'made by the app'})` })])) : [el('p', { class: 'hint', textContent: 'There is no picture of yours to compare this with.' })]),
+        el('div', { class: 'originals' }, refs.length ? refs.map((r) => el('figure', {}, [el('img', { src: r.url, alt: r.name }), el('figcaption', { textContent: `${r.name} (${{ you: 'your picture', ai: 'painted by an AI' }[r.by] ?? 'made by the app'})` })])) : [el('p', { class: 'hint', textContent: 'There is no picture of yours to compare this with.' })]),
       ]),
       ...checks.map((c) => el('p', { class: c.level === 'warn' ? 'warn' : 'hint', textContent: c.text })),
       ...(items.length > 1 ? [el('div', { class: 'row' }, [

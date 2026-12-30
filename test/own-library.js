@@ -41,6 +41,16 @@ export async function ownLibrary(t, answer = {}) {
   // Waits until a piece of work is over, or asks something. Gives the row of the database.
   const STILL = ['done', 'failed', 'stopped', 'paused', 'asking'];
   const over = async (id) => { for (;;) { const job = one('SELECT * FROM jobs WHERE id = ?', id); if (STILL.includes(job.state)) { await quiet(); return job; } await new Promise((r) => { setTimeout(r, 20); }); } };
+  // The same, and whenever it shows somebody's own pictures beside what came out of them, they say yes on the page of the video. Gives the row, and in
+  // seen how many of them there were.
+  async function agreed(id, seen = []) {
+    for (;;) {
+      const job = await over(id);
+      const { asks = [] } = job.state === 'asking' && job.project ? await ok('GET', `/api/projects/${job.project}`) : {};
+      if (!asks.length) return Object.assign(job, { seen });
+      for (const ask of asks) { seen.push(ask.id); await ok('POST', `/api/projects/${job.project}/approval/${ask.id}`, { answer: 'yes' }); }
+    }
+  }
 
   const pointsOf = (w, h, point) => { const pixels = Buffer.alloc(w * h * 4); for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels.set(point(x, y), (y * w + x) * 4); return pixels; };
   function painted(name, w, h, point) {
@@ -104,5 +114,5 @@ export async function ownLibrary(t, answer = {}) {
   };
   // Two pictures that show how somebody looks, which the picture model needs. Nothing is in them but a colour.
   const pictures = async (id) => { for (const c of [[200, 80, 60, 255], [190, 90, 70, 255]]) await ok('POST', `/api/library/${id}/pictures`, fs.readFileSync(painted('look.png', 400, 600, () => c)), 'image/png'); };
-  return { dir, tools, comfy, call, ok, over, painted, bring, pictures, add: async (...names) => { const ids = {}; for (const name of names) ids[name] = await makes[name](); return ids; } };
+  return { dir, base, tools, comfy, call, ok, over, agreed, painted, bring, pictures, add: async (...names) => { const ids = {}; for (const name of names) ids[name] = await makes[name](); return ids; } };
 }
