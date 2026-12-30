@@ -3,7 +3,7 @@
 //
 // Every find: { kind, who, at, times, bad, text }. at: the second of the clip in which it begins. times: for how many looked-at moments.
 // bad: from 0 to 1.
-import { clamp, highAt, seenAt, toPicture, toPictureFrom } from './moves.js';
+import { clamp, highAt, RAD, seenAt, toPicture, toPictureFrom } from './moves.js';
 import { widthOf } from './plan.js';
 import { cornersOf } from './seat.js';
 import { narrowAt } from './seen.js';
@@ -80,7 +80,9 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
         }
       }
       // Nobody can stand where the viewer is, and what comes along there goes through them.
-      if ((mine || along) && !a.held && !a.by && Math.abs(a.side - eyes.x) < wide / 2 + 0.12 && Math.abs(a.far - eyes.z) < (asset?.kind === 'model' ? widthOf(asset, a.tall, (thing.look?.facing ?? 0) + 90) / 2 : 0) + 0.2 && a.above < plan.view.eye + eyes.y && a.above + a.tall > 0.6) note('through you', who, t, 0.8, old && Math.hypot(a.side - old.side, a.far - old.far) > 0.02 ? `${who} goes right through you there. Give it a way beside you.` : `${who} stands right in your way there, and you go through it. Put it beside your way.`);
+      const depth = (asset?.kind === 'model' ? 0 : thing.yaw ?? 0) * RAD; // how far a flat picture is turned in depth
+      const [dx, dz] = [eyes.x - a.side, eyes.z - a.far];
+      if ((mine || along) && !a.held && !a.by && Math.abs(dx * Math.cos(depth) + dz * Math.sin(depth)) < wide / 2 + 0.12 && Math.abs(dz * Math.cos(depth) - dx * Math.sin(depth)) < (asset?.kind === 'model' ? widthOf(asset, a.tall, (thing.look?.facing ?? 0) + 90) / 2 : 0) + 0.2 && a.above < plan.view.eye + eyes.y && a.above + a.tall > 0.6) note('through you', who, t, 0.8, old && Math.hypot(a.side - old.side, a.far - old.far) > 0.02 ? `${who} goes right through you there. Give it a way beside you.` : `${who} stands right in your way there, and you go through it. Put it beside your way.`);
       if (a.above > LIMITS.hover && !a.goes && !a.given && !a.by && old && Math.abs(a.above - old.above) < 0.002 && thing.shadow !== false) note('floating', who, t, clamp(a.above), `${who} hangs ${Math.round(a.above * 100)} cm above the ground. Put it down, or leave it if that is what you want.`);
       if (a.above < -LIMITS.hover) note('sinking', who, t, clamp(-a.above), `${who} is ${Math.round(-a.above * 100)} cm in the ground.`);
       // How many points the file has for each point of the finished video.
@@ -89,12 +91,12 @@ export function checkPlan(plan, { aspect = 9 / 16, height = 1920 } = {}) {
         const needs = highAt(plan.view, a.tall, Math.max(0.35, mine || along ? Math.hypot(a.far - eyes.z, a.side - eyes.x) : a.far - eyes.z)) * height;
         if (has > 0 && needs / has > LIMITS.soft && needs > 60) note('soft', who, t, clamp((needs / has - 1) / 4), `The file of ${who} is ${Math.round(has)} points high and is shown ${Math.round(needs)} high here, so it gets soft. A larger file, or a spot further away, keeps it sharp.`);
       }
-      // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts.
+      // Two at one spot. A small thing right in front of a large one is no accident, so only what stands inside something counts, and what is in a hand doesn't stand.
       for (const b of here) if (b.thing.id > thing.id && hasIt(a) !== b.thing.id && hasIt(b) !== thing.id) {
         const near = Math.abs(a.far - b.far) < 0.12 * Math.min(a.tall, b.tall);
         const other = widthOf(b.asset, b.tall, b.thing.look?.facing);
         const overlap = Math.min(a.side + wide / 2, b.side + other / 2) - Math.max(a.side - wide / 2, b.side - other / 2);
-        if (near && overlap > 0.5 * Math.min(wide, other) && a.above < 0.5 * b.tall && b.above < 0.5 * a.tall) note('collision', `${who} and ${nameOf(b.thing)}`, t, 0.6, `${who} and ${nameOf(b.thing)} stand at the same spot, one inside the other.`);
+        if (near && !a.held && !b.held && overlap > 0.5 * Math.min(wide, other) && a.above < 0.5 * b.tall && b.above < 0.5 * a.tall) note('collision', `${who} and ${nameOf(b.thing)}`, t, 0.6, `${who} and ${nameOf(b.thing)} stand at the same spot, one inside the other.`);
       }
     }
     quiet = moves || !before ? 0 : quiet + EVERY;

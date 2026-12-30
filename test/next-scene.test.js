@@ -6,6 +6,7 @@ import { sandbox } from './helpers.js';
 
 sandbox();
 const { goesOn, goOnAgain, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+const { checkPlan } = await import('../public/composite/check.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { cornersAt } = await import('../public/composite/seen.js');
@@ -111,6 +112,31 @@ test('the viewer turns their head calmly, not half as fast as somebody can, and 
   const [then, now] = [planOf(project, { ...project.scenes[2].composite, seconds: walk.seconds - 0.15 }), walk].map((plan) => ({ turn: turns(plan, plan.seconds), ...eyesOf(plan, plan.seconds) }));
   assert.ok(then.turn < 8, `it still turns with ${then.turn} degrees in a second`);
   near(then.pitch, now.pitch, 0.6, 'where they look');
+});
+
+// Somebody puts their vehicle and their can wherever they like in the opening, and all scenes follow from there.
+test('wherever the vehicle and the can stand, the head never flies around, and nobody is warned of what isn\'t wrong', () => {
+  const places = [ // side and distance of both, how tall the vehicle is, and how far it is turned in depth
+    { rover: [-0.95, 6.16], can: [3.55, 5.71], tall: 2.36 }, // from the can to the vehicle it is far more than a quarter of a circle
+    { rover: [-1.34, 6.72], can: [3.98, 7.89], tall: 1.66 },
+    { rover: [1.39, 13.28], can: [2.74, 3.73], tall: 1.87, yaw: 5 },
+    { rover: [-2.05, 10.05], can: [2.54, 3.69], tall: 1.36, yaw: -12 }, // its cap is a little further away than its middle, and the viewer stands right before it
+  ];
+  for (const { rover, can, tall, yaw } of places) {
+    const project = opening();
+    const [own, brought] = project.scenes[0].composite.things;
+    Object.assign(own, { tall, ...(yaw && { yaw }), keys: [{ t: 0, side: rover[0], far: rover[1] }] });
+    brought.keys = [{ t: 0, side: can[0], far: can[1] }];
+    whole(project);
+    assert.equal(project.scenes.length, 7, `${rover}: all scenes are there`);
+    for (const [i, plan] of plansOf(project).entries()) {
+      let [fast, was] = [0, eyesOf(plan, 0)];
+      for (let t = 1 / 30; t <= plan.seconds; t += 1 / 30) { const e = eyesOf(plan, t); fast = Math.max(fast, 30 * Math.hypot(e.yaw - was.yaw, e.pitch - was.pitch)); was = e; }
+      assert.ok(fast < 130, `${rover}: in scene ${i + 1} the head turns with ${fast} degrees in a second`);
+      const wrong = checkPlan(plan).found.filter((f) => ['collision', 'through you', 'impossible', 'cut off'].includes(f.kind));
+      assert.deepEqual(wrong.map((f) => f.text), [], `${rover}: scene ${i + 1}`);
+    }
+  }
 });
 
 test('the can stands to the right where the viewer stops, and stays in their hand after they have picked it up', () => {
