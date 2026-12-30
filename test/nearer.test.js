@@ -1,0 +1,208 @@
+// A place that is painted once more from where the viewer comes to stand: that every painting lies where it belongs, that one goes over into the other, that
+// the first moment stays as it was, and that the app finds the spots by itself. The place is a plain pattern on the ground that this test draws itself.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { sandbox } from './helpers.js';
+
+const dir = sandbox();
+const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
+if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
+const { createServer } = await import('../server.js');
+const { drawnKey, stillAt } = await import('../src/composite/film.js');
+const { sameLight } = await import('../src/composite/same-light.js');
+const { getProject } = await import('../src/storage.js');
+const { toGroundFrom, turned } = await import('../public/composite/moves.js');
+const { lensOf, MOST_NEARER, spotsFor, turnOf, viewKey } = await import('../public/composite/nearer.js');
+const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+const FF = process.env.FFMPEG_PATH || 'ffmpeg';
+const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
+
+const VIEW = { horizon: 0.44, eye: 1.62, fov: 70 };
+const video = { id: 'near-test', kit: { hill: { id: 'hill', name: 'A hill', kind: 'picture', type: 'place', original: [{ file: 'hill.png' }], width: 1080, height: 1920 } } };
+const walk = (keys, more = {}) => cleanScene({ ...blankScene(), seconds: keys.at(-1)[0], background: { asset: 'hill', ...more }, view: VIEW, camera: { kind: 'own', keys: keys.map(([t, x, z, yaw = 0, pitch = 0]) => ({ t, x, y: 0, z, yaw, pitch, roll: 0 })) } });
+
+test('a picture from another spot looks the way its eyes were turned', () => {
+  for (const eyes of [{ yaw: 0, pitch: 0 }, { yaw: 30, pitch: -25 }, { yaw: -70, pitch: 12 }, { yaw: 140, pitch: -60 }]) {
+    const m = turnOf(eyes);
+    // A direction out of these eyes, turned into the world by the same rules as everything else in a scene, comes back as it was.
+    for (const ray of [[0, 0, -1], [0.3, 0.2, -1], [-0.4, -0.7, -1]]) {
+      const world = turned({ ...eyes, roll: 0 }, ray);
+      const back = [0, 3, 6].map((i) => m[i] * world[0] + m[i + 1] * world[1] + m[i + 2] * world[2]);
+      const size = Math.hypot(...world) / Math.hypot(...ray);
+      back.forEach((v, i) => near(v / size, ray[i], 1e-9, JSON.stringify(eyes)));
+    }
+  }
+  assert.deepEqual(lensOf({ fov: 90, width: 100, height: 100 }).map((v) => Math.round(v * 1e6) / 1e6), [1, 1]);
+  near(lensOf({ fov: 60, width: 90, height: 160 })[0], (1 / Math.tan(Math.PI / 6)) * (16 / 9), 1e-9);
+});
+
+test('a scene keeps the further pictures of its place, and leaves them out while they do not fit its view', () => {
+  const scene = walk([[0, 0, 0], [4, 0, 6]]);
+  const one = { file: 'nearer-a1.png', x: 0, y: 0, z: 6, yaw: 0, pitch: -10, fov: 84, width: 832, height: 1472, of: viewKey(scene) };
+  const kept = cleanScene({ ...scene, background: { ...scene.background, nearer: [one, { ...one, file: '../../secret.png' }, { ...one, file: 'nearer-b.jpg' }, null, 'x'] } });
+  assert.deepEqual(kept.background.nearer, [one]);
+  assert.deepEqual(cleanScene(kept), kept, 'cleaning it once more changes nothing');
+  assert.equal(cleanScene({ ...scene, background: { ...scene.background, nearer: Array(20).fill(one) } }).background.nearer.length, MOST_NEARER);
+  const wild = cleanScene({ ...scene, background: { ...scene.background, nearer: [{ file: 'nearer-a1.png', x: 1e9, yaw: 'x', fov: 0 }] } }).background.nearer[0];
+  assert.ok(wild.x <= 60 && wild.yaw === 0 && wild.fov >= 12 && wild.of === '');
+  assert.equal(scene.background.nearer, undefined);
+  // In the plan it gets its address.
+  assert.equal(planOf(video, kept).background.nearer[0].url, '/files/near-test/media/nearer-a1.png');
+  for (const change of [(c) => { c.view.horizon = 0.5; }, (c) => { c.view.fov = 60; }, (c) => { c.background.zoom = 1.3; }, (c) => { c.background.x = 0.2; }]) {
+    const other = structuredClone(kept); change(other);
+    assert.equal(planOf(video, other).background.nearer, undefined, 'with another view of the place it does not fit any more');
+    assert.equal(cleanScene(other).background.nearer.length, 1, 'but it is not thrown away');
+  }
+  // The film is another one with it, so it is drawn again.
+  const project = { id: 'near-test', kit: video.kit };
+  assert.notEqual(drawnKey(project, { composite: scene }), drawnKey(project, { composite: kept }));
+});
+
+test('the app finds the spots from which a place has to be painted once more', () => {
+  const plan = (keys, more) => planOf(video, walk(keys, more));
+  assert.deepEqual(spotsFor(plan([[0, 0, 0], [6, 0, 0]])).spots, [], 'nobody walks');
+  assert.deepEqual(spotsFor(plan([[0, 0, 0], [3, 0.1, 0.8], [6, 0.1, 0.8]])).spots, [], 'one step doesn\'t need it');
+  // Nine metres, then a look down at the feet.
+  const keys = [[0, 0, 0], [1, 0, 0], [8, 1, 9], [10, 1, 9, 0, -45], [13, 1, 9, 0, -45]];
+  const { spots, amiss, left } = spotsFor(plan(keys));
+  assert.ok(spots.length >= 1 && spots.length <= 3, JSON.stringify(spots));
+  assert.ok(left < amiss / 4, `${amiss} became only ${left}`);
+  const down = spots[0];
+  near(down.x, 1, 0.3); near(down.z, 9, 0.6); near(down.pitch, -48, 8);
+  assert.ok(down.from <= down.at && down.at <= down.to && down.width === 832 && down.height === 1472);
+  assert.ok(down.fov > VIEW.fov && down.fov < 100, 'a little more is painted than is seen');
+  // What is there already isn't asked for again.
+  const scene = walk(keys);
+  const had = spots.map((s, i) => ({ ...s, file: `nearer-${i}.png`, of: viewKey(scene) }));
+  assert.deepEqual(spotsFor(plan(keys, { nearer: had })).spots, []);
+  assert.ok(spotsFor(plan(keys, { nearer: had.slice(1) })).spots.length >= 1);
+  // In front of a film everything is seen as it was filmed.
+  assert.deepEqual(spotsFor({ ...plan(keys), background: { kind: 'film' } }).spots, []);
+});
+
+test('a painting gets the light of the rough view back, and keeps its blades of grass', () => {
+  const [w, h] = [160, 240];
+  const skyline = (x) => 100 + Math.round(8 * Math.sin(x / 17));
+  const make = (at) => { const b = Buffer.alloc(w * h * 3); for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) b.set(at(x, y).map((v) => Math.max(0, Math.min(255, Math.round(v)))), (y * w + x) * 3); return b; };
+  const blade = (x, y) => ((x * 7 + y * 13) % 11 < 3 ? 1.6 : 0.8);
+  const rough = make((x, y) => (y < skyline(x) ? [230, 90 - y / 3, 50] : [30, 26, 14]));
+  const painted = make((x, y) => (y < skyline(x) ? [170, 90, 150 - y / 4] : [50, 60, 62].map((v) => v * blade(x, y))));
+  const out = sameLight(rough, painted, w, h);
+  const mean = (b, x0, x1, y0, y1) => { const sum = [0, 0, 0]; let n = 0; for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) { for (let e = 0; e < 3; e += 1) sum[e] += b[(y * w + x) * 3 + e]; n += 1; } return sum.map((v) => v / n); };
+  for (const box of [[10, 150, 10, 60], [10, 150, 130, 230]]) {
+    const [a, b] = [mean(rough, ...box), mean(out, ...box)];
+    a.forEach((v, e) => near(b[e], v, 7, `the light at ${box} in colour ${e}`));
+  }
+  // The blades are still there: the bright ones as much brighter than the dark ones as in the painting.
+  const [up, low] = [[], []];
+  for (let y = 140; y < 220; y += 1) for (let x = 20; x < 140; x += 1) (blade(x, y) > 1 ? up : low).push(out[(y * w + x) * 3 + 1]);
+  const m = (l) => l.reduce((n, v) => n + v, 0) / l.length;
+  assert.ok(m(up) / m(low) > 1.6, `only ${m(up) / m(low)}`);
+  // No dark and no pale line along the skyline.
+  for (let x = 20; x < 140; x += 7) {
+    const s = skyline(x);
+    const [above, higher] = [mean(out, x - 2, x + 3, s - 9, s - 5), mean(out, x - 2, x + 3, s - 34, s - 26)];
+    above.forEach((v, e) => near(v, higher[e], 22, `above the skyline at ${x}`));
+  }
+  assert.deepEqual([...sameLight(rough, rough, w, h)].every((v, i) => Math.abs(v - rough[i]) <= 1), true, 'the same picture stays as it is');
+  assert.deepEqual(Buffer.from(sameLight(rough, painted, w, h, { much: 0 })), painted);
+});
+
+// ---------- Drawn ----------
+const server = createServer().listen(0, '127.0.0.1');
+await new Promise((r) => server.once('listening', r));
+test.after(() => { server.close(); server.closeAllConnections(); });
+const base = `http://127.0.0.1:${server.address().port}`;
+async function call(method, url, body, type = 'application/json') {
+  const res = await fetch(base + url, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : body && JSON.stringify(body) });
+  return res.json();
+}
+const picture = (file, w, h, at) => {
+  const pixels = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) pixels.set(at((x + 0.5) / w, (y + 0.5) / h).map((v) => Math.max(0, Math.min(255, Math.round(v)))), (y * w + x) * 3);
+  assert.equal(spawnSync(FF, ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${w}x${h}`, '-i', '-', '-frames:v', '1', file], { input: pixels }).status, 0);
+  return file;
+};
+const pixelsOf = (file) => spawnSync(FF, ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 }).stdout;
+// The ground has a soft pattern in metres, so every point of it says where it is. blue: which picture it is.
+const ground = (g, blue) => { const much = 70 * Math.exp(-((g.side - 1) ** 2 + (g.far - 5) ** 2) / 60); return [120 + much * Math.sin(g.side * 2.1), 120 + much * Math.sin(g.far * 1.9), blue]; };
+const seenFrom = (view, eyes, aspect, blue) => (x, y) => { const g = toGroundFrom(view, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...eyes }, x, y, aspect); return g && g.far !== undefined && Math.hypot(g.side, g.far) < 79 ? ground(g, blue) : [150, 90, blue]; };
+
+test('every painting lies where it belongs, and one goes over into the other', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  const aspect = 9 / 16;
+  const spot = { x: 1.5, y: 0, z: 5, yaw: 12, pitch: -38, fov: 80, width: 360, height: 640 };
+  const first = picture(path.join(dir, 'pattern.png'), 720, 1280, seenFrom(VIEW, {}, aspect, 40));
+  const { id: tray } = await call('POST', '/api/library/trays', {});
+  await call('POST', `/api/library/trays/${tray}?name=pattern.png`, fs.readFileSync(first), 'application/octet-stream');
+  const background = (await call('PUT', `/api/library/trays/${tray}`, { type: 'place' })).added[0];
+  const made = await call('POST', '/api/composites', { title: 'A pattern', uses: [], background, seconds: 9 });
+  const project = getProject(made.id);
+  const scene = project.scenes[0];
+  // Stands still, walks, looks down where the second one was painted, and walks on.
+  const keys = [[0, 0, 0], [1, 0, 0], [3, 0.75, 2.5, 6, -14], [5, 1.5, 5, 12, -38], [6, 1.5, 5, 12, -38], [9, 1, 5.6, -8, -30]].map(([t, x, z, yaw = 0, pitch = 0]) => ({ t, x, y: 0, z, yaw, pitch, roll: 0 }));
+  scene.composite = cleanScene({ ...scene.composite, seconds: 9, view: VIEW, camera: { kind: 'own', keys } });
+  const media = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', project.id, 'media');
+  fs.mkdirSync(media, { recursive: true });
+  picture(path.join(media, 'nearer-one.png'), spot.width, spot.height, seenFrom({ horizon: 0.5, eye: VIEW.eye, fov: spot.fov }, spot, aspect, 200));
+  const nearer = [{ ...spot, file: 'nearer-one.png', of: viewKey(scene.composite) }];
+  const [w, h] = [270, 480];
+  const draw = async (name, at, more = {}, size = [w, h]) => { const file = path.join(dir, `${name}.png`); await stillAt(project, at, file, { width: size[0], height: size[1], sceneId: scene.id, only: 'place', ...more }); return pixelsOf(file); };
+  const alone = { seat: await draw('seat-alone', 0.5), there: await draw('there-alone', 5.5) };
+  scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer } });
+  const both = { seat: await draw('seat', 0.5), way: await draw('way', 3), there: await draw('there', 5.5), on: await draw('on', 7.5) };
+  assert.deepEqual(both.seat, alone.seat, 'before the viewer moves nothing is changed, to the last point');
+  // Every point of the ground shows the pattern of exactly that spot, whichever painting it comes from.
+  const rightly = (pixels, eyes, what, { rows = [0.1, 0.95], by }) => {
+    let [off, n, blue] = [0, 0, 0];
+    for (let y = Math.ceil(rows[0] * h); y < rows[1] * h; y += 3) for (let x = 8; x < w - 8; x += 3) {
+      const g = toGroundFrom(VIEW, { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, ...eyes }, (x + 0.5) / w, (y + 0.5) / h, aspect);
+      if (!g || Math.hypot(g.side - eyes.x, g.far - eyes.z) > 9) continue;
+      const want = ground(g, 0);
+      const i = (y * w + x) * 3;
+      off += (Math.abs(pixels[i] - want[0]) + Math.abs(pixels[i + 1] - want[1])) / 2; blue += pixels[i + 2]; n += 1;
+    }
+    assert.ok(n > 300, `${what}: only ${n} points`);
+    assert.ok(off / n < by, `${what}: the ground is off by ${off / n}`);
+    return blue / n;
+  };
+  const eyes = { x: 1.5, z: 5, yaw: 12, pitch: -38 };
+  const before = rightly(alone.there, eyes, 'the first one alone', { by: 12 });
+  const now = rightly(both.there, eyes, 'the second one', { by: 5 });
+  assert.ok(before < 60, `without the second painting it is the first one: ${before}`);
+  assert.ok(now > 180, `where it was painted the second one shows the ground: ${now}`);
+  const way = rightly(both.way, { x: 0.75, z: 2.5, yaw: 6, pitch: -14 }, 'on the way', { by: 7 });
+  assert.ok(way > 45 && way < 190, `on the way both are seen: ${way}`);
+  assert.ok(rightly(both.on, { x: 1.25, z: 5.3, yaw: 2, pitch: -34 }, 'a little further', { by: 7 }) > 150);
+  // Seen from its own spot through its own lens the second painting is the picture itself.
+  const itself = await draw('itself', 0.5, { seen: spot }, [spot.width, spot.height]);
+  const was = pixelsOf(path.join(media, 'nearer-one.png'));
+  let [off, blue, n] = [0, 0, 0];
+  for (let y = 80; y < 560; y += 1) for (let x = 60; x < 300; x += 1) { const i = (y * 360 + x) * 3; for (const e of [0, 1]) off += Math.abs(itself[i + e] - was[i + e]) / 2; blue += itself[i + 2]; n += 1; }
+  assert.ok(off / n < 1, `it is off by ${off / n}`);
+  assert.ok(blue / n > 188, `and hardly anything of the first one is seen there: ${blue / n}`);
+  // For another view of the place it isn't used.
+  scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: [{ ...nearer[0], of: 'something else' }] } });
+  assert.deepEqual(await draw('other', 5.5), alone.there);
+});
+
+test('whoever paints the place anew gets a soft view of it, without the streaks that upright grass leaves on the ground', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  // A place with fine blades: every second point of the picture is bright.
+  const blades = picture(path.join(dir, 'blades.png'), 540, 960, (x, y) => (y < VIEW.horizon ? [200, 90, 60] : (Math.floor(x * 540) * 7 + Math.floor(y * 96) * 3) % 5 < 2 ? [150, 160, 90] : [40, 50, 30]));
+  const { id: tray } = await call('POST', '/api/library/trays', {});
+  await call('POST', `/api/library/trays/${tray}?name=blades.png`, fs.readFileSync(blades), 'application/octet-stream');
+  const background = (await call('PUT', `/api/library/trays/${tray}`, { type: 'place' })).added[0];
+  const project = getProject((await call('POST', '/api/composites', { title: 'Blades', uses: [], background, seconds: 3 })).id);
+  const scene = project.scenes[0];
+  scene.composite = cleanScene({ ...scene.composite, view: VIEW });
+  const seen = { x: 1, y: 0, z: 5, yaw: 0, pitch: -45, fov: 70 };
+  const [w, h] = [180, 320];
+  const draw = async (more) => { const file = path.join(dir, 'blades-seen.png'); await stillAt(project, 0, file, { width: w, height: h, sceneId: scene.id, only: 'place', seen: { ...seen, ...more } }); return pixelsOf(file); };
+  const [sharp, soft] = [await draw({}), await draw({ even: 2 })];
+  const measure = (b) => { let [rough, light, n] = [0, 0, 0]; for (let y = 60; y < h - 20; y += 1) for (let x = 20; x < w - 20; x += 1) { const i = (y * w + x) * 3; rough += Math.abs(b[i + 1] - b[i + 4]); light += b[i + 1]; n += 1; } return [rough / n, light / n]; };
+  const [a, b] = [measure(sharp), measure(soft)];
+  assert.ok(b[0] < a[0] / 2, `the fine blades are gone: ${a[0]} and ${b[0]}`);
+  near(b[1], a[1], 22, 'and it is about as bright');
+});

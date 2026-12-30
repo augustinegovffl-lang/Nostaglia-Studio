@@ -438,6 +438,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .mark.again { border-color: var(--cyan); }
 .mark.on { outline: 2px solid var(--ink); outline-offset: 1px; }
 .mark.on :is(img, .first) { opacity: 1; }
+.mark img.was { opacity: 0.35; filter: saturate(0.5); }
 .mark.whole { flex-basis: 62px; width: 62px; white-space: normal; background: var(--field); }
 .mark.whole .n { position: static; background: none; color: inherit; font-size: 0.78rem; line-height: 1.2; }
 #review .next { min-height: 2.6rem; margin: 0.35rem 0 0; padding: 0.35rem 0.35rem 0.35rem 0.8rem; border-radius: 8px; background: var(--field); }
@@ -916,7 +917,8 @@ dialog#move { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
 .move-page small { display: block; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
 .move-film { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 26rem; object-fit: contain; background: #000; border-radius: 8px; }
 .move-film.blank { display: grid; place-items: center; background: var(--blank); color: var(--muted); }
-.move-film.waiting { opacity: 0.6; }
+.move-page figure { margin: 0; }
+.move-page figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.86rem; }
 .move-page .wide { overflow-x: auto; }
 .move-page table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 0.88rem; }
 .move-page :is(th, td) { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }

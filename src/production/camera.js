@@ -82,6 +82,23 @@ export function ranAway(closer, { camera, action = '', end = '' }, firstPerson) 
   return far < 0.74 ? { what: 'further', times: 1 / far } : null;
 }
 
+// Whether somebody jumps from pose to pose instead of moving: nearly everything that moves does so in two or more quick jerks, and stands
+// still between them. Gives how many. pace: how far the liveliest tenth of the picture moves by itself, twelve times a second, in thousandths
+// of its width, see scripts/smooth_clip.py. In 41 scenes that the video AI has really filmed, this found the one in which a cat did that, and
+// nothing else. One is little, so it is only said to somebody who looks, and nothing is filmed again for it.
+export function inJerks(pace) {
+  if (!(pace?.length > 8)) return 0;
+  const [most, all] = [Math.max(...pace), pace.reduce((n, v) => n + v, 0)];
+  const liveliest = [...pace].sort((a, b) => b - a).slice(0, Math.round(pace.length / 5)).reduce((n, v) => n + v, 0);
+  if (most < 15 || liveliest < 0.7 * all) return 0;
+  let [jerks, still] = [0, true];
+  for (const v of pace) {
+    if (still && v > 0.4 * most) { jerks += 1; still = false; }
+    if (v < 0.12 * most) still = true;
+  }
+  return jerks > 1 ? jerks : 0;
+}
+
 const together = (a, b) => a && b && a.place === b.place && a.who.join() === b.who.join();
 const OTHER = { wide: 'medium', medium: 'close', close: 'medium' };
 const CLOSER = ['wide', 'medium', 'close'];
