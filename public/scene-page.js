@@ -3,7 +3,7 @@
 import { el, pick } from './dom.js';
 import { voiceGroups } from './mode-page.js';
 import { wayOfUsed } from './ways-page.js';
-import { BODIES, CAMERAS, EYES, FACES, guessSeconds, HANDS, LIGHTINGS, MOMENTS, PLAIN, reactionAt, readDirection, STARTS, STRENGTHS, SWAYS, voiceAt, WHENS } from './scene-words.js';
+import { beginsAs, BODIES, CAMERAS, EYES, FACES, goesOnAs, guessSeconds, HANDS, LIGHTINGS, MOMENTS, reactionAt, readDirection, STARTS, STRENGTHS, SWAYS, voiceAt, WHENS } from './scene-words.js';
 
 const SEAN = '*narrator';
 const names = (list) => ({ '': Object.entries(list).map(([id, c]) => [id, c.label ?? c]) });
@@ -98,7 +98,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
     const id = crypto.randomUUID();
     // The next scene goes on where the last one stopped, in the same mood.
     scenes.push({ id, title: `Scene ${scenes.length + 1}`, narration: '', visual: '', motion: '', start: last ? 'follow' : 'mine', follows: !!last, still: false, durationSec: 5,
-      direct: { ...PLAIN, ...(last && { face: last.direct.then, eyes: 'me', who: last.direct.who }), who: last?.direct.who || '', elsewhere: false, at: null, nudge: 0 } });
+      direct: { ...(last ? goesOnAs(last.direct, project().uses) : beginsAs(project().uses)), who: last?.direct.who || '', elsewhere: false, at: null, nudge: 0 } });
     changed();
     go(id);
   }
@@ -471,6 +471,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
   }
   return {
     render() { shownStrip = ''; shownPeople = ''; if (!project().scenes.some((s) => s.id === open)) open = null; draw(); drawWorld(); },
-    refresh() { drawPeople(); drawStrip(); update(); },
+    // Somebody who came in or went changes the lists of the open scene as well.
+    refresh() { const were = shownPeople; drawPeople(); if (were !== shownPeople) drawScene(); drawStrip(); update(); },
   };
 }

@@ -123,6 +123,21 @@ export const MOMENTS = {
 export const CHOICES = { face: FACES, then: FACES, eyes: EYES, body: BODIES, camera: CAMERAS, hands: HANDS, strength: STRENGTHS, when: WHENS };
 export const PLAIN = { face: 'calm', then: 'happy', eyes: 'me', body: 'still', camera: 'stand', hands: 'none', strength: 'clear', when: 'after' };
 
+// How a new scene begins. A character that is used exactly as it is in somebody's own pictures keeps its own face until they choose another one, so that
+// nobody tells a sad drawing to smile. uses: from project.uses. who: as in cleanDirect. Everybody else begins calm and then smiles.
+const AS_THEIRS = { face: 'same', then: 'same', eyes: 'same' };
+export function beginsAs(uses = [], who = '') {
+  const all = uses.filter((u) => u.type === 'character');
+  const main = all.find((u) => u.id === who) ?? all[0];
+  return { ...PLAIN, ...(who !== 'nobody' && main?.way === 'preserve' && AS_THEIRS) };
+}
+// The scene after another one goes on in the mood in which that one ended.
+export function goesOnAs(last, uses) {
+  const begins = beginsAs(uses, last.who);
+  const own = begins.face === 'same';
+  return { ...begins, face: last.then, ...(own && { then: last.then }), who: last.who };
+}
+
 const between = (v, least, most) => Math.round(Math.min(most, Math.max(least, v)) * 10) / 10;
 
 // who: the id of the character in this scene, '' for the first one, or 'nobody'. elsewhere: another place than the scenes before.

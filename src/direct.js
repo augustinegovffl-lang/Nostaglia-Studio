@@ -1,6 +1,6 @@
 // The scene editor: a starting picture for every scene, made or supplied, and directions for how the character acts and how the
 // viewer moves. Only wording and timing live here; src/scene-maker.js chooses the pictures and src/runs.js does the work.
-import { BODIES, CAMERAS, cleanDirect, EYES, FACES, HANDS, PLAIN, reactionAt, STARTS, STRENGTHS, SWAYS, voiceAt } from '../public/scene-words.js';
+import { beginsAs, BODIES, CAMERAS, cleanDirect, EYES, FACES, HANDS, PLAIN, reactionAt, STARTS, STRENGTHS, SWAYS, voiceAt } from '../public/scene-words.js';
 import { needMotion } from './motions.js';
 import { madeAs, staysFlat, staysSame } from './approval/ways.js';
 import { FLAT } from './approval/words.js';
@@ -189,3 +189,13 @@ export function setStarts(scenes, opening, hasCharacter) {
   });
 }
 export const blankScene = () => ({ title: 'Scene 1', visual: '', motion: '', start: 'mine', direct: { ...PLAIN }, durationSec: 5 });
+// The first character has come into a video. Scenes that nobody has touched yet begin with that character's own face, see beginsAs. A scene in which something
+// was chosen or that has a picture stays as it is. before: project.uses, as it was.
+export function beginWithTheirs(project, before = []) {
+  if (!isScenes(project.options) || before.some((u) => u.type === 'character')) return;
+  const plain = JSON.stringify(cleanDirect(PLAIN));
+  const filmed = ({ id }) => { const { pictures = [], clips = [] } = project.media?.[id] ?? {}; return pictures.length + clips.length > 0; };
+  for (const scene of project.scenes) {
+    if (JSON.stringify(cleanDirect(scene.direct)) === plain && !filmed(scene)) scene.direct = { ...scene.direct, ...beginsAs(project.uses) };
+  }
+}
