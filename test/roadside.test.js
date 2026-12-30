@@ -17,6 +17,7 @@ const { createServer } = await import('../server.js');
 const { placesHere, stillAt } = await import('../src/composite/film.js');
 const { tallFor } = await import('../src/composite/meeting.js');
 const { getProject, saveProject } = await import('../src/storage.js');
+const { tankIn } = await import('../public/composite/cap.js');
 const { toPicture } = await import('../public/composite/moves.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { choicesOf, firstOf } = await import('../public/library-choices.js');
@@ -83,12 +84,13 @@ test('one request makes the opening out of the files that were chosen, and nothi
   assert.deepEqual([vehicle.keys, vehicle.slope], [[{ t: 0, side: spots.vehicle.side, far: spots.vehicle.far }], spots.vehicle.slope], 'on the road, and aslant like it');
   assert.deepEqual(fuel.keys, [{ t: 0, ...spots.fuel }]);
   assert.ok(vehicle.ignores && !vehicle.sway && !vehicle.acts && !vehicle.eyes, 'whoever is met stays as they are');
+  assert.deepEqual(vehicle.cap, tankIn(film.kit[vehicle.asset]), 'the cap that is opened later is there from the first picture on, above its rear wheel');
   // The cart in its picture is 3.4 metres long, and the can is as high as one that fits a hand.
   const { box, height } = film.kit[vehicle.asset];
   near((vehicle.tall * 540) / (box[3] * height), 3.4, 0.02, 'its length');
   assert.equal(fuel.tall, 0.42);
   assert.deepEqual([c.view, c.light], [place.view, { warm: 0, bright: 0, ...place.light }]);
-  assert.deepEqual([c.camera.kind, c.you.car, c.you.does.map((d) => d.what), c.sound.place], ['you', { side: 'right' }, ['wait'], 'wind']);
+  assert.deepEqual([c.camera.kind, c.you.car, c.you.does.map((d) => d.what), c.sound.place], ['you', { side: 'right' }, ['wait', 'say', 'wait'], 'wind']);
   // Nobody else is there, so nobody is thought up.
   assert.deepEqual(film.direction, { id: 'stranded', driver: null, vehicle: vehicle.asset, fuel: fuel.asset });
   // The place is a copy, painted by the AI model and marked like that, and the files of the person are copies too, byte for byte.
@@ -113,6 +115,7 @@ test('without a vehicle there is nobody to meet, and the can may be missing', as
   assert.equal((await ok('GET', '/api/projects')).length, before, 'and no empty video is left behind');
   const alone = await ok('POST', '/api/composites', { meeting: { vehicle: { profile: wagon.profile } } });
   assert.deepEqual([alone.scenes[0].composite.things.length, alone.direction.fuel], [1, null], 'its place stays empty');
+  assert.equal(alone.scenes[0].composite.things[0].cap, undefined, 'and nothing is laid over a vehicle that nobody fills up');
   // The next time the same ones are offered first.
   const last = await ok('GET', '/api/composites');
   assert.deepEqual(last, { who: null, vehicle: wagon.profile, fuel: null });
@@ -120,17 +123,25 @@ test('without a vehicle there is nobody to meet, and the can may be missing', as
 
 test('somebody who is put into the seat in another way leaves the vehicle as large as it was, in every scene', async () => {
   // The same cart with somebody of blocks in it, once low and once with a tall hat, so that the whole picture is higher.
+  const EYES = [0.44, 0.49].map((x) => ({ x, y: 0.12, rx: 0.012, ry: 0.022, edge: [[-0.03, -0.045], [0.03, -0.045], [0.03, 0.045], [-0.03, 0.045]] }));
   const seated = async (name, top) => {
     const high = 330 + top;
     const file = painted(name, 600, high, (x, y) => cart((a, b) => (inside(a, b, 250, -top + 4, 310, 130) ? [230, 200, 160, 255] : null))(x, y - top));
     const one = await bring(file, { profile: wagon.profile });
     const k = 330 / high;
-    await ok('PUT', `/api/library/${wagon.profile}/files/${one.asset}`, { joined: { who: { profile: can.profile, asset: can.asset }, in: { profile: wagon.profile, asset: wagon.asset }, x: 0.8, y: 0, size: 0.5, cut: 0.5, high: 1 / k }, wheels: WHEELS.map((w) => ({ x: w.x, y: 1 - (1 - w.y) * k, r: w.r * k })) });
+    await ok('PUT', `/api/library/${wagon.profile}/files/${one.asset}`, { joined: { who: { profile: can.profile, asset: can.asset }, in: { profile: wagon.profile, asset: wagon.asset }, x: 0.8, y: 0, size: 0.5, cut: 0.5, high: 1 / k }, eyes: EYES, wheels: WHEELS.map((w) => ({ x: w.x, y: 1 - (1 - w.y) * k, r: w.r * k })) });
     return one;
   };
   const [low, tall] = [await seated('Low.png', 40), await seated('Tall.png', 200)];
   const made = await ok('POST', '/api/composites', { meeting: { vehicle: low, fuel: can } });
   assert.deepEqual([made.direction.driver, made.direction.vehicle], [low.asset, low.asset], 'both are one picture');
+  assert.equal(made.kit[low.asset].eyes.length, 2);
+  assert.equal(made.scenes[0].composite.things[0].eyes, undefined, 'whoever is met doesn\'t even blink');
+  // Somebody has moved the cap to a certain spot of the cart, and there it stays.
+  const spotOn = (project, thing) => { const { box: [bx, by, bw, bh], width, height } = project.kit[thing.asset]; return [(bx + thing.cap.x * bw) * width, (by + thing.cap.y * bh) * height - (height - 330)]; };
+  made.scenes[0].composite.things[0].cap = { x: 0.12, y: 0.5 };
+  await ok('PUT', `/api/projects/${made.id}`, { scenes: made.scenes });
+  const cap = spotOn(made, made.scenes[0].composite.things[0]);
   // How long the cart itself is, in metres.
   const long = (project, thing) => { const a = project.kit[thing.asset]; return (thing.tall * 540) / (a.box[3] * a.height); };
   near(long(made, made.scenes[0].composite.things[0]), 3.4, 0.02);
@@ -142,6 +153,7 @@ test('somebody who is put into the seat in another way leaves the vehicle as lar
     assert.equal(thing.asset, tall.asset);
     near(long(changed, thing), 3.4, 0.02, 'as long as before');
     assert.deepEqual([thing.keys[0].side, thing.keys[0].far], [spots.vehicle.side, spots.vehicle.far]);
+    spotOn(changed, thing).forEach((v, i) => near(v, cap[i], 1, `its cap ${i ? 'down' : 'across'}`));
   }
   assert.deepEqual([changed.direction.driver, changed.direction.vehicle], [tall.asset, tall.asset]);
   assert.equal((await call('POST', `/api/projects/${made.id}/composite/seat`, { from: 'nothing', ...tall })).status, 404);
@@ -290,6 +302,8 @@ test('the scenes of its story are put together one after the other, and one that
   assert.equal(film().scenes[1].id, second);
   for (let n = 3; n <= 7; n += 1) await next();
   assert.deepEqual(film().scenes.map((s) => s.title), ['The opening', 'Getting out', 'Walking over', 'The can', 'Filling it up', 'The engine', 'It drives away']);
+  const filled = planOf(film(), film().scenes[4].composite).you;
+  assert.deepEqual([filled.caps?.length, filled.problems ?? []], [1, []], 'whoever fills it up opens its cap first');
   const over = await call('POST', `${at}/scene`, { story: true });
   assert.deepEqual([over.status, over.body.error], [409, 'All scenes of this film are there already.']);
 

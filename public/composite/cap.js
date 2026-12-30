@@ -71,13 +71,29 @@ export function handOnCap(frame, hand, { turned = 0, out = 0 }, size) {
 }
 
 // ---------- Where it probably is ----------
-// On most vehicles it is above the rear wheel, and in a picture that looks to the right that is the one on the left. Nothing without marked wheels.
-export function tankIn(asset) {
+// On most vehicles it is above the rear wheel, and in a picture that looks to the right that is the one on the left. turned: the thing is mirrored in the scene,
+// so its file looks to the left, and there it is the one on the right. Nothing without marked wheels.
+const inside = (v) => Math.round(clamp(v, 0.02, 0.98) * 1000) / 1000;
+const wheelsIn = (asset) => { const all = (asset?.wheels ?? []).filter((w) => [w.x, w.y, w.r].every(Number.isFinite)).sort((a, b) => a.x - b.x); return all.length > 1 ? all : null; };
+export function tankIn(asset, turned = false) {
   const [bx, by, bw, bh] = asset?.box ?? [0, 0, 1, 1];
-  const [rear, front] = (asset?.wheels ?? []).filter((w) => [w.x, w.y, w.r].every(Number.isFinite)).sort((a, b) => a.x - b.x);
-  if (!front) return null;
-  const inside = (v) => Math.round(clamp(v, 0.02, 0.98) * 1000) / 1000;
-  return { x: inside((rear.x - bx) / bw), y: inside((rear.y - 1.6 * rear.r - by) / bh) };
+  const rear = wheelsIn(asset)?.at(turned ? -1 : 0);
+  return rear ? { x: inside((rear.x - bx) / bw), y: inside((rear.y - 1.6 * rear.r - by) / bh) } : null;
 }
-export const guessCap = (asset) => tankIn(asset) ?? { x: 0.2, y: 0.5 };
+export const guessCap = (asset, turned = false) => tankIn(asset, turned) ?? { x: turned ? 0.8 : 0.2, y: 0.5 };
+// The same cap on another picture of that vehicle, for example a larger one, or after somebody was seated anew. It stays at its spot between the wheels, and
+// without marked wheels where it was. from, to: as they are in the kit. Gives nothing when the other one is no picture.
+export function capAgain(cap, from, to) {
+  if (!cap || to?.kind !== 'picture') return undefined;
+  const same = ({ box, width, height, wheels }) => JSON.stringify([box, width, height, (wheels ?? []).map(({ x, y }) => [x, y])]);
+  const [a, b] = [from, to].map((asset) => {
+    const all = wheelsIn(asset);
+    const [bx, by, bw, bh] = asset?.box ?? [0, 0, 1, 1];
+    const { width: w, height: h } = asset ?? {};
+    return all && w > 0 && h > 0 ? { x: all[0].x * w, y: all[0].y * h, long: (all.at(-1).x - all[0].x) * w, box: [bx * w, by * h, bw * w, bh * h] } : null;
+  });
+  if (!(a?.long > 0) || !(b?.long > 0) || same(from) === same(to)) return cap;
+  const [across, down] = [(a.box[0] + cap.x * a.box[2] - a.x) / a.long, (a.box[1] + cap.y * a.box[3] - a.y) / a.long];
+  return { x: inside((b.x + across * b.long - b.box[0]) / b.box[2]), y: inside((b.y + down * b.long - b.box[1]) / b.box[3]) };
+}
 export const cleanCap = (c) => (c && typeof c === 'object' && [c.x, c.y].every(Number.isFinite) ? { x: clamp(c.x), y: clamp(c.y) } : undefined);

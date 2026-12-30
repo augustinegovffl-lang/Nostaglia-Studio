@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { widthOf } from '../../public/composite/moves.js';
 import { planOf } from '../../public/composite/plan.js';
-import { cornersAt, openings, pointsAt, withinPicture } from '../../public/composite/seen.js';
+import { cornersAt, openings, pointsAt, turnedPart, withinPicture } from '../../public/composite/seen.js';
 import { holdAt, isYou, whereOf } from '../../public/composite/you.js';
 import { boxOf } from '../animate/knows.js';
 import { leaves } from '../animate/words.js';
@@ -51,7 +51,9 @@ function inFront(plan, thing, t, corners) {
   const edges = (all) => [0, 1].flatMap((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
   const [left, right, top, bottom] = edges(corners);
   const meets = (all) => { const [a, b, c, d] = edges(all); return a < right && b > left && c < bottom && d > top; };
-  const front = turned(plan, thing, t);
+  // And whoever sits in it is turned towards a viewer who stands beside it, so there it isn't as in the picture either.
+  const aside = turnedPart(plan, thing, t);
+  const front = [...turned(plan, thing, t), ...(aside ? [aside] : [])];
   for (const x of plan.things) {
     const box = x.id !== thing.id && boxOf(plan, x, t);
     if (!box || (own && box.away > own.away - 0.02)) continue;

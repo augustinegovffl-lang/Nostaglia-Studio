@@ -15,7 +15,7 @@ import { FILM, videoCodec } from '../film.js';
 import { measurePicture, readClip, thumbOf } from '../imports.js';
 import { needProfile } from '../library.js';
 import { addVersion, mediaDir, mediaOf } from '../shot-files.js';
-import { copyAsset, kitDir } from '../shelf.js';
+import { copyAsset, kitDir, layersFor } from '../shelf.js';
 import { cameraFor, withItsFilm } from './follow.js';
 import { newId, projectDir, readJson, saveProject } from '../storage.js';
 import { fingerprint, isComposite, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
@@ -85,7 +85,10 @@ export function bringMore(project) {
   const places = Object.values(project.kit ?? {}).some((a) => a.place) ? placesHere() : [];
   const less = Object.values(project.kit ?? {}).filter((a) => a.place && !a.nearer && !a.road).map((a) => [a, places.find((p) => p.id === a.place)]).filter(([, p]) => p?.nearer?.length || p?.road);
   for (const [a, place] of less) Object.assign(a, alongWith(place, kitDir(projectDir(project.id), a.id), a.id));
-  return less.length > 0;
+  // And so do the two files of somebody who sits in a vehicle, when they came before the app could turn them towards the viewer.
+  const seated = Object.values(project.kit ?? {}).filter((a) => a.joined && !a.layers).map((a) => [a, layersFor(a, kitDir(projectDir(project.id), a.id))]).filter(([, layers]) => layers);
+  for (const [a, layers] of seated) a.layers = layers;
+  return less.length + seated.length > 0;
 }
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
 export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;

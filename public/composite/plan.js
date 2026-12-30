@@ -71,6 +71,7 @@ function cleanThing(t) {
     sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
     ignores: t.ignores === true || undefined, // it doesn't turn along with the viewer
+    flat: t.flat === true || undefined, // and whoever sits in it is seen as flat as its picture, also from the side, see towards.js
     loose: t.loose === true || undefined, // the app has put it there, before it knew how the camera of the film moves, see joinFilm
     by: id(t.by?.who) && t.by.who !== t.id ? { who: t.by.who, hand: one(t.by.hand, ['right', 'left'], 'right') } : undefined, // somebody has it in their hand
   });
@@ -86,13 +87,13 @@ function cleanYou(y) {
     id: a.id, what: a.what, thing: id(a.thing) ?? undefined, to: a.to && typeof a.to === 'object' ? { side: number(a.to.side, -60, 60, 0), far: number(a.to.far, -20, 78, 3) } : id(a.to) ?? undefined,
     spot: a.spot && { x: number(a.spot.x, 0, 1, 0.5), y: number(a.spot.y, 0, 1, 0.5) }, near: number(a.near, 0.3, 12, undefined), seconds: number(a.seconds, 0.2, 30, undefined), hand: one(a.hand, ['right', 'left'], undefined),
     at: one(a.at, ['feet', 'ahead', 'you', 'left', 'right', 'picture'], undefined), way: one(a.way, ['left', 'right', 'away', 'closer', 'road'], undefined), then: one(a.then, ['stays'], undefined), glance: a.glance === false ? false : undefined, lid: number(a.lid, 0, 1, undefined),
-    pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined, early: number(a.early, 0, 10, 0) || undefined,
+    pace: number(a.pace, 0.4, a.what === 'drives' ? 12 : 3, undefined), wait: a.wait === false ? false : undefined, still: a.still === true || undefined, early: number(a.early, 0, 10, 0) || undefined, runs: (a.what === 'say' && a.runs === true) || undefined,
   }) : null)).filter(Boolean);
   const has = only({ right: id(y.has?.right) ?? undefined, left: id(y.has?.left) ?? undefined });
   const start = y.start && only({ side: number(y.start.side, -60, 60, 0), far: number(y.start.far, -20, 78, 0), turn: number(y.start.turn, -180, 180, 0), yaw: number(y.start.yaw, -180, 180, undefined), pitch: number(y.start.pitch, -89, 89, undefined), since: number(y.start.since, 0, 3600, undefined), used: number(y.start.used, 0, 1, undefined) || undefined });
   // Their own car: which of its doors they sit at, and whether they have already got out.
   const car = y.car && typeof y.car === 'object' ? only({ side: one(y.car.side, ['right', 'left'], 'right'), out: y.car.out === true || undefined }) : undefined;
-  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, 0, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car });
+  return only({ does, wait: number(y.wait, 0, 20, undefined), stay: number(y.stay, -0.6, 30, undefined), start, has: Object.keys(has).length ? has : undefined, car });
 }
 // What is heard. The names of recordings are checked where they are put together, see src/composite/sound.js.
 function cleanSound(s) {
@@ -185,7 +186,7 @@ function beyond(video, scene, back, at) {
 export function planOf(video, scene) {
   const kit = video.kit ?? {};
   const at = (asset, file) => `/files/${video.id}/kit/${asset}/${file}`;
-  const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.whole ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }) } });
+  const show = (a) => ({ ...a, urls: { original: at(a.id, a.shown ?? a.whole ?? a.original[0].file), ...(a.made && { frames: at(a.id, a.made.file), list: at(a.id, a.made.list) }), ...(a.layers && { who: at(a.id, a.layers.who.file), in: at(a.id, a.layers.in.file) }) } });
   const back = kit[scene.background.asset];
   const things = scene.things.filter((t) => kit[t.asset]);
   // Along with the camera of the film, once the app knows its way. Until then the camera stands still.
