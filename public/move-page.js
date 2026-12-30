@@ -104,6 +104,7 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
     const at = t.running || t.waits;
     const rows = [
       ['How the movement gets to the video AI', (v) => v.how],
+      ['What it means for the scenes of your film', (v) => v.scenes],
       ['Visual quality', (v) => [stars(v, 'looks', 'Visual quality'), v.film ? el('small', { textContent: v.problems.length ? `Noticed by the app: ${v.problems.map((p) => p.what).join(', ')}.` : 'The app noticed no jump, no flash and no standstill.' }) : null]],
       ['Motion accuracy', (v) => (!v.film ? 'Measured after it is made' : v.motion?.score === null || !v.motion ? 'Could not be measured. The place in this film does not hold together enough to follow the camera.' : [el('strong', { textContent: share(v.motion.score) }), el('small', { textContent: v.motion.late === null ? 'The turns come at quite other moments.' : Math.abs(v.motion.late) < 0.1 ? 'On time.' : `${s(Math.abs(v.motion.late))} ${v.motion.late > 0 ? 'late' : 'early'}.` })])],
       ['Your impression of the movement', (v) => stars(v, 'moves', 'The movement')],

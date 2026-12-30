@@ -13,7 +13,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanScene, planOf, shownAt } from '../../public/composite/plan.js';
 import { goesOn } from '../../public/composite/stories.js';
-import { eyesOf } from '../../public/composite/you.js';
 import { newSeed } from '../comfy.js';
 import { compositeKey, drawnKey, drawScene, madeWith, secondsOf, stillAt } from '../composite/film.js';
 import { layScenes, putUnder, soundKey } from '../composite/sound.js';
@@ -39,15 +38,12 @@ const FPS = 24; // of the video AI
 const CARRY = 9; // pictures of the piece before, or of the scene before, that a film goes on from
 export const FOLLOWS = 0.1; // how well the lines of a film have to be those of the drawing. Films that have nothing to do with it had 0.02 at most, and the real one of 29 December 2026 had 0.27
 const LAY = fileURLToPath(new URL('../../scripts/lay_over.py', import.meta.url));
-const DEPTH = fileURLToPath(new URL('../../scripts/depth_film.py', import.meta.url));
 
-// What each version of the movement test does with a scene. under: the drawing that the film lies on, see draw() in public/composite/engine.js. over: what is
-// laid over the film. guide: what the video AI is shown, that drawing itself, or how far away everything in it is.
-// In version A it gets only words, so nobody knows where it moves its camera, and nothing fits over its film.
-const WITH = {
-  b: { under: 'place', over: 'things', guide: 'depth' }, // hands and legs can't be told from how far away they are, so they stay as the app draws them
-  c: { under: 'you', over: 'files', guide: 'under', says: '3DREAL. Make it photorealistic. ' },
-};
+// Only one of the three versions of the movement test can be used for a scene. In A nobody knows where the video AI moves its camera, and in B it is shown how far
+// away everything is, which on open ground stays the same while somebody walks. So nothing would lie where it belongs over those films. In C it is shown the
+// drawing itself. UNDER, OVER: what the film lies on and what is laid over it, see draw() in public/composite/engine.js.
+const CAN = 'c';
+const [UNDER, OVER] = ['you', 'files'];
 const chosen = (project) => stepsOf(project)?.movement ?? null;
 
 // ---------- Whether it is possible ----------
@@ -60,14 +56,11 @@ export function whyNotAlong(project, scene) {
   if (!isComposite(project.options) || !scene?.composite) return 'This only works for a scene that you put together from your own files.';
   const id = chosen(project);
   if (!id) return 'First choose the best way in the movement test.';
-  const how = WITH[id];
-  if (!how) return 'You chose version A in the movement test. There the video AI gets only words and moves the camera as it likes, so nobody knows where your files belong in its film. Your scenes stay as the app draws them.';
-  const { letter, addon } = VERSIONS[id];
+  const { letter, addon, scenes } = VERSIONS[id];
+  if (id !== CAN) return `You chose version ${letter} in the movement test. ${scenes}`;
   if (!hasAddon(addon)) return `The free add-on of version ${letter} is not on this Mac any more (${megabytes(addon)} MB). The movement test fetches it again.`;
   if (!canSmooth()) return 'The app can\'t measure a film on this Mac yet. Install the free voice first, because that brings the program for it along.';
-  const back = project.kit?.[scene.composite.background?.asset];
-  if (!back?.place) return 'The place of this scene is your own picture, and the video AI would paint it anew. So this scene stays as the app draws it.';
-  if (how.over === 'things' && (scene.composite.front?.length || back.nearer?.some((n) => n.front))) return `Something of this place stands in front of everybody, and version ${letter} can't tell that. So this scene stays as the app draws it.`;
+  if (!project.kit?.[scene.composite.background?.asset]?.place) return 'The place of this scene is your own picture, and the video AI would paint it anew. So this scene stays as the app draws it.';
   return drawnClip(project, scene) ? null : 'First the app has to draw this scene itself.';
 }
 
@@ -114,10 +107,9 @@ const MOVES = {
 };
 const BODY = 'The hands, sleeves, legs and shoes that come into view are the viewer\'s own and those of a real person: skin with fine lines, a dark canvas jacket, blue jeans and dark canvas shoes.';
 export function wordsAlong(project, scene, { from = 0, to = secondsOf(scene) } = {}) {
-  const how = WITH[chosen(project)] ?? WITH.c;
   const plan = planOf(project, cleanScene(scene.composite));
   const place = PLACES[project.kit?.[scene.composite.background.asset]?.place] ?? 'the place of the first picture';
-  return `${how.says ?? ''}A single continuous first-person shot through the eyes of a person. ${MOVES[cameraIn(plan, from, to)] ?? MOVES.stand}${how.under === 'you' && plan.you ? ` ${BODY}` : ''} The place is ${place}. It stays the same from beginning to end, with the same ground and the same light. The camera moves like the head of a real person, with soft starts and soft stops. Sharp and full of fine detail.`;
+  return `3DREAL. Make it photorealistic. A single continuous first-person shot through the eyes of a person. ${MOVES[cameraIn(plan, from, to)] ?? MOVES.stand}${plan.you ? ` ${BODY}` : ''} The place is ${place}. It stays the same from beginning to end, with the same ground and the same light. The camera moves like the head of a real person, with soft starts and soft stops. Sharp and full of fine detail.`;
 }
 
 // ---------- The pieces ----------
@@ -171,13 +163,6 @@ function placesOf(project, scene, before, { lead, own, rest }) {
     ],
   }));
 }
-// How far away everything in the empty place is, as a film. In it are only the ground and the sky.
-async function depthOf(project, scene, before, { lead, own, rest }, target) {
-  const eyes = (s, n) => { const plan = planOf(project, cleanScene(s.composite)); const e = eyesOf(plan, Math.min(n / FPS, plan.seconds)); return [e.x, e.y, e.z, e.yaw, e.pitch, e.roll ?? 0]; };
-  const was = before && Math.round(secondsOf(before.scene) * FPS);
-  const all = [...Array.from({ length: lead }, (_, i) => eyes(before.scene, was - lead + i)), ...Array.from({ length: own + rest }, (_, i) => eyes(scene, Math.min(own - 1, i)))];
-  await output(narratorPython(), [DEPTH], JSON.stringify({ ...SIZES[0], fps: FPS, ffmpeg: FFMPEG(), target, view: cleanScene(scene.composite).view, eyes: all, things: [] }));
-}
 // Runs the script that measures and lays over. told: { seen } and { laid } after every picture.
 async function lay(job, { child, told = () => {} } = {}) {
   let rest = '';
@@ -197,7 +182,6 @@ export async function filmAlong({ look, tell, change, check, follow, part = () =
   const why = whyNotAlong(project, scene);
   if (why) throw fail(why, 409);
   const way = chosen(project);
-  const how = WITH[way];
   const dir = mediaDir(project.id);
   const at = (file) => path.join(dir, file);
   const has = (file) => !!file && fs.existsSync(at(file));
@@ -228,17 +212,16 @@ export async function filmAlong({ look, tell, change, check, follow, part = () =
   const under = await once('under.mp4', async (target) => {
     const [first, own] = ['lead', 'own'].map((x) => `${target}-${x}.mp4`);
     try {
-      const draw = (s, file, more = {}) => drawScene(project, s, file, { ...small(), fps: FPS, only: how.under, check, onProgress: part, ...more });
+      const draw = (s, file, more = {}) => drawScene(project, s, file, { ...small(), fps: FPS, only: UNDER, check, onProgress: part, ...more });
       if (before) { const end = Math.round(secondsOf(before.scene) * FPS); await draw(before.scene, first, { from: (end - CARRY) / FPS, to: end / FPS }); }
       await draw(scene, own);
       await run(FFMPEG(), [...quiet, ...(before ? ['-i', first] : []), '-i', own, '-filter_complex', `${before ? '[0:v][1:v]concat=n=2:v=1:a=0' : '[0:v]null'},tpad=stop_mode=clone:stop=${frames.rest},settb=1/${FPS},setpts=N,trim=end_frame=${frames.all}[v]`, '-map', '[v]', '-r', String(FPS), ...await videoCodec('master'), ...COLOUR_TAGS, target], { timeoutMs: 600000 });
     } finally { for (const f of [first, own]) fs.rmSync(f, { force: true }); }
   });
   part(0);
-  const guide = how.guide === 'depth' ? await once('depth.mp4', (target) => depthOf(project, scene, before, frames, target)) : under;
-  const first = before ? null : await once('first.png', (target) => stillAt(project, 0, target, { ...SIZES[0], ...(process.env.NOSTALGIA_SCENES ? { passes: 1 } : { passes: 6 }), only: how.under, sceneId, check }));
+  const first = before ? null : await once('first.png', (target) => stillAt(project, 0, target, { ...SIZES[0], ...(process.env.NOSTALGIA_SCENES ? { passes: 1 } : { passes: 6 }), only: UNDER, sceneId, check }));
   tell('Drawing your own files alone');
-  const layer = await once('over.mov', (target) => drawScene(project, scene, target, { width: clip.width, height: clip.height, fps: Math.round(clip.fps), only: how.over, check, onProgress: part }));
+  const layer = await once('over.mov', (target) => drawScene(project, scene, target, { width: clip.width, height: clip.height, fps: Math.round(clip.fps), only: OVER, check, onProgress: part }));
   part(0);
   next();
 
@@ -257,7 +240,7 @@ export async function filmAlong({ look, tell, change, check, follow, part = () =
         const made = await follow(label(piece), {
           id: sceneId, prompt: words, seed: newSeed(), frames: long, from: [], ...(size() && { size: size() }),
           plan: async (wanted) => {
-            await cutOf(guide, cut, piece, wanted);
+            await cutOf(under, cut, piece, wanted);
             const last = i ? mine().pieces[pieces[i - 1].id] : null;
             if (last) await endOf(at(last.file), end, last.frames - CARRY);
             else if (before) await endOf(at(before.version.raw), end, before.version.along.frames - CARRY, { older: true });

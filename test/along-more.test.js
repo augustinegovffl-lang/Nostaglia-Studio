@@ -1,5 +1,5 @@
-// What else has to hold for a scene that the video AI has filmed, see src/animate/along.js: another sound goes under it as well, its files don't pile up, and
-// version B of the movement test works too, where the video AI is only shown how far away everything is.
+// What else has to hold for a scene that the video AI has filmed, see src/animate/along.js: it has as many pictures a second as the app's own drawing, it gets
+// dark at the same time, another sound goes under it as well, and its files don't pile up.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,14 +13,14 @@ const { ok, comfy, add } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '216x384x48x1';
 const { drawnClip, filmOf, sayWhich, tookOf } = await import('../src/animate/along.js');
 const { compositeKey, drawnKey, keepClip, madeWith } = await import('../src/composite/film.js');
-const { chooseVersion, currentClip, mediaDir } = await import('../src/media.js');
+const { chooseVersion, currentClip, dropUnusedMedia, mediaDir } = await import('../src/media.js');
 const { say, stateOf } = await import('../src/review.js');
 const { addVersion } = await import('../src/shot-files.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { probe } = await import('../src/film.js');
 const { getProject, saveProject } = await import('../src/storage.js');
-const { noPython, asked, addonFile, pretend, choose } = await filming(comfy);
+const { noPython, asked, pretend, choose } = await filming(comfy);
 const skip = noBrowser || noPython;
 
 let id; // of the film
@@ -36,7 +36,7 @@ const bright = async (file, n) => { const png = at('look.gray'); ffmpeg('-i', at
 // How long and how loud a clip is, without what the pictures are.
 const sounds = async (file) => { const wav = at('look.wav'); ffmpeg('-i', at(file), '-ac', '1', '-ar', '8000', '-f', 's16le', wav); const raw = fs.readFileSync(wav); fs.rmSync(wav); const all = new Int16Array(raw.buffer, raw.byteOffset, raw.length >> 1); return Math.sqrt(all.reduce((a, b) => a + b * b, 0) / all.length); };
 
-test('A scene that gets dark at its end, filmed the way of version B, with 48 pictures a second', { skip }, async () => {
+test('A scene with 48 pictures a second that gets dark at its end does both when it is filmed too', { skip }, async () => {
   const who = await add('betsy', 'can');
   ({ id } = await ok('POST', '/api/composites', { title: 'A can for Betsy', meeting: { vehicle: { profile: who.betsy }, fuel: { profile: who.can } } }));
   const p = project();
@@ -48,19 +48,12 @@ test('A scene that gets dark at its end, filmed the way of version B, with 48 pi
   saveProject(p);
   await made({ kind: 'pictures' });
   await sayYes(id);
-  choose('b');
-  pretend('depth');
+  choose('c');
+  pretend('real');
   await made({ kind: 'clip', sceneId: scene().id });
-  // What it films looks like the place, although it is only shown how far away that is.
-  comfy.sees = () => at(fs.readdirSync(mediaDir(id)).find((f) => /^along-.*-under\.mp4$/.test(f)));
   await made({ kind: 'along', sceneId: scene().id });
   const [drawn, film] = [drawnClip(project(), scene()), filmOf(project(), scene())];
   assert.equal(asked.length, 1);
-  const [{ loras, guides, pictures, prompt }] = asked;
-  assert.deepEqual([loras, guides.length, pictures.length], [[[addonFile('depth'), 1]], 1, 1]);
-  assert.match(prompt, /^A single continuous first-person shot/);
-  assert.doesNotMatch(prompt, /hands|shoes|\bcart\b|\bcan\b/i, 'the own body stays as the app draws it');
-  assert.deepEqual([film.along.way, film.along.tries], ['b', 1]);
   const [a, b] = await Promise.all([drawn, film].map((v) => probe(at(v.file))));
   assert.deepEqual([b.width, b.height, b.fps], [216, 384, 48]);
   assert.ok(Math.abs(a.seconds - b.seconds) < 0.05, `${a.seconds} ${b.seconds}`);
@@ -115,9 +108,10 @@ test('Only four versions of a scene are kept, and what a film was made of goes w
   keepClip(p, s, write(3), new Set());
   assert.deepEqual([clips().some((v) => v.raw), fs.existsSync(at(raw))], [false, false]);
   fs.writeFileSync(at('raw-more.mp4'), '');
-  addVersion(p, s.id, 'clip', { ...madeWith(p, s), key: compositeKey(p, s), ...write(4), raw: 'raw-more.mp4', along: { of: drawnKey(p, s), way: 'b' } });
+  addVersion(p, s.id, 'clip', { ...madeWith(p, s), key: compositeKey(p, s), ...write(4), raw: 'raw-more.mp4', along: { of: drawnKey(p, s), way: 'c' } });
+  assert.ok(fs.existsSync(at('raw-more.mp4')));
   // With the scene everything of it goes.
   p.scenes = [];
-  saveProject(p);
-  assert.ok(fs.existsSync(at('raw-more.mp4')));
+  dropUnusedMedia(p);
+  assert.ok(!fs.existsSync(at('raw-more.mp4')) && !fs.existsSync(at('clip-more-4.mp4')));
 });

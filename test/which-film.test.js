@@ -10,7 +10,7 @@ import { noBrowser, ownLibrary } from './own-library.js';
 
 process.env.NOSTALGIA_FILM_STEPS = '3';
 const { call, ok, comfy, over, add } = await ownLibrary(test);
-process.env.NOSTALGIA_SCENES = '216x384x12x1';
+process.env.NOSTALGIA_SCENES = '144x256x12x1';
 process.env.NOSTALGIA_PILOT_MINUTE_MS = '400';
 const { drawnClip, filmOf, saidOf } = await import('../src/animate/along.js');
 const { all } = await import('../src/autopilot/db.js');

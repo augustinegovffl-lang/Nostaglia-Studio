@@ -1189,8 +1189,8 @@ export function composerPage(box, hooks) {
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));
-    // In two of the three versions of the movement test the video AI can film the scenes, see src/autopilot/along.js. The window of the Autopilot asks for that.
-    const canFilm = ['b', 'c'].includes(project().steps?.movement);
+    // With version C of the movement test the video AI can film the scenes, see src/animate/along.js. The window of the Autopilot asks for that.
+    const canFilm = project().steps?.movement === 'c';
     return done ? said('Your film shows all scenes as you said yes to them.') : said(canFilm ? 'You said yes to every scene. Next you see whether the video AI can film them the way you chose in the movement test. You can also have them joined as they are.'
       : 'You said yes to every scene. Now the app joins them to one film, and checks the places where they meet.', button(canFilm ? 'Go on' : 'Join all scenes', toPilot({}), { class: 'big primary', disabled: busy }));
   }

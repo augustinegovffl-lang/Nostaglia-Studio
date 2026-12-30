@@ -22,7 +22,7 @@ export function canIn(file, n, { width, height }) {
 }
 
 // comfy: the stand-in for ComfyUI, see fake-ai.js. Gives { noPython, asked, addonFile, pretend, choose }. asked: what the video AI was shown. comfy.astray: how
-// often in a row it films something else entirely. comfy.sees: a film that it goes by when what it is shown is no picture of the place, but how far away it is.
+// often in a row it films something else entirely.
 export async function filming(comfy) {
   const { ADDONS, addonFile } = await import('../src/encounter/addons.js');
   const { dataDir, writeJson } = await import('../src/storage.js');
@@ -38,7 +38,7 @@ export async function filming(comfy) {
     if (comfy.astray) { comfy.astray -= 1; ffmpeg('-f', 'lavfi', '-i', `testsrc2=s=${w}x${h}:r=24`, '-frames:v', String(inputs.num_frames), '-pix_fmt', 'yuv420p', target); return true; }
     const bright = ['r', 'g', 'b'].map((c) => `${c}='min(val*1.12,255)'`).join(':');
     const [wide, high] = [w, h].map((x) => Math.round(x * FAR.grows));
-    ffmpeg('-i', comfy.sees?.() ?? plan.guides[0][0], '-vf', `lutrgb=${bright},scale=${wide}:${high}:flags=lanczos,crop=${w}:${h}:${Math.round((wide - w) / 2 + FAR.left)}:${Math.round((high - h) / 2 - FAR.down)},scale=out_color_matrix=bt601:out_range=tv,format=yuv420p`,
+    ffmpeg('-i', plan.guides[0][0], '-vf', `lutrgb=${bright},scale=${wide}:${high}:flags=lanczos,crop=${w}:${h}:${Math.round((wide - w) / 2 + FAR.left)}:${Math.round((high - h) / 2 - FAR.down)},scale=out_color_matrix=bt601:out_range=tv,format=yuv420p`,
       '-frames:v', String(inputs.num_frames), '-r', '24', target);
     return true;
   };

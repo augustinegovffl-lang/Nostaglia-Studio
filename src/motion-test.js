@@ -32,12 +32,16 @@ const SIZES = [{ id: 'sharp', ...CLIP_SIZES.sharp }, { id: 'full', ...CLIP_SIZES
 const PIECES = [{ id: 'part-1', from: 0, to: 96, carry: 0 }, { id: 'part-2', from: 88, to: 192, carry: 9 }];
 const SEED = 4100;
 
+// scenes: what somebody gets for the scenes of their film when they choose this one, see src/animate/along.js.
 export const VERSIONS = {
-  a: { letter: 'A', name: 'Only words', addon: null, how: 'The video AI gets the first picture and a text that describes the movement.', guide: null },
+  a: { letter: 'A', name: 'Only words', addon: null, how: 'The video AI gets the first picture and a text that describes the movement.', guide: null,
+    scenes: 'With it your scenes stay as the app draws them. The video AI moves its camera as it likes there, so nobody knows where your files belong in its film.' },
   b: { letter: 'B', name: 'Depth film with the camera of your video', addon: 'depth', guide: 'depth',
-    how: 'The video AI also gets a film of how far away everything is, moved along the camera path that was measured in your reference video. Your legs and hands are not in it, because nothing on this Mac can read them out of a video.' },
+    how: 'The video AI also gets a film of how far away everything is, moved along the camera path that was measured in your reference video. Your legs and hands are not in it, because nothing on this Mac can read them out of a video.',
+    scenes: 'With it your scenes stay as the app draws them. On open ground everything stays equally far away while you walk, so the video AI can\'t see how fast you go, and your files would slide over its film.' },
   c: { letter: 'C', name: 'Hybrid with 3D movement', addon: 'real', guide: 'rough',
-    how: 'The video AI also gets the whole scene as the app draws it: your own files at the roadside, the same camera path, and your own legs, shoes and hands, which walk along with it.' },
+    how: 'The video AI also gets the whole scene as the app draws it: your own files at the roadside, the same camera path, and your own legs, shoes and hands, which walk along with it.',
+    scenes: 'With it the video AI can film your scenes too, one after the other, and only when you say so. It never sees your files there. They are laid over its film exactly as they are.' },
 };
 
 // ---------- The words ----------
@@ -129,7 +133,7 @@ export function describeMotionTest() {
     versions: Object.entries(VERSIONS).map(([id, v]) => {
       const made = t.versions[id];
       return {
-        id, letter: v.letter, name: v.name, how: v.how, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
+        id, letter: v.letter, name: v.name, how: v.how, scenes: v.scenes, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
         measured: made?.measured ?? null, size: made?.size ?? null, problems: made?.problems ?? [], motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: LIMITS[id], // what was measured is only told after somebody has said what they think
         cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0,
       };
