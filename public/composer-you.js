@@ -5,6 +5,7 @@ import { skillsOf } from './composite/meetings.js';
 import { guessCap } from './composite/cap.js';
 import { PACE } from './composite/drive.js';
 import { clamp, widthOf } from './composite/moves.js';
+import { MOST_SWAY } from './composite/plan.js';
 import { LONG } from './composite/seat.js';
 import { firstPart, secondsToSay } from './composite/spoken.js';
 import { isSmall, isYou as isThere } from './composite/you.js';
@@ -46,6 +47,7 @@ export function sentenceOf(a, name = (id) => id) {
     default: return '';
   }
 }
+export const swayInWords = (v) => (v < 0.05 ? 'None' : v < 2 ? 'Calm' : v < 6 ? 'As when somebody films while walking' : 'A lot, like a camera in the hand');
 // ---------- What could come next ----------
 const kindOf = (asset) => (asset?.from?.type === 'vehicle' || asset?.figure?.can?.roll || (asset?.wheels?.length > 1 && asset?.from?.type !== 'character') ? 'vehicle' : asset?.from?.type === 'character' || asset?.figure?.moves?.length ? 'character' : 'thing');
 const canLook = (asset) => !!(asset?.eyes?.length || asset?.figure?.can?.look || asset?.figure?.can?.eyes);
@@ -313,6 +315,7 @@ export function youPart(ui) {
       all.length ? slider('Before the first thing you wait', ui.scene().composite.you.wait ?? 0.6, [0, 5, 0.1], (v, hold) => edit((d) => { d.you.wait = Math.abs(v - 0.6) < 0.01 ? undefined : v; }, hold), { as: seconds }) : null,
       // In a film that is one single movement the next scene goes on at once, see stories.js.
       all.length ? slider('And after the last one', ui.scene().composite.you.stay ?? 0, [Math.min(0, ui.scene().composite.you.stay ?? 0), 8, 0.1], (v, hold) => edit((d) => { d.you.stay = Math.abs(v) < 0.01 ? undefined : v; }, hold), { as: (v) => (v > 0.01 ? `${seconds(v)} more` : v < -0.01 ? 'The next scene goes on at once' : 'It ends') }) : null,
+      slider('How your head sways, in all scenes', ui.scene().composite.camera.much ?? 1, [0, MOST_SWAY, 0.25], (v, hold) => edit((d) => { d.camera.much = v; }, hold), { as: swayInWords }),
     ].filter(Boolean);
   }
   // What can be done with whoever is selected, as buttons.

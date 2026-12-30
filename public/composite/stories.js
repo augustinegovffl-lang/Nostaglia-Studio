@@ -80,7 +80,7 @@ export function nextOfStory(project) {
 const CALM = 4; // degrees in a second
 function turnsFor(plan) {
   const { eyes } = youOf(plan);
-  const turns = (t) => { const [a, b] = [eyes(t - 0.02), eyes(t + 0.02)]; return Math.hypot((b.yaw - a.yaw) * Math.cos(a.pitch * RAD), b.pitch - a.pitch) / 0.04; };
+  const turns = (t) => { const [a, b] = [eyes(t - 0.02, false), eyes(t + 0.02, false)]; return Math.hypot((b.yaw - a.yaw) * Math.cos(a.pitch * RAD), b.pitch - a.pitch) / 0.04; };
   let more = 0;
   while (more < 1 && turns(plan.you.seconds + more) > CALM) more = Math.round((more + 0.05) * 100) / 100;
   return more;

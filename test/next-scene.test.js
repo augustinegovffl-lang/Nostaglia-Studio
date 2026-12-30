@@ -94,6 +94,27 @@ test('each scene goes on exactly where the one before has ended, and nothing jum
   }
 });
 
+test('how much the head sways is the same in the whole film: the first picture stays as it is, nothing jumps, and at the end they stand still', () => {
+  const swaying = (much) => { const project = opening(); project.scenes[0].composite.camera.much = much; return whole(project); };
+  const [calm, hand] = [swaying(1), swaying(10)];
+  assert.deepEqual(hand.scenes.map((s) => s.composite.camera.much), hand.scenes.map(() => 10), 'each scene takes it over from the one before');
+  assert.deepEqual(hand.scenes.map((s) => s.composite.seconds), calm.scenes.map((s) => s.composite.seconds), 'and nothing takes longer');
+  const [a, b] = [plansOf(calm), plansOf(hand)];
+  for (const [key, v] of Object.entries(eyesOf(a[0], 0))) near(eyesOf(b[0], 0)[key], v, 1e-9, `the first moment of the film, ${key}`);
+  for (let i = 1; i < b.length; i += 1) {
+    const [p, q] = [eyesOf(b[i - 1], b[i - 1].seconds), eyesOf(b[i], 0)];
+    for (const key of ['yaw', 'pitch', 'roll']) near(q[key], p[key], 0.12, `scene ${i + 1} begins with the ${key} of the one before`);
+  }
+  // Somebody who is there sees it calmly. With the most of it, it tips as far to each side as in the film of the movement test, see src/motion-data: 4 degrees.
+  const most = (plan) => { let all = 0; for (let t = 0; t < plan.seconds; t += 0.05) all = Math.max(all, Math.abs(eyesOf(plan, t).roll)); return all; };
+  assert.ok(most(a[2]) < 0.8 && most(b[2]) > 3.5 && most(b[2]) < 6, `on the way over ${most(a[2])} and ${most(b[2])} degrees`);
+  // Only the head: where they walk, and what their hands do, is the same.
+  for (const [i, plan] of b.entries()) assert.deepEqual(plan.you.steps, a[i].you.steps, `scene ${i + 1}`);
+  // Whoever looks after somebody who drives away stands there as still as ever.
+  const { from } = b.at(-1).things.find((x) => x.drive).drive;
+  for (let t = from + 1.5; t < b.at(-1).seconds; t += 0.25) for (const [key, v] of Object.entries(eyesOf(a.at(-1), t))) near(eyesOf(b.at(-1), t)[key], v, 1e-9, `${key} after ${t} seconds of the goodbye`);
+});
+
 test('the viewer turns their head calmly, not half as fast as somebody can, and walks over slowly', () => {
   // As fast as possible, a quarter of a circle is about 280 degrees in a second. This story is a slow and quiet one, and 160 to 178 looked hurried.
   const project = whole(opening());

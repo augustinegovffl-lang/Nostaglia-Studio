@@ -1060,6 +1060,24 @@ const LANDS = 1; // seconds
 // a moment, from 0 to 1.
 export const landing = (plan, t) => gently((t - plan.seconds) / Math.min(LANDS, plan.seconds / 2) + 1);
 
+// How much the head sways while somebody walks and breathes. camera.much: 1 is as calm as somebody sees it who is there, because the eyes even most of it out. With
+// more of it a film looks as if it came from a camera in the hand. It is the same in all scenes of a film, and it goes by the time of the film, so nothing
+// jumps where one scene goes on from the other. In the first moment of a film the head is held as ever, so an opening picture that somebody said yes to stays.
+// Gives by how much it turns further at a moment than a calm one, in radians, or null.
+const HELD = planWalk({ walks: [], seconds: 1 }).at(0);
+const STEADY = 1.5; // seconds
+function swayOf(plan, walk) {
+  const much = plan.camera.much ?? 1;
+  if (much === 1) return () => null;
+  // Whoever looks after somebody who drives away stands there quite still.
+  const rests = much > 1 ? plan.things.find((x) => x.drive)?.drive.from ?? Infinity : Infinity;
+  return (t) => {
+    const by = (much - 1) * (1 - gently((t - rests) / STEADY));
+    const w = walk.at(t);
+    return by ? { yaw: by * (w.yaw - HELD.yaw), nod: by * (w.nod - HELD.nod), roll: by * (w.roll - HELD.roll) } : null;
+  };
+}
+
 const known = new WeakMap(); // the told story -> its functions
 // plan: from planOf, with camera.kind 'you'. Gives, for any moment:
 //   eyes(t)     from where it is seen, as eyesAt in moves.js says it
@@ -1108,9 +1126,13 @@ export function youOf(plan) {
     const w = at0(t);
     return (last = { t, walk: w, look: looksThen(t), crouch, lean, ...(ride && t < ride.until && { hands: ride.hands(t, w) }) });
   };
-  const eyes = (t) => {
-    const { eye: [x, y, z], yaw, pitch, roll } = postureOf({ ...body(t), size: you.size });
-    return { x, y: y - plan.view.eye, z: -z, yaw: yaw / RAD, pitch: pitch / RAD - middle, roll: -roll / RAD };
+  const more = swayOf(plan, walk);
+  // sways: false gives where they look, without how the head sways meanwhile.
+  const eyes = (t, sways = true) => {
+    const now = body(t);
+    const by = sways ? more(t) : null;
+    const { eye: [x, y, z], yaw, pitch, roll } = postureOf({ ...now, ...(by && { look: { yaw: now.look.yaw + by.yaw, pitch: now.look.pitch + by.nod } }), size: you.size });
+    return { x, y: y - plan.view.eye, z: -z, yaw: yaw / RAD, pitch: pitch / RAD - middle, roll: -(roll + (by?.roll ?? 0)) / RAD };
   };
   // A flat thing leans back a little for whoever looks down at it, so its handle is where it is seen in the moment in which the hand gets there, and
   // in the moment in which the hand lets it go.

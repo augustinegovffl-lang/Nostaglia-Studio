@@ -13,6 +13,7 @@ import { bodyFor, DOES, tell } from './you.js';
 export { widthOf };
 export const MOST_SECONDS = 60;
 export const VIEW = { horizon: 0.42, eye: 1.6, fov: 55 };
+export const MOST_SWAY = 10; // how much more than a calm one the viewer's head can sway, see swayOf in you.js
 export const LIGHT = { side: 40, high: 35, shadow: 0.5, blur: 0.5, much: 0.65, bright: 0, warm: 0, haze: 0.15, grain: 1 };
 export const blankScene = () => ({ seconds: 8, background: { colour: '#7d8790' }, view: { ...VIEW }, light: { ...LIGHT }, camera: { kind: 'breath', much: 1 }, things: [], front: [] });
 
@@ -148,7 +149,7 @@ export function cleanScene(s) {
     light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1),
       // The viewer's own car can get more or less of it than everybody outside.
       ...(l.car && typeof l.car === 'object' && { car: { much: number(l.car.much, 0, 1, 0.65), bright: number(l.car.bright, -1, 1, 0) } }) },
-    camera: led ?? only({ kind: one(c.kind === 'led' ? 'still' : c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
+    camera: led ?? only({ kind: one(c.kind === 'led' ? 'still' : c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, c.kind === 'you' ? MOST_SWAY : 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
       keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
     things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own).map((t, _, all) => (t.by && !all.some((x) => x.id === t.by.who) ? letGo(t) : t)),
     // What of the background stands in front of everybody who is further away than it: a picture of only that, where it is (box) and where it
