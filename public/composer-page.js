@@ -713,7 +713,7 @@ export function composerPage(box, hooks) {
     return {
       size: () => [
         slider('How tall it is', x.tall, [0.05, x.tall > 3 ? 12 : 3.5, 0.01], (v, hold) => editThing((y) => { y.tall = v; for (const k of y.keys) delete k.tall; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}${a.from?.type === 'vehicle' && !model ? `, and ${two(widthOf(a, v))} m long` : ''}` }),
-        el('p', { class: 'hint', textContent: 'Or drag the corner of its frame in the picture. Its size stays the same wherever it stands: further away it looks smaller by itself.' }),
+        el('p', { class: 'hint', textContent: 'Or drag the round dot at the top of its frame in the picture. Its size stays the same wherever it stands: further away it looks smaller by itself.' }),
       ],
       spot: () => (moved ? [moved] : [
         slider('To the left or right', now.side, [-wide, wide, 0.01], (v, hold) => editThing((y, s) => put(y, { side: v, far: now.far }, s), hold), { as: (v) => (Math.abs(v) < 0.02 ? 'Straight ahead' : `${two(Math.abs(v))} m ${v > 0 ? 'right' : 'left'}`) }),
