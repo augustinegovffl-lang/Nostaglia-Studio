@@ -47,11 +47,8 @@ export function twoHeaps(values) {
   const size = (high - low) / many;
   return { between: low + best.k * size, apart: best.apart * size, less: best.less ?? 0 };
 }
-// How much the wind moves each point of a picture, from 0 to 255. small: a copy of it, about ACROSS points wide, { data, width, height } with four bytes for
-// each point. line: the row of it in which the horizon lies. Grass is greener than the earth of the same place, whatever the light is like, also when all of
-// it is red in the evening. When there is only one kind of ground, that is what the wind moves. The tips of the tufts are light and move most, and down
-// between them, where it is dark, hardly anything does. Where grass ends and earth begins, both stand still.
-export function leavesOf({ data, width, height }, line) {
+// How much greener than red every point is, and how light. by: so many points around it count as well.
+function coloursOf({ data, width, height }, by) {
   const n = width * height;
   const [green, light] = [new Float32Array(n), new Float32Array(n)];
   for (let i = 0; i < n; i += 1) {
@@ -59,14 +56,29 @@ export function leavesOf({ data, width, height }, line) {
     green[i] = Math.log((g + 0.0015) / (r + 0.0015));
     light[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
-  const by = Math.max(1, Math.round(width / 200));
-  const hue = spread(green, width, height, 2 * by);
-  const [here, usual] = [spread(light, width, height, 4 * by), spread(light, width, height, 14 * by)];
-  const from = clamp(Math.ceil(line + 0.02 * height), 0, height);
+  return { hue: spread(green, width, height, by), light };
+}
+function heapsIn(hue, { width, height }, line) {
   const some = [];
-  for (let i = from * width; i < n; i += 7) some.push(hue[i]);
+  for (let i = clamp(Math.ceil(line + 0.02 * height), 0, height) * width; i < width * height; i += 7) some.push(hue[i]);
   const { between, apart, less } = some.length > 200 ? twoHeaps(some) : { between: -9, apart: 0, less: 0 };
-  const two = apart > 0.32 && less > 0.015;
+  return { two: apart > 0.32 && less > 0.015, between };
+}
+// Whether there are two kinds of ground in a picture, such as grass and earth, and which colour lies between them: { two, between }.
+export const kindsIn = (small, line) => heapsIn(coloursOf(small, 2 * Math.max(1, Math.round(small.width / 200))).hue, small, line);
+// How much the wind moves each point of a picture, from 0 to 255. small: a copy of it, about ACROSS points wide, { data, width, height } with four bytes for
+// each point. line: the row of it in which the horizon lies. Grass is greener than the earth of the same place, whatever the light is like, also when all of
+// it is red in the evening. When there is only one kind of ground, that is what the wind moves. The tips of the tufts are light and move most, and down
+// between them, where it is dark, hardly anything does. Where grass ends and earth begins, both stand still.
+// kinds: from kindsIn of the first picture of the place. A picture that was painted from another spot is judged by the same, or in one that shows nothing but
+// grass the darker half of it would be earth.
+export function leavesOf(small, line, kinds = null) {
+  const { width, height } = small;
+  const n = width * height;
+  const by = Math.max(1, Math.round(width / 200));
+  const { hue, light } = coloursOf(small, 2 * by);
+  const [here, usual] = [spread(light, width, height, 4 * by), spread(light, width, height, 14 * by)];
+  const { two, between } = kinds ?? heapsIn(hue, small, line);
   const out = new Float32Array(n);
   for (let y = Math.max(0, Math.floor(line)); y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const i = y * width + x;
