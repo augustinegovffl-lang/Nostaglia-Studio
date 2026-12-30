@@ -343,20 +343,19 @@ export function tell(plan) {
   const keysOf = (id) => [...(out.changes[id]?.keys ?? things.get(id).keys)];
   const heavy = () => ['right', 'left'].some((h) => state.hands[h] && where(state.hands[h], t).tall > 0.25);
 
-  // On foot to a place. arrive: which way one faces there. A step or two aside or back is taken without turning around for it. back: backwards, however
-  // far it is, straight on or with arrive to a certain spot, and then one faces that way from the first step on.
+  // On foot to a place. arrive: which way one faces there. A step or two aside or back is taken without turning around for it.
   function walk(a, to, { back = false, arrive = null } = {}) {
-    let { points } = back && arrive === null ? { points: [state.at, to] } : findWay(state.at, to, inTheWay(t));
+    let { points } = back ? { points: [state.at, to] } : findWay(state.at, to, inTheWay(t));
     const long = pathOf(points, { corners: CORNERS }).length;
     if (long < 0.12) return null;
-    const part = back && arrive === null ? { back } : { corners: CORNERS };
+    const part = back ? { back } : { corners: CORNERS };
     if (arrive !== null) {
       const from = points.at(-2);
       const off = Math.abs(shortest(Math.atan2(to[0] - from[0], from[1] - to[1]) - arrive));
       const last = Math.min(0.5, long * 0.3);
       const straight = [to[0] - Math.sin(arrive) * last, to[1] + Math.cos(arrive) * last];
       const whole = Math.abs(shortest(Math.atan2(to[0] - state.at[0], state.at[1] - to[1]) - arrive));
-      if (back || (long < 2.4 * size && whole > 62 * RAD)) Object.assign(part, { face: round(state.facing + shortest(arrive - state.facing)), short: back ? 0.85 : 0.72 });
+      if (long < 2.4 * size && whole > 62 * RAD) Object.assign(part, { face: round(state.facing + shortest(arrive - state.facing)), short: 0.72 });
       // The last bit goes straight to what one came for, so one stands facing it.
       else if (off > 10 * RAD && (straight[0] - from[0]) * Math.sin(arrive) - (straight[1] - from[1]) * Math.cos(arrive) > 0.1) points = [...points.slice(0, -1), straight, to];
     }
@@ -371,7 +370,7 @@ export function tell(plan) {
     out.walks.push({ from: round(t), to: round(t + seconds), points: points.map(V), start: round(rise), stop: round(fall), ...part });
     const last = path.at(path.length);
     state.at = [last.x, last.z];
-    if (!part.back) state.facing += shortest((part.face ?? last.turn) - state.facing);
+    if (!back) state.facing += shortest((part.face ?? last.turn) - state.facing);
     // Whoever has come from the side turns to it.
     const turns = !back && arrive !== null && Math.abs(shortest(arrive - state.facing)) > 20 * RAD ? 0.7 * turnTo(arrive, t + seconds) : 0;
     return { from: t, to: t + seconds + turns, long: path.length };
@@ -399,14 +398,6 @@ export function tell(plan) {
     },
     back(a) {
       const turn = state.facing;
-      // To a certain spot, with the eyes on what is meant, or else on whatever one has faced so far.
-      if (a.to?.far !== undefined) {
-        const at = a.thing && !missing(a.thing) ? where(a.thing, t) : null;
-        if (at) watch(t, `thing:${a.thing}`);
-        const went = walk(a, [a.to.side, -a.to.far], { back: true, arrive: at ? Math.atan2(at.side - a.to.side, at.far - a.to.far) : turn });
-        if (went) { note(a, went.from, went.to); t = went.to; }
-        return undefined;
-      }
       // Not into what stands behind.
       const behind = inTheWay(t).map(({ x, z, wide: w, deep }) => [x - w, x + w, z - deep, z + deep].map((v, i) => v + (i % 2 ? 0.3 : -0.3) * size));
       const to = (far) => [state.at[0] - Math.sin(turn) * far, state.at[1] + Math.cos(turn) * far];
@@ -635,10 +626,6 @@ export function tell(plan) {
     },
     drives(a) {
       if (missing(a.thing) || inHand(a.thing)) return say(a, 'What should drive away is not in the scene any more.');
-      // The hills behind were painted from one spot, and only from there the road goes over them where it was painted. Seen from somewhere else, whatever
-      // drives there would float in the air beside it. So whoever looks after it takes the few steps to that spot first, and keeps the eyes on it.
-      const spot = a.way === 'road' && !a.still && assetOf(a.thing)?.kind !== 'model' && !seated && !a.tried ? plan.background?.road?.from : null;
-      if (spot && Math.hypot(spot[0] - state.at[0], spot[1] + state.at[1]) > 0.35) { queue.unshift({ what: 'back', to: { side: spot[0], far: spot[1] }, thing: a.thing, id: a.id, added: true }, { ...a, tried: true }); return undefined; }
       const runs = out.changes[a.thing]?.engine;
       const from = Math.max(t, runs === undefined ? t + 0.9 : runs + 0.9);
       if (runs === undefined) change(a.thing, { engine: round(t) });
