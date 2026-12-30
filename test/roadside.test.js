@@ -15,11 +15,13 @@ if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_D
 process.env.NOSTALGIA_SCENES = '180x320x12x1';
 const { createServer } = await import('../server.js');
 const { placesHere, stillAt } = await import('../src/composite/film.js');
-const { tallFor } = await import('../src/composite/meeting.js');
-const { getProject, saveProject } = await import('../src/storage.js');
+const { leanCloser, tallFor } = await import('../src/composite/meeting.js');
+const { deleteProject, getProject, saveProject } = await import('../src/storage.js');
 const { tankIn } = await import('../public/composite/cap.js');
 const { toPicture } = await import('../public/composite/moves.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { timed } = await import('../public/composite/spoken.js');
+const { eyesOf } = await import('../public/composite/you.js');
 const { choicesOf, firstOf } = await import('../public/library-choices.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
@@ -200,6 +202,50 @@ test('a picture that the AI copies from can stand in a scene too, and is taken o
   assert.equal(vehicles.filter((c) => c.joined).length, 2);
   assert.equal(firstOf(vehicles, wagon.profile).joined, false, 'one without anybody in it first');
   assert.equal(firstOf([], 'x'), null);
+});
+
+test('an opening that was begun with an older version gets the lean to the window too, as long as nobody has made or changed it', async () => {
+  // The steps as those versions wrote them, with whatever somebody has done since then.
+  const OLDER = [{ id: 'first', what: 'wait', seconds: 1.9 }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
+  const begun = async (change = () => {}) => {
+    const { id } = await ok('POST', '/api/composites', { title: 'From before', meeting: { vehicle: wagon, fuel: can } });
+    const p = getProject(id);
+    const [s] = p.scenes;
+    s.composite = cleanScene({ ...s.composite, you: { ...s.composite.you, does: OLDER } });
+    s.composite.seconds = Math.ceil(planOf(p, s.composite).you.seconds * 10) / 10;
+    change(p, s);
+    return saveProject(p);
+  };
+  const stepsOf = (p) => p.scenes[0].composite.you.does.map((d) => d.what);
+  const plain = await begun();
+  const spoken = await begun((p, s) => { s.composite = timed(p, s.composite, { words: 'Is it you there?', long: 2.6 }); });
+  const others = [await begun((p, s) => { s.composite.you.does[0].seconds = 3; s.composite.seconds = 6.4; }), await begun((p, s) => { s.composite.seconds = 9; }), await begun((p, s) => { p.media = { [s.id]: { clips: [{ file: 'clip.mp4' }] } }; }), await begun((p, s) => { s.composite.you.does.pop(); })];
+  leanCloser();
+  for (const before of [plain, spoken]) {
+    const now = getProject(before.id);
+    const [a, b] = [before.scenes[0], now.scenes[0]];
+    assert.deepEqual(stepsOf(now), ['wait', 'closer', 'say', 'wait']);
+    assert.deepEqual(b.composite.you.does[2], a.composite.you.does[1], 'the words stay as they were');
+    const [was, is] = [planOf(before, a.composite), planOf(now, b.composite)];
+    near(is.you.says, was.you.says, 0.02, 'and so does their moment,');
+    near(b.sayAt, is.you.says + 0.1, 0.011, 'the voice begins there,');
+    assert.equal(b.durationSec, b.composite.seconds);
+    const [begins, began, ends, ended] = [eyesOf(is, 0), eyesOf(was, 0), eyesOf(is, is.seconds), eyesOf(was, was.seconds)];
+    assert.deepEqual(begins, began, 'the first picture is the same one');
+    for (const [k, most] of [['x', 0.004], ['y', 0.004], ['z', 0.004], ['yaw', 0.2], ['pitch', 0.2], ['roll', 0.2]]) near(ends[k], ended[k], most, `${k} at the end`); // they breathe on, and longer words take longer
+    near(is.seconds, was.seconds, before === plain ? 0.01 : 1, 'its length'); // they only sit back when their words are over
+    const moved = (plan) => Math.hypot(...['x', 'z'].map((k) => eyesOf(plan, 3.5)[k] - eyesOf(plan, 0)[k]));
+    assert.ok(moved(was) < 0.004 && moved(is) > 0.03, `they come closer in between: ${moved(was)} and now ${moved(is)}`);
+    const { you: { does, ...you }, seconds, ...rest } = b.composite;
+    const { you: { does: _, ...mine }, seconds: long, ...theirs } = a.composite;
+    assert.deepEqual([rest, you], [theirs, mine], 'nothing else about it is different');
+  }
+  assert.equal(getProject(plain.id).scenes[0].composite.seconds, plain.scenes[0].composite.seconds, 'it is as long as before');
+  for (const p of others) assert.deepEqual(getProject(p.id).scenes, p.scenes);
+  const now = JSON.stringify(getProject(plain.id));
+  leanCloser();
+  assert.equal(JSON.stringify(getProject(plain.id)), now, 'and it happens once');
+  for (const { id } of [plain, spoken, ...others]) deleteProject(id);
 });
 
 test('of several pictures of somebody the window begins with one that shows them whole, and not with a face', async () => {

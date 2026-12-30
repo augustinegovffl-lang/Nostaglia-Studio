@@ -11,6 +11,7 @@ import { getProject, listProjects, projectDir, saveProject } from '../storage.js
 import { sanitizeScenes } from '../storyboard.js';
 import { tankIn } from '../../public/composite/cap.js';
 import { cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
+import { voiceBegins } from '../../public/composite/spoken.js';
 import { bringAsset, bringPlace, createComposite, usualAsset } from './film.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -18,6 +19,8 @@ export const LONG = 3.4; // metres that an ordinary small car with an open top i
 const CAN = 0.42; // metres that a fuel can is tall, with its handle
 // Somebody looks out of the window of their car, for four seconds. After a moment they say something, if there are any words in this scene.
 const LOOKS_OUT = [{ id: 'first', what: 'wait', seconds: 1.5 }, { id: 'near', what: 'closer' }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
+// The same in the versions before this one. There they sat nearly still all the time, like in a photo.
+const SAT_STILL = [{ id: 'first', what: 'wait', seconds: 1.9 }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];
 
 // Whether somebody sits in the picture of a vehicle: they were put into its seat, or somebody has shown the app their eyes in it, because they are drawn there.
 export const someoneIn = (asset) => !!(asset?.joined || asset?.eyes?.length);
@@ -63,6 +66,26 @@ async function fillIn(project, { vehicle, fuel, place }) {
   project.scenes = sanitizeScenes([{ title: 'The opening', composite: opening, sayAt: Math.round((says + 0.1) * 100) / 100 }]);
   project.direction = { id: 'stranded', driver: someoneIn(car.asset) ? car.asset.id : null, vehicle: car.asset.id, fuel: can?.asset.id ?? null };
   return saveProject(project);
+}
+
+// Films that somebody has begun with such a version get the newer opening, too, as long as it was never drawn and nothing that happens in it was changed. Its first
+// picture stays the one that they have said yes to, their words keep their moment, and it ends as before.
+const asBegun = (does) => does.map(({ id, what, ...d }) => (what === 'say' ? [id, what] : [id, what, d]));
+export function leanCloser() {
+  for (const { id } of listProjects()) {
+    const project = getProject(id);
+    const scene = project?.scenes?.[0];
+    if (!project?.direction || project.from === 'lab' || !scene?.composite?.you || project.media?.[scene.id]?.clips?.length) continue;
+    const own = cleanScene(scene.composite);
+    const { does } = cleanScene({ ...own, you: { ...own.you, does: SAT_STILL } }).you;
+    const { seconds } = planOf(project, own).you;
+    if (JSON.stringify(asBegun(own.you.does)) !== JSON.stringify(asBegun(does)) || own.seconds < seconds - 0.01 || own.seconds > seconds + 0.11) continue;
+    const says = own.you.does.find((d) => d.what === 'say');
+    const now = cleanScene({ ...own, you: { ...own.you, does: LOOKS_OUT.map((d) => (d.what === 'say' ? says : d)) } });
+    now.seconds = Math.max(own.seconds, Math.ceil(planOf(project, now).you.seconds * 10) / 10);
+    Object.assign(scene, { composite: now, durationSec: now.seconds, sayAt: voiceBegins(project, now) });
+    saveProject(project);
+  }
 }
 
 // Who was in a video together the last time, so that nobody has to look for them: { who, vehicle, fuel }, each the id of a profile that is still there.
