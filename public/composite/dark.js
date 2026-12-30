@@ -6,9 +6,9 @@
 import { clamp, focal, RAD } from './moves.js';
 import { eyesOf, isYou } from './you.js';
 
-export const BRIGHTER = 2.2; // so much more light at most: 2.2 is three times as much, which looks about two thirds brighter
+export const BRIGHTER = 2.4; // so much more light at most: 2.4 is a little more than three times as much, which looks about two thirds brighter
 const SKY = 0.32; // with so much sky in the picture, in parts of its height, the eyes stay used to that
-const TAKES = [0.3, 0.28]; // seconds until most of it is done: down into the dark, and back into the light
+const TAKES = [0.2, 0.28]; // seconds until most of it is done: down into the dark, and back into the light
 const EVERY = 0.1; // seconds from one moment that is worked out to the next
 
 const soft = (k) => { const c = clamp(k); return c * c * (3 - 2 * c); };
@@ -21,7 +21,7 @@ const known = new WeakMap(); // by what the viewer does in the scene
 function workedOut(plan) {
   const list = [];
   let now = plan.you.used ?? darkAt(plan, 0); // what the scene before ended with
-  for (let t = 0; t <= plan.seconds + EVERY; t += EVERY) { list.push(now); const to = darkAt(plan, t); now += (to - now) * (1 - Math.exp(-EVERY / TAKES[to > now ? 0 : 1])); }
+  for (let t = 0; t <= plan.seconds + EVERY; t += EVERY) { list.push(now); const to = darkAt(plan, t + EVERY / 2); now += (to - now) * (1 - Math.exp(-EVERY / TAKES[to > now ? 0 : 1])); }
   return list;
 }
 // How much the eyes of the viewer are used to the dark at a moment, from 0 to 1. A film as background was seen by a camera, and so was a place that is painted.

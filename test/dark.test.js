@@ -23,7 +23,7 @@ test('eyes get used to the dark when no sky is before them, and to the light aga
   const plan = planOf(video, sceneOf(DOWN, 7));
   const at = (t) => usedTo(plan, t);
   for (const t of [0, 0.5, 1]) assert.equal(at(t), 0, `with the sky before them, at ${t} s`);
-  assert.ok(at(1.4) < 0.4 && at(2.6) > 0.8 && at(3.9) > 0.95, [1.4, 2.6, 3.9].map(at).join());
+  assert.ok(at(1.25) < 0.2 && at(1.4) < 0.5 && at(1.8) > 0.8 && at(3.9) > 0.95, [1.25, 1.4, 1.8, 3.9].map(at).join());
   assert.ok(at(4.3) > 0.3 && at(5.4) < 0.1 && at(7) < 0.01, [4.3, 5.4, 7].map(at).join());
   // Gently: nothing flickers, and it comes a moment after the look.
   let last = at(0);
@@ -91,4 +91,50 @@ test('it is seen: dark grass gets brighter, before the look nothing changes, and
   // By day the ground is bright enough, and the picture stays as it is.
   const [day, still] = await seen('787a76', [0.6, 3.8]);
   still.forEach((v, i) => assert.ok(Math.abs(v - day[i]) < 1.5, `${day} and then ${still}`));
+});
+
+test('in the evening somebody who gets out and walks over always sees their own hands and shoes', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  const { createServer } = await import('../server.js');
+  const { stillAt } = await import('../src/composite/film.js');
+  const { getProject } = await import('../src/storage.js');
+  const { scenesOf } = await import('../src/mactest/first-person.js');
+  const { eyesOf } = await import('../public/composite/you.js');
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  test.after(() => { server.close(); server.closeAllConnections(); });
+  const call = async (method, url, body, type = 'application/json') => (await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) })).json();
+  const FF = process.env.FFMPEG_PATH || 'ffmpeg';
+  // A plain block stands in the road, and the app puts the story around it on its own evening hill.
+  const bring = async (name, type, colour, size) => {
+    const file = path.join(dir, `${name}.png`);
+    assert.equal(spawnSync(FF, ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=0x${colour}:s=${size}`, '-frames:v', '1', '-pix_fmt', 'rgb24', file]).status, 0);
+    const { id: tray } = await call('POST', '/api/library/trays', {});
+    await call('POST', `/api/library/trays/${tray}?name=${name}.png`, fs.readFileSync(file), 'application/octet-stream');
+    return (await call('PUT', `/api/library/trays/${tray}`, { type })).added[0];
+  };
+  const project = getProject((await call('POST', '/api/composites', { title: 'Evening', meeting: { vehicle: await bring('Block', 'vehicle', '406080', '600x360'), fuel: await bring('Tin', 'prop', '305070', '300x400') } })).id);
+  const scenes = scenesOf(project);
+  // How bright it is, as the app's own check of a finished film measures it: all of it, and the brightest tenth. A quarter of a second is too long.
+  for (const name of ['Getting out', 'Walking over']) {
+    const scene = scenes.find((s) => s.title === name);
+    project.scenes[0].composite = scene.composite;
+    const plan = planOf(project, scene.composite);
+    let dark = 0;
+    const all = [];
+    for (let t = 0, step; t < plan.seconds; t += step) {
+      step = usedTo(plan, t) > 0.97 ? 0.25 : 1 / 12;
+      if (eyesOf(plan, t).pitch > -30) { dark = 0; continue; }
+      const file = path.join(dir, 'down.png');
+      await stillAt(project, t, file, { width: 324, height: 576 });
+      const { stdout } = spawnSync(FF, ['-v', 'error', '-i', file, '-vf', 'scale=180:320:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e8 });
+      const light = [];
+      for (let i = 0; i < stdout.length; i += 3) light.push(16 + (219 / 255) * (0.2126 * stdout[i] + 0.7152 * stdout[i + 1] + 0.0722 * stdout[i + 2]));
+      light.sort((a, b) => a - b);
+      const [mean, bright] = [light.reduce((a, b) => a + b, 0) / light.length, light[Math.floor(light.length * 0.9)]];
+      all.push(`${t.toFixed(2)}: ${Math.round(mean)}/${Math.round(bright)}`);
+      dark = mean < 42 && bright < 62 ? dark + step : 0;
+      assert.ok(dark < 0.24, `${name}: next to nothing can be seen. ${all.join(' ')}`);
+    }
+    assert.ok(all.length > 5, `${name}: they never look down`);
+  }
 });
