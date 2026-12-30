@@ -2,12 +2,14 @@
 // there and what happens are the same. Only how the movement gets to the video model is different:
 //   A  the words alone
 //   B  a film of how far away everything is, moved along the camera of the reference video
-//   C  a rough 3D film with the same camera, and with the viewer's own legs and hands
+//   C  a rough 3D film with the same camera, and with the viewer's own legs and hands. The person's files are not in it. They are laid over what comes out,
+//      exactly as they are, just like in the scenes of their film, see src/animate/laid.js. So nobody chooses C for something that they wouldn't get there
 // The place is a roadside in a red sunset, see roadside.js, with the person's own character, vehicle and thing in it, or with nobody. Of the reference
 // video only the way of its camera is used, as numbers. Nothing is filmed before the person has said yes to the first picture, which stands beside
 // their originals. Afterwards every film is measured like the reference, so nobody has to guess what was followed.
 import fs from 'node:fs';
 import path from 'node:path';
+import { FOLLOWS, lay, needLaying, UNDER } from './animate/laid.js';
 import { measure, clipProblems } from './checks.js';
 import { canFollow, clipGraph, CLIP_SIZES, followGraph, framesFor, uploadImage } from './comfy.js';
 import { ADDONS, addonFile, bringAddon, hasAddon, megabytes } from './encounter/addons.js';
@@ -17,52 +19,59 @@ import { listProfiles } from './library.js';
 import { canRead, compareWays, FPS, needMotion, readMotion } from './motions.js';
 import { keepWorked } from './motions-worked.js';
 import { lookKey } from './approval/look.js';
-import { approvedOpening, createFromOpening, createRoadside, depthFilm, firstPicture, lookOf, roughFilm, seenIn, SLOTS } from './roadside.js';
+import { approvedOpening, createFromOpening, createRoadside, depthFilm, firstPicture, lookOf, ownFilm, placesIn, roughFilm, seenIn, SLOTS } from './roadside.js';
 import { usualAsset } from './composite/film.js';
 import { openings } from '../public/composite/seen.js';
 import { kitDir } from './shelf.js';
 import { besideOriginals } from './sight/beside.js';
 import * as store from './storage.js';
+import { TRIES } from './tries.js';
 import { FFMPEG, run as execute } from './video.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 export const MOTION = 'step-down';
 export const FRAMES = 193; // 8 seconds
-const SIZES = [{ id: 'sharp', ...CLIP_SIZES.sharp }, { id: 'full', ...CLIP_SIZES.full }];
+const [wide, high] = (process.env.NOSTALGIA_MOVE_SIZE ?? '').split('x').map(Number); // for the tests
+const SIZES = ['sharp', 'full'].map((id) => ({ id, ...(high ? { width: wide, height: high } : CLIP_SIZES[id]) }));
 const PIECES = [{ id: 'part-1', from: 0, to: 96, carry: 0 }, { id: 'part-2', from: 88, to: 192, carry: 9 }];
 const SEED = 4100;
 
+// scenes: what somebody gets for the scenes of their film when they choose this one, see src/animate/along.js.
 export const VERSIONS = {
-  a: { letter: 'A', name: 'Only words', addon: null, how: 'The video AI gets the first picture and a text that describes the movement.', guide: null },
+  a: { letter: 'A', name: 'Only words', addon: null, how: 'The video AI gets the first picture and a text that describes the movement.', guide: null,
+    scenes: 'With it your scenes stay as the app draws them. The video AI moves its camera as it likes there, so nobody knows where your files belong in its film.' },
   b: { letter: 'B', name: 'Depth film with the camera of your video', addon: 'depth', guide: 'depth',
-    how: 'The video AI also gets a film of how far away everything is, moved along the camera path that was measured in your reference video. Your legs and hands are not in it, because nothing on this Mac can read them out of a video.' },
+    how: 'The video AI also gets a film of how far away everything is, moved along the camera path that was measured in your reference video. Your legs and hands are not in it, because nothing on this Mac can read them out of a video.',
+    scenes: 'With it your scenes stay as the app draws them. On open ground everything stays equally far away while you walk, so the video AI can\'t see how fast you go, and your files would slide over its film.' },
   c: { letter: 'C', name: 'Hybrid with 3D movement', addon: 'real', guide: 'rough',
-    how: 'The video AI also gets the whole scene as the app draws it: your own files at the roadside, the same camera path, and your own legs, shoes and hands, which walk along with it.' },
+    how: 'The video AI also gets a rough 3D film of the place, with the same camera path, and with your own legs, shoes and hands, which walk along with it. It never sees your own files. The app lays them over its film exactly as they are.',
+    scenes: 'With it the video AI can film your scenes in the same way, one after the other, and only when you say so.' },
 };
 
 // ---------- The words ----------
 // How somebody's own files are called for the video model, which doesn't know names: as they are described in the library, or only as what they are.
 const clean = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '').slice(0, 260);
 const CALLED = { vehicle: 'the stranded vehicle', who: 'the driver', thing: 'the gas can' };
-export function wordsFor(cast = {}) {
-  const { vehicle, who, thing } = cast;
+// hidden: the video AI doesn't get to see their files, so it isn't told about them either. Whatever is named would be painted, also after a "no".
+export function wordsFor(cast = {}, { hidden = false } = {}) {
+  const { vehicle, who, thing } = hidden ? {} : cast;
   const main = vehicle ? CALLED.vehicle : who ? CALLED.who : null;
   const both = vehicle && who ? `${CALLED.vehicle} with ${CALLED.who} in it` : main;
-  const looks = Object.entries(CALLED).filter(([k]) => cast[k] && clean(cast[k].description)).map(([k, name]) => `${name[0].toUpperCase()}${name.slice(1)}: ${clean(cast[k].description)}.`);
-  const own = Object.keys(CALLED).filter((k) => cast[k] && cast[k].first !== false).map((k) => CALLED[k]);
+  const looks = Object.entries(CALLED).filter(([k]) => !hidden && cast[k] && clean(cast[k].description)).map(([k, name]) => `${name[0].toUpperCase()}${name.slice(1)}: ${clean(cast[k].description)}.`);
+  const own = Object.keys(CALLED).filter((k) => !hidden && cast[k] && cast[k].first !== false).map((k) => CALLED[k]);
   const there = [vehicle, who].some((x) => x && x.last !== false); // whether they are in the picture at the end as well
   const world = [
     ...looks,
-    ...(own.length ? [`${own.join(' and ').replace(/^t/, 'T')} ${own.length > 1 ? 'look' : 'looks'} exactly as in the first picture from beginning to end, with the same shape, the same colours and the same lines.`] : vehicle || who || thing ? [] : ['Nobody else is there, and no vehicle.']),
+    ...(hidden ? [] : own.length ? [`${own.join(' and ').replace(/^t/, 'T')} ${own.length > 1 ? 'look' : 'looks'} exactly as in the first picture from beginning to end, with the same shape, the same colours and the same lines.`] : vehicle || who || thing ? [] : ['Nobody else is there, and no vehicle.']),
     ...(vehicle || who ? ['Whoever sits there doesn\'t move at all, doesn\'t speak and keeps the same sad face.'] : []),
     'Everything around is real: dark green grass that moves a little in the wind, a dirt road that goes uphill, rolling hills, and a deep red and orange sunset. The camera moves like the head of a real person, with soft starts and soft stops. Sharp and full of fine detail.',
   ].join(' ');
   return [
-    `A single continuous first-person shot through the eyes of somebody who has just got out of a car beside a dirt road at sunset. For one second the viewer stands still and looks ${both ? `at ${both} on the other side` : 'at the empty road'}. Then the viewer walks forward to the left and looks down at the own steps. The viewer's own legs in blue jeans, the dark shoes and the empty hands, which swing along, come into view in the grass.`,
+    `A single continuous first-person shot through the eyes of somebody who has just got out of a car beside a dirt road at sunset. For one second the viewer stands still and looks ${both ? `at ${both} on the other side` : hidden ? 'across the road' : 'at the empty road'}. Then the viewer walks forward to the left and looks down at the own steps. The viewer's own legs in blue jeans, the dark shoes and the empty hands, which swing along, come into view in the grass.`,
     `A single continuous first-person shot through the eyes of somebody who stands in the grass beside a dirt road at sunset and looks down at the own legs in blue jeans and dark shoes. For a good second hardly anything moves. Then the viewer lifts the head and turns it to the right. ${thing ? `There ${CALLED.thing} stands in the grass` : 'There is only the grass'}${main && there ? `, with ${both} at the left behind it` : ', with the hills behind it'}. The viewer looks at it for two seconds and stands still.`,
   ].map((happens) => `${happens} ${world}`);
 }
-export const filmWords = (id, piece, cast = {}) => `${id === 'c' ? '3DREAL. Make it photorealistic. ' : ''}${wordsFor(cast)[piece]}`;
+export const filmWords = (id, piece, cast = {}, hidden = id === 'c' && Object.values(cast).some(Boolean)) => `${id === 'c' ? '3DREAL. Make it photorealistic. ' : ''}${wordsFor(cast, { hidden })[piece]}`;
 
 // ---------- What is there ----------
 export const testDir = () => path.join(store.dataDir(), 'motion-test');
@@ -128,20 +137,23 @@ export function describeMotionTest() {
     guides: { rough: url(t.guides?.rough), depth: url(t.guides?.depth) },
     versions: Object.entries(VERSIONS).map(([id, v]) => {
       const made = t.versions[id];
+      const older = v.guide === 'rough' && made?.film && !made.laid && !!project?.scenes[0].composite.things.length;
       return {
-        id, letter: v.letter, name: v.name, how: v.how, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
-        measured: made?.measured ?? null, size: made?.size ?? null, problems: made?.problems ?? [], motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: LIMITS[id], // what was measured is only told after somebody has said what they think
+        id, letter: v.letter, name: v.name, how: v.how, scenes: v.scenes, film: url(made?.film), addon: v.addon && { id: v.addon, have: hasAddon(v.addon), megabytes: megabytes(v.addon), does: ADDONS[v.addon].does },
+        measured: made?.measured ?? null, size: made?.size ?? null, problems: [...(older ? [OLDER] : []), ...(made?.problems ?? [])], laid: made?.laid ?? null, motion: made?.motion ?? null, rated: made?.rated ?? {}, alike: made?.rated?.same ? made.alike ?? null : null, limits: LIMITS[id], // what was measured is only told after somebody has said what they think
         cost: 0, begun: made && !made.film ? Object.keys(made.pieces ?? {}).length : 0,
       };
     }),
     saved: t.saved ?? null,
   };
 }
+const ANEW = 'The video AI paints every picture anew, also your own files. How well a face stays the same needs your eyes.';
 const LIMITS = {
-  a: ['Nothing holds the camera. How far it turns and when is only suggested.', 'The second half begins with the last picture of the first, so what was out of view is made up again.'],
-  b: ['Your legs and hands are only suggested, because they are not in the depth film.', 'It needs a free file for the video AI once.', 'Colours and faces are not held by it, only shapes and distances.'],
-  c: ['The legs and hands are worked out by the app so that they fit the measured camera. They were not copied out of your video.', 'It needs a free file for the video AI once.', 'The video AI paints every picture anew, also your own files. How well a face stays the same needs your eyes.'],
+  a: ['Nothing holds the camera. How far it turns and when is only suggested.', 'The second half begins with the last picture of the first, so what was out of view is made up again.', ANEW],
+  b: ['Your legs and hands are only suggested, because they are not in the depth film.', 'It needs a free file for the video AI once.', 'Colours and faces are not held by it, only shapes and distances.', ANEW],
+  c: ['The legs and hands are worked out by the app so that they fit the measured camera. They were not copied out of your video.', 'It needs a free file for the video AI once.', 'No film follows a drawing exactly. The app measures how far the ground around your files has moved, and moves them along. Whether they stand firmly on it needs your eyes.'],
 };
+const OLDER = { id: 'older', what: 'made before your own files were laid over it, so the video AI has painted them anew. Film it again to see them exactly as they are' };
 
 // ---------- Making it ----------
 export function eyesOf(frames = FRAMES) {
@@ -193,17 +205,30 @@ export function approveMotionTest() {
   change((x) => { x.approved = x.start.look; });
   return describeMotionTest();
 }
+// What the app draws for B and C, see roadside.js. rough: for C, and nothing of the person's own is in it. first, files: its first picture, and their files for
+// laying them over it, or null when the place is empty. depth: for B.
 async function guides(tell, check, project) {
   const had = load().guides;
-  if (had && has(had.rough) && has(had.depth)) return;
-  const names = { rough: `scene-${Date.now()}-rough.mp4`, depth: `scene-${Date.now()}-depth.mp4` };
+  const own = project.scenes[0].composite.things.length > 0;
+  if (had && 'files' in had && [had.rough, had.depth, ...(own ? [had.first, had.files] : [])].every(has)) return;
+  const stamp = Date.now();
+  const name = (end) => `scene-${stamp}-${end}`;
+  const names = { rough: name('rough.mp4'), depth: name('depth.mp4'), first: own ? name('first.png') : null, files: own ? name('files.mov') : null };
   const part = (f) => at(`making-${f}`);
   const { width, height } = SIZES[0];
   const more = (words) => ({ width, height, check, onProgress: (p) => tell(`${words}: ${Math.round(p * 100)} of 100`) });
-  await roughFilm(project, part(names.rough), more('Drawing the scene along the camera of your video'));
+  for (const f of fs.readdirSync(testDir())) if (f.startsWith('making-scene-')) fs.rmSync(at(f), { force: true }); // somebody has stopped it in between
+  await roughFilm(project, part(names.rough), more('Drawing the place along the camera of your video'));
+  if (own) {
+    await firstPicture(project, part(names.first), { width, height, check, only: UNDER });
+    await ownFilm(project, part(names.files), more('Drawing your own files alone'));
+  }
   await depthFilm(project, part(names.depth), more('Drawing how far away everything is'));
-  for (const f of Object.values(names)) fs.renameSync(part(f), at(f));
-  change((t) => { t.guides = names; });
+  for (const f of Object.values(names).filter(Boolean)) fs.renameSync(part(f), at(f));
+  change((t) => {
+    t.guides = names;
+    for (const [id, v] of Object.entries(t.versions)) if (VERSIONS[id].guide && !v.film) t.versions[id] = { tries: (v.tries ?? 1) + 1 }; // begun along another drawing
+  });
 }
 const pieceOf = async (source, target, { from, to }, { width, height }) => execute(FFMPEG(), [...quiet, '-i', source, '-vf', `select='between(n\\,${from}\\,${to})',setpts=N/${FPS}/TB,scale=${width}:${height}:${EXACT}:in_color_matrix=bt709:out_color_matrix=bt709,format=yuv420p`, '-r', String(FPS), '-an', ...await videoCodec('master'), ...COLOUR_TAGS, target], { timeoutMs: 600000 });
 
@@ -242,12 +267,16 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast,
   // All three in one size, or the comparison would be about the size. It gets smaller when this Mac can't do the large one.
   let size = SIZES.find((s) => s.id === (load().versions[id]?.size?.id ?? load().size)) ?? SIZES[0];
   const seed = (n) => SEED + 10 * tries + n;
+  const over = v.guide === 'rough' && !!g.files; // whether the files of the person are laid over this one
+  let astray = 0; // how often a film of it had nothing to do with the drawing
+  if (over) await needLaying();
   const pieces = v.guide ? PIECES : [{ id: 'part-1', from: 0, to: 96, carry: 0 }, { id: 'part-2', from: 96, to: 192, carry: 1 }];
   const making = [];
   for (const [i, piece] of pieces.entries()) {
     const kept = load().versions[id]?.pieces?.[piece.id];
     if (kept && has(kept.file)) continue;
     const before = i ? load().versions[id].pieces[pieces[i - 1].id].file : null;
+    const words = over ? filmWords(id, i, cast, true) : filmWords(id, i, cast);
     for (;;) {
       const file = `film-${id}-${piece.id}-${Date.now()}.mp4`;
       const label = `Version ${v.letter}: filming seconds ${i * 4} to ${i * 4 + 4}`;
@@ -256,7 +285,7 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast,
       const temp = (name) => { const f = at(`making-${id}-${name}`); temporary.push(f); return f; };
       try {
         const first = temp('first.png');
-        await fitPicture(at(start.file), first, size);
+        await fitPicture(at(over ? g.first : start.file), first, size);
         if (v.guide) {
           const [cut, end] = [temp('guide.mp4'), temp('end.mkv')];
           await pieceOf(at(g[v.guide]), cut, piece, size);
@@ -264,17 +293,29 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast,
           await follows();
           const frames = piece.to - piece.from + 1;
           const plan = { loras: [[addonFile(v.addon), 1]], guides: [[cut, 1]], pictures: i ? [] : [[first, 0, 1]], before: before ? end : null, passes: 1 };
-          await generate(async () => ({ label, job: (job = followGraph({ prompt: filmWords(id, i, cast), seed: seed(i), plan, width: size.width, height: size.height, frames })) }), at(file), { risky: size === SIZES[0] ? patience(frames, size) : null });
+          await generate(async () => ({ label, job: (job = followGraph({ prompt: words, seed: seed(i) + 2 * astray, plan, width: size.width, height: size.height, frames })) }), at(file), { risky: size === SIZES[0] ? patience(frames, size) : null });
+          if (over) {
+            tell(`Version ${v.letter}: looking whether the film follows the drawing`);
+            const { follows: well } = await lay({ film: at(file), guide: cut });
+            check();
+            if (well < FOLLOWS) {
+              fs.rmSync(at(file), { force: true });
+              astray += 1;
+              if (astray < TRIES) continue;
+              change((t) => { t.versions[id] = { tries: tries + 1 }; }); // whoever presses the button once more gets films that begin from other seeds
+              throw Object.assign(fail(`The video AI didn't follow the drawing in ${TRIES} tries, so your own files would lie in the wrong places. You can film version ${v.letter} again.`, 409), { final: true });
+            }
+          }
         } else {
           if (before) await lastFrame(at(before), first, size);
-          await generate(async () => ({ label, job: (job = clipGraph({ prompt: filmWords(id, i, cast), seed: seed(i), image: await uploadImage(first), seconds: 4, quality: size.id })) }), at(file), { risky: size === SIZES[0] ? patience(framesFor(4), size) : null });
+          await generate(async () => ({ label, job: (job = clipGraph({ prompt: words, seed: seed(i), image: await uploadImage(first), seconds: 4, quality: size.id })) }), at(file), { risky: size === SIZES[0] ? patience(framesFor(4), size) : null });
         }
         const { seconds, mac } = job.measured;
-        change((t) => { t.size = size.id; const mine = (t.versions[id] ??= {}); mine.size = size; mine.tries = tries; (mine.pieces ??= {})[piece.id] = { file, seconds, memory: mac?.most ?? null, swap: mac ? (mac.swapMost ?? 0) - (mac.swapBefore ?? 0) : null, seed: seed(i), prompt: filmWords(id, i, cast) }; });
+        change((t) => { t.size = size.id; const mine = (t.versions[id] ??= {}); mine.size = size; mine.tries = tries; (mine.pieces ??= {})[piece.id] = { file, seconds, memory: mac?.most ?? null, swap: mac ? (mac.swapMost ?? 0) - (mac.swapBefore ?? 0) : null, seed: seed(i) + 2 * astray, prompt: words }; });
         break;
       } catch (err) {
         check();
-        if (size !== SIZES[0] || i) throw err;
+        if (err.final || size !== SIZES[0] || i) throw err;
         console.error(err);
         size = SIZES[1]; // too large for this Mac
       } finally {
@@ -286,16 +327,25 @@ async function makeVersion(id, { generate, follows, check, tell, patience, cast,
   tell(`Version ${v.letter}: joining it`);
   const { pieces: made } = load().versions[id];
   const film = `version-${id}-${tries}-${Date.now()}.mp4`;
-  const raw = at(`raw-${film}`);
-  await joinPieces(pieces.map((p) => ({ ...p, file: at(made[p.id].file) })), raw);
-  await execute(FFMPEG(), [...quiet, '-i', raw, '-an', '-vf', `scale=out_color_matrix=bt709:out_range=tv:${EXACT},format=yuv420p`, ...await videoCodec('master'), ...COLOUR_TAGS, '-movflags', '+faststart', at(film)], { timeoutMs: 600000 });
-  fs.rmSync(raw, { force: true });
+  const [raw, whole] = [at(`raw-${film}`), at(`whole-${film}`)];
+  let laid = null;
+  try {
+    await joinPieces(pieces.map((p) => ({ ...p, file: at(made[p.id].file) })), raw);
+    await execute(FFMPEG(), [...quiet, '-i', raw, '-an', '-vf', `scale=out_color_matrix=bt709:out_range=tv:${EXACT},format=yuv420p`, ...await videoCodec('master'), ...COLOUR_TAGS, '-movflags', '+faststart', over ? whole : at(film)], { timeoutMs: 600000 });
+    if (over) {
+      check();
+      tell(`Version ${v.letter}: laying your own files over it`);
+      const { width, height } = size;
+      const { follows: well, least, things } = await lay({ film: whole, guide: at(g.rough), layer: at(g.files), things: placesIn(project), base: whole, pace: FPS, width, height, fps: FPS, codec: [...await videoCodec('master'), '-pix_fmt', 'yuv420p'], target: at(film) });
+      laid = { follows: well, least, things };
+    }
+  } finally { for (const f of [raw, whole]) fs.rmSync(f, { force: true }); }
   tell(`Version ${v.letter}: measuring how it really moves`);
   const [motion, seen] = [await lookAt(id, at(film)), await measure(at(film)).catch(() => null)];
   const alike = await likeOriginals(project, at(film));
   const all = Object.values(made);
   const memory = Math.max(...all.map((p) => p.memory ?? 0));
-  change((t) => Object.assign(t.versions[id], { film, motion, alike, problems: seen ? clipProblems(seen, { seconds: 8 }) : [], measured: { seconds: all.reduce((n, p) => n + p.seconds, 0), memory: memory || null, swap: Math.max(...all.map((p) => p.swap ?? 0)), at: new Date().toISOString() } }));
+  change((t) => Object.assign(t.versions[id], { film, laid, motion, alike, problems: seen ? clipProblems(seen, { seconds: 8 }) : [], measured: { seconds: all.reduce((n, p) => n + p.seconds, 0), memory: memory || null, swap: Math.max(...all.map((p) => p.swap ?? 0)), at: new Date().toISOString() } }));
   if (motion) keepWorked({ clip: film, motion: MOTION, way: { a: 'words', b: 'depth', c: 'real' }[id], score: motion.score, seed: seed(0) });
 }
 // Whether the flat pictures of the person still look like themselves in a film: a sentence for each. It is the same for all three ways, although the app

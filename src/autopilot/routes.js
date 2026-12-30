@@ -65,7 +65,8 @@ export async function autopilotRoute(m, [a, b], query, read) {
     return everything();
   }
   // The next scene of the film that somebody has a direction for, or a certain one of them, see directed.js.
-  if (a === 'film' && m === 'POST') { const { scene } = await read(); makeNext({ scene: scene ? String(scene) : null }); return everything(); }
+  // film: the scene that the video AI shall film, or 'all'. join: all scenes are joined as they are.
+  if (a === 'film' && m === 'POST') { const { scene, film, join } = await read(); await makeNext({ scene: scene ? String(scene) : null, film: film ? String(film) : null, join: join === true }); return everything(); }
   if (a === 'jobs' && b && m === 'PUT') {
     const { what, yes, words, pick, read: seen, scenes } = await read();
     const about = Array.isArray(scenes) ? scenes.slice(0, 100).map(String) : [];

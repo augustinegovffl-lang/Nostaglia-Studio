@@ -31,6 +31,7 @@ export function addVersion(project, sceneId, kind, version, needed = new Set()) 
   for (const v of old.slice(0, Math.max(0, m[list].length - KEEP[kind]))) {
     fs.rmSync(path.join(mediaDir(project.id), v.file), { force: true });
     if (v.seen?.moments) fs.rmSync(path.join(mediaDir(project.id), v.seen.moments), { force: true });
+    if (v.raw && !m[list].some((x) => x !== v && x.raw === v.raw)) fs.rmSync(path.join(mediaDir(project.id), v.raw), { force: true }); // what was filmed before the own files came over it, see src/animate/along.js
     m[list].splice(m[list].indexOf(v), 1);
   }
 }

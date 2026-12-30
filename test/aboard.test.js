@@ -2,7 +2,7 @@
 // And the wheels that the app finds by itself. All shapes are drawn here: a plain cart, a plain figure of blocks, and a crate.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanJoined, drawAboard, eyesAboard, frameAboard, guessAboard, openingOf, pointsAboard, toWhole, wheelsAboard } from '../public/composite/aboard.js';
+import { cleanJoined, drawAboard, eyesAboard, frameAboard, guessAboard, openingOf, pictureIn, pointsAboard, readyAboard, toWhole, touchedUp, twoIn, wheelsAboard } from '../public/composite/aboard.js';
 import { findWheels } from '../public/composite/find-wheels.js';
 
 const CLEAR = [0, 0, 0, 0];
@@ -56,6 +56,48 @@ test('what is saved of it, and what is left out', () => {
   assert.deepEqual(cleanJoined({ who, in: into, x: 1, y: 0.2, size: 0.5, cut: 0.7, tilt: 0, turn: false, more: 'no' }), { who, in: into, x: 1, y: 0.2, size: 0.5, cut: 0.7 });
   assert.deepEqual(cleanJoined({ who, in: into, x: 99, y: 'z', size: 0, cut: 0.7, tilt: 200, turn: true, front: true, high: 1.4 }), { who, in: into, x: 8, y: 0.3, size: 0.02, cut: 0.7, tilt: 90, turn: true, front: true, high: 1.4 });
   for (const bad of [null, 'x', {}, { who }, { who, in: { profile: '../x', asset: 'a' } }]) assert.equal(cleanJoined(bad), null);
+  // The names of the two pictures that were taken, and nothing that would lead out of a folder.
+  const seat = { x: 1, y: 0.2, size: 0.5, cut: 0.7 };
+  const named = { who: { ...who, file: 'cut-mk0a1b2cxyz.png' }, in: { ...into, file: 'original-Cart.png' }, ...seat };
+  assert.deepEqual(cleanJoined(named), named);
+  for (const file of ['../../secret', 'a/b.png', '.hidden', '', 7, null]) assert.deepEqual(cleanJoined({ ...named, who: { ...who, file } }), { ...named, who }, `${file}`);
+});
+
+test('a cut-out that was corrected after both were put together is noticed, and one that was not is taken as it is', () => {
+  const at = (iso) => `cut-${Date.parse(iso).toString(36).padStart(8, '0')}abc.png`;
+  const [first, second] = [at('2026-12-30T10:00:00Z'), at('2026-12-30T12:00:00Z')];
+  const seat = { x: 0.8, y: 0.2, size: 0.9, cut: 0.52 };
+  const photo = (id, more) => ({ id, original: [{ file: `original-${id}.png` }], alpha: true, ...more });
+  const cartFile = photo('cart');
+  // As the library has them: somebody with these steps of cutting, and the vehicle with the pictures of both.
+  const library = (figureFile, ...both) => [{ id: 'people', assets: [figureFile] }, { id: 'cars', assets: [cartFile, ...both] }];
+  const both = (id, whoFile, more = {}) => ({ id, addedAt: '2026-12-30T11:00:00.000Z', joined: { who: { profile: 'people', asset: 'figure', ...(whoFile && { file: whoFile }) }, in: { profile: 'cars', asset: 'cart', ...(whoFile && { file: 'original-cart.png' }) }, ...seat, high: 1.2 }, ...more });
+  const once = photo('figure', { shown: first, cuts: [null] });
+  const twice = photo('figure', { shown: second, cuts: [null, { file: first }] });
+  const known = both('b1', first);
+  assert.deepEqual([touchedUp(library(once, known), known), touchedUp(library(twice, known), known)], [[], ['who']]);
+  // One from before the names were kept: a cut that was made after it can't be in it, so it was the step before that one.
+  const older = both('b0', null);
+  assert.deepEqual([touchedUp(library(once, older), older), touchedUp(library(twice, older), older)], [[], ['who']]);
+  assert.equal(pictureIn(older, 'who', twice), first);
+  assert.equal(pictureIn(older, 'in', cartFile), 'original-cart.png');
+  // Lying down when it came in, and cut out only later: then the upright copy is in it. When not even that is known, nothing is said for certain.
+  assert.equal(pictureIn(older, 'who', photo('figure', { upright: 'upright.png', shown: second, cuts: [null] })), 'upright.png');
+  assert.equal(pictureIn(older, 'who', photo('figure', { shown: second, cuts: [] })), null);
+  // Somebody who went back to the whole picture in the library doesn't want that in a seat.
+  assert.deepEqual(touchedUp(library(photo('figure', { alpha: false }), known), known), []);
+  // One of the two is gone: nothing can be put together, and nothing is said.
+  assert.deepEqual([twoIn([{ id: 'cars', assets: [cartFile] }], known), touchedUp([{ id: 'cars', assets: [cartFile] }], known), twoIn(library(once), { joined: null })], [null, [], null]);
+  assert.deepEqual(Object.entries(twoIn(library(twice, known), known)).map(([part, { profile, asset }]) => [part, profile.id, asset.id]), [['who', 'people', 'figure'], ['in', 'cars', 'cart']]);
+
+  // What can be taken as it is: the same two in the same place, and nothing newer in the library.
+  const now = { who: { profile: 'people', asset: 'figure' }, in: { profile: 'cars', asset: 'cart' }, ...seat };
+  const all = [cartFile, known, both('b2', second), both('b3', second)];
+  assert.equal(readyAboard(library(once, known), [cartFile, known], now)?.id, 'b1');
+  assert.equal(readyAboard(library(twice, known), [cartFile, known], now), null, 'the older one is not taken any more');
+  assert.equal(readyAboard(library(twice, ...all.slice(1)), all, now).id, 'b3', 'the newest one');
+  assert.equal(readyAboard(library(twice, ...all.slice(1)), all, now, 'b2').id, 'b2', 'the one that is there already');
+  assert.equal(readyAboard(library(twice, ...all.slice(1)), all, { ...now, x: 0.81 }), null, 'they sit somewhere else');
 });
 
 // What a canvas would do with a picture: where each of its corners ends up, and in which order everything is drawn.

@@ -229,7 +229,7 @@ export function dropUnusedMedia(project, needed = new Set()) {
   const ids = new Set([...project.scenes.map((s) => s.id), ...needed]);
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, ...m.clips.map((v) => ({ file: v.seen?.moments })), m.recording, m.speech, m.take, m.goal, m.twin, { file: m.knows?.first }, ...(m.knows?.given ?? []).filter((g) => !Object.entries(project.media).some(([other, o]) => ids.has(other) && o.knows?.given?.some((x) => x.file === g.file))), { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, ...m.clips.flatMap((v) => [{ file: v.seen?.moments }, { file: v.raw }]), m.recording, m.speech, m.take, m.goal, m.twin, { file: m.knows?.first }, ...(m.knows?.given ?? []).filter((g) => !Object.entries(project.media).some(([other, o]) => ids.has(other) && o.knows?.given?.some((x) => x.file === g.file))), { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];
@@ -283,7 +283,7 @@ export function describeMedia(project) {
       ...(composed && { voice: said(currentSpeech(project, scene), url) }),
       waits: project.options.kind !== 'nostalgia' && !!(shotBefore(project, scene) && !currentClip(project, shotBefore(project, scene))),
       pictures: stage ? [] : m.pictures.map((v) => ({ file: v.file, current: v === picture })),
-      clips: composed ? m.clips.map((v) => ({ file: v.file, current: v === clip, url: url(v), createdAt: v.createdAt })) : stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
+      clips: composed ? m.clips.map((v) => ({ file: v.file, current: v === clip, url: url(v), createdAt: v.createdAt, ...(v.along && { filmed: true }) })) : stage ? [] : m.clips.filter((v) => picture && v.picture === picture.file).map((v) => ({ file: v.file, current: v === clip })),
       recording: url(m.recording),
       take: isNarrated(project.options) ? url(currentTake(project, scene)) : null,
     }];

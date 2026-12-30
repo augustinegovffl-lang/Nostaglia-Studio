@@ -67,7 +67,8 @@ function inFront(plan, thing, t, corners, { alone = false } = {}) {
     const [wide, high] = [box.right - box.left, box.bottom - box.top];
     const by = held ? 0.4 : 0.15; // nobody knows to a hair how a 3D file stands there, or what is in a hand
     const around = [[box.left - by * wide, box.top - by * high], [box.right + by * wide, box.top - by * high], [box.right + by * wide, box.bottom + by * high], [box.left - by * wide, box.bottom + by * high]];
-    front.push(held ? [...around.slice(0, 2), [box.right + by * wide, 2], [box.left - by * wide, 2]] : cornersAt(plan, x, t) ?? around); // the arm is below it
+    const its = cornersAt(plan, x, t); // some of them are behind a viewer who stands right before it
+    front.push(held ? [...around.slice(0, 2), [box.right + by * wide, 2], [box.left - by * wide, 2]] : its?.every(Boolean) ? its : around); // the arm is below it
   }
   // What stands at the place by itself, such as a bush beside the road.
   const rooted = rootedAt(plan, t).filter((x) => !own || x.away < own.away);

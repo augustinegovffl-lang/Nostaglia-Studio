@@ -1,7 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { askAboutScene, filmCard } from './film-part.js';
+import { askAboutScene, askWhichOne, filmCard } from './film-part.js';
 import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { macTest, testCard } from './mac-test-page.js';
@@ -33,6 +33,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
   const say = (err) => { failed.textContent = err.message; failed.hidden = false; };
   // Every press gives the new state of everything, so the page never has to guess.
+  // The answer to a question about a scene. It is a long one, and what comes next stands at the top.
+  const answered = (job) => async (told) => { await act(`/jobs/${job.id}`, { what: 'answer', ...told })(); body.scrollTop = 0; };
   const act = (url, body, method = 'PUT') => async () => { failed.hidden = true; try { take(await api(`/api/autopilot${url}`, { method, body: typeof body === 'function' ? body() : body ?? {} })); } catch (err) { say(err); } };
   const go = (project, scene) => { box.close(); open(project, scene); };
   // The next scene of a film is put together the same way as on its page, and then that page is open at it, so that somebody can play it and change it.
@@ -64,7 +66,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
-    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: (body) => act(`/jobs/${job.id}`, { what: 'answer', ...body })() })],
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job) })],
+    'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
     // put: somebody's own files are put together, so nothing is written or painted.
     'idea-ok': (job, { idea, ideas, why = '', finished = [], put }) => {
@@ -148,7 +151,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   });
 
   // ---------- Now: the film that comes before everything else, scene by scene ----------
-  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), put: putNext, open: (project) => go(project), only: (what) => act('/settings', { only: what })() }));
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), put: putNext, open: (project) => go(project), only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {

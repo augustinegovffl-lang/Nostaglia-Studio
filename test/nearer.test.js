@@ -49,6 +49,8 @@ test('a scene keeps the further pictures of its place, and leaves them out while
   // One that goes on beyond its edge says on which side.
   const sides = cleanScene({ ...scene, background: { ...scene.background, nearer: ['right', 'left', 'up', 1].map((on) => ({ ...one, on })) } }).background.nearer;
   assert.deepEqual(sides, [{ ...one, on: 'right' }, { ...one, on: 'left' }, one, one]);
+  // And one that gives no ground to the others keeps that.
+  assert.deepEqual(cleanScene({ ...scene, background: { ...scene.background, nearer: [false, true, 0].map((above) => ({ ...one, above })) } }).background.nearer, [{ ...one, above: false }, one, one]);
   const wild = cleanScene({ ...scene, background: { ...scene.background, nearer: [{ file: 'nearer-a1.png', x: 1e9, yaw: 'x', fov: 0 }] } }).background.nearer[0];
   assert.ok(wild.x <= 60 && wild.yaw === 0 && wild.fov >= 12 && wild.of === '');
   assert.equal(scene.background.nearer, undefined);
@@ -346,9 +348,21 @@ test('a video that was made with less of a place gets the rest when it is opened
   assert.equal(JSON.stringify(now.scenes), scene, 'the scenes are as they were');
   assert.ok(fs.readFileSync(path.join(folder, asset.original[0].file)).equals(picture), 'and so is the picture');
   assert.equal(opened.kit?.[asset.id]?.nearer?.length ?? has.nearer.length, has.nearer.length);
-  // It comes once. Whoever painted the place anew keeps their own paintings, and a place of somebody's own is left alone.
+  // It comes once.
   assert.equal(bringMore(now), false);
-  const own = { ...now, kit: { a: { ...has, road: undefined, nearer: has.nearer.slice(0, 1) }, b: { id: 'b', kind: 'picture', type: 'place' }, c: { id: 'c', kind: 'picture', place: 'not-there-any-more' } } };
+  // Made when the app had fewer paintings of it: the others come along too. That takes back no yes and no film, because the scenes and the picture stay.
+  const [last] = has.nearer.splice(-1);
+  fs.rmSync(path.join(folder, last.file));
+  const { drawnKey } = await import('../src/composite/film.js');
+  const key = drawnKey(now, now.scenes[0]);
+  assert.equal(bringMore(now), true);
+  assert.equal(JSON.stringify([has.nearer, has.road]), whole);
+  assert.ok(fs.existsSync(path.join(folder, last.file)));
+  assert.equal(drawnKey(now, now.scenes[0]), key);
+  // With another picture of the place, as an older version had one, none of them would fit. And a place of somebody's own is left alone.
+  has.nearer.splice(-1);
+  fs.appendFileSync(path.join(folder, asset.original[0].file), 'another one');
+  const own = { ...now, kit: { a: has, b: { id: 'b', kind: 'picture', type: 'place' }, c: { id: 'c', kind: 'picture', place: 'not-there-any-more' } } };
   const before = JSON.stringify(own);
   assert.deepEqual([bringMore(own), JSON.stringify(own)], [false, before]);
   assert.equal((await bringPlace(now, 'evening-hill')).asset.id, asset.id, 'it is never there twice');

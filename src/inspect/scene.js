@@ -2,11 +2,12 @@
 // that its second scene is wrong:
 //   alike    everybody and everything of somebody's own next to the picture that they gave, twice a second, see src/sight/alike.js
 //   glance   whether the one look to the side can really be seen in the clip
-//   joins    whether the clip begins with the picture on which the one before ended
+//   joins    whether the clip begins with the picture on which the one before ended, and whether both are made in the same way
 //   and every rule that the scene breaks already as it was put together, see direction.js
 // What was measured is kept with the clip itself, so a scene that is made again has to be looked at again. It says where to look, and never says yes.
 import path from 'node:path';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { filmToSee, saidOf } from '../animate/along.js';
 import { secondsOf } from '../composite/film.js';
 import { currentClip, mediaDir } from '../media.js';
 import { stateOf } from '../review.js';
@@ -31,13 +32,14 @@ function meetingOf({ state, jump, light }, n) {
 }
 
 // ---------- One scene ----------
+const versionOf = (project, scene, file) => project.media?.[scene.id]?.clips?.find((v) => v.file === file) ?? null;
 // Looks at the clip of a scene as it is now and keeps what came out with it: [{ id, state: 'found' | 'fine' | 'open', text, at }]. Gives these rows, or null when
-// there is no clip that fits the scene.
-export async function checkScene(project, sceneId, { onChild } = {}) {
+// there is no clip that fits the scene. file: another version of it that somebody can choose, such as a film of the video AI, see src/animate/along.js.
+export async function checkScene(project, sceneId, { onChild, file = null } = {}) {
   const direction = directionOf(project);
   const i = project.scenes.findIndex((s) => s.id === sceneId);
   const scene = project.scenes[i];
-  const clip = scene && currentClip(project, scene);
+  const clip = scene && (file ? versionOf(project, scene, file) : currentClip(project, scene));
   if (!clip) return null;
   const at = (one) => path.join(mediaDir(project.id), one.file);
   const rows = [];
@@ -61,22 +63,41 @@ export async function checkScene(project, sceneId, { onChild } = {}) {
     // The video AI has filmed it, and that clip was measured right after it.
     rows.push(...readNumbers(clip.sight).filter((r) => ['alike', 'twice', 'stranger', 'gone', 'who'].includes(r.what)).map((r) => ({ id: r.what === 'alike' ? 'alike' : 'who', state: STATE[r.state] ?? 'open', text: r.text, at: r.at })));
   }
-  const last = i > 0 ? currentClip(project, project.scenes[i - 1]) : null;
+  // A film of the video AI goes on from the film of the scene before, also as long as nobody has decided between that one and the drawn scene.
+  const last = i > 0 ? versionOf(project, project.scenes[i - 1], clip.along?.from) ?? currentClip(project, project.scenes[i - 1]) : null;
   if (last) rows.push({ id: 'joins', at: 0, ...meetingOf(await meets(at(last), at(clip)), i) });
   // The scene after it may be there already, made to go on from an earlier try of this one.
-  const next = project.scenes[i + 1];
+  const next = file ? null : project.scenes[i + 1];
   const after = next ? currentClip(project, next) : null;
   const onward = after?.beside ? { id: 'joins', at: 0, ...meetingOf(await meets(at(clip), at(after)), i + 1) } : null;
   // The clip may have been made again meanwhile, and then this is about another one.
   const now = store.getProject(project.id);
   const kept = (id, file) => now?.media?.[id]?.clips?.find((v) => v.file === file);
   const [same, then] = [kept(sceneId, clip.file), onward && kept(next.id, after.file)?.beside];
-  if (same) same.beside = { at: new Date().toISOString(), rows };
-  if (then) then.rows = [...then.rows.filter((r) => r.id !== 'joins'), onward];
+  if (same) same.beside = { at: new Date().toISOString(), rows, after: last?.file ?? null };
+  if (then) { then.rows = [...then.rows.filter((r) => r.id !== 'joins'), onward]; then.after = clip.file; }
   if (same || then) store.saveProject(now);
   return rows;
 }
 
+// What was measured in a clip of scene i, when before is the clip that comes right before it in the film. Where that is another one than the clip it was compared
+// with, nothing is known about the place where the two meet, and the whole film is looked at there once more when it is joined.
+function rowsOf(i, clip, before) {
+  const { rows = [], after } = clip?.beside ?? {};
+  const known = rows.filter((r) => r.id !== 'joins' || after === undefined || !before || after === before.file);
+  if (!clip || !before) return known;
+  // What the video AI has filmed never looks quite like what the app has drawn.
+  if (!!clip.along !== !!before.along) return [...known, { id: 'joins', state: 'open', at: 0, text: clip.along ? `Here a film of the video AI begins, and scene ${i} is drawn by the app. Look whether the grass and the light change too much.` : `This one is drawn by the app, and scene ${i} is a film of the video AI. Look whether the grass and the light change too much.` }];
+  return clip.along && clip.along.from !== before.file ? [...known, { id: 'joins', state: 'open', at: 0, text: `It goes on from an earlier film of scene ${i}. Look whether the two meet.` }] : known;
+}
+// The same for the film that somebody can take for a scene, see src/animate/along.js, before they have chosen it. The one before it may still be open too.
+export function filmRows(project, sceneId) {
+  const i = project.scenes.findIndex((s) => s.id === sceneId);
+  const [film, last] = [filmToSee(project, project.scenes[i]), i ? project.scenes[i - 1] : null];
+  if (!film) return [];
+  const before = last && (saidOf(project, last)?.what === 'drawn' ? currentClip(project, last) : filmToSee(project, last) ?? currentClip(project, last));
+  return rowsOf(i, film, before);
+}
 // How far every scene of the film is, for whoever makes them one after the other: [{ scene, n, name, state, file, checked, rows, note }]. state:
 //   new      not made yet                 changed   made, and changed since then
 //   look     made, and it waits for a yes          kept   somebody has said yes to exactly this clip          wrong   somebody has said what is wrong
@@ -86,7 +107,7 @@ export function scenesNow(project) {
   return project.scenes.map((scene, i) => {
     const clip = currentClip(project, scene);
     const said = stateOf(project, scene).state;
-    const rows = [...broken.filter((r) => r.scene === scene.id).map(({ scene: _, ...r }) => r), ...(clip?.beside?.rows ?? [])];
+    const rows = [...broken.filter((r) => r.scene === scene.id).map(({ scene: _, ...r }) => r), ...rowsOf(i, clip, i ? currentClip(project, project.scenes[i - 1]) : null)];
     return {
       scene: scene.id, n: i + 1, name: scene.title || `Scene ${i + 1}`, state: !clip ? (project.media?.[scene.id]?.clips?.length ? 'changed' : 'new') : said === 'kept' ? 'kept' : said === 'wrong' ? 'wrong' : 'look',
       file: clip?.file ?? null, checked: clip?.beside?.at ?? null, rows, seconds: scene.composite ? planOf(project, cleanScene(scene.composite)).seconds : scene.durationSec,

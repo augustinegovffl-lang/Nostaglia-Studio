@@ -79,11 +79,19 @@ function alongWith({ id: name, view, nearer = [], road = null, stands = [] }, di
   for (const x of stands) bring(x.file);
   return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }) };
 }
+// Whether the app knows more about a place by now than this video does. Its picture is still the one from when it came, and further paintings only fit that
+// picture for which they were made.
+function knowsLess(project, a, place) {
+  if (!a.nearer && !a.road) return !!(place.nearer?.length || place.road);
+  if ((place.nearer ?? []).every((n) => a.nearer?.some((m) => m.file === n.file))) return false;
+  const [mine, now] = [path.join(kitDir(projectDir(project.id), a.id), a.original?.[0]?.file ?? ''), path.join(PLACES, place.id, place.picture)];
+  return path.basename(mine) === place.picture && fs.existsSync(mine) && fs.readFileSync(mine).equals(fs.readFileSync(now));
+}
 // A place can have come with an older version of the app, when less was known about it. That comes along now. Its picture stays, and so does everything that
 // somebody has changed in a scene. Says whether there was anything.
 export function bringMore(project) {
   const places = Object.values(project.kit ?? {}).some((a) => a.place) ? placesHere() : [];
-  const less = Object.values(project.kit ?? {}).filter((a) => a.place && !a.nearer && !a.road).map((a) => [a, places.find((p) => p.id === a.place)]).filter(([, p]) => p?.nearer?.length || p?.road);
+  const less = Object.values(project.kit ?? {}).map((a) => [a, a.place && places.find((p) => p.id === a.place)]).filter(([a, p]) => p && knowsLess(project, a, p));
   for (const [a, place] of less) Object.assign(a, alongWith(place, kitDir(projectDir(project.id), a.id), a.id));
   // And so do the two files of somebody who sits in a vehicle, when they came before the app could turn them towards the viewer.
   const seated = Object.values(project.kit ?? {}).filter((a) => a.joined && !a.layers).map((a) => [a, layersFor(a, kitDir(projectDir(project.id), a.id))]).filter(([, layers]) => layers);

@@ -2,6 +2,7 @@
 // this file and to routes.js.
 import fs from 'node:fs';
 import path from 'node:path';
+import { drawnClip, filmToSee } from '../animate/along.js';
 import { claudeStatus } from '../claude.js';
 import { pageAsks } from '../draw.js';
 import { canPerform, elevenStatus } from '../elevenlabs.js';
@@ -9,10 +10,11 @@ import { hintsIn } from '../eyes.js';
 import { describeExam } from '../inspect/exam.js';
 import { limitsOf, RULES } from '../inspect/index.js';
 import { hasItsEnd } from '../inspect/direction.js';
-import { scenesNow } from '../inspect/scene.js';
+import { filmRows, scenesNow } from '../inspect/scene.js';
 import { BANDS } from '../inspect/score.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
 import { currentPicture, mediaDir } from '../media.js';
+import { alongMinutes } from '../runs.js';
 import { list } from '../production/words.js';
 import * as store from '../storage.js';
 import { isEleven, nameOf as voiceName } from '../voices.js';
@@ -21,6 +23,7 @@ import { othersOf } from '../writer.js';
 import { all, canRemember, isThere, note, one } from './db.js';
 import * as engine from './engine.js';
 import { answeredElsewhere, describeFilm, isSettled, nextJobOf, QUIET, soFar, theFilm } from './directed.js';
+import { canAgain } from './along.js';
 import { agreement, howFar } from './feedback.js';
 import { CAN_MAKE, GB, macNow, madeToday, MODES, needsPage, settings, spentThisMonth, whyNotHere } from './guard.js';
 import './jobs.js';
@@ -59,9 +62,9 @@ engine.whenIdle(whatNext);
 const REST = 'It works only on your film, and everything else rests.';
 function whyItRests(film) {
   if (!film) return `${REST} The film has no scenes yet.`;
-  const { why, scenes, whole, ends, comes } = describeFilm();
+  const { why, scenes, whole, ends, comes, next } = describeFilm();
   const at = scenes.find((s) => s.state !== 'kept');
-  return `${REST} ${why ?? (at ? `Scene ${at.n} waits for you.` : whole ? 'Every scene has your yes, and the film is joined.' : ends ? 'Every scene has your yes.' : soFar(comes))}`;
+  return `${REST} ${why ?? (at ? `Scene ${at.n} waits for you.` : whole ? 'Every scene has your yes, and the film is joined.' : next?.does === 'film' ? 'Every scene has your yes. Say whether the video AI films them, or whether they are joined as they are.' : ends ? 'Every scene has your yes.' : soFar(comes))}`;
 }
 
 // ---------- When the app starts and closes ----------
@@ -140,6 +143,13 @@ function asksOf(job) {
     const left = film.find((s) => s.state !== 'kept' && s.scene !== at?.scene);
     const byAi = !project.scenes.find((s) => s.id === at?.scene)?.composite;
     return at ? { ...asks, ...at, url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : hasItsEnd(project) ? { join: true } : null, byAi } : asks;
+  }
+  // The two versions of a scene to choose from: the one that the app has drawn, and the film of the video AI with their own files on it.
+  if (job.step === 'film-ok') {
+    const i = project.scenes.findIndex((s) => s.id === job.wants.scene);
+    const scene = project.scenes[i];
+    const [film, drawn] = scene ? [filmToSee(project, scene), drawnClip(project, scene)] : [];
+    return film && drawn ? { ...asks, n: i + 1, name: scene.title || `Scene ${i + 1}`, film: urlOf(project.id, film.file), drawn: urlOf(project.id, drawn.file), given: givenFor(project, scene.id), rows: filmRows(project, scene.id), again: canAgain(project, scene), minutes: alongMinutes(project, [scene]) } : asks;
   }
   if (job.step === 'story-ok') return { ...asks, lines: [...project.scenes, ...(project.later ?? [])].map((s, i) => ({ n: i + 1, says: s.narration ?? '', shows: seenIn(s), later: i >= project.scenes.length })), others: othersOf(project), earlier: earlierOf(project), script: gave('story').script ?? null, paints: painted(project), put };
   if (job.step === 'pictures-ok') {

@@ -1,7 +1,7 @@
 // Where scenes are put together from somebody's own files: a background, and characters, vehicles and objects in front of it. What is on screen is
 // the scene itself, drawn the same way as the finished video, so everything can be seen and played before anything is made. Everybody can be
 // dragged to their spot, gets smaller further away, and can be sent on a way. Nothing here changes the files, see src/composite/film.js.
-import { aboardWindow, markEyesAboard, putAboard } from './aboard-window.js';
+import { joinAnew, markEyesAboard, seatAnew } from './aboard-window.js';
 import { brushWindow } from './brush.js';
 import { horizonIn, levelAt, movesItself, stayBehind, takeOf, tipFor } from './composite/along.js';
 import { guessCap } from './composite/cap.js';
@@ -584,7 +584,7 @@ export function composerPage(box, hooks) {
     people.replaceChildren(
       el('div', { class: 'between' }, [el('h3', { textContent: 'In this scene' }), button('Add a character or thing', addThing, { class: s.things.length ? '' : 'primary' })]),
       el('div', { class: 'who-list' }, [
-        ...s.things.map((x) => el('button', { type: 'button', class: `who${x.id === chosen ? ' on' : ''}`, 'aria-pressed': String(x.id === chosen), onclick: () => { chosen = x.id === chosen ? null : x.id; setPlaying(false); draw(); } }, [pic(kit(x.asset)), el('span', {}, [el('strong', { textContent: x.name }), el('small', { textContent: `${two(x.tall)} m tall${x.keys.length > 1 ? `, goes to ${x.keys.length - 1 === 1 ? 'a second spot' : `${x.keys.length} spots`}` : ''}` })])])),
+        ...s.things.map((x) => el('button', { type: 'button', class: `who${x.id === chosen ? ' on' : ''}`, 'aria-pressed': String(x.id === chosen), onclick: () => { chosen = x.id === chosen ? null : x.id; setPlaying(false); draw(); } }, [pic(kit(x.asset)), el('span', {}, [el('strong', { textContent: x.name }), el('small', { textContent: kit(x.asset)?.newer ? 'There is a newer one' : `${two(x.tall)} m tall${x.keys.length > 1 ? `, goes to ${x.keys.length - 1 === 1 ? 'a second spot' : `${x.keys.length} spots`}` : ''}` })])])),
         place,
       ]),
     );
@@ -603,13 +603,14 @@ export function composerPage(box, hooks) {
     const moves = isMoving(a);
     return about.replaceChildren(
       el('div', { class: 'between' }, [el('h3', { textContent: x.name }), el('span', { class: 'row tight' }, [button('Take it out', takeOut, { class: 'quiet danger' })])]),
+      ...newerParts(a),
       ...cutParts(a),
       ...[settling() ? null : you.buttonsWith(x.id)].filter(Boolean),
       ...(x.by ? [el('div', { class: 'row' }, [el('span', { class: 'hint', textContent: `${nameOf(x.by.who)} has had it in the hand since the scene before, and takes it along.` }), button('Put it on the ground', () => { editThing(takeAway); fresh(); draw(); }, { class: 'quiet' })])] : []),
       el('div', { class: 'row' }, [
-        a.joined ? button('Change how they sit in it', safely(() => seatAnew(x, a))) : null,
+        a.joined ? button('Change how they sit in it', safely(() => seatAnew(api, a, (one) => putThere(a, one)))) : null,
+        ...Object.entries(a.two ?? {}).map(([part, name]) => button(`Correct the edge of ${name}`, touchUp(a, part), { disabled: cutting === a.id, title: 'With a brush, in your library' })),
         button('Use another file of it', () => chooseFrom(`Another file for ${x.name}`, 'Use this one', a.from?.type ?? null, async ({ profile, asset }) => { await ask('swap', { thing: x.id, profile, asset }); draw(); })),
-        a.newer ? button('Take the newest version', safely(async () => { await ask('fresh', { asset: a.id }); draw(); }), { title: 'You have changed this file in the library since it came into this video' }) : null,
       ].filter(Boolean)),
       ...sixWays(x, a, now),
       // ---- Its way
@@ -728,12 +729,27 @@ export function composerPage(box, hooks) {
 
   // Mirrored, its other wheel is the rear one. A cap that somebody has put somewhere themselves stays there.
   const turnAround = (a) => (y) => { const usual = JSON.stringify(y.cap) === JSON.stringify(guessCap(a, y.turn)); y.turn = !y.turn; if (usual) y.cap = guessCap(a, y.turn); };
-  // Somebody in the seat of a vehicle: the two files behind the picture are put together anew, in all scenes where it stands.
-  async function seatAnew(x, a) {
-    const library = await api('/api/library');
-    const [vehicle, rider] = [a.joined.in, a.joined.who].map(({ profile, asset }) => { const p = library.find((y) => y.id === profile); return { profile: p, asset: p?.assets?.find((y) => y.id === asset) }; });
-    if (!vehicle.asset || !rider.asset) throw new Error('One of the two files is not in your library any more. Bring it back there first.');
-    await aboardWindow({ vehicle, rider, place: a.joined, use: async ({ place, both }) => { const { profile, asset } = await putAboard(api, { vehicle, rider, place, both, before: a.id }); await ask('seat', { from: a.id, profile: profile.id, asset }); draw(); } });
+  // Somebody in the seat of a vehicle: the two files behind the picture were put together anew, and that one stands in all scenes from now on.
+  async function putThere(a, { profile, asset }) {
+    if (asset === a.id) await ask('fresh', { asset }); else await ask('seat', { from: a.id, profile: profile.id, asset });
+    draw();
+  }
+  // Both are put together once more, exactly where they are. first: what happens before that.
+  const joinedAnew = (a, first = async () => {}) => safely(async () => {
+    await first();
+    cutting = a.id;
+    drawAbout();
+    try { await putThere(a, await joinAnew(api, a)); } finally { cutting = null; draw(); }
+  });
+  const touchUp = (a, part) => joinedAnew(a, async () => { const { profile, asset } = a.joined[part]; await paintOver(api, profile, asset, (await api('/api/library')).find((p) => p.id === profile)); });
+  // It was changed in the library since it came into this video. A video never changes by that alone, so that nothing in it looks different all of a sudden.
+  function newerParts(a) {
+    if (!a.newer || cutting === a.id) return [];
+    const take = a.joined && a.touched ? joinedAnew(a) : safely(async () => { await ask('fresh', { asset: a.id }); draw(); });
+    return [el('div', { class: 'banner' }, [
+      el('p', { textContent: `${a.touched ? `You have touched up ${a.touched.join(' and ')}` : 'You have changed this file'} in your library since then. This video still has the older one.` }),
+      el('div', { class: 'row' }, [button('Take the newest version', take, { class: 'primary' })]),
+    ])];
   }
   // The engine of what drives, or the sound of its own film.
   function soundOf(x, a) {
@@ -752,8 +768,8 @@ export function composerPage(box, hooks) {
     } finally { cutting = null; draw(); }
   });
   function cutParts(a) {
+    if (cutting === a.id) return [el('p', { class: 'banner' }, [el('progress'), a.joined ? ' Putting both together' : ' Cutting it out'])];
     if (!a.from || a.kind === 'model' || !(hasBackground(a) || a.cut)) return [];
-    if (cutting === a.id) return [el('p', { class: 'banner' }, [el('progress'), ' Cutting it out'])];
     if (!hasBackground(a)) return a.kind === 'picture' ? [el('div', { class: 'row' }, [button('Correct its edge with a brush', withoutBackground(a, true))])] : [];
     return [el('div', { class: 'banner' }, [
       el('p', { textContent: 'It still has its background, so its whole rectangle stands in the scene.' }),
@@ -1096,8 +1112,9 @@ export function composerPage(box, hooks) {
     return fold('versions', 'Finished clips of this scene', clips.length ? String(clips.length) : 'None yet', () => [
       ...clips.map((v, i) => el('div', { class: 'row clip-row' }, [
         el('a', { class: 'button', href: v.url, target: '_blank', textContent: `Watch ${v.createdAt ? when(v.createdAt) : `clip ${i + 1}`}` }),
+        v.filmed ? el('span', { class: 'hint', textContent: 'Filmed by the video AI, with your files on it' }) : null,
         v.current ? el('span', { class: 'badge', textContent: 'In your video' }) : button('Go back to this one', safely(async () => { await ask('back', { file: v.file }); draw(); }), { title: 'The scene looks again as it did when this clip was made' }),
-      ])),
+      ].filter(Boolean))),
       el('p', { class: 'hint', textContent: 'For editing somewhere else, the app can also save everybody without the background, with transparency (ProRes 4444), and the background alone. Both have the same length and size.' }),
       el('div', { class: 'row' }, [button('Save the layers of this scene', () => startWork({ kind: 'layers', sceneId: scene().id }), { disabled: hooks.busy() || !hooks.canMake() })]),
       ...(layers?.sceneId === scene().id ? layers.files.map((f) => el('div', { class: 'row' }, [el('a', { class: 'button', href: f.url, download: f.file, textContent: `Save: ${f.name}` })])) : []),
@@ -1198,7 +1215,10 @@ export function composerPage(box, hooks) {
     if (open && isMade) return said(`Scene ${n}, "${now.title}", is made. Look at it beside your originals and say whether it is right.${next ? ' After your yes the next one is put together.' : ''}`, look(true));
     if (open) return said(`Scene ${n}, "${now.title}". Play it here first, and change in it what you like. When it is made, you see it beside your originals.`, make('Make this scene', true));
     if (next) return said(`${n === all.length ? `You said yes to scene ${n}. ` : ''}The next one is "${next.name}". The app puts everything into it that happens there, and it begins exactly where the last one ends.`, button(`Next scene: ${next.name}`, putNext, { class: 'big primary', disabled: busy }));
-    return done ? said('Your film shows all scenes as you said yes to them.') : said('You said yes to every scene. Now the app joins them to one film, and checks the places where they meet.', button('Join all scenes', toPilot({}), { class: 'big primary', disabled: busy }));
+    // With version C of the movement test the video AI can film the scenes, see src/animate/along.js. The window of the Autopilot asks for that.
+    const canFilm = project().steps?.movement === 'c';
+    return done ? said('Your film shows all scenes as you said yes to them.') : said(canFilm ? 'You said yes to every scene. Next you see whether the video AI can film them the way you chose in the movement test. You can also have them joined as they are.'
+      : 'You said yes to every scene. Now the app joins them to one film, and checks the places where they meet.', button(canFilm ? 'Go on' : 'Join all scenes', toPilot({}), { class: 'big primary', disabled: busy }));
   }
 
   // The same scene once more, filmed by the video AI. What it takes is said before.

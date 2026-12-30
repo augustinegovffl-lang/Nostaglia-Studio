@@ -48,8 +48,9 @@ function squareIn(n, eye, moves, grass) {
 }
 // picture: { data, width, height } with four bytes for each point. n: from where it was painted, eye: how high the eyes of the viewer are.
 // Gives { grass, data, points, metres, grains, hue } like pieceOf in surroundings.js, or null when it doesn't show enough of this kind of ground from above.
+// A painting with above: false is only there for its own spot: the ground at the feet stays the one that the others give, all through a film.
 export function squareOf(picture, n, eye, moves, grass, reach) {
-  if ((n.pitch ?? 0) > STEEP) return null;
+  if ((n.pitch ?? 0) > STEEP || n.above === false) return null;
   const square = squareIn(n, eye, moves, grass);
   if (!square) return null;
   const at = groundAt(n, eye);

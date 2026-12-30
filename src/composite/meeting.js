@@ -14,7 +14,7 @@ import { cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { bringAsset, bringPlace, createComposite, usualAsset } from './film.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const LONG = 3.4; // metres that an ordinary small car with an open top is long
+export const LONG = 3.4; // metres that an ordinary small car with an open top is long
 const CAN = 0.42; // metres that a fuel can is tall, with its handle
 // Somebody looks out of the window of their car, for four seconds. After a moment they say something, if there are any words in this scene.
 const LOOKS_OUT = [{ id: 'first', what: 'wait', seconds: 1.9 }, { id: 'words', what: 'say', wait: false }, { id: 'then', what: 'wait', seconds: 2.1 }];

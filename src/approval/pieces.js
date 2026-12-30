@@ -1,5 +1,7 @@
 // What a scene of somebody's own files is made of, and what the app does with each file: the original as it came, the copy that it works with, and in
 // plain words what is changed. No AI model has any part in such a scene, so nothing in it is painted again. See index.js for the form of a piece.
+// Only when somebody has taken a film of the video AI for a scene, see src/animate/along.js, the place and the viewer's body come out of that one. It got none of
+// these files, and they lie over it as they are.
 //
 // Two marks on a file say where it comes from: asset.painted 'ai', a picture that an AI has newly made, and asset.joined { who, in }, each of them
 // { profile, asset }, a picture that the app has put together out of two of somebody's own files. Without a mark it is their own file.
@@ -7,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanScene } from '../../public/composite/plan.js';
 import { listProfiles } from '../library.js';
+import { currentClip } from '../media.js';
 import { ROADSIDE } from '../roadside.js';
 import { assetDir, kitDir } from '../shelf.js';
 import { mediaDir } from '../shot-files.js';
@@ -44,9 +47,14 @@ function preparedOf(project, asset) {
   return { name: asset.cut ? 'Without its background' : 'Turned upright', url: `/files/${project.id}/kit/${asset.id}/${asset.shown}`, file: path.join(kit, asset.shown), says: asset.cut ? 'Only the background was taken away. What is left was not touched.' : 'The same picture, saved so that every browser can open it.' };
 }
 
+// The film of the video AI that somebody has taken for a scene, or null: { way, parts, … }. words: what the AI was told for it.
+export const filmTaken = (project, scene) => currentClip(project, scene)?.along ?? null;
+export const wordsOfFilm = (project, scene) => [...new Set((filmTaken(project, scene)?.parts ?? []).map((p) => p.words))].join('\n\n') || null;
+const FILMED = 'In the version that you took, the video AI has filmed';
 export function piecesOfFiles(project, scene) {
   const c = cleanScene(scene.composite);
   const plan = planNow(project, scene); // with everything that the list of the viewer brings about
+  const film = filmTaken(project, scene);
   const profiles = listProfiles();
   const piece = (asset, more) => {
     const originals = originalsOf(project, asset, { profiles });
@@ -58,7 +66,8 @@ export function piecesOfFiles(project, scene) {
   if (back) {
     const nearer = (c.background.nearer ?? []).map((n, i) => ({ name: `From another spot, ${i + 1}`, url: `/files/${project.id}/media/${n.file}`, file: path.join(mediaDir(project.id), n.file), says: 'Newly painted by an AI after this place, for the moment in which the viewer comes there.' }));
     const came = (plan.background.nearer ?? []).length - paintedHere(plan).length;
-    const place = piece(back, { sort: 'place', made: isPainted(back) ? 'generated' : 'imported', says: [
+    const place = piece(back, { sort: 'place', made: film || isPainted(back) ? 'generated' : 'imported', says: [
+      film && `${FILMED} it along the app's own drawing. None of your files was in what it got.`,
       isPainted(back) ? `This ${KIND[back.kind]} was newly painted by an AI. It is not your picture.` : `Your own ${KIND[back.kind]}, shown as it is.`,
       c.background.zoom > 1.01 ? 'You see a part of it, larger.' : 'You see the part of it that fits an upright video.',
       ['you', 'walk', 'led'].includes(c.camera.kind) && 'Where the view goes beyond its edges, the app carries on its colours and its ground by itself.',
@@ -70,9 +79,9 @@ export function piecesOfFiles(project, scene) {
   }
   for (const t of c.things) {
     const asset = project.kit?.[t.asset];
-    if (asset) pieces.push(piece(asset, { name: t.name, thing: t.id, made: isPainted(asset) ? 'generated' : 'composited', says: doneWith(plan, c, plan.things.find((x) => x.id === t.id) ?? t, asset, { painted: isPainted(asset) }) }));
+    if (asset) pieces.push(piece(asset, { name: t.name, thing: t.id, made: isPainted(asset) ? 'generated' : 'composited', says: [...doneWith(plan, c, plan.things.find((x) => x.id === t.id) ?? t, asset, { painted: isPainted(asset) }), ...(film ? ['It lies over the film of the video AI as it is, and goes along with the ground there.'] : [])] }));
   }
-  if (c.camera.kind === 'you' || (c.camera.kind === 'led' && c.camera.body !== false)) pieces.push({ sort: 'prop', name: c.you?.car ? 'Your car from inside, your hands and legs' : 'Your hands and legs', way: 'create', made: 'generated', by: 'app', says: ['They come with the app and are drawn in 3D. Their skin and cloth were painted by an AI when the app was made. They are not from your pictures.'], originals: [], sent: [] });
+  if (c.camera.kind === 'you' || (c.camera.kind === 'led' && c.camera.body !== false)) pieces.push({ sort: 'prop', name: c.you?.car ? 'Your car from inside, your hands and legs' : 'Your hands and legs', way: 'create', made: 'generated', ...(film?.way !== 'c' && { by: 'app' }), says: [film?.way === 'c' ? `${FILMED} them along the app's own drawing. They are not from your pictures.` : 'They come with the app and are drawn in 3D. Their skin and cloth were painted by an AI when the app was made. They are not from your pictures.'], originals: [], sent: [] });
   return pieces;
 }
 // What somebody has of the same characters and things that this scene doesn't use, and why.

@@ -138,6 +138,8 @@ function whyNotNow(job, mac, { step = kinds[job.kind]?.steps.find((s) => !job.id
   return whyWait(now, mac, { light: light === true || (Array.isArray(light) && light.includes(step)), here: job.origin === 'person', ...more });
 }
 export const heldBy = (id) => held.get(id) ?? null;
+// Why a job that is in line doesn't go on, in one sentence, or null when it only waits for its turn.
+export const whyItWaits = (job) => (job.state === 'waiting' ? heldBy(job.id)?.text ?? (job.later ? job.note : null) : null);
 // Somebody looks at the page while something waits for room, for the socket or for the night. So it is measured again right away, and not only minutes later.
 export function lookAgain() {
   if (!held.size || busy || Date.now() - looked < Math.min(5000, every())) return;
@@ -433,7 +435,7 @@ export function answer(id, { yes, words = '', pick = null, read = false, scenes 
     const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
     sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }) });
   }
-  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick && !step.always ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
+  note(step.told ? step.told({ yes: yes === true, pick }) : yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick && !step.always ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }

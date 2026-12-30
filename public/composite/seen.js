@@ -102,6 +102,21 @@ export function cornersAt(plan, thing, t, aspect = 9 / 16) {
   const [x, y, w, h] = plan.assets[thing.asset]?.box ?? [0, 0, 1, 1];
   return pointsAt(plan, thing, t, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], aspect)?.map((p) => p && [p.x, p.y]) ?? null;
 }
+// The part of the picture that it covers: { left, right, top, bottom, away, near }, from 0 to 1 and beyond where it goes on outside of the picture, or null like
+// above, and when all of it is behind the viewer. Whoever stands right before a vehicle has its middle beside them, and one end of it fills what they see. So many
+// points of it are asked, and those in front of the viewer count. away: how far away the part is that is seen. near: whether some of it is right before their eyes or
+// behind them.
+const MANY = Array.from({ length: 17 }, (_, i) => i / 16).flatMap((x) => [0, 0.25, 0.5, 0.75, 1].map((y) => [x, y]));
+export function coveredBy(plan, thing, t, aspect = 9 / 16) {
+  const [x, y, w, h] = plan.assets[thing.asset]?.box ?? [0, 0, 1, 1];
+  const points = pointsAt(plan, thing, t, MANY.map(([a, b]) => [x + a * w, y + b * h]), aspect);
+  const there = points?.filter((p) => p && p.away > 0.1);
+  if (!there?.length) return null;
+  const seen = there.filter((p) => p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1);
+  const far = (seen.length ? seen : there).map((p) => p.away);
+  const [across, down] = [there.map((p) => p.x), there.map((p) => p.y)];
+  return { left: Math.min(...across), right: Math.max(...across), top: Math.min(...down), bottom: Math.max(...down), away: far.reduce((sum, v) => sum + v, 0) / far.length, near: there.length < points.length || Math.min(...far) < 0.3 };
+}
 // What stands at the place by itself, like a bush beside the road, see stands.js. For each of them away, how many metres away it is, its corners like above, or null
 // while a part of it is behind the viewer, and its edges, { left, right, top, bottom }. Whoever is behind it is hidden by it.
 export function rootedAt(plan, t, aspect = 9 / 16) {
