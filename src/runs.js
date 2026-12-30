@@ -20,6 +20,7 @@ import { compositeKey, drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, 
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
+import { giveTime } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
 import { filmRate, smoothInPlace } from './smooth.js';
@@ -169,8 +170,9 @@ export function putFirst(projectId) {
 // from its saved recipe. ask: one scene to try things out. It stops for a yes to the parts, and the seed that is set stays.
 // compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
 // follow by itself. With 'look': only the pictures, before they are filmed. draft: the number of one of the stories that were written the last
-// time, which is told instead of a new one, or of one that was replaced, see earlier.js.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, spots: drawn = null, auto = null, limits = null }) {
+// time, which is told instead of a new one, or of one that was replaced, see earlier.js. chosen: only the voice that somebody has chosen may speak. When it can't,
+// nobody does, and what is wrong is said.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, spots: drawn = null, chosen = false, auto = null, limits = null }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error(activeRun(projectId).auto && !auto ? 'The Autopilot is working on this video right now. Wait until it is done with it, or pause that job on the Autopilot page.' : 'This video is already being worked on.'), { status: 409 });
@@ -204,7 +206,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = newRun({
     projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true, draft,
-    instruction: String(instruction).trim().slice(0, 500), ...(spots && { spots }), auto, limits,
+    instruction: String(instruction).trim().slice(0, 500), ...(spots && { spots }), ...(chosen === true && { chosen }), auto, limits,
   });
   left = left.filter((job) => job.projectId !== projectId);
   runs.push(run);
@@ -1002,6 +1004,8 @@ async function speak(run) {
 const ELEVEN = 'eleven';
 const backToBest = (run, project) => (couldSpeakBetter(project) && !run.tried?.includes(ELEVEN) ? change(run, (p) => { delete p.spare; }) : project);
 async function stepIn(run, why) {
+  // In the film that somebody has a direction for, the Autopilot never lets another voice speak. They say who does, and one press is one try, see autopilot/lines.js.
+  if (run.chosen || (run.auto && store.getProject(run.projectId).direction)) throw Object.assign(new Error(`Nobody has said your lines yet, because ${why}.`), { final: true });
   run.tried = [...(run.tried || []), ELEVEN];
   const voice = await spareVoice(kindOf(store.getProject(run.projectId)));
   return change(run, (p) => { p.spare = { voice, why }; });
@@ -1067,10 +1071,11 @@ async function actLines(run, project) {
 }
 
 // A planned scene is as long as its line needs, so the picture never waits for the voice. Clips that are finished stay as they are. room: in
-// the AI Lab another version of this line may take longer, see lab/variables.js.
+// the AI Lab another version of this line may take longer, see lab/variables.js. A scene of own files gets its time in composite/words.js.
 function followVoice(p, spoken) {
   const { each } = p.setup ? planShots(p.setup, p.options) : {};
   for (const scene of p.scenes) {
+    if (scene.composite && spoken.some((s) => s.id === scene.id)) giveTime(p, scene);
     const { seconds } = (scene.plan && spoken.some((s) => s.id === scene.id) && !currentClip(p, scene) && currentSpeech(p, scene)) || {};
     if (seconds) scene.durationSec = lengthFor(seconds * (p.lab?.room?.[scene.id] ?? 1), { least: isQuick(p.options) ? 2 : each, most: LIMITS.maxDuration });
   }
@@ -2160,12 +2165,19 @@ async function makeComposite(run) {
   if (run.kind === 'layers') return makeLayers(run);
   if (run.kind === 'along') return makeAlong(run);
   const only = run.kind === 'clip' ? run.sceneId : null;
+  let spoken = false;
   // Look again after every scene, so what somebody moves in the page along the way is picked up.
   while (run.kind !== 'join') {
     letBy(run);
     const project = change(run, (p) => { delete p.waiting; });
     const todo = project.scenes.filter((s) => (only ? s.id === only && !run.done : run.kind === 'pictures' || !currentClip(project, s)));
     if (await asksFirst(run, todo) || run.kind === 'pictures') return;
+    // A scene gets the time that its words take, so a voice says them before it is drawn, and in the end once more, when somebody has written others meanwhile.
+    if (!only && (!spoken || !todo.length)) {
+      await speak(run);
+      const now = store.getProject(run.projectId);
+      if (!spoken || now.scenes.some((s) => !currentClip(now, s))) { spoken = true; continue; }
+    }
     run.total = run.done + todo.length;
     const left = todo.reduce((n, s) => n + secondsOf(s), 0) * usual('composite');
     Object.assign(run, { secondsLeft: Number.isFinite(left) ? left : null, estimatedAt: Date.now() });
@@ -2174,7 +2186,7 @@ async function makeComposite(run) {
     run.done += 1;
   }
   if (only) return;
-  await speak(run);
+  if (run.kind === 'join') await speak(run);
   await join(run);
   change(run, dropUnusedKit);
 }

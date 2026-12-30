@@ -1,7 +1,7 @@
 // The window of the Autopilot: what waits for you, what is being made, every finished video with its points, what the app learned from them,
 // and how much it may do. What it shows comes from src/autopilot/index.js, and every press is one question to the server.
 import { el } from './dom.js';
-import { askAboutScene, askWhichOne, filmCard } from './film-part.js';
+import { askAboutLines, askAboutScene, askWhichOne, filmCard } from './film-part.js';
 import { badge, button, copier, creditsFor, gb, hint, long, many, meters, otherStories, part, saysEarlier, size, STAYS_OPEN, together, track, upper, voiceChips, voiceWords, when } from './pilot-parts.js';
 import { pointsPart } from './points-part.js';
 import { macTest, testCard } from './mac-test-page.js';
@@ -19,8 +19,8 @@ const BAND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stop
 const dollars = (n) => `$${n.toFixed(2).replace('.00', '')}`;
 
 // api(url, body, method): asks the server. open(project, scene): shows a video in the app, at a certain scene. lab(experiment, take): opens the AI Lab, see
-// labWindow() for what take can be.
-export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
+// labWindow() for what take can be. voices(): opens the window with all voices.
+export function autopilotWindow(box, { api, open, lab, voices, tab = 'now' }) {
   let data = null;
   let videos = null;
   let learned = null;
@@ -35,7 +35,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const say = (err) => { failed.textContent = err.message; failed.hidden = false; };
   // Every press gives the new state of everything, so the page never has to guess.
   // The answer to a question about a scene. It is a long one, and what comes next stands at the top.
-  const answered = (job) => async (told) => { await act(`/jobs/${job.id}`, { what: 'answer', ...told })(); body.scrollTop = 0; };
+  // A second press while the first is still on its way does nothing.
+  const answered = (job) => { let sent = false; return async (told) => { if (sent) return; sent = true; await act(`/jobs/${job.id}`, { what: 'answer', ...told })(); sent = false; body.scrollTop = 0; }; };
   const act = (url, body, method = 'PUT') => async () => { failed.hidden = true; try { take(await api(`/api/autopilot${url}`, { method, body: typeof body === 'function' ? body() : body ?? {} })); } catch (err) { say(err); } };
   const go = (project, scene) => { box.close(); open(project, scene); };
   // The next scene of a film is put together the same way as on its page, and then that page is open at it, so that somebody can play it and change it.
@@ -68,6 +69,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
     'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job), compare: () => lab(null, { base: job.project, scene: asks.scene }) })],
+    'lines-ok': (job, asks, on) => [asks.lines ? askAboutLines(asks, { goesOn: on, answer: answered(job), open: (scene) => go(job.project, scene) }) : hint(asks.text)],
     'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
     // put: somebody's own files are put together, so nothing is written or painted.
@@ -152,7 +154,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   });
 
   // ---------- Now: the film that comes before everything else, scene by scene ----------
-  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), put: putNext, open: (project) => go(project), only: (what) => act('/settings', { only: what })() }));
+  const film = part({ class: 'pilot-film' }, filmCard({ make: (scene) => act('/film', { scene }, 'POST')(), film: (scene) => act('/film', { film: scene }, 'POST')(), join: act('/film', { join: true }, 'POST'), speak: act('/film', { voice: true }, 'POST'), silent: act('/film', { silent: true }, 'POST'), voices, put: putNext, open: (project) => go(project), only: (what) => act('/settings', { only: what })() }));
 
   // ---------- Now: what is being made and what comes next ----------
   const work = part({ class: 'pilot-work' }, (job, run) => {

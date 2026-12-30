@@ -69,6 +69,7 @@ export const kindOf = ({ options, setup, direction }) => {
 };
 const fitting = (kind) => VOICED[kind].fits.map((name) => (name === SEAN ? seanHere() && { ...seanHere(), name: SEAN } : { id: LASTING[name][0], name })).filter(Boolean);
 export const voiceOf = (kind) => saved().chosen[kind] ?? fitting(kind)[0];
+export const isChosen = (kind) => Object.hasOwn(saved().chosen, kind); // by somebody, instead of the one that the app suggests
 export const voiceFor = (kind) => MARK + voiceOf(Object.hasOwn(VOICED, kind) ? kind : 'custom').id;
 // The gaming narrator, see narration.js.
 export const narratorVoice = () => voiceOf('gaming');

@@ -1,8 +1,8 @@
 // The film that somebody has a direction for, on the page of the Autopilot: how far every scene of it is, with the next step as the only bright button, the
-// question whether a finished scene is right, beside their own pictures, and the one which of its two versions they want, the app's own drawing or the film of
-// the video AI. What it shows comes from src/autopilot/directed.js and along.js.
+// question whether a finished scene is right, beside their own pictures, whose voice says their words and how that sounds, and which of its two versions they want
+// of a scene, the app's own drawing or the film of the video AI. What it shows comes from src/autopilot/directed.js, lines.js and along.js.
 import { el } from './dom.js';
-import { button, hint, long, many, together, upper } from './pilot-parts.js';
+import { button, hint, long, many, planTakes, together, upper } from './pilot-parts.js';
 import { labelOf, sideBySide } from './side-by-side.js';
 
 const MARK = { found: '✗', fine: '✓', open: '○' };
@@ -10,10 +10,24 @@ const SAYS = { kept: 'You said yes', look: 'Made. It waits for your yes', wrong:
 const NOW = { working: 'At work on it now', waiting: 'Waits for its turn', asking: 'Waits for you', failed: 'Did not work' };
 // What the video AI does with a scene that has their yes, or what they chose afterwards.
 const FILMED = { working: 'The video AI films it now', waiting: 'The video AI films it soon', asking: 'Filmed. Choose which version you want', paused: 'Its film is paused', failed: 'Filming it did not work', film: 'You took the film of the video AI', drawn: 'You took the app\'s own drawing', astray: 'The video AI didn\'t follow it, so it stays as the app draws it' };
-const DOES = { make: ({ n }, again) => `Make scene ${n}${again ? ' again' : ''}`, look: ({ n }) => `Look at scene ${n}`, film: ({ n, many: all }) => (all > 1 ? `Let the video AI film all ${all}` : `Let the video AI film scene ${n}`), join: () => 'Join all scenes' };
+const DOES = { make: ({ n }, again) => `Make scene ${n}${again ? ' again' : ''}`, look: ({ n }) => `Look at scene ${n}`, film: ({ n, many: all }) => (all > 1 ? `Let the video AI film all ${all}` : `Let the video AI film scene ${n}`), join: () => 'Join all scenes', voice: ({ by, open }) => `Let ${by} say ${open.length === 1 ? 'it' : 'them'}` };
 const takes = (minutes) => (minutes ? `That takes ${long(minutes * 60)} on this Mac. You can go on working meanwhile.` : 'How long it takes is known after the first one on this Mac.');
 // After "Every scene has your yes", as long as the film isn't joined yet.
 const JOINS = { working: () => ', and they are joined to one film now.', waiting: ({ why }) => (why ? `. Joining them waits. ${why}` : ', and they are joined to one film as soon as it is their turn.'), paused: () => '. Joining them is paused.', failed: () => ', but joining them did not work. Why stands further down.' };
+
+// Who says their words, and what it takes, before anybody presses anything. voice: see linesOf() in src/autopilot/lines.js.
+const inWords = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : `${list[0]}`);
+function whoSays({ lines, open, by, plan, credits, left, why, offline, other, job }) {
+  if (job?.state === 'asking') return ['Your words have a voice now. Listen to it above.'];
+  if (job?.state === 'working') return [`${by} says your words now.`];
+  if (job?.state === 'waiting') return [`${by} says your words as soon as it is their turn. ${job.why ?? ''}`.trim()];
+  const all = open.length === lines.length;
+  const what = all ? `Every scene has your yes. Now your ${open.length === 1 ? 'line needs' : `${open.length} lines need`} a voice.` : `Nobody has said your words in scene ${inWords(open)} yet.`;
+  const them = open.length === 1 ? 'it' : 'them';
+  if (why) return [what, offline ? `${by} is a voice of your ElevenLabs plan, and "Only on this Mac" is switched on. Switch it off at the top of the app, and come back here.` : `${by} from your ElevenLabs plan can say ${them}. The app has to be connected to your account once for that.`];
+  if (other) return [what, `Sean was not found in your ElevenLabs account. ${by} would say ${them} instead. Listen to the voices first, and take the one you like best.`];
+  return [what, plan ? `${by} from your ElevenLabs plan says ${them}${all && open.length > 1 ? ' in one go, so that the feeling runs through' : ''}. ${planTakes({ left }, credits)}` : `${by} says ${them}. That is a free voice on this Mac, so it uses no credits.`];
+}
 
 // What was measured in a scene, or is not the way it was decided. What is wrong comes first.
 const ORDER = ['found', 'open', 'fine'];
@@ -21,8 +35,9 @@ export const sceneChecks = (rows) => [...rows].sort((a, b) => ORDER.indexOf(a.st
 
 // film: see describeFilm(), or null as long as there is none.   goesOn: whether the Autopilot takes the next scene by itself.   bright: whether nothing else
 // on the page waits for somebody.   make(scene): has it made, or looked at.   put(project): puts its next scene together.   only(what): 'film' or 'all'.
-// film(scene): the video AI films it, or 'all' that are left.   join(): all scenes are joined as they are.
-export function filmCard({ make, put, open, only, film: shoot, join }) {
+// film(scene): the video AI films it, or 'all' that are left.   join(): all scenes are joined as they are.   speak(): the voice that stands there says their words.
+// silent(): the film is made without them.   voices(): opens the window with all voices.
+export function filmCard({ make, put, open, only, film: shoot, join, speak, silent, voices }) {
   const others = (now) => el('div', { class: 'row' }, [
     hint(now === 'film' ? 'Only this film is worked on. Everything else rests, also in the night.' : 'It also makes other videos by itself.'),
     button(now === 'film' ? 'Let it make other videos too' : 'Work only on this film', () => only(now === 'film' ? 'all' : 'film'), { class: 'text' }),
@@ -31,15 +46,16 @@ export function filmCard({ make, put, open, only, film: shoot, join }) {
     if (!film) {
       return now === 'film' ? [el('h3', { textContent: 'Your film' }), hint('The Autopilot works only on your Gaming Nostalgia film, and it isn\'t begun yet. Close this window and press "First-person meeting".'), button('Let it make other videos too', () => only('all'), { class: 'text' })] : null;
     }
-    const { title, why, scenes, next, comes, whole, joins, ends, films } = film;
+    const { title, why, scenes, next, comes, whole, joins, ends, voice, films } = film;
     const filmed = (s) => { const x = s.state === 'kept' && films?.scenes.find((y) => y.scene === s.scene); return x ? (x.why ? `Its film waits. ${x.why}` : FILMED[x.state]) : null; };
-    const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? filmed(s) ?? SAYS[s.state]);
+    const state = (s) => (s.sent !== null && s.state === 'look' ? `You wanted something else${s.sent ? `: "${s.sent}"` : ''}` : s.job?.state === 'waiting' && s.job.why ? `It waits. ${s.job.why}` : NOW[s.job?.state] ?? filmed(s) ?? (s.longer ? 'Your words need more time in it, so it is made again' : SAYS[s.state]));
     const found = (s) => (s.state === 'kept' ? 0 : s.rows.filter((r) => r.state === 'found').length);
     const kept = scenes.filter((s) => s.state === 'kept').length;
     const waits = scenes.find((s) => s.sent !== null && s.state === 'look');
     const stuck = !next && !comes && !whole && kept === scenes.length && !ends; // nobody knows what comes next, so they have to say it themselves
-    const shoots = next?.does === 'film'; // that is always theirs to say
-    const says = why ?? (whole ? `Every scene has your yes${joins ? JOINS[joins.state]?.(joins) ?? '.' : ', and the film is joined.'}` : shoots ? (films.took.film ? `${many(next.many, 'scene')} can still be filmed by the video AI. Each one goes on from the film before it, and you choose for each of them.`
+    const [shoots, speaks] = [next?.does === 'film', next?.does === 'voice']; // these are always theirs to begin
+    const said = speaks || ['working', 'waiting', 'asking'].includes(voice?.job?.state) ? whoSays(voice) : null;
+    const says = why ?? (said ? said[0] : whole ? `Every scene has your yes${joins ? JOINS[joins.state]?.(joins) ?? '.' : ', and the film is joined.'}` : shoots ? (films.took.film ? `${many(next.many, 'scene')} can still be filmed by the video AI. Each one goes on from the film before it, and you choose for each of them.`
       : `Every scene has your yes. In the movement test you chose version ${films.letter}, so the video AI can film the place and your own hands, with your files on it exactly as they are. Try one scene first. Then you see both versions side by side, and take the one you like better.`)
       : waits ? `Change scene ${waits.n} the way you want it. Then you can have it made again here.`
       : films?.busy && kept === scenes.length ? 'The scenes are joined when you have chosen for every one that is filmed.'
@@ -51,14 +67,21 @@ export function filmCard({ make, put, open, only, film: shoot, join }) {
         el('span', { class: 'story-n', textContent: s.state === 'kept' ? '✓' : s.n }), el('strong', { textContent: s.name }), hint([state(s), found(s) ? `${many(found(s), 'thing')} to look at` : ''].filter(Boolean).join('. ')),
       ]))),
       says ? el('p', { textContent: says }) : null,
-      shoots ? el('div', { class: 'row' }, [button(DOES.film(next), () => shoot(next.many > 1 ? 'all' : next.scene), { class: bright ? 'primary big' : '' }), button('Join them as they are', () => join(), { class: 'quiet' })])
+      ...(said && !why ? said.slice(1).map((textContent) => el('p', { textContent })) : []),
+      speaks && voice.job?.state === 'failed' ? el('p', { class: 'warn', textContent: voice.job.error }) : null,
+      speaks ? el('div', { class: 'row' }, [
+        voice.why && voice.offline ? null : voice.why ? button('Connect ElevenLabs', () => voices(), { class: bright ? 'primary big' : '' }) : voice.other ? button('Listen to the voices', () => voices(), { class: bright ? 'primary big' : '' }) : null,
+        voice.why ? null : button(DOES.voice(voice), () => speak(), { class: bright && !voice.other ? 'primary big' : voice.other ? 'quiet' : '' }), button('Leave the words out', () => silent(), { class: 'quiet' }),
+      ].filter(Boolean)) : shoots ? el('div', { class: 'row' }, [button(DOES.film(next), () => shoot(next.many > 1 ? 'all' : next.scene), { class: bright ? 'primary big' : '' }), button('Join them as they are', () => join(), { class: 'quiet' })])
         : next && !goesOn ? el('div', { class: 'row' }, [button(DOES[next.does](next, scenes.find((s) => s.scene === next.scene)?.state === 'changed'), () => make(next.scene), { class: bright ? 'primary big' : '' })])
         : comes ? el('div', { class: 'row' }, [button(`Next scene: ${comes.name}`, () => put(film.project), { class: bright ? 'primary big' : '' })])
           : why || waits || stuck ? el('div', { class: 'row' }, [button('Open the film', () => open(film.project), { class: bright ? 'primary big' : '' })]) : null,
       shoots ? hint(takes(next.minutes)) : null,
+      speaks ? hint('Afterwards you hear every line, and can have it said again in another way. Rather your own voice? Record it in each scene, under "What you say".') : null,
+      next?.does === 'join' && !voice ? hint('Nobody says anything in it yet. If you want to, write your words into the scenes first, under "What you say".') : null,
       // Whoever wants to know early what the video AI makes of a scene, or wants it after all.
-      !why && !shoots && !films?.busy && films?.open.length ? button(DOES.film({ n: films.open[0] }), () => shoot(scenes[films.open[0] - 1].scene), { class: 'text' }) : null,
-      !why && films?.why && ends && kept === scenes.length ? hint(films.why) : null,
+      !why && !shoots && !said && !films?.busy && films?.open.length ? button(DOES.film({ n: films.open[0] }), () => shoot(scenes[films.open[0] - 1].scene), { class: 'text' }) : null,
+      !why && !said && films?.why && ends && kept === scenes.length ? hint(films.why) : null,
       others(now),
     ].filter(Boolean);
   };
@@ -81,6 +104,46 @@ export function askAboutScene(asks, { goesOn, answer, compare }) {
     onAnswer: (what, note) => answer({ yes: what === 'yes', words: note, ...(what === 'yes' && more && { pick: 'next' }) }),
     more: quiet.length ? [el('div', { class: 'also' }, quiet)] : [],
   });
+}
+
+// How their words sound. asks: { lines, open, by, plan, then, text }, see linesOf() in src/autopilot/lines.js. then: what comes after a yes, { n } for a scene that is
+// made again, { join } for the whole film, or null when they have to say something else before.   goesOn: whether that happens by itself.   open(scene): shows a
+// scene, so that they can write other words.
+export function askAboutLines(asks, { goesOn, answer, open: show }) {
+  const { lines, open, by, plan, then, text } = asks;
+  const next = then && (then.join ? 'join all scenes' : `make scene ${then.n} again`);
+  const takesAbout = (n) => (plan ? ` (about ${n} credits)` : '');
+  const list = el('ol', { class: 'said-lines' }, lines.map((l) => {
+    const how = el('input', { type: 'text', maxLength: 80, value: l.how, placeholder: 'For example: quieter, close to tears', 'aria-label': `How the line of scene ${l.n} should sound` });
+    // What the voice is told about how to say it takes credits as well.
+    const takes = () => { const wish = how.value.trim().length; return `Say it again${takesAbout(Math.ceil((l.again + (wish && wish + 3)) / 10) * 10)}`; };
+    const again = button(takes(), () => answer({ yes: false, words: how.value, scenes: [l.scene] }));
+    how.oninput = () => { again.textContent = takes(); };
+    const more = el('div', { class: 'row', hidden: true }, [how, again, button('Write other words', () => show(l.scene), { class: 'text' })]);
+    const change = button('Change it', () => { more.hidden = !more.hidden; change.setAttribute('aria-expanded', String(!more.hidden)); if (!more.hidden) { how.focus({ preventScroll: true }); more.scrollIntoView({ block: 'nearest' }); } }, { class: 'text' });
+    const [isOpen, number] = [open.includes(l.n), el('span', { class: 'story-n', textContent: l.n, title: `Scene ${l.n}` })];
+    if (isOpen || !l.url) return el('li', {}, [number, el('p', { textContent: `"${l.text}"` }), hint('New words. Nobody has said them yet.')]);
+    return el('li', {}, [number, el('p', { textContent: `"${l.text}"` }), l.own ? hint('Your own recording') : change, el('audio', { src: l.url, controls: true, preload: 'metadata' }), ...(l.own ? [] : [more])]);
+  }));
+  const right = lines.length === 1 ? 'It sounds right' : 'They sound right';
+  return el('div', {}, [
+    el('div', { class: 'between' }, [el('h3', { textContent: lines.length === 1 ? 'Does your line sound right?' : 'Do your lines sound right?' }), lines.length > 1 && !open.length ? button('Play them all', () => inARow(list)) : null].filter(Boolean)),
+    el('p', { textContent: text }), list,
+    el('div', { class: 'row' }, open.length ? [button(`Let ${by} say the new words${takesAbout(asks.credits)}`, () => answer({ yes: false, scenes: [] }), { class: 'primary big' })] : [
+      button(next && !goesOn ? `${right}, ${next}` : right, () => answer({ yes: true, ...(next && { pick: 'next' }) }), { class: 'primary big' }),
+      next && !goesOn ? button(lines.length === 1 ? 'Only keep it' : 'Only keep them', () => answer({ yes: true }), { class: 'text' }) : null,
+    ].filter(Boolean)),
+    next && goesOn && !open.length ? hint(`After your yes it goes on by itself: ${next}.`) : null,
+  ].filter(Boolean));
+}
+// One line after the other, until somebody presses pause.
+async function inARow(box) {
+  for (const a of box.querySelectorAll('audio')) {
+    a.currentTime = 0;
+    await a.play();
+    await new Promise((over) => { a.onended = over; a.onpause = over; });
+    if (!a.ended) return;
+  }
 }
 
 // Which of its two versions somebody wants for a scene. asks: { n, name, text, film, drawn, given, rows, again, minutes }, see asksOf in src/autopilot/index.js.

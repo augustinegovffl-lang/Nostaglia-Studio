@@ -6,17 +6,19 @@ import { guessCap } from './composite/cap.js';
 import { PACE } from './composite/drive.js';
 import { clamp, widthOf } from './composite/moves.js';
 import { LONG } from './composite/seat.js';
+import { firstPart, secondsToSay } from './composite/spoken.js';
 import { isSmall, isYou as isThere } from './composite/you.js';
 
 const isYou = (plan) => plan?.camera?.kind === 'you' && isThere(plan); // only then there is a list of what they do
 import { el } from './dom.js';
+
+export { firstPart, secondsToSay };
 
 const two = (v) => Math.round(v * 100) / 100;
 const seconds = (v) => `${(Math.round(v * 10) / 10).toFixed(1)} s`;
 const WAYS = { right: 'to the right', left: 'to the left', away: 'away from you', closer: 'towards you' };
 const ALONG = 'away along the road, until it is gone behind the hill';
 const LOOKS = { you: 'at you', left: 'to the left', right: 'to the right', picture: 'as in the picture' };
-const WORDS_A_SECOND = 2.6; // how fast somebody says a short sentence calmly
 
 // ---------- In words ----------
 // One step as a sentence. name: id of a thing -> what it is called.
@@ -44,18 +46,6 @@ export function sentenceOf(a, name = (id) => id) {
     default: return '';
   }
 }
-// How long it takes to say something, when nobody has said it yet.
-export const secondsToSay = (words) => { const n = String(words ?? '').trim().split(/\s+/).filter(Boolean).length; return n ? Math.max(0.9, n / WORDS_A_SECOND + 0.3) : 0; };
-
-// Which part of the time for all words is over when their first sentence has been said. What happens next in the scene can begin there, and the rest is said during
-// it. A stop counts as much as five letters, a comma as much as two. With only one sentence it begins while that one is still being said.
-export function firstPart(words) {
-  const all = String(words ?? '').trim();
-  const first = /^(.*?[^.…\s](?:[!?]+|\.)["'”’)]*)\s+\S/s.exec(all)?.[1]; // three dots are no end
-  const long = (x) => x.replace(/[^\p{L}\p{N}]/gu, '').length + 5 * (x.match(/[.!?…]+/g)?.length ?? 0) + 2 * (x.match(/[,;:]/g)?.length ?? 0);
-  return first ? Math.round(clamp((long(first) - 5) / Math.max(1, long(all) - 5), 0.2, 0.6) * 100) / 100 : 0.6;
-}
-
 // ---------- What could come next ----------
 const kindOf = (asset) => (asset?.from?.type === 'vehicle' || asset?.figure?.can?.roll || (asset?.wheels?.length > 1 && asset?.from?.type !== 'character') ? 'vehicle' : asset?.from?.type === 'character' || asset?.figure?.moves?.length ? 'character' : 'thing');
 const canLook = (asset) => !!(asset?.eyes?.length || asset?.figure?.can?.look || asset?.figure?.can?.eyes);

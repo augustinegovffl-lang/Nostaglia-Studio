@@ -12,6 +12,7 @@ import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { eyesSeen, narrowAt } from '../../public/composite/seen.js';
 import { faceOf } from '../../public/composite/towards.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
+import { fitsIn } from '../composite/words.js';
 import { currentClip } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
 import { isComposite } from '../storyboard.js';
@@ -212,8 +213,9 @@ function planned(project, direction, rule) {
   // The words, in the order of the scenes.
   const lines = scenes.map((s) => ({ s, text: (s.scene.narration ?? '').trim() })).filter((l) => l.text);
   const twice = lines.filter((l, i) => lines.findIndex((x) => plain(x.text) === plain(l.text)) < i);
+  const hurried = lines.filter((l) => fitsIn(project, l.s.scene) === false); // the voice still speaks while the next thing happens, see composite/words.js
   if (!lines.length) for (const id of ['lines', 'silence']) open(id, 'There are no words yet.');
-  else answer('lines', twice.map((l) => say(l.s, 0, `You say "${l.text}" a second time.`)), `${lines.length === 1 ? 'One scene has' : `${lines.length} scenes have`} words, and no line comes twice.`);
+  else answer('lines', [...twice.map((l) => say(l.s, 0, `You say "${l.text}" a second time.`)), ...hurried.map((l) => say(l.s, 0, `Your words in scene ${l.s.n} take longer than the time they have there.`))], `${lines.length === 1 ? 'One scene has' : `${lines.length} scenes have`} words, and no line comes twice.`);
   return Object.fromEntries(Object.entries(answers).filter(([id]) => rule[id]));
 }
 const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
