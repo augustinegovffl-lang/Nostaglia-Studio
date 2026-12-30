@@ -12,6 +12,7 @@ export function zoomable(img) {
       transform: `scale(${large})`, transformOrigin: `${at.x * 100}% ${at.y * 100}%`, clipPath: `inset(${cut(at.y)} ${cut(1 - at.x)} ${cut(1 - at.y)} ${cut(at.x)})`, cursor: 'zoom-out',
     });
     img.title = large === 1 ? 'Click to look closer' : 'Click to see all of it';
+    if (img.parentElement) img.parentElement.style.overflow = large === 1 ? '' : 'clip'; // what is outside of the frame is no reason for scroll bars
   };
   // Where the mouse is in its frame. What the browser measures is the enlarged picture.
   const look = (e) => {
