@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bringAsset, createComposite, drawnKey, drawScene, finely, stillAt, usualAsset } from './composite/film.js';
+import { bringAsset, bringPlace, createComposite, drawnKey, drawScene, finely, stillAt, usualAsset } from './composite/film.js';
+import { LONG, tallFor } from './composite/meeting.js';
 import { LED_FPS, ledEyes } from '../public/composite/led.js';
 import { toPictureFrom } from '../public/composite/moves.js';
 import { cleanScene, placeNew, planOf } from '../public/composite/plan.js';
@@ -20,18 +21,21 @@ import { eyesOf, whereOf } from '../public/composite/you.js';
 import { FFMPEG } from './video.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const PICTURE = new URL('../public/motion/roadside.jpg', import.meta.url);
-export const ROADSIDE = 'roadside'; // its name in the kit of a video
-// Where each of them is, in metres from the viewer. In the beginning all of them are seen. At the end, after the look down at the own steps and the
-// turn to the right, the thing in the grass is in the middle and the vehicle at the left edge.
-const PARKED = { side: 1.1, far: 6 };
+const PLACE = 'evening-hill'; // the same one as in a first-person meeting, see composite/meeting.js
+export const ROADSIDE = 'roadside'; // what the place was called in the kit of a video before that
+// Who can be there, and at which spot of the place. In the beginning whoever is met is seen. At the end, after the look down at the own steps and the turn to
+// the right, the thing in the grass is in the middle and the vehicle at the left edge.
 export const SLOTS = {
-  vehicle: { type: 'vehicle', name: 'The stranded vehicle', hint: 'Best is one picture with the driver already sitting in it.', ...PARKED },
-  who: { type: 'character', name: 'The driver', hint: 'Leave this empty when the driver is already in the picture of the vehicle.', ...PARKED },
-  thing: { type: 'prop', name: 'The gas can in the grass', hint: 'It lies at the right, where you look at the end.', side: 1.15, far: 3.2 },
+  vehicle: { type: 'vehicle', name: 'The stranded vehicle', hint: 'Best is one picture with the driver already sitting in it.', spot: 'vehicle' },
+  who: { type: 'character', name: 'The driver', hint: 'Leave this empty when the driver is already in the picture of the vehicle.', spot: 'vehicle' },
+  thing: { type: 'prop', name: 'The gas can in the grass', hint: 'It lies at the right, where you look at the end.', spot: 'fuel' },
 };
-const VIEW = { horizon: 0.405, eye: 1.6, fov: 76 };
-const LIGHT = { side: 70, high: 9, shadow: 0.45, blur: 0.8, much: 0.7, bright: 0, warm: 0, haze: 0.12, grain: 1 };
+// The measured way begins where somebody stands who has just got out of their car. scene: one whose viewer sits in it.
+function besideTheCar(project, scene, eyes) {
+  const car = planOf(project, scene).you?.car;
+  const [side, back] = car ? outside(car) : [0, 0];
+  return { kind: 'led', eyes: eyes.map(([x, y, z, ...turns]) => [x + side, y, z - back, ...turns]) };
+}
 
 // uses: { who, vehicle, thing }, each { profile, asset } or nothing. eyes: the way, 24 a second.
 export async function createRoadside({ uses = {}, eyes, title = 'Movement test at the roadside' }) {
@@ -42,18 +46,18 @@ export async function createRoadside({ uses = {}, eyes, title = 'Movement test a
     if (!asset) throw fail(`${who.name} has no cut-out picture or 3D file yet. Add one in the library first.`);
     return { at, who, asset };
   });
-  const project = await createComposite({ title });
-  const dir = kitDir(projectDir(project.id), ROADSIDE);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(PICTURE, path.join(dir, 'original-roadside.jpg'));
-  project.kit = { [ROADSIDE]: { id: ROADSIDE, kind: 'picture', name: 'Roadside in a red sunset', original: [{ file: 'original-roadside.jpg', name: 'roadside.jpg', bytes: fs.statSync(PICTURE).size }], width: 832, height: 1472, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.3, to: 0.7 }, alpha: false, thumb: 'original-roadside.jpg' } };
-  const seconds = eyes.length / LED_FPS;
-  const scene = { seconds, background: { asset: ROADSIDE }, view: VIEW, light: LIGHT, camera: { kind: 'led', eyes }, things: [], front: [] };
+  const project = await createComposite({ title, background: { place: PLACE } });
+  const { place: { spots } } = await bringPlace(project, PLACE);
+  const inTheCar = cleanScene({ ...project.scenes[0].composite, camera: { kind: 'you' }, you: { does: [{ id: 'first', what: 'wait' }], car: { side: 'right' } } });
+  const { you, ...place } = inTheCar;
+  const scene = { ...place, seconds: eyes.length / LED_FPS, camera: besideTheCar(project, inTheCar, eyes), things: [], front: [] };
   for (const { at, who, asset } of chosen) {
-    const thing = placeNew(scene, bringAsset(project, who.id, asset), { name: who.name });
+    const file = bringAsset(project, who.id, asset);
+    const thing = placeNew(scene, file, { name: who.name });
+    const { slope, side, far } = spots[at.spot];
     // Nobody in this scene moves by themselves: the driver sits still. Somebody who comes as a file of their own sits behind the side of the vehicle.
     const inside = at === SLOTS.who && !!uses.vehicle?.profile;
-    scene.things.push({ ...thing, acts: thing.acts && { ...thing.acts, alive: false }, eyes: undefined, keys: [{ t: 0, side: at.side, far: at.far + (inside ? 0.15 : 0), ...(inside && { above: 0.55 }) }] });
+    scene.things.push({ ...thing, ...(at.type === 'vehicle' && { tall: tallFor(file, LONG), ...(slope && { slope }) }), acts: thing.acts && { ...thing.acts, alive: false }, eyes: undefined, keys: [{ t: 0, side, far: far + (inside ? 0.15 : 0), ...(inside && { above: 0.55 }) }] });
   }
   project.scenes[0].composite = cleanScene(scene);
   project.scenes[0].title = 'Out of the car, and a look at the can';
@@ -73,8 +77,6 @@ export function approvedOpening() {
 export async function createFromOpening(opening, { eyes, title = 'Movement test at the roadside' }) {
   const from = cleanScene(opening.scenes[0].composite);
   const { you, things, front, background, sound, ...rest } = from;
-  const car = planOf(opening, from).you?.car;
-  const [side, back] = car ? outside(car) : [0, 0];
   const project = await createComposite({ title });
   const dir = projectDir(project.id);
   try {
@@ -86,7 +88,7 @@ export async function createFromOpening(opening, { eyes, title = 'Movement test 
     for (const { file } of front) { fs.mkdirSync(mediaDir(project.id), { recursive: true }); fs.copyFileSync(path.join(mediaDir(opening.id), file), path.join(mediaDir(project.id), file)); }
     const { nearer, ...place } = background; // painted for another way through it
     const still = things.map(({ from: comes, to: goes, ...t }) => ({ ...t, keys: t.keys.slice(0, 1) }));
-    project.scenes[0].composite = cleanScene({ ...rest, background: place, front, things: still, seconds: eyes.length / LED_FPS, camera: { kind: 'led', eyes: eyes.map(([x, y, z, ...turns]) => [x + side, y, z - back, ...turns]) } });
+    project.scenes[0].composite = cleanScene({ ...rest, background: place, front, things: still, seconds: eyes.length / LED_FPS, camera: besideTheCar(opening, from, eyes) });
     project.scenes[0].title = 'Out of the car, and a look at the can';
     return saveProject(project);
   } catch (err) {
