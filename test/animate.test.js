@@ -26,6 +26,8 @@ const { quiet } = await import('../src/autopilot/engine.js');
 const { pretend } = await import('../src/autopilot/guard.js');
 const { sceneClipPrompt, sceneWriterPrompt } = await import('../src/direct.js');
 const { expectedIn, knownOf } = await import('../src/expected.js');
+const { unmeasured } = await import('../src/eyes.js');
+const { narratorPython } = await import('../src/local.js');
 const { describeInspection, inspectionOf } = await import('../src/inspect/index.js');
 const { describeExperiment, startExperiment, variablesFor } = await import('../src/lab/index.js');
 const { applyChange, choicesFor, differences } = await import('../src/lab/variables.js');
@@ -328,6 +330,12 @@ test('one scene in three ways: the same first picture, the same length, and only
   const looks = tools.looked().flatMap((job) => job.looks);
   assert.ok(looks.filter((l) => / first$/.test(l.id) && /whole-\w+-[01]\.png$/.test(l.pictures[0]) && l.asks.map((x) => x.id).join() === 'living,thing 0').length >= 4, looks.map((l) => l.id).join(', '));
   assert.ok(rows.slice(1).every((v) => ['twice', 'stranger', 'gone'].every((f) => inspectionOf(v.inspection).report.findings[f].state === 'fine')));
+  // Where the free tool for things is here, it counts everybody in that same picture, and then in the clip.
+  fs.mkdirSync(path.dirname(narratorPython()), { recursive: true });
+  fs.writeFileSync(narratorPython(), '#!/bin/sh\n', { mode: 0o755 });
+  const counts = [b, c].flatMap((p) => unmeasured(p).map((x) => [x.first === path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', p.media[x.id].knows.first), x.should]));
+  fs.rmSync(narratorPython());
+  assert.deepEqual(counts, Array(4).fill([true, { most: 1, began: 1, stay: [['Moss'], ['Moss'], ['Moss']] }]));
   // How often this comparison is right was never counted with the real Gemma, so the report claims nothing about it.
   const shown = describeInspection(inspectionOf(rows[1].inspection)).groups.flatMap((g) => g.all).find((f) => f.id === 'twice');
   assert.deepEqual([shown.like, shown.counted], [true, null]);

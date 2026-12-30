@@ -184,9 +184,10 @@ const wordsOf = (own, name) => own[name]?.says.at(-1) ?? name;
 // or all pictures that somebody gave of their own character. first: the picture with which the clip began, when it is compared with that one.
 // pictures: the pictures that the scenes begin with, before anything is filmed. One picture says less than three moments of a clip: counted
 // on 24 good pictures it saw somebody too many in 4, but it found 20 of 22 wrong ones, and a new picture takes much less time than a clip.
+const beganWith = (project, version, like) => (like && [like.first ?? version.picture].find((file) => file && fs.existsSync(path.join(mediaDir(project.id), file)))) || null;
 export const unseen = (project, how) => onScreen(project, how).filter(({ version }) => !version.eyes).map(({ scene, still, version }) => {
   const all = expectedIn(project, scene, { still });
-  const first = all.like && [all.like.first ?? version.picture].find((file) => file && fs.existsSync(path.join(mediaDir(project.id), file)));
+  const first = beganWith(project, version, all.like);
   // What was looked for by a tool is not asked again.
   const asked = all.things.map((name) => !version.sight?.things?.[name]);
   const planned = { ...all, things: all.things.filter((_, i) => asked[i]), like: first ? { ...all.like, sees: all.like.sees?.filter((_, i) => asked[i]) } : null };
@@ -200,8 +201,9 @@ export function unmeasured(project, how) {
   if (!canMeasure()) return [];
   const tools = toolsHere();
   const all = onScreen(project, how).map(({ scene, still, version }) => {
-    const { things, own, alone: one, walks } = expectedIn(project, scene, { still });
-    return { id: scene.id, scene, file: version.file, still, seconds: secondsOf(scene, version), model: one?.model, given: one?.own === true, who: one?.name ?? null, things, own, feet: !still && walks, only: !!version.sight && tools.every((t) => version.sight.by.includes(t)) };
+    const { things, own, alone: one, walks, like } = expectedIn(project, scene, { still });
+    const first = beganWith(project, version, like); // whoever is in it is counted, and then in the clip
+    return { id: scene.id, scene, file: version.file, still, seconds: secondsOf(scene, version), model: one?.model, given: one?.own === true, who: one?.name ?? null, things, own, ...(first && { first: path.join(mediaDir(project.id), first), should: { most: like.most, began: like.began ?? null, stay: like.stay ?? [] } }), feet: !still && walks, only: !!version.sight && tools.every((t) => version.sight.by.includes(t)) };
   });
   // Where one of somebody's own things was found already, the words for it are good ones, see scripts/sight/things.py.
   const seen = (name) => Math.max(0, ...onScreen(project, how).flatMap(({ version }) => version.sight?.things?.[name] ?? []));
@@ -248,7 +250,9 @@ export function hintsFrom({ people, things, loose = false, like = null }, moment
 
 // Shows it the scenes, as unseen gives them, one after the other, and says what it thinks of each as soon as it is through with that scene.
 //   onScene(scene)          it begins with this one
-//   found(scene, file, eyes)   { at, moments, hints, more }. more: how sure it was, { things: [[of each moment]], face }, to count better limits from later
+//   found(scene, file, eyes)   { at, moments, hints, more }. more: how sure it was, { things: [[of each moment]], face }, to count better limits from later.
+//                              saw: whom it saw in the picture that a clip began with, and then in each moment, to see later how steady its counting is
+const namesIn = (moment) => (readLiving(moment?.living ?? '', moment?.sure) ?? []).map((b) => [b.size, b.who].filter(Boolean).join(' '));
 export async function lookThroughScenes(project, scenes, { onChild, check, onScene, found }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-eyes-'));
   try {
@@ -292,7 +296,7 @@ export async function lookThroughScenes(project, scenes, { onChild, check, onSce
       if (s.left) return;
       s.planned.things.forEach((name, i) => { if (own[name] && !knows.has(name)) for (const m of s.moments) { delete m.things[i]; delete m.more[i]; } });
       found(s.scene, s.file, {
-        at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face, s.faceMore, s.began), ...(s.planned.like && { like: true }),
+        at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face, s.faceMore, s.began), ...(s.planned.like && { like: true, saw: [s.began, ...s.moments].map(namesIn) }),
         ...(s.planned.things.length || s.face ? { more: { things: s.planned.things.map((_, i) => s.moments.map((m) => m.more[i] ?? null)), face: s.faceMore ?? null } } : {}),
       });
     });
@@ -379,13 +383,16 @@ export function wasRight(project, scene, { state, mistakes = [], old = false }) 
   const kinds = [...new Set(Object.values(NOTED))].filter((id) => (id === 'move' ? said(id) : version.eyes || said(id)));
   return { of: version.file, ...Object.fromEntries(kinds.map((id) => [id, mistakes.includes(id) ? (said(id) ? 'right' : 'missed') : said(id) ? 'false' : 'clean'])) };
 }
+const WHO = ['twice', 'stranger', 'gone', 'who'];
 // Everything that seems odd in one version of a scene, what was measured and what Gemma said: [{ what, text, since, at, by }]. by: how it was
-// measured, a name in COUNTED of src/sight/index.js, or nothing. When a tool has looked for a thing, it counts and not Gemma, because it was right more often. Of a face both
-// count: the tool goes through the whole clip, and Gemma notices smaller mistakes.
+// measured, a name in COUNTED of src/sight/index.js, or nothing. When a tool has looked for a thing, or has counted who is there, it counts and not Gemma,
+// because it was right more often. Of a face both count: the tool goes through the whole clip, and Gemma notices smaller mistakes.
 export function hintsIn(version) {
-  const measured = readNumbers(version?.sight).filter((r) => r.state === 'found').map(({ what, text, since, by, at }) => ({ what: what === 'clothes' ? 'look' : what, text, ...(since && { since }), ...(at !== null && { at }), by: by ?? what }));
+  const told = readNumbers(version?.sight);
+  const measured = told.filter((r) => r.state === 'found').map(({ what, text, since, by, at }) => ({ what: what === 'clothes' ? 'look' : what, text, ...(since && { since }), ...(at !== null && { at }), by: by ?? what }));
   const looked = Object.keys(version?.sight?.things ?? {});
-  const both = (h) => (h.what === 'thing' && looked.some((name) => h.text.includes(name))) || (['face', 'look'].includes(h.what) && measured.some((m) => m.what === h.what));
+  const counted = told.some((r) => WHO.includes(r.what) && r.state !== 'unsure');
+  const both = (h) => (h.what === 'thing' && looked.some((name) => h.text.includes(name))) || (counted && WHO.includes(h.what)) || (['face', 'look'].includes(h.what) && measured.some((m) => m.what === h.what));
   return [...(version?.eyes?.hints ?? []).filter((h) => !both(h)), ...measured];
 }
 // The same for a scene as the page shows it: null while nobody has looked at it, or [{ id: how it is noted, text, by }].
@@ -394,7 +401,7 @@ export function hintsOf(project, scene) {
   return version?.eyes || version?.sight ? hintsIn(version).map(({ what, text, by = null }) => ({ id: NOTED[what], text, by })) : null;
 }
 // Who has looked at a scene: { gemma, fine: [what was measured in it and is right, in words] }.
-const ABOUT = { face: 'the face', changes: 'the face', clothes: 'the colours of the clothes', feet: 'the feet', walk: 'the steps' };
+const ABOUT = { face: 'the face', changes: 'the face', clothes: 'the colours of the clothes', feet: 'the feet', walk: 'the steps', who: 'how many are there' };
 export function lookedAt(project, scene) {
   const { version } = shown(project, scene);
   const said = (state) => new Set(readNumbers(version?.sight).filter((r) => r.state === state).map(({ what, name }) => name ?? ABOUT[what]));

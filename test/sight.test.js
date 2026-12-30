@@ -153,7 +153,52 @@ test('of what was measured and what Gemma said, each counts where it was right m
   assert.deepEqual(what({ by: ['things'], things: { 'a red can': [0.9, 0.8, 0.9] } }), ['face', 'twice'], 'the tool has found the can');
   assert.deepEqual(what({ by: ['faces'], who: 'Elias', model: true, faces: { face: 0.6, looks: 0.9, first: 0.6, usual: 0.6 } }), ['thing', 'face', 'twice'], 'a face that is only a little off, Gemma sees better');
   assert.deepEqual(what({ by: ['faces'], who: 'Elias', model: true, faces: { face: 0.1, looks: 0.3, first: 0.1 } }), ['thing', 'twice', 'face other'], 'and it is said once');
+  // Whoever was counted by the tool is not judged by Gemma any more, unless the tool could not tell.
+  const counted = (...beings) => what({ by: ['things'], things: {}, beings, should: { most: 1, began: 1, stay: [['Elias'], ['Elias'], ['Elias']] } });
+  assert.deepEqual(counted([gus], [gus], [gus], [gus]), ['thing', 'face']);
+  assert.deepEqual(counted([gus], [gus, clara], [gus, clara], [gus]), ['thing', 'face', 'twice who']);
+  assert.deepEqual(counted([gus], [gus, clara], [gus], [gus]), ['thing', 'face', 'twice']);
   assert.deepEqual(hintsIn(null), []);
+});
+
+// Whoever the tool saw in a picture: how well the words fit, where, and what it is called.
+const one = (fits, x, what = 'cartoon character', { y = 0.4, w = 0.2, h = 0.4 } = {}) => [fits, x, y, w, h, what];
+const [gus, clara, cat] = [one(0.45, 0.5), one(0.4, 0.1, 'woman'), one(0.4, 0.1, 'cat')];
+const alone = { most: 1, began: 1, stay: [['Gus'], ['Gus'], ['Gus']] };
+const who = (beings, should = alone) => readNumbers({ by: ['things'], things: {}, beings, should }).map((r) => `${r.what} ${r.state}${r.by ? ` ${r.by} ${r.since}` : ''}: ${r.text}`);
+test('whoever is in a clip is counted next to the picture that it began with', () => {
+  const fine = ['who ok: Nobody is there twice, and nobody is gone.'];
+  assert.deepEqual(who([[gus], [gus], [gus], [gus]]), fine);
+  assert.deepEqual(who([[gus], [gus], [gus, one(0.44, 0.1)], [gus, one(0.42, 0.1)]]), ['twice found who later: The app sees two cartoon characters here, and there should be only one.']);
+  assert.deepEqual(who([[gus], [gus, clara], [gus, clara], [gus]]), ['twice found who later: The app sees a cartoon character and a woman here, and there should be only one.'], 'a figure is easily called a woman');
+  assert.deepEqual(who([[gus], [gus, cat], [gus, cat], [gus, cat]]), ['stranger found who later: The app sees a cartoon character and a cat here, and there should be only one.'], 'but not a cat');
+  assert.deepEqual(who([[gus], [], [], [gus]]), ['gone found who later: The app can\'t find Gus here.']);
+  // Once is not enough, and what is only there perhaps is told as that.
+  const open = ['who unsure: Somebody may be there who should not be, or may be gone. The app can\'t tell.'];
+  assert.deepEqual(who([[gus], [gus, clara], [gus], [gus]]), open);
+  assert.deepEqual(who([[gus], [gus, one(0.16, 0.1)], [gus, one(0.17, 0.1)], [gus]]), open);
+  assert.deepEqual(who([[gus], [one(0.15, 0.5)], [one(0.16, 0.5)], [gus]]), open, 'he is there, only hard to see');
+  // The head of somebody is not somebody else.
+  assert.deepEqual(who([[gus], ...Array(3).fill([gus, one(0.3, 0.55, 'man', { y: 0.41, w: 0.1, h: 0.1 })])]), fine);
+});
+test('nobody is missed who may go, and nobody is too many who was there from the beginning', () => {
+  const fine = ['who ok: Nobody is there twice, and nobody is gone.'];
+  // He walks out of the picture, or comes in, as the scene says.
+  assert.deepEqual(who([[gus], [gus], [], []], { most: 1, began: 1, stay: [['Gus'], [], []] }), fine);
+  assert.deepEqual(who([[], [], [gus], [gus]], { most: 1, began: 0, stay: [[], [], []] }), fine);
+  // Somebody stands in the photo behind him. That is as it was.
+  assert.deepEqual(who([[gus, clara], [gus, clara], [gus, clara], [gus]]), fine);
+  // Of a picture about which nobody knows anything, only that nobody comes in.
+  assert.deepEqual(who([[gus, clara], [gus, clara], [gus, clara], [gus]], { most: 0 }), fine);
+  assert.match(who([[gus], [gus, clara], [gus, clara], [gus]], { most: 0 })[0], /^twice found/);
+  assert.deepEqual(who([[], ...Array(3).fill([])], { most: 0 }), fine);
+  assert.match(who([[], ...Array(3).fill([cat])], { most: 0 })[0], /^stranger found.*and there should be nobody\.$/);
+  // Two who belong there, and one of them is gone.
+  const two = { most: 2, began: 2, stay: Array(3).fill(['Gus', 'Clara']) };
+  assert.deepEqual(who([[gus, clara], [gus], [gus], [gus, clara]], two), ['gone found who later: The app only sees a cartoon character here, and Gus and Clara should be there.']);
+  // Whom the tool doesn't even see in the picture that is right, it can't miss.
+  assert.match(who([[], [], [], []])[0], /^who unsure/);
+  assert.match(who([[gus, one(0.15, 0.1, 'woman')], [gus], [gus], [gus]], two)[0], /^who unsure/);
 });
 
 // ---------- The report ----------
@@ -252,10 +297,47 @@ def seq(all): return faces.lowest_second(lambda i, j: float(all[i] @ all[j]), [n
 print(json.dumps([seq([a] * 6 + [b] * 4), seq([a] * 8), seq([a, b])]))`);
   assert.deepEqual([bad[0], bad[1] > 1.9, good[0], short], [0, true, 1, null]);
 });
+test('the report says whether somebody was counted by the tool or by Gemma', () => {
+  const counts = (...beings) => ({ by: ['things'], things: {}, beings, should: alone });
+  const eyes = { hints: [], like: true };
+  put('things');
+  const good = findingsIn(film([scene(1, { eyes, sight: counts([gus], [gus], [gus], [gus]) }), scene(2, { eyes, sight: counts([gus], [gus], [gus], [gus]) })]));
+  assert.deepEqual(['twice', 'stranger', 'gone'].map((id) => [good[id].state, good[id].by, good[id].how]), Array(3).fill(['fine', 'ruler', 'Measured in 2 of 2 scenes. Gemma looked as well.']));
+  assert.ok(good.twice.sure > 0.85, `${good.twice.sure}`);
+  const bad = findingsIn(film([scene(1, { eyes, sight: counts([gus], [gus], [gus], [gus]) }), scene(2, { eyes, sight: counts([gus], [gus, clara], [gus, clara], [gus, clara]) })]));
+  assert.deepEqual([bad.twice.state, bad.twice.by, bad.twice.counted, bad.twice.like, bad.twice.items.map((i) => [i.n, i.since])], ['found', 'ruler', 'who', undefined, [[2, 'later']]]);
+  assert.ok(bad.twice.sure > 0.9, `${bad.twice.sure}`);
+  assert.equal(bad.gone.state, 'fine');
+  // Where the tool can't tell, it is Gemma's word, and nobody has counted that.
+  const open = findingsIn(film([scene(1, { eyes: { ...eyes, hints: [{ what: 'twice', text: 'It sees two living beings.', since: 'later' }] }, sight: counts([gus], [gus, clara], [gus], [gus]) })]));
+  assert.deepEqual([open.twice.state, open.twice.by, open.twice.like], ['found', 'eyes', true]);
+  take('things');
+});
+
 test('names are cut into pieces as the network learned them', { skip: !hasCv }, () => {
   const file = path.join(dir, 'tokenizer.json');
   fs.writeFileSync(file, JSON.stringify({ model: { vocab: { '<|startoftext|>': 1, '<|endoftext|>': 2, 'a</w>': 3, 'red</w>': 4, 'c': 5, 'an</w>': 6, 'n</w>': 7, 'can</w>': 8 }, merges: ['r e', 're d</w>', 'a n</w>', 'c an</w>'] } }));
   assert.deepEqual(python(`import things\nw = things.Words(${JSON.stringify(file)})\nprint(json.dumps([w.pieces("a  Red can"), len(w.pieces("can " * 40))]))`), [[1, 3, 4, 8, 2], 16]);
+});
+test('everybody in a picture is told once, by the words that fit them best', { skip: !hasCv }, () => {
+  const [all, told] = python(`
+import things
+names = [b.split(" ", 1)[1] for b in things.BEINGS]
+fits = lambda **much: [much.get(n, 0.01) for n in names]
+places = np.array([[10, 40, 20, 80], [11, 41, 20, 78], [70, 60, 20, 60], [0, 0, 5, 5], [12, 42, 8, 10]], float)
+much = np.array([fits(man=0.3, robot=0.5), fits(man=0.45), fits(cat=0.4, animal=0.38), fits(cat=0.05), fits(person=0.2)])
+who = things.who_is(much, places, (200, 100, 3))
+class Finder:
+    def find(self, image, names):
+        return [(0.6, None) for _ in names]
+    def look(self, image, names):
+        return [0.7 for _ in names], [[0.5, image]]
+things.pictures = lambda ffmpeg, file, at=None: [(0, f"{file} {at}")]
+clips = [{"id": 1, "file": "a", "seconds": 4, "things": ["a can"], "first": "began"}, {"id": 2, "file": "b", "seconds": 4, "things": [], "first": "began"}, {"id": 3, "file": "c", "seconds": 4, "things": ["a can"]}]
+print(json.dumps([who, list(things.look(Finder(), "", clips, [0.25, 0.5], {}))]))`);
+  assert.deepEqual(all, [[0.5, 0.1, 0.2, 0.2, 0.4, 'robot'], [0.4, 0.7, 0.3, 0.2, 0.3, 'cat'], [0.2, 0.12, 0.21, 0.08, 0.05, 'person']], 'two places that are nearly the same are one');
+  const seen = (file) => [[[0.5, 'began None']], [[0.5, `${file} 1.0`]], [[0.5, `${file} 2.0`]]];
+  assert.deepEqual(told, [[1, { found: [[0.7, 0.7]], beings: seen('a') }], [2, { found: [], beings: seen('b') }], [3, { found: [[0.6, 0.6]] }]]);
 });
 
 // ---------- All of it, through the app ----------

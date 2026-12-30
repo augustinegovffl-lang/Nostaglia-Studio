@@ -62,7 +62,7 @@ export function sightPart(api, { changed = () => {} } = {}) {
       hint('The app looks at every finished scene. Three free tools can tell it things that Gemma can\'t see or has to guess. The app works without them, and nothing is fetched before you press a button.'),
       failed,
       el('ul', { class: 'bare tools' }, ORDER.map((id) => tool(named(id), id === first))),
-      el('h3', { textContent: 'Your eight things, and who can tell them' }),
+      el('h3', { textContent: 'Your eight things and your own characters, and who can tell them' }),
       el('div', { class: 'wide' }, [el('table', {}, [
         el('colgroup', {}, [15, 15, 28, 19, 23].map((w) => el('col', { style: `width:${w}%` }))),
         el('thead', {}, [el('tr', {}, ['', 'Without a tool', 'With a free tool', 'How often it was right', 'What stays open'].map((t) => el('th', { scope: 'col', textContent: t })))]),

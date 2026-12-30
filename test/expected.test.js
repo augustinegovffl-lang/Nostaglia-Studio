@@ -225,6 +225,7 @@ test('what the measuring is told about them', async () => {
     p.media[p.scenes[2].id].clips[0].sight = { by: [], things: { 'your Oil lamp': [0.1, 0.44] } };
     assert.equal(unmeasured(p)[1].own['your Oil lamp'].seen, 0.44);
     assert.equal(three.model, undefined);
+    assert.deepEqual([one.first, one.should], [undefined, undefined], 'the app painted this one, so the words say who is there');
   } finally { fs.rmSync(narratorPython()); }
 });
 

@@ -90,7 +90,7 @@ export function findingsIn(e, { story = null } = {}) {
     const byGemma = CHECKS[id].by === 'eyes';
     const like = byGemma && looked.some((s) => s.eyes.like); // compared with the picture that a clip began with, see countedFor
     const items = scenes.flatMap((s) => hintsIn(s).filter((h) => SEEN_AS[h.what] === id).map((h) => ({ text: h.text, at: round(s.from + Math.min(h.at ?? 0, s.to - s.from), 100), scene: s.id, n: s.n, ...since(s, h), ...(h.by && { by: h.by }) })));
-    const told = what ? scenes.flatMap((s) => readNumbers(s.sight).filter((r) => r.what === what)) : [];
+    const told = what ? scenes.flatMap((s) => readNumbers(s.sight).filter((r) => [what].flat().includes(r.what))) : [];
     const known = told.filter((r) => r.state !== 'unsure');
     const of = byGemma && looked.length && looked.length < scenes.length ? `Gemma looked at ${looked.length} of ${scenes.length} scenes.` : null;
     if (items.length) {
@@ -99,7 +99,8 @@ export function findingsIn(e, { story = null } = {}) {
       return { ...found(items, best.sure), ...(best.by ? { by: 'ruler', counted: best.by } : like && { like }), ...(of && { how: of }) };
     }
     if (known.length) {
-      const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by: what === 'face' ? 'other' : what }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine', { like }) ?? 0 : 0));
+      const by = what === 'face' ? 'other' : [what].flat().find((w) => known.some((r) => r.what === w));
+      const sure = Math.min(most, Math.max(sureOf(id, 'fine', { by }) ?? 0.6, byGemma && looked.length ? sureOf(id, 'fine', { like }) ?? 0 : 0));
       return { ...fine(sure, [`Measured in ${known.length} of ${scenes.length} ${scenes.length === 1 ? 'scene' : 'scenes'}.`, only, looked.length && byGemma ? 'Gemma looked as well.' : null].filter(Boolean).join(' ')), by: 'ruler' };
     }
     if (byGemma) return looked.length ? { ...fine(sureOf(id, 'fine', { like }) ?? 0.6, of), ...(like && { like }) } : open(e.oneTake || e.town || e.own ? 'Gemma does not look at this kind of video.' : 'Gemma has not looked at the scenes yet.');

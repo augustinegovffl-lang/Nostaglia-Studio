@@ -53,7 +53,8 @@ export const SEEN_AS = { twice: 'twice', stranger: 'stranger', face: 'face', loo
 // Which tool looks for what, and what its answers are called in src/sight/index.js. only: what an answer without a fault still doesn't tell, and
 // how sure it can be at most because of that.
 export const MEASURED = {
-  face: { tool: 'faces', what: 'face' }, morph: { tool: 'faces', what: 'changes' }, gone: { tool: 'things', what: 'thing' },
+  face: { tool: 'faces', what: 'face' }, morph: { tool: 'faces', what: 'changes' }, gone: { tool: 'things', what: ['thing', 'who'] },
+  twice: { tool: 'things', what: 'who' }, stranger: { tool: 'things', what: 'who' },
   clothes: { tool: null, what: 'clothes', only: 'Only their colours were compared.', most: 0.7 },
   feet: { tool: 'body', what: 'feet', only: 'Small slides are not noticed.', most: 0.8 },
   walking: { tool: 'body', what: 'walk', only: 'Only whether the legs take turns. Other strange steps are for you to see.', most: 0.6 },

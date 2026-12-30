@@ -29,6 +29,8 @@ export const PARTS = [
     pretend: 'Whole videos with figures that were drawn for the test, from the library to the finished file: your files moved, the video AI, and both together.', real: null },
   { id: 'you', name: 'You walk through a scene yourself, with hands', tests: ['you-in-scene', 'surroundings', ['own-characters', /hands it over/], ['figures3d', /with their own hand/]], station: 'own', shows: 'The Autopilot makes a small meeting with it by itself', only: true,
     pretend: null, real: 'A browser without a window drew 8.3 seconds of a meeting that the Autopilot had put together: the viewer picks up a can and hands it over, and the figure takes it with its own hand.' },
+  { id: 'like', name: 'Somebody twice or gone in what the video AI made of your pictures', tests: [['own-films', /noticed next to the picture/], ['expected', /who else is in a picture|as long as nobody changes|compared with the picture/], ['animate', /who can be seen in it/]], station: 'own', shows: 'Gemma notices when your figure is there twice, or gone', only: true,
+    pretend: 'A second figure was put into a clip. It was noticed next to the first picture, and only that clip was filmed again.', real: null },
   { id: 'move', partly: 'real', name: 'Faces, things and steps', tests: ['sight'], station: 'inspect', shows: 'Faces, things and steps are measured', only: true,
     pretend: null, real: 'With three free tools: 91 of 100 scenes with somebody else (2 of 100 false alarms), 11 of 12 missing things (none of 20), 93 of 114 feet that slide (1 of 58). Hands with one finger too many: no tool notices them.' },
 ];
