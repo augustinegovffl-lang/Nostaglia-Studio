@@ -16,7 +16,7 @@ const { getProject, projectDir } = await import('../src/storage.js');
 const { givenIn } = await import('../src/sight/given.js');
 const { layersFor } = await import('../src/shelf.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
-const { eyesSeen, pointsAt, turnedPart } = await import('../public/composite/seen.js');
+const { eyesSeen, isTurned, pointsAt, turnedPart } = await import('../public/composite/seen.js');
 const { layersIn, seenFrom, staysTurned, towards } = await import('../public/composite/towards.js');
 const { pointsAboard, toWhole } = await import('../public/composite/aboard.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -179,12 +179,14 @@ test('seen from beside the vehicle the face is as it was drawn, what stands befo
   const [with_, without] = [await seen(8), await seen(8, { layers: false })];
   assert.ok(with_.pixels.equals(without.pixels), 'nothing changes in front of it');
   assert.equal(turnedPart(with_.plan, with_.thing, 0), null);
+  assert.equal(isTurned(with_.plan, with_.thing), false);
 
   const points = Object.values(DOTS).map(([x, y]) => of.figure([x, y]));
   const wide = ({ pixels }) => { const [a, b, c] = Object.values(DOTS).map((d) => middleOf(pixels, d[2])); return { wide: Math.hypot(a.x - b.x, ((a.y - b.y) * h) / w) / Math.hypot((a.x + b.x) / 2 - c.x, (((a.y + b.y) / 2 - c.y) * h) / w), all: [a, b, c] }; };
   const drawn = wide(await seen(0)).wide;
   for (const yaw of [50, -50]) {
     const [now, flat] = [await seen(yaw), await seen(yaw, { layers: false })];
+    assert.deepEqual([now.thing, { ...now.thing, flat: true }].map((x) => [isTurned(now.plan, x), !!turnedPart(now.plan, x, 0)]), [[true, true], [true, false]], 'the page knows where it makes a difference');
     // The app knows where every point of them is.
     pointsAt(now.plan, now.thing, 0, points, w / h, { seated: true }).forEach((p, i) => { const { x, y } = wide(now).all[i]; near(x, p.x, 1.2 / w, `${yaw} across ${i}`); near(y, p.y, 1.2 / h, `${yaw} down ${i}`); });
     pointsAt(flat.plan, flat.thing, 0, points, w / h).forEach((p, i) => near(wide(flat).all[i].x, p.x, 1.2 / w));

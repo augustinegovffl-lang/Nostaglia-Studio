@@ -12,6 +12,7 @@ import { cameraFor, followFilm } from './follow.js';
 import { createMeeting } from './meeting.js';
 import { listenTo } from './sound.js';
 import { currentSpeech } from '../media.js';
+import { capAgain } from '../../public/composite/cap.js';
 import { onwardFrom } from '../../public/composite/onward.js';
 import { cleanScene, placeNew, usualActs } from '../../public/composite/plan.js';
 import { goOnAgain, nextOfStory } from '../../public/composite/stories.js';
@@ -29,7 +30,7 @@ const CHANGES = {
     const kit = bringAsset(project, who.id, asset);
     // Whoever stood in an earlier scene of this video looks the same again: as tall, and with the same settings of its look.
     const last = project.scenes.flatMap((s) => s.composite.things).findLast((t) => t.asset === asset);
-    const thing = placeNew(scene.composite, { ...kit, ...(last && { tall: last.tall, last: { ...(last.look && { look: last.look }), ...(last.play && { play: last.play }), ...(last.turn && { turn: true }), ...(kit.eyes && last.eyes?.blinks && { eyes: { blinks: true } }) } }) }, { name: who.name, film: project.kit[scene.composite.background.asset] });
+    const thing = placeNew(scene.composite, { ...kit, ...(last && { tall: last.tall, last: { ...(last.look && { look: last.look }), ...(last.play && { play: last.play }), ...(last.turn && { turn: true }), ...(last.cap && { cap: last.cap }), ...(kit.eyes && last.eyes?.blinks && { eyes: { blinks: true } }) } }) }, { name: who.name, film: project.kit[scene.composite.background.asset] });
     scene.composite = cleanScene({ ...scene.composite, things: [...scene.composite.things, thing] });
     return { added: thing.id };
   },
@@ -47,19 +48,22 @@ const CHANGES = {
   },
   // Changed in the library since then: the copy in this video is brought up to date.
   fresh(project, body) {
-    const kit = project.kit?.[body.asset];
-    if (!kit?.from) throw fail('That file is not from your library.', 404);
-    bringAsset(project, kit.from.id, body.asset, { again: true });
+    const before = { ...project.kit?.[body.asset] };
+    if (!before.from) throw fail('That file is not from your library.', 404);
+    const now = bringAsset(project, before.from.id, body.asset, { again: true });
+    // When more or less of it is seen now, its cap stays at the same spot of it.
+    for (const { composite } of project.scenes) for (const t of composite.things) if (t.asset === body.asset && t.cap) t.cap = capAgain(t.cap, before, now);
     return {};
   },
   // Another file of the same character at the same place, for example another movement.
   swap(project, body) {
     const scene = sceneIn(project, body.scene);
     const { who, asset } = picked(body);
-    const { figure, wheels } = bringAsset(project, who.id, asset);
+    const now = bringAsset(project, who.id, asset);
+    const { figure, wheels } = now;
     // Its movements are other ones now. What it looks at and what its face does stays.
     const acts = (t) => (figure ? { ...(t.acts ?? {}), ...usualActs(figure), then: undefined } : undefined);
-    scene.composite = cleanScene({ ...scene.composite, things: scene.composite.things.map((t) => (t.id === body.thing ? { ...t, asset, play: undefined, acts: acts(t), rolls: wheels?.length || figure?.can.roll ? 1 : undefined } : t)) });
+    scene.composite = cleanScene({ ...scene.composite, things: scene.composite.things.map((t) => (t.id === body.thing ? { ...t, asset, cap: capAgain(t.cap, project.kit[t.asset], now), play: undefined, acts: acts(t), rolls: wheels?.length || figure?.can.roll ? 1 : undefined } : t)) });
     return {};
   },
   // Somebody was put into the seat of a vehicle in another way. It is another picture of the same vehicle, so that stays as large as it was, in all scenes.
@@ -71,7 +75,7 @@ const CHANGES = {
     // How many metres the whole picture of the vehicle alone is tall.
     const unit = ({ box, joined }) => (box?.[3] ?? 1) * (joined?.high ?? 1);
     const f = unit(now) / unit(before);
-    for (const s of project.scenes) s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === before.id ? { ...t, asset, name: t.name === before.name ? now.name : t.name, tall: t.tall * f, keys: t.keys.map((k) => ({ ...k, ...(k.tall && { tall: k.tall * f }) })) } : t)) });
+    for (const s of project.scenes) s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === before.id ? { ...t, asset, name: t.name === before.name ? now.name : t.name, cap: capAgain(t.cap, before, now), tall: t.tall * f, keys: t.keys.map((k) => ({ ...k, ...(k.tall && { tall: k.tall * f }) })) } : t)) });
     if (project.direction) for (const k of ['driver', 'vehicle']) if (project.direction[k] === before.id) project.direction[k] = asset;
     return {};
   },

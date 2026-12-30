@@ -160,7 +160,7 @@ export function youPart(ui) {
       if (d.camera.kind !== 'you') ui.look(d, { kind: 'you', much: 1 });
       d.you = { ...d.you, does: withSteps(d.you?.does ?? [], steps, after) };
       // Nobody fills up a vehicle without opening it first. Whether it has a cap, and where, can be changed in the step.
-      for (const s of steps) if (s.what === 'pour' && !s.spot) { const x = d.things.find((y) => y.id === s.to); const asset = ui.plan().assets[x?.asset]; if (x && x.cap === undefined && asset?.kind === 'picture' && kindOf(asset) === 'vehicle') x.cap = guessCap(asset); }
+      for (const s of steps) if (s.what === 'pour' && !s.spot) { const x = d.things.find((y) => y.id === s.to); const asset = ui.plan().assets[x?.asset]; if (x && x.cap === undefined && asset?.kind === 'picture' && kindOf(asset) === 'vehicle') x.cap = guessCap(asset, x.turn); }
       const known = new Set(list().map((a) => a.id));
       first = d.you.does.find((a) => !known.has(a.id))?.id;
     });
@@ -191,6 +191,19 @@ export function youPart(ui) {
     return el('div', { class: 'point-row' }, [pad, el('div', {}, [el('p', { class: 'hint', textContent: label }), value ? button('Let the app choose', () => { use(undefined); fresh(); }, { class: 'quiet' }) : null].filter(Boolean))]);
   }
 
+  // Whether something has a cap on its tank, and where. id: of a thing in the scene.
+  function capParts(id) {
+    const plan = ui.plan();
+    const x = plan.things.find((y) => y.id === id);
+    const asset = plan.assets[x?.asset];
+    if (asset?.kind !== 'picture') return [];
+    const cap = (value) => edit((d) => { const y = d.things.find((z) => z.id === id); if (value) y.cap = value; else delete y.cap; });
+    return [
+      tick('It has a cap: you take it off first, and put it back afterwards', !!x.cap, (on) => cap(on ? guessCap(asset, x.turn) : null)),
+      x.cap ? pointPad(asset, x.cap, (v) => cap(v ?? guessCap(asset, x.turn)), 'Click where its cap is. The app lays a small black cap over it there, and your picture stays as it is.') : null,
+    ].filter(Boolean);
+  }
+
   // Everything that can be changed about one step.
   function details(a, plan) {
     const { all } = standing(plan, []);
@@ -202,12 +215,7 @@ export function youPart(ui) {
     const spot = (id, label) => pointPad(assetOf(id), a.spot, (v) => change(a.id, (x) => { x.spot = v; }), label);
     const everybody = () => true;
     // Where it goes in: below a cap that is opened first, or into any point of it.
-    const tank = (x) => {
-      const [to, asset] = [plan.things.find((y) => y.id === x.to), assetOf(x.to)];
-      const cap = (value) => edit((d) => { const y = d.things.find((z) => z.id === x.to); if (value) y.cap = value; else delete y.cap; });
-      const pad = to?.cap ? pointPad(asset, to.cap, (v) => cap(v ?? guessCap(asset)), 'Click where its cap is. The app lays a small black cap over it there, and your picture stays as it is.') : spot(x.to, 'Click where it goes in, for example where the tank is.');
-      return [asset?.kind === 'picture' ? tick('It has a cap: you take it off first, and put it back afterwards', !!to?.cap, (on) => cap(on ? guessCap(asset) : null)) : null, pad];
-    };
+    const tank = (x) => { const parts = capParts(x.to); return plan.things.find((y) => y.id === x.to)?.cap ? parts : [...parts, spot(x.to, 'Click where it goes in, for example where the tank is.')]; };
     const parts = {
       walk: () => [
         choice('Where to', [...all.map((x) => [x.id, x.name]), ['spot', 'A spot on the ground']], typeof a.to === 'string' ? a.to : 'spot', (v) => change(a.id, (x) => { x.to = v === 'spot' ? { side: 0, far: 4 } : v; delete x.thing; delete x.near; })),
@@ -321,5 +329,5 @@ export function youPart(ui) {
     const all = list();
     return all.map((a) => { const own = plan.you.does.filter((x) => x.id === a.id); return own.length && { id: a.id, from: own[0].from, to: own.at(-1).to, words: sentenceOf(a, name) }; }).filter(Boolean);
   }
-  return { inShort, parts, buttonsWith, onTheLine, add };
+  return { inShort, parts, capParts, buttonsWith, onTheLine, add };
 }

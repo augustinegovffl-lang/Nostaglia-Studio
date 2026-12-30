@@ -11,7 +11,7 @@ import { sandbox } from './helpers.js';
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
 if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_DRAWER_SLOW: '1', NOSTALGIA_DRAWER_AFTER_MS: '300', NOSTALGIA_DRAWER_REST_MS: '1500' });
-const { BACK, CAP, capAt, capOn, CLOCK, GRIP, guessCap, HAND, handOnCap, mirrored, TAKE, TURNS } = await import('../public/composite/cap.js');
+const { BACK, CAP, capAgain, capAt, capOn, CLOCK, GRIP, guessCap, HAND, handOnCap, mirrored, TAKE, TURNS } = await import('../public/composite/cap.js');
 const { pointOf, RAD, sidesOf, spotOf } = await import('../public/composite/moves.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
@@ -256,6 +256,18 @@ test('a cap belongs to the thing in the scene: it is saved, cleaned, and there i
   near(guess.x, 0.22, 0.03);
   assert.ok(guess.y > 0.35 && guess.y < 0.6);
   assert.deepEqual(guessCap(kit.box), { x: 0.2, y: 0.5 });
+  // A file that looks to the left is mirrored in the scene, and its rear wheel is the one on the right.
+  near(guessCap(kit.cart, true).x, 0.78, 0.03);
+  assert.equal(guessCap(kit.cart, true).y, guess.y);
+  // In another picture of the same vehicle it is at the same spot of it: in a larger one, and in one with more room around it.
+  const [cap, small] = [{ x: 0.3, y: 0.4 }, { kind: 'picture', width: 600, height: 300, box: [0.1, 0.2, 0.8, 0.7], wheels: [{ x: 0.25, y: 0.75, r: 0.12 }, { x: 0.8, y: 0.75, r: 0.12 }] }];
+  const larger = { ...small, width: 2400, height: 1200 };
+  const roomy = { ...larger, width: 3000, height: 1800, box: [0.15, 0.3, 0.7, 0.6], wheels: small.wheels.map((w) => ({ x: (w.x * 2400 + 300) / 3000, y: (w.y * 1200 + 500) / 1800, r: (w.r * 1200) / 1800 })) };
+  assert.deepEqual([capAgain(cap, small, small), capAgain(cap, small, larger)], [cap, cap]);
+  const inFile = ({ box: [x, y, w, h], width, height }, c) => [(x + c.x * w) * width, (y + c.y * h) * height];
+  const [was, now] = [inFile(larger, cap), inFile(roomy, capAgain(cap, small, roomy))];
+  near(now[0], was[0] + 300, 3); near(now[1], was[1] + 500, 3);
+  assert.deepEqual([capAgain(cap, small, { ...roomy, wheels: [] }), capAgain(cap, small, { kind: 'model' }), capAgain(undefined, small, roomy)], [cap, undefined, undefined]);
 });
 
 test('the spout of a can is found in its picture', () => {

@@ -92,6 +92,8 @@ export function turnedPart(plan, thing, t, { least = 1, aspect = 9 / 16 } = {}) 
   const all = [...corners.map(sits.put), ...corners.map(at.put)].map(at.show);
   return all.every(Boolean) ? all.map((p) => [p.x, p.y]) : null;
 }
+// Whether whoever sits in it is seen like that at some moment of the scene, or would be if they were not kept flat.
+export const isTurned = (plan, thing) => Array.from({ length: Math.floor(plan.seconds * 5) + 1 }, (_, i) => i / 5).some((t) => turnedPart(plan, { ...thing, flat: undefined }, t));
 // The four corners of what is seen of the file: [[x, y] for the top left, the top right, the bottom right and the bottom left], or null like above. A picture that
 // is turned around has its left corners on the right.
 export function cornersAt(plan, thing, t, aspect = 9 / 16) {

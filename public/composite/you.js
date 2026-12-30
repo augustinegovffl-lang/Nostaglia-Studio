@@ -208,7 +208,7 @@ export function tell(plan) {
     return [at.side + (s.x - 0.5) * wide(id, at) * (things.get(id).turn ? -1 : 1), at.above + (1 - s.y) * at.tall, -at.far];
   };
   // What is meant for a vehicle goes into its tank, as long as nobody says another point of it.
-  const tankOf = (id) => (assetOf(id)?.kind === 'model' ? undefined : tankIn(assetOf(id)) ?? undefined);
+  const tankOf = (id) => (assetOf(id)?.kind === 'model' ? undefined : tankIn(assetOf(id), !!things.get(id)?.turn) ?? undefined);
   const deepOf = (id, at) => (assetOf(id)?.kind === 'model' ? widthOf(assetOf(id), at.tall, (things.get(id).look?.facing ?? 0) + 90) / 2 : 0);
   // Where one stands to deal with it, coming from where one is, and which way one faces there. Right before what is small, and before the nearest part of
   // what is large. The background is only known in front, so one comes from there and looks that way. Whoever is close enough stays.

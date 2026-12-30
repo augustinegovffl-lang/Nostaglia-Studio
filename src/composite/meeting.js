@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { needProfile } from '../library.js';
 import { getProject, listProjects, projectDir, saveProject } from '../storage.js';
 import { sanitizeScenes } from '../storyboard.js';
+import { tankIn } from '../../public/composite/cap.js';
 import { cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { bringAsset, bringPlace, createComposite, usualAsset } from './film.js';
 
@@ -47,6 +48,9 @@ async function fillIn(project, { vehicle, fuel, place }) {
   // Whoever is met stays exactly as they are in the picture. They neither sway nor turn to the viewer.
   const { sway, ...first } = placeNew(scene, car.asset, { name: car.asset.joined ? car.asset.name : car.who.name });
   const things = [{ ...first, tall: tallFor(car.asset, LONG), keys: [{ t: 0, ...there }], ignores: true, ...(slope && { slope }) }];
+  // Whoever fills it up opens its fuel cap first. The app lays a small one over the picture for that, and it is there from the first moment on, because nothing may
+  // change about a vehicle that somebody has said yes to.
+  if (can && car.asset.kind === 'picture') things[0].cap = tankIn(car.asset) ?? undefined;
   // It stands beside the road from the first moment, outside of what is seen out of the window, so later nothing has to appear.
   if (can) things.push({ ...placeNew({ ...scene, things }, can.asset, { name: can.who.name }), tall: CAN, keys: [{ t: 0, ...spots.fuel }] });
   const opening = cleanScene({ ...scene, things, camera: { kind: 'you' }, you: { does: LOOKS_OUT, car: { side: 'right' } } });
