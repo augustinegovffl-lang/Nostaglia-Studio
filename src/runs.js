@@ -16,7 +16,7 @@ import { lengthFor } from './production/editor.js';
 import { whatIs } from './production/words.js';
 import { allToRedraw, broughtInto, cleanPicture, cutNear, isDrawnHere, isInShot, needAsset, needsWay, pictureBefore, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { filmAlong, framesAlong, piecesFor, whyNotAlong } from './animate/along.js';
-import { compositeKey, drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
+import { compositeKey, drawnKey, drawScene, dropUnusedKit, hasOldBody, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
@@ -24,6 +24,7 @@ import { giveNotes } from './composite/how-said.js';
 import { giveTime } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
+import { openAgain } from './shot-files.js';
 import { filmRate, smoothInPlace } from './smooth.js';
 import { canMeasure, measure as measureScenes } from './sight/index.js';
 import { toolsHere } from './sight/tools.js';
@@ -124,10 +125,10 @@ let left = []; // what was not finished when the app closed
 let closing = false;
 
 // What is still to be done of a run. A change that is already worked in must not be made twice.
-function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, spots, rest, redoes }) {
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, spots, anew, rest, redoes }) {
   if (redoes) return { projectId, kind: 'redo' };
   if (rest !== undefined) return rest && { projectId, ...rest };
-  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, ...(spots && { spots }), tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
+  return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, ...(spots && { spots }), ...(anew && { anew }), tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
 function keepLine() {
   if (!closing) store.writeJson(lineFile(), [...left, ...runs.filter((r) => active(r) && !r.stopping && !r.auto && r.projectId).map(stillToDo).filter(Boolean)]);
@@ -172,8 +173,8 @@ export function putFirst(projectId) {
 // compare: that one scene in every way there is, see src/ways.js. only: just this part of a film in one take, also when the rest would
 // follow by itself. With 'look': only the pictures, before they are filmed. draft: the number of one of the stories that were written the last
 // time, which is told instead of a new one, or of one that was replaced, see earlier.js. chosen: only the voice that somebody has chosen may speak. When it can't,
-// nobody does, and what is wrong is said.
-export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, spots: drawn = null, chosen = false, auto = null, limits = null }) {
+// nobody does, and what is wrong is said. anew: a finished scene of somebody's own files is drawn once more with the hands that the app draws better now.
+export function startRun(projectId, { kind, sceneId = null, instruction = '', then = null, count = 0, tries = 1, again = null, match = false, ask = false, compare = false, only = false, draft = null, spots: drawn = null, chosen = false, anew = false, auto = null, limits = null }) {
   if (!KINDS.includes(kind)) throw Object.assign(new Error('unknown job'), { status: 400 });
   if (!['video', 'preview', 'pictures'].includes(then)) then = null;
   if (activeRun(projectId)) throw Object.assign(new Error(activeRun(projectId).auto && !auto ? 'The Autopilot is working on this video right now. Wait until it is done with it, or pause that job on the Autopilot page.' : 'This video is already being worked on.'), { status: 409 });
@@ -207,7 +208,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   for (let i = runs.length - 1; i >= 0; i -= 1) if (runs[i].projectId === projectId) runs.splice(i, 1);
   const run = newRun({
     projectId, kind, sceneId, then, count, again, tries: Math.min(4, Math.max(1, Math.trunc(Number(tries)) || 1)), match: match === true, ask: ask === true, compare: compare === true && kind === 'picture' && project.options.kind === 'nostalgia', only: only === true, draft,
-    instruction: String(instruction).trim().slice(0, 500), ...(spots && { spots }), ...(chosen === true && { chosen }), auto, limits,
+    instruction: String(instruction).trim().slice(0, 500), ...(spots && { spots }), ...(chosen === true && { chosen }), ...(anew === true && kind === 'clip' && { anew }), auto, limits,
   });
   left = left.filter((job) => job.projectId !== projectId);
   runs.push(run);
@@ -2224,9 +2225,9 @@ async function composeScene(run, sceneId) {
   run.step = project.scenes.length > 1 ? `Drawing scene ${position(project, sceneId) + 1} of ${project.scenes.length}` : 'Drawing your scene';
   const started = Date.now();
   let facts = null;
-  // Where only the sound has changed, the pictures of the clip before are taken as they are.
+  // Where only the sound has changed, the pictures of the clip before are taken as they are. Not when somebody wants the hands that the app draws better now.
   const key = drawnKey(project, scene);
-  const same = project.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && fs.existsSync(path.join(mediaDir(project.id), v.file)));
+  const same = project.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && !(run.anew && hasOldBody(scene, v)) && fs.existsSync(path.join(mediaDir(project.id), v.file)));
   const { seconds } = same ? { seconds: secondsOf(scene) } : await drawScene(project, scene, target, { check: check(run), onProgress: (part) => { run.part = part; }, measured: (found) => { facts = found; } });
   run.part = 0;
   if (!same) remember('composite', (Date.now() - started) / 1000 / seconds);
@@ -2236,7 +2237,9 @@ async function composeScene(run, sceneId) {
   change(run, (p) => {
     const now = p.scenes.find((s) => s.id === sceneId);
     // It is kept with exactly what it was made of, also when somebody has moved something meanwhile. Then it is one of the versions.
-    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), createdAt: new Date().toISOString() }, neededFiles(p));
+    // Somebody who wants new hands in it looks at it once more: the yes was for the scene with the ones from before.
+    if (now && run.anew) openAgain(p, sceneId);
+    if (now) keepClip(p, scene, { file, seconds, seen, ...(facts && { measured: facts }), ...(same && { body: same.body }), createdAt: new Date().toISOString() }, neededFiles(p));
     else fs.rmSync(target, { force: true });
   });
   // Somebody has chosen the film of the video AI for this scene, and only the sound is another one now. So that goes under the film too, and it stays chosen.

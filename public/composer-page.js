@@ -1140,6 +1140,7 @@ export function composerPage(box, hooks) {
         done && !asks ? button('Let the video AI film it', safely(async () => { filming = { of: project().id, way: 'hybrid', madeUp: false, ...await api(`${hooks.base()}/filmed`) }; drawMakes(); }), { class: 'big', title: 'As a new video. Yours stays as it is' }) : null,
         done ? button('Compare all three ways', () => hooks.compare(), { class: 'big', title: 'In the AI Lab: your files moved, the same scene animated by the video AI, and both together, next to each other' }) : null,
       ].filter(Boolean)),
+      ...withOldHands(scene(), busy),
       ...(asks ? filmedBy() : []),
     );
   }
@@ -1196,6 +1197,21 @@ export function composerPage(box, hooks) {
   const begins = (p) => (p.direction && p.steps?.ready ? p.scenes.find((s, i) => !isKept(s) || isTorn(s, i)) ?? p.scenes.at(-1) : p.scenes[0]);
   const putNext = safely(async () => { const id = await ask('scene', { story: true }); if (id) { sceneId = id; t = 0; chosen = null; draw(); } });
   const toPilot = (body) => safely(async () => { await hooks.flush(); await api('/api/autopilot/film', { method: 'POST', body }); hooks.pilot(); });
+  // Scenes that were finished before the app could draw the viewer's own hands and clothes as well as now. They stay as they are until somebody wants them again.
+  function withOldHands(now, busy) {
+    const all = project().scenes;
+    const old = all.filter((s) => project().shots?.[s.id]?.oldBody);
+    if (!old.length || busy) return [];
+    const n = old.map((s) => all.indexOf(s) + 1);
+    const here = old.includes(now);
+    const which = n.length > 1 ? `Scenes ${n.slice(0, -1).join(', ')} and ${n.at(-1)} still show` : `Scene ${n[0]} still shows`;
+    return [el('div', { class: 'row' }, [
+      el('span', { class: 'hint', textContent: here ? `The app draws your own hands, sleeves and shoes better now than when it made this scene. Made again, everything else in the scene stays${project().direction ? ', and it waits for your yes once more' : ''}.`
+        : `${which} your own hands and sleeves as the app drew them before.` }),
+      here ? button('Make it with the new hands', () => startWork({ kind: 'clip', sceneId: now.id, anew: true }), { disabled: !hooks.canMake(), title: 'Your own files stay exactly as they are. It costs nothing' })
+        : button(`Go to scene ${n[0]}`, () => { setPlaying(false); sceneId = old[0].id; chosen = null; t = 0; draw(); }, { class: 'quiet' }),
+    ])];
+  }
   function theScenes(busy, done) {
     const all = project().scenes;
     const [now, open, next] = [scene(), all.find((s, i) => !isKept(s) || isTorn(s, i)), whatIsNext(project())];
@@ -1204,7 +1220,7 @@ export function composerPage(box, hooks) {
     const make = (text, primary) => button(text, () => startWork({ kind: 'clip', sceneId: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy || !hooks.canMake(), title: 'Your own files, moved by the app as it is set here. It costs nothing' });
     const look = (primary) => button('Look at it beside my originals', toPilot({ scene: now.id }), { class: `big${primary ? ' primary' : ''}`, disabled: busy });
     const goTo = (s) => button(`Go to scene ${all.indexOf(s) + 1}`, () => { setPlaying(false); sceneId = s.id; chosen = null; t = 0; draw(); }, { class: 'big primary' });
-    const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean))];
+    const said = (text, ...row) => [el('p', { textContent: text }), ...wishFor(project(), now.id), el('div', { class: 'row' }, row.filter(Boolean)), ...withOldHands(now, busy)];
     // Before a scene is filmed its first picture stands above, with the question.
     if ((project().asks ?? []).some((a) => a.scene === now.id)) return said(`Scene ${n}, "${now.title}": before it is filmed, its first picture stands above, beside your originals.`, button('Show me the question', () => document.querySelector('#asks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), { class: 'big' }));
     if (isTorn(now, n - 1)) return said(`Scene ${n - 1} was changed, so this one doesn't begin any more where it ends, and there would be a jump. When it goes on from there, everything that happens in this scene stays.`, button(`Go on from scene ${n - 1}`, safely(() => ask('again', {})), { class: 'big primary', disabled: busy }), isMade ? !isKept(now) && look() : make('Make it as it is'));

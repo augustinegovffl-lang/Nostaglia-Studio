@@ -194,9 +194,17 @@ export async function stillAt(project, at, target, { width = 672, height = 1248,
   return target;
 }
 
+// How well the app draws the viewer's own hands and clothes. The number goes up when it has learned to draw them better: since 2 cloth has folds and a shoe has laces,
+// and the evening lies on both. A finished scene stays as somebody has said yes to it, also when the app is a newer one. Its clip keeps this number, so the page can
+// say that the hands from before are in it, and somebody can have it drawn once more. Otherwise a film would show two kinds of sleeves.
+export const BODY = 2;
+const BY_HAND = ['walk', 'take', 'give', 'pour', 'put', 'touch', 'wave', 'back', 'out']; // what somebody does with a body that is seen
+export const showsBody = ({ composite: c }) => c?.camera?.kind === 'you' && !!c.you?.does?.some((d) => BY_HAND.includes(d.what));
+export const hasOldBody = (scene, clip) => !!clip && showsBody(scene) && (clip.body ?? 1) < BODY;
+
 // Every finished film of a scene is a version of its clip, with everything that it was made with, so nothing that was made before is written
 // over and every one can be brought back.
-export const madeWith = (project, scene) => ({ way: 'manual', settings: structuredClone(cleanScene(scene.composite)), kit: Object.fromEntries(filesOf(project, cleanScene(scene.composite)).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }])) });
+export const madeWith = (project, scene) => ({ way: 'manual', ...(showsBody(scene) && { body: BODY }), settings: structuredClone(cleanScene(scene.composite)), kit: Object.fromEntries(filesOf(project, cleanScene(scene.composite)).filter(Boolean).map(([id, file]) => [id, { name: project.kit[id].name, file, who: project.kit[id].from?.name ?? null }])) });
 export function keepClip(project, scene, version, needed) {
   addVersion(project, scene.id, 'clip', { ...madeWith(project, scene), key: compositeKey(project, scene), drawn: drawnKey(project, scene), ...version }, needed);
 }

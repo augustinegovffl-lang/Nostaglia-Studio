@@ -13,6 +13,7 @@ import { eyesSeen, narrowAt } from '../../public/composite/seen.js';
 import { faceOf } from '../../public/composite/towards.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
 import { planNow } from '../approval/does.js';
+import { hasOldBody, showsBody } from '../composite/film.js';
 import { fitsIn } from '../composite/words.js';
 import { currentClip, currentSpeech } from '../media.js';
 import { isOf, looksIn, looksThen, readAlike } from '../sight/alike.js';
@@ -426,5 +427,11 @@ export function openFindings(project, report = null) {
   const old = isComposite(project.options ?? {}) ? project.scenes.flatMap((s, i) => (!s.composite || currentClip(project, s) ? [] : [{
     id: 'old', name: 'Filmed the way it is now', state: 'open', text: project.media?.[s.id]?.clips?.length ? `Scene ${i + 1} was changed after it was filmed. Film it again, and then check it again.` : `Scene ${i + 1} is not filmed yet.`, scene: s.id, n: i + 1, at: null, from: 'scenes',
   }])) : [];
-  return [...rules, ...found, ...old].sort((a, b) => (a.state === 'found' ? 0 : 1) - (b.state === 'found' ? 0 : 1));
+  // Two kinds of sleeves in one film: some of its scenes were drawn before the app had learned to draw them better, and others after that.
+  const seen = project.scenes.map((s, i) => ({ s, n: i + 1, clip: currentClip(project, s) })).filter(({ s, clip }) => clip && showsBody(s));
+  const before = seen.filter(({ s, clip }) => hasOldBody(s, clip));
+  const hands = before.length < seen.length ? before.map(({ s, n }) => ({
+    id: 'hands', name: 'Your hands and clothes look the same in every scene', state: 'found', text: `Scene ${n} still shows your hands, sleeves and shoes as they were before an update of the app. Other scenes show the new ones. Open it, and have it made with the new hands.`, scene: s.id, n, at: null, from: 'scenes',
+  })) : [];
+  return [...rules, ...found, ...hands, ...old].sort((a, b) => (a.state === 'found' ? 0 : 1) - (b.state === 'found' ? 0 : 1));
 }
