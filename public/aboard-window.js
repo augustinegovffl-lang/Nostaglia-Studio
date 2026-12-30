@@ -5,11 +5,11 @@ import { cleanJoined, drawAboard, eyesAboard, guessAboard, pictureIn, pointsAboa
 import { cleanEyes } from './composite/eyes.js';
 import { findWheels } from './composite/find-wheels.js';
 import { clamp } from './composite/moves.js';
+import { pointsIn } from './composite/shrink.js';
 import { el } from './dom.js';
 import { bringFiles, hasBackground, markEyes } from './shelf-page.js';
 
 const canvasOf = (width, height) => Object.assign(el('canvas'), { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) });
-const pixelsOf = (canvas) => canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
 async function pictureOf(asset) {
   const res = await fetch(asset.urls.shown ?? asset.urls.original);
   if (!res.ok) throw new Error('One of the two pictures could not be read.');
@@ -21,10 +21,7 @@ async function pictureOf(asset) {
 // A small copy, for finding things in it.
 function smallOf(canvas, tall = 420) {
   const f = Math.min(1, tall / canvas.height);
-  const small = canvasOf(canvas.width * f, canvas.height * f);
-  Object.assign(small.getContext('2d'), { imageSmoothingQuality: 'high' });
-  small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
-  return pixelsOf(small);
+  return pointsIn(canvas, Math.max(1, Math.round(canvas.width * f)), Math.max(1, Math.round(canvas.height * f)));
 }
 
 // Everything that is known about two files while they are put together. vehicle, rider: files of the library, as the page has them.
