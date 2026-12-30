@@ -219,6 +219,37 @@ test('along the road of its place it drives until it is gone, and the head of th
   assert.equal(thingAt(thing, 0.2).ground, undefined, 'before that nothing is known about another ground');
 });
 
+test('before it drives off, the viewer stands where the place was painted from, and looks at it on the way there', () => {
+  // Seen from anywhere else the hill is where it was painted, but the road over it is not: whatever drives there would float beside it.
+  const road = { ...ROAD, from: [-0.5, 2.8] };
+  const does = [{ id: 'a1', what: 'starts', thing: 't1' }, { id: 'a2', what: 'drives', thing: 't1', way: 'road' }];
+  const start = { side: 1.4, far: 5.6, turn: -30 };
+  const plan = told(does, { road, start });
+  const [thing] = plan.things;
+  assert.deepEqual(plan.you.problems, []);
+  assert.deepEqual(plan.you.does.map((x) => [x.id, x.what, !!x.added]), [['a1', 'starts', false], ['a2', 'back', true], ['a2', 'drives', false]]);
+  const [, back] = plan.you.does;
+  assert.ok(back.to - back.from > 2.5 && back.to - back.from < 6, `${back.to - back.from} s for 3.4 metres`);
+  assert.ok(thing.drive.from >= back.to - 1e-6, 'it waits until the viewer stands');
+  every(thing.drive.from, thing.gone, 0.5, (t) => { const e = eyesOf(plan, t); near(Math.hypot(e.x + 0.5, e.z - 2.8), 0, 0.2, `at ${t.toFixed(1)} s the way to the spot`); });
+  let last = null;
+  every(back.from, thing.drive.from, 0.1, (t) => {
+    const [e, w] = [eyesOf(plan, t), whereOf(plan, thing, t)];
+    const p = toPictureFrom(plan.view, e, { side: w.side, far: w.far, above: 0.9 }, 9 / 16);
+    assert.ok(p && p.x > 0.15 && p.x < 0.85 && p.y > 0.2 && p.y < 0.95, `at ${t.toFixed(1)} s it is at ${JSON.stringify(p)} of the picture`);
+    if (last) assert.ok(Math.hypot(e.x - last.x, e.z - last.z) < 0.16 && Math.abs(e.yaw - last.yaw) < 5, `at ${t.toFixed(1)} s there is a jump`);
+    last = e;
+  });
+  assert.deepEqual(plan.you.turns.filter((x) => x.at >= back.from - 0.01 && x.at < back.to), [], 'nobody turns their back on it');
+  // Whoever already stands there stays, whoever keeps looking ahead does as well, and so does everybody where the place says nothing about it.
+  const steps = (o) => told(does, o).you.does.map((x) => x.what);
+  assert.deepEqual(steps({ road, start: { side: -0.4, far: 2.7, turn: 0 } }), ['starts', 'drives']);
+  assert.deepEqual(steps({ start }), ['starts', 'drives']);
+  assert.deepEqual(told([{ ...does[1], still: true }], { road, start }).you.does.map((x) => x.what), ['drives']);
+  // The page says it.
+  assert.match(fs.readFileSync('public/composer-you.js', 'utf8'), /back: 'you step back to where the whole way can be seen'/);
+});
+
 test('somebody can stay looking ahead, say how fast it is, and do without a road', () => {
   const still = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road', still: true, pace: 5 }]);
   const calm = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road' }]);

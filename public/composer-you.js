@@ -244,7 +244,7 @@ export function youPart(ui) {
     return el('div', { class: 'step-list' }, list().flatMap((a, i) => {
       const own = does.filter((x) => x.id === a.id);
       const main = own.find((x) => !x.added);
-      const before = own.filter((x) => x.added).map((x) => ({ take: 'you pick it up', out: 'you get out of your car' })[x.what] ?? 'you walk there');
+      const before = own.filter((x) => x.added).map((x) => ({ take: 'you pick it up', out: 'you get out of your car', back: 'you step back to where the whole way can be seen' })[x.what] ?? 'you walk there');
       const wrong = problems.find((p) => p.id === a.id);
       return [
         el('div', { class: `step-row${a.id === on ? ' on' : ''}${wrong ? ' wrong' : ''}` }, [
