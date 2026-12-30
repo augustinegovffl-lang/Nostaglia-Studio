@@ -40,9 +40,11 @@ const STEPS_UP = [`
 `, `
   CREATE TABLE likeness (id INTEGER PRIMARY KEY, at TEXT NOT NULL, project TEXT NOT NULL, file TEXT NOT NULL, mode TEXT NOT NULL, title TEXT, traits TEXT NOT NULL, off INTEGER NOT NULL DEFAULT 0, UNIQUE (project, file)) STRICT;
   CREATE TABLE taste (id INTEGER PRIMARY KEY, at TEXT NOT NULL, mode TEXT NOT NULL, aspect TEXT NOT NULL, choice TEXT NOT NULL, UNIQUE (mode, aspect)) STRICT;
+`, `
+  ALTER TABLE versions ADD COLUMN checks TEXT;
 `];
 // What is kept as text and is really something with parts.
-const PARTS = new Set(['wants', 'result', 'gave', 'more', 'report', 'before', 'after', 'story', 'reasons', 'change', 'weak', 'about', 'traits']);
+const PARTS = new Set(['wants', 'result', 'gave', 'more', 'report', 'before', 'after', 'story', 'reasons', 'change', 'weak', 'checks', 'about', 'traits']);
 
 // Node has it since version 22. Before that the app works as always, only without the Autopilot.
 const sqlite = () => process.getBuiltinModule?.('node:sqlite') ?? null;

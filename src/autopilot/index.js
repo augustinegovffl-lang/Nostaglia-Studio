@@ -12,6 +12,7 @@ import { limitsOf, RULES } from '../inspect/index.js';
 import { hasItsEnd } from '../inspect/direction.js';
 import { filmRows, scenesNow } from '../inspect/scene.js';
 import { BANDS } from '../inspect/score.js';
+import { whyNotScene } from '../lab/film.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { alongMinutes } from '../runs.js';
@@ -142,7 +143,7 @@ function asksOf(job) {
     const at = film.find((s) => s.scene === job.wants.scene);
     const left = film.find((s) => s.state !== 'kept' && s.scene !== at?.scene);
     const byAi = !project.scenes.find((s) => s.id === at?.scene)?.composite;
-    return at ? { ...asks, ...at, url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : hasItsEnd(project) ? { join: true } : null, byAi } : asks;
+    return at ? { ...asks, ...at, compares: !whyNotScene(project, at.scene), url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : hasItsEnd(project) ? { join: true } : null, byAi } : asks;
   }
   // The two versions of a scene to choose from: the one that the app has drawn, and the film of the video AI with their own files on it.
   if (job.step === 'film-ok') {

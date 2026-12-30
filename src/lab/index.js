@@ -10,6 +10,8 @@
 //   compare    all pairs in a random order, see compare.js
 //   tidy       the strongest one is repaired and saved
 //
+// In the film that somebody has a direction for it is always one finished scene that is compared, see film.js.
+//
 // The person who watches them chooses before they see what the app thinks. When the two do not agree, that is kept, and those votes of the
 // app that were wrong count less the next time.
 import { allHaveYes } from '../approval/look.js';
@@ -44,6 +46,7 @@ import { isEleven, kindOf, nameOf, spareVoice, VOICED, voiceChoices, voiceNow, w
 import { withWriter } from '../writer.js';
 import { aspectName, BY_WORDS, decide, pairsOf, trustIn, votesOf, wordsVote } from './compare.js';
 import { copyOf } from './copies.js';
+import { checksFor, inTheFilm, oneScene, takeIntoFilm, votesOfChecks, whyNotScene } from './film.js';
 import { FIRST, openingsFor, storyName } from './first.js';
 import { choicesFor, differences, roomFor, VARIABLES, voicesInOrder, whyNotVary } from './variables.js';
 
@@ -80,12 +83,14 @@ function begins(project, id) {
   project.scenes = project.scenes.slice(scene);
   return shorten(project, Math.max(TEST_SECONDS, until));
 }
-// What it takes: { seconds: how long each version is, part: whether that is only the beginning, minutes: about how long this Mac works on all of
-// them, or null where nobody knows }.
+// What it takes: { many: how many versions there can be, labels: what they are called when the video is there already, seconds: how long each of them is, part:
+// whether that is only the beginning, minutes: about how long this Mac works on all of them, or null where nobody knows }.
 const TYPICAL = { pictures: 6, seconds: 10 }; // two characters, a place and three scenes, and what is filmed of them
-function whatItTakes(id, { project, mode, look, many }) {
-  const { shares } = VARIABLES[id];
-  const part = !!project && onlyBegins(project, id);
+function whatItTakes(id, { project, mode, look, many: wanted, scene = null, more = {} }) {
+  const { shares, choices } = VARIABLES[id];
+  const labels = project && choices ? choicesFor(id, project, more).slice(0, wanted).map((c) => c.label) : null;
+  const many = labels?.length ?? wanted;
+  const part = !!project && !scene && onlyBegins(project, id);
   const p = part ? begins(structuredClone(project), id) : project;
   const { options } = p ?? { options: sanitizeOptions(startIn({ mode, options: { look: look || CAN_MAKE[mode]?.look } }).options) };
   // Of a finished video one version is there already.
@@ -93,7 +98,7 @@ function whatItTakes(id, { project, mode, look, many }) {
   const once = p ? 0 : 1;
   // Drawing somebody's own files takes a few minutes at most, and nobody has counted them. Filming them takes long.
   const minutes = id === 'way' ? roughMinutes({ pictures: 0, seconds: (p ? needs.seconds : TEST_SECONDS) * (many - 1), quality: options.quality }) : isFilm(options) || isStage(options) || isComposite(options) ? null : roughMinutes({ pictures: needs.pictures * (shares ? once : again), seconds: needs.seconds * (shares === 'film' ? once : again), quality: options.quality });
-  return { seconds: p ? Math.round(secondsOf(part ? { ...p, exports: [] } : p)) : TEST_SECONDS, part, minutes: minutes && minutes + AROUND };
+  return { many, labels, seconds: p ? Math.round(secondsOf(part ? { ...p, exports: [] } : p)) : TEST_SECONDS, part, minutes: minutes && minutes + AROUND };
 }
 const AROUND = 5; // minutes for the voice, joining the versions and looking at them
 // What a voice of somebody's plan would have to say for the versions of one of their videos: { name, credits }, or null when no word is new or
@@ -106,10 +111,14 @@ function saysAgain(id, project, many) {
   const p = onlyBegins(project, id) ? begins(structuredClone(project), id) : project;
   return { name: eleven ? nameOf(voiceNow(project)) : null, credits: inFifties((many - 1) * (writes ? LINE : lettersOf(spokenIn(p)))) };
 }
-// look: the style that somebody chose for a new idea. many: how many versions there will be.
-export async function variablesFor({ mode, project = null, voice = false, look = '', many = MOST, star = null }) {
+// look: the style that somebody chose for a new idea. many: how many versions there will be. scene: the only one of the video that is compared, when it is the film
+// that has a direction.
+export async function variablesFor({ mode, project: video = null, scene = null, voice = false, look = '', many = MOST, star = null }) {
+  const why = scene && whyNotScene(video, scene);
+  if (why) throw fail(why, 409);
+  const project = scene ? oneScene(video, scene) : video;
   const more = await around(project, mode, { voice, options: { look }, star });
-  return Object.entries(VARIABLES).map(([id, { name, about, part }]) => { const not = whyNotVary(id, project, more); return { id, name, about, part, not, takes: not ? null : whatItTakes(id, { project, mode, look, many }), says: project && saysAgain(id, project, many) }; });
+  return Object.entries(VARIABLES).filter(([, v]) => !scene || v.eyes).map(([id, { name, about, part }]) => { const not = whyNotVary(id, project, more); return { id, name, about, part, not, takes: not ? null : whatItTakes(id, { project, mode, look, many, scene, more }), says: project && saysAgain(id, project, many) }; });
 }
 
 // The one that comes finished with the app, for the page. minutes: about how long this Mac takes, or null before its first picture and clip.
@@ -121,13 +130,17 @@ export function firstExperiment() {
 }
 
 // ---------- Starting one ----------
-// wants: { mode, variable, idea, base: the id of a finished video, many: 2 or 3, wish, niche, audience, feeling, options, cast, minutes, tries }
+// wants: { mode, variable, idea, base: the id of a finished video, scene: of the film with a direction, many: 2 or 3, wish, niche, audience, feeling, options, cast,
+// minutes, tries }
 export async function startExperiment(asked, { origin = 'person' } = {}) {
   // A new meeting is put together so that it can be animated in all three ways, see autopilot/own.js.
   const wants = !asked.base && asked.mode === OWN ? { ...asked, way: 'hybrid', madeUp: asked.madeUp === true || settings().madeUp } : asked;
-  const { variable, base = null, many = 3 } = wants;
+  const { variable, base = null, scene = null, many = 3 } = wants;
   if (variable === 'way' && wants.madeUp !== true) throw fail('Say first that nobody in this scene is a real person. The video AI never animates a real person.');
-  const from = base && (store.getProject(base) ?? (() => { throw fail('This video is not there any more.', 404); })());
+  const video = base && (store.getProject(base) ?? (() => { throw fail('This video is not there any more.', 404); })());
+  const open = scene && (whyNotScene(video, scene) ?? (VARIABLES[variable]?.eyes ? null : 'This is the same in every scene of your film, so it can\'t be compared in one of them.'));
+  if (open) throw fail(open, 409);
+  const from = scene ? oneScene(video, scene) : video;
   const mode = from ? modeIn(from) : wants.mode;
   if (!from && !Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
   if (from && !from.scenes?.length) throw fail('This video has no scenes yet.');
@@ -137,7 +150,7 @@ export async function startExperiment(asked, { origin = 'person' } = {}) {
   if (lacks) throw fail(lacks, 409);
   const id = newId();
   const { name } = VARIABLES[variable];
-  const title = `${name}: ${from ? from.title : wants.idea ? storyName(wants.idea) ?? short(wants.idea) : modeName(mode)}`;
+  const title = `${name}: ${scene ? `${video.title}, scene ${video.scenes.findIndex((s) => s.id === scene) + 1}` : from ? from.title : wants.idea ? storyName(wants.idea) ?? short(wants.idea) : modeName(mode)}`;
   const wish = [wants.niche && `It is about ${plain(wants.niche)}.`, wants.audience && `It is for ${plain(wants.audience)}.`, wants.feeling && `At the end it should feel ${plain(wants.feeling)}.`, wants.wish].filter(Boolean).join(' ').slice(0, 600);
   const kept = { ...wants, mode, wish, many: Math.min(MOST, Math.max(2, Math.round(Number(many)) || 2)), seconds: TEST_SECONDS };
   add('experiments', { id, at: now(), title, wants: kept, variable, state: 'making' });
@@ -195,10 +208,13 @@ const shared = {
     const x = mine(me);
     // A video of somebody's own is copied first, so that nothing in it is touched.
     if (wants.base && !me.job.project) {
-      const base = store.getProject(wants.base);
-      if (!base) throw me.final('The video for this experiment is not there any more.');
+      const video = store.getProject(wants.base);
+      if (!video) throw me.final('The video for this experiment is not there any more.');
+      const gone = wants.scene && whyNotScene(video, wants.scene);
+      if (gone) throw me.final(gone);
+      const base = wants.scene ? oneScene(video, wants.scene) : video;
       const copy = copyOf(base, { title: 'What the versions have in common', lab: { experiment: x.id } });
-      if (onlyBegins(base, x.variable)) {
+      if (!wants.scene && onlyBegins(base, x.variable)) {
         store.saveProject(begins(copy, x.variable));
         const { scene = 0 } = VARIABLES[x.variable].shows?.(base) ?? {};
         if (isComposite(copy.options)) me.note(`Only ${scene ? '' : 'the first '}${Math.round(secondsOf({ ...copy, exports: [] }))} seconds of "${base.title}" are compared${scene ? `, from scene ${scene + 1} on` : ''}.`);
@@ -344,6 +360,13 @@ const look = {
   async does(me) {
     const x = mine(me);
     const all4 = versionsOf(x.id).filter((v) => !v.error);
+    if (x.wants.scene) {
+      for (const v of all4.filter((o) => !o.checks)) {
+        const checks = await me.think(`Comparing version ${v.letter} with your pictures`, (run) => checksFor(x, v, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false });
+        edit('versions', v.id, { checks });
+      }
+      return { looked: all4.length };
+    }
     // When the words are the same, the story is only judged once, so that only what was changed can make a difference.
     let like = null;
     for (const v of all4) {
@@ -364,11 +387,11 @@ const compare = {
   id: 'compare', name: 'Lay them next to each other', says: 'Comparing the versions',
   async does(me) {
     const x = mine(me);
-    const there = versionsOf(x.id).filter((v) => !v.error).map((v) => ({ ...v, row: inspectionOf(v.inspection) }));
+    const there = versionsOf(x.id).filter((v) => !v.error).map((v) => ({ ...v, row: v.inspection && inspectionOf(v.inspection) }));
     const pairs = pairsOf(there);
     const what = { hook: 'opening', ending: 'story' }[x.variable] ?? null;
     const liked = evidence();
-    const votes = pairs.flatMap(([a, b]) => [...votesOf(a, b), tasteVote(x.variable, x.wants.mode, a, b, { from: liked })].filter(Boolean).map((v) => ({ ...v, first: a.id, second: b.id })));
+    const votes = pairs.flatMap(([a, b]) => [...(x.wants.scene ? votesOfChecks(a, b) : votesOf(a, b)), tasteVote(x.variable, x.wants.mode, a, b, { from: liked })].filter(Boolean).map((v) => ({ ...v, first: a.id, second: b.id })));
     if (what && writerModelDir()) {
       await me.think('Gemma compares the versions', (run, letBy) => withWriter((stop) => { run.kill = stop; }, async (free) => {
         const said = [];
@@ -389,8 +412,9 @@ const tidy = {
     const x = mine(me);
     const v = versionsOf(x.id).find((o) => o.id === x.picked);
     let repaired = null;
-    if (v) {
-      change('UPDATE versions SET kept = (id = ?) WHERE experiment = ?', v.id, x.id);
+    if (v) change('UPDATE versions SET kept = (id = ?) WHERE experiment = ?', v.id, x.id);
+    // In a scene of the film nothing is repaired, because then more than the one thing would be different.
+    if (v && !x.wants.scene) {
       const row = inspectionOf(v.inspection);
       const first = { id: row.id, file: row.file, percent: row.report.score.percent, stops: row.critical, band: row.band, faults: faultsOf(row) };
       const see = seeFilm(v.project, me, { job: me.job.id, experiment: x.id });
@@ -403,7 +427,8 @@ const tidy = {
     me.note('The versions are ready. Watch them and choose the one that you like best.', { level: 'good' });
   },
 };
-register('experiment', { name: 'Experiment', steps: [...[research, ideas, ideaOk, story, storyOk].map(unlessGiven), shared, versions, make, look, compare, tidy] });
+const TOLD = [research, ideas, ideaOk, story, storyOk]; // what a story needs that isn't there yet
+register('experiment', { name: 'Experiment', steps: [...TOLD.map(unlessGiven), shared, versions, make, look, compare, tidy] });
 
 // ---------- What a person chooses ----------
 export const NONE = 'none'; // "I see no difference"
@@ -442,6 +467,15 @@ export function keepVersion(id, version) {
   return describeExperiment(id);
 }
 
+// Puts a version of a scene into the film that it comes from, see film.js.
+export function putIntoFilm(id, version) {
+  const x = rowOf(id);
+  if (!x.wants.scene) throw fail('This experiment is not about a scene of your film.', 409);
+  if (x.state !== 'done') throw fail('The versions are not ready yet.', 409);
+  takeIntoFilm(x, versionsOf(id), version);
+  return describeExperiment(id);
+}
+
 // ---------- For the page ----------
 const urlOf = (v) => { const film = store.getProject(v.project)?.exports?.find((e) => e.file === v.file); return film?.url ?? null; };
 export function describeExperiment(id, { whole = true } = {}) {
@@ -455,15 +489,19 @@ export function describeExperiment(id, { whole = true } = {}) {
   const base = { id, at: x.at, title: x.title, mode: x.wants.mode, variable: { id: x.variable, name, about, part }, state: job && ['failed', 'stopped', 'paused', 'asking'].includes(job.state) ? job.state : ready ? 'done' : 'making', job, mine: x.mine, minesLetter: letter(x.mine), told, picked: told ? x.picked : null, pickedLetter: told ? letter(x.picked) : null, blind: x.blind, note: x.note };
   if (!whole) return { ...base, many: there.length };
   return {
-    ...base, story: x.story, wants: x.wants, steps: job ? stepsFor(job) : [], sure: told ? x.sure : null, reasons: told ? x.reasons?.reasons ?? [] : null, points: told ? x.reasons?.points ?? {} : null,
+    ...base, film: ready && x.wants.scene ? inTheFilm(x, there) : null, story: x.story, wants: x.wants, steps: job ? stepsFor(job, !!x.wants.scene) : [], sure: told ? x.sure : null, reasons: told ? x.reasons?.reasons ?? [] : null, points: told ? x.reasons?.points ?? {} : null,
     versions: there.map((v) => {
       const row = told && v.inspection ? inspectionOf(v.inspection) : null;
-      return { id: v.id, letter: v.letter, label: v.label, differs: v.change.differs ?? [], project: store.getProject(v.project) ? v.project : null, taken: (store.getProject(v.project)?.from ?? 'lab') !== 'lab', url: v.file ? urlOf(v) : null, error: v.error, kept: told && !!v.kept, weak: told ? v.weak ?? [] : null, inspection: told ? v.inspection : null, percent: row?.percent ?? null, points: row?.report.score.points ?? null, of: row?.report.score.of ?? null, band: row && { id: row.band, ...BANDS[row.band] } };
+      return { id: v.id, letter: v.letter, label: v.label, differs: v.change.differs ?? [], project: store.getProject(v.project) ? v.project : null, taken: (store.getProject(v.project)?.from ?? 'lab') !== 'lab', url: v.file ? urlOf(v) : null, error: v.error, kept: told && !!v.kept, weak: told ? v.weak ?? [] : null, inspection: told ? v.inspection : null, percent: row?.percent ?? null, points: row?.report.score.points ?? null, of: row?.report.score.of ?? null, band: row && { id: row.band, ...BANDS[row.band] }, ...(x.wants.scene && { checks: told ? v.checks ?? [] : null, seconds: store.getProject(v.project)?.scenes[0]?.durationSec ?? null }) };
     }),
     votes: told ? all("SELECT aspect, by_whom, first, second, chose, sure, why FROM comparisons WHERE experiment = ? AND by_whom <> 'you' ORDER BY id", id).map((v) => ({ aspect: aspectName(v.aspect), by: v.by_whom, first: letter(v.first), second: letter(v.second), chose: letter(v.chose), sure: v.sure, why: v.why })) : null,
   };
 }
-const stepsFor = (job) => { const rows = new Map(all('SELECT name, state FROM steps WHERE job = ?', job.id).map((s) => [s.name, s.state])); return stepsOf('experiment').map((s) => ({ ...s, state: rows.get(s.id) ?? 'waiting' })); };
+// scene: it is about one scene of the film, so there is no story to write and nothing to repair.
+function stepsFor(job, scene) {
+  const rows = new Map(all('SELECT name, state FROM steps WHERE job = ?', job.id).map((s) => [s.name, s.state]));
+  return stepsOf('experiment').filter((s) => !scene || !TOLD.some((t) => t.id === s.id)).map((s) => ({ ...s, ...(scene && s.id === tidy.id && { name: 'Get them ready for you' }), state: rows.get(s.id) ?? 'waiting' }));
+}
 
 export function describeLab() {
   if (!isThere()) return { experiments: [], agreement: { of: 0, same: 0 }, trust: [], disagreements: [] };

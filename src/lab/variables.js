@@ -6,7 +6,10 @@
 //   part     the part of the 100 points that it should change
 //   choices(project, more)   the versions: [{ label, change }], and the first one is always the video as it is
 //
-// change: { options, first, last, camera, walks, guide, way, seconds, cut, sound, say, steps, pause, light }, see applyChange.
+//   eyes     it is about what somebody does and sees in a scene with their own eyes, so it can also be compared in one scene of the film that has a
+//            direction, see film.js. Everything else in such a film is decided for all of its scenes at once
+//
+// change: { options, first, last, camera, walks, guide, way, seconds, cut, sound, say, steps, gaze, pause, glance, drive, light }, see applyChange.
 import { letTheAi, WAYS, whyNotByAi } from '../animate/index.js';
 import { isScenes } from '../direct.js';
 import { directionOf, isSilent } from '../modes.js';
@@ -16,6 +19,7 @@ import { isComposite, LIMITS, LOOKS } from '../storyboard.js';
 import { NARRATOR } from '../voice.js';
 import { whyNotGuide } from '../guide.js';
 import { CAMERAS } from '../../public/composite/moves.js';
+import { PACE } from '../../public/composite/drive.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { SAID } from '../../public/review-words.js';
 
@@ -42,11 +46,28 @@ const planFor = (project, composite) => planOf(project, cleanScene(composite));
 // The ways that they walk. A step or two aside or back is taken at its own pace.
 const walksOf = (project, composite) => planFor(project, composite).you.walks.filter((w) => !w.back && w.face === undefined);
 const waysIn = (project) => byMyself(project).flatMap((c) => walksOf(project, c));
+// On a longer way they look down once, at their own feet or at what they carry. Whether a way is that long only the plan says, so both are planned.
+const GOES = new Set(['walk', 'take', 'give', 'pour', 'put', 'touch']);
+const looksDown = (on) => (you) => { for (const a of you.does) if (GOES.has(a.what)) { if (on) delete a.glance; else a.glance = false; } };
+function looksIn(project, c, edit = () => {}) { const you = structuredClone(c.you); edit(you); return JSON.stringify(planFor(project, { ...c, you }).you.looks); }
+const withGaze = (project) => byMyself(project).filter((c) => looksIn(project, c, looksDown(true)) !== looksIn(project, c, looksDown(false)));
+// The steps of a certain kind that really happen, because what can't happen is left out of the plan.
+const stepsIn = (project, is) => byMyself(project).flatMap((c) => { const plan = planFor(project, c); return c.you.does.filter((a) => is(a, plan) && plan.you.does.some((d) => d.id === a.id && d.what === a.what)); });
+const looksAtMe = (a) => a.what === 'looks' && (a.at ?? 'you') === 'you'; // somebody whom they meet
+const drivesOff = (a, { things }) => a.what === 'drives' && !!things.find((t) => t.id === a.thing)?.drive; // along the road of the place, see public/composite/drive.js
 // Where that is seen for the first time: { scene: its number, until: when they have arrived there }.
 function firstWay(project) {
   for (const [scene, s] of project.scenes.entries()) {
     const [way] = byMyself({ scenes: [s] }).flatMap((c) => walksOf(project, c));
     if (way) return { scene, until: way.to + 0.6 };
+  }
+  return null;
+}
+// The same for a step of a certain kind.
+function firstOf(project, is) {
+  for (const [scene, s] of project.scenes.entries()) {
+    const [a] = stepsIn({ ...project, scenes: [s] }, is);
+    if (a) return { scene, until: planFor(project, s.composite).you.does.find((d) => d.id === a.id).to + 0.6 };
   }
   return null;
 }
@@ -65,6 +86,11 @@ function changeDoes(project, scene, edit, { first = false } = {}) { // first: th
   const seconds = round(Math.max(1, scene.composite.seconds + longer), 100);
   const to = first ? (t) => (t ? round(Math.max(0, t + longer), 100) : 0) : timesFrom(before, after);
   Object.assign(scene, { composite: { ...atTimes(scene.composite, to), you, seconds }, durationSec: seconds });
+  // The words of the viewer begin where their step says so, as on the page of the scene. Without such a step they come sooner or later like everything else.
+  if (scene.narration?.trim() || scene.sayAt !== undefined) {
+    const at = after.says !== undefined ? round(after.says + 0.1, 100) : scene.sayAt === undefined ? undefined : to(scene.sayAt);
+    if (at !== undefined) scene.sayAt = at;
+  }
 }
 // From the time of something in one version to its time in the other one.
 function timesFrom(before, after) {
@@ -95,6 +121,10 @@ const walksAt = (by) => (you, plan) => {
   }
 };
 const looksFor = (seconds) => (you) => { if (you.does[0].what === 'wait') you.does[0].seconds = seconds; else you.wait = seconds; };
+const glancesFor = (seconds) => (you) => { for (const a of you.does) if (looksAtMe(a)) a.seconds = seconds; };
+const drivesAt = (by) => (you) => { for (const a of you.does) if (a.what === 'drives' && a.way === 'road') a.pace = Math.min(12, Math.max(0.4, round((a.pace ?? PACE) * by, 100))); };
+const inSeconds = (n) => (n < 0.35 ? 'At once' : n === 1 ? '1 second' : `${n} seconds`);
+const GLANCES = [1, 1.5, 2]; // seconds: shorter nobody would be sure that it happened, and longer it is a stare
 
 export const VARIABLES = {
   hook: { name: 'The first line', about: 'The same story and the same pictures. Only the first sentence is another one.', part: 'hook', shares: 'film', writes: 'openings' },
@@ -126,6 +156,34 @@ export const VARIABLES = {
     name: 'How fast you walk', about: 'The same scenes with your own eyes. You walk the same way, only slower or faster.', part: 'animation', shares: 'pictures', eyes: true, shows: firstWay,
     choices: (project) => (waysIn(project).length ? [{ ...AS_IT_IS, label: 'As it is' }, { label: 'Slower', change: { steps: 0.75 } }, { label: 'Faster', change: { steps: 1.3 } }] : []),
   },
+  gaze: {
+    name: 'Where you look while you walk', about: 'The same way at the same pace. Either you look down once, at your own feet or at what you carry, or you keep your eyes on where you go.', part: 'animation', shares: 'pictures', eyes: true, shows: firstWay,
+    choices: (project) => {
+      const [c] = withGaze(project);
+      if (!c) return [];
+      const down = looksIn(project, c) === looksIn(project, c, looksDown(true));
+      const both = [{ label: 'You look down on the way', change: { gaze: true } }, { label: 'You keep looking ahead', change: { gaze: false } }];
+      return (down ? both : both.reverse()).map((v, i) => (i ? v : { ...AS_IT_IS, label: v.label }));
+    },
+  },
+  glance: {
+    name: 'How long the look at you lasts', about: 'Somebody looks at you once, out of the corner of their eyes. Only how long that lasts is different.', part: 'animation', shares: 'pictures', eyes: true, shows: (project) => firstOf(project, looksAtMe),
+    choices: (project) => {
+      const [a] = stepsIn(project, looksAtMe);
+      if (!a) return [];
+      const now = round(a.seconds ?? 1.6);
+      return [{ ...AS_IT_IS, label: inSeconds(now) }, ...GLANCES.filter((n) => Math.abs(n - now) >= 0.3).sort((x, y) => Math.abs(y - now) - Math.abs(x - now)).map((glance) => ({ label: inSeconds(glance), change: { glance } }))];
+    },
+  },
+  drive: {
+    name: 'How fast it drives away', about: 'The same way along the road and the same quiet end, only slower or faster.', part: 'animation', shares: 'pictures', eyes: true, shows: (project) => firstOf(project, drivesOff),
+    // It pulls away gently in any case, so much faster is only a little sooner. How soon it is gone says more than a word.
+    choices: (project) => {
+      const gone = (p) => { const [way] = byMyself(p).flatMap((c) => { const plan = planFor(p, c); return stepsIn({ ...p, scenes: [{ composite: c }] }, drivesOff).map((a) => plan.you.does.find((d) => d.id === a.id && d.what === 'drives')); }); return way && `gone after ${inSeconds(round(way.to - way.from))}`; };
+      if (!gone(project)) return [];
+      return [{ ...AS_IT_IS, label: `As it is, ${gone(project)}` }, ...[['Slower', 0.7], ['Faster', 1.6]].map(([word, drive]) => ({ label: `${word}, ${gone(applyChange(structuredClone(project), { drive }))}`, change: { drive } }))];
+    },
+  },
   pause: {
     name: 'How long you look first', about: 'The same scene with your own eyes. You only look for a shorter or a longer moment before you do anything.', part: 'editing', shares: 'pictures', eyes: true,
     choices: (project) => {
@@ -135,7 +193,8 @@ export const VARIABLES = {
       // Not so short that a glance, or whatever else has a time of its own, would be cut off.
       const own = Math.min(...c.things.flatMap((x) => [...x.keys, ...(x.eyes?.keys ?? []), ...(x.acts?.then ?? [])]).map((k) => k.t).filter(Boolean), Infinity);
       const less = Math.min(1.5, now - 0.3, own - 0.3);
-      return [{ ...AS_IT_IS, label: `${now} seconds` }, { label: `${round(now + 1.5)} seconds`, change: { pause: round(now + 1.5) } }, ...(less >= 0.5 ? [{ label: `${round(now - less)} seconds`, change: { pause: round(now - less) } }] : [])];
+      const other = less >= 0.5 ? round(now - less) : round(now + 0.8); // when it can't be shorter, a third one lies between the two
+      return [{ ...AS_IT_IS, label: inSeconds(now) }, ...[round(now + 1.5), other].map((pause) => ({ label: inSeconds(pause), change: { pause } }))];
     },
   },
   light: {
@@ -216,20 +275,23 @@ export function whyNotVary(id, project, more = {}) {
   if (v.planned && !(project ? project.scenes.every((s) => s.plan) : more.kind !== 'town')) return 'This only works for a story that the app planned scene by scene.';
   if (v.put && !(project && isComposite(project.options))) return 'This is for scenes that you put together from your own files.';
   if (v.eyes && !(project && byMyself(project).length)) return 'This only works for a scene that you see with your own eyes and in which you do something, such as walking up to somebody.';
-  if (id === 'steps' && !waysIn(project).length) return 'Nobody walks in this video.';
+  if (['steps', 'gaze'].includes(id) && !waysIn(project).length) return 'Nobody walks here.';
+  if (id === 'gaze' && !withGaze(project).length) return 'The way is so short that you look at where you go all the time.';
+  if (id === 'glance' && !stepsIn(project, looksAtMe).length) return 'Nobody looks at you for a moment here.';
+  if (id === 'drive' && !stepsIn(project, drivesOff).length) return 'Nothing drives away along a road here.';
   if (v.guided && !project?.scenes.some((s) => s.guide)) return 'This only works for scenes that follow a movement. Choose one for a scene in the scene editor first.';
   if (!project) return null;
   // Only the newer way to put a video together knows a scene that is cut faster, or without its sounds.
   if (v.cutter && !directionOf(project)) return 'This video is put together in an older way, where this can\'t be changed.';
   if (['voice', 'delivery', 'hook', 'ending'].includes(id) && !speaks(project)) return 'Nobody says anything in this video.';
-  if (v.choices && choicesFor(id, project, more).length < 2) return 'There is nothing to compare in this video, because it is like that already.';
+  if (v.choices && choicesFor(id, project, more).length < 2) return v.eyes ? 'It would look the same in every version here.' : 'There is nothing to compare in this video, because it is like that already.';
   return null;
 }
 const ONE_PIECE = 'This film was made in one piece, along a 3D film, so the Lab can\'t change only one thing in it.';
 
 // Makes the one change in a copy of the video. dry: only to see what would be different, so no file is touched.
 export function applyChange(project, change, { dry = false } = {}) {
-  const { options, first, last, camera, walks, guide, way, seconds, cut, sound, say, steps, pause, light } = change;
+  const { options, first, last, camera, walks, guide, way, seconds, cut, sound, say, steps, gaze, pause, glance, drive, light } = change;
   if (way) letTheAi(project, way, { dry });
   if (options) Object.assign(project.options, options);
   const spoken = project.scenes.filter((s) => s.narration?.trim());
@@ -237,6 +299,9 @@ export function applyChange(project, change, { dry = false } = {}) {
   if (last !== undefined) spoken.at(-1).narration = last;
   const mine = project.scenes.filter((s) => byMyself({ scenes: [s] }).length);
   if (steps !== undefined) for (const s of mine) changeDoes(project, s, walksAt(steps));
+  if (gaze !== undefined) for (const s of mine) if (withGaze({ ...project, scenes: [s] }).length) changeDoes(project, s, looksDown(gaze));
+  if (glance !== undefined) for (const s of mine) if (stepsIn({ ...project, scenes: [s] }, looksAtMe).length) changeDoes(project, s, glancesFor(glance));
+  if (drive !== undefined) for (const s of mine) if (stepsIn({ ...project, scenes: [s] }, drivesOff).length) changeDoes(project, s, drivesAt(drive));
   if (pause !== undefined && mine[0]) changeDoes(project, mine[0], looksFor(pause), { first: true });
   // Also in the scenes that wait for a whole video, or it would go back to the old way in the middle.
   for (const s of [...project.scenes, ...(project.later ?? [])]) {
@@ -263,7 +328,13 @@ export const choicesFor = (id, project, more = {}) => VARIABLES[id].choices(proj
 const WHAT = {
   way: 'how it is animated', first: 'the first line', last: 'the last line', words: 'the words', pictures: 'what is painted', movement: 'the movement', light: 'the light on the pictures', seconds: 'how long the scenes are', cut: 'the cutting', sound: 'the sounds', say: 'how it is said', look: 'the style', voice: 'the voice', sameLook: 'how characters stay the same', scenes: 'the number of scenes',
 };
-const moves = (composite) => { const { light, ...rest } = composite ?? {}; return JSON.stringify(rest); };
+// With somebody's own eyes it is what comes out of their list of steps, because not everything that stands in it changes what happens.
+function moves(project, composite) {
+  const { light, you, ...rest } = composite ?? {};
+  if (composite?.camera?.kind !== 'you') return JSON.stringify([rest, you]);
+  const plan = planFor(project, composite);
+  return JSON.stringify([rest, plan.you, plan.things]);
+}
 export function differences(a, b) {
   const found = new Set();
   if (isComposite(a.options) !== isComposite(b.options)) {
@@ -278,7 +349,7 @@ export function differences(a, b) {
     const y = b.scenes[i];
     if (x.narration !== y.narration) found.add(i === spoken[0] ? WHAT.first : i === spoken.at(-1) ? WHAT.last : WHAT.words);
     if (x.visual !== y.visual) found.add(WHAT.pictures);
-    if (x.motion !== y.motion || x.still !== y.still || (x.plan?.camera ?? null) !== (y.plan?.camera ?? null) || ['guide', 'direct'].some((key) => JSON.stringify(x[key]) !== JSON.stringify(y[key])) || moves(x.composite) !== moves(y.composite)) found.add(WHAT.movement);
+    if (x.motion !== y.motion || x.still !== y.still || (x.plan?.camera ?? null) !== (y.plan?.camera ?? null) || ['guide', 'direct'].some((key) => JSON.stringify(x[key]) !== JSON.stringify(y[key])) || moves(a, x.composite) !== moves(b, y.composite)) found.add(WHAT.movement);
     if (JSON.stringify(x.composite?.light) !== JSON.stringify(y.composite?.light)) found.add(WHAT.light);
     if (x.end !== y.end) found.add(WHAT.way);
     if (x.durationSec !== y.durationSec) found.add(WHAT.seconds);

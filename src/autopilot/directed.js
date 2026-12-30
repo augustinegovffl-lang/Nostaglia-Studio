@@ -22,7 +22,7 @@ import * as store from '../storage.js';
 import { all, isThere, one } from './db.js';
 import { filmToSee } from '../animate/along.js';
 import { filming, lacksToFilm, numberOf, sceneOf, whyNotFilmed } from './along.js';
-import { addJob, answer, goOn, minute, register, stopJob, whyItWaits } from './engine.js';
+import { addJob, answer, asksAnew, goOn, minute, register, stopJob, whyItWaits } from './engine.js';
 import { MAKING, projectOf } from './making.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -71,7 +71,8 @@ export function describeFilm(project = theFilm()) {
   const jobs = jobsOf(project.id);
   const scenes = scenesNow(project).map((s) => {
     const job = jobs.find((j) => j.wants.scene === s.scene) ?? null;
-    const sent = s.state === 'kept' ? null : (job?.wants.wishes ?? []).findLast((w) => w.step === 'film' && w.by === 'person') ?? null;
+    // Once it was changed and is looked at again, that is over.
+    const sent = s.state === 'kept' || job?.step !== 'film' ? null : (job.wants.wishes ?? []).findLast((w) => w.step === 'film' && w.by === 'person') ?? null;
     return { ...s, url: s.file && `/files/${project.id}/media/${s.file}`, job: job && { id: job.id, state: job.state, why: whyItWaits(job) }, sent: sent && sent.text };
   });
   const [why, ends] = [whyNotYet(project), hasItsEnd(project)];
@@ -220,6 +221,12 @@ function begin(project, next) {
   if (!there) return addJob(wants);
   if (there.state !== 'asking') goOn(there.id);
   return there.id;
+}
+// A scene has another clip now that somebody has picked in the AI Lab, see src/lab/film.js. It is laid next to their pictures, and then they are asked about this one.
+export function showsAnother(project, scene) {
+  if (whyNotYet(project)) return;
+  const job = jobsOf(project.id, "'scene'").find((j) => j.wants.scene === scene);
+  if (job?.state === 'asking') asksAnew(job.id, 'look'); else begin(project, { scene, n: numberOf(project, scene), does: 'look' });
 }
 async function haveFilmed(project, which) {
   const { open } = filmsOf(project) ?? { open: [] };
