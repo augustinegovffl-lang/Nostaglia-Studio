@@ -118,9 +118,10 @@ export async function layScenes(project, scenes, target, { voice = null, last = 
   await layRecordings({ seconds: begins, loops, hits, ready, fades, ...(inside.some(([, much]) => much < 1) && { inside }), target });
   return { file: target, seconds: begins };
 }
-// Puts it under a clip. The pictures stay exactly as they are.
+// Puts it under a clip. The pictures stay exactly as they are, all of them: with "-shortest" the last one was missing wherever a scene doesn't last for a whole
+// number of them, and where two scenes meet nothing moved for a moment.
 export async function putUnder(clip, sound, target) {
-  await run(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', clip, ...(sound ? ['-i', sound] : []), '-map', '0:v', ...(sound ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '256k', '-shortest'] : ['-an']), '-c:v', 'copy', '-movflags', '+faststart', target], { timeoutMs: 600000 });
+  await run(FFMPEG(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', clip, ...(sound ? ['-i', sound] : []), '-map', '0:v', ...(sound ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '256k'] : ['-an']), '-c:v', 'copy', '-movflags', '+faststart', target], { timeoutMs: 600000 });
   return target;
 }
 // The same for the page, which plays it while it shows the scene. It is made once, and stays for as long as nothing in it changes.

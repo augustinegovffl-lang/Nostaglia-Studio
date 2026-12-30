@@ -98,6 +98,9 @@ test('faults in the picture and the sound are found, with the moment and the sce
   assert.equal(findingsIn(seen({ sound: null })).mute.stops, true);
   assert.equal(stateOf(video({ words: [] })).mute, 'found', 'somebody should speak');
   assert.equal(stateOf(seen({ sound: { loudness: -26, peak: -9, silent: [] } })).mix, 'found');
+  const quiet = (words) => seen({ sound: { loudness: -18.6, peak: -5, silent: [], words } });
+  assert.deepEqual([undefined, -14, -20].map((words) => stateOf(quiet(words)).mix), ['found', 'fine', 'found'], 'with long quiet stretches around them, the words count');
+  assert.deepEqual(text(quiet(-20), 'mix'), ['-: The words are quieter than those in other videos on a phone (-20 instead of about -14 LUFS).']);
   assert.equal(stateOf(video({ voice: { ...video().voice, over: 5 } })).mix, 'found', 'the voice drowns');
   const drift = video();
   drift.scenes[1].seen = { drift: { colour: 9, light: 2 } };

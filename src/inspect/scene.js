@@ -6,7 +6,7 @@
 //   and every rule that the scene breaks already as it was put together, see direction.js
 // What was measured is kept with the clip itself, so a scene that is made again has to be looked at again. It says where to look, and never says yes.
 import path from 'node:path';
-import { filmToSee, saidOf } from '../animate/along.js';
+import { filmToSee, goesOnFrom, saidOf } from '../animate/along.js';
 import { planNow } from '../approval/does.js';
 import { secondsOf } from '../composite/film.js';
 import { currentClip, mediaDir } from '../media.js';
@@ -102,9 +102,10 @@ function rowsOf(i, clip, before) {
   const { rows = [], after } = clip?.beside ?? {};
   const known = rows.filter((r) => r.id !== 'joins' || after === undefined || !before || after === before.file);
   if (!clip || !before) return known;
-  // What the video AI has filmed never looks quite like what the app has drawn.
-  if (!!clip.along !== !!before.along) return [...known, { id: 'joins', state: 'open', at: 0, text: clip.along ? `Here a film of the video AI begins, and scene ${i} is drawn by the app. Look whether the grass and the light change too much.` : `This one is drawn by the app, and scene ${i} is a film of the video AI. Look whether the grass and the light change too much.` }];
-  return clip.along && clip.along.from !== before.file ? [...known, { id: 'joins', state: 'open', at: 0, text: `It goes on from an earlier film of scene ${i}. Look whether the two meet.` }] : known;
+  // What the video AI has filmed never looks quite like what the app has drawn. In the finished video one changes over into the other, see src/animate/soft.js.
+  const look = 'In the finished video one goes over into the other within a second. Look there whether the grass and the light change too much.';
+  if (!!clip.along !== !!before.along) return [...known, { id: 'joins', state: 'open', at: 0, text: clip.along ? `Here a film of the video AI begins, and scene ${i} is drawn by the app. ${look}` : `This one is drawn by the app, and scene ${i} is a film of the video AI. ${look}` }];
+  return clip.along && !goesOnFrom(clip, before) ? [...known, { id: 'joins', state: 'open', at: 0, text: `It goes on from an earlier film of scene ${i}. Look in the finished video whether the two meet.` }] : known;
 }
 // The same for the film that somebody can take for a scene, see src/animate/along.js, before they have chosen it. The one before it may still be open too.
 export function filmRows(project, sceneId) {
