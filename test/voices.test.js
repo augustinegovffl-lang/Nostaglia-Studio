@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
-import { fakeEleven, KEY } from './fake-eleven.js';
+import { fakeEleven, KEY, SEAN } from './fake-eleven.js';
 
 const dir = sandbox();
 const tools = fakeTools(dir, 'no');
@@ -402,6 +402,7 @@ test('whoever meets somebody of their own speaks with the voice of the gaming vi
   const { createComposite } = await import('../src/composite/film.js');
   const { sanitizeScenes } = await import('../src/storyboard.js');
   const { kindOf } = await import('../src/voices.js');
+  plan.voices = [SEAN]; // he is in their account, whatever the cases before this one did to it
   await call('PUT', '/api/voices', { key: KEY });
   const { id } = await createComposite({ title: 'A meeting', background: { place: 'evening-hill' } });
   assert.equal(kindOf(store.getProject(id)), 'custom', 'a scene of own files has no kind yet');
