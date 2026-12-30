@@ -87,8 +87,14 @@ export const activeRun = (projectId) => runs.find((r) => r.projectId === project
 const newRun = (what) => {
   let over;
   const waits = new Promise((resolve) => { over = resolve; });
-  return { sceneId: null, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null, workingOn: null, stopping: false, kill: null, auto: null, limits: null, rests: false, waits, over, ...what };
+  return endable({ sceneId: null, status: 'queued', step: 'Waiting for its turn', done: 0, total: 0, secondsLeft: null, error: null, workingOn: null, stopping: false, auto: null, limits: null, rests: false, waits, over, ...what });
 };
+// kill: how the program that is at work right now is ended, or null. Whoever presses Stop in the very moment before one begins has it ended as
+// soon as it is there.
+function endable(run) {
+  let kill = null;
+  return Object.defineProperty(run, 'kill', { get: () => kill, set(how) { kill = how; if (run.stopping) how?.(); } });
+}
 
 // ---------- The line survives closing the app ----------
 // Everything that waits or runs is kept in a file. After opening the app again it is not started by itself, because that can take the
@@ -310,7 +316,7 @@ async function lookAside() {
   while (toSee.length && seen(toSee[0])) toSee.shift();
   if (!toSee.length) return keepAwake(false);
   let over;
-  const me = { projectId: toSee[0], kind: 'look', done: 0, total: 0, stopping: false, kill: null, goes: false, over: new Promise((r) => { over = r; }) };
+  const me = endable({ projectId: toSee[0], kind: 'look', done: 0, total: 0, stopping: false, goes: false, over: new Promise((r) => { over = r; }) });
   aside = me;
   keepAwake(true);
   try {
@@ -330,6 +336,12 @@ async function stepAside() {
   Object.assign(aside, { goes: true, stopping: true });
   aside.kill?.();
   await aside.over;
+}
+// The emergency stop of the Autopilot: nothing begins by itself any more. The button in the review is still there.
+export async function endLook() {
+  toSee.length = 0;
+  await stepAside();
+  if (!working) keepAwake(false);
 }
 // Whoever measures the memory wants nobody else in it.
 export async function restEyes(on) {

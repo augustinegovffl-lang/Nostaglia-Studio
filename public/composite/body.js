@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Viewer, cloth } from '../encounter/body.js';
 import { HANDS, loadHands, mixPose } from '../encounter/hand.js';
 import { clamp, ease, reachEase } from '../encounter/walk.js';
-import { gripAt } from './you.js';
+import { gripAt, tiltAt } from './you.js';
 
 // A pose out of several: { open: 0.4, grip: 0.6 }.
 const posed = (shares) => { let [now, all] = [null, 0]; for (const [name, much] of Object.entries(shares)) if (much > 0) { all += much; now = now ? mixPose(now, HANDS[name], much / all) : HANDS[name]; } return now ?? HANDS.loose; };
@@ -88,6 +88,14 @@ export async function makeBody({ tall }) {
     return { along: dir(-0.1 * out, -0.55, 0.83), back: dir(0.45 * out, 0.72, 0.52) };
   };
   const reaching = (h, p, w, size) => (p[1] > 0.55 * size ? heldOut(h.hand, w) : fromAbove(h.hand, w));
+  // What is tipped takes the hand along. To the other side no arm turns that far, it would only lie before what it holds.
+  const tipped = (way, h, t, w) => {
+    const far = tiltAt(h, t) * (h.hand === 'right' ? 1 : -1);
+    const tilt = ((far < 0 ? 0.3 : 1) * tiltAt(h, t) * Math.PI) / 180;
+    return tilt ? Object.fromEntries(Object.entries(way).map(([key, v]) => [key, V(...v).applyAxisAngle(V(-Math.sin(w.turn), 0, Math.cos(w.turn)), -tilt).toArray()])) : way;
+  };
+  // From one way to hold it to another.
+  const between = (a, b, u) => Object.fromEntries(Object.keys(a).map((key) => [key, V(...a[key]).lerp(V(...b[key]), u).normalize().toArray()]));
   const RAISED = {
     wave: { near: [0.15, -0.1, 0.46], back: [0.15, 0.2, -0.97], along: [0.05, 0.99, 0.1], pose: 'open' },
     touch: { back: [0.2, 0.86, -0.3], along: [-0.08, 0.34, 0.94], pose: 'open' },
@@ -120,8 +128,10 @@ export async function makeBody({ tall }) {
         if (hangs) continue;
         // From the ground into the hanging hand, or from there out to somebody.
         const u = last ? reachEase((t - last.at) / last.over) : 0;
-        if (!last || last.to === 'hang') jobs[h.hand] = { at: p, ...fromAbove(h.hand, w), fist: true, much: 1 - ease((u - 0.35) / 0.65), pose: 'grip', close: 1 };
-        else jobs[h.hand] = { at: last.opens ? h.acts.at(-2).to : p, ...reaching(h, last.opens ? h.acts.at(-2).to : p, w, you.size), fist: true, much: last.opens ? 1 : ease(u * 1.7), pose: last.opens ? mixPose(HANDS.grip, HANDS.open, ease(u * 1.6)) : 'grip', close: 1 };
+        const before = h.acts[h.acts.indexOf(last) - 1];
+        const up = Array.isArray(before?.to); // it was there already, so the arm doesn't have to go there again
+        if (!last || last.to === 'hang') jobs[h.hand] = { at: p, ...tipped(up ? between(reaching(h, before.to, w, you.size), fromAbove(h.hand, w), ease(u * 1.5)) : fromAbove(h.hand, w), h, t, w), fist: true, much: 1 - ease((u - 0.35) / 0.65), pose: 'grip', close: 1 };
+        else jobs[h.hand] = { at: last.opens ? before.to : p, ...tipped(reaching(h, last.opens ? before.to : p, w, you.size), h, t, w), fist: true, much: last.opens || up ? 1 : ease(u * 1.7), pose: last.opens ? mixPose(HANDS.grip, HANDS.open, ease(u * 1.6)) : 'grip', close: 1 };
         if (last?.opens) held.get(h.thing).goes = true;
       } else {
         // It has let go, and the hand comes back.

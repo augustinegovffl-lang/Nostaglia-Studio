@@ -167,7 +167,7 @@ export function soundsOf(plan, { words = '' } = {}) {
     if (x.near && x.t < plan.seconds) hits.push({ name: x.name, at: x.t, near: true, gain: round(HANDS + db(x.loud) + db(loud), 10), pan: x.pan });
     if (!who || who.sound === false || x.t >= plan.seconds) continue;
     const at = heardFrom(plan, who, x.t);
-    hits.push({ name: x.name, at: x.t, gain: round(HANDS + db(x.loud) + db(loud), 10), pan: round(clamp(Math.sin(at.angle * RAD), -1, 1) * 0.45, 100) });
+    hits.push({ name: x.name, at: x.t, ...(x.lasts && { lasts: x.lasts }), gain: round(HANDS + db(x.loud) + db(loud), 10), pan: round(clamp(Math.sin(at.angle * RAD), -1, 1) * 0.45, 100) });
   }
   for (const h of own) {
     const who = plan.things.find((x) => x.id === h.who);

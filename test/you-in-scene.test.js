@@ -9,7 +9,7 @@ import { onwardFrom } from '../public/composite/onward.js';
 import { blankScene, cleanScene, planOf } from '../public/composite/plan.js';
 import { soundsOf } from '../public/composite/sound.js';
 import { findWay, within } from '../public/composite/ways.js';
-import { bodyFor, endsOf, eyesOf, isYou, leaned, leansAt, leansBack, takesAt, TIMES, whereOf, youOf } from '../public/composite/you.js';
+import { bodyFor, endsOf, eyesOf, isYou, leaned, leansAt, leansBack, takesAt, tiltAt, TIMES, turnedAt, whereOf, youOf } from '../public/composite/you.js';
 
 const near = (a, b, by, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
 const picture = (id, name, type, w, h, more = {}) => ({ id, name, kind: 'picture', original: [{ file: `${id}.png` }], width: w, height: h, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1 }, from: { id: `p-${id}`, name, type }, ...more });
@@ -34,7 +34,7 @@ const STORY = [{ what: 'take', thing: 't1' }, { what: 'give', thing: 't1', to: '
 const thingIn = (plan, id) => plan.things.find((x) => x.id === id);
 const spotOf = (plan, id, t) => { const w = whereOf(plan, thingIn(plan, id), t); return [w.side, w.above, w.far]; };
 const away = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
-// Where its handle and its foot are seen at a moment, however it leans.
+// Where its handle and its foot are seen at a moment, however it leans and however far it is tipped.
 function drawn(plan, id, t) {
   const w = whereOf(plan, thingIn(plan, id), t);
   const e = eyesOf(plan, t);
@@ -43,7 +43,9 @@ function drawn(plan, id, t) {
   const plus = (a, b) => a.map((v, i) => v + b[i]);
   if (!w.hold) { const foot = [w.side, w.above, -w.far]; return [...plus(foot, leaned(grip, by)), ...foot]; }
   const handle = [w.side + grip.side, w.above + grip.above, -w.far];
-  return [...handle, ...plus(handle, leaned({ side: -grip.side, above: -grip.above }, by))];
+  const tilt = tiltAt(w.hold, t) * RAD;
+  const [across, down] = [-grip.side * Math.cos(tilt) - grip.above * Math.sin(tilt), grip.side * Math.sin(tilt) - grip.above * Math.cos(tilt)];
+  return [...handle, ...plus(handle, leaned({ side: across, above: down }, by))];
 }
 
 test('in the first moment everything is seen as the background was, whoever looked there', () => {
@@ -89,6 +91,42 @@ test('something is always at one place only: on the ground, in a hand, or gone',
   assert.ok(!whereOf(down, thingIn(down, 't1'), down.seconds).held);
 });
 
+test('whoever fills something up tips what is in their hand, hears it run in, and still has it afterwards', () => {
+  const pour = { what: 'pour', thing: 't1', to: 't2' };
+  const plan = planned([STORY[0], pour, { what: 'back' }, STORY[3]]);
+  assert.deepEqual([plan.you.problems, plan.you.does.map((d) => d.what)], [[], ['walk', 'take', 'walk', 'pour', 'back', 'drives']]);
+  // Whoever has it not in the hand yet picks it up first, and what is in the hand needs no name.
+  assert.deepEqual([[pour], [STORY[0], { what: 'pour', to: 't2' }]].map((does) => planned(does).you.does.map((d) => d.what)), [['walk', 'take', 'walk', 'pour'], ['walk', 'take', 'walk', 'pour']]);
+  // It is never gone, and never anywhere else than in this hand.
+  const [hold] = plan.you.holds;
+  for (let t = hold.from + 0.05; t < plan.seconds; t += 0.05) { const w = whereOf(plan, thingIn(plan, 't1'), t); assert.deepEqual([w.held, w.seen], ['right', 1], `at ${t}`); }
+  assert.deepEqual(endsOf(plan).has, { right: 't1' });
+  // First it is lifted up to the car, then it is tipped, and the one after the other the other way around.
+  const { from, to } = plan.you.does.find((d) => d.what === 'pour');
+  assert.deepEqual([from, from + TIMES.lifted, from + TIMES.tipped, to].map((t) => Math.round(tiltAt(hold, t))), [0, 0, 58, 0]);
+  const [side, above, far] = spotOf(plan, 't1', from + TIMES.tipped);
+  assert.ok(5.6 - far > 0.05 && 5.6 - far < 0.35 && Math.abs(side + 0.6) < widthOf(kit.cart, 1.5) / 2 && above > 0.5, `right before the car: ${side}, ${above}, ${far}`);
+  // What runs is heard for exactly as long as it can run.
+  const runs = (p) => soundsOf(p).hits.find((h) => h.name === 'pour');
+  const { at, lasts } = runs(plan);
+  for (let t = at; t < at + lasts; t += 0.05) assert.ok(tiltAt(hold, t) > 14, `tipped at ${t}`);
+  near(runs(planned([STORY[0], { ...pour, seconds: 3 }])).lasts - lasts, 1.9, 0.02, 'as long as somebody wants');
+  assert.ok(soundsOf(plan).hits.some((h) => h.name === 'can-touch' && h.at > from && h.at < at), 'and it touches the car before');
+  assert.equal(soundsOf(planned(STORY)).hits.find((h) => h.name === 'pour'), undefined);
+  // The side on which the hand is goes down, or the one that somebody wants.
+  const most = (does) => { const p = planned(does); return p.you.holds[0].acts.reduce((v, a) => (a.tilt ? a.tilt : v), 0); };
+  assert.deepEqual([{}, { way: 'left' }, { way: 'right' }].flatMap((more) => ['right', 'left'].map((hand) => most([{ ...STORY[0], hand }, { ...pour, ...more }]))), [58, -58, -58, -58, 58, 58]);
+  // A 3D thing is turned first, so that one sees it from the side.
+  const flask = planned([{ what: 'take', thing: 't4' }, { what: 'pour', thing: 't4', to: 't2' }], { things: [CASE, CART] });
+  const now = flask.you.does.at(-1).from;
+  assert.deepEqual([now, now + TIMES.lifted, flask.seconds].map((t) => Math.round(turnedAt(flask.you.holds[0], t))), [0, -90, 0]);
+  // And what can't be done is said.
+  const said = (does) => planned(does).you.problems.map((p) => p.text);
+  assert.deepEqual([said([{ what: 'pour', to: 't2' }]), said([STORY[0], { ...pour, to: 't9' }])], [['There is nothing in your hand that you could fill it up with.'], ['What you should fill up is not in the scene any more.']]);
+  const wrong = checkPlan(plan).found.filter((f) => f.who === 'Canister' && f.kind !== 'soft');
+  assert.deepEqual(wrong, [], 'and nothing about it looks wrong');
+});
+
 test('the hand closes exactly at the handle, as it is seen from there', () => {
   for (const things of [[CAN, CART], [{ ...CAN, tall: 0.12 }, CART], [{ ...CAN, tall: 0.75, keys: [{ t: 0, side: -1.4, far: 4 }] }, CART], [{ ...CASE, id: 't1' }, CART]]) {
     const plan = planned(STORY, { things });
@@ -105,7 +143,8 @@ test('the hand closes exactly at the handle, as it is seen from there', () => {
 });
 
 test('nothing jumps: not the eyes, not the head, and not what is carried', () => {
-  const lists = [STORY, [{ what: 'wave', to: 't3' }, { what: 'take', thing: 't4' }, { what: 'take', thing: 't1' }, { what: 'put', thing: 't1' }, { what: 'touch', to: 't2' }, { what: 'give', thing: 't4', to: 't3', then: 'stays' }, { what: 'look', at: 'feet' }]];
+  const pour = { what: 'pour', thing: 't1', to: 't2' };
+  const lists = [STORY, [STORY[0], pour, { what: 'put' }], [STORY[0], { ...pour, way: 'left' }, { what: 'give', thing: 't1', to: 't3', then: 'stays' }], [{ ...STORY[0], hand: 'left' }, pour, { what: 'walk', to: 't3' }], [{ what: 'wave', to: 't3' }, { what: 'take', thing: 't4' }, { what: 'take', thing: 't1' }, { what: 'put', thing: 't1' }, { what: 'touch', to: 't2' }, { what: 'give', thing: 't4', to: 't3', then: 'stays' }, { what: 'look', at: 'feet' }]];
   for (const does of lists) {
     const plan = planned(does, { things: [CAN, CART, NED, CASE] });
     assert.deepEqual(plan.you.problems, []);
@@ -289,15 +328,23 @@ test('whoever is given something has it in their own hand from then on, and take
 
 test('the page offers what makes sense next, in short sentences', () => {
   const plan = planOf(video, { ...sceneOf([]), camera: { kind: 'breath' } });
-  const [first] = ideasFor(plan, []);
+  const [first, second] = ideasFor(plan, []);
   assert.equal(first.label, 'Pick up Canister and give it to Cart, then it drives away');
   const does = withSteps([], first.does);
   assert.deepEqual(does.map((a) => [a.id, a.what]), [['a1', 'take'], ['a2', 'give'], ['a3', 'back'], ['a4', 'drives']]);
   assert.deepEqual(planned(does).you.problems, []);
+  // Given to the car it is gone. Who wants to keep it fills the car up.
+  assert.deepEqual([second.label, second.does.map((a) => a.what)], ['Pick up Canister and fill up Cart with it, then it drives away', ['take', 'pour', 'back', 'drives']]);
   // With something in the hand: give it, or put it down.
   const holding = [{ id: 'a1', ...STORY[0] }];
-  assert.deepEqual(ideasFor(planned(holding), holding).slice(0, 2).map((x) => x.label), ['Give Canister to Cart', 'Put Canister down']);
-  assert.deepEqual(ideasWith(planned(holding), holding, 't2').map((x) => x.label), ['Give it Canister', 'Walk to it', 'Lay your hand on it', 'It drives away']);
+  assert.deepEqual(ideasFor(planned(holding), holding).slice(0, 3).map((x) => x.label), ['Give Canister to Cart', 'Fill up Cart with Canister', 'Put Canister down']);
+  assert.deepEqual(ideasWith(planned(holding), holding, 't2').map((x) => x.label), ['Give it Canister', 'Fill it up with Canister', 'Walk to it', 'Lay your hand on it', 'It drives away']);
+  assert.deepEqual(ideasWith(planned(holding), holding, 't1').map((x) => x.label), ['Put it down', 'Give it to Cart', 'Fill up Cart with it']);
+  // Nobody fills it up twice, and only a car is filled up, and only with what runs out of something.
+  const filled = withSteps(holding, [{ what: 'pour', thing: 't1', to: 't2' }]);
+  assert.deepEqual(ideasFor(planned(filled), filled).slice(0, 3).map((x) => x.label), ['Take a step back', 'Cart drives to the right', 'Put Canister down']);
+  const main = (things) => ideasFor(planOf(video, { ...sceneOf([], { things }), camera: { kind: 'breath' } }), [])[0].label;
+  assert.deepEqual([main([CAN, NED]), main([{ id: 't5', asset: 'box', name: 'Crate', tall: 0.4, keys: CAN.keys }, CART])], ['Pick up Canister and give it to Ned', 'Pick up Crate and give it to Cart, then it drives away']);
   assert.deepEqual(ideasWith(plan, [], 't1').map((x) => x.label), ['Pick it up', 'Walk to it', 'Look at it']);
   // What a character got stays with them.
   assert.equal(ideasWith(planOf(video, sceneOf(holding, { things: [CAN, NED] })), holding, 't3')[0].does[0].then, 'stays');

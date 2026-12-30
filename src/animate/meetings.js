@@ -9,7 +9,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { checkPlan } from '../../public/composite/check.js';
 import { guessHorizon, guessLight, readPlace } from '../../public/composite/light.js';
-import { meet, MEETINGS, roomToTurn, scenesOf, skillsOf, whyNotMeet } from '../../public/composite/meetings.js';
+import { meet, MEETINGS, roomToTurn, saysAt, scenesOf, skillsOf, whyNotMeet } from '../../public/composite/meetings.js';
 import { cropOf } from '../../public/composite/moves.js';
 import { blankScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { bringAsset, dropUnusedKit, usualAsset } from '../composite/film.js';
@@ -79,25 +79,37 @@ export function whyNoMeeting(star) {
   return meetingsWith(star, { before: [] }).length ? null : `The app knows no meeting that the file of ${star.name} can do.`;
 }
 
-// ---------- The place ----------
+// ---------- The place, and the can ----------
+// A small copy of a part of a picture: { data, width, height }, or null. part: its left and upper edge, its width and its height, from 0 to 1.
+async function smallCopy(project, kit, [x, y, w, h], width, height) {
+  const dir = kitDir(store.projectDir(project.id), kit.id);
+  const file = [kit.shown, kit.made ? kit.thumb : kit.original?.[0]?.file, kit.thumb].filter(Boolean).map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+  if (!file) return null;
+  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', '-vf', `crop=iw*${w}:ih*${h}:iw*${x}:ih*${y},scale=${width}:${height}:flags=area,format=rgba`, '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer', maxBuffer: 2 ** 22 });
+  return stdout.length < width * height * 4 ? null : { data: stdout, width, height };
+}
 // Where the ground ends in the part of it that is seen, and where its light comes from. The page finds both in the same way, from a copy as small as this.
 async function lookAtPlace(project, scene) {
   const kit = project.kit[scene.background.asset];
-  const dir = kitDir(store.projectDir(project.id), kit.id);
-  const file = [kit.shown, kit.made ? kit.thumb : kit.original?.[0]?.file, kit.thumb].filter(Boolean).map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
-  if (!file) return;
-  const [width, height] = [48, Math.round(48 / ASPECT)];
-  const [x, y, w, h] = cropOf(scene.background, [kit.width, kit.height], ASPECT);
-  const { stdout } = await promisify(execFile)(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', file, '-frames:v', '1', '-vf', `crop=iw*${w}:ih*${h}:iw*${x}:ih*${y},scale=${width}:${height}:flags=area,format=rgba`, '-f', 'rawvideo', '-'], { ...SOON, encoding: 'buffer', maxBuffer: 2 ** 22 });
-  if (stdout.length < width * height * 4) return;
-  const seen = { data: stdout, width, height };
+  const seen = await smallCopy(project, kit, cropOf(scene.background, [kit.width, kit.height], ASPECT), 48, Math.round(48 / ASPECT));
+  if (!seen) return;
   const found = guessHorizon(seen);
   if (found.sure > 0.3) scene.view.horizon = found.at;
   Object.assign(scene.light, guessLight(readPlace(seen), scene.view));
 }
 
+// On which side a flat can has its spout. It stands out at the top, beside the handle, so there is more of the picture in that corner. Most have it on the
+// right, and so it is when nobody can tell.
+async function spoutOf(project, kit) {
+  if (kit.kind === 'model') return undefined;
+  const seen = await smallCopy(project, kit, kit.box ?? [0, 0, 1, 1], 20, 20);
+  if (!seen) return undefined;
+  const much = (from) => { let sum = 0; for (let y = 0; y < 5; y += 1) for (let x = from; x < from + 4; x += 1) sum += seen.data[(y * 20 + x) * 4 + 3] / 255; return sum / 20; };
+  return much(0) - much(16) > 0.15 ? 'left' : 'right';
+}
+
 // ---------- Putting it together ----------
-const FIRST_WORDS = [0.6, 0.45]; // seconds after a shot begins, when the viewer says something in it
+const FIRST_WORDS = [0.6, 0.45]; // seconds after a shot begins, when the viewer says something in it, unless the meeting says when
 // Fills a video of own files with one of these meetings. put: from meetingsWith(). What was in the video before is gone, so this is for one in which nothing
 // is made yet. Gives how good the places are in which everybody stands: 0 when nothing is wrong with them.
 export async function putTogether(project, put) {
@@ -109,7 +121,8 @@ export async function putTogether(project, put) {
   await lookAtPlace(project, base);
   for (const kit of [me, it]) if (kit) base.things.push(placeNew(base, kit));
   const { background, ...room } = roomToTurn(base.background, [back.width, back.height], base.view);
-  const shotsOf = (side) => scenesOf(project, base, meet(put.meeting, { star: { asset: me }, other: it && { asset: it }, side, view: base.view, turns: room.turns }), { background });
+  const spout = it && skillsOf(it).pours ? await spoutOf(project, it) : undefined;
+  const shotsOf = (side) => scenesOf(project, base, meet(put.meeting, { star: { asset: me }, other: it && { asset: it, spout }, side, view: base.view, turns: room.turns }), { background });
   const faults = (shots) => shots.reduce((n, c) => n + checkPlan(planOf(project, c)).found.reduce((k, f) => k + f.bad, 0), 0);
   // It can also happen the other way around, and whichever of the two has less wrong with it is taken.
   const [one, two] = [put.side, -put.side].map((side) => { const shots = shotsOf(side); return { side, shots, bad: faults(shots) }; });
@@ -117,7 +130,7 @@ export async function putTogether(project, put) {
   const told = { ...tell(star, other), looks: skillsOf(me).looks };
   const words = m.words[put.words].map((text, i) => (put.says?.length ? put.says[i] ?? '' : text.replaceAll('{M}', told.M ?? '')));
   const shows = m.shows(told);
-  project.scenes = sanitizeScenes(best.shots.map((composite, i) => ({ title: `Scene ${i + 1}`, visual: shows[i], composite, narration: words[i], sayAt: FIRST_WORDS[i] })));
+  project.scenes = sanitizeScenes(best.shots.map((composite, i) => ({ title: `Scene ${i + 1}`, visual: shows[i], composite, narration: words[i], sayAt: saysAt(project, composite) ?? FIRST_WORDS[i] })));
   Object.assign(project, { title: `${star.name} ${m.name[0].toLowerCase()}${m.name.slice(1)}`.slice(0, 80), idea: m.says(told), put: { ...put, side: best.side } });
   dropUnusedKit(project);
   return { bad: best.bad };

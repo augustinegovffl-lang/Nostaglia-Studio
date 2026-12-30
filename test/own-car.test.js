@@ -252,10 +252,11 @@ test('what is saved of the car, and what is left out', () => {
 test('the page offers the whole story from the seat with one click', () => {
   const plan = planned([]);
   assert.ok(sitsInCar(plan));
-  const [first, second] = ideasFor(plan, []);
+  const [first, pours, second] = ideasFor(plan, []);
   assert.equal(first.label, 'Get out of your car, pick up Canister and give it to Cart, then it drives away');
   assert.ok(first.main);
   assert.deepEqual(first.does.map((d) => d.what), ['out', 'take', 'give', 'back', 'drives']);
+  assert.deepEqual([pours.label, pours.does.map((d) => d.what)], ['Get out of your car, pick up Canister and fill up Cart with it, then it drives away', ['out', 'take', 'pour', 'back', 'drives']]);
   assert.equal(second.label, 'Open the door and get out of your car');
   assert.deepEqual(ideasFor(plan, [], { words: 'Hang on!' })[0].does.slice(0, 2), [{ what: 'out' }, { what: 'say', wait: false }]);
   assert.ok(choicesFor(plan, [])['You do'].some((x) => x.what === 'out'));

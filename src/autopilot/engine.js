@@ -4,7 +4,7 @@
 // It never touches the AI models itself: everything heavy goes through the one line in runs.js, where a person always comes first.
 //
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
-import { restAuto, runFor, activeRun, listRuns, takeTurn } from '../runs.js';
+import { restAuto, runFor, activeRun, endLook, listRuns, takeTurn } from '../runs.js';
 import { canDraw } from '../draw.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
@@ -327,6 +327,7 @@ export async function stopEverything() {
   change("UPDATE jobs SET state = 'paused', note = ? WHERE state = 'waiting'", HALTED);
   if (doing) rests(doing, new Halt('paused', HALTED), { atOnce: true });
   restAuto({ atOnce: true });
+  await endLook();
   if (!listRuns().some((r) => r.status === 'running' && !r.auto)) await stopComfy(); // a video that a person makes goes on
 }
 export function pauseJob(id) {

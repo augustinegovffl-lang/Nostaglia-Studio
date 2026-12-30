@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ownLibrary } from './own-library.js';
 
-const { call, ok, add, dir } = await ownLibrary(test);
+const { bring: bringIn, call, ok, add, dir, painted } = await ownLibrary(test);
 const { cutIn } = await import('../src/animate/convert.js');
 const { canShow, showLooks } = await import('../src/animate/looks.js');
 const { meetingsWith, putBefore, putTogether, whyNoMeeting } = await import('../src/animate/meetings.js');
@@ -26,7 +26,7 @@ const { checkScript } = await import('../src/story/index.js');
 const { checkPlan } = await import('../public/composite/check.js');
 const { meet, MEETINGS, roomToTurn, skillsOf, whyNotMeet } = await import('../public/composite/meetings.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
-const { endsOf } = await import('../public/composite/you.js');
+const { endsOf, tiltAt, TIMES } = await import('../public/composite/you.js');
 
 const who = await add('moss', 'elias', 'betsy', 'lamp');
 const file = (name) => asInKit(needProfile(who[name]), usualAsset(needProfile(who[name])));
@@ -52,6 +52,7 @@ test('nobody has to do more than their own file can', () => {
   const fuel = (name) => !whyNotMeet('fuels', { star: file('betsy'), type: 'vehicle', other: { ...file('lamp'), from: { name, type: 'prop' } } });
   for (const name of ['Red can', 'can', 'Old canister', 'Gas can', 'Spare battery']) assert.ok(fuel(name), name);
   for (const name of ['Old lamp', 'Oil lamp', 'Trash can', 'Watering can', 'Candle', 'Pecan pie']) assert.ok(!fuel(name), name);
+  assert.deepEqual(['Red can', 'Spare battery', 'Old lamp'].map((name) => skillsOf({ from: { name } }).pours), [true, false, false], 'nothing runs out of a battery');
   assert.match(whyNotMeet('comes', { star: file('elias') }), /can't do that/);
   assert.match(whyNotMeet('rolls', { star: file('moss') }), /something that drives/);
   assert.match(whyNotMeet('waits', { star: file('betsy'), type: 'vehicle' }), /for a character/);
@@ -87,7 +88,7 @@ test('in every meeting everybody stands right, from both sides', async () => {
         assert.ok(handed ? bad < 3 : bad === 0, `${what}: ${bad}`);
         assert.equal(project.scenes.length, 2, what);
         const long = project.scenes.reduce((n, s) => n + s.durationSec, 0);
-        assert.ok(handed ? long >= 8 && long < 9.6 : long === 8, `${what}: ${long} s`);
+        assert.ok(handed ? long >= 8 && long < 10 : long === 8, `${what}: ${long} s`);
         assert.ok(project.scenes.every((s) => cutIn(s.durationSec).length === 1), 'the video AI can film each of them in one clip');
         for (const s of project.scenes) {
           assert.ok(s.visual.includes(star.name) || /Both|stands there/.test(s.visual), s.visual);
@@ -147,13 +148,31 @@ test('the viewer picks something up and hands it over, in one go', async () => {
     assert.deepEqual(then.then.map((k) => [Math.round((k.t - given) * 10) / 10, k.clip, k.feeling?.happy ?? 0]), [[1.6, 'Stands', 0.85]]);
     assert.deepEqual(two.you.holds.at(-1).then.by, { who: two.things[0].id, hand: side > 0 ? 'left' : 'right' }, 'it stays with Moss, in the hand that is nearer');
     assert.deepEqual(checkPlan(two).found.filter((f) => f.kind !== 'soft'), []);
-    // A vehicle: the way to it is left out, and it stands where it was. What is filled in is gone, and then the engine runs.
+    // A vehicle: the way to it is left out, and it stands where it was. It is filled up out of the can, which stays in the hand, and then the engine runs.
     const ride = (await put(betsy, wanted(betsy, 'fuels'), side)).project;
     const [far, near] = ride.scenes.map((s) => planOf(ride, s.composite));
-    assert.deepEqual([far, near].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give', 'starts']]);
+    assert.deepEqual([far, near].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['pour', 'starts', 'say', 'back']]);
     assert.deepEqual(near.things[0].keys, far.things[0].keys);
-    assert.ok(near.things[0].engine > near.you.does[0].from + 1 && near.things[1].to < near.things[0].engine);
+    assert.ok(near.things[0].engine > near.you.does[0].from + TIMES.tipped + 0.5 && near.things[0].engine < near.seconds - 2);
+    assert.deepEqual([near.things[1].to, endsOf(near).has], [undefined, { right: near.things[1].id }], 'nothing is gone that was there');
+    // "Listen to that" is said when there is something to listen to, and the viewer steps back meanwhile, or only a window would be seen in the end.
+    const [asks, says] = ride.scenes.map((s) => s.sayAt);
+    assert.ok(asks === 0.6 && says > near.things[0].engine + 0.2 && says < near.seconds - 2, `${asks}, ${says}`);
+    assert.ok(near.you.walks.at(-1).back && near.seconds - near.you.walks.at(-1).to > 0.5);
   }
+  // The spout of a flat can is drawn on one side, so the hand on that side has it, and nothing is in front of what runs out. A battery is put in.
+  const [body, handle] = [(x, y) => y > 200 && y < 790 && x > 60 && x < 540, (x, y) => y > 90 && y < 210 && x > 230 && x < 470 && !(y > 130 && x > 270 && x < 430)];
+  const left = await bringIn(painted('Old can.png', 600, 800, (x, y) => (body(x, y) || handle(x, y) || (y > 20 && y < 210 && x > 60 && x < 160) ? [196, 44, 36, 255] : [0, 0, 0, 0])), 'prop');
+  const battery = await bringIn(painted('Old battery.png', 600, 500, () => [60, 60, 70, 255]), 'prop');
+  const fuelled = async (id) => { const { project } = await put(betsy, meetingsWith(betsy, { before: [] }).find((m) => m.put.meeting === 'fuels' && m.put.other === id).put); return project.scenes.map((s) => planOf(project, s.composite)); };
+  for (const [id, hand, does] of [[who.can, 'right', 'pour'], [left, 'left', 'pour'], [battery, 'right', 'give']]) {
+    const [one, two] = await fuelled(id);
+    assert.deepEqual([one.you.holds[0].hand, two.you.holds[0].hand, two.you.does[0].what], [hand, hand, does], needProfile(id).name);
+    const most = Math.max(...Array.from({ length: 60 }, (_, i) => tiltAt(two.you.holds[0], i / 20) * (hand === 'left' ? -1 : 1)));
+    assert.equal(Math.round(most), does === 'pour' ? 58 : 0, `tipped by ${most}`);
+    for (const p of [one, two]) assert.deepEqual([p.you.problems, checkPlan(p).found.filter((f) => f.kind !== 'soft')], [[], []]);
+  }
+  for (const id of [left, battery]) await ok('DELETE', `/api/library/${id}`); // put aside for the other tests
   // Whatever somebody writes: what happens counts more than with what.
   const first = (idea) => meetingsWith(moss, { idea, before: [] })[0].put;
   assert.deepEqual(['I give Moss my old lamp', 'Moss has lost the red can and I pick it up', 'Moss kneels beside the red can'].map((idea) => [first(idea).meeting, first(idea).other]), [['brings', who.lamp], ['brings', who.can], ['kneels', who.can]]);

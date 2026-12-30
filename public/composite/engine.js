@@ -12,7 +12,7 @@ import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
-import { carAt, eyesOf, gripOf, isSomebody, isYou, leansAt, takenAt, takesAt, whereOf, youOf } from './you.js';
+import { carAt, eyesOf, gripOf, isSomebody, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -800,11 +800,13 @@ export async function createComposition(canvas, { width, height, clear = false }
       if (t >= opens.at) at = V3(...out.to).lerp(palm, THREE.MathUtils.smoothstep(t, opens.at, opens.at + 0.3));
       hold = { ...hold, then: { ...hold.then, ...hangs(t >= opens.at ? palm : V3(...out.to), hold.grip) } };
     }
-    const now = { ...where, ...hangs(at, hold.grip), hold };
+    const { turn } = youOf(plan).body(t).walk;
+    const tilt = tiltAt(hold, t) * RAD; // around the hand, and to the side as the viewer sees it
+    const now = { ...where, ...hangs(at, hold.grip), hold, ...(tilt && { tipped: { by: tilt, axis: V3(-Math.sin(turn), 0, Math.cos(turn)) } }) };
     if (hold.facing === undefined) return now;
     // A 3D thing turns with the hand, and back only when nobody has it any more.
     const own = hold.stood.facing ?? facingAt(thing, t);
-    return { ...now, facing: own + (hold.facing - youOf(plan).body(t).walk.turn / RAD - own) * takenAt(hold, t)[0] };
+    return { ...now, facing: own + (hold.facing + turnedAt(hold, t) - turn / RAD - own) * takenAt(hold, t)[0] };
   }
   // Somebody at the side turns to a viewer who walks around, and what is small leans back for one who looks down at it, see you.js: on the ground around
   // the spot where it stands, and in the hand around what the hand holds.
@@ -814,10 +816,13 @@ export async function createComposition(canvas, { width, height, clear = false }
     u.hold.value.copy(u.spot.value);
     if (!walk) return;
     const { turn, lean } = leansAt(where, t, [e.x, eye + e.y, -e.z], walk);
-    if (!turn && !lean) return;
+    const { tipped } = where;
+    if (!turn && !lean && !tipped) return;
     u.hold.value.copy(where.grip ?? V3(where.side, where.above, -where.far));
     u.yaw.value = -turn;
-    if (lean) u.tip.value.setFromMatrix4(new THREE.Matrix4().makeRotationAxis(V3(Math.cos(turn), 0, Math.sin(turn)), -lean));
+    const tip = new THREE.Matrix4().makeRotationAxis(V3(Math.cos(turn), 0, Math.sin(turn)), -lean);
+    if (tipped) tip.multiply(new THREE.Matrix4().makeRotationAxis(V3(-Math.sin(turn), 0, Math.cos(turn)), -tipped.by));
+    if (lean || tipped) u.tip.value.setFromMatrix4(tip);
   }
   // A card that hangs or stands loosely may sway a little as a whole. That is all a single flat picture can do by itself.
   function swayAt(thing, t) { const s = thing.sway; return s ? s.much * (0.7 * Math.sin((t * 2 * Math.PI) / s.every) + 0.3 * Math.sin((t * 2 * Math.PI) / (s.every * 0.43) + 1)) : 0; }

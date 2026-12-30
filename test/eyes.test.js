@@ -186,12 +186,12 @@ test('stopped in the middle, it knows what it saw and goes on from there', async
   assert.equal(end.p.review.eyes.left, 1);
 });
 
+const until = async (project, is) => { for (;;) { const p = (await call('GET', `/api/projects/${project}`)).body; if (is(p.review)) return p; await new Promise((r) => setTimeout(r, 40)); } };
+const make = async (title) => {
+  tools.setAnswer(JSON.stringify({ ...SNAIL, title }));
+  return (await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'video' })).body.id;
+};
 test('after a video is finished it looks by itself, locks nothing, and makes room for whatever somebody starts', async () => {
-  const until = async (project, is) => { for (;;) { const p = (await call('GET', `/api/projects/${project}`)).body; if (is(p.review)) return p; await new Promise((r) => setTimeout(r, 40)); } };
-  const make = async (title) => {
-    tools.setAnswer(JSON.stringify({ ...SNAIL, title }));
-    return (await call('POST', '/api/projects', { idea: 'A snail wants to win a race', mode: 'cartoon', setup: { seconds: 15 }, options: { voice: '' }, then: 'video' })).body.id;
-  };
   process.env.NOSTALGIA_CALM = '0';
   try {
     // It gets stuck at the third scene, so there is time to do something else.
@@ -217,6 +217,29 @@ test('after a video is finished it looks by itself, locks nothing, and makes roo
     await until(second, (r) => r.eyes?.now?.done === 1);
     assert.equal((await call('DELETE', `/api/projects/${second}`, {})).status, 200);
     while ((await call('GET', '/api/status')).body.looking) await new Promise((r) => setTimeout(r, 40));
+  } finally {
+    delete process.env.NOSTALGIA_CALM;
+  }
+});
+
+test('the emergency stop of the Autopilot ends the look, too, and nothing looks again by itself', async () => {
+  process.env.NOSTALGIA_CALM = '0';
+  try {
+    // It gets stuck at the third scene, so it is at work when somebody presses.
+    tools.setEyes(Array(4).fill({ living: [otto], things: ['yes'] }), { stops: 2 });
+    const id = await make('A Fifth Race');
+    await until(id, (r) => r.eyes?.now?.done === 2);
+    assert.equal((await call('POST', '/api/autopilot/emergency', {})).status, 200);
+    assert.ok(!(await call('GET', '/api/status')).body.looking);
+    tools.setEyes(Array(2).fill({ living: [otto], things: ['yes'] }));
+    const jobs = tools.looked().length;
+    await new Promise((r) => setTimeout(r, 400));
+    const { eyes } = (await call('GET', `/api/projects/${id}`)).body.review;
+    assert.deepEqual([eyes.left, eyes.now ?? null, tools.looked().length], [2, null, jobs]);
+    // The button is still there.
+    assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'look' })).status, 202);
+    assert.equal((await finished(id)).run.status, 'done');
+    assert.equal((await call('GET', `/api/projects/${id}`)).body.review.eyes.left, 0);
   } finally {
     delete process.env.NOSTALGIA_CALM;
   }

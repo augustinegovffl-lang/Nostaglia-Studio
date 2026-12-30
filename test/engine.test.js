@@ -42,8 +42,8 @@ HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), H).serve_
 `);
 const store = await import('../src/storage.js');
 const { generateStoryboard, sanitizeOptions } = await import('../src/storyboard.js');
-const { listRuns, startRun, stopRun } = await import('../src/runs.js');
-const { comfyRunning, endLeftovers, ensureComfy, leftBehind, stopComfy } = await import('../src/local.js');
+const { listRuns, startRun, stopAll, stopRun, takeTurn } = await import('../src/runs.js');
+const { comfyRunning, endLeftovers, ensureComfy, leftBehind, ownsComfy, stopComfy } = await import('../src/local.js');
 test.after(stopComfy);
 
 const until = async (check) => {
@@ -116,4 +116,26 @@ test('an app that was ended hard leaves its engine behind, and the next one ends
   fs.writeFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'comfyui.pid'), String(process.pid));
   await endLeftovers();
   assert.ok(!leftBehind());
+});
+
+test('whoever stops in the moment before something begins finds nothing running afterwards', async () => {
+  // The AI engine: it looks for what was left behind first, and in that moment there is nothing to end yet.
+  let stopped = false;
+  const starting = ensureComfy(() => { if (stopped) throw new Error('somebody stopped it'); });
+  stopped = true;
+  await stopComfy();
+  await assert.rejects(starting, /somebody stopped it/);
+  assert.ok(!ownsComfy() && !leftBehind());
+  // Every other program: it is ended as soon as it says how.
+  let [ended, go] = [0, null];
+  const thinking = takeTurn({ title: 'Thinking' }, async (run) => {
+    await new Promise((r) => { go = r; });
+    run.kill = () => { ended += 1; };
+  });
+  await until(() => go);
+  stopAll();
+  assert.equal(ended, 0);
+  go();
+  await assert.rejects(thinking, /It was stopped/);
+  assert.equal(ended, 1);
 });

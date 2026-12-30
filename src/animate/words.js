@@ -165,6 +165,7 @@ function handsIn(plan, name, from, to) {
     else if (what === 'wave') say(`${hand} waves${where ? ` at ${where}` : ''} at the edge of the picture.`);
     else if (what === 'touch') say(`${hand} comes to rest softly on ${where}.`);
     else if (what === 'starts') say(`The engine of ${is} starts.`);
+    else if (what === 'pour') { if (at >= from) say(soon ? `${hand} lifts ${is} up to ${where}.` : `${hand} lifts ${is} up to ${where}, tips it so that it runs in, and lowers it again, still in the hand.`); }
     else if (!['take', 'put', 'give'].includes(what) || at < from) continue; // the others do it, or it was done before
     else if (what === 'take') {
       const has = keeperOf(plan, plan.things.find((x) => x.id === thing), begins);
