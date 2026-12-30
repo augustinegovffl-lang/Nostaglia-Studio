@@ -279,7 +279,8 @@ async function drawRough({ look, tell, draw, save }) {
 // ---------- The five pictures ----------
 // look: gives the project as it is now. save: changes project.meeting. paint: makes a picture, see painter in runs.js. again: paint this one
 // once more. next(n): called before each picture, with how many are still to come. limit: tells how many pictures the engine takes at once, when the first of them is painted.
-export async function paintMeeting({ look, tell, draw, paint, save, check = () => {}, again = null, next = () => {}, limit = () => 4 }) {
+// mayMove: asked after the last one. As long as somebody hasn't said yes to them beside their own pictures, they are not laid onto the moving film.
+export async function paintMeeting({ look, tell, draw, paint, save, check = () => {}, again = null, next = () => {}, limit = () => 4, mayMove = () => true }) {
   const rough = await drawRough({ look, tell, draw, save });
   if (again) {
     next(1 + missingPictures(look()), again);
@@ -292,6 +293,7 @@ export async function paintMeeting({ look, tell, draw, paint, save, check = () =
   }
   next(0, null);
   await matchPictures(look());
+  if (!mayMove()) return;
   await showMoving({ look, tell, draw, check }).catch((err) => { check(); console.error(err); }); // the pictures are there all the same
 }
 // What the picture model gets for one of the five: { prompt, from, gets, left, of }, the frame of the 3D film first, then the hero, then the vehicle. gets: what
@@ -304,7 +306,7 @@ export async function jobFor(project, id, { limit = 4, rough = roughOf(project) 
   const sent = [
     { file: rough?.stills[id] ?? `later-${id}`, name: 'The 3D scene of the app', sort: 'place', made: 'app', says: 'Drawn by the app. It decides where everything is, and how you see it.' },
     ...(hero ? [{ file: hero, name: heroOf(project).name, sort: 'character', made: 'prepared', says: 'Your own picture, from the hips up, because more is not seen of somebody in a car.' }] : []),
-    ...(car && limit > (hero ? 2 : 1) ? [{ file: (await prepareRefs(project, [car.file], hero ? 2 : 1))[0], name: car.name, sort: 'vehicle', made: 'prepared', says: 'Your own picture. Its colours and parts are taken from it. The outline stays that of the 3D scene, because the painting is laid onto it.' }] : []),
+    ...(car && limit > (hero ? 2 : 1) ? [{ file: (await prepareRefs(project, [car.file], hero ? 2 : 1))[0], name: car.name, sort: 'vehicle', made: 'prepared', says: 'Your own picture. Its colours and some of its parts are taken from it. The shape stays that of the 3D scene, because the painting is laid onto it.' }] : []),
   ];
   const theirs = sent.some((s) => s.sort === 'vehicle') ? { same: car.same, flat: car.flat } : null;
   const left = [

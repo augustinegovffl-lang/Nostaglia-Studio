@@ -3,7 +3,7 @@
 import { beginsAs, BODIES, CAMERAS, cleanDirect, EYES, FACES, HANDS, PLAIN, reactionAt, STARTS, STRENGTHS, SWAYS, voiceAt } from '../public/scene-words.js';
 import { needMotion } from './motions.js';
 import { madeAs, staysFlat, staysSame } from './approval/ways.js';
-import { FLAT } from './approval/words.js';
+import { FLAT, madeOf } from './approval/words.js';
 
 export { cleanDirect };
 export const isScenes = (options) => options.kind === 'scenes';
@@ -27,7 +27,7 @@ const TILES = ['', 'one view', 'two views', 'three views', 'four views'];
 const NTH = ['first', 'second', 'third', 'fourth'];
 const capital = (t) => t[0].toUpperCase() + t.slice(1);
 const sentence = (t) => (t && !/[.!?]$/.test(t.trim()) ? `${t.trim()}.` : t?.trim());
-const FIGURE = 'It is a three-dimensional figure with real cloth, hair and skin or fur, and soft natural shading.';
+const FIGURE = (c) => `It is a three-dimensional figure ${madeOf(c)}, and soft natural shading.`;
 const DRAWN = 'It is a flat, hand-drawn cartoon with ink outlines and flat colours.';
 // Whoever stays as they are, see madeAs in src/approval/ways.js: the model hears in which picture their look is, and nothing about 3D or real cloth.
 // flat: their picture is a flat drawing, which it has to be told as well, see FLAT in src/approval/words.js.
@@ -58,7 +58,7 @@ export function aboutSheet({ image, cast }) {
     const shows = `${capital(where)} ${all > 1 && c.views > 1 ? 'show' : 'shows'} ${who}${c.views > 1 ? `, the same one in ${TILES[c.views]}` : ''}${more}.`;
     const kept = c.person ? 'Turn this person into a clearly made-up character with simple, exaggerated shapes, and keep the hairstyle, colours and clothes.'
       : 'Keep this character exactly: the same face, head shape, body proportions, clothes, markings and colours.';
-    return `${shows} ${kept} ${{ same: `It is ${AS_THERE(where, staysFlat(c))}.`, flat: `It is ${AS_THERE(where)}. ${DRAWN}`, drawn: DRAWN, real: FIGURE }[madeAs(c)]}`;
+    return `${shows} ${kept} ${{ same: `It is ${AS_THERE(where, staysFlat(c))}.`, flat: `It is ${AS_THERE(where)}. ${DRAWN}`, drawn: DRAWN, real: FIGURE(c) }[madeAs(c)]}`;
   }).join(' ');
 }
 
