@@ -139,6 +139,46 @@ test('the limits of this Mac stop the work before the next step, and it goes on 
   does = {};
 });
 
+engine.register('light', { name: 'Something light', light: ['draw'], steps: [
+  { id: 'draw', name: 'Drawing', does: () => { log.push('draw'); return does.draw?.() ?? {}; } }, { id: 'look', name: 'Looking at it', does: () => { log.push('look'); return {}; } },
+] });
+
+test('what is only drawn or put together needs little room, everything else waits and says why, and it is measured again when somebody looks', async () => {
+  process.env.NOSTALGIA_PILOT_MINUTE_MS = '100000'; // so nothing goes on by itself while this is looked at
+  guard.pretend({ ...mac, free: 19 * guard.GB, plugged: false, pressure: 'full' });
+  const heavy = engine.addJob({ kind: 'piece', title: 'Heavy' });
+  await until(() => engine.heldBy(heavy));
+  assert.match(engine.heldBy(heavy).text, /^Only 19 GB are free on this Mac, and 20 GB should always stay free\./);
+  assert.equal(engine.describeEngine().waiting.what, 'disk');
+  // A person has ordered this one. Its first step needs no AI model, so it isn't held up by the other one, by the battery or by the memory.
+  const light = engine.addJob({ kind: 'light', title: 'Light' });
+  await until(() => step(light, 'draw')?.state === 'done' && engine.heldBy(light));
+  assert.deepEqual([log.splice(0), job(light).state, engine.heldBy(light).what], [['draw'], 'waiting', 'disk']);
+  assert.match(job(light).note, /^Only 19 GB are free/);
+  // Somebody looks at the page while there is still too little room, and once more after there is some.
+  engine.lookAgain();
+  await engine.quiet();
+  assert.deepEqual([log.splice(0), job(light).state], [[], 'waiting']);
+  guard.pretend(mac);
+  await until(() => { engine.lookAgain(); return job(light).state === 'done' && job(heavy).state === 'done'; });
+  assert.deepEqual([engine.heldBy(light), engine.heldBy(heavy)], [null, null]);
+  log.splice(0);
+
+  // With almost no room left nothing is drawn either.
+  guard.pretend({ ...mac, free: 1.9 * guard.GB });
+  const last = engine.addJob({ kind: 'light', title: 'Last' });
+  await until(() => engine.heldBy(last));
+  assert.equal(engine.heldBy(last).text, 'Only 1 GB is free on this Mac, and this needs 2 GB. Make some room first.');
+  engine.goOn(last);
+  await engine.quiet();
+  assert.equal(job(last).state, 'waiting');
+  guard.pretend(mac);
+  engine.goOn(last); // whoever presses the button again doesn't wait for it either
+  await stateIs(last, 'done');
+  process.env.NOSTALGIA_PILOT_MINUTE_MS = '20';
+  log.splice(0);
+});
+
 test('the Mac stays awake as long as the work goes on by itself, and may sleep when it needs a person, a plug or the next day', async () => {
   const is = (awake) => until(() => staysAwake() === awake && !engine.describeEngine().working);
   const says = (what) => until(() => engine.describeEngine().waiting?.what === what);
@@ -188,6 +228,11 @@ test('what stands in the way is said in one sentence', () => {
   assert.equal(why({ hours: { from: '09:00', to: '17:00' } }, {}), null);
   assert.equal(guard.whyWait({ ...guard.USUAL, hours: { from: '00:30', to: '12:00' } }, mac, { at: new Date(2026, 11, 29, 14, 0) }).text, 'It works from 12:30 AM to 12 PM.');
   assert.equal(why({}, { free: null, plugged: null, pressure: null }), null); // a computer that doesn't say it
+  // What the app only draws: two gigabytes, and when a person has ordered it, only those.
+  assert.deepEqual([19, 2, 1.9].map((n) => why({}, { free: n * guard.GB }, { light: true })), [null, null, 'disk']);
+  assert.deepEqual([why({}, { plugged: false }, { light: true }), why({}, { plugged: false, pressure: 'full' }, { light: true, here: true })], ['power', null]);
+  assert.equal(why({ hours: { from: '22:00', to: '08:00' } }, {}, { light: true, here: true }), null);
+  assert.equal(why({}, { free: 19 * guard.GB }, { here: true }), 'disk');
   assert.deepEqual([guard.pressureIn('1\n'), guard.pressureIn('4\n'), guard.pressureIn('')], ['normal', 'full', null]);
   assert.deepEqual(guard.powerIn("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t90%; discharging; 6:32 remaining"), { plugged: false, charge: 90 });
   assert.deepEqual(guard.powerIn("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining"), { plugged: true, charge: 100 });

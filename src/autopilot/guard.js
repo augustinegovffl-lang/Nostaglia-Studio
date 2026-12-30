@@ -137,9 +137,13 @@ export function isWithin({ from, to }, at) {
   return a < b ? now >= a && now < b : now >= a || now < b;
 }
 // Why no work may go on right now: { what, text, minutes }, or null. minutes: when it is worth asking again. busy: something is being made,
-// which fills the memory, so then that is no reason.
-export function whyWait({ keepFree, plugged, hours }, mac, { at = new Date(), busy = false } = {}) {
-  if (mac.free != null && mac.free < keepFree * GB) return { what: 'disk', text: `Only ${Math.floor(mac.free / GB)} GB are free on this Mac, and ${keepFree} GB should always stay free. Make some room, or change that number.`, minutes: 5 };
+// which fills the memory, so then that is no reason. light: the app only draws or joins something for it, see the kinds of jobs in engine.js. That writes some
+// megabytes and starts no AI model. here: a person has ordered it, so they sit right there, and something light waits for neither the socket nor the night.
+const LIGHT = 2; // gigabytes
+export function whyWait({ keepFree, plugged, hours }, mac, { at = new Date(), busy = false, light = false, here = false } = {}) {
+  const [free, needs] = [Math.floor(mac.free / GB), light ? Math.min(LIGHT, keepFree) : keepFree];
+  if (mac.free != null && mac.free < needs * GB) return { what: 'disk', text: `Only ${free} GB ${free === 1 ? 'is' : 'are'} free on this Mac, and ${light ? `this needs ${needs} GB. Make some room first.` : `${needs} GB should always stay free. Make some room, or change that number.`}`, minutes: 5 };
+  if (light && here) return null;
   if (plugged && mac.plugged === false) return { what: 'power', text: 'It goes on when the Mac is plugged in.', minutes: 1 };
   if (hours && !isWithin(hours, at)) return { what: 'hours', text: `It works from ${clock(hours.from)} to ${clock(hours.to)}.`, minutes: 1 };
   if (!busy && mac.pressure === 'full') return { what: 'memory', text: 'The memory of this Mac is full right now, so it waits until other apps need less.', minutes: 2 };
