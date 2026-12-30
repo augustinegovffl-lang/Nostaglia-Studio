@@ -93,6 +93,27 @@ export function looksIn({ moments }) {
   return all;
 }
 
+// Whether a look that was measured is the one that was planned: it is at the same time, give or take half a second.
+const isThat = (look, planned) => look.from < planned.to + 0.5 && look.to > planned.from - 0.5;
+const middleOf = (all) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)];
+// Whether its eyes go to the side when they should: { from, to } in seconds, false when they don't, or null when that can't be told. should: { from, to } of the
+// plan. Whoever looks past the viewer moves the pupils only a part of the way, and then the eyes still fit the picture nearly as well as before. So what counts is
+// that they fit less well for as long as the look takes than right before and after it, and by much more than what differs there from one moment to the next.
+// Tried on a test film on 30 December 2026: the look came out, and none of 70 other stretches of it did as long as the car stood there.
+export function looksThen({ moments }, should) {
+  const seen = moments.filter(([t, now]) => typeof now?.eyes === 'number' && t > should.from - 3 && t < should.to + 3).map(([t, now]) => ({ t, eyes: now.eyes }));
+  const during = seen.filter(({ t }) => t >= should.from + 0.1 && t <= should.to - 0.1);
+  const around = seen.filter(({ t }) => t < should.from - 0.1 || t > should.to + 0.3);
+  const clear = looksIn({ moments })?.find((l) => isThat(l, should) && (l.to > l.from || during.length < 3)); // eyes that are closed for one moment only have blinked
+  if (clear) return clear;
+  if (!during.length || around.length < 3) return null;
+  const usual = middleOf(around.map((m) => m.eyes));
+  const less = usual - middleOf(during.map((m) => m.eyes));
+  if (less < Math.max(0.03, 4 * middleOf(around.map((m) => Math.abs(m.eyes - usual))))) return false;
+  const aside = during.filter((m) => m.eyes < usual - less / 2);
+  return { from: aside[0].t, to: aside.at(-1).t };
+}
+
 const HIGH = ['the upper part', 'the middle', 'the lower part'];
 const partOf = (high) => (typeof high === 'number' ? HIGH[Math.max(0, Math.min(2, Math.floor(high * 3)))] : 'a part');
 const WORDS = {
