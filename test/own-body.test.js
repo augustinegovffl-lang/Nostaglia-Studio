@@ -221,7 +221,7 @@ test('blades lean over the edge of a shoe where there is grass, none grow out of
     const [a, b] = [seen[`${name}-0`].pixels, seen[`${name}-1`].pixels];
     let [rubber, other, green] = [0, 0, 0];
     for (let i = Math.round(h * 0.8) * w * 3; i < a.length; i += 3) {
-      if (a[i] < 150 || a[i + 1] < 0.8 * a[i] || a[i + 2] < 0.55 * a[i]) continue;
+      if (a[i] < 185 || a[i + 1] < 0.8 * a[i] || a[i + 2] < 0.55 * a[i]) continue; // washed denim comes up to 175 for eyes that are used to the dark
       rubber += 1;
       if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 6) other += 1;
       if (b[i + 1] > b[i] + 12) green += 1;
