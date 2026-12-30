@@ -1,4 +1,5 @@
 // Every program that the app starts ends one day. A single one that hangs would hold up a whole night.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 
 // For a program that is asked with execFile and has only one picture to read or write.
@@ -11,6 +12,7 @@ export const lateBy = (name, ms) => `${name} was not done after ${inWords(ms)}, 
 // friendly signal: on 29 December 2026 two of about six thousand ran on at the end of a file, each on one whole core.
 // When the Mac slept meanwhile, it gets its time once more.
 export function atMost(child, ms) {
+  taking.getStore()?.(child);
   let timer;
   const wait = () => {
     const began = Date.now();
@@ -25,6 +27,10 @@ export function atMost(child, ms) {
   child.once('close', over).once('error', over);
   return child;
 }
+
+// Every program that this work starts, however deep inside, is handed to take(child), so that a stop can end them all.
+const taking = new AsyncLocalStorage();
+export const handingOver = (take, work) => taking.run(take, work);
 
 // Everything that runs on this Mac: [{ pid, parent, command }].
 export const programs = () => new Promise((resolve) => {

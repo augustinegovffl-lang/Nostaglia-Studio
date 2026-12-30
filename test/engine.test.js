@@ -1,9 +1,11 @@
 // The app starts ComfyUI by itself, survives a crash of it, and can stop it in the middle of a clip.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sandbox } from './helpers.js';
 import { fakeTools, shotsAnswer } from './fake-ai.js';
 
@@ -112,6 +114,15 @@ test('an app that was ended hard leaves its engine behind, and the next one ends
   await endLeftovers();
   await until(() => !alive(pid) && !alive(Number(kit('helper'))));
   assert.ok(!leftBehind());
+  // Whoever was just writing or looking for that app holds the memory of a whole model. It is ended as well, and only when nobody is there who waits for it.
+  const helper = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'look_closely.py');
+  const alone = Number(spawnSync('/bin/sh', ['-c', `python3 -c "import time; time.sleep(300)" "${helper}" > /dev/null 2>&1 & echo $!`], { encoding: 'utf8' }).stdout);
+  const mine = spawn('python3', ['-c', 'import time; time.sleep(300)', helper], { stdio: 'ignore' });
+  await until(() => alive(alone) && alive(mine.pid));
+  await endLeftovers();
+  await until(() => !alive(alone));
+  assert.ok(alive(mine.pid), 'the one that somebody waits for goes on');
+  mine.kill('SIGKILL');
   // Another program that has the same number by chance is left alone.
   fs.writeFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'comfyui.pid'), String(process.pid));
   await endLeftovers();

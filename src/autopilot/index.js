@@ -90,6 +90,7 @@ export function describeJob(job) {
   }
   return {
     id: job.id, kind: job.kind, kindName: engine.nameOfKind(job.kind), title: job.title, state: job.state, origin: job.origin, note: job.note, error: job.error, steps, at: at < 0 ? null : at + 1, stepName: steps[at]?.name ?? null, left,
+    idle: job.state === 'waiting' && engine.sleeps(job), // it is one of the Autopilot's own, and the Autopilot is off
     made: job.made, began: job.began, ended: job.ended, worked: Math.round(job.worked), later: job.later, project: job.project && store.getProject(job.project) ? job.project : null, experiment: job.experiment, result: job.result, asks: asksOf(job),
   };
 }

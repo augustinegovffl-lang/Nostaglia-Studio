@@ -35,12 +35,13 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const go = (project) => { box.close(); open(project); };
 
   // ---------- The top: what it does right now, and the two switches ----------
-  const top = part({ class: 'pilot-top' }, ({ on, emergency, working, waiting, mode, title, stopping, testing }) => {
-    const [text, kind] = testing ? ['This Mac is being tested', ''] : emergency ? ['Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [`${waiting.text}${waiting.what === 'hours' && waiting.awake ? ' This Mac stays awake until then.' : ''}`, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
+  const top = part({ class: 'pilot-top' }, ({ on, emergency, working, waiting, mode, title, stopping, testing, bright }) => {
+    const [text, kind] = testing ? ['This Mac is being tested', ''] : emergency ? [working ? 'Emergency stop. What was just finished is saved, and then nothing runs any more.' : 'Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [`${waiting.text}${waiting.what === 'hours' && waiting.awake ? ' This Mac stays awake until then.' : ''}`, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
     return [
       el('h2', { textContent: 'Nostalgia Autopilot' }), el('span', { class: `badge ${kind}`, role: 'status', textContent: text }),
       el('span', { class: 'gap' }),
-      mode === 'manual' ? null : on ? button(working ? 'Stop after this clip' : 'Stop the Autopilot', act('/on', { on: false })) : button(emergency ? 'Start again' : 'Start the Autopilot', act('/on', { on: true }), { class: 'primary' }),
+      on && mode !== 'manual' ? button(working ? 'Stop after this clip' : 'Stop the Autopilot', act('/on', { on: false }))
+        : emergency || mode !== 'manual' ? button(emergency ? 'Start again' : 'Start the Autopilot', act('/on', { on: true }), bright ? { class: 'primary' } : {}) : null,
       button('Emergency stop', act('/emergency', {}, 'POST'), { class: 'danger', disabled: !!emergency && !testing, title: 'Ends everything of the Autopilot right now, also a clip that is half finished. What is made stays.' }),
       button('Close', () => box.close(), { class: 'quiet' }),
     ];
@@ -156,9 +157,9 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const queue = part({ class: 'queued' }, (jobs) => (jobs.length ? [
     el('h3', { textContent: 'Next' }),
     el('ul', {}, jobs.map((j, i) => el('li', {}, [
-      el('div', {}, [el('strong', { textContent: j.title }), hint(`${STATE[j.state]}${j.note && j.state !== 'waiting' ? `: ${j.note}` : j.note ? `. ${j.note}` : ''}${j.left ? `. ${upper(j.left)} of work.` : ''}`)]),
+      el('div', {}, [el('strong', { textContent: j.title }), hint(j.idle ? 'The Autopilot thought this one up by itself. It waits until you start the Autopilot, or press "Go on".' : `${STATE[j.state]}${j.note && j.state !== 'waiting' ? `: ${j.note}` : j.note ? `. ${j.note}` : ''}${j.left ? `. ${upper(j.left)} of work.` : ''}`)]),
       el('div', { class: 'row tight' }, [
-        j.state === 'paused' ? button('Go on', act(`/jobs/${j.id}`, { what: 'go-on' }), { class: 'quiet' }) : i > 0 ? button('First', act(`/jobs/${j.id}`, { what: 'first' }), { class: 'quiet' }) : null,
+        j.state === 'paused' || j.idle ? button('Go on', act(`/jobs/${j.id}`, { what: 'go-on' }), { class: 'quiet' }) : i > 0 ? button('First', act(`/jobs/${j.id}`, { what: 'first' }), { class: 'quiet' }) : null,
         button('Take out', act(`/jobs/${j.id}`, { what: 'stop' }), { class: 'quiet' }),
       ].filter(Boolean)),
     ]))),
@@ -350,7 +351,6 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     if (!data.can) { box.replaceChildren(el('div', { class: 'between' }, [el('h2', { textContent: 'Nostalgia Autopilot' }), button('Close', () => box.close(), { class: 'quiet' })]), el('p', { textContent: data.why })); return; }
     const { jobs, working, settings: s, done } = data;
     const now = jobs.find((j) => j.id === working?.id);
-    top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping, testing: data.test?.state === 'running' && !data.test.waits });
     modes.show(data.modes, s.mode);
     tabs.show(tab, data.needs.length);
     nowTab.hidden = tab !== 'now';
@@ -360,16 +360,19 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
     settings.node.hidden = tab !== 'settings';
     points.node.hidden = tab !== 'settings';
     page.node.hidden = !['videos', 'learned'].includes(tab);
+    // One bright button at a time: what waits for an answer, then starting again after an emergency stop, then the test of this Mac, then the rest.
+    const asks = !!data.needs.length;
+    if (tab === 'now') card.show(data.test, !asks && !data.emergency);
+    top.show({ on: data.on, emergency: data.emergency, working: !!working, waiting: data.waiting, mode: s.mode, title: now?.title, stopping: working?.stopping, testing: data.test?.state === 'running' && !data.test.waits,
+      bright: tab === 'now' && !asks && (!!data.emergency || card.node.hidden) });
     if (tab === 'now') {
       needs.show(data.needs, jobs.filter((j) => j.state === 'asking').map(({ id, title, project, asks }) => ({ id, title, project, asks })));
-      const asks = !!data.needs.length;
-      card.show(data.test, !asks);
       work.show(now ? { ...now, left: roughly(now.left), worked: 0 } : null, working?.run ? { ...working.run, secondsLeft: roughly(working.run.secondsLeft) } : null);
-      queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && j.id !== working?.id).map(({ id, title, state, note, left }) => ({ id, title, state, note, left: roughly(left) })));
+      queue.show(jobs.filter((j) => ['waiting', 'paused'].includes(j.state) && j.id !== working?.id).map(({ id, title, state, note, idle, left }) => ({ id, title, state, note, idle, left: roughly(left) })));
       kind ??= data.kinds[0].id;
       const mine = data.kinds.find((k) => k.id === kind).own ? data.own : null;
       own.placeholder = mine ? OWN_IDEA[plays.way ?? s.way] : 'Your idea, or leave it empty and the app thinks one up';
-      make.show(data.kinds, s.long && !(mine && (plays.way ?? s.way) !== 'ai') ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks, plays: { way: plays.way ?? s.way, star: plays.star }, bright: (s.mode === 'manual' || data.on) && !asks && card.node.hidden }, mine, mine && { madeUp: s.madeUp });
+      make.show(data.kinds, s.long && !(mine && (plays.way ?? s.way) !== 'ai') ? s.seconds : 8, s.mode === 'copilot', data.budget.voice, { kind, speaks, plays: { way: plays.way ?? s.way, star: plays.star }, bright: (s.mode === 'manual' || data.on) && !asks && !data.emergency && card.node.hidden }, mine, mine && { madeUp: s.madeUp });
       const round = (n) => (n ? Math.round(n / 2 ** 30) * 2 ** 30 : n);
       side.show({ ...data.mac, used: round(data.mac.used), free: round(data.mac.free), swap: 0 }, data.budget, data.made, s.daily, s.mode, s.voice, creditsFor(s.long ? s.seconds : 8), !!working, s.plugged);
       log.show(data.events, problems, allEvents);
