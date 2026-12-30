@@ -14,6 +14,7 @@ import { listenTo } from './sound.js';
 import { currentSpeech } from '../media.js';
 import { onwardFrom } from '../../public/composite/onward.js';
 import { cleanScene, placeNew, usualActs } from '../../public/composite/plan.js';
+import { goOnAgain, nextOfStory } from '../../public/composite/stories.js';
 import { sanitizeScenes } from '../storyboard.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -75,12 +76,21 @@ const CHANGES = {
     return {};
   },
   scene(project, body) {
-    const from = project.scenes.find((s) => s.id === body.after) ?? project.scenes.at(-1);
-    const next = onwardFrom(project, from.composite);
+    // The next one of a film that somebody has a direction for, with everything that happens in it. It comes last, see stories.js.
+    const told = body.story === true ? nextOfStory(project) : null;
+    if (body.story === true && !told) throw fail('All scenes of this film are there already.', 409);
+    const from = (!told && project.scenes.find((s) => s.id === body.after)) || project.scenes.at(-1);
     const at = project.scenes.indexOf(from) + 1;
-    const added = sanitizeScenes([{ title: `Scene ${project.scenes.length + 1}`, composite: next }])[0];
+    const added = sanitizeScenes([told ?? { title: `Scene ${project.scenes.length + 1}`, composite: onwardFrom(project, from.composite) }])[0];
     project.scenes = [...project.scenes.slice(0, at), added, ...project.scenes.slice(at)];
     return { added: added.id };
+  },
+  // The scene before it was changed, so it doesn't begin any more where that one ends. Everything in it stays, only from there.
+  again(project, body) {
+    const i = project.scenes.indexOf(sceneIn(project, body.scene));
+    if (!i || !project.scenes[i].composite.you) throw fail('This scene doesn\'t go on from another one.');
+    project.scenes[i].composite = goOnAgain(project, i);
+    return {};
   },
   back(project, body) {
     bringVersionBack(project, sceneIn(project, body.scene), String(body.file));

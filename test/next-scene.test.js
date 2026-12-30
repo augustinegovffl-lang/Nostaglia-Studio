@@ -5,7 +5,7 @@ import test from 'node:test';
 import { sandbox } from './helpers.js';
 
 sandbox();
-const { nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+const { goesOn, goOnAgain, nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { viewKey } = await import('../public/composite/nearer.js');
 const { eyesOf, whereOf } = await import('../public/composite/you.js');
@@ -123,4 +123,57 @@ test('what isn\'t there is left out, and what somebody has already done is not d
   const plain = opening(); delete plain.direction;
   assert.equal(whatIsNext(plain), null);
   assert.equal(nextOfStory({ ...plain, direction: { id: 'something else' } }), null);
+});
+
+test('when an earlier scene was changed, the next one goes on from there again, with everything that happens in it', () => {
+  const project = whole(opening());
+  const torn = () => project.scenes.flatMap((s, i) => (goesOn(project, i) ? [] : [i + 1]));
+  assert.deepEqual(torn(), []);
+  const at = (i, id) => project.scenes[i].composite.things.find((t) => t.id === id);
+  // The viewer stops earlier while they walk over. Whatever comes after it begins at the old spot still.
+  project.scenes[2].composite.you.does[0].near += 0.8;
+  assert.deepEqual(torn(), [4]);
+  const [was, does] = [structuredClone(project.scenes[3].composite), structuredClone(project.scenes[3].composite.you.does)];
+  project.scenes[3].composite = goOnAgain(project, 3);
+  const now = project.scenes[3].composite;
+  assert.deepEqual([now.you.does, now.seconds, now.sound, now.you.wait], [does, was.seconds, was.sound, was.you.wait]);
+  assert.ok(Math.hypot(now.you.start.side - was.you.start.side, now.you.start.far - was.you.start.far) > 0.5);
+  // The next one begins where the can was picked up, which is nearly the same spot from wherever one comes. It is put right in the same way when it isn't.
+  for (let i = 4; i < project.scenes.length; i += 1) if (!goesOn(project, i)) project.scenes[i].composite = goOnAgain(project, i);
+  assert.deepEqual(torn(), []);
+  assert.deepEqual(plansOf(project).flatMap((p) => p.you.problems), []);
+  assert.deepEqual(whats(project).slice(1), [['out'], ['walk'], ['look', 'take'], ['pour'], ['back', 'starts', 'looks', 'looks'], ['drives', 'wait']]);
+  assert.deepEqual(project.scenes.map((s) => s.composite.fade?.out ?? 0), [0, 0, 0, 0, 0, 0, 2]);
+  // Somebody makes the vehicle larger in the second scene. In the third it is as large then, and nobody is lost who came in only there.
+  at(1, 't1').tall = 2.4;
+  assert.deepEqual(torn(), [2, 3]);
+  project.scenes[2].composite.things.push(cleanScene({ things: [thing('t9', 'can', 'A second one', 4, 8, 0.42, { keys: [{ t: 0, side: 4, far: 8 }, { t: 2, side: 5, far: 8 }] })] }).things[0]);
+  at(2, 't1').acts = { turns: false }; at(2, 't1').look = { bright: 0.4 };
+  project.scenes[2].composite = goOnAgain(project, 2);
+  assert.equal(at(2, 't1').tall, 2.4);
+  assert.deepEqual(at(2, 't9').keys, [{ t: 0, side: 4, far: 8 }, { t: 2, side: 5, far: 8 }]);
+  assert.equal(at(2, 't1').look?.bright, at(1, 't1').look?.bright, 'and it looks like in the scene before');
+  assert.equal(goesOn(project, 2), true);
+  // Another place is meant as a cut, and the first scene goes on from nothing.
+  project.kit.field = { ...project.kit.hill, id: 'field' };
+  project.scenes[4].composite.background = { asset: 'field' }; project.scenes[4].composite.you.start = { side: 5, far: 5, turn: 0 };
+  assert.equal(goesOn(project, 4), true);
+  assert.equal(goesOn(project, 0), true);
+});
+
+test('somebody who moves by themselves in a scene still does so after it goes on from another spot', () => {
+  const project = opening();
+  add(project); add(project);
+  const own = project.scenes[2].composite;
+  const [t1, t2] = [own.things.find((t) => t.id === 't1'), own.things.find((t) => t.id === 't2')];
+  t1.keys = [t1.keys[0], { t: 2, side: t1.keys[0].side + 1, far: t1.keys[0].far + 0.5 }]; t1.way = 'smooth';
+  t2.to = 3;
+  project.scenes[1].composite.things.find((t) => t.id === 't1').keys[0].side += 0.6;
+  assert.equal(goesOn(project, 2), false);
+  project.scenes[2].composite = goOnAgain(project, 2);
+  const [a, b] = [project.scenes[2].composite.things.find((t) => t.id === 't1'), project.scenes[2].composite.things.find((t) => t.id === 't2')];
+  assert.equal(a.keys.length, 2);
+  assert.ok(Math.abs(a.keys[0].side - 0.5) < 0.011 && Math.abs(a.keys[1].side - 1.5) < 0.011 && Math.abs(a.keys[1].far - a.keys[0].far - 0.5) < 0.011, JSON.stringify(a.keys));
+  assert.deepEqual([a.way, b.to], ['smooth', 3]);
+  assert.equal(goesOn(project, 2), true);
 });

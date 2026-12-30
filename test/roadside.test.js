@@ -278,3 +278,32 @@ test('the movement test takes the opening that somebody has said yes to, with ev
   assert.match(words, /The stranded vehicle looks exactly as in the first picture/);
   assert.match(words, /There the gas can stands in the grass, with the hills behind it/);
 });
+
+test('the scenes of its story are put together one after the other, and one that was left behind goes on from the scene before again', async () => {
+  const { goesOn } = await import('../public/composite/stories.js');
+  const { id } = await ok('POST', '/api/composites', { title: 'One after the other', meeting: { vehicle: wagon, fuel: can } });
+  const at = `/api/projects/${id}/composite`;
+  const film = () => getProject(id);
+  const next = async () => (await ok('POST', `${at}/scene`, { story: true })).added;
+  const second = await next();
+  assert.deepEqual(film().scenes.map((s) => s.title), ['The opening', 'Getting out']);
+  assert.equal(film().scenes[1].id, second);
+  for (let n = 3; n <= 7; n += 1) await next();
+  assert.deepEqual(film().scenes.map((s) => s.title), ['The opening', 'Getting out', 'Walking over', 'The can', 'Filling it up', 'The engine', 'It drives away']);
+  const over = await call('POST', `${at}/scene`, { story: true });
+  assert.deepEqual([over.status, over.body.error], [409, 'All scenes of this film are there already.']);
+
+  // The vehicle is placed a little further to the side in the second scene. The third one goes on from there again with one request, and nothing else changes.
+  const { scenes } = film();
+  scenes[1].composite.things[0].keys[0].side += 0.4;
+  await ok('PUT', `/api/projects/${id}`, { scenes });
+  assert.equal(goesOn(film(), 2), false);
+  const before = film().scenes[2];
+  await ok('POST', `${at}/again`, { scene: before.id });
+  const after = film().scenes[2];
+  assert.equal(goesOn(film(), 2), true);
+  near(after.composite.things[0].keys[0].side, before.composite.things[0].keys[0].side + 0.4, 0.011);
+  assert.deepEqual([after.title, after.composite.you.does, after.composite.seconds], [before.title, before.composite.you.does, before.composite.seconds]);
+  assert.equal(film().scenes.length, 7);
+  assert.equal((await call('POST', `${at}/again`, { scene: film().scenes[0].id })).status, 400);
+});
