@@ -3,6 +3,7 @@
 //
 // Scenes write HERO where the hero is in the picture. The word is swapped for the hero's description
 // only there, because a picture model paints everybody it reads about.
+import { madeAs, staysSame } from './approval/ways.js';
 import { NARRATOR_RULES } from './narration.js';
 
 export const HERO = 'HERO';
@@ -21,6 +22,10 @@ export const PLAIN_HERO = 'a cartoon adventurer with a big round nose, a colourf
 
 const FIGURE = 'Show it as a three-dimensional figure, as in a modern 3D animated film: smooth sculpted shapes, real cloth and hair, soft shading.';
 const DRAWN = 'It is a flat, hand-drawn 2D cartoon, with thick black ink outlines around every shape and flat colours.';
+// Somebody whose look stays as it is, see madeAs in src/approval/ways.js. FLUX needs to hear in which picture that look is, and nothing about 3D: with "as in
+// a 3D animated film" beside "exactly the same face", it made another face.
+const AS_THERE = (where) => `made in exactly the same style as in ${where}: the same lines, the same surfaces and the same colours`;
+const madeLike = (one, where, none = FIGURE) => ({ same: `It is ${AS_THERE(where)}.`, flat: `It is ${AS_THERE(where)}. ${DRAWN}`, drawn: DRAWN }[where ? madeAs(one) : one?.drawn ? 'drawn' : 'real'] ?? none);
 // How big a thing really is, because in a reference picture a fuel can is as large as a jeep. Said by the person, or known.
 const SIZES = [
   [/\b(fuel|gas|petrol|jerry) ?(can|canister)\b/i, 'a full-size 20 litre can, half a metre tall, as high as a grown man\'s knee, of old painted steel with scratches and a little rust'],
@@ -69,8 +74,9 @@ export function withoutCan(visual) {
 }
 const GLOW = { red: 'deep red-orange sunset light from the left', golden: 'warm golden light from the left', dusk: 'dim blue evening light', misty: 'soft, cool morning light' };
 // own: image 1 shows the person's own can in the fist. Shown the can a second time, the model painted a second hand, and its lid as a watch.
-export const realCanPrompt = ({ light, about, own, noText }) => [
-  own ? 'Image 1 is a drawing of a can that hangs from a fist. Make the can, the fist and the forearm look real, as in a photograph. The can keeps exactly its shape, its parts and its colours, and becomes a solid thing of painted metal.'
+// same: their drawing of the can stays as it is, and only the hand becomes real.
+export const realCanPrompt = ({ light, about, own, same = false, noText }) => [
+  own && same ? 'Image 1 is a drawing of a can that hangs from a fist. Make the fist and the forearm look real, as in a photograph. The can looks exactly as in image 1, made in exactly the same style as there: the same shape, the same parts, the same lines and the same colours.' : own ? 'Image 1 is a drawing of a can that hangs from a fist. Make the can, the fist and the forearm look real, as in a photograph. The can keeps exactly its shape, its parts and its colours, and becomes a solid thing of painted metal.'
     : 'Make the big fuel can, the fist and the forearm in image 1 look real, as in a photograph.',
   own ? about && `The can is ${about}.` : `The can is heavy old painted steel with worn paint, scratches, small dents and a little rust${about ? `. It is ${about}` : ''}.`,
   'The fist and the forearm are those of a real adult, with natural skin, knuckles, fingernails and fine hairs, and the fingers are closed around the handle. The wrist is bare.',
@@ -152,7 +158,7 @@ export const heroAlonePrompt = ({ star, refs = [], people, noText }) => {
     !master && star?.person ? 'Turn this person into a clearly made-up cartoon character with exaggerated, simple shapes, never a lifelike human, and keep the hairstyle, colours and clothes.'
       : refs.length ? `Keep this character exactly: ${KEEP}.` : `A cartoon character: ${people || PLAIN_HERO}.`,
     'Show the character once, alone, the whole body from the top of the head to the shoes, standing upright in the middle, turned a little to the side so that the headwear is seen from the front and the side, with both arms hanging down and a calm face, on a plain light grey background.',
-    star?.drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`,
+    madeLike(star, own.length ? listed(own) : null, `${FIGURE} There are no drawn outlines.`),
     noText,
   ].filter(Boolean).join(' ');
 };
@@ -168,7 +174,8 @@ const LEFT_OUT = [
 // image 1 was moved closer by the app. oneLook: the first picture of the hero decides about the clothes.
 //   { role: 'hero' (redrawn) | 'character' | 'guide' (the hero with the can, for its size) | 'other' | 'thing', name, description, where }
 // Returns { pieces: [{ text, by: 'you' | 'app', why }], dropped: [{ text, why }] }.
-export function scenePieces({ visual, first = false, camera, refs = [], drawn, nameIn, empty = true, uses = [], whole = false, laid = false, closer = false, oneLook = false, noText }) {
+// star: whose way decides how the hero is made.   same: this thing stays as it is in its own picture
+export function scenePieces({ visual, first = false, camera, refs = [], star, nameIn, empty = true, uses = [], whole = false, laid = false, closer = false, oneLook = false, noText }) {
   const dropped = [];
   let words = visual;
   const carried = whole && !laid && carriesCan(visual);
@@ -193,6 +200,7 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
   const hands = !carried ? seen : can ? seen.replace(new RegExp(CAN, 'giu'), (all) => `${/^(a|an|the) /i.test(all) ? 'the ' : ''}big metal can from image ${can.image}`) : jerry(seen);
   const theirs = named(can ? rest.replace(new RegExp(CAN, 'giu'), `the big metal can from ${can.where}`) : jerry(rest));
   const shown = hasHero(kept);
+  const stays = staysSame(star);
   const [vehicle] = anyVehicle(uses).exec(kept) ?? [];
   const sits = shown && sitsIn(kept);
   const holds = shown && heroHoldsCan(kept);
@@ -218,13 +226,13 @@ export function scenePieces({ visual, first = false, camera, refs = [], drawn, n
     sits && app(`The hero sits low inside the ${vehicle.toLowerCase()}, down in its driver's seat, between the windshield and the seat back, with both hands on its own steering wheel. The ${vehicle.toLowerCase()} is a full-size, real one, much larger than the hero: the head is only about as wide as half the windshield, and the door hides everything below the chest. The only steering wheel is the one that belongs to the ${vehicle.toLowerCase()}.`, 'Somebody who sits at the wheel is smaller than the vehicle, and can\'t stand on the ground as well.'),
     shown && vehicle && !sits && !new RegExp(`\\b(in|inside|into|on|onto|under|behind) (the |his |her )?([\\p{L}-]+ ){0,2}${vehicle}\\b`, 'iu').test(kept) && app(`The hero is outside, on the ground beside the ${vehicle.toLowerCase()}, and its seats are empty.`, 'Otherwise the model likes to put somebody behind the wheel.'),
     shown && !whole && app('The feeling is subtle and believable, and shows mostly in the eyes and the brows.', 'Quiet feelings, as you asked.'),
-    shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. ${/\bcap\b/i.test(about ?? '') ? 'The cap has one single brim. ' : ''}Only the pose and the expression are new. ` : ''}${drawn ? DRAWN : `${FIGURE} There are no drawn outlines.`}`, 'Keeps your character the same, in the look you chose (3D or drawn).'),
-    ...(whole ? [things.length > 0 && app(`${capital(listed(things.map((r) => `${r.where} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}`)))}. Keep ${things.length > 1 ? 'their' : 'its'} exact shape, parts and colours, made of real metal, glass and paint.`, 'Uses your own pictures of the things.')] : things.map((r) => app(`${capital(r.where)} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}${r.description ? ` (${r.description})` : ''}. Keep its exact shape, parts and colours, as a real, solid object.`, `Uses your picture of ${r.name}.`))),
-    ...refs.filter((r) => r.role === 'other').map((r) => app(`${capital(r.where)} shows the other cartoon character${r.description ? ` (${r.description})` : ''}. Keep the same face, clothes and colours.`, `Uses your picture of ${r.name}.`)),
+    shown && app(`${looks ? `The hero looks exactly as in ${looks}: ${KEEP}. ${/\bcap\b/i.test(about ?? '') ? 'The cap has one single brim. ' : ''}Only the pose and the expression are new. ` : ''}${madeLike(star, looks, `${FIGURE} There are no drawn outlines.`)}`, stays ? 'Keeps your character as it is in your picture.' : 'Keeps your character the same, in the look you chose (3D or drawn).'),
+    ...(whole ? [things.length > 0 && app(`${capital(listed(things.map((r) => `${r.where} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}`)))}. Keep ${things.length > 1 ? 'their' : 'its'} exact shape, parts and colours, ${things.every((r) => r.same) ? AS_THERE(things.length > 1 ? 'those pictures' : things[0].where) : `made of real metal, glass and paint${things.some((r) => r.same) ? `, but the ${listed(things.filter((r) => r.same).map((r) => (CAN.test(r.name) ? 'can' : r.name.toLowerCase())))} ${AS_THERE('its own picture')}` : ''}`}.`, 'Uses your own pictures of the things.')] : things.map((r) => app(`${capital(r.where)} shows the ${CAN.test(r.name) ? 'can' : r.name.toLowerCase()}${r.description ? ` (${r.description})` : ''}. Keep its exact shape, parts and colours, ${r.same ? AS_THERE(r.where) : 'as a real, solid object'}.`, `Uses your picture of ${r.name}.`))),
+    ...refs.filter((r) => r.role === 'other').map((r) => app(`${capital(r.where)} shows the other cartoon character${r.description ? ` (${r.description})` : ''}. Keep the same face, clothes and colours${r.same ? `, ${AS_THERE(r.where)}` : ''}.`, `Uses your picture of ${r.name}.`)),
     vehicle && app(`There is exactly one ${vehicle.toLowerCase()}, the one from image 1${whole ? '' : ', and it stays where it is'}.`, 'Prevents a second one.'),
     !whole && app('The place in image 1 stays exactly the same: the ground, the hills, the sky, the clouds, the sun and the strong colours, in the same positions.', 'Keeps the place and the light the same in every scene.'),
     refs.length > 0 && app(`Leave out the backgrounds of ${refs.length > 1 ? 'the other images' : refs[0].where}.`, 'Only the character and the things are copied from your pictures.'),
-    shown && app(whole ? `The same sunlight falls on the hero${laid ? ' and the things' : ', the things and the hand'}, with a bright edge on the side of the sun and dark contact shadows.` : 'The hero is really there, photographed together with the place: the same light and colours on the skin and the cloth, a bright edge on the side of the sun, soft reflections, and dark contact shadows where something touches something else.', 'Makes the hero belong in the place.'),
+    shown && app(whole ? `The same sunlight falls on the hero${laid ? ' and the things' : ', the things and the hand'}, with a bright edge on the side of the sun and dark contact shadows.` : `${stays ? 'The hero stands right there in the place, tinted by the same light' : 'The hero is really there, photographed together with the place: the same light and colours on the skin and the cloth'}, a bright edge on the side of the sun, soft reflections, and dark contact shadows where something touches something else.`, 'Makes the hero belong in the place.'),
     app(`A clean, sharp photograph ${whole ? 'of a real place: uneven grass, dirt, and haze in the distance' : 'with fine natural detail'}. ${noText}`.trim(), 'No grain, no painted look, no writing.'),
   ].filter((p) => p && p.text);
   return { pieces, dropped };
@@ -258,10 +266,12 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
     if (s.type === 'scene') return `${capital(s.where)} shows the same place a moment earlier. Use its sky, clouds, sun, light and hills, seen from a new camera position. ${copied && s.withHero ? SAME_HERO : 'Leave out everybody in it.'}`;
     if (s.again) return `${capital(s.where)} shows the same ${s.hero ? 'cartoon hero' : s.type === 'character' ? 'character' : 'thing'} from another side.`;
     const shows = `${capital(s.where)} shows ${s.hero ? 'the cartoon hero' : s.type === 'character' ? 'another cartoon character' : `the ${s.type === 'place' ? 'place' : s.name.toLowerCase()}`}${s.views > 1 ? `, the same one in ${COUNTS[s.views]}` : ''}${s.description ? ` (${s.description})` : ''}.`;
-    if (s.person) return `${shows} Turn this person into a clearly made-up cartoon character with exaggerated, simple shapes, never a lifelike human, and keep the hairstyle, colours and clothes. ${s.drawn ? DRAWN : FIGURE}`;
-    if (s.type === 'character') return `${shows} Keep this character exactly: the same face, head shape, body proportions, clothes and colours. ${s.drawn ? DRAWN : FIGURE}`;
+    if (s.person) return `${shows} Turn this person into a clearly made-up cartoon character with exaggerated, simple shapes, never a lifelike human, and keep the hairstyle, colours and clothes. ${madeLike(s, s.where)}`;
+    if (s.type === 'character') return `${shows} Keep this character exactly: the same face, head shape, body proportions, clothes and colours. ${madeLike(s, s.where)}`;
     if (s.type === 'style') return `${capital(s.where)} shows only the look: take the light, the colours and the mood from it, and none of the things or people in it.`;
+    if (s.type === 'place' && s.way === 'preserve') return `${shows} The place in the new picture is exactly this one: the same land, the same things in the same places and the same colours, ${AS_THERE(s.where)}. Leave out everybody in it.`;
     if (s.type === 'place') return `${shows} Take only the shapes of the land from it, as real, photographed land under the sky described above. Leave out everybody in it.`;
+    if (staysSame(s)) return `${shows} It is ${sizeOf(s).replace(/, of old painted steel.*$/, '')}. Keep its exact shape, parts and colours, ${AS_THERE(s.where)}. Leave out everybody in it.`;
     return `${shows} It is ${sizeOf(s)}. Keep its exact shape, parts and colours, but make it a real, solid object of real materials, as in a photograph. The black lines around it are only the ink of the drawing. Leave out everybody in it.`;
   });
   for (const [n, sheet] of sheets.entries()) {
@@ -272,6 +282,7 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
   }
   const shown = hasHero(visual) || characters.length > 0;
   const drawn = characters.some((c) => c.drawn);
+  const asIs = characters.length > 0 && characters.every(staysSame);
   // What is where comes first, because a picture model listens best to the beginning.
   return [
     swap(view),
@@ -283,7 +294,7 @@ export function heroPicturePrompt({ visual, hero, light, sheets = [], noText, na
     supplied.length && 'Leave out the backgrounds, buttons, numbers and writing of the reference pictures.',
     sheets.length && 'Create one completely new picture with a new camera position.',
     shown && (characters.length
-      ? `Only the cartoon characters look ${drawn ? 'drawn, like a cartoon cel standing in a real photograph' : 'like figures from a 3D animated film'}, at full size and really there. Everything else is a real photograph of a real place.`
+      ? `Only the cartoon characters look ${asIs ? 'exactly as in their own pictures' : drawn ? 'drawn, like a cartoon cel standing in a real photograph' : 'like figures from a 3D animated film'}, at full size and really there. Everything else is a real photograph of a real place.`
       : `The cartoon hero is ${hero || PLAIN_HERO}. ${FIGURE.replace('Show it as', 'The hero is')} The hero is the only made-up thing in the photograph, at full size and really there.`),
     shown && (drawn ? 'The flat colours of the hero are tinted by this light, with one bright edge on the side of the sun, and the hero throws a real shadow on the ground.'
       : 'The light falls on the hero too, with a bright edge on the side of the sun.'),

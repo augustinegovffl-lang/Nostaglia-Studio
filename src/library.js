@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './storage.js';
 import { mediaDir } from './shot-files.js';
+import { SORTS, waysOf } from './approval/ways.js';
 
 export const TYPES = ['character', 'vehicle', 'prop', 'place', 'style'];
 export const MAX_PICTURES = 8;
@@ -220,27 +221,43 @@ export function heroForPrompt(project) {
 }
 
 // ---------- In a video ----------
-// Copy a profile into a video, or bring the copy up to date.
+// Copy a profile into a video, or bring the copy up to date. way: how the scenes may use its pictures, see src/approval/ways.js. A new one follows what was
+// chosen for its kind of thing in this video. A copy that is brought up to date keeps its way, also when it has none because it is older than that.
 export function useProfile(project, id) {
   const { type, name, description, person, drawn, size, pictures } = needProfile(id);
   if (!pictures.length) throw fail(`Add a picture of ${name} first.`);
   fs.mkdirSync(mediaDir(project.id), { recursive: true });
   for (const file of pictures) fs.copyFileSync(path.join(profileDir(id), file), path.join(mediaDir(project.id), file));
-  const copy = { id, type, name, description, ...(person && { person }), ...(drawn && { drawn }), ...(size && { size }), pictures };
   const uses = project.uses ?? [];
+  const had = uses.find((u) => u.id === id);
+  const kind = waysOf(project)[type];
+  // Somebody real never appears as if they had been filmed, so a photo of them can't stay as it is.
+  const way = had ? had.way : !SORTS.includes(type) ? null : person && kind === 'preserve' ? 'adapt' : kind === 'create' && !description ? 'preserve' : kind;
+  const copy = { id, type, name, description, ...(person && { person }), ...(drawn && { drawn }), ...(size && { size }), pictures, ...(way && { way }), ...(had?.words && { words: had.words }) };
   project.uses = uses.some((u) => u.id === id) ? uses.map((u) => (u.id === id ? copy : u)) : [...uses, copy];
 }
 export function stopUsing(project, id) {
   project.uses = (project.uses ?? []).filter((u) => u.id !== id);
 }
 
-export const heroOf = (project) => (project.uses ?? []).find((u) => u.type === 'character') || null;
+// Whoever or whatever is made anew keeps their pictures out of the video. They are told in words instead, which stand behind the name.
+export const usesOf = (project) => (project.uses ?? []).filter((u) => u.way !== 'create');
+export const madeAnew = (project) => (project.uses ?? []).filter((u) => u.way === 'create').map((u) => ({ ...u, words: String(u.words || u.description || '').replace(/[\s.!?]*$/, '').replace(/[.!?]\s+/g, ', ') })).filter((u) => u.words);
+export const tellAnew = (project, words) => madeAnew(project).reduce((t, u) => {
+  let said = false;
+  const told = t.replace(nameIn(u.name), (name) => (said ? name : (said = true, `${name} (${u.words})`)));
+  return said || u.type !== 'place' ? told : `${told} The place is ${u.words}.`; // every scene happens there, also when it doesn't say so
+}, String(words ?? ''));
+// The words about the hero, when there is no picture to go by.
+export const peopleOf = (project) => madeAnew(project).find((u) => u.type === 'character')?.words ?? project.options.people;
+
+export const heroOf = (project) => usesOf(project).find((u) => u.type === 'character') || null;
 
 // Which profiles belong in a scene: the hero where it says HERO, everything else where its name is written.
 // With only one place, every scene happens there. A visual style counts for all of them.
 export const nameIn = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu');
 export function usedIn(project, scene) {
-  const uses = project.uses ?? [];
+  const uses = usesOf(project);
   const hero = heroOf(project);
   const places = uses.filter((u) => u.type === 'place');
   return uses.filter((u) => (u === hero && /\bHERO\b/.test(scene.visual)) || nameIn(u.name).test(scene.visual) || (places.length === 1 && u === places[0]) || u.type === 'style');

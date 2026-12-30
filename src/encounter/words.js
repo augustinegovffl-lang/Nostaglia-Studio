@@ -7,7 +7,10 @@
 //   - no other frame of the same film goes along. Tried on 2026-12-29: with a wide view as image 3, the whole small jeep out of it was painted
 //     into the big one, although the words said to take only its paint. What has to be the same in all pictures is told in the same words,
 //     and their colours are brought together afterwards, see match in grade.js.
+//   - somebody's own picture of the vehicle does go along since 2026-12-30, alone on its background. Before that the vehicle was only told in words, so it
+//     could not look like theirs. The words say what it is for, and that the outline of the car on the stage stays, because the painting is laid onto it.
 import { looksOf } from '../one-take-story.js';
+import { madeAs, staysSame } from '../approval/ways.js';
 import { heroOf } from '../library.js';
 import { NO_TEXT } from '../storyboard.js';
 
@@ -42,12 +45,13 @@ function jaw(project, me) {
 }
 // How the hero is told to the picture model. image: which picture shows him, or null.
 function heroWords(project, me, image, does) {
-  const drawn = heroOf(project)?.drawn;
+  const star = heroOf(project);
   const said = looks(project);
   return [
     `The figure in image 1 is only a placeholder. In its place, on the same spot, just as large, in the same pose and turned the same way, is ${image ? `the character from image ${image}` : me.who}${said ? `: ${said}` : ''}.`,
     jaw(project, me),
-    drawn ? `${capital(me.he)} stays a hand-drawn figure in a real place.`
+    image && staysSame(star) ? `${capital(me.he)} is ${star.drawn ? 'a hand-drawn figure, ' : ''}made in exactly the same style as in image ${image}: the same lines, the same surfaces and the same colours, and ${me.he} stands in the evening light around ${me.him}.`
+      : star?.drawn ? `${capital(me.he)} stays a hand-drawn figure in a real place.`
       : `${capital(me.he)} is a three-dimensional figure as in a big animation film, with real cloth, real skin and real hair and no drawn outlines, and ${me.he} belongs into the real evening light around ${me.him}.`,
     does,
   ].filter(Boolean).join(' ');
@@ -77,6 +81,8 @@ const carWords = (me) => {
 };
 // Fenders that nobody names become dark, rusty pipes, and a bonnet whose colour nobody names gets that of the sky above it.
 const paintOf = (me) => `The ${me.kind}'s doors, bonnet and round fenders all have the same smooth, clean ${me.colour ? `${me.colour} ` : ''}paint.`;
+// Somebody's own picture of it, as image n. What it says about paint and parts, the words don't say as well.
+const theirCar = (me, n, same) => `Image ${n} shows the ${me.kind} that stands there. The ${me.kind} in image 1 becomes exactly this one: the same colours in the same places, the same lamps, wheels, windows and other parts, ${same ? `made in exactly the same style as in image ${n}, with the same lines and the same surfaces` : 'as a real one of metal, glass and rubber'}. It keeps the outline, the spot, the size and the direction that it has in image 1. Leave out the background of image ${n}.`;
 // Not a word about glass, or it becomes a white, frosted board. The stage leaves the pane out as well, see draw in encounter.js.
 const WINDSCREEN = 'Through the windscreen one sees the same grass as beside it.';
 
@@ -84,6 +90,9 @@ const WINDSCREEN = 'Through the windscreen one sees the same grass as beside it.
 // Whether the person's own clean picture of the hero goes along as image 2. In the other two he is tiny or not there at all.
 const SHOWS_HIM = ['know', 'ask', 'see'];
 export const wantsHero = (id) => SHOWS_HIM.includes(id);
+// The same for their picture of the vehicle, which is in view in all of them but one.
+const SHOWS_CAR = ['know', 'ask', 'see', 'walk'];
+export const wantsCar = (id) => SHOWS_CAR.includes(id);
 
 // What somebody wants to be different, or null when it has nothing to do with this picture. A wish about him would paint him into a look at
 // the ground, and so would one about the sky.
@@ -99,19 +108,21 @@ export function wishFor(id, note, name = null) {
   return !where || where.includes(id) ? wish : null;
 }
 
-// shown: there is a picture of the hero, as image 2. note: what somebody wants to be different.
-export function paintWords(project, me, id, { shown = false, note = '' } = {}) {
+// shown: there is a picture of the hero, as image 2. theirs: a picture of the vehicle goes along too, after that one: { same }, whether it stays as it is there.
+// note: what somebody wants to be different, wherever it belongs. wish: the same for this very picture.
+export function paintWords(project, me, id, { shown = false, theirs = null, note = '', wish: own = '' } = {}) {
   const hero = shown && wantsHero(id) ? 2 : null;
   const car = carWords(me);
+  const paint = theirs && wantsCar(id) ? theirCar(me, hero ? 3 : 2, theirs.same) : paintOf(me);
   const drop = hero ? `Leave out the background of image ${hero}.` : null;
-  const wish = asSentence(wishFor(id, note, me.name));
+  const wish = asSentence(own || wishFor(id, note, me.name));
   const one = `There is one character and one ${me.kind} in the picture.`;
   const words = {
-    know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.${trousers(me)}`), paintOf(me), LAND, EVENING, one, wish, drop, CLEAN],
-    ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door. ${capital(me.his)} head is lowered and ${me.his} tired, sad eyes look down at the steering wheel. ${capital(me.he)} hasn't noticed anybody yet.`), paintOf(me),
+    know: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door, both hands on the steering wheel, and looks straight into the camera. ${capital(me.he)} has just recognized an old friend: ${me.his} eyebrows are raised, ${me.his} eyes are wide and shine, and a small, moved smile begins.${trousers(me)}`), paint, LAND, EVENING, one, wish, drop, CLEAN],
+    ask: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits in ${car}, behind its closed door. ${capital(me.his)} head is lowered and ${me.his} tired, sad eyes look down at the steering wheel. ${capital(me.he)} hasn't noticed anybody yet.`), paint,
       `In front, at the bottom right, the viewer's own right hand comes up, half open, as if to ask something: ${HAND}, each finger as in image 1, with the cuff of a dark olive canvas jacket.`, LAND, EVENING, `There is one character, one ${me.kind} and one hand of the viewer in the picture.`, wish, drop, CLEAN],
-    see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paintOf(me), `${WINDSCREEN} A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
-    walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${SWINGING}. Further away stands ${car}.`, paintOf(me),
+    see: () => [LAYOUT, heroWords(project, me, hero, `${capital(me.he)} sits at the wheel and looks down at the dashboard. The car is ${car}, and it stands on a dirt road.`), paint, `${WINDSCREEN} A narrow footpath of dry earth leads through the grass to the ${me.kind}.`, LAND, EVENING, one, wish, drop, CLEAN],
+    walk: () => [LAYOUT, `Somebody walks along a narrow footpath toward ${an(me.kind)}. The path is real, dry, trodden earth with small stones between real, dry evening grass, every blade sharp. At the bottom left the walker's own left hand swings into the picture: ${SWINGING}. Further away stands ${car}.`, paint,
       `${capital(fromAfar(project, me))} sits in it at the wheel, seen from the side exactly as in image 1, with ${me.his} head bowed.`, EVENING, one, wish, CLEAN],
     glance: () => [LAYOUT, `Somebody walks and looks down at his own feet. The narrow footpath is real, dry, trodden earth with small stones, and beside it stands real, dry evening grass, every blade sharp. At the left edge the walker's own left hand swings forward: ${SWINGING}. At the bottom the walker's own right leg in blue jeans with a real dark canvas shoe with white laces and a white rubber toe steps on the path, and at the bottom left the knee of the other leg, in the same blue jeans, just comes into view. The picture shows only the ground.`, LOW_SUN, wish, CLEAN],
   };
@@ -124,10 +135,10 @@ export function paintWords(project, me, id, { shown = false, note = '' } = {}) {
 // for the one that reads how far away everything is.
 export function filmWords(project, me, piece, { way = 'real', note = '' } = {}) {
   const said = looks(project);
-  const drawn = heroOf(project)?.drawn;
+  const kind = { drawn: 'a hand-drawn', flat: 'a hand-drawn', same: 'an', real: 'a three-dimensional' }[madeAs(heroOf(project))];
   const first = piece.from === 0;
   const begin = way === 'real' ? '3DREAL. Make it photorealistic. ' : '';
-  const him = `${capital(me.who)} is ${drawn ? 'a hand-drawn' : 'a three-dimensional'} animation film character${said ? `: ${said}` : ''}. ${jaw(project, me) ?? ''}`.trim();
+  const him = `${capital(me.who)} is ${kind} animation film character${said ? `: ${said}` : ''}. ${jaw(project, me) ?? ''}`.trim();
   const car = carWords(me);
   return begin + [
     'A single continuous first-person shot through the eyes of somebody who walks through open hills in the last, deep red light of the evening.',

@@ -14,7 +14,7 @@ import { canPerform } from './elevenlabs.js';
 import { saidKey } from './takes.js';
 import { heightOf } from './voice.js';
 import { isEleven, voiceNow } from './voices.js';
-import { usedIn } from './library.js';
+import { madeAnew, peopleOf, usedIn } from './library.js';
 import { movesInTheEdit } from './production/camera.js';
 import { isScenes } from './direct.js';
 import { spoken } from '../public/scene-words.js';
@@ -68,7 +68,8 @@ function usualKey(project, scene) {
   const before = shotBefore(project, scene);
   // In gaming nostalgia, every scene has a picture of its own: what the film looks like when it gets there.
   if (project.options.kind === 'nostalgia') {
-    const key = pictureKey(scene, project.options, null, usedIn(project, scene), before && placeOf(project, takeHead(project, scene)));
+    const anew = madeAnew(project).map(({ name, words, way }) => ({ name, description: words, way, pictures: [] }));
+    const key = pictureKey(scene, { ...project.options, people: peopleOf(project) }, null, [...usedIn(project, scene), ...anew], before && placeOf(project, takeHead(project, scene)));
     return project.masters || project.round ? fingerprint(key, project.masters, project.round) : key;
   }
   if (before) return fingerprint('last frame', currentClip(project, before)?.file);

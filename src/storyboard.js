@@ -445,7 +445,7 @@ export const pictureKey = (scene, o, star, uses = [], place = null) => fingerpri
   ...(o.year ? [o.year] : []), // pictures from before years existed stay valid
   ...(o.style ? [{ style: o.style }] : []),
   ...(o.firstPerson && scene.plan?.sleeve ? [{ sleeve: scene.plan.sleeve }] : []),
-  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(place ? [{ place }] : [])] : []),
+  ...(o.kind === 'nostalgia' ? [o.light, uses.map((u) => [u.name, u.description, u.person, !!u.drawn, u.size, u.pictures, ...(u.way ? [u.way] : [])]), ...(carriesCan(scene.visual) ? ['full-size can'] : []), ...(place ? [{ place }] : [])] : []),
 );
 // next: the picture that the clip ends on, in one long take.
 export const clipKey = (scene, o, pictureFile, next) => fingerprint(pictureFile, ...(next ? [{ next }] : []), scene.motion, scene.durationSec, o.quality, o.firstPerson, ...(o.camera ? [o.camera] : []), ...(isScenes(o) ? [directKey(scene)] : []), ...(scene.guide ? [scene.guide] : []));

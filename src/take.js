@@ -6,7 +6,7 @@ import path from 'node:path';
 import { countPeople } from './clip-check.js';
 import { newSeed, PICTURE, REFERENCES } from './comfy.js';
 import { holdCan, layCanOver, layOver, plainCanvas, viewOf } from './film.js';
-import { heroOf, nameIn, usedIn } from './library.js';
+import { heroOf, tellAnew, madeAnew, nameIn, peopleOf, usedIn, usesOf } from './library.js';
 import { lookAtPicture } from './look.js';
 import { mediaDir } from './shot-files.js';
 import { CAN, carriesCan, heroAlonePrompt, heroOnly, heroPicturePrompt, noHeroPrompt, placeOnly, realCanPrompt } from './nostalgia.js';
@@ -15,6 +15,7 @@ import { cutHeld, cutOut, difference, hasCan, keepPlace, matchLight, matchMood, 
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { TRIES } from './tries.js'; // how often a can is painted until one can be cut out
 import { wayOf } from './ways.js';
+import { staysSame } from './approval/ways.js';
 
 export const SECOND = 'There may be a second character in this picture. If so, press "Try a different picture".';
 const warn = (text) => ({ level: 'warn', text });
@@ -27,7 +28,7 @@ export function seedFor(project, scene, n = 0) {
 }
 
 const sheetOf = (refs, uses, project) => [...new Set(refs.map((r) => r.image))].map((n) => {
-  const shows = refs.filter((r) => r.image === n).map((r) => { const u = uses.find((x) => x.id === r.id); return { type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, size: u.size, hero: u === heroOf(project), views: 1 }; });
+  const shows = refs.filter((r) => r.image === n).map((r) => { const u = uses.find((x) => x.id === r.id); return { type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, way: u.way, size: u.size, hero: u === heroOf(project), views: 1 }; });
   return { kind: shows[0].type === 'character' ? 'characters' : 'things', shows };
 });
 // One picture of everything in a scene that isn't part of a take, or in a place: characters first, then things, the look last.
@@ -46,24 +47,24 @@ export async function planPart(project, part, limit) {
   const from = (list) => placeRefs(list.filter((r) => r.file).map((r) => ({ by: 'you', ...r })), limit);
   if (part.kind === 'hero') {
     const refs = from([masters.hero && { role: 'master', name: 'The picture you chose', file: masters.hero, by: 'app' }, ...(star && !(masters.hero && star.person) ? star.pictures : []).map((file) => ({ role: 'character', name: star.name, file }))].filter(Boolean).slice(0, 4));
-    return [{ says: 'Making the character', refs, prompt: mine || heroAlonePrompt({ star, refs, people: options.people, noText: NO_TEXT }) }];
+    return [{ says: 'Making the character', refs, prompt: mine || heroAlonePrompt({ star, refs, people: peopleOf(project), noText: NO_TEXT }) }];
   }
   if (part.kind === 'hand') {
     const can = canOf(project);
     const own = await canAlone(project);
     const refs = placeRefs([own ? { role: 'thing', name: `Your ${can.name}, cut out and put into a drawn hand`, file: own.file, by: 'you' } : { role: 'guide', name: 'A drawing by the app, for the size and the grip', file: null, by: 'app' }], limit);
-    return [{ says: 'Making the can in your hand', refs, prompt: mine || realCanPrompt({ light: options.light, about: can?.description, own: !!own, noText: NO_TEXT }) }];
+    return [{ says: 'Making the can in your hand', refs, prompt: mine || realCanPrompt({ light: options.light, about: can?.description ?? madeAnew(project).find((u) => u.type === 'prop' && CAN.test(u.name))?.words, own: !!own, same: staysSame(can), noText: NO_TEXT }) }];
   }
   const { head } = part;
   const vehicle = placeUses(project, head).find((u) => u.type === 'vehicle');
   const clear = (file, by, name) => {
     const refs = from([{ role: 'place', name, file: file ?? 'later', by }, vehicle && { role: 'thing', name: vehicle.name, file: vehicle.pictures[0] }].filter(Boolean));
-    return { says: 'Clearing the place', clears: true, refs, prompt: mine || [noHeroPrompt(''), vehicle && `Image 2 shows the ${vehicle.name.toLowerCase()}. The vehicle in image 1 is exactly this one, with the same shape and colours, in the same spot, whole and empty.`, NO_TEXT].filter(Boolean).join(' ') };
+    return { says: 'Clearing the place', clears: true, refs, prompt: mine || [noHeroPrompt(''), vehicle && `Image 2 shows the ${vehicle.name.toLowerCase()}. The vehicle in image 1 is exactly this one, with the same shape and colours, in the same spot, whole and empty${staysSame(vehicle) ? ', made in exactly the same style as in image 2: the same lines and the same surfaces' : ''}.`, NO_TEXT].filter(Boolean).join(' ') };
   };
   if (masters.place) return /^master-place-bare-/.test(masters.place) ? [] : [clear(masters.place, 'app', 'The picture you chose')];
   const words = placeOnly(head.visual, uses);
   const { refs, sheets } = ownRefs(project, words ? placeUses(project, head) : [...usedIn(project, head)].filter((u) => !CAN.test(u.name)), limit);
-  const prompt = heroPicturePrompt({ visual: words || heroOnly(head.visual), hero: options.people, light: options.light, sheets, nameIn, noText: NO_TEXT });
+  const prompt = heroPicturePrompt({ visual: tellAnew(project, words || heroOnly(head.visual)), hero: peopleOf(project), light: options.light, sheets, nameIn, noText: NO_TEXT });
   const first = { says: 'Making the place', refs: refs.map((r) => ({ ...r, by: 'you', name: uses.find((u) => u.id === r.id).name })), prompt: words && mine ? mine : prompt };
   return words ? [first] : [first, clear(null, 'app', 'The picture before')];
 }
@@ -192,7 +193,7 @@ export async function takePicture({ project, scene, file, paint, limit, hand, tr
   let bare = plan.place.file;
   const checks = [];
   if (plan.closer) {
-    const vehicle = project.uses.find((u) => u.type === 'vehicle' && nameIn(u.name).test(scene.visual)).name.toLowerCase();
+    const vehicle = usesOf(project).find((u) => u.type === 'vehicle' && nameIn(u.name).test(scene.visual)).name.toLowerCase();
     const near = await closerPlace(project, bare, vehicle, paint);
     if (near) bare = near;
     else {

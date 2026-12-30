@@ -2,6 +2,7 @@
 // viewer moves. Only wording and timing live here; src/scene-maker.js chooses the pictures and src/runs.js does the work.
 import { BODIES, CAMERAS, cleanDirect, EYES, FACES, HANDS, PLAIN, reactionAt, STARTS, STRENGTHS, SWAYS, voiceAt } from '../public/scene-words.js';
 import { needMotion } from './motions.js';
+import { madeAs, staysSame } from './approval/ways.js';
 
 export { cleanDirect };
 export const isScenes = (options) => options.kind === 'scenes';
@@ -27,6 +28,8 @@ const capital = (t) => t[0].toUpperCase() + t.slice(1);
 const sentence = (t) => (t && !/[.!?]$/.test(t.trim()) ? `${t.trim()}.` : t?.trim());
 const FIGURE = 'It is a three-dimensional figure with real cloth, hair and skin or fur, and soft natural shading.';
 const DRAWN = 'It is a flat, hand-drawn cartoon with ink outlines and flat colours.';
+// Whoever stays as they are, see madeAs in src/approval/ways.js: the model hears in which picture their look is, and nothing about 3D or real cloth.
+const AS_THERE = (where) => `made in exactly the same style as in ${where}: the same lines, the same surfaces and the same colours`;
 const POV = 'First-person view at eye level, seen through the eyes of somebody who stands right there.';
 
 // Names are swapped for "the character", because picture models like to paint names as writing.
@@ -48,20 +51,21 @@ export function aboutSheet({ image, cast }) {
     const where = all === c.views ? `image ${image}` : c.views > 1 ? `the ${TILES[c.views].replace(' views', '')} pictures from the ${tile ? `${NTH[tile]} one on` : 'left'} in image ${image}` : `the ${NTH[tile]} picture from the left in image ${image}`;
     tile += c.views;
     const more = c.description ? ` (${c.description})` : '';
-    if (c.type !== 'character') return `${capital(where)} shows the ${c.name.toLowerCase()}${more}. Keep its shape, parts and colours, as a real, solid object${c.size ? `, life-sized, ${c.size}` : ' in its real size'}.`;
+    if (c.type !== 'character') return `${capital(where)} shows the ${c.name.toLowerCase()}${more}. Keep its shape, parts and colours, ${staysSame(c) ? `${AS_THERE(where)}${c.size ? '' : ','}` : 'as a real, solid object'}${c.size ? `, life-sized, ${c.size}` : ' in its real size'}.`;
     const who = i ? `the ${NTH[i]} character` : 'the character';
     const shows = `${capital(where)} ${all > 1 && c.views > 1 ? 'show' : 'shows'} ${who}${c.views > 1 ? `, the same one in ${TILES[c.views]}` : ''}${more}.`;
     const kept = c.person ? 'Turn this person into a clearly made-up character with simple, exaggerated shapes, and keep the hairstyle, colours and clothes.'
       : 'Keep this character exactly: the same face, head shape, body proportions, clothes, markings and colours.';
-    return `${shows} ${kept} ${c.drawn ? DRAWN : FIGURE}`;
+    return `${shows} ${kept} ${{ same: `It is ${AS_THERE(where)}.`, flat: `It is ${AS_THERE(where)}. ${DRAWN}`, drawn: DRAWN, real: FIGURE }[madeAs(c)]}`;
   }).join(' ');
 }
 
 // base: the number of the person's own picture. sheet: see above. place: { image, saved } shows the place, from the library or an earlier scene.
-export function scenePicturePrompt({ scene, options, look, base, sheet, place, style, says, noText }) {
+// place.same: it stays as it is in their picture. anew: the words for a character that is made without any picture.
+export function scenePicturePrompt({ scene, options, look, base, sheet, place, style, says, anew = '', noText }) {
   const d = scene.direct;
   const characters = sheet?.cast.filter((c) => c.type === 'character') ?? [];
-  const acting = d.who === 'nobody' ? '' : posing(d);
+  const acting = d.who === 'nobody' ? '' : `${anew ? `The character is ${anew}. ` : ''}${posing(d)}`;
   const hands = says(HANDS[d.hands].picture);
   if (base) {
     return [
@@ -76,7 +80,7 @@ export function scenePicturePrompt({ scene, options, look, base, sheet, place, s
     !d.elsewhere && options.place && `The place: ${sentence(says(options.place))}`,
     options.lighting && `The light: ${sentence(options.lighting)} It falls on everything in the same way, with natural shadows.`,
     sheet && `${aboutSheet(sheet)} Leave the backgrounds of image ${sheet.image} out.`,
-    place && (place.saved ? `Image ${place.image} shows the place. Use its shapes, buildings and ground.`
+    place && (place.saved ? `Image ${place.image} shows the place. ${place.same ? `The place in the new picture is exactly this one: the same shapes, buildings, ground and things in the same places, ${AS_THERE(`image ${place.image}`)}.` : 'Use its shapes, buildings and ground.'}`
       : `Image ${place.image} shows the same place a moment earlier. Use its surroundings, light and colours, seen from a new camera position${characters.length ? '' : ', and leave out everybody in it'}.`),
     style && `Image ${style.image} shows only the look: take the light, the colours and the mood from it, and none of the things or people in it.`,
     (sheet || place || style) && 'Create one completely new picture.',

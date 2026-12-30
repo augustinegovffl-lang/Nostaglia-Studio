@@ -20,8 +20,19 @@ export const comesFromFile = (asset) => !!asset.file && asset.way !== 'create';
 // What they chose, or what happens without a word from them. Null: nothing happens before they have chosen.
 export const wayNow = (asset) => asset.way ?? (!asset.file ? 'create' : asset.person ? null : 'preserve');
 
+// ---------- Somebody or something from the library, in one video ----------
+// u: the copy in project.uses, see useProfile in library.js. Before there were three ways, everybody without the tick "stays a flat drawing" became a
+// three-dimensional figure, and every thing a real one. Videos from then stay as they are, and this says what happens in them: they are adapted.
+export const wayOfUse = (u) => u.way ?? (u.person || (u.type === 'character' ? !u.drawn : u.type !== 'style') ? 'adapt' : 'preserve');
+// How they are made in a picture: 'same', exactly as in their own picture, 'flat', the same for a drawing with ink outlines, 'drawn', turned into such a
+// drawing, or 'real', a three-dimensional figure, or a thing that is really there.
+export const madeAs = (u) => (u?.way === 'preserve' && !u.person ? (u.drawn ? 'flat' : 'same') : u?.drawn ? 'drawn' : 'real');
+export const staysSame = (u) => ['same', 'flat'].includes(madeAs(u));
+
 // ---------- For a whole video ----------
-export const waysOf = (project) => Object.fromEntries(SORTS.map((s) => [s, project.approval?.ways?.[s] ?? 'preserve']));
+// Cinematic Gaming Nostalgia is about drawn characters in a real place, so there only the land is taken from a picture of a place, until they want it otherwise.
+const usual = (project, sort) => (sort === 'place' && project.options?.kind === 'nostalgia' ? 'adapt' : 'preserve');
+export const waysOf = (project) => Object.fromEntries(SORTS.map((s) => [s, project.approval?.ways?.[s] ?? usual(project, s)]));
 // A new picture follows what was chosen for its kind. Whether somebody real is in it, only a person can say.
 export function followWays(project, asset) {
   const way = project.approval?.ways?.[sortOf(asset)];

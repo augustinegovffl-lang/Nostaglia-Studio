@@ -47,7 +47,7 @@ import { directionOf, hasPreview, isSilent, planShots, writerBrief } from './mod
 import { JOBS, shapeFor } from './production/direction.js';
 import { COMPARED, wayOf } from './ways.js';
 import { FILM, fitPicture, joinFilm, lastFrame, probe, referenceSheet, skyOf } from './film.js';
-import { heroOf, nameIn, usedIn } from './library.js';
+import { heroOf, nameIn, peopleOf, tellAnew, usedIn, usesOf } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight as tidyScenes, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
 import { countPeople } from './clip-check.js';
@@ -59,6 +59,7 @@ import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, 
 import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
 import { asksBefore } from './approval/index.js';
+import { isMeeting } from './approval/moments.js';
 import { askAgain, currentLook, drawLook, hasYes, keepLook } from './approval/look.js';
 import { isPainted, pausesFor, STAR, stayOut } from './approval/painted.js';
 import { asksAfter, orderDone, orders, starNeedsWay } from './approval/redraw.js';
@@ -437,14 +438,17 @@ async function redo(run) {
   run.redoes = true;
   for (;;) {
     letBy(run);
-    const project = change(run, (p) => { for (const o of [...orders(p)]) if (o.scene ? !p.scenes.some((s) => s.id === o.scene) : o.asset && !p.assets?.some((a) => a.id === o.asset)) orderDone(p, o); });
+    const project = change(run, (p) => { for (const o of [...orders(p)]) if (o.scene ? !p.scenes.some((s) => s.id === o.scene) : o.moment ? !isMeeting(p) : o.asset && !p.assets?.some((a) => a.id === o.asset)) orderDone(p, o); });
     const [next] = orders(project);
     run.total = run.done + orders(project).length;
     if (!next) return;
     const { note = '' } = next;
     if (next.star) await makeStar(run, note);
     else if (next.asset) await redrawCharacter(run, needAsset(project, next.asset), { wish: note, anew: true });
-    else {
+    else if (next.moment) {
+      Object.assign(run, { kind: 'meeting', sceneId: `again-${next.moment}` });
+      try { await meet(run); } finally { Object.assign(run, { kind: 'redo', sceneId: null }); }
+    } else {
       const scene = project.scenes.find((s) => s.id === next.scene);
       if (note) corrected(project, scene.id, { files: filesNow(project, scene), field: 'visual', wish: note });
       Object.assign(run, { kind: 'picture', sceneId: scene.id, instruction: note });
@@ -725,7 +729,7 @@ async function changeShot(run) {
 const plainWords = (t) => t.toLowerCase().replace(/\b(gas|gasoline|petrol|jerry)\b/g, 'fuel');
 function namedIn(project, wish) {
   const words = plainWords(wish);
-  return (project.uses ?? []).find((u) => !['place', 'style'].includes(u.type) && !u.person && (nameIn(u.name).test(wish) || plainWords(u.name).split(/\s+/).some((w) => w.length > 3 && words.includes(w))));
+  return usesOf(project).find((u) => !['place', 'style'].includes(u.type) && !u.person && (nameIn(u.name).test(wish) || plainWords(u.name).split(/\s+/).some((w) => w.length > 3 && words.includes(w))));
 }
 
 // One scene of the scene editor or of one long take, with every scene before it that it carries on from.
@@ -1234,7 +1238,7 @@ async function referencesFor(project, i, scene, limit) {
   if (scene.refs) used = used.filter((u) => u.type === 'scene' || u.pictures.some((f) => scene.refs.includes(f)));
   const sheets = [];
   const files = [];
-  const about = (u, views, more) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views, ...more });
+  const about = (u, views, more) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, way: u.way, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views, ...more });
   if (limit > 2) {
     // Every picture on its own, at its full size: one of each first, then more sides of the first character.
     const sort = (u) => ['character', 'vehicle', 'prop', 'place', 'scene', 'style'].indexOf(u.type);
@@ -1272,11 +1276,14 @@ async function referencesFor(project, i, scene, limit) {
   return { files, sheets };
 }
 
+// The scene and the settings, with the words for whoever and whatever of the library is made anew, see tellAnew in library.js.
+const toldAnew = (project, scene) => (project.options.kind === 'nostalgia' ? [{ ...scene, visual: tellAnew(project, scene.visual) }, { ...project.options, people: peopleOf(project) }] : [scene, project.options]);
 // What a scene that isn't part of a take would send, for the page: see src/plan.js.
 export async function planAlone(project, scene, limit) {
   const visual = inTwoSteps(project, scene) ? withoutCan(scene.visual) : scene.visual;
   const { files, sheets } = await referencesFor(project, project.scenes.indexOf(scene), { ...scene, visual }, limit);
-  return { files, prompt: scene.prompt || picturePrompt({ ...scene, visual }, project.options, files.length > 0, sheets), written: picturePrompt({ ...scene, visual }, project.options, files.length > 0, sheets) };
+  const written = picturePrompt(...toldAnew(project, { ...scene, visual }), files.length > 0, sheets);
+  return { files, prompt: scene.prompt || written, written };
 }
 
 // Everything needed to make a picture or clip again: what the model was told, its settings and the seed. It stays with the
@@ -1451,7 +1458,7 @@ export async function pictureJob(project, scene, limit, now = currentPicture) {
     return { prompt: picturePrompt(scene, options, added.says), from, gets: added.refs.map(({ name, sort, asset, near, file }) => ({ name, sort, asset, near, of: [file] })), ...stayOut(project, added.left, limit) };
   }
   const { files, sheets } = await referencesFor(project, i, scene, limit);
-  return { prompt: scene.prompt || picturePrompt(scene, options, files.length > 0, sheets), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files, gets: files.map(() => whose), ...(options.kind === 'nostalgia' ? { left: [] } : stayOut(project, [], limit)) };
+  return { prompt: scene.prompt || picturePrompt(...toldAnew(project, scene), files.length > 0, sheets), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files, gets: files.map(() => whose), ...(options.kind === 'nostalgia' ? { left: [] } : stayOut(project, [], limit)) };
 }
 
 // touch: { order, file } when only one thing in that picture is wrong, see oneThing in writer.js, or { same, note, file } when somebody in it
@@ -1877,12 +1884,13 @@ async function meet(run) {
   if (step === 'paint' || step.startsWith('again-')) {
     const again = step.startsWith('again-') ? step.slice(6) : null;
     let painted = 0;
-    await paintMeeting({ ...tools, again, paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
+    await paintMeeting({ ...tools, again, limit: () => engineLimit(run), paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
       // After the last one they are laid onto the 3D stage, which is a step of its own.
       next: (left, id) => { Object.assign(run, { part: 0, done: painted, total: painted + left + 1, workingOn: id && { sceneId: id, what: 'picture' }, secondsLeft: null }); painted += 1; if (id) estimatePictures(run, left); } });
     return;
   }
   if (step === 'film') {
+    if (waits(run, 'filmed')) pause(run);
     const many = look().meeting.way === 'stage' ? 0 : piecesOf(SECONDS_8).length; // that one is without the video model
     run.total = many + 1;
     await filmMeeting({ ...tools,

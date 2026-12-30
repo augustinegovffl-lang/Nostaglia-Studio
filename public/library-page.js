@@ -1,5 +1,6 @@
 // The panel with characters, vehicles, environments, objects and visual styles that can be used in any video.
 import { el } from './dom.js';
+import { wayOfUsed } from './ways-page.js';
 
 const TYPES = {
   character: ['Characters', 'Add a character', 'Everyone keeps the same face, shape, clothes and cartoon style in every scene. The first one you use is the hero.'],
@@ -18,7 +19,8 @@ const COUNTED = (n) => (n === 1 ? '1 picture' : `${n} pictures`);
 //   used()           the profiles in the video: ids, or the video's own copies of them
 //   use(id, on)      puts a profile in the video, brings its copy up to date, or takes it out. Works before the video exists.
 //   safely(fn)       shows what went wrong
-export function libraryPanel(box, { api, used, use, safely }) {
+//   setWay(id, what) how the pictures of one of them are used in the open video: { way, words }. Without it, or before there is a video, nobody can choose
+export function libraryPanel(box, { api, used, use, safely, setWay = null }) {
   let profiles = [];
   let adding = null; // the type of profile that is being added
   const copyOf = (p) => used().find((u) => (u.id ?? u) === p.id);
@@ -107,6 +109,7 @@ export function libraryPanel(box, { api, used, use, safely }) {
         type: 'button', title: 'Crop or remove this picture', 'aria-label': `Crop or remove picture ${i + 1} of ${p.name}`,
         onclick: () => cropper(p, picture),
       }, [el('img', { src: picture.url, alt: '' })]))),
+      setWay && copyOf(p)?.how ? wayOfUsed(copyOf(p), safely(async (what) => { try { await setWay(p.id, what); } finally { draw(); } })) : null,
       isOld(p) ? el('div', { class: 'row' }, [el('button', { type: 'button', textContent: 'Use the newest version in this video', onclick: safely(async () => { await use(p.id, true); draw(); }) })]) : null,
       el('details', {}, [
         el('summary', { textContent: `Change (${COUNTED(p.pictures.length)})` }),

@@ -584,6 +584,12 @@ const library = libraryPanel($('#library'), {
     project.uses = saved.uses;
     take(saved);
   },
+  setWay: async (id, what) => {
+    await flushSave();
+    const saved = await setWay(project.id, id, what);
+    project.uses = saved.uses;
+    take(saved);
+  },
 });
 
 // One scene that is written already, to judge the look before making a story.
@@ -1285,7 +1291,11 @@ function showChecked() {
 // What the app may only go on with after somebody has seen it beside their own pictures.
 const asks = asksPanel($('#asks'), { project: () => project, api, base, safely, take, flush: () => flushSave(), refreshStatus, refresh: () => refresh() });
 // Cinematic Gaming Nostalgia shows the same in its own panel, and a scene of own files is never painted.
-const gets = getsPanel($('#gets-card'), $('#gets'), { project: () => project, api, base, isPainted: () => !!project && !['nostalgia', 'composite', 'own'].includes(project.options.kind) && !projectIs3d() && !projectIsFilm() });
+const gets = getsPanel($('#gets-card'), $('#gets'), {
+  project: () => project, api, base,
+  // The older gaming scenes show the same in a card of their own, see reference-page.js.
+  shows: () => (!project || projectIs3d() || projectIsFilm() || project.options.kind === 'own' ? null : isComposite() ? 'files' : project.options.kind !== 'nostalgia' || project.meeting?.on ? 'pictures' : null),
+});
 const meeting = meetingPanel($('#meeting'), {
   project: () => project, run: () => myRun(), fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
   spoken: () => ({ connected: !!spoken?.ready && !spoken.onlyHere }),

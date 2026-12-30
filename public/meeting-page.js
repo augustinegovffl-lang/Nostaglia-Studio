@@ -57,6 +57,7 @@ export function meetingPanel(box, { project, run, fileName, api, base, safely, t
       p.url ? el('a', { href: p.url, target: '_blank', rel: 'noopener' }, [el('img', { src: p.url, alt: `${p.title}, at second ${Math.round(p.second)}`, loading: 'lazy' })]) : el('div', { class: 'empty', textContent: painting ? 'Painting' : '' }),
       el('strong', { textContent: p.title }),
       el('span', { class: 'hint', textContent: painting && p.url ? 'Painting a new one' : `Second ${Math.round(p.second)}` }),
+      p.without ? el('span', { class: 'hint', textContent: `Your picture of ${p.without} was not used here. Paint it again to use it.` }) : null,
       p.moved ? el('span', { class: 'hint', textContent: 'The view may have moved here. Look closely.' }) : null,
       p.url && !fixed ? el('button', { type: 'button', class: 'text', textContent: 'Paint it again', disabled: !able || !p.ready, onclick: () => work(`again-${p.id}`) }) : null,
       through(p.versions, p.now, 'picture', able, (version) => send({ picture: { id: p.id, version } })),

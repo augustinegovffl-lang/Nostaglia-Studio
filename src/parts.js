@@ -8,13 +8,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REFERENCES } from './comfy.js';
 import { plainReference, referenceSheet, sizeGuide, topOf } from './film.js';
-import { heroOf, nameIn, usedIn } from './library.js';
+import { heroOf, tellAnew, madeAnew, nameIn, peopleOf, usedIn, usesOf } from './library.js';
 import { shotBefore, takeHead } from './media.js';
 import { CAN, carriesCan, emptyPrompt, hasHero, heroHoldsCan, heroOnly, placeOnly, scenePieces, sitsIn, viewFor, withoutCan } from './nostalgia.js';
 import { bringCloser, cutOut, matchLight, peel, sizeOf } from './pixels.js';
 import { mediaDir } from './shot-files.js';
 import { fingerprint, NO_TEXT } from './storyboard.js';
 import { wayOf } from './ways.js';
+import { staysSame } from './approval/ways.js';
 
 const file = (project, name) => path.join(mediaDir(project.id), name);
 const has = (project, name) => !!name && fs.existsSync(file(project, name));
@@ -35,25 +36,26 @@ export const placeName = (head) => `place-${head.id.replaceAll('-', '').slice(0,
 // Somebody real only ever appears as the made character. Without any picture, one is made too, or the hero would change.
 export const mustRedraw = (project) => { const star = heroOf(project); return !star || !!star.person; };
 export const redraws = (project) => mustRedraw(project) || project.options.redraw === true || !!project.masters?.hero;
-export const canOf = (project) => (project.uses ?? []).find((u) => u.type === 'prop' && CAN.test(u.name)) ?? null;
-export const stylesOf = (project) => (project.uses ?? []).filter((u) => u.type === 'style');
-const look = (u) => u && [u.id, u.description, !!u.person, !!u.drawn, u.size, u.pictures];
+export const canOf = (project) => usesOf(project).find((u) => u.type === 'prop' && CAN.test(u.name)) ?? null;
+export const stylesOf = (project) => usesOf(project).filter((u) => u.type === 'style');
+const look = (u) => u && [u.id, u.description, !!u.person, !!u.drawn, u.size, u.pictures, ...(u.way ? [u.way] : [])];
+const anew = (project) => { const all = madeAnew(project).map((u) => [u.name, u.words]); return all.length ? [all] : []; }; // noted only when there is somebody, so that older pictures stay
 const own = (project, name) => project.prompts?.[name.split('-')[0]] || null;
 
 // What the place is made from: the words about it, and the pictures of the land, the vehicle and the look.
 export function placeUses(project, head) {
   const words = head.visual;
-  return [...usedIn(project, head).filter((u) => u.type === 'place'), ...(project.uses ?? []).filter((u) => u.type === 'vehicle' && nameIn(u.name).test(words)), ...stylesOf(project).slice(0, 1)];
+  return [...usedIn(project, head).filter((u) => u.type === 'place'), ...usesOf(project).filter((u) => u.type === 'vehicle' && nameIn(u.name).test(words)), ...stylesOf(project).slice(0, 1)];
 }
 export function partKey(project, name, head) {
   const { masters = {}, options } = project;
   const prompt = own(project, name);
-  if (name === 'hero') return fingerprint('hero 3', masters.hero, look(heroOf(project)), heroOf(project) ? null : options.people, prompt);
-  if (name === 'hand') return fingerprint('hand 2', options.light, look(canOf(project)), prompt);
+  if (name === 'hero') return fingerprint('hero 3', masters.hero, look(heroOf(project)), heroOf(project) ? null : peopleOf(project), prompt);
+  if (name === 'hand') return fingerprint('hand 2', options.light, look(canOf(project)), prompt, ...anew(project));
   const uses = placeUses(project, head).map(look);
-  if (masters.place) return fingerprint('place 1', masters.place, uses.filter((u) => u), prompt);
+  if (masters.place) return fingerprint('place 1', masters.place, uses.filter((u) => u), prompt, ...anew(project));
   const words = placeOnly(head.visual, project.uses);
-  return fingerprint('place 1', words || heroOnly(head.visual), uses, options.light, words ? null : options.people, prompt);
+  return fingerprint('place 1', words || heroOnly(head.visual), uses, options.light, words ? null : peopleOf(project), prompt, ...anew(project));
 }
 
 // Whether the model paints the can in the viewer's hand along with the rest.
@@ -100,7 +102,7 @@ export function takeKey(project, scene) {
   const parts = neededParts(project);
   const fileOf = (name) => { const part = parts.find((p) => p.name === name); return (part && currentPart(project, part)?.file) ?? null; };
   return fingerprint('take 3', scene.visual, scene.prompt || null, scene.refs || null, usedIn(project, scene).filter((u) => u.type !== 'style').map(look),
-    fileOf(placeName(headOf(project, scene))), hasHero(scene.visual) && [redraws(project), fileOf('hero')], carriesCan(scene.visual) && fileOf('hand'), project.round ?? 0, ...(project.options.way && project.options.way !== 'plain' ? [project.options.way] : []));
+    fileOf(placeName(headOf(project, scene))), hasHero(scene.visual) && [redraws(project), fileOf('hero')], carriesCan(scene.visual) && fileOf('hand'), project.round ?? 0, ...(project.options.way && project.options.way !== 'plain' ? [project.options.way] : []), ...anew(project));
 }
 
 // ---------- What a scene is copied from ----------
@@ -237,9 +239,9 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
   const holds = shown && heroHoldsCan(words);
   const can = canOf(project);
   const camera = viewFor(words, project.scenes.indexOf(scene));
-  const named = (project.uses ?? []).filter((u) => u !== star && nameIn(u.name).test(words));
+  const named = usesOf(project).filter((u) => u !== star && nameIn(u.name).test(words));
   const wanted = [];
-  const add = (role, u, picture, more = {}) => picture && wanted.push({ role, name: u?.name ?? 'Your hero', description: u?.description, file: picture, by: 'you', ...more });
+  const add = (role, u, picture, more = {}) => picture && wanted.push({ role, name: u?.name ?? 'Your hero', description: u?.description, file: picture, by: 'you', ...(staysSame(u) && { same: true }), ...more });
   // Without its thick black edge, which the model would paint as a shell. The page says so.
   const addCan = async () => {
     const alone = whole ? await canAlone(project) : null;
@@ -278,8 +280,8 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
   if (scene.refs) {
     // Chosen by hand, one by one.
     refs = scene.refs.map((f) => {
-      const u = (project.uses ?? []).find((x) => x.pictures.includes(f) && !x.person);
-      return u && { role: u === star ? 'character' : u.type === 'character' ? 'other' : u.type === 'style' ? null : 'thing', name: u.name, description: u.description, file: f, by: 'you' };
+      const u = usesOf(project).find((x) => x.pictures.includes(f) && !x.person);
+      return u && { role: u === star ? 'character' : u.type === 'character' ? 'other' : u.type === 'style' ? null : 'thing', name: u.name, description: u.description, file: f, by: 'you', ...(staysSame(u) && { same: true }) };
     }).filter((r) => r?.role).slice(0, slots);
     if (shown && mustRedraw(project)) refs = [wanted[0], ...refs].slice(0, slots);
   }
@@ -289,7 +291,7 @@ export async function planScene(project, scene, { limit = REFERENCES, closer = t
   const left = wanted.filter((w) => !refs.some((r) => r.file === w.file)).map(({ name, file: f, spare }) => ({ name, file: f, why: scene.refs ? 'You chose others for this scene.' : spare && wanted.filter(own).length > views ? 'Several pictures of one character can turn into two characters.' : spare ? 'Another view of the same character. There is no room for more.' : 'There is no room for more pictures in this scene.' }));
   if (moved) for (const u of named.filter((x) => x.type === 'vehicle')) left.push({ name: u.name, file: u.pictures[0], why: 'It is in the approved place already. Shown twice, it is painted twice.' });
 
-  const { pieces, dropped } = scenePieces({ visual, first: head === scene, camera, refs, drawn: star?.drawn, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], whole, laid, closer: moved, oneLook: prepared, noText: NO_TEXT });
+  const { pieces, dropped } = scenePieces({ visual: tellAnew(project, visual), first: head === scene, camera, refs, star, nameIn, empty: !place?.checks?.length, uses: project.uses ?? [], whole, laid, closer: moved, oneLook: prepared, noText: NO_TEXT });
   const written = pieces.map((p) => p.text).join(' ');
   return {
     head, place, camera, refs, left, unsized: holds && !laid && !refs.some((r) => r.role === 'guide'), pieces, dropped, written, prompt: scene.prompt || written,
@@ -308,7 +310,7 @@ export async function missingFor(project) {
   const all = project.scenes.map((s) => s.visual).join(' ');
   const list = [];
   const star = heroOf(project);
-  if (hasHero(all) && !star) list.push('You have no picture of the character, so the app makes one up from words.');
+  if (hasHero(all) && !star && !madeAnew(project).some((u) => u.type === 'character')) list.push('You have no picture of the character, so the app makes one up from words.');
   if (star?.person) list.push(`${star.name} is marked as a real person, so the app redraws them as a made character. If this is a made-up character, add it again without that tick.`);
   if (THING.test(all) && !uses.some((u) => u.type === 'vehicle')) list.push('A vehicle is in the story, but you have no picture of one. It is made up.');
   if (CAN.test(all) && !canOf(project)) list.push('You have no picture of the can, so a red one drawn by the app is used.');

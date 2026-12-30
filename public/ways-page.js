@@ -38,6 +38,23 @@ export function wayOf(asset, set, { off = false } = {}) {
   ]);
 }
 
+// For somebody or something from the library, in the open video. u: { name, how, means, drawn, person, description, words }, as the video has it.
+// set({ way, words }) keeps it.
+export function wayOfUsed(u, set, { off = false } = {}) {
+  const box = el('textarea', { rows: 2, maxLength: 300, value: u.words || u.description || '', placeholder: 'For example: an old sailor with a white beard and a yellow raincoat' });
+  const words = el('div', { class: 'wish', hidden: true }, [
+    el('label', {}, [`What should be made instead of ${u.name}?`, box]),
+    el('div', { class: 'row' }, [
+      el('button', { type: 'button', class: 'primary', textContent: 'Use these words', onclick: () => { if (box.value.trim()) set({ way: 'create', words: box.value.trim() }); else box.focus(); } }),
+      el('button', { type: 'button', class: 'quiet', textContent: 'Back', onclick: () => { words.hidden = true; } }),
+    ]),
+  ]);
+  return el('div', { class: 'way-of' }, [
+    three(u.how, (way) => { if (way === 'create') { words.hidden = false; box.focus(); } else set({ way }); }, `How the pictures of ${u.name} are used in this video`, off),
+    el('p', { class: 'hint', textContent: u.means }), words,
+  ]);
+}
+
 // For whole kinds of things. ways: { character: 'preserve', ... }, set(kind, way). fresh: whether they also see whoever and wherever the app makes up for its
 // own story before a scene uses it, setFresh(on).
 export function waysTable({ ways, set, fresh, setFresh, off = false }) {

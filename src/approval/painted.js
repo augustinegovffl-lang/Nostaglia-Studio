@@ -14,12 +14,28 @@ import { mediaDir, mediaOf } from '../shot-files.js';
 import { fingerprint, isComposite, isDrawn, isFilm, isStage } from '../storyboard.js';
 import { madeOf } from '../versions.js';
 import { inMedia, orders } from './redraw.js';
-import { SORTS, sortOf, wayNow } from './ways.js';
+import { SORTS, sortOf, wayNow, wayOfUse } from './ways.js';
 
 export const STAR = 'Whoever your video is about'; // what the picture of a star is called on the page
 // Whether the picture AI paints the scenes of this video.
 export const isPainted = ({ options }) => !isComposite(options) && !isStage(options) && !isFilm(options) && options.kind !== 'own';
 const there = (project, file) => !!file && fs.existsSync(path.join(mediaDir(project.id), file));
+
+// What becomes of somebody or something from the library when it doesn't stay as it is. Null: it is told in the usual words, see DONE.
+function isMadeInto(u, options) {
+  if (wayOfUse(u) !== 'adapt') return null;
+  if (u.person) return 'There is a real person in your picture, so a made character is painted after it.';
+  if (u.type === 'place') return options.kind === 'nostalgia' ? 'Only the shapes of the land are taken from it. It is painted as real land in the light of the video.' : 'Its shapes, buildings and ground are used, in the style of the video.';
+  if (u.type !== 'character') return 'It becomes a real thing of real materials, with the shape and the colours from your picture.';
+  return u.drawn ? 'It is painted as a flat drawing with black outlines.' : 'It becomes a three-dimensional figure, as in an animated film. Choose Preserve if it should stay as it is in your picture.';
+}
+
+// For the page: the way of one of them, and what that means for it. A picture for the style has none.
+export function howUsed(project, u) {
+  if (!SORTS.includes(u.type)) return {};
+  const how = wayOfUse(u);
+  return { how, means: isMadeInto(u, project.options) ?? (how === 'preserve' ? 'Every scene copies your picture in its own style, as closely as the AI can.' : `Your picture stays out. It is made from these words: ${u.words || u.description}`) };
+}
 
 // ---------- Whose pictures a scene shows ----------
 // Everybody and everything in it that somebody brought a picture of: [{ id, sort, name, way, pictures, drawn, style }]. drawn: what the app has drawn from it,
@@ -28,7 +44,7 @@ export function broughtTo(project, scene) {
   if (!isPainted(project)) return [];
   const { options } = project;
   const list = [];
-  const use = (u, more = {}) => list.push({ id: u.id, sort: SORTS.includes(u.type) ? u.type : 'style', name: u.name, way: u.way ?? (u.person ? 'adapt' : 'preserve'), pictures: u.pictures.filter((f) => there(project, f)), drawn: null, ...(u.type === 'style' && { style: true }), ...more });
+  const use = (u, more = {}) => list.push({ id: u.id, sort: SORTS.includes(u.type) ? u.type : 'style', name: u.name, way: wayOfUse(u), says: isMadeInto(u, options), pictures: u.pictures.filter((f) => there(project, f)), drawn: null, ...(u.type === 'style' && { style: true }), ...more });
   if (isScenes(options)) {
     const base = baseOf(project, scene);
     if (base) list.push({ id: 'base', sort: 'place', name: 'Your picture', way: 'preserve', pictures: [base.crop], drawn: null });
@@ -138,7 +154,7 @@ const DONE = {
 export function pieceOf(project, b) {
   return {
     id: b.id, sort: b.sort, name: b.name, way: b.way ?? 'preserve', made: 'generated',
-    says: [b.style ? 'Only the light, the colours and the style are taken from it, nothing that can be seen in it.' : !b.way ? 'It waits for you to choose how it may be used.' : DONE[b.way]],
+    says: [b.style ? 'Only the light, the colours and the style are taken from it, nothing that can be seen in it.' : !b.way ? 'It waits for you to choose how it may be used.' : b.says ?? DONE[b.way]],
     originals: b.pictures.map((file, i) => ({ name: b.pictures.length > 1 ? `${b.name}, picture ${i + 1}` : b.name, ...inMedia(project, file) })),
     sent: [], ...(b.drawn && { drawn: { ...inMedia(project, b.drawn), says: 'Every scene copies this one.' } }),
   };

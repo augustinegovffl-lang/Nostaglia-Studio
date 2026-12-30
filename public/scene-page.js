@@ -2,6 +2,7 @@
 // words are heard. One scene is open at a time, under a strip with all of them.
 import { el, pick } from './dom.js';
 import { voiceGroups } from './mode-page.js';
+import { wayOfUsed } from './ways-page.js';
 import { BODIES, CAMERAS, EYES, FACES, guessSeconds, HANDS, LIGHTINGS, MOMENTS, PLAIN, reactionAt, readDirection, STARTS, STRENGTHS, SWAYS, voiceAt, WHENS } from './scene-words.js';
 
 const SEAN = '*narrator';
@@ -60,6 +61,13 @@ export function sceneEditor({ people, strip, box, world }, page) {
       ...uses.map((u) => el('div', { class: 'who' }, [
         el('strong', { textContent: u.name }),
         el('div', { class: 'thumbs' }, u.pictures.map((file) => el('a', { href: `/files/${project().id}/media/${file}`, target: '_blank' }, [el('img', { src: `/files/${project().id}/media/${file}`, alt: u.name })]))),
+        u.how ? wayOfUsed(u, safely(async (what) => {
+          await flush();
+          const saved = await api(`${base()}/approval/ways`, { method: 'PUT', body: { of: u.id, ...what } });
+          project().uses = saved.uses;
+          take(saved);
+          draw();
+        })) : null,
       ])),
       el('p', { class: 'hint', textContent: uses.length ? 'Every new picture is copied from these, never from an earlier scene, so everyone stays the same.' : 'Add 1 to 8 pictures of one character. Front, side, back and the face work best.' }),
       el('div', { class: 'row change' }, [name, add, input]),

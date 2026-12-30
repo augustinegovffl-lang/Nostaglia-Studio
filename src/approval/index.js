@@ -25,6 +25,7 @@ import { answerLook, currentLook, isVersion, oddIn, openLooks } from './look.js'
 import { answerLeft, answerPicture, askAboutLeft, askAboutPicture, broughtTo, isPainted, openLeft, openPictures, pieceOf } from './painted.js';
 import { leftOfFiles, piecesOfFiles } from './pieces.js';
 import { answerRedraw, inMedia, openRedraws, orders, setStarWay } from './redraw.js';
+import { askAboutMoment, answerMoment, isMeeting, momentsGet, openMoments } from './moments.js';
 import { isWay, SORTS, sortOf, WAYS, waysOf } from './ways.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -52,6 +53,7 @@ export function asksOf(project) {
   if (!isPainted(project)) return [];
   // The versions of an experiment are there to be compared, so only what is drawn from their pictures is asked about, for example in another style.
   if (isVersion(project)) return openRedraws(project);
+  if (isMeeting(project)) return openMoments(project).map((p) => askAboutMoment(project, p));
   return [...openRedraws(project), ...openLeft(project).map((l) => askAboutLeft(project, l)), ...openPictures(project).map((s) => askAboutPicture(project, s))];
 }
 // What has to be answered before a scene, or all of them, may be painted (then 'painted'), or before it is filmed ('filmed').
@@ -73,7 +75,8 @@ export function answerAsk(project, id, { answer, note = '' }) {
     answerLook(project, ask.scene, { answer, note: said });
     // What should be different in it, they change in the scene themselves.
     if (answer !== 'yes') { delete project.waiting; return { start: null, rests: true }; }
-  } else if (ask.about === 'look') answerPicture(project, scene, { answer: answer === 'no' ? 'again' : answer, note: said });
+  } else if (ask.moment) answerMoment(project, ask.moment, { answer: answer === 'no' ? 'again' : answer, note: said });
+  else if (ask.about === 'look') answerPicture(project, scene, { answer: answer === 'no' ? 'again' : answer, note: said });
   else if (ask.about === 'left') {
     answerLeft(project, scene, answer);
     if (answer !== 'yes') { delete project.waiting; return { start: null, rests: true }; }
@@ -110,17 +113,25 @@ export function chooseWays(project, { all = null, of = null, way = null, words =
     for (const [sort, w] of Object.entries(all)) { if (!SORTS.includes(sort) || !isWay(w)) throw fail('Choose Preserve, Adapt or Create.'); next[sort] = w; }
     project.approval.ways = next;
     for (const a of project.assets ?? []) if (a.file && ['character', 'place'].includes(a.kind) && next[sortOf(a)] !== had[sortOf(a)] && (!a.way || a.way === had[sortOf(a)])) { if (a.person && next[sortOf(a)] === 'preserve') delete a.way; else if (next[sortOf(a)] !== 'create' || a.description) setWay(project, a.id, next[sortOf(a)]); }
-    for (const u of project.uses ?? []) if (SORTS.includes(u.type) && next[u.type] !== had[u.type] && (!u.way || u.way === had[u.type])) wayOfUse(u, next[u.type]);
+    // Whoever may be real can't stay as they are, and nothing can be made from words when there are none.
+    for (const u of project.uses ?? []) if (SORTS.includes(u.type) && next[u.type] !== had[u.type] && [undefined, had[u.type]].includes(u.way)) { const w = u.person && next[u.type] === 'preserve' ? 'adapt' : next[u.type]; if (w !== 'create' || u.words || u.description) u.way = w; }
   }
   if (of === 'star') setStarWay(project, way, words);
   else if (of) {
     const use = project.uses?.find((u) => u.id === of);
-    if (use) { if (!isWay(way)) throw fail('Choose Preserve, Adapt or Create.'); wayOfUse(use, way); } else setWay(project, of, way, words);
+    if (use) setWayOfUse(use, way, words); else setWay(project, of, way, words);
   }
   return project;
 }
-// Without a word about it everybody from the library is preserved, and then nothing is noted, so that older pictures stay as they are.
-function wayOfUse(use, way) { if (way === 'preserve' && !use.person) delete use.way; else use.way = way; }
+// Somebody or something from the library, in this video only.
+function setWayOfUse(use, way, words) {
+  if (!isWay(way)) throw fail('Choose Preserve, Adapt or Create.');
+  if (way === 'preserve' && use.person) throw fail(`${use.name} is marked as a real person, and nobody real may look as if they had been filmed. Choose Adapt for a made character. If nobody real is in the pictures, add ${use.name} to the library again without that tick.`);
+  const said = text(words, 300);
+  if (way === 'create' && !said && !use.words && !use.description) throw fail(`Write what should be made instead of ${use.name}.`);
+  use.way = way;
+  if (said && way === 'create') use.words = said;
+}
 
 // ---------- What goes into a scene ----------
 export async function whatGoesIn(project, sceneId) {
@@ -133,7 +144,8 @@ export async function whatGoesIn(project, sceneId) {
   }
   if (!isPainted(project)) return { pieces: [], left: [], words: null, result: null, asks };
   const [clip, picture] = [currentClip(project, scene), currentPicture(project, scene)];
-  const gets = await getsFor(project, scene, await picturesAtOnce());
+  // Seen through the viewer's own eyes, the first scene is painted in five moments. The one that shows the most of theirs stands for all of them.
+  const gets = isMeeting(project) ? (await momentsGet(project, await picturesAtOnce())).find((m) => m.id === 'moment-know') : await getsFor(project, scene, await picturesAtOnce());
   const pieces = broughtTo(project, scene).map((b) => pieceOf(project, b));
   // Every picture that goes along belongs to one of them, and what the app has made for its own story is a piece of its own.
   for (const s of gets.sent) {
@@ -143,9 +155,12 @@ export async function whatGoesIn(project, sceneId) {
   return { pieces, first: gets.first, sent: gets.sent, left: gets.left, words: gets.words, result: clip ? { ...inMedia(project, clip.file), kind: 'clip' } : picture ? { ...inMedia(project, picture.file), kind: 'picture' } : null, asks };
 }
 // The same for every scene, before anything is made: { limit, scenes: [{ id, title, first, sent, left, words, done }] }. done: its picture is painted already.
+// For scenes of somebody's own files { files: true, scenes: [{ id, title, pieces, left, done }] }, because no AI gets anything there. done: they said yes to it.
 export async function whatEveryoneGets(project) {
+  if (isComposite(project.options)) return { files: true, scenes: project.scenes.map((s, i) => ({ id: s.id, title: s.title || `Scene ${i + 1}`, pieces: piecesOfFiles(project, s), left: leftOfFiles(project, s), done: !openLooks(project).includes(s) && !!currentLook(project, s) })) };
   const limit = await picturesAtOnce();
   const scenes = [];
+  if (isMeeting(project)) return { limit, scenes: await momentsGet(project, limit) };
   if (isPainted(project)) for (const [i, scene] of project.scenes.entries()) scenes.push({ id: scene.id, title: scene.title || `Scene ${i + 1}`, ...await getsFor(project, scene, limit), done: !!currentPicture(project, scene) });
   return { limit, scenes };
 }

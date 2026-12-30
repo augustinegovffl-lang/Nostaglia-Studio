@@ -81,7 +81,7 @@ test('the person\'s own pictures go into every scene, the plan says so beforehan
   assert.ok(p.scenes.every((s) => !p.shots[s.id].picture));
   const [first, hand] = jobs();
   assert.match(first.inputs.prompt, /shows the old truck.*shows only the look/);
-  assert.match(hand.inputs.prompt, /drawing of a can that hangs from a fist.*exactly its shape/);
+  assert.match(hand.inputs.prompt, /drawing of a can that hangs from a fist.*The can looks exactly as in image 1.*the same shape/);
 
   const before = await plan(id);
   assert.deepEqual(before.parts.map((x) => [x.kind, x.asks, !!x.now.url]), [['place', true, true], ['hand', true, true]]);
