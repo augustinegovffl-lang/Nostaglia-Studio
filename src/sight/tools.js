@@ -17,7 +17,7 @@ export const TOOLS = {
     },
   },
   things: {
-    name: 'Things', does: 'Looks for whatever the plan of a scene names, such as "a red fuel can"',
+    name: 'Things', does: 'Looks for whatever the plan of a scene names, such as "a red fuel can", and counts who is there when the video AI films your own characters',
     files: {
       things: { from: 'onnx-community/owlv2-base-patch16-ensemble-ONNX', version: '7516a13d8548c538079085d51907b8921e490dc8', file: 'onnx/model.onnx', bytes: 614219112, sha256: 'ca3ea10811d55cd8763058c6eaddec514bbb91cc07ab774a0db0775346aef732', by: 'OWLv2 of Google', licence: 'Apache 2.0' },
       words: { from: 'onnx-community/owlv2-base-patch16-ensemble-ONNX', version: '7516a13d8548c538079085d51907b8921e490dc8', file: 'tokenizer.json', bytes: 3642208, sha256: 'e277946093d72c7748281a6a344d6c79a5226c48954d6797dc36984aea23ac60', by: 'OWLv2 of Google', licence: 'Apache 2.0' },

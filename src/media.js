@@ -222,7 +222,7 @@ export function dropUnusedMedia(project, needed = new Set()) {
   const ids = new Set([...project.scenes.map((s) => s.id), ...needed]);
   for (const [id, m] of Object.entries(project.media || {})) {
     if (ids.has(id)) continue;
-    for (const file of [...m.pictures, ...m.clips, ...m.clips.map((v) => ({ file: v.seen?.moments })), m.recording, m.speech, m.take, m.goal, m.twin, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
+    for (const file of [...m.pictures, ...m.clips, ...m.clips.map((v) => ({ file: v.seen?.moments })), m.recording, m.speech, m.take, m.goal, m.twin, { file: m.knows?.first }, { file: m.base?.whole }, { file: m.base?.crop }].map((v) => v?.file).filter(Boolean)) {
       fs.rmSync(path.join(mediaDir(project.id), file), { force: true });
     }
     delete project.media[id];

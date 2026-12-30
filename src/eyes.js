@@ -20,7 +20,7 @@ import { currentClip, currentPicture, isStill, mediaDir } from './media.js';
 import { hasPreview } from './modes.js';
 import { inOneTake } from './one-take.js';
 import { list, sentence, wordsIn } from './production/words.js';
-import { canMeasure, readNumbers } from './sight/index.js';
+import { canMeasure, MOMENTS as AT, readNumbers } from './sight/index.js';
 import { toolsHere } from './sight/tools.js';
 import { isComposite, isStage } from './storyboard.js';
 import { FFMPEG, run } from './video.js';
@@ -29,8 +29,8 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sc
 const small = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
 
 // ---------- Who is who ----------
-// What small models put into such a list although nobody asked for it.
-const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|unseen|none|nobody|nothing)\b/i;
+// What small models put into such a list although nobody asked for it. Hands, sleeves and knees are the viewer's own, in a first-person scene.
+const NOBODY = /\b(flowers?|plants?|trees?|pots?|portraits?|paintings?|pictures?|posters?|statues?|photos?|frames?|bicycles?|cars?|vans?|jeeps?|vases?|boxes|box|packages?|hands?|arms?|sleeves?|fingers?|legs?|knees?|feet|foot|shoes?|unseen|none|nobody|nothing)\b/i;
 // Somebody on the wall: "man, dark hair, framed portrait".
 const PAINTED = /\b(portraits?|paintings?|posters?|photos?|photographs?|statues?|picture frames?)\b/i;
 const NAMES = { person: ['person', 'people'], farm: ['farm animal', 'farm animals'], wild: ['wild animal', 'wild animals'], mouse: ['mouse', 'mice'], fish: ['fish', 'fish'], fox: ['fox', 'foxes'] };
@@ -49,6 +49,8 @@ export const ASKS = {
   face: { most: 4, text: 'These are two heads from one film. Do both belong to the same character, with the same face? Answer with one word, yes or no.' },
 };
 
+const LISTED = 5; // the question asks for so many at most
+const isAnimal = ({ kind }) => kind !== null && !['person', 'robot', 'any'].includes(kind);
 // The beings of one answer: [{ kind, looks, where, size }], or null when there is no list in it. sure: what it said when it was asked for
 // each of them again.
 export function readLiving(answer, sure = {}) {
@@ -82,6 +84,27 @@ export function whoIsWrong(people, seen) {
   });
   const gone = people.filter((p) => !p.said && !there[kindIs(p)] && !there.any);
   return [...twice, ...strangers, ...(gone.length ? [{ what: 'gone', kind: list(gone.map((p) => p.name)), text: `It can't find ${list(gone.map((p) => p.name))}.` }] : [])];
+}
+
+// The same for a clip that began with a picture of somebody. Only what is different from that picture counts, because it was right: a robot that the model
+// takes for a thing, or somebody in the background of a photo, is so in both.
+//   most    how many living beings are in the clip at least, by the scene or by its words      began   how many of them can be seen in that picture
+//   stay    the names of those who were there and should still be there now                    first, seen   who it saw in the picture, and now
+export function whoIsNew({ most, began = null, stay = [] }, first, seen) {
+  if (first.length >= LISTED) return []; // there may be more than it names
+  const should = began === null ? Math.max(most, first.length) : most + Math.max(0, first.length - began);
+  const say = (n) => `${['no', 'one', 'two', 'three', 'four', 'five'][n] ?? n} living being${n === 1 ? '' : 's'}`;
+  if (seen.length > should) {
+    // Whoever has nobody of their kind in the first picture. A small animal is easily made up, and then it is another one in the next moment. A large one
+    // next to an animal is that one once more, whatever it is called this time.
+    const left = first.map((b) => b.kind);
+    const other = seen.filter((b) => { const i = left.indexOf(b.kind); if (i >= 0) left.splice(i, 1); return i < 0; }).find((b) => isAnimal(b) && (b.size === 'small' || !first.some(isAnimal)));
+    return other ? [{ what: 'stranger', kind: other.kind, where: other.where, text: `It sees somebody who is not in the scene: ${[other.who, other.looks].filter(Boolean).join(', ')}.` }]
+      : [{ what: 'twice', kind: 'any', text: `It sees ${say(seen.length)}, and there should be ${should ? say(should).replace(/ living beings?$/, '') : 'nobody'}.` }];
+  }
+  // Whom it did not notice in the first picture, it can't miss.
+  if (stay.length && first.length >= began && seen.length < stay.length) return [{ what: 'gone', kind: list(stay), text: seen.length ? `It sees ${say(seen.length)}, and ${list(stay)} should be there.` : `It can't find ${list(stay)}.` }];
+  return [];
 }
 
 // Clothes and fur in the words of the plan against the words of the model: only a thing that both name in colours far apart counts. One
@@ -139,7 +162,6 @@ export function dressedWrong(person, seen, people) {
 // ---------- Looking at the scenes of a video ----------
 // What the hints of one kind are noted as in the review, see public/review-words.js.
 export const NOTED = { twice: 'twice', stranger: 'twice', gone: 'twice', thing: 'twice', look: 'look', face: 'look', changes: 'look', feet: 'move', walk: 'move' };
-const AT = [0.15, 0.5, 0.85]; // the moments of a clip that it sees
 
 // Whether this Mac has it: the free writer, whose files hold the eyes too.
 export const canLook = () => !!writerModelDir() && fs.existsSync(pythonPath());
@@ -157,16 +179,20 @@ const onScreen = (project, { pictures = false } = {}) => (isForEyes(project) ? p
 const secondsOf = (scene, version) => version.seen?.seconds ?? scene.durationSec;
 // How a thing is called when somebody is asked about it. "Betsy" is a name that only its owner knows.
 const wordsOf = (own, name) => own[name]?.says.at(-1) ?? name;
-// The scenes that Gemma has not seen yet, and what it is asked about them: [{ scene, file, still, seconds, planned, asks, model }].
+// The scenes that Gemma has not seen yet, and what it is asked about them: [{ scene, file, still, seconds, planned, asks, model, first }].
 // planned: who and what should be there, see expected.js. model: the clean picture of a person who is there alone, whose face can be compared,
-// or all pictures that somebody gave of their own character.
+// or all pictures that somebody gave of their own character. first: the picture with which the clip began, when it is compared with that one.
 // pictures: the pictures that the scenes begin with, before anything is filmed. One picture says less than three moments of a clip: counted
 // on 24 good pictures it saw somebody too many in 4, but it found 20 of 22 wrong ones, and a new picture takes much less time than a clip.
+const beganWith = (project, version, like) => (like && [like.first ?? version.picture].find((file) => file && fs.existsSync(path.join(mediaDir(project.id), file)))) || null;
 export const unseen = (project, how) => onScreen(project, how).filter(({ version }) => !version.eyes).map(({ scene, still, version }) => {
-  const all = expectedIn(project, scene);
-  const planned = { ...all, things: all.things.filter((name) => !version.sight?.things?.[name]) }; // what was looked for by a tool is not asked again
-  const asks = [...(planned.people ? [{ id: 'living', ...ASKS.living }] : []), ...planned.things.map((t, k) => ({ id: `thing ${k}`, text: ASKS.thing.text(wordsOf(planned.own, t)), most: ASKS.thing.most }))];
-  return { scene, still, file: version.file, seconds: secondsOf(scene, version), planned, asks, model: planned.alone?.model };
+  const all = expectedIn(project, scene, { still });
+  const first = beganWith(project, version, all.like);
+  // What was looked for by a tool is not asked again.
+  const asked = all.things.map((name) => !version.sight?.things?.[name]);
+  const planned = { ...all, things: all.things.filter((_, i) => asked[i]), like: first ? { ...all.like, sees: all.like.sees?.filter((_, i) => asked[i]) } : null };
+  const asks = [...(planned.people || planned.like ? [{ id: 'living', ...ASKS.living }] : []), ...planned.things.map((t, k) => ({ id: `thing ${k}`, text: ASKS.thing.text(wordsOf(planned.own, t)), most: ASKS.thing.most }))];
+  return { scene, still, file: version.file, seconds: secondsOf(scene, version), planned, asks, model: planned.alone?.model, ...(first && { first }) };
 }).filter((s) => s.asks.length);
 // The scenes that can still be measured, as measure() in src/sight/index.js takes them, with { scene, who }. Whoever is in one of them is
 // compared with all other scenes that have the same person, so those come along (only), and what is known about them is worked out again.
@@ -175,8 +201,9 @@ export function unmeasured(project, how) {
   if (!canMeasure()) return [];
   const tools = toolsHere();
   const all = onScreen(project, how).map(({ scene, still, version }) => {
-    const { things, own, alone: one, walks } = expectedIn(project, scene);
-    return { id: scene.id, scene, file: version.file, still, seconds: secondsOf(scene, version), model: one?.model, given: one?.own === true, who: one?.name ?? null, things, own, feet: !still && walks, only: !!version.sight && tools.every((t) => version.sight.by.includes(t)) };
+    const { things, own, alone: one, walks, like } = expectedIn(project, scene, { still });
+    const first = beganWith(project, version, like); // whoever is in it is counted, and then in the clip
+    return { id: scene.id, scene, file: version.file, still, seconds: secondsOf(scene, version), model: one?.model, given: one?.own === true, who: one?.name ?? null, things, own, ...(first && { first: path.join(mediaDir(project.id), first), should: { most: like.most, began: like.began ?? null, stay: like.stay ?? [] } }), feet: !still && walks, only: !!version.sight && tools.every((t) => version.sight.by.includes(t)) };
   });
   // Where one of somebody's own things was found already, the words for it are good ones, see scripts/sight/things.py.
   const seen = (name) => Math.max(0, ...onScreen(project, how).flatMap(({ version }) => version.sight?.things?.[name] ?? []));
@@ -190,27 +217,32 @@ export const leftToSee = (project, how) => new Set([...(canLook() ? unseen(proje
 
 // What seems odd in a scene, when it says so for most of the moments: [{ what, text }]. moments: [{ living, sure, things }], its answers in
 // its own words, and more: how sure it was about each of the things. face: what it said about the face of somebody who is there alone, next to
-// the one that they should have, and faceMore: how sure it was about that.
-export function hintsFrom({ people, things, loose = false }, moments, face = '', faceMore = null) {
+// the one that they should have, and faceMore: how sure it was about that. first: the same as a moment, about the picture with which the clip began.
+export function hintsFrom({ people, things, loose = false, like = null }, moments, face = '', faceMore = null, first = null) {
   const most = (all) => { const said = all.filter((x) => x !== undefined); return (test) => said.length > 0 && said.filter(test).length > said.length / 2; };
-  const seen = moments.map((m) => (people ? readLiving(m.living ?? '', m.sure) ?? undefined : undefined));
-  const wrong = seen.map((s) => s && whoIsWrong(people, s));
+  const read = (m) => (people || like ? readLiving(m?.living ?? '', m?.sure) ?? undefined : undefined);
+  const [seen, began] = [moments.map(read), like ? read(first) : undefined];
+  const wrong = seen.map((s, k) => (like ? s && began && whoIsNew({ ...like, stay: like.stay?.[k] }, began, s) : s && whoIsWrong(people, s)));
+  // Moments in which nobody has to be there any more say nothing about who is gone, and a single one is not enough.
+  const could = (w) => { if (w.what !== 'gone' || !like) return wrong; const some = wrong.map((x, k) => (like.stay[k].length ? x : undefined)); return some.filter(Boolean).length > 1 ? some : []; };
   // Somebody it makes up is a dog here and a cat there. Somebody who is really there stays the same, or stays in the same place: a beaver is
   // easily a dog in the next moment.
-  const animal = ({ kind }) => !['person', 'robot', 'any'].includes(kind);
-  const same = (a) => (b) => a.what === b.what && (a.kind === b.kind || (a.what === 'stranger' && animal(a) && animal(b) && a.where === b.where));
+  const same = (a) => (b) => a.what === b.what && (a.kind === b.kind || (a.what === 'stranger' && isAnimal(a) && isAnimal(b) && a.where === b.where));
   // since: a clip that is still right in the first moment goes wrong while it moves, so the picture that it began with is not to blame.
-  const since = (all, test) => { const said = all.filter((x) => x !== undefined); return said.length > 1 && !test(said[0]) ? { since: 'later' } : {}; };
-  const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(wrong)((there) => there?.some(same(w)))).map((w) => ({ ...w, ...since(wrong, (there) => there?.some(same(w))) }));
+  const since = (all, test) => { if (like) return { since: 'later' }; const said = all.filter((x) => x !== undefined); return said.length > 1 && !test(said[0]) ? { since: 'later' } : {}; };
+  const hints = wrong.flatMap((all) => all ?? []).filter((w, n, all) => all.findIndex(same(w)) === n && (!loose || w.what === 'twice') && most(could(w))((there) => there?.some(same(w)))).map((w) => ({ ...w, ...since(wrong, (there) => there?.some(same(w))) }));
   if (!hints.length && people && !loose) {
     for (const person of people) {
+      if (like && (!began || dressedWrong(person, began, people))) continue; // it calls their clothes something else from the beginning
       const dressed = seen.map((s) => s && dressedWrong(person, s, people));
       if (most(dressed)((d) => d?.what === 'look')) hints.push({ ...dressed.find(Boolean), ...since(dressed, (d) => d?.what === 'look') });
     }
     if (!hints.length && saysYes('face', face, faceMore) === false) hints.push({ what: 'face', text: `It thinks that ${people[0].name} has another face here.` });
   }
   things.forEach((thing, n) => {
-    const there = moments.map((m) => saysYes('thing', m.things?.[n], m.more?.[n]));
+    const sees = like?.sees?.[n];
+    if (sees?.began && saysYes('thing', first?.things?.[n], first?.more?.[n]) === false) return; // it doesn't even find it in the picture that is right
+    const there = moments.map((m, k) => (sees && !sees.at[k] ? undefined : saysYes('thing', m.things?.[n], m.more?.[n])));
     if (most(there)((yes) => yes === false)) hints.push({ what: 'thing', text: `It can't find ${thing}.`, ...since(there, (yes) => yes === false) });
   });
   return hints;
@@ -218,14 +250,18 @@ export function hintsFrom({ people, things, loose = false }, moments, face = '',
 
 // Shows it the scenes, as unseen gives them, one after the other, and says what it thinks of each as soon as it is through with that scene.
 //   onScene(scene)          it begins with this one
-//   found(scene, file, eyes)   { at, moments, hints, more }. more: how sure it was, { things: [[of each moment]], face }, to count better limits from later
+//   found(scene, file, eyes)   { at, moments, hints, more }. more: how sure it was, { things: [[of each moment]], face }, to count better limits from later.
+//                              saw: whom it saw in the picture that a clip began with, and then in each moment, to see later how steady its counting is
+const namesIn = (moment) => (readLiving(moment?.living ?? '', moment?.sure) ?? []).map((b) => [b.size, b.who].filter(Boolean).join(' '));
 export async function lookThroughScenes(project, scenes, { onChild, check, onScene, found }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nostalgia-eyes-'));
   try {
     const looks = [];
-    for (const [n, { file, still, seconds, asks }] of scenes.entries()) {
+    const empty = () => ({ things: [], more: [] });
+    for (const [n, { file, still, seconds, asks, first }] of scenes.entries()) {
       const at = still ? [0] : AT;
-      Object.assign(scenes[n], { moments: at.map(() => ({ things: [], more: [] })), left: at.length * asks.length });
+      Object.assign(scenes[n], { moments: at.map(empty), left: (at.length + (first ? 1 : 0)) * asks.length, ...(first && { began: empty() }) });
+      if (first) looks.push({ id: `${n} first`, pictures: [path.join(mediaDir(project.id), first)], asks });
       for (const [k, share] of at.entries()) {
         check();
         const picture = path.join(dir, `${n}-${k}.png`);
@@ -249,17 +285,18 @@ export async function lookThroughScenes(project, scenes, { onChild, check, onSce
       if (look.startsWith('own ')) { if (saysYes('thing', answer, more)) knows.add(names[k]); return; }
       begins(n);
       const s = scenes[n];
+      const moment = look.endsWith(' first') ? s.began : s.moments[k];
       if (ask === 'face') Object.assign(s, { face: answer, faceMore: more });
-      else if (ask === 'living') Object.assign(s.moments[k], { living: answer, sure });
+      else if (ask === 'living') Object.assign(moment, { living: answer, sure });
       else {
-        s.moments[k].things[Number(ask.split(' ')[1])] = answer;
-        s.moments[k].more[Number(ask.split(' ')[1])] = more;
+        moment.things[Number(ask.split(' ')[1])] = answer;
+        moment.more[Number(ask.split(' ')[1])] = more;
       }
       s.left -= 1;
       if (s.left) return;
       s.planned.things.forEach((name, i) => { if (own[name] && !knows.has(name)) for (const m of s.moments) { delete m.things[i]; delete m.more[i]; } });
       found(s.scene, s.file, {
-        at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face, s.faceMore),
+        at: new Date().toISOString(), moments: s.moments.length, hints: hintsFrom(s.planned, s.moments, s.face, s.faceMore, s.began), ...(s.planned.like && { like: true, saw: [s.began, ...s.moments].map(namesIn) }),
         ...(s.planned.things.length || s.face ? { more: { things: s.planned.things.map((_, i) => s.moments.map((m) => m.more[i] ?? null)), face: s.faceMore ?? null } } : {}),
       });
     });
@@ -273,7 +310,7 @@ export async function lookThroughScenes(project, scenes, { onChild, check, onSce
 // a wheel, or somebody far away in the background, is no face to compare.
 const [SURE, GIVEN] = [0.85, 0.5];
 export async function addFaces(scenes, looks, dir) {
-  const alone = scenes.map((s, n) => ({ ...s, n, moments: looks.filter((l) => l.id.startsWith(`${n} `)).map((l) => l.pictures[0]) })).filter((s) => s.model);
+  const alone = scenes.map((s, n) => ({ ...s, n, moments: looks.filter((l) => l.id.startsWith(`${n} `) && l.id !== `${n} first`).map((l) => l.pictures[0]) })).filter((s) => s.model);
   if (!alone.length || !fs.existsSync(narratorPython())) return;
   const files = [...new Set(alone.flatMap((s) => [s.model, s.moments].flat()))];
   try {
@@ -346,13 +383,16 @@ export function wasRight(project, scene, { state, mistakes = [], old = false }) 
   const kinds = [...new Set(Object.values(NOTED))].filter((id) => (id === 'move' ? said(id) : version.eyes || said(id)));
   return { of: version.file, ...Object.fromEntries(kinds.map((id) => [id, mistakes.includes(id) ? (said(id) ? 'right' : 'missed') : said(id) ? 'false' : 'clean'])) };
 }
+const WHO = ['twice', 'stranger', 'gone', 'who'];
 // Everything that seems odd in one version of a scene, what was measured and what Gemma said: [{ what, text, since, at, by }]. by: how it was
-// measured, a name in COUNTED of src/sight/index.js, or nothing. When a tool has looked for a thing, it counts and not Gemma, because it was right more often. Of a face both
-// count: the tool goes through the whole clip, and Gemma notices smaller mistakes.
+// measured, a name in COUNTED of src/sight/index.js, or nothing. When a tool has looked for a thing, or has counted who is there, it counts and not Gemma,
+// because it was right more often. Of a face both count: the tool goes through the whole clip, and Gemma notices smaller mistakes.
 export function hintsIn(version) {
-  const measured = readNumbers(version?.sight).filter((r) => r.state === 'found').map(({ what, text, since, by, at }) => ({ what: what === 'clothes' ? 'look' : what, text, ...(since && { since }), ...(at !== null && { at }), by: by ?? what }));
+  const told = readNumbers(version?.sight);
+  const measured = told.filter((r) => r.state === 'found').map(({ what, text, since, by, at }) => ({ what: what === 'clothes' ? 'look' : what, text, ...(since && { since }), ...(at !== null && { at }), by: by ?? what }));
   const looked = Object.keys(version?.sight?.things ?? {});
-  const both = (h) => (h.what === 'thing' && looked.some((name) => h.text.includes(name))) || (['face', 'look'].includes(h.what) && measured.some((m) => m.what === h.what));
+  const counted = told.some((r) => WHO.includes(r.what) && r.state !== 'unsure');
+  const both = (h) => (h.what === 'thing' && looked.some((name) => h.text.includes(name))) || (counted && WHO.includes(h.what)) || (['face', 'look'].includes(h.what) && measured.some((m) => m.what === h.what));
   return [...(version?.eyes?.hints ?? []).filter((h) => !both(h)), ...measured];
 }
 // The same for a scene as the page shows it: null while nobody has looked at it, or [{ id: how it is noted, text, by }].
@@ -361,7 +401,7 @@ export function hintsOf(project, scene) {
   return version?.eyes || version?.sight ? hintsIn(version).map(({ what, text, by = null }) => ({ id: NOTED[what], text, by })) : null;
 }
 // Who has looked at a scene: { gemma, fine: [what was measured in it and is right, in words] }.
-const ABOUT = { face: 'the face', changes: 'the face', clothes: 'the colours of the clothes', feet: 'the feet', walk: 'the steps' };
+const ABOUT = { face: 'the face', changes: 'the face', clothes: 'the colours of the clothes', feet: 'the feet', walk: 'the steps', who: 'how many are there' };
 export function lookedAt(project, scene) {
   const { version } = shown(project, scene);
   const said = (state) => new Set(readNumbers(version?.sight).filter((r) => r.state === state).map(({ what, name }) => name ?? ABOUT[what]));

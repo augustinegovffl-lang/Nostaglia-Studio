@@ -196,6 +196,26 @@ test('what the video AI never gets right is moved from the files instead, and a 
   assert.deepEqual(other.scenes.map((s) => twinOf(other, s)), [null, null]);
 });
 
+test('somebody whom the video AI brings in is noticed next to the picture that the clip began with, and only that clip is filmed again', { skip: noBrowser }, async () => {
+  await settings({ mode: 'manual', madeUp: false });
+  const own = await ok('POST', '/api/composites', { title: 'Moss alone', uses: [{ profile: who.moss }], background: { profile: who.hill }, seconds: 8 });
+  const moss = { who: 'robot', looks: 'red shirt', where: 'middle', size: 'large' };
+  const [right, twice] = [[moss], [moss, { ...moss, who: 'man', where: 'left' }]].map((living) => ({ living, things: [] }));
+  // Two clips. In the second one somebody joins in, although its picture is right. The next time that it is filmed, nobody does.
+  tools.setEyes([right, twice], { by: { '1 first': right }, then: [[right, right]] });
+  comfy.log.length = 0;
+  const { job } = await ok('POST', `/api/projects/${own.id}/filmed`, { way: 'ai', madeUp: true });
+  const { project, report } = finished(await over(job));
+  tools.setEyes(Array(8).fill({ ...right, things: ['yes'] }));
+  assert.equal(project.scenes.length, 2);
+  const repairs = all('SELECT * FROM repairs WHERE project = ?', project.id);
+  assert.deepEqual(repairs.map((r) => [r.n, r.step, r.outcome]), [[2, 'clip', 'fixed']], JSON.stringify(repairs));
+  const [before] = all('SELECT report FROM inspections WHERE project = ? ORDER BY at', project.id).map((r) => (typeof r.report === 'string' ? JSON.parse(r.report) : r.report));
+  assert.deepEqual([before.findings.twice.state, before.findings.twice.items.map((i) => [i.n, i.text, i.since])], ['found', [[2, 'It sees two living beings, and there should be one.', 'later']]]);
+  assert.deepEqual([report.findings.twice.state, report.findings.twice.like], ['fine', true]);
+  assert.deepEqual(comfy.log.map((prompt) => Object.values(prompt).filter((n) => n.inputs.num_frames).length), [1, 1, 1], 'filmed three times, and nothing was painted');
+});
+
 test('the AI thinks up a story with somebody who has only one file, paints it after that and films it', { skip: noBrowser }, async () => {
   await settings({ mode: 'manual', madeUp: false });
   comfy.log.length = 0;

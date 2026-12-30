@@ -14,6 +14,7 @@ if (BROWSER) Object.assign(process.env, { NOSTALGIA_DRAWER: BROWSER, NOSTALGIA_D
 process.env.NOSTALGIA_SCENES = '180x320x12x1';
 process.env.NOSTALGIA_LOCAL_DIR = path.join(dir, 'local');
 const { createServer } = await import('../server.js');
+const { prepare } = await import('../src/animate/convert.js');
 const { stillAt } = await import('../src/composite/film.js');
 const { narratorPython } = await import('../src/local.js');
 const { kitDir } = await import('../src/shelf.js');
@@ -184,6 +185,7 @@ test('a video that nobody has opened finds out by itself before it is made', { s
   films.again = { place: await bring(file, 'place', 'Film again') };
   const { id, scenes: [{ id: scene }] } = await make('again');
   assert.equal(sceneOf(id).camera.of, undefined);
+  const before = getProject(id);
   assert.ok((await call('POST', `/api/projects/${id}/runs`, { kind: 'clip', sceneId: scene })).status < 300);
   const steps = new Set();
   for (let i = 0; i < 1500; i += 1) {
@@ -199,6 +201,18 @@ test('a video that nobody has opened finds out by itself before it is made', { s
   assert.equal(kept.scenes[0].composite.camera.of, film.way.key);
   const [clip] = (await call('GET', `/api/projects/${id}`)).body.media[scene].clips;
   assert.ok(clip.file && !clip.old, 'and the clip shows what the scene is now');
+  // The same for the video AI. A longer scene becomes two clips, and when the second one begins, the camera of the film has turned away already. So what
+  // is said about it must not be about a camera that stands still, only because nobody has followed the film before.
+  assert.equal(before.kit[before.scenes[0].composite.background.asset].way, undefined);
+  const told = [];
+  for (const p of [before, kept]) {
+    const [s] = p.scenes;
+    Object.assign(s, { durationSec: 8, composite: { ...s.composite, seconds: 8, things: [{ ...s.composite.things[0], loose: undefined, keys: [{ t: 0, side: 0, far: 4 }] }] } });
+    await prepare(p, { twins: false });
+    told.push(p.animate.parts.map(({ words, knows }) => [words.visual, knows.who.map((w) => w.seen)]));
+  }
+  assert.deepEqual(told[0], told[1]);
+  assert.notEqual(told[0][0][0], told[0][1][0], told[0].join(' '));
 });
 
 // ---------- Without a film ----------

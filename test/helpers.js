@@ -1,6 +1,15 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+
+// A page that is closed in the moment in which it opens a connection leaves one behind that was never used. For such a one a server that was closed
+// waits for ever, and a group of tests in which every test has passed never ends. So whatever is still open some seconds later is closed as well.
+const close = http.Server.prototype.close;
+http.Server.prototype.close = function closeAndEnd(...args) {
+  setTimeout(() => this.closeAllConnections(), 3000).unref();
+  return close.apply(this, args);
+};
 
 // Point the app at a throwaway data folder and budget config.
 export function sandbox(budget = {}) {

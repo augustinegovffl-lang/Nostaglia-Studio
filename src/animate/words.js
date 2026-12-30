@@ -8,7 +8,7 @@ import { facingAt, focal, seenAt, thingAt, toPictureFrom, highAt, widthOf } from
 import { planOf } from '../../public/composite/plan.js';
 import { eyesOf, isYou, whereOf } from '../../public/composite/you.js';
 import { cleanDirect } from '../../public/scene-words.js';
-import { stepsOf } from './steps.js';
+import { OPENS, stepsOf } from './steps.js';
 
 const ASPECT = 9 / 16;
 const WENT = 0.3; // metres: whoever goes less than that stays where they are
@@ -97,14 +97,21 @@ function deeds(kit, thing, from, to, gone = false) {
 const listed = (parts) => (parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(', ')} and then ${parts.at(-1)}`);
 
 // ---------- What the viewer does ----------
+// Since when the door of the viewer's own car is open, and when they stand beside it: [opens, stands]. Null when they don't sit in one in the beginning.
+export function leaves(plan) {
+  const { car } = plan.you ?? {};
+  if (!isYou(plan) || !car || car.out) return null;
+  return car.leaves ? [car.leaves.at + OPENS * car.leaves.seconds, car.leaves.at + car.leaves.seconds] : [Infinity, Infinity];
+}
 // plan: a cleaned scene, or what planOf() says about one in which the viewer has hands, see public/composite/you.js.
 export function cameraIn(plan, from, to) {
   const [a, b] = [eyesOf(plan, from), eyesOf(plan, to)];
   const [z, y, yaw] = [b.z - a.z, b.y - a.y, b.yaw - a.yaw];
   if (isYou(plan)) {
-    // They may turn to every side while they walk, so it counts how long they walk, and whether that is backwards.
-    const walks = plan.you.walks.map((w) => ({ back: !!w.back, long: Math.min(to, w.to) - Math.max(from, w.from) })).filter((w) => w.long > 0.5).sort((p, q) => q.long - p.long);
-    return walks.length ? (walks[0].back ? 'back' : 'walk') : Math.abs(yaw) >= 12 ? 'over' : 'stand';
+    // They may turn to every side while they walk, so it counts how long they walk, and whether that is backwards. Getting out of a car counts the same way.
+    const [opens, stood] = leaves(plan) ?? [-Infinity, -Infinity];
+    const ways = [{ is: 'out', from: opens, to: stood }, ...plan.you.walks.map((w) => ({ ...w, is: w.back ? 'back' : 'walk' }))].map((w) => ({ is: w.is, long: Math.min(to, w.to) - Math.max(from, w.from) })).filter((w) => w.long > 0.5).sort((p, q) => q.long - p.long);
+    return ways[0]?.is ?? (Math.abs(yaw) >= 12 ? 'over' : from < opens ? 'seat' : 'stand');
   }
   if (z >= 0.35) return plan.camera.kind === 'push' ? 'lean' : 'walk';
   if (z <= -0.35) return 'back';
@@ -165,6 +172,10 @@ function handsIn(plan, name, from, to) {
     else if (what === 'wave') say(`${hand} waves${where ? ` at ${where}` : ''} at the edge of the picture.`);
     else if (what === 'touch') say(`${hand} comes to rest softly on ${where}.`);
     else if (what === 'starts') say(`The engine of ${is} starts.`);
+    else if (what === 'out') {
+      const [door, out] = [`The viewer's ${plan.you.car?.mirrored ? 'left' : 'right'} hand`, ends <= to + 0.6 ? 'gets out of the car and stands up' : 'begins to get out of the car'];
+      say(at <= from ? `The viewer ${out}.` : soon ? `${door} reaches for the handle of the car door.` : `${door} pulls the handle of the car door and pushes the door open. Then the viewer ${out}.`);
+    }
     else if (what === 'pour') { if (at >= from) say(soon ? `${hand} lifts ${is} up to ${where}.` : `${hand} lifts ${is} up to ${where}, tips it so that it runs in, and lowers it again, still in the hand.`); }
     else if (!['take', 'put', 'give'].includes(what) || at < from) continue; // the others do it, or it was done before
     else if (what === 'take') {
@@ -204,7 +215,10 @@ export function inWords({ id = '', kit }, scene, { from = 0, to = scene.seconds,
     if (keeper(thing, from)) return `${capital(nameOf(kit, thing))} is in the hand of ${nameOf(kit, keeper(thing, from))}.`;
     return `${capital(nameOf(kit, thing))} ${stands(kit, thing, from)} ${where}, ${metres(at.away)}.`;
   });
-  const visual = [...(seen.length ? seen : ['Nobody is in the picture yet.']), place && `The place: ${place.replace(/[.\s]+$/, '')}.`].filter(Boolean).join(' ');
+  // The first picture is seen out of the window of the viewer's own car, or over its open door.
+  const [opens, stood] = leaves(plan) ?? [-Infinity, -Infinity];
+  const sits = from < opens ? 'I sit in my car and look out of its open side window.' : from < stood - 0.6 ? 'I am getting out of my car, and its door is open.' : null;
+  const visual = [sits, ...(seen.length ? seen : ['Nobody is in the picture yet.']), place && `The place: ${place.replace(/[.\s]+$/, '')}.`].filter(Boolean).join(' ');
 
   const said = [];
   const mine = handsIn(plan, (id) => called.get(id) ?? null, from, to);

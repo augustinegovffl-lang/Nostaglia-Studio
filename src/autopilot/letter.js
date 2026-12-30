@@ -97,6 +97,13 @@ function mendedIn(project) {
 const saidOf = (project) => (project ? all('SELECT kind, value, words, about FROM feedback WHERE project = ? ORDER BY id LIMIT 10', project) : [])
   .map((f) => `  You said: ${f.kind}${f.value === null ? '' : ` ${f.value}`}${f.words ? ` "${f.words}"` : ''}.`);
 
+// Whom Gemma saw in the clips in which something was odd to it, next to the picture that each of them began with. How steady its counting is, nobody knows yet.
+function sawIn(project) {
+  const p = project && store.getProject(project);
+  const odd = (p?.scenes ?? []).flatMap((s, i) => (p.media?.[s.id]?.clips ?? []).filter((c) => c.eyes?.saw && c.eyes.hints?.length).map((c) => ({ n: i + 1, saw: c.eyes.saw })));
+  return odd.slice(-6).map(({ n, saw }) => `  Gemma saw in a clip of scene ${n}: ${saw.map((who, k) => `${k ? `in moment ${k}` : 'in its first picture'} ${who.join(' and ') || 'nobody'}`).join(', ')}.`);
+}
+
 // What was said in it, and by whom. For a fault of the story that is what somebody has to read.
 function wordsIn(project) {
   const p = project && store.getProject(project);
@@ -125,7 +132,7 @@ function asViewer(job) {
 }
 const jobPart = (job, told) => [
   `${nameOfKind(job.kind).toUpperCase()} "${job.title}"${job.wants?.mode ? `, ${nameOf(job.wants.mode)}` : ''}, ${when(job.ended ?? job.made)}, ${job.state}, ${mins(job.worked)} of work`,
-  ...wordsIn(job.project), ...asViewer(job), ...stepsIn(job), ...(job.result?.inspection ? reportOf(inspectionOf(job.result.inspection), told) : []), ...mendedIn(job.project), ...saidOf(job.project),
+  ...wordsIn(job.project), ...asViewer(job), ...stepsIn(job), ...(job.result?.inspection ? reportOf(inspectionOf(job.result.inspection), told) : []), ...mendedIn(job.project), ...sawIn(job.project), ...saidOf(job.project),
 ];
 // The rest of the app, also what somebody made by hand: how long this Mac needs for one of each kind, and what did not work.
 function byHand() {
