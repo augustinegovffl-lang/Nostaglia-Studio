@@ -249,7 +249,7 @@ test('the AI Lab puts one meeting together and animates it in all three ways', {
   for (const p of told) {
     assert.equal(p.scenes.length, 2);
     assert.match(p.scenes[0].motion, /^The viewer walks up to the old lamp\. The viewer's (left|right) hand reaches down to the old lamp, closes around it and lifts it up\./);
-    assert.match(p.scenes[1].motion, /hand holds the old lamp out to the character, who takes it\./);
+    assert.match(p.scenes[1].motion, /hand holds the old lamp out to the character, who takes it with one hand and keeps it there\./);
   }
   const long = versions.map((v) => v.p.exports.find((f) => f.film).durationSec);
   assert.ok(Math.max(...long) - Math.min(...long) < 0.2, `equally long: ${long}`);
