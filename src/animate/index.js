@@ -1,4 +1,4 @@
-// The three ways to bring somebody's own characters to life, for the AI Lab and the Autopilot. They have the same names as on the page "Move".
+// The three ways to bring somebody's own characters to life, for the AI Lab and the Autopilot. They have the same names as in the window "Animate something".
 //
 //   manual   the files of the library are put into a scene and moved exactly as it says there, see src/composite. No AI has any part in it
 //   ai       the video model films the first picture of that scene, and is told in words what happens, see convert.js

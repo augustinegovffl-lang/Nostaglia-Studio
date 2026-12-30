@@ -150,7 +150,7 @@ test('the viewer picks something up and hands it over, in one go', async () => {
     // A vehicle: the way to it is left out, and it stands where it was. What is filled in is gone, and then the engine runs.
     const ride = (await put(betsy, wanted(betsy, 'fuels'), side)).project;
     const [far, near] = ride.scenes.map((s) => planOf(ride, s.composite));
-    assert.deepEqual([far, near].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give', 'starts']]);
+    assert.deepEqual([far, near].map((p) => p.you.does.map((d) => d.what)), [['walk', 'take', 'look'], ['give', 'starts', 'back']]);
     assert.deepEqual(near.things[0].keys, far.things[0].keys);
     assert.ok(near.things[0].engine > near.you.does[0].from + 1 && near.things[1].to < near.things[0].engine);
   }

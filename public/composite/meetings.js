@@ -250,7 +250,7 @@ export const MEETINGS = {
   },
   fuels: {
     name: 'Runs again', says: ({ N, M }) => `${N} doesn't start any more. I bring the ${M}, and the engine comes back to life.`,
-    shows: ({ N, M }) => [`You pick up the ${M}, and ${N} stands there and waits.`, `You fill ${N} up, and the engine starts.`],
+    shows: ({ N, M }) => [`You pick up the ${M}, and ${N} stands there and waits.`, `You fill ${N} up, the engine starts, and you step back.`],
     fits: /\b(gas|fuel|petrol|empty|engine|breaks?|broken|broke)\b|\bstart(s|ing)?\b|\b(bring|fill)(s|ing)?\b/i,
     words: [['Out of gas again, old friend?', 'Listen to that. You still run!'], ['Did you wait here for me?', 'There. Now take me home.']],
     drives: true, with: 'prop', handed: true, can: (s, other) => s.fine && other.light && other.fills,
@@ -263,10 +263,11 @@ export const MEETINGS = {
       const far = round(Math.max(lies + 2.4, (focal(view) * wide) / ASPECT / 0.88 + deep));
       const star = { keys: [{ t: 0, side: round(-0.12 * side), far }], ...(s.flat ? {} : { look: { facing } }) };
       const other = { keys: [{ t: 0, side: round(0.3 * side), far: lies }] };
-      // The rest of the way is left out, and everything stays where it is.
+      // The rest of the way is left out, and everything stays where it is. From so close by nobody sees that an engine runs, so the viewer steps
+      // back when it comes to life, and has more of it in the picture.
       return [
         { ...up, star, other },
-        { you: { wait: 0.3, start: { side: 0, far: round(far - deep - 1), turn: 0 }, has: { right: 'other' }, does: [{ what: 'give', thing: 'other', to: 'star' }, { what: 'starts', thing: 'star', seconds: 1.3 }] }, view: {}, star, other },
+        { you: { wait: 0.3, start: { side: 0, far: round(far - deep - 1), turn: 0 }, has: { right: 'other' }, does: [{ what: 'give', thing: 'other', to: 'star' }, { what: 'starts', thing: 'star', seconds: 0.3 }, { what: 'back', near: 1.2, seconds: 1.6 }] }, view: {}, star, other },
       ];
     },
   },
