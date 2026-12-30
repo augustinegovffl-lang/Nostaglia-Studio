@@ -7,6 +7,7 @@ import { onlyBeginning, TEST_SECONDS } from './beginning.js';
 import { watchMemory } from './memory.js';
 import { comfyRunning, ensureComfy, keepAwake, logSize, ownsComfy, stepsDone, stopComfy, workClock } from './local.js';
 import { drawClip } from './draw.js';
+import { handingOver } from './ends.js';
 import { speakLines } from './voice.js';
 import { elevenVoice, isEleven, kindOf, nameOf, spareVoice, VOICED, voiceNow, whyNot } from './voices.js';
 import { sayLines, tidyLines } from './takes.js';
@@ -2185,6 +2186,23 @@ function shotOf(project, scene, file, painted) {
     ...(seen && !seen.failed && { stands: seen.wakes, loud: seen.sound?.loudness }),
   };
 }
+// Joining a film takes many programs, one after the other, and the last one may take a minute. Whoever presses Stop has the one that is at work ended right
+// away. Nothing is lost with that, because it is always joined from the beginning, and no half film stays behind.
+async function stopsAtOnce(run, files, work) {
+  const programs = new Set();
+  run.kill = () => { for (const child of programs) child.kill('SIGKILL'); };
+  try {
+    return await handingOver((child) => {
+      programs.add(child.once('close', () => programs.delete(child)));
+      if (run.stopping) child.kill('SIGKILL');
+    }, work);
+  } catch (err) {
+    for (const file of files) if (file) fs.rmSync(file, { force: true });
+    throw err;
+  } finally {
+    run.kill = null;
+  }
+}
 async function join(run) {
   check(run)();
   run.workingOn = null;
@@ -2227,7 +2245,7 @@ async function join(run) {
   const here = (name) => path.join(store.projectDir(project.id), name);
   const heard = filmed ?? (own ? await layScenes(project, project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite })), here('heard.wav'), { last: placeAsSet(project.scenes)(said.map((v) => v?.seconds ?? 0), project.scenes.map(secondsOf)).last }) : null);
   if (own) for (const [i, v] of said.entries()) if (v) { const file = here(`said-${i}.wav`); await soundAround({ file: v.file, target: file, me: true }); v.file = file; }
-  const { warnings, seconds, plain, starts, sounds } = edit ? await cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]), preview)) }) : await joinFilm({
+  const { warnings, seconds, plain, starts, sounds } = await stopsAtOnce(run, [target, how.plain], () => (edit ? cutFilm({ ...how, edit, quick: isQuick(options), shots: project.scenes.map((s, i) => shotOf(project, s, at(clips[i]), preview)) }) : joinFilm({
     ...how,
     fps: filmRate(rates),
     ...((narrated || scened || own) && { narrator: { voices: said, place: own ? placeAsSet(project.scenes) : scened ? placeByReaction(project.scenes) : placeLines, captions: scened || own, whispers: narrated } }),
@@ -2235,7 +2253,7 @@ async function join(run) {
     story: isQuick(options),
     effects: options.effects,
     ...(own && { fades: false, soundtrack: heard?.file ?? null }), // a short begins with its first picture, not with black
-  });
+  })));
   if (own) for (const file of [!filmed && heard?.file, ...said.map((v) => v?.file)]) if (file) fs.rmSync(file, { force: true });
   const unspoken = project.scenes.filter((s) => needsSpeech(project, s)).map((s) => s.id);
   if (unspoken.length) warnings.push('The voice did not work, so some shots have no spoken words.');

@@ -235,7 +235,8 @@ async function doStep(me, step) {
   let ended = false;
   try {
     const gave = await step.does(hands);
-    if (me.halt) throw me.halt;
+    // Somebody may have pressed Pause meanwhile. What is finished stays finished all the same, or it would be made a second time afterwards.
+    if (closing) throw me.halt;
     setStep(me.id, step.id, { state: 'done', gave: gave ?? null, ended: now(), error: null });
     ended = true;
   } finally {
@@ -342,7 +343,7 @@ export function goOn(id) {
   const job = needJob(id);
   if (emergency()) setSetting('emergency', null);
   if (!['paused', 'failed', 'waiting'].includes(job.state)) return;
-  if (job.step) setStep(job.id, job.step, { state: 'waiting', tries: 0, error: null });
+  if (job.step && stepOf(job.id, job.step)?.state !== 'done') setStep(job.id, job.step, { state: 'waiting', tries: 0, error: null });
   // After the longest time somebody wants to go on all the same, so it gets that time once more.
   edit('jobs', job.id, { state: 'waiting', later: null, error: null, note: null, ended: null, worked: 0 });
   soon();

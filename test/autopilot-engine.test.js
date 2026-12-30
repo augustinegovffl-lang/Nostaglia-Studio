@@ -302,6 +302,33 @@ test('a paused job waits for a person, and a stopped one is over', async () => {
   log.length = 0;
 });
 
+test('what gets finished while somebody presses Pause is not made a second time', async () => {
+  let finish = null;
+  does = { idea: () => new Promise((resolve) => { finish = resolve; }) };
+  const id = engine.addJob({ kind: 'piece', title: 'Nearly there' });
+  await until(() => finish);
+  engine.pauseJob(id);
+  finish({ idea: 'a lamp' });
+  await stateIs(id, 'paused');
+  assert.deepEqual([step(id, 'idea').state, step(id, 'idea').gave.idea, step(id, 'film')], ['done', 'a lamp', null]); // the next step waits
+  engine.goOn(id);
+  await stateIs(id, 'done');
+  assert.deepEqual(log.splice(0), ['idea', 'film']);
+  // When it was the last step, the whole piece is finished.
+  does = { film: () => new Promise((resolve) => { finish = resolve; }) };
+  finish = null;
+  const last = engine.addJob({ kind: 'piece', title: 'At the very end' });
+  await until(() => finish);
+  await engine.stopEverything();
+  finish({ made: true });
+  await stateIs(last, 'done');
+  assert.ok(engine.emergency());
+  engine.turnOn(true);
+  engine.turnOn(false);
+  does = {};
+  log.length = 0;
+});
+
 test('nothing can be spent inside of the work of the Autopilot, and what a person starts is not held back', async () => {
   fs.mkdirSync(process.env.NOSTALGIA_DATA_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'claude.json'), JSON.stringify({ key: 'sk-ant-made-up-for-this-test-1234', on: true, limitUsd: 5 }));

@@ -36,7 +36,7 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
 
   // ---------- The top: what it does right now, and the two switches ----------
   const top = part({ class: 'pilot-top' }, ({ on, emergency, working, waiting, mode, title, stopping, testing }) => {
-    const [text, kind] = testing ? ['This Mac is being tested', ''] : emergency ? ['Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [`${waiting.text}${waiting.what === 'hours' && waiting.awake ? ' This Mac stays awake until then.' : ''}`, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
+    const [text, kind] = testing ? ['This Mac is being tested', ''] : emergency ? [working ? 'Emergency stop. What was just finished is saved, and then nothing runs any more.' : 'Emergency stop. Nothing runs, and nothing starts by itself.', 'wrong'] : working ? [stopping ? 'Stops after the clip that is being made' : `At work on "${title}"`, ''] : waiting ? [`${waiting.text}${waiting.what === 'hours' && waiting.awake ? ' This Mac stays awake until then.' : ''}`, 'open'] : on && mode !== 'manual' ? ['On. It looks for the next piece.', ''] : ['Off', 'open'];
     return [
       el('h2', { textContent: 'Nostalgia Autopilot' }), el('span', { class: `badge ${kind}`, role: 'status', textContent: text }),
       el('span', { class: 'gap' }),
