@@ -11,7 +11,7 @@ import { noBrowser, ownLibrary } from './own-library.js';
 const { dir, ok, over, add } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare something in it
 const { measure, readNumbers } = await import('../src/sight/index.js');
-const { looksIn, readAlike, wrongIn } = await import('../src/sight/alike.js');
+const { looksIn, looksThen, readAlike, wrongIn } = await import('../src/sight/alike.js');
 const { givenAtFirst, givenIn, givenInClip } = await import('../src/sight/given.js');
 const { besideOriginals, besideScene } = await import('../src/sight/beside.js');
 const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
@@ -203,6 +203,23 @@ test('A glance to the side is seen, and a clip in which somebody gets another sh
   assert.ok(Math.abs(said.at - 1.5) < 0.3, said.text);
   assert.deepEqual(readNumbers(numbers.get('shirt')).filter((r) => r.what === 'alike').map((r) => [r.state, r.name, r.by]), [['found', 'Pip', 'alike']]);
   assert.deepEqual(looksIn(other), []);
+});
+
+test('A glance in which the pupils go only a part of the way counts when it comes at the time that was planned', () => {
+  const eyes = (...all) => ({ moments: all.map((e, i) => [7 + i / 2, e === null ? null : { eyes: e }]) });
+  const planned = { from: 8.3, to: 9.7 };
+  // Twice a second, out of a scene of the test film: 70 of 100 of the way to the side, and the same clip without that.
+  const [small, none] = [eyes(0.91, 0.9, 0.91, 0.84, 0.83, 0.83, 0.9, 0.89), eyes(0.92, 0.9, 0.91, 0.89, 0.89, 0.89, 0.89, 0.89)];
+  assert.deepEqual([looksIn(small), looksIn(none)], [[], []], 'too little to say it at any time');
+  assert.deepEqual(looksThen(small, planned), { from: 8.5, to: 9.5 });
+  assert.equal(looksThen(none, planned), false);
+  assert.equal(looksThen(small, { from: 9.9, to: 11 }), false, 'it is looked for only when it should come');
+  assert.deepEqual(looksThen(eyes(0.91, 0.3, 0.91, 0.84, 0.83, 0.83, 0.9, 0.89), planned), { from: 8.5, to: 9.5 }, 'closed for a blink before it');
+  assert.equal(looksThen(eyes(0.91, 0.9, 0.91, 0.89, 0.3, 0.9, 0.9, 0.89), planned), false, 'a blink is no look');
+  assert.equal(looksThen(eyes(0.92, 0.84, 0.9, 0.86, 0.84, 0.85, 0.93, 0.85), planned), false, 'where it differs that much all the time nothing can be told from it');
+  assert.equal(looksThen(eyes(0.91, null, null, 0.84, 0.83, 0.83, null, null), planned), null, 'nothing to compare it with');
+  assert.equal(looksThen(eyes(0.91, 0.9, 0.91, null, null, null, 0.9, 0.89), planned), null, 'a hand in front of the eyes');
+  assert.deepEqual(looksThen(eyes(0.91, 0.9, 0.91, 0.4, 0.4, 0.4, 0.9, 0.89), planned), { from: 8.5, to: 9.5 }, 'all the way');
 });
 
 // ---------- Where they are in a scene ----------
