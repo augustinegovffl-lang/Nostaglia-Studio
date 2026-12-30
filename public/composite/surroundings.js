@@ -579,6 +579,7 @@ export const AROUND_FRAGMENT = `
   uniform float above; // 1 when they were painted by somebody who looked down at the ground, see above.js
   uniform vec2 kinds; // how green the ground is in the middle between both pieces, and how much greener the second one, see kindsAre
   uniform float reach; // how far away the ground is where the picture ends at the top, when that is still below the horizon
+  uniform float told; // 1 when its alpha says how much of the ground is grass, for the shoes that stand in it, see in-the-grass.js
   uniform float even; // for whoever paints the place anew from here, see nearer.js: only what is large is left of the ground
   varying vec3 ray;
   const float FAR = ${FAR.toFixed(1)}, ROUND = 6.2831853, LOWEST = ${LOWEST.toFixed(4)};
@@ -864,12 +865,13 @@ ${NEARER}${WIND}
     bool below = ray.y < -1e-5 && dot(g, g) < FAR * FAR;
     Seen s;
     vec3 look = ray;
-    float light = 1.;
+    float light = 1., grass = 0.;
     if (wind.x > 0. && below) {
       s = down(g, gx, gy);
       vec2 low = uvOf(vec2(.5 + clamp(g.x / clamp(s.ahead, piece.w * 1.001, reach), tan(edge.x), tan(edge.y)) / lens.x, lens.z + lens.w / (clamp(s.ahead, piece.w * 1.001, reach) * lens.y)));
       float much = mix(dot(s.w, vec2(textureLod(leaf, s.one, 0.).r, textureLod(leaf, s.two, 0.).r)), textureLod(leaf, low, 0.).r, s.bare);
       if (many > 0) much = leafNearer(much, 1. - max(goesOn(s.beyond), s.bare), vec3(g.x, 0., -g.y));
+      grass = much;
       g -= blown(g, much, light);
       light = mix(1., light, smoothstep(1.5, 5., length(g - vec2(from.x, -from.z))));
     } else if (wind.x > 0.) look = drifted(ray);
@@ -897,6 +899,6 @@ ${NEARER}${WIND}
       float grain = below ? cloudy(g * 3.1) + .6 * cloudy(g.yx * 9.7) : cloudy(ray.xy / length(ray) * 31.);
       c = fromNearer(c, amiss(at, vec3(0., lens.w, 0.), px, py), 1. - goneOn, at, atX, atY, grain);
     }
-    gl_FragColor = vec4(c * light, 1.);
+    gl_FragColor = vec4(c * light, mix(1., grass, told));
   }
 `;

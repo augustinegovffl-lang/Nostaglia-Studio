@@ -485,7 +485,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 }, leaf: { value: nothing }, wind: { value: V2() }, windLens: { value: V4() } };
 
   // The place itself, wherever one looks: see surroundings.js.
-  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
+  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, told: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
   let nearer = { key: '[]', stack: null, squares: [] }; // the same place from other spots, see nearer.js and above.js
   // For what drives: what stands in front of it, see fronts.js, and the place alone as it is seen right now.
@@ -495,6 +495,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   };
   passing.none = Object.assign(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { needsUpdate: true });
   passing.fronts.value = passing.none;
+  Object.assign(shared, { bare: passing.bare, now: new THREE.Matrix4() }); // now: from the world onto the screen, as it is seen right now
   let masks = { key: '[]', stack: null };
   let bare = null; // the picture for the last of them, once something drives
   const dust = new Map(); // of everybody who drives
@@ -523,7 +524,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       if (a < .002) { gl_FragColor = vec4(0.); return; }
       gl_FragColor = vec4(toShown(clamp((t - (1. - a) * y) / a, 0., 1.)) * a, a);
     }`, { whole: { value: null }, without: { value: null }, there: { value: null }, used: { value: 0 } });
-  const again = pass('varying vec2 uv_; uniform sampler2D from; void main() { gl_FragColor = textureLod(from, uv_, 0.); }', { from: { value: null } });
+  const again = pass('varying vec2 uv_; uniform sampler2D from; void main() { gl_FragColor = vec4(textureLod(from, uv_, 0.).rgb, 1.); }', { from: { value: null } });
   // What wet ground mirrors lies on the ground, so whoever stands in front of it hides it.
   const puddle = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
     uniforms: { from: { value: null }, size: { value: V2(width, height) } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -1089,6 +1090,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     }
+    shared.now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse.copy(camera.matrixWorld).invert());
     around.mesh.visible = only !== 'things' && only !== 'cut';
     const files = only !== 'place' && only !== 'you'; // whether the own files are seen
     // What drives along a road right now. It can be seen from anywhere, so what is behind it is taken from the place as it is seen in this moment.
@@ -1499,11 +1501,13 @@ export async function createComposition(canvas, { width, height, clear = false }
       const at = Math.max(0, t + off / fps);
       place(at, { only, seed, film: film < 0 ? film : film + off });
       if (lens) seenThrough(lens, i, passes);
-      const alone = passing.bareSize.value.z > 0 ? around.mesh.material : null;
+      const alone = passing.bareSize.value.z > 0 || (figures?.inGrass && around.mesh.visible) ? around.mesh.material : null;
       if (alone) {
         // The place first, by itself, and then the same picture of it behind everything.
         bare ??= new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, colorSpace: THREE.NoColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+        own.told.value = 1;
         fill(alone, bare);
+        own.told.value = 0;
         [passing.bare.value, again.uniforms.from.value, around.mesh.material] = [bare.texture, bare.texture, again];
       }
       renderer.setRenderTarget(one);
