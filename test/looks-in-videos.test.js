@@ -157,6 +157,48 @@ test('in a gaming scene the empty place is photographed first, and their drawing
   assert.match(scene.words, /three-dimensional figure/);
 });
 
+test('somebody\'s own picture of a place stays as it is around whoever is put into it', async () => {
+  const profile = async (type, name, file) => { const { id } = await ok('POST', '/api/library', { type, name }); await ok('POST', `/api/library/${id}/pictures`, file, 'image/png'); return id; };
+  const uses = [await profile('character', 'Ivy', man), await profile('vehicle', 'Blue Van', van)];
+  const { id } = await ok('POST', '/api/projects', { idea: 'Ivy waits', options: { kind: 'scenes', look: 'real' }, wait: true, uses });
+  const p = store.getProject(id);
+  for (const u of p.uses) u.person = false;
+  const sceneId = `b-${id}`;
+  p.scenes = [{ id: sceneId, title: 'One', visual: 'Ivy stands beside the Blue Van.', motion: '', narration: '', durationSec: 5, start: 'words', direct: { face: 'same', eyes: 'same', then: 'same', body: 'still', hands: 'none', camera: 'stand', strength: 'clear', who: '' } }];
+  store.saveProject(p);
+  const hill = fs.readFileSync(picture('own-hill', () => null, { back: (x, y) => (y < 210 ? [190 - y / 3, 80 + y / 8, 76] : (x * 7 + y * 13) % 29 < 9 ? [102, 80, 66] : [88, 72, 62]) }));
+  await ok('POST', `/api/projects/${id}/shots/${sceneId}/base`, hill, 'image/png');
+  const q = store.getProject(id); q.scenes[0].start = 'blend'; store.saveProject(q);
+  const [scene] = (await ok('GET', `/api/projects/${id}/approval/gets`)).scenes;
+  assert.deepEqual(scene.sent.map((s) => s.name), ['Your picture', 'Ivy and Blue Van']);
+  assert.match(scene.sent[0].says, /stays exactly as it is/);
+  assert.match(scene.words, /Add the character and the blue van to it once, really standing there.*The character and the blue van are flat 2D drawings, exactly as they are drawn in image 2\. Everything else looks as it does in image 1\./);
+
+  // The stand-in lays somebody into the picture that it gets, and paints everything else a little darker, as the real one does.
+  const { spawnSync } = await import('node:child_process');
+  comfy.paint = (inputs, out, fileOf) => {
+    const from = fileOf(inputs.image ?? Object.values(inputs).find((v) => /\.png$/.test(v)));
+    return /^Image 1 is a finished picture of a place/.test(inputs.prompt) && spawnSync('ffmpeg', ['-y', '-v', 'error', '-i', from, '-vf', 'eq=brightness=-0.02,drawbox=400:620:110:330:0x2f8f5b:fill', '-frames:v', '1', out]).status === 0;
+  };
+  const media = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'media');
+  const at = (file, x, y) => [...spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(media, file), '-vf', `crop=2:2:${x}:${y},format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', '-']).stdout.subarray(0, 3)];
+  const base = store.getProject(id).media[sceneId].base.crop;
+  const now = () => store.getProject(id).media[sceneId].pictures.at(-1);
+  const isTheirs = (file) => {
+    for (const [x, y] of [[40, 60], [600, 300], [60, 1180], [620, 1100]]) assert.deepEqual(at(file, x, y), at(base, x, y), `at ${x}, ${y}`);
+    assert.ok(at(file, 455, 780)[1] > 110, 'with somebody in it');
+  };
+  await work(id, { kind: 'picture', sceneId });
+  const first = now();
+  assert.deepEqual(first.made.keep, { place: base });
+  isTheirs(first.file);
+  // Exactly the same once more ends the same way.
+  await work(id, { kind: 'picture', sceneId, again: first.file });
+  assert.notEqual(now().file, first.file);
+  isTheirs(now().file);
+  comfy.paint = null;
+});
+
 test('the empty place is told without anybody in it, also when a sentence only says he or she', async () => {
   const { emptyPlace, PLAIN_PLACE } = await import('../src/nostalgia.js');
   const { nameIn } = await import('../src/library.js');

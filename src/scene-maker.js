@@ -77,7 +77,7 @@ export async function scenePicture(project, scene, currentPicture, limit = 2) {
   const from = [];
   const gets = [];
   const add = (file, what) => { gets.push(what); return from.push(file); }; // gives its number in the prompt
-  if (base) add(base.crop, { name: 'Your picture', sort: 'place' });
+  if (base) add(base.crop, { name: 'Your picture', sort: 'place', says: 'Around whoever is put into it, it stays exactly as it is.' });
   if (sheet) sheet.image = add(sheet.file, { name: sheet.cast.map((c) => c.name).join(' and '), sort: sheet.cast[0].type, of: sheet.of });
   let place = null;
   if (!base && !scene.direct.elsewhere && options.sameLook && from.length < 2) {
@@ -96,7 +96,7 @@ export async function scenePicture(project, scene, currentPicture, limit = 2) {
     if (file) place = { image: add(file, { name: whose || theirs.name, sort: 'place' }), saved: !earlier, same: !earlier && theirs.way === 'preserve' };
   }
   const style = !base && from.length < limit && styleOf(project) ? { image: add(styleOf(project), { name: usesOf(project).find((u) => u.type === 'style').name, sort: 'style' }) } : null;
-  return { prompt: scenePicturePrompt({ scene, options, style, look: aroundFlat(drawnIn(sheet, called), options.look, LOOKS[options.look].prompt), base: base && 1, sheet, place, says, anew: anewIn(project, scene)?.words, noText: NO_TEXT }), from, gets, left: leftOut(project, scene, { base, place, style, cast }) };
+  return { prompt: scenePicturePrompt({ scene, options, style, look: aroundFlat(drawnIn(sheet, called), options.look, LOOKS[options.look].prompt), base: base && 1, sheet, place, says, anew: anewIn(project, scene)?.words, noText: NO_TEXT, flat: base ? drawnIn(sheet, called).map((d) => d.name) : [] }), from, gets, left: leftOut(project, scene, { base, place, style, cast }) };
 }
 
 // Whoever or whatever the scene names, and no picture shows it to the model: [{ sort, name, file, why }].

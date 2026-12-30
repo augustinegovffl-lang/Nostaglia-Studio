@@ -89,8 +89,8 @@ export async function getsFor(project, scene, limit) {
   return {
     first, words: job.prompt, left: [...left, ...notNamed(project, scene, left)],
     sent: paints ? job.from.map((file, i) => {
-      const { name, sort, of = [], near } = job.gets[i] ?? {};
-      return { name, sort, made: isLater(file) ? 'generated' : comesFrom(project, file, of.length ? of : [file]), ...(isLater(file) ? { file: null, url: null, later: true } : inMedia(project, file)), of: of.filter((f) => f !== file && !isLater(f)).map((f) => inMedia(project, f)), says: open.has(name) ? 'It waits for your choice.' : near ? 'Cut closer by the app, because of the distance in this scene.' : of.length > 1 ? 'Several of your pictures, put side by side by the app.' : '' };
+      const { name, sort, of = [], near, says } = job.gets[i] ?? {};
+      return { name, sort, made: isLater(file) ? 'generated' : comesFrom(project, file, of.length ? of : [file]), ...(isLater(file) ? { file: null, url: null, later: true } : inMedia(project, file)), of: of.filter((f) => f !== file && !isLater(f)).map((f) => inMedia(project, f)), says: open.has(name) ? 'It waits for your choice.' : near ? 'Cut closer by the app, because of the distance in this scene.' : of.length > 1 ? 'Several of your pictures, put side by side by the app.' : says ?? '' };
     }) : [],
   };
 }

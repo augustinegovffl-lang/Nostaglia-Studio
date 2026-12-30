@@ -1578,6 +1578,12 @@ async function makePicture(run, sceneId, touch = null) {
     const raw = `raw-${file}`;
     fs.renameSync(target, at(raw));
     ({ without } = await finishPicture(project, raw, file, { keep, over }));
+  } else if (isScenes(project.options) && scene.start === 'blend' && !old && !touch && !((run.instruction || run.match) && currentPicture(project, scene))) {
+    // Around whoever was put into it, their own picture is itself again, point for point.
+    keep = { place: job.from[0] };
+    const raw = `raw-${file}`;
+    fs.renameSync(target, at(raw));
+    await finishPicture(project, raw, file, { keep });
   } else if (run.instruction && project.options.kind === 'nostalgia' && currentPicture(project, scene) && !ABOUT_LIGHT.test(run.instruction)) {
     // A picture model shifts the light a little with every change. Three changes later the sunset would be gone.
     const raw = `raw-${file}`;

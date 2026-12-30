@@ -299,6 +299,7 @@ Whatever you bring, a character, a vehicle, clothes, a thing or a place, is used
 | A background in the scene builder | Shown as it is, cut to an upright picture. What lies beyond its edges is worked out from the picture itself | The app, without an AI |
 | **Make its eyes move** | Only the pupils and lids move. Everything else stays point for point | The app, without an AI |
 | A photo of a real person in the Scene Editor | Shown as it is, and only the camera moves | The app, without an AI |
+| **Put my character into my own picture**, in the Scene Editor | Around whoever is put into it, your picture stays point for point. Whoever is put in is painted | The picture AI, and the app lays your picture back around them |
 | A scene of your own files that the video AI films | Leads the film and is measured against it, but every picture of the clip is new | The video AI |
 | Preserve in planned videos, in the Scene Editor and in gaming scenes | Is copied closely. Small things can differ, so you see it first | The picture AI |
 | Adapt and Create | See above | The picture AI |

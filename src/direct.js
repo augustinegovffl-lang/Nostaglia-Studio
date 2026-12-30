@@ -63,8 +63,10 @@ export function aboutSheet({ image, cast }) {
 }
 
 // base: the number of the person's own picture. sheet: see above. place: { image, saved } shows the place, from the library or an earlier scene.
-// place.same: it stays as it is in their picture. anew: the words for a character that is made without any picture.
-export function scenePicturePrompt({ scene, options, look, base, sheet, place, style, says, anew = '', noText }) {
+// place.same: it stays as it is in their picture. anew: the words for a character that is made without any picture. flat: the names of flat drawings of theirs
+// that are put into their own picture.
+const listedAll = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export function scenePicturePrompt({ scene, options, look, base, sheet, place, style, says, anew = '', noText, flat = [] }) {
   const d = scene.direct;
   const characters = sheet?.cast.filter((c) => c.type === 'character') ?? [];
   const acting = d.who === 'nobody' ? '' : `${anew ? `The character is ${anew}. ` : ''}${posing(d)}`;
@@ -72,8 +74,9 @@ export function scenePicturePrompt({ scene, options, look, base, sheet, place, s
   if (base) {
     return [
       `Image ${base} is a finished picture of a place. Keep its place, framing, objects, light and colours exactly as they are.`,
-      characters.length ? `Add ${characters.length > 1 ? 'the characters' : 'the character'} to it once, really standing there at a natural size, with the feet on the ground, lit by the same light and with a real shadow.` : '',
-      sentence(says(scene.visual)), acting, hands, sheet && aboutSheet(sheet), noText,
+      sheet ? `Add ${sheet.cast.length > characters.length ? listedAll(sheet.cast.map((c) => says(c.name).replace(/^T/, 't'))) : characters.length > 1 ? 'the characters' : 'the character'} to it once, really standing there at a natural size, ${characters.length ? 'with the feet on the ground, ' : ''}lit by the same light and with a real shadow.` : '',
+      sentence(says(scene.visual)), acting, hands, sheet && aboutSheet(sheet),
+      flat.length > 0 && `${capital(listedAll(flat))} ${flat.length > 1 ? 'are flat 2D drawings, exactly as they are' : 'is a flat 2D drawing, exactly as it is'} drawn in image ${sheet.image}. Everything else looks as it does in image ${base}.`, noText,
     ].filter(Boolean).join(' ');
   }
   return [
