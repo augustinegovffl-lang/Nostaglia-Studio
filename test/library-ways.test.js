@@ -116,3 +116,11 @@ test('a photo of somebody real never stays as it is, and a video from before kee
   assert.deepEqual(p.uses.map((u) => [u.way, u.how]), [[undefined, 'adapt'], [undefined, 'adapt'], [undefined, 'adapt'], [undefined, 'adapt']]);
   assert.match((await gets(id)).words, /three-dimensional figure.*real, solid object/s);
 });
+
+test('only whoever has fur in the words about them is told so to the picture AI', async () => {
+  const { madeOf } = await import('../src/approval/words.js');
+  const fur = (description, name = 'Otto') => /real fur/.test(madeOf({ name, description }));
+  for (const words of ['a man in a red plaid shirt', 'an old man with shaggy grey hair and a woolly hat', 'a farmer with fuzzy stubble and a fur-lined jacket', 'a girl in a fluffy pink sweater', 'a woman with a furry winter coat', '']) assert.equal(fur(words), false, words);
+  for (const words of ['a round orange cat', 'a furry blue monster with a woolly hat', 'a small creature with shaggy brown fur', 'a bear in a green jacket']) assert.equal(fur(words), true, words);
+  assert.equal(fur('', 'Rusty the Fox'), true);
+});
