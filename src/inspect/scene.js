@@ -10,11 +10,11 @@ import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { secondsOf } from '../composite/film.js';
 import { currentClip, mediaDir } from '../media.js';
 import { stateOf } from '../review.js';
-import { looksIn, readAlike } from '../sight/alike.js';
+import { looksThen, readAlike } from '../sight/alike.js';
 import { givenIn } from '../sight/given.js';
 import { canMeasure, measure, readNumbers } from '../sight/index.js';
 import * as store from '../storage.js';
-import { checkDirection, directionOf, glancesIn, isThat } from './direction.js';
+import { checkDirection, directionOf, glancesIn } from './direction.js';
 import { LIMITS, meets } from './joints.js';
 
 const once = (n) => Math.round(n * 10) / 10;
@@ -51,10 +51,9 @@ export async function checkScene(project, sceneId, { onChild } = {}) {
     const [should] = direction ? glancesIn(project, scene) : [];
     if (should && !['away', 'small'].includes(should.seen)) { // otherwise the rule about it says so already, see direction.js
       const mine = read.find(({ one }) => one.asset === direction.driver);
-      const seen = mine && looksIn(mine.one)?.find((l) => isThat(l, should));
-      const told = mine?.one.moments.some(([s, now]) => typeof now?.eyes === 'number' && s >= should.from - 0.1 && s <= should.to + 0.1);
+      const seen = mine ? looksThen(mine.one, should) : null;
       if (seen) rows.push({ id: 'glance', state: 'fine', text: `${mine.one.name} looks to the side from ${once(seen.from)} to ${once(seen.to)} seconds, and then forward again.`, at: once(seen.from) });
-      else rows.push({ id: 'glance', state: told ? 'found' : 'open', text: told ? 'The look to the side can\'t be seen in the clip.' : `The app can't see the eyes well enough to tell whether ${mine?.one.name ?? 'the driver'} looks to the side. Look at it yourself.`, at: once(should.from) });
+      else rows.push({ id: 'glance', state: seen === false ? 'found' : 'open', text: seen === false ? 'The look to the side can\'t be seen in the clip.' : `The app can't see the eyes well enough to tell whether ${mine?.one.name ?? 'the driver'} looks to the side. Look at it yourself.`, at: once(should.from) });
     }
   } else if (clip.sight) {
     // The video AI has filmed it, and that clip was measured right after it.

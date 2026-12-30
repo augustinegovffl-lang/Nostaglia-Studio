@@ -20,6 +20,7 @@ import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingA
 import { BRIGHTER, duskOf, usedTo } from './dark.js';
 import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
 import { shownAt } from './plan.js';
+import { standsIn } from './stands.js';
 import { squareFor, squareOf, STEEP } from './above.js';
 import { ROOM, wheelsApart } from './wheels.js';
 import { ACROSS as LEAVES, BLOWN, horizonOf, kindsIn, leavesOf } from './wind.js';
@@ -450,6 +451,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   let masks = { key: '[]', stack: null };
   let bare = null; // the picture for the last of them, once something drives
   const dust = new Map(); // of everybody who drives
+  const stands = standsIn(scene, { load: loadPicture, texture: textureOf, colour: COLOUR }); // what stands at the place, see stands.js
   const flat = new THREE.PlaneGeometry(1, 1);
   flat.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
   flat.setIndex([0, 2, 1, 1, 2, 3]);
@@ -820,6 +822,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     await layBackground(next.background, next.view);
     await layNearer(next.background.nearer ?? [], next.view);
     await layFronts(frontsOf(next.background.nearer));
+    await stands.lay(next.background.stands ?? []);
     const used = new Set(next.things.map((t) => t.asset));
     for (const id of used) await loadAsset(next.assets[id]);
     for (const t of next.things) if (t.drive) layWheels(loaded.get(t.asset), next.assets[t.asset]);
@@ -1012,7 +1015,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     const farOf = (x) => (kept.has(x.id) ? Math.min(whereNow(x, t).far, whereNow(kept.get(x.id), t).far - 1e-3) : whereNow(x, t).far);
     const sun = sunOf(light);
     const awayFrom = (where) => Math.hypot(where.side - e.x, where.far - e.z);
-    const rank = [...plan.things.map((x) => ({ id: x.id, far: driving.has(x.id) ? awayFrom(whereNow(x, t)) : farOf(x) - e.z })), ...(plan.front ?? []).map((x) => ({ id: x.id, far: x.far - e.z }))].sort((a, b) => b.far - a.far);
+    const rank = [...plan.things.map((x) => ({ id: x.id, far: driving.has(x.id) ? awayFrom(whereNow(x, t)) : farOf(x) - e.z })), ...(plan.front ?? []).map((x) => ({ id: x.id, far: x.far - e.z })), ...(plan.background.stands ?? []).map((x) => ({ id: x.url, far: awayFrom(x) }))].sort((a, b) => b.far - a.far);
     const orderOf = (id) => rank.findIndex((x) => x.id === id);
     for (const [id, p] of pieces) {
       p.mesh.visible = only !== 'place' && only !== 'things';
@@ -1020,6 +1023,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       p.mesh.position.set(0, view.eye, -p.mesh.userData.far);
       p.mesh.renderOrder = 1000 + orderOf(id);
     }
+    stands.show(camera.position, { order: (id) => 1000 + orderOf(id), visible: !plan.seen, cuts: only === 'things' || only === 'cut' });
     const [solid, caps] = [[], []];
     for (const thing of plan.things) {
       const had = loaded.get(thing.asset);
@@ -1405,6 +1409,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     figures?.close();
     jointed?.close();
     for (const d of dust.values()) d.close();
+    stands.close();
     for (const x of [one, sum, glass, bare, ...layers]) x?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();

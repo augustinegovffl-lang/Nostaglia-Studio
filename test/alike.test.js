@@ -11,7 +11,7 @@ import { noBrowser, ownLibrary } from './own-library.js';
 const { dir, ok, over, add } = await ownLibrary(test);
 process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare something in it
 const { measure, readNumbers } = await import('../src/sight/index.js');
-const { looksIn, readAlike, wrongIn } = await import('../src/sight/alike.js');
+const { looksIn, looksThen, readAlike, wrongIn } = await import('../src/sight/alike.js');
 const { givenAtFirst, givenIn, givenInClip } = await import('../src/sight/given.js');
 const { besideOriginals, besideScene } = await import('../src/sight/beside.js');
 const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
@@ -44,6 +44,10 @@ test('What is wrong is only said when it lasts, and what cannot be told is left 
   const same = readAlike(seen([{}, {}, {}, {}]));
   assert.deepEqual([same.state, same.kept, same.of], ['same', 4, 4]);
   assert.match(same.text, /^Pip looks like your picture: the same lines, proportions and colours at all 4 moments/);
+  // In the light of an evening the colours are the same, and look quite different. Whoever reads that has to know it.
+  assert.equal(readAlike(seen([{ bright: 0.3, red: 1.9 }, { bright: 0.28, red: 1.8 }, { bright: 0.9, red: 1 }])).text, 'Pip looks like your picture: the same lines and proportions at all 3 moments that were compared, and the same colours in the light of this place, which makes them darker and redder.');
+  assert.match(readAlike(seen([{ bright: 1.6, red: 0.5 }])).text, /which makes them brighter and bluer\.$/);
+  assert.match(readAlike(seen([{ bright: 0.8, red: 1.3 }])).text, /the same lines, proportions and colours at the one moment that was compared\.$/);
   assert.equal(readAlike(seen([{}, wrong.other, {}, {}])).state, 'same', 'one moment alone may be anything');
   for (const [what, text] of [['other', /^At 0\.5 seconds Pip doesn't look like your picture\.$/], ['bent', /^At 0\.5 seconds the proportions of Pip are not those of your picture, most of all in the upper part\.$/], ['wide', /^At 0\.5 seconds Pip is wider than in your picture\.$/], ['colours', /^At 0\.5 seconds Pip has other colours than in your picture\.$/]]) {
     const said = readAlike(seen([{}, wrong[what], wrong[what], {}]));
@@ -70,6 +74,9 @@ test('In a clip of the video AI somebody may move, so only what lasts and cannot
   const lit = clip([{}, {}, {}, {}]);
   lit.moments.forEach((m, i) => { m[2] = { ...good, tint: i > 1 ? 2 : 1.05 }; });
   assert.match(readAlike(lit).text, /^The colour of Pip changes at 1 seconds\.$/);
+  // Of something that is so close that hardly any of it is in the picture, nobody can tell which light lies on it.
+  lit.moments.forEach((m) => { m[1] = { ...m[1], seen: 0.35 }; });
+  assert.equal(readAlike(lit).state, 'same');
   // Only one part of it, such as an arm that goes up.
   const each = (bad) => [[0.95, 0.001], [0.97, 0.002], bad ? [0.4, 0.04] : [0.96, 0.001], bad ? [0.3, 0.05] : [0.95, 0.001]];
   const arm = clip([{}, {}, {}, {}], { parts: [[2, 1, 0.1, each(true)], [2, 2, 0.2, each(true)], [5, 9, 0.8, [[0.5, 0.03], [0.9, 0], [0.9, 0], [0.9, 0]]]] });
@@ -162,7 +169,7 @@ test('In another light and at another size it is still the same, and each change
   // For whoever shows a result beside the originals. Here nobody knows where they are in it.
   const originals = [{ name: 'Pip', sort: 'character', file: own }, { name: 'the other', file: path.join(dir, 'other.png') }];
   const [pip, other] = await besideOriginals({ file: clips[0].file, originals });
-  assert.deepEqual([pip.state, pip.text], ['same', 'Pip looks like your picture: the same lines, proportions and colours.']);
+  assert.deepEqual([pip.state, pip.text], ['same', 'Pip looks like your picture: the same lines and proportions, and the same colours in the light of this place, which makes them redder.']);
   assert.equal(other.state, 'unsure');
   assert.doesNotMatch(other.text, /seconds/);
   const [shirt] = await besideOriginals({ file: clips.find((c) => c.id === 'another shirt').file, originals: originals.slice(0, 1) });
@@ -196,6 +203,23 @@ test('A glance to the side is seen, and a clip in which somebody gets another sh
   assert.ok(Math.abs(said.at - 1.5) < 0.3, said.text);
   assert.deepEqual(readNumbers(numbers.get('shirt')).filter((r) => r.what === 'alike').map((r) => [r.state, r.name, r.by]), [['found', 'Pip', 'alike']]);
   assert.deepEqual(looksIn(other), []);
+});
+
+test('A glance in which the pupils go only a part of the way counts when it comes at the time that was planned', () => {
+  const eyes = (...all) => ({ moments: all.map((e, i) => [7 + i / 2, e === null ? null : { eyes: e }]) });
+  const planned = { from: 8.3, to: 9.7 };
+  // Twice a second, out of a scene of the test film: 70 of 100 of the way to the side, and the same clip without that.
+  const [small, none] = [eyes(0.91, 0.9, 0.91, 0.84, 0.83, 0.83, 0.9, 0.89), eyes(0.92, 0.9, 0.91, 0.89, 0.89, 0.89, 0.89, 0.89)];
+  assert.deepEqual([looksIn(small), looksIn(none)], [[], []], 'too little to say it at any time');
+  assert.deepEqual(looksThen(small, planned), { from: 8.5, to: 9.5 });
+  assert.equal(looksThen(none, planned), false);
+  assert.equal(looksThen(small, { from: 9.9, to: 11 }), false, 'it is looked for only when it should come');
+  assert.deepEqual(looksThen(eyes(0.91, 0.3, 0.91, 0.84, 0.83, 0.83, 0.9, 0.89), planned), { from: 8.5, to: 9.5 }, 'closed for a blink before it');
+  assert.equal(looksThen(eyes(0.91, 0.9, 0.91, 0.89, 0.3, 0.9, 0.9, 0.89), planned), false, 'a blink is no look');
+  assert.equal(looksThen(eyes(0.92, 0.84, 0.9, 0.86, 0.84, 0.85, 0.93, 0.85), planned), false, 'where it differs that much all the time nothing can be told from it');
+  assert.equal(looksThen(eyes(0.91, null, null, 0.84, 0.83, 0.83, null, null), planned), null, 'nothing to compare it with');
+  assert.equal(looksThen(eyes(0.91, 0.9, 0.91, null, null, null, 0.9, 0.89), planned), null, 'a hand in front of the eyes');
+  assert.deepEqual(looksThen(eyes(0.91, 0.9, 0.91, 0.4, 0.4, 0.4, 0.9, 0.89), planned), { from: 8.5, to: 9.5 }, 'all the way');
 });
 
 // ---------- Where they are in a scene ----------

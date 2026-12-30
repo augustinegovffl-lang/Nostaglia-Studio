@@ -71,12 +71,13 @@ export async function bringPlace(project, name) {
   return { asset, place };
 }
 // What else is known about a place: more pictures of it, each from another spot (nearer, see public/composite/nearer.js), with what stands in front in them,
-// and the road that runs through it (road, see public/composite/drive.js). It belongs to the view in which the place came.
-function alongWith({ id: name, view, nearer = [], road = null }, dir, asset) {
+// the road that runs through it (road, see public/composite/drive.js), and what stands there (stands, see public/composite/stands.js). It belongs to the view in which the place came.
+function alongWith({ id: name, view, nearer = [], road = null, stands = [] }, dir, asset) {
   const of = viewKey({ background: { asset }, view: { ...blankScene().view, ...view } });
   const bring = (file) => { fs.copyFileSync(path.join(PLACES, name, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE); return file; };
   for (const n of nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) bring(file);
-  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }) };
+  for (const x of stands) bring(x.file);
+  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }) };
 }
 // A place can have come with an older version of the app, when less was known about it. That comes along now. Its picture stays, and so does everything that
 // somebody has changed in a scene. Says whether there was anything.

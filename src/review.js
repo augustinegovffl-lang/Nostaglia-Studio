@@ -13,7 +13,7 @@ import path from 'node:path';
 import { inWords, MISTAKES, mistakesFor, SAID } from '../public/review-words.js';
 import { CLOSENESS } from '../public/film/choices.js';
 import { showsTwin, takeTwin, twinOf } from './animate/twin.js';
-import { cleanPicture, earlierLooks } from './assets.js';
+import { cleanPicture, earlierLooks, pictureOf } from './assets.js';
 import { FOLLOWED } from './motions.js';
 import { clipProblems, farApart, measure } from './checks.js';
 import { isScenes } from './direct.js';
@@ -371,7 +371,7 @@ function likeWhat(project, scene, url) {
     ...own.filter((u) => u.pictures?.length && u.type !== 'style').map((u) => ({ name: u.name, kind: u.type, url: url(u.pictures[0]) })),
     ...(project.assets ?? []).filter((a) => ['character', 'place'].includes(a.kind) && text.includes(a.name.toLowerCase()) && (a.made?.file || (a.file && !a.person)))
       .map((a) => ({
-        id: a.id, name: a.name, kind: a.kind, url: url(a.made?.file ?? a.file), ...(a.written && { written: true }),
+        id: a.id, name: a.name, kind: a.kind, url: url(pictureOf(a, project.options) ?? a.made?.file ?? a.file), ...(a.written && { written: true }),
         ...(cleanPicture(a, project.options) && { change: true }), earlier: earlierLooks(a, project.options).map((e) => url(e.file)),
       })),
   ].slice(0, 4);

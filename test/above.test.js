@@ -67,7 +67,7 @@ const small = (p, w) => {
   return { data, width: w, height: h };
 };
 // Seen from where the place was painted first, blades stand upright, so they are thin and high in the picture.
-const upright = (side, far, i, j) => { const w = 2 + 26 / Math.max(1, far); const v = cell(Math.floor(i / w), Math.floor(j / (9 * w)), 5); return (isPath(side, far) ? [0.05, 0.014, 0.008] : [0.016, 0.014, 0.004]).map((c) => c * (0.5 + v)); };
+const upright = (side, far, i, j, away = far) => { const w = 2 + 26 / Math.max(1, away); const v = cell(Math.floor(i / w), Math.floor(j / (9 * w)), 5); return (isPath(side, far) ? [0.05, 0.014, 0.008] : [0.016, 0.014, 0.004]).map((c) => c * (0.5 + v)); };
 const FIRST = { x: 0, z: 0, yaw: 0, pitch: 0, fov: 70 };
 const MEADOW = { x: 1, z: 4, yaw: 40, pitch: -66, fov: 84 };
 const PATH = { x: -1, z: 6.8, yaw: 10, pitch: -55, fov: 84 };
@@ -166,5 +166,15 @@ test('somebody who has walked on and looks down sees grass from above instead of
     near(grass, hueOf([0.016, 0.014]), 0.25, 'grass'); near(earth, hueOf([0.05, 0.014]), 0.3, 'earth');
     // As dark as it was: only the streaks are gone.
     for (const k of ['meadow', 'path']) { const [a, b] = [without[k], along[k]].map((x) => mean(x, ...part)[0]); assert.ok(b / a > 0.7 && b / a < 1.4, `${k} is ${(b / a).toFixed(2)} times as light`); }
+    // A further painting can have seen that spot from afar as well, by somebody who looked ahead. Then its blades are streaks there too, and go in the same way.
+    const AHEAD = { x: 0.69, z: 3.4, yaw: -70, pitch: -10, fov: 84 };
+    write(path.join(media, 'nearer-ahead.png'), painted(AHEAD, 540, 960, (side, far, i, j) => upright(side, far, i, j, Math.hypot(side - AHEAD.x, far - AHEAD.z))));
+    const ahead = { ...AHEAD, y: 0, width: 540, height: 960, file: 'nearer-ahead.png', of: viewKey(scene.composite) };
+    const look = async (name, list) => { scene.composite = cleanScene({ ...scene.composite, background: { ...scene.composite.background, nearer: list } }); return draw(name, 1.5); };
+    const [alone, both] = [await look('ahead-alone', [ahead]), await look('ahead', [ahead, ...nearer])];
+    const [had, has] = [alone, both].map((x) => streaks(x, ...part));
+    assert.ok(had > 0.45 && has < 0.3, `streaks of the further painting: ${had.toFixed(2)} alone, ${has.toFixed(2)} with one from above`);
+    near(hueOf(mean(both, ...part)), hueOf([0.016, 0.014]), 0.25, 'grass in the further painting');
+    const lighter = mean(both, ...part)[0] / mean(alone, ...part)[0]; assert.ok(lighter > 0.7 && lighter < 1.4, `${lighter.toFixed(2)} times as light`);
   } finally { server.close(); server.closeAllConnections?.(); }
 });

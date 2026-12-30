@@ -25,6 +25,7 @@ export const LIMITS = {
   part: 0.6, // how well its lines have to fit, next to those of the rest
   moved: 0.025, // how far it may have moved against the rest, of the longest side
   tint: 1.6, // how much more of one colour the light may have than in the beginning
+  most: 0.6, // and how much of it has to be seen for that. Of a small part with only one colour nobody can tell which light lies on it
   looks: 0.75, // eyes that fit less than this look somewhere else than in the picture
 };
 // How often that was right at a single moment, see the README. Counted on 30 December 2026 on 84 pictures out of 28 scenes and on 12 short films, twice a
@@ -92,6 +93,27 @@ export function looksIn({ moments }) {
   return all;
 }
 
+// Whether a look that was measured is the one that was planned: it is at the same time, give or take half a second.
+const isThat = (look, planned) => look.from < planned.to + 0.5 && look.to > planned.from - 0.5;
+const middleOf = (all) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)];
+// Whether its eyes go to the side when they should: { from, to } in seconds, false when they don't, or null when that can't be told. should: { from, to } of the
+// plan. Whoever looks past the viewer moves the pupils only a part of the way, and then the eyes still fit the picture nearly as well as before. So what counts is
+// that they fit less well for as long as the look takes than right before and after it, and by much more than what differs there from one moment to the next.
+// Tried on a test film on 30 December 2026: the look came out, and none of 70 other stretches of it did as long as the car stood there.
+export function looksThen({ moments }, should) {
+  const seen = moments.filter(([t, now]) => typeof now?.eyes === 'number' && t > should.from - 3 && t < should.to + 3).map(([t, now]) => ({ t, eyes: now.eyes }));
+  const during = seen.filter(({ t }) => t >= should.from + 0.1 && t <= should.to - 0.1);
+  const around = seen.filter(({ t }) => t < should.from - 0.1 || t > should.to + 0.3);
+  const clear = looksIn({ moments })?.find((l) => isThat(l, should) && (l.to > l.from || during.length < 3)); // eyes that are closed for one moment only have blinked
+  if (clear) return clear;
+  if (!during.length || around.length < 3) return null;
+  const usual = middleOf(around.map((m) => m.eyes));
+  const less = usual - middleOf(during.map((m) => m.eyes));
+  if (less < Math.max(0.03, 4 * middleOf(around.map((m) => Math.abs(m.eyes - usual))))) return false;
+  const aside = during.filter((m) => m.eyes < usual - less / 2);
+  return { from: aside[0].t, to: aside.at(-1).t };
+}
+
 const HIGH = ['the upper part', 'the middle', 'the lower part'];
 const partOf = (high) => (typeof high === 'number' ? HIGH[Math.max(0, Math.min(2, Math.floor(high * 3)))] : 'a part');
 const WORDS = {
@@ -101,6 +123,13 @@ const WORDS = {
   colours: (name) => `${name} has other colours than in your picture`,
   part: (name, v, high) => `${partOf(high)} of ${name} looks different from your picture, or something stands in front of it`,
 };
+// What the light of the place does to the colours of the picture, as in "darker and redder", or null when they are seen about as they are in it. A person sees that
+// at once, so nobody should read there that the colours are the same and nothing else.
+function lightOn(told) {
+  const usual = (what) => { const all = told.map((m) => m.now?.[what]).filter((v) => typeof v === 'number').sort((a, b) => a - b); return all.length ? all[Math.floor(all.length / 2)] : 1; };
+  const [bright, red] = [usual('bright'), usual('red')];
+  return [bright < 0.7 ? 'darker' : bright > 1.4 ? 'brighter' : null, red > 1.5 ? 'redder' : red < 0.67 ? 'bluer' : null].filter(Boolean).join(' and ') || null;
+}
 // one: what sumUp gives. sure: whether the scene knows where it should be, because the app put it there itself. Then a moment in which it can't be found is
 // a fault, and in a clip of the video AI (made) it may only have moved. still: whether nothing of it may move, not even a hand. single: whether it is one picture
 // and no clip, so that there are no seconds in it.
@@ -108,7 +137,7 @@ const WORDS = {
 export function readAlike(one, { sure = !one.made, still = false, single = false } = {}) {
   const { name, moments, parts = [] } = one;
   const Who = large(name);
-  const all = moments.map(([at, now, then]) => ({ at, wrong: wrongIn(now, one.made), then }));
+  const all = moments.map(([at, now, then]) => ({ at, wrong: wrongIn(now, one.made), now, then }));
   const told = all.filter((m) => m.wrong?.what !== 'unsure');
   const say = (what, at, ...more) => { const text = `${WORDS[what](name, ...more)}.`; return single ? large(text) : `At ${once(at)} seconds ${text}`; };
   const answer = (state, what, at, text) => ({ name, state, what, at, kept: told.filter((m) => !m.wrong).length, of: told.length, text });
@@ -123,7 +152,7 @@ export function readAlike(one, { sure = !one.made, still = false, single = false
     return answer('unsure', what, wrong.at, single ? `Your picture of ${name} doesn't fit over this one. ${Who} is seen in another way here, or looks different.`
       : `From ${once(wrong.at)} seconds on your picture of ${name} doesn't fit over it any more. It has moved or turned, or it looks different.`);
   }
-  const light = lasting((m) => m.then?.tint > LIMITS.tint);
+  const light = lasting((m) => m.then?.tint > LIMITS.tint && m.now.seen >= LIMITS.most);
   if (light) return answer('changed', 'light', light.at, `The colour of ${name} changes at ${once(light.at)} seconds.`);
   // One part of it next to how it was in the beginning.
   const other = parts.map(([, , high, each]) => ({ high, bad: stretches(each, (i) => each[i] && (each[i][0] < LIMITS.part || each[i][1] > LIMITS.moved))[0] })).filter((p) => p.bad);
@@ -137,5 +166,7 @@ export function readAlike(one, { sure = !one.made, still = false, single = false
   const part = lasting((m) => m.wrong?.what === 'part');
   if (part) return answer(still && !sure ? 'changed' : 'unsure', 'part', part.at, say('part', part.at, part.wrong.value, part.wrong.high));
   const right = told.filter((m) => !m.wrong).length;
-  return answer('same', null, null, `${Who} looks like your picture: the same lines, proportions and colours${single ? '' : ` at ${right === told.length ? (told.length === 1 ? 'the one moment' : `all ${told.length} moments`) : `${right} of ${told.length} moments`} that ${told.length === 1 ? 'was' : 'were'} compared`}.`);
+  const when = single ? '' : ` at ${right === told.length ? (told.length === 1 ? 'the one moment' : `all ${told.length} moments`) : `${right} of ${told.length} moments`} that ${told.length === 1 ? 'was' : 'were'} compared`;
+  const lit = lightOn(told);
+  return answer('same', null, null, `${Who} looks like your picture: the same lines${lit ? ' and proportions' : ', proportions and colours'}${when}${lit ? `, and the same colours in the light of this place, which makes them ${lit}` : ''}.`);
 }

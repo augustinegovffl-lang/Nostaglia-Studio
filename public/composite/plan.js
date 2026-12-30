@@ -168,7 +168,8 @@ export function farOf(f, { background, view }, size, aspect = 9 / 16) {
   return toGround(view, (f.foot.x - x) / w, Math.min(1, low), aspect).far;
 }
 
-// What else is known about its place: further pictures of it, those of this scene and those that came with the place, and the road through it. All of that
+const MOST_STANDS = 8; // things that stand at a place by themselves, see stands.js
+// What else is known about its place: further pictures of it, those of this scene and those that came with the place, the road through it, and what stands there. All of that
 // only fits the place as it was seen when it was measured, see viewKey.
 function beyond(video, scene, back, at) {
   const key = viewKey(scene);
@@ -177,7 +178,8 @@ function beyond(video, scene, back, at) {
     ...own.map((n) => ({ ...n, url: `/files/${video.id}/media/${n.file}` })),
     ...came.map((n) => ({ ...n, url: at(back.id, n.file), ...(n.front && { front: { ...n.front, url: at(back.id, n.front.file) } }) })),
   ].slice(0, MOST_NEARER);
-  return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }) };
+  const stands = (back?.stands ?? []).filter((x) => x.of === key).slice(0, MOST_STANDS).map((x) => ({ ...x, url: at(back.id, x.file) }));
+  return { nearer: list.length ? list : undefined, ...(back?.road?.of === key && { road: back.road }), ...(stands.length && { stands }) };
 }
 // The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
 export function planOf(video, scene) {

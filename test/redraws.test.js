@@ -16,6 +16,7 @@ const { currentClip, currentPicture, keyOfPicture } = await import('../src/media
 const { getProject, saveProject } = await import('../src/storage.js');
 const { listRuns, stopRun } = await import('../src/runs.js');
 const { copyOf } = await import('../src/lab/copies.js');
+const { consistency } = await import('../src/production/index.js');
 const server = createServer().listen(0, '127.0.0.1');
 await new Promise((r) => server.once('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -86,8 +87,9 @@ test('a picture that may show somebody real is not touched before its owner has 
   const jobs = asked(from).map(told);
   assert.equal(jobs.length, 3, 'only the three scenes');
   assert.ok(jobs.every((j) => !/^Turn the person/.test(j.prompt)));
-  const [first, , last] = p.scenes.map((s) => currentPicture(getProject(id), s));
+  const [first, second, last] = p.scenes.map((s) => currentPicture(getProject(id), s));
   assert.deepEqual([first.made.from, last.made.from.includes(fern.file)], [[fern.file], false]);
+  assert.deepEqual(second.made.from, [fern.file], 'the first scene shows her too, and beside her own picture the AI would paint her twice');
   assert.match(jobs[0].prompt, /Image 1 shows Fern\. In the new picture Fern looks exactly as in image 1, made in exactly the same style as there/);
   // Both scenes with her stand beside her picture now, and the empty road does not have to.
   assert.deepEqual(p.asks.map((a) => [a.about, a.scene, a.made, a.originals.map((o) => o.url), a.words === null]), [0, 1].map((i) => ['look', p.scenes[i].id, 'generated', [fern.url], false]));
@@ -223,7 +225,12 @@ test('their own picture of a place is copied by the scenes, and another way for 
   assert.deepEqual([asked(from).length, now.asks.map((a) => [a.id, a.sort])], [1, [['master-garden00', 'place']]]);
   assert.match(told(asked(from)[0]).prompt, /^Show the place in image 1 again, easy to recognise/);
   now = await answer(id, 'master-garden00', { answer: 'yes' });
-  assert.deepEqual(currentPicture(getProject(id), now.scenes[0]).made.from, [getProject(id).assets[0].made.file]);
+  const drawn = getProject(id).assets[0].made.file;
+  assert.deepEqual(currentPicture(getProject(id), now.scenes[0]).made.from, [drawn]);
+  // The keeper of characters and places and the review show the one that the scenes copy, also after somebody has gone back to their own.
+  const shown = (p) => [consistency.output(getProject(id)).find((a) => a.id === 'garden00').picture, path.basename(p.review.scenes[0].like[0].url)];
+  assert.deepEqual(shown(now), [drawn, drawn]);
+  assert.deepEqual(shown(await ok('PUT', `/api/projects/${id}/approval/ways`, { of: 'garden00', way: 'preserve' })), [mine, mine]);
   assert.equal((await call('PUT', `/api/projects/${id}/approval/ways`, { all: { place: 'melt' } })).status, 400);
 });
 
@@ -252,6 +259,17 @@ test('what they wanted to be different is still known after the work was stopped
   assert.deepEqual([asked(from).length, p.asks.map((a) => a.id), p.ordered], [1, [ask], 0]);
   assert.equal((await call('POST', `/api/projects/${id}/runs`, { kind: 'redo' })).status, 409);
 
+  // They take back an earlier one themselves instead. That is the newest word about it, so nothing is drawn for what they wanted before.
+  const wanted = getProject(id).assets[0].made.file;
+  await stopped(id, ask, { answer: 'change', note: 'The dress is green.' });
+  p = await ok('POST', `/api/projects/${id}/assets/${fern.id}/earlier`, { file: getProject(id).assets[0].earlier[0].made.file });
+  assert.deepEqual([p.ordered, p.asks], [0, []]);
+  p = await ok('POST', `/api/projects/${id}/assets/${fern.id}/earlier`, { file: wanted });
+  assert.deepEqual([p.ordered, p.asks], [0, []]);
+  const made = getProject(id);
+  made.assets[0].made.asks = true; // as it was before they looked at it
+  delete made.approval.orders;
+  saveProject(made);
   // The versions of an experiment begin with what they said yes to, and here something is still missing.
   await stopped(id, ask, { answer: 'again' });
   assert.equal(copyOf(getProject(id), { title: 'Another first line' }).approval.base, false);
@@ -261,6 +279,9 @@ test('what they wanted to be different is still known after the work was stopped
   p = await work(id, { kind: 'pictures' });
   assert.deepEqual([asked(from).length, p.ordered, p.asks.map((a) => a.about)], [3, 0, ['look', 'look']]);
   assert.deepEqual(currentPicture(getProject(id), p.scenes[0]).made.from, [getProject(id).assets[0].file]);
+  // A video that is about no picture of theirs has nothing to draw first, whoever asks for it.
+  const { status, body } = await call('POST', `/api/projects/${id}/runs`, { kind: 'star' });
+  assert.deepEqual([status, body.error], [409, 'This video is not about a picture of yours, so there is nothing to draw first.']);
 });
 
 test('a video about their picture asks what happens with it, and shows what was drawn from it', async () => {
