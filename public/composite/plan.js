@@ -5,6 +5,7 @@
 import { alongFilm, facesOf, goAlong, goodSpot, movesItself } from './along.js';
 import { CAMERAS, clamp, cropOf, highAt, toGround, widthOf } from './moves.js';
 import { GROUNDS, PLACES } from './sound.js';
+import { MOST_NEARER, viewKey } from './nearer.js';
 import { DOES, tell } from './you.js';
 
 export { widthOf };
@@ -91,6 +92,14 @@ function cleanSound(s) {
   const kept = only({ place: s.place === 'own' || Object.hasOwn(PLACES, s.place ?? '') ? s.place : undefined, loud: number(s.loud, 0, 3, undefined), steps: Object.hasOwn(GROUNDS, s.steps ?? '') && s.steps !== 'grass' ? s.steps : undefined, hits: hits.length ? hits : undefined });
   return Object.keys(kept).length ? kept : undefined;
 }
+// The same place from other spots, see nearer.js. of: the view of the place for which they were painted, because with another one they don't fit.
+function cleanNearer(list) {
+  const kept = (Array.isArray(list) ? list : []).filter((n) => /^nearer-[\w-]+\.(png|webp)$/.test(n?.file ?? '')).slice(0, MOST_NEARER).map((n) => ({
+    file: n.file, x: number(n.x, -60, 60, 0), y: number(n.y, -6, 6, 0), z: number(n.z, -20, 78, 0), yaw: number(n.yaw, -180, 180, 0), pitch: number(n.pitch, -89, 89, 0),
+    fov: number(n.fov, 12, 120, VIEW.fov), width: number(n.width, 16, 8192, 832), height: number(n.height, 16, 8192, 1472), of: text(n.of, 200),
+  }));
+  return kept.length ? kept : undefined;
+}
 export function cleanScene(s) {
   const blank = blankScene();
   if (!s || typeof s !== 'object') return blank;
@@ -102,7 +111,7 @@ export function cleanScene(s) {
   const you = cleanYou(s.you);
   return {
     seconds: number(s.seconds, 1, MOST_SECONDS, blank.seconds),
-    background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined) })
+    background: id(b.asset) ? only({ asset: b.asset, zoom: number(b.zoom, 1, 6, 1), x: number(b.x, 0, 1, 0.5), y: number(b.y, 0, 1, 0.5), from: number(b.from, 0, 600, undefined), speed: number(b.speed, 0.05, 8, undefined), loop: one(b.loop, LOOPS, undefined), nearer: cleanNearer(b.nearer) })
       : { colour: /^#[0-9a-fA-F]{6}$/.test(b.colour) ? b.colour.toLowerCase() : blank.background.colour },
     // The horizon can be outside of the picture when somebody looks far down or up.
     view: { horizon: number(v.horizon, -1.5, 2.5, VIEW.horizon), eye: number(v.eye, 0.1, 40, VIEW.eye), fov: number(v.fov, 12, 110, VIEW.fov) },
@@ -127,6 +136,8 @@ export function farOf(f, { background, view }, size, aspect = 9 / 16) {
   return toGround(view, (f.foot.x - x) / w, Math.min(1, low), aspect).far;
 }
 
+// The further pictures of its place that fit it as it is now.
+const nearerOf = (video, scene) => { const list = (scene.background.nearer ?? []).filter((n) => n.of === viewKey(scene)); return { nearer: list.length ? list.map((n) => ({ ...n, url: `/files/${video.id}/media/${n.file}` })) : undefined }; };
 // The scene as the drawing needs it: with the addresses of its files. video: { id, kit }
 export function planOf(video, scene) {
   const kit = video.kit ?? {};
@@ -139,7 +150,7 @@ export function planOf(video, scene) {
   const plan = {
     seconds: scene.seconds, view: scene.view, light: scene.light, camera: scene.camera, ...along, things, ...(scene.sound && { sound: scene.sound }),
     assets: Object.fromEntries([...new Set(things.map((t) => t.asset))].map((key) => [key, show(kit[key])])),
-    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', moves: (!!back.way && movesItself(back.way, scene.background)) || undefined, ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }) },
+    background: !back ? { kind: 'colour', colour: scene.background.colour ?? '#7d8790' } : { ...scene.background, kind: back.made ? 'film' : 'picture', width: back.width, height: back.height, ...(back.made ? { list: at(back.id, back.made.list), frames: at(back.id, back.made.file), loop: scene.background.loop ?? back.loop ?? 'once', moves: (!!back.way && movesItself(back.way, scene.background)) || undefined, ...(back.speaks && { speaks: true, hushed: !!back.hushed }) } : { url: show(back).urls.original }), ...nearerOf(video, scene) },
     front: !back || back.made ? [] : (scene.front ?? []).map((f) => ({ ...f, far: farOf(f, scene, [back.width, back.height]), url: `/files/${video.id}/media/${f.file}` })),
   };
   if (along?.view) plan.things = things.map((t) => (kit[t.asset].kind === 'model' ? t : { ...t, faces: facesOf(plan, t) }));
