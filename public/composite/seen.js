@@ -13,19 +13,18 @@ const about = ([x, y, z], [a, b, c], angle) => { // a point turned around an axi
   return [x * cos + (b * z - c * y) * sin + a * k, y * cos + (c * x - a * z) * sin + b * k, z * cos + (a * y - b * x) * sin + c * k];
 };
 
-// plan: from planOf. Gives [[x, y] for the top left, the top right, the bottom right and the bottom left], from 0 to 1 and beyond where it reaches out of the
-// picture, or null when it can't be seen at that moment, or is a 3D file. A picture that is turned around has its left corners on the right.
-export function cornersAt(plan, thing, t, aspect = 9 / 16) {
+// Points of its file, each as [x, y] from 0 to 1 of the whole file. plan: from planOf. Gives [{ x, y, away }] with where each of them is in the picture, from 0 to
+// 1 and beyond where that is outside of it, and how many metres away, or null for all of it when it can't be seen at that moment, or is a 3D file. A point
+// behind the viewer is null.
+export function pointsAt(plan, thing, t, points, aspect = 9 / 16) {
   const asset = plan.assets[thing.asset];
   if (!asset || asset.kind === 'model') return null;
   const where = whereOf(plan, thing, t);
   if ((where.seen ?? 1) < 0.9) return null;
-  const [bx, by, bw, bh] = asset.box ?? [0, 0, 1, 1];
+  const by = asset.box?.[1] ?? 0;
   const foot = asset.foot ?? { x: 0.5, y: 1 };
   const [W, H] = [asset.width || 1, asset.height || 1];
   const metre = where.tall / Math.max(1e-3, (foot.y - by) * H);
-  const [wide, high] = [bw * W * metre, bh * H * metre];
-  const [left, up] = [(foot.x - bx) * W * metre, (foot.y - by) * H * metre];
   const flip = thing.turn ? -1 : 1;
   const own = -(thing.lean ?? 0) * RAD;
   const e = eyesOf(plan, t);
@@ -40,8 +39,8 @@ export function cornersAt(plan, thing, t, aspect = 9 / 16) {
   const round = turn - (where.body ? shownFrom(where, [e.x, plan.view.eye + e.y, -e.z]) : thing.yaw ?? 0) * RAD;
   const back = (thing.tip ?? 0) * RAD;
   const tilt = where.hold ? tiltAt(where.hold, t) * RAD : 0; // tipped while something is poured out of it
-  return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => {
-    const [qx, qy] = [(x * wide - left) * flip, up - y * high];
+  return points.map(([x, y]) => {
+    const [qx, qy] = [(x - foot.x) * W * metre * flip, (foot.y - y) * H * metre];
     const [px, py] = [Math.cos(own) * qx - Math.sin(own) * qy, Math.sin(own) * qx + Math.cos(own) * qy];
     let d = [where.side + over * px - rise * (py + where.above) - hold[0], ground + rise * px + over * (py + where.above) - hold[1], spot[2] - hold[2]];
     d = [Math.cos(round) * d[0] - Math.sin(round) * d[2], d[1], Math.sin(round) * d[0] + Math.cos(round) * d[2]];
@@ -49,8 +48,14 @@ export function cornersAt(plan, thing, t, aspect = 9 / 16) {
     if (lean || back) d = about(d, [Math.cos(round), 0, Math.sin(round)], -lean - back);
     const at = { side: hold[0] + d[0], above: hold[1] + d[1], far: -(hold[2] + d[2]) };
     const seen = !walk && !Object.values(e).some(Boolean) ? toPicture(plan.view, at, aspect) : toPictureFrom(plan.view, e, at, aspect);
-    return at.far - (e.z ?? 0) < 0.05 && !walk ? null : [seen.x, seen.y];
+    return at.far - (e.z ?? 0) < 0.05 && !walk ? null : seen;
   });
+}
+// The four corners of what is seen of the file: [[x, y] for the top left, the top right, the bottom right and the bottom left], or null like above. A picture that
+// is turned around has its left corners on the right.
+export function cornersAt(plan, thing, t, aspect = 9 / 16) {
+  const [x, y, w, h] = plan.assets[thing.asset]?.box ?? [0, 0, 1, 1];
+  return pointsAt(plan, thing, t, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], aspect)?.map((p) => p && [p.x, p.y]) ?? null;
 }
 // How much of it is within the picture, from 0 to 1, from its corners.
 export function withinPicture(corners) {
@@ -69,4 +74,17 @@ export function withinPicture(corners) {
 export function openings(asset) {
   const aspect = (asset?.width || 1) / (asset?.height || 1);
   return (asset?.eyes ?? []).filter((e) => e.edge?.length > 2).map((e) => { const [x, y, w, h] = boxOf(e); return [e.x + (x + w / 2) / aspect, e.y + y + h / 2, w / 2 / aspect, h / 2]; });
+}
+// How somebody's eyes are seen at a moment: { eyes: how many are marked, seen: how many of them are within the picture, wide: how wide the widest one of these is, of the
+// width of the picture }, or null when none are marked. Whoever is turned away or stands behind the viewer isn't seen, and what stands in front is not looked at.
+export function eyesSeen(plan, thing, t, aspect = 9 / 16) {
+  const asset = plan.assets[thing.asset];
+  const all = openings(asset);
+  if (!all.length) return null;
+  const wide = all.map(([x, y, half]) => {
+    const [left, right] = pointsAt(plan, thing, t, [[x - half, y], [x + half, y]], aspect) ?? [];
+    if (!left || !right || Math.min(left.away ?? 1, right.away ?? 1) < 0.05) return 0;
+    return [left, right].every((p) => p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1) ? Math.abs(right.x - left.x) : 0;
+  });
+  return { eyes: all.length, seen: wide.filter(Boolean).length, wide: Math.max(...wide) };
 }

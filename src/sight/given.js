@@ -7,9 +7,10 @@
 // A 3D file is another thing from every side, and the pictures of a movement are many different ones, so those are left out. So is whatever somebody has in
 // their hand: nobody knows to a hair where that is, and the hand is in front of it.
 import path from 'node:path';
+import { widthOf } from '../../public/composite/moves.js';
 import { planOf } from '../../public/composite/plan.js';
-import { cornersAt, openings, withinPicture } from '../../public/composite/seen.js';
-import { holdAt, isYou } from '../../public/composite/you.js';
+import { cornersAt, openings, pointsAt, withinPicture } from '../../public/composite/seen.js';
+import { holdAt, isYou, whereOf } from '../../public/composite/you.js';
 import { boxOf } from '../animate/knows.js';
 import { leaves } from '../animate/words.js';
 import { kitDir } from '../shelf.js';
@@ -31,6 +32,18 @@ function flatIn(project, plan) {
   });
 }
 
+// Whether somebody has it in their hand at that moment. A hold without an end lasts until the scene is over.
+const inHand = (plan, thing, t) => { const hold = isYou(plan) && holdAt(plan.you, thing.id, t); return (!!hold && !(hold.to <= t)) || !!whereOf(plan, thing, t).by; };
+
+// The wheels of what drives are no longer turned as in its picture, so they are left out, with a little of what is around them: the body moves up and down there.
+const AROUND = Array.from({ length: 12 }, (_, i) => [Math.cos((i * Math.PI) / 6), Math.sin((i * Math.PI) / 6)]);
+function turned(plan, thing, t) {
+  const { wheels, width, height } = plan.assets[thing.asset];
+  if (!wheels?.length || !whereOf(plan, thing, t).rolled) return [];
+  const each = wheels.map(({ x, y, r }) => pointsAt(plan, thing, t, AROUND.map(([a, b]) => [x + (1.2 * a * r * height) / width, y + 1.2 * b * r])));
+  return each.filter((all) => all?.every(Boolean)).map((all) => all.map((p) => [p.x, p.y]));
+}
+
 // What stands in front of it at that moment: { front, unsure }. front: the corners of everything of which the app knows where it is. unsure: whether there may
 // be something else as well, such as a hand of the viewer, the door of their car, or a piece of the place that stands in front.
 function inFront(plan, thing, t, corners) {
@@ -38,19 +51,22 @@ function inFront(plan, thing, t, corners) {
   const edges = (all) => [0, 1].flatMap((k) => [Math.min(...all.map((p) => p[k])), Math.max(...all.map((p) => p[k]))]);
   const [left, right, top, bottom] = edges(corners);
   const meets = (all) => { const [a, b, c, d] = edges(all); return a < right && b > left && c < bottom && d > top; };
-  const front = [];
+  const front = turned(plan, thing, t);
   for (const x of plan.things) {
     const box = x.id !== thing.id && boxOf(plan, x, t);
     if (!box || (own && box.away > own.away - 0.02)) continue;
-    const held = isYou(plan) && holdAt(plan.you, x.id, t)?.to > t;
+    const held = inHand(plan, x, t);
     const [wide, high] = [box.right - box.left, box.bottom - box.top];
     const by = held ? 0.4 : 0.15; // nobody knows to a hair how a 3D file stands there, or what is in a hand
     const around = [[box.left - by * wide, box.top - by * high], [box.right + by * wide, box.top - by * high], [box.right + by * wide, box.bottom + by * high], [box.left - by * wide, box.bottom + by * high]];
     front.push(held ? [...around.slice(0, 2), [box.right + by * wide, 2], [box.left - by * wide, 2]] : cornersAt(plan, x, t) ?? around); // the arm is below it
   }
+  // Behind the top of the hill the ground comes in front of it, from its front end on.
+  const where = whereOf(plan, thing, t);
+  const over = typeof thing.drive?.top === 'number' && where.way > thing.drive.top - widthOf(plan.assets[thing.asset], where.tall) / 2;
   const [, stands] = leaves(plan) ?? [];
   const busy = plan.you?.does?.some((d) => HANDS.has(d.what) && t > d.from - 0.3 && t < d.to + 0.3);
-  return { front: front.filter((c) => c.every(Boolean) && meets(c)).map(short), unsure: !!(busy || t < stands || own?.near || plan.front?.some((f) => own && f.far < own.away)) };
+  return { front: front.filter((c) => c.every(Boolean) && meets(c)).map(short), unsure: !!(busy || over || t < stands || own?.near || plan.front?.some((f) => own && f.far < own.away)) };
 }
 
 // scenes: [{ scene, from, to, made }] in seconds of the file. made: whether the video AI filmed it, so that only its beginning is known. begins: the second of
@@ -70,7 +86,7 @@ export function givenIn(project, scenes, { rate = RATE } = {}) {
       moments.forEach((n, i) => {
         const t = begins + n / rate - from;
         if (made && i) { if (one.at.length) one.at.push([n, null]); return; }
-        const corners = cornersAt(plan, thing, t);
+        const corners = inHand(plan, thing, t) ? null : cornersAt(plan, thing, t);
         if (corners?.every(Boolean) && withinPicture(corners) >= PART) { const { front, unsure } = inFront(plan, thing, t, corners); one.at.push([n, short(corners), front, unsure]); }
       });
       if (one.at.length) all.set(key, one);
@@ -85,7 +101,7 @@ export function givenIn(project, scenes, { rate = RATE } = {}) {
 export function givenAtFirst(project, scene, at) {
   const plan = planOf(project, scene);
   return flatIn(project, plan).flatMap(({ thing, asset, file, eyes }) => {
-    const corners = cornersAt(plan, thing, at);
+    const corners = inHand(plan, thing, at) ? null : cornersAt(plan, thing, at);
     if (!corners?.every(Boolean) || withinPicture(corners) < PART) return [];
     const { front, unsure } = inFront(plan, thing, at, corners);
     return [{ asset: asset.id, name: asset.from?.name ?? thing.name, sort: asset.from?.type ?? 'prop', eyes, corners: short(corners), front, unsure, from: file }];

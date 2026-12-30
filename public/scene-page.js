@@ -2,7 +2,8 @@
 // words are heard. One scene is open at a time, under a strip with all of them.
 import { el, pick } from './dom.js';
 import { voiceGroups } from './mode-page.js';
-import { BODIES, CAMERAS, EYES, FACES, guessSeconds, HANDS, LIGHTINGS, MOMENTS, PLAIN, reactionAt, readDirection, STARTS, STRENGTHS, SWAYS, voiceAt, WHENS } from './scene-words.js';
+import { wayOfUsed } from './ways-page.js';
+import { beginsAs, BODIES, CAMERAS, EYES, FACES, goesOnAs, guessSeconds, HANDS, LIGHTINGS, MOMENTS, reactionAt, readDirection, STARTS, STRENGTHS, SWAYS, voiceAt, WHENS } from './scene-words.js';
 
 const SEAN = '*narrator';
 const names = (list) => ({ '': Object.entries(list).map(([id, c]) => [id, c.label ?? c]) });
@@ -60,6 +61,13 @@ export function sceneEditor({ people, strip, box, world }, page) {
       ...uses.map((u) => el('div', { class: 'who' }, [
         el('strong', { textContent: u.name }),
         el('div', { class: 'thumbs' }, u.pictures.map((file) => el('a', { href: `/files/${project().id}/media/${file}`, target: '_blank' }, [el('img', { src: `/files/${project().id}/media/${file}`, alt: u.name })]))),
+        u.how ? wayOfUsed(u, safely(async (what) => {
+          await flush();
+          const saved = await api(`${base()}/approval/ways`, { method: 'PUT', body: { of: u.id, ...what } });
+          project().uses = saved.uses;
+          take(saved);
+          draw();
+        })) : null,
       ])),
       el('p', { class: 'hint', textContent: uses.length ? 'Every new picture is copied from these, never from an earlier scene, so everyone stays the same.' : 'Add 1 to 8 pictures of one character. Front, side, back and the face work best.' }),
       el('div', { class: 'row change' }, [name, add, input]),
@@ -90,7 +98,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
     const id = crypto.randomUUID();
     // The next scene goes on where the last one stopped, in the same mood.
     scenes.push({ id, title: `Scene ${scenes.length + 1}`, narration: '', visual: '', motion: '', start: last ? 'follow' : 'mine', follows: !!last, still: false, durationSec: 5,
-      direct: { ...PLAIN, ...(last && { face: last.direct.then, eyes: 'me', who: last.direct.who }), who: last?.direct.who || '', elsewhere: false, at: null, nudge: 0 } });
+      direct: { ...(last ? goesOnAs(last.direct, project().uses) : beginsAs(project().uses)), who: last?.direct.who || '', elsewhere: false, at: null, nudge: 0 } });
     changed();
     go(id);
   }
@@ -463,6 +471,7 @@ export function sceneEditor({ people, strip, box, world }, page) {
   }
   return {
     render() { shownStrip = ''; shownPeople = ''; if (!project().scenes.some((s) => s.id === open)) open = null; draw(); drawWorld(); },
-    refresh() { drawPeople(); drawStrip(); update(); },
+    // Somebody who came in or went changes the lists of the open scene as well.
+    refresh() { const were = shownPeople; drawPeople(); if (were !== shownPeople) drawScene(); drawStrip(); update(); },
   };
 }

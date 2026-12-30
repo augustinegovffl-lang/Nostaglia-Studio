@@ -1,0 +1,94 @@
+// One scene of a film that somebody has set rules for (project.direction), looked at as soon as it is made. Nobody has to wait for the whole film to learn
+// that its second scene is wrong:
+//   alike    everybody and everything of somebody's own next to the picture that they gave, twice a second, see src/sight/alike.js
+//   glance   whether the one look to the side can really be seen in the clip
+//   joins    whether the clip begins with the picture on which the one before ended
+//   and every rule that the scene breaks already as it was put together, see direction.js
+// What was measured is kept with the clip itself, so a scene that is made again has to be looked at again. It says where to look, and never says yes.
+import path from 'node:path';
+import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { secondsOf } from '../composite/film.js';
+import { currentClip, mediaDir } from '../media.js';
+import { stateOf } from '../review.js';
+import { looksIn, readAlike } from '../sight/alike.js';
+import { givenIn } from '../sight/given.js';
+import { canMeasure, measure, readNumbers } from '../sight/index.js';
+import * as store from '../storage.js';
+import { checkDirection, directionOf, glancesIn, isThat } from './direction.js';
+import { LIMITS, meets } from './joints.js';
+
+const once = (n) => Math.round(n * 10) / 10;
+const STATE = { same: 'fine', changed: 'found', unsure: 'open', ok: 'fine', found: 'found' };
+
+// What is said about the place where scene n goes over into the next one, see joints.js.
+function meetingOf({ state, jump, light }, n) {
+  if (state === 'fine') return { state, text: `It begins with the picture on which scene ${n} ended.` };
+  if (jump === null) return { state, text: `The app can't tell whether it begins with the picture on which scene ${n} ended. Look at it yourself.` };
+  if (jump > 30) return { state, text: `It doesn't begin with the picture on which scene ${n} ended, so there is a cut between them.` };
+  const [far, bright] = [jump / LIMITS.jump[1], light / LIMITS.light[1]];
+  if (state === 'open') return { state, text: `There may be a small ${far >= bright ? 'jump' : 'change of the light'} where scene ${n} goes over into this one. Look at it yourself.` };
+  return { state, text: jump >= LIMITS.jump[1] ? `Where scene ${n} goes over into this one the picture jumps a little.` : `Where scene ${n} goes over into this one something is suddenly brighter, darker or of another colour.` };
+}
+
+// ---------- One scene ----------
+// Looks at the clip of a scene as it is now and keeps what came out with it: [{ id, state: 'found' | 'fine' | 'open', text, at }]. Gives these rows, or null when
+// there is no clip that fits the scene.
+export async function checkScene(project, sceneId, { onChild } = {}) {
+  const direction = directionOf(project);
+  const i = project.scenes.findIndex((s) => s.id === sceneId);
+  const scene = project.scenes[i];
+  const clip = scene && currentClip(project, scene);
+  if (!clip) return null;
+  const at = (one) => path.join(mediaDir(project.id), one.file);
+  const rows = [];
+  if (scene.composite && canMeasure()) {
+    const seconds = secondsOf(scene);
+    const alike = givenIn(project, [{ scene, from: 0, to: seconds }]);
+    const all = alike ? (await measure([{ id: scene.id, file: at(clip), seconds, faces: false, alike }], { onChild })).get(scene.id).alike ?? [] : [];
+    const read = all.map((one) => ({ one, r: readAlike(one, { still: one.asset === direction?.driver }) }));
+    rows.push(...read.map(({ r }) => ({ id: 'alike', state: STATE[r.state], text: r.text, at: r.at })));
+    // The one look to the side, when it is played here. The app draws the eyes itself, so it is only looked for when it should come.
+    const [should] = direction ? glancesIn(project, scene) : [];
+    if (should && !['away', 'small'].includes(should.seen)) { // otherwise the rule about it says so already, see direction.js
+      const mine = read.find(({ one }) => one.asset === direction.driver);
+      const seen = mine && looksIn(mine.one)?.find((l) => isThat(l, should));
+      const told = mine?.one.moments.some(([s, now]) => typeof now?.eyes === 'number' && s >= should.from - 0.1 && s <= should.to + 0.1);
+      if (seen) rows.push({ id: 'glance', state: 'fine', text: `${mine.one.name} looks to the side from ${once(seen.from)} to ${once(seen.to)} seconds, and then forward again.`, at: once(seen.from) });
+      else rows.push({ id: 'glance', state: told ? 'found' : 'open', text: told ? 'The look to the side can\'t be seen in the clip.' : `The app can't see the eyes well enough to tell whether ${mine?.one.name ?? 'the driver'} looks to the side. Look at it yourself.`, at: once(should.from) });
+    }
+  } else if (clip.sight) {
+    // The video AI has filmed it, and that clip was measured right after it.
+    rows.push(...readNumbers(clip.sight).filter((r) => ['alike', 'twice', 'stranger', 'gone', 'who'].includes(r.what)).map((r) => ({ id: r.what === 'alike' ? 'alike' : 'who', state: STATE[r.state] ?? 'open', text: r.text, at: r.at })));
+  }
+  const last = i > 0 ? currentClip(project, project.scenes[i - 1]) : null;
+  if (last) rows.push({ id: 'joins', at: 0, ...meetingOf(await meets(at(last), at(clip)), i) });
+  // The scene after it may be there already, made to go on from an earlier try of this one.
+  const next = project.scenes[i + 1];
+  const after = next ? currentClip(project, next) : null;
+  const onward = after?.beside ? { id: 'joins', at: 0, ...meetingOf(await meets(at(clip), at(after)), i + 1) } : null;
+  // The clip may have been made again meanwhile, and then this is about another one.
+  const now = store.getProject(project.id);
+  const kept = (id, file) => now?.media?.[id]?.clips?.find((v) => v.file === file);
+  const [same, then] = [kept(sceneId, clip.file), onward && kept(next.id, after.file)?.beside];
+  if (same) same.beside = { at: new Date().toISOString(), rows };
+  if (then) then.rows = [...then.rows.filter((r) => r.id !== 'joins'), onward];
+  if (same || then) store.saveProject(now);
+  return rows;
+}
+
+// How far every scene of the film is, for whoever makes them one after the other: [{ scene, n, name, state, file, checked, rows, note }]. state:
+//   new      not made yet                 changed   made, and changed since then
+//   look     made, and it waits for a yes          kept   somebody has said yes to exactly this clip          wrong   somebody has said what is wrong
+// checked: when it was looked at, or null. rows: what was measured then, and every rule that the scene breaks as it stands in the plan.
+export function scenesNow(project) {
+  const broken = (checkDirection(project)?.rules ?? []).filter((r) => r.state === 'found').flatMap((r) => r.items.filter((x) => x.scene).map((x) => ({ id: r.id, state: 'found', text: x.text, at: null, scene: x.scene })));
+  return project.scenes.map((scene, i) => {
+    const clip = currentClip(project, scene);
+    const said = stateOf(project, scene).state;
+    const rows = [...broken.filter((r) => r.scene === scene.id).map(({ scene: _, ...r }) => r), ...(clip?.beside?.rows ?? [])];
+    return {
+      scene: scene.id, n: i + 1, name: scene.title || `Scene ${i + 1}`, state: !clip ? (project.media?.[scene.id]?.clips?.length ? 'changed' : 'new') : said === 'kept' ? 'kept' : said === 'wrong' ? 'wrong' : 'look',
+      file: clip?.file ?? null, checked: clip?.beside?.at ?? null, rows, seconds: scene.composite ? planOf(project, cleanScene(scene.composite)).seconds : scene.durationSec,
+    };
+  });
+}

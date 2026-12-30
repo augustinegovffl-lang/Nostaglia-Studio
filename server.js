@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import * as store from './src/storage.js';
-import { sanitizeScenes, sanitizeOptions, cleanIdea, isFilm, isStage, isShort, sceneTotal, LOOKS } from './src/storyboard.js';
+import { sanitizeScenes, sanitizeOptions, cleanIdea, isDrawn, isFilm, isStage, isShort, sceneTotal, LOOKS } from './src/storyboard.js';
 import { adjustSettings, episodeSettings, episodeView, hasOldShots, lineCount, planKey, saveEpisodeSettings } from './src/town-episode.js';
 import { hussStory } from './src/huss.js';
 import * as library from './src/library.js';
@@ -38,7 +38,7 @@ import { changeTake, describeTake, inOneTake } from './src/one-take.js';
 import { scriptLines } from './public/script-lines.js';
 import { addVersion, chooseVersion, couldSpeakBetter, currentStar, describeMedia, filmKey, makeMaster, mediaDir, mediaOf, turnIntoNostalgia } from './src/media.js';
 import { cropPicture, cleanMusic, cleanPicture, cleanReference, cleanVoice, cleanWhole, probe } from './src/film.js';
-import { blankScene, isScenes } from './src/direct.js';
+import { beginWithTheirs, blankScene, isScenes } from './src/direct.js';
 import { cleanFrame, cutBase, setBase, useBase } from './src/scene-maker.js';
 import { changeVoices, heard, kindOf, listenTo, voiceChoices, voiceFor, voiceStatus } from './src/voices.js';
 import { canFeel } from './src/feeling.js';
@@ -57,7 +57,11 @@ import { onlyWords } from './src/encounter/sound.js';
 import { drawingFailed, nextDrawing, pageLeft, takeFrames, takeMeasured } from './src/draw.js';
 import { closeDrawer, drawerAsks, drawsAlone, endForgottenDrawer, hello, setDoor } from './src/drawer.js';
 import { begin, end, inShort } from './src/autopilot/index.js';
-import { answerAsk, asksOf, whatGoesIn } from './src/approval/index.js';
+import { answerAsk, asksOf, chooseWays, whatEveryoneGets, whatGoesIn, yesToAll } from './src/approval/index.js';
+import { orders } from './src/approval/redraw.js';
+import { howUsed } from './src/approval/painted.js';
+import { allWords, numbersOf, toldNumbers, TRAITS } from './src/approval/profile.js';
+import { followWays, sortOf, wayNow, waysOf } from './src/approval/ways.js';
 import { answered } from './src/autopilot/engine.js';
 import { autopilotRoute, labRoute, PROJECT_ROUTES, projectRoute } from './src/autopilot/routes.js';
 import { reportSaved, shownFile, wakeTest } from './src/mactest/index.js';
@@ -181,7 +185,7 @@ function reviewOf(project) {
 }
 
 // Somebody or something from the library, with the addresses of its pictures and files.
-const showProfile = (p) => ({ ...p, pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.earlier && { earlier: p.earlier.map((e) => ({ ...e, url: `/files/${p.id}/earlier/${e.file}` })) }), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
+const showProfile = (p) => ({ ...p, words: allWords(p), pictures: p.pictures.map((file) => ({ file, url: `/files/${p.id}/library/${file}` })), ...(p.earlier && { earlier: p.earlier.map((e) => ({ ...e, url: `/files/${p.id}/earlier/${e.file}` })) }), ...(p.assets && { assets: p.assets.map((a) => shelf.showAsset(a, `/files/${p.id}/shelf`)) }) });
 
 // What waits for somebody's yes, without where the files lie on the disk.
 const withoutPaths = (v) => (Array.isArray(v) ? v.map(withoutPaths) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !(k === 'file' && typeof x === 'string' && path.isAbsolute(x))).map(([k, x]) => [k, withoutPaths(x)])) : v);
@@ -191,7 +195,7 @@ const view = (project) => {
   const url = (v) => (v ? `/files/${project.id}/media/${v.file}` : null);
   const oneTake = describeTake(project);
   const meeting = describeMeeting(project);
-  return { ...project, ...(project.kit && { kit: shelf.showKit(project.kit) }), drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], asks: showAsks(project), steps: stepsOf(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
+  return { ...project, ...(project.uses && { uses: project.uses.map((u) => ({ ...u, ...howUsed(project, u) })) }), ...(project.kit && { kit: shelf.showKit(project.kit) }), drafts: undefined, tried: undefined, before: undefined, others: othersOf(project), earlier: earlierOf(project), inOneTake: inOneTake(project), meeting: meeting && { ...meeting, minutes: meetingMinutes(project) }, oneTake: oneTake && { ...oneTake, minutes: takeMinutes(project), paintMinutes: paintMinutes(project) }, modeName: modeOf(project.mode)?.name || null, review: project.options.kind === 'own' ? null : reviewOf(project), assets: (project.assets || []).map((v) => ({ ...v, url: url(v.file ? v : v.made), ...(v.file && v.made && { madeUrl: url(v.made) }), how: wayNow(v), sort: sortOf(v), drawn: isDrawnHere(v), stills: v.stills?.map((s) => ({ ...s, url: url(s) })) })), shots: describeMedia(project), toApprove: project.parts ? toApprove(project).map((p) => p.name) : [], asks: showAsks(project), steps: stepsOf(project), ordered: orders(project).length, ways: waysOf(project), filmKey: project.options.kind === 'own' ? ownKey(project) : filmKey(project), ...(hasPreview(project) && { previewKey: filmKey(project, { preview: true }), filmMinutes: isFilm(project.options) ? null : filmMinutes(project) }), fitting: voiceFor(kindOf(project)), betterVoice: couldSpeakBetter(project), clipUrl: url(project.clip), usualMusic: !!project.music && project.music.name === usualName(), referenceUrl: url(project.reference), starUrl: url(currentStar(project)), ...(isFilm(project.options) && { oldShots: hasOldShots(project), planKey: planKey(project) }) };
 };
 
 // Save an uploaded photo or recording, convert it, and return the new file's name.
@@ -466,6 +470,12 @@ async function handle(req, res) {
         if (!e && m === 'PUT') return send(res, 200, show(await shelf.changeAsset(b, d, await readBody(req))));
         if (!e && m === 'DELETE') return send(res, 200, show(url.searchParams.get('for') === 'good' ? shelf.throwAway(b, d) : shelf.putAside(b, d)));
       }
+      // Its visual profile: what was measured in its first picture, and what can be written about it, see src/approval/profile.js.
+      if (b && c === 'looks' && m === 'GET') {
+        const profile = library.needProfile(b);
+        const [file] = profile.pictures;
+        return send(res, 200, { traits: TRAITS[profile.type].map(([id, name, example]) => ({ id, name, example, text: profile.looks?.[id] ?? '' })), measured: file ? toldNumbers(await numbersOf(path.join(library.profileDir(b), file)), profile.type) : [] });
+      }
       if (b && !c && m === 'PUT') {
         const body = await readBody(req);
         if (body.tall !== undefined) shelf.setTall(b, body.tall);
@@ -529,10 +539,12 @@ async function handle(req, res) {
           exports: [],
           createdAt: new Date().toISOString(),
         }));
+        if (body.approval) chooseWays(project, { fresh: body.approval.fresh === true, all: body.approval.ways ?? null });
         for (const { assets, dir } of start?.copy || []) project.assets = [...(project.assets || []), ...copyAssets(assets, dir, mediaDir(project.id))];
         if (uses.length) {
           try {
             for (const { id } of uses) library.useProfile(project, id);
+            if (empty) beginWithTheirs(project);
           } catch (err) {
             store.deleteProject(project.id);
             throw err;
@@ -624,16 +636,24 @@ async function handle(req, res) {
         return send(res, 200, { ...view(project), ...more });
       }
       // What goes into a scene, how it is used and what stays out of it, and somebody's answer to what waits for their yes, see src/approval.
+      if (b && c === 'approval' && d === 'gets' && !e && m === 'GET') return send(res, 200, withoutPaths(await whatEveryoneGets(needProject(b))));
       if (b && c === 'approval' && d === 'scene' && e && m === 'GET') return send(res, 200, withoutPaths(await whatGoesIn(needProject(b), e)));
       if (b && c === 'approval' && d && !e && m === 'POST') {
         const body = await readBody(req);
         if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
         const project = needProject(b);
-        const { start } = answerAsk(project, d, body);
+        const { start, rests } = d === 'all' ? yesToAll(project) : answerAsk(project, d, body);
         store.saveProject(project);
-        const pilot = answered(project); // the Autopilot goes on with it by itself
-        if (start && !pilot) startRun(b, start);
+        if (!answered(project, { rests }) && start) startRun(b, start); // the Autopilot goes on with its own by itself
         return send(res, 200, view(needProject(b)));
+      }
+      // How their pictures are used: preserve, adapt or create, for a whole kind of thing or for one picture, see src/approval/ways.js.
+      if (b && c === 'approval' && d === 'ways' && !e && m === 'PUT') {
+        const body = await readBody(req);
+        if (activeRun(b)) throw new HttpError(409, 'Stop the work on this video first.');
+        const project = needProject(b);
+        chooseWays(project, body);
+        return send(res, 200, view(store.saveProject(project)));
       }
       // The timed plan of a video in the film look, so the page can draw its shots.
       if (b && c === 'film' && m === 'GET') {
@@ -649,15 +669,32 @@ async function handle(req, res) {
         if (!d && m === 'POST') {
           if (broughtAssets(needProject(b)) >= MOST_ASSETS) throw new HttpError(400, `One video can have ${MOST_ASSETS} of these. Remove one first.`);
           const written = String(req.headers['content-type']).startsWith('application/json') ? await readBody(req) : null; // a character without a picture
-          const { kind, name, description } = written || Object.fromEntries(url.searchParams);
+          // Somebody or something from the library. The video gets its own copy of the first picture.
+          if (written?.from) {
+            const { id, type, pictures, ...profile } = library.needProfile(written.from);
+            if (!pictures.length || type === 'style') throw new HttpError(400, `Add a picture of ${profile.name} to your library first.`);
+            fs.mkdirSync(mediaDir(b), { recursive: true });
+            const asset = await makeAsset({ kind: 'character', name: profile.name, description: allWords({ type, ...profile }), sort: type === 'place' ? undefined : type, raw: path.join(library.profileDir(id), pictures[0]), dir: mediaDir(b) });
+            asset.person = profile.person === true || (asset.person && !profile.from); // what the app has drawn itself shows nobody real
+            if (type === 'place') { asset.kind = 'place'; asset.way = 'preserve'; }
+            const project = needProject(b);
+            project.assets = [...(project.assets || []), followWays(project, asset)];
+            return send(res, 201, view(store.saveProject(project)));
+          }
+          const { kind, name, description, sort } = written || Object.fromEntries(url.searchParams);
           if (!ASSETS.includes(kind) || (written && kind !== 'character')) throw new HttpError(400, 'Choose a picture, a video or a character.');
           let asset;
-          const make = async (raw) => { asset = await makeAsset({ kind, name, description, raw, dir: mediaDir(b) }); };
+          const make = async (raw) => { asset = await makeAsset({ kind, name, description, sort, raw, dir: mediaDir(b) }); };
           if (written) await make(null);
           else await takeUpload(req, b, { type: kind === 'video' ? 'video' : 'image', name: 'asset', convert: make, limit: kind === 'video' ? MAX_CLIP : MAX_UPLOAD });
           const project = needProject(b);
-          project.assets = [...(project.assets || []), asset];
+          project.assets = [...(project.assets || []), followWays(project, asset)];
           return send(res, 201, view(store.saveProject(project)));
+        }
+        // What was drawn for this video, and got a yes, goes into the library for every other one.
+        if (d && e === 'library' && m === 'POST') {
+          const project = needProject(b);
+          return send(res, 201, showProfile(library.keepForOthers(project, needAsset(project, d), isDrawn(project.options))));
         }
         if (d && e === 'picture' && m === 'POST') {
           needAsset(needProject(b), d);
@@ -811,7 +848,9 @@ async function handle(req, res) {
       // Add a profile to this video, bring its copy up to date, or take it out.
       if (b && c === 'uses' && d && ['PUT', 'DELETE'].includes(m)) {
         const project = needProject(b);
+        const before = project.uses;
         (m === 'PUT' ? library.useProfile : library.stopUsing)(project, d);
+        beginWithTheirs(project, before);
         return send(res, 200, view(store.saveProject(project)));
       }
       if (b && c === 'nostalgia' && m === 'POST') {

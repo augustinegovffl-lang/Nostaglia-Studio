@@ -16,6 +16,7 @@ import { listProfiles, useProfile } from '../library.js';
 import { lookAtPicture } from '../look.js';
 import { currentSpeech, mediaDir, mediaOf, speechKey } from '../media.js';
 import { startIn } from '../modes.js';
+import { takenOver } from '../inspect/direction.js';
 import { cleanFrame, setBase } from '../scene-maker.js';
 import { newId } from '../storage.js';
 import { isComposite, LIMITS, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
@@ -162,6 +163,7 @@ export function letTheAi(project, way, { dry = false } = {}) {
   const { voice, captions, pitch } = project.options;
   // The pictures come out of one scene, so nothing about their light has to be evened out, and no other camera is laid over it.
   project.options = sanitizeOptions({ ...options, voice, captions, pitch, even: false, sway: 'none', finish: false });
+  if (project.direction) project.direction = takenOver(project) ?? project.direction; // the rules that somebody has set for this film still count
   Object.assign(project, { mode: 'scenes', setup, media: {}, uses, animated: way });
   project.scenes = sanitizeScenes(parts.map((p) => {
     const s = old.get(p.scene);

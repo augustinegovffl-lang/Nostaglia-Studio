@@ -8,6 +8,7 @@
 // "stranded": somebody sits in a vehicle that has run out of fuel. The viewer gets out of their own car, walks over, picks up a can and fills it up. The one in
 // the vehicle never moves, except for one glance to the side, and drives off.
 import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { eyesSeen } from '../../public/composite/seen.js';
 import { endsOf, eyesOf, isSomebody, isYou, whereOf } from '../../public/composite/you.js';
 import { currentClip } from '../media.js';
 import { looksIn, readAlike } from '../sight/alike.js';
@@ -20,7 +21,7 @@ const list = (all) => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${al
 // What is asked of the film. seconds: from, to, and up to where it may be a little longer.
 export const DIRECTIONS = {
   stranded: {
-    name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, fade: 1, talks: 0.5, rest: 1.5,
+    name: 'The stranded driver', seconds: [25, 35, 40], glance: { after: [0.5, 1.8], long: [0.9, 2.2] }, empty: 3, dark: 1.5, talks: 0.5, rest: 1.5,
     rules: {
       still: 'The driver stays seated and does not move', silent: 'Only you speak', glance: 'One glance to the side, and then forward again', can: 'One can, and it is not in your hand at the start',
       joins: 'Every scene goes on exactly where the one before ended', cuts: 'No cuts inside the film', zoom: 'No zoom', words: 'No words on the screen', long: '25 to 35 seconds',
@@ -29,11 +30,14 @@ export const DIRECTIONS = {
     },
   },
 };
-export const directionOf = (project) => (isComposite(project?.options ?? {}) && Object.hasOwn(DIRECTIONS, project.direction?.id ?? '') ? project.direction : null);
+// Of a film whose scenes the video AI has taken over there are no scenes left in which somebody's files stand. What was planned in them came along, see takenOver().
+const isPlayed = (project) => isComposite(project?.options ?? {});
+export const directionOf = (project) => (Object.hasOwn(DIRECTIONS, project?.direction?.id ?? '') && (isPlayed(project) || project.direction.planned) ? project.direction : null);
 
 const STEP = 0.25; // seconds between two looks at a scene
 const times = (seconds) => Array.from({ length: Math.floor(seconds / STEP) + 1 }, (_, i) => Math.min(i * STEP, seconds - 0.01));
-const nameIn = (project, id) => project.kit?.[id]?.from?.name ?? project.kit?.[id]?.name ?? null;
+// A vehicle in which somebody was seated has the name of both, and that is only the name of the file.
+const nameIn = (project, id) => { const asset = project.kit?.[id]; return (asset?.joined && asset.name) || (asset?.from?.name ?? asset?.name ?? project.direction?.names?.[id] ?? null); };
 
 // The scenes of a video with where they begin in the whole film, and what is played in them. Somebody who has no file yet has an empty place, and nothing can
 // be said about them.
@@ -88,8 +92,7 @@ function planned(project, direction, rule) {
   answer('silent', [], 'All words belong to the viewer. Nobody else has a voice in these scenes.');
 
   // The glance: out to the side once, and back again before it drives off.
-  const looks = driver ? scenes.flatMap((s) => thingsOf(s, driver).flatMap((thing) => asideIn(thing, s.seconds).map((l) => ({ ...l, s, from: s.from + l.from, to: s.from + l.to, back: l.back })))) : [];
-  const joined = looks.reduce((all, l) => { const last = all.at(-1); if (last && !last.back && Math.abs(l.from - last.to) < 0.3) { last.to = l.to; last.back = l.back; } else all.push({ ...l }); return all; }, []);
+  const joined = driver ? glancesOf(scenes, driver) : [];
   if (!driver) open('glance', 'The place of the driver is still empty.');
   else if (!starts && !joined.length) open('glance', 'It comes after the engine starts, and that scene is not there yet.');
   else {
@@ -107,7 +110,11 @@ function planned(project, direction, rule) {
     if (l && (l.to - l.from < long[0] || l.to - l.from > long[1])) items.push(say(l.s, at(l), `The glance takes ${once(l.to - l.from)} seconds. It should be one to two.`));
     if (l && !l.back) items.push(say(l.s, at(l), `${who} doesn't look forward again.`));
     if (l && drives && l.to > when(drives) + 0.05) items.push(say(l.s, at(l), `${who} is still looking to the side when it drives off.`));
-    answer('glance', items, l && `From ${once(l.from)} to ${once(l.to)} seconds, ${once(l.from - when(starts))} seconds after the engine has started.`);
+    const seen = l && glanceSeen(l.s.plan, l.thing, { from: at(l), to: l.to - l.s.from });
+    if (seen === 'away') items.push(say(l.s, at(l), `Nobody can see the glance, because ${who} is not in the picture at that moment. Step back, and look there before the engine starts.`));
+    if (seen === 'small') items.push(say(l.s, at(l), `Nobody can see the glance, because the eyes of ${who} are too small in the picture. Go closer before the engine starts.`));
+    const waited = once(l ? l.from - when(starts) : 0);
+    answer('glance', items, l && `From ${once(l.from)} to ${once(l.to)} seconds, ${waited === 1 ? 'one second' : `${waited} seconds`} after the engine has started.`);
   }
 
   // The can: one, on the ground at first, and picked up once.
@@ -142,30 +149,44 @@ function planned(project, direction, rule) {
 
   const seconds = scenes.at(-1).from + scenes.at(-1).seconds;
   const [least, most, longest] = DIRECTIONS[direction.id].seconds;
+  const slow = scenes.reduce((a, b) => (b.seconds > a.seconds ? b : a));
   if (!drives) open('long', `The scenes so far take ${once(seconds)} seconds.`);
-  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
+  else answer('long', seconds < least || seconds > longest ? [{ text: `All scenes together take ${once(seconds)} seconds.${seconds > longest && scenes.length > 1 ? ` The longest one is scene ${slow.n} with ${once(slow.seconds)}.` : ''}`, scene: null, n: null, at: null }] : [], `All scenes together take ${once(seconds)} seconds${seconds > most ? ', a little more than planned' : ''}.`);
 
   // The way it drives off.
   if (!drives) { open('drives', 'That scene is not there yet.'); open('ending', 'The last scene is not there yet.'); }
   else {
     const s = drives.s;
     const thing = s.plan.things.find((x) => x.id === drives.thing);
-    const [a, b] = [drives.from, drives.to].map((t) => whereOf(s.plan, thing, Math.min(t, s.seconds)));
-    const view = times(s.seconds).filter((t) => t > drives.from).map((t) => eyesOf(s.plan, t).yaw);
+    // Out of sight behind the top of a hill, or wherever its way ends.
+    const gone = thing?.gone ?? drives.to;
+    const [a, b] = [drives.from, gone].map((t) => whereOf(s.plan, thing, Math.min(t, s.seconds)));
     const items = [];
     if (vehicle && thing?.asset !== vehicle) items.push(say(s, drives.from, 'Something else drives away, and not your vehicle.'));
     if (b.side - a.side < 1) items.push(say(s, drives.from, 'It does not drive from the left to the right.'));
-    if (view.length && Math.max(...view) - Math.min(...view) > 12) items.push(say(s, drives.from, `You turn your head by ${Math.round(Math.max(...view) - Math.min(...view))} degrees while it drives away. The picture should stand still.`));
-    answer('drives', items, 'It drives from the left to the right, and the picture stands still. Whether its way goes up the hill is for you to see.');
-    const left = seconds - (s.from + Math.min(drives.to, s.seconds));
-    if (left < DIRECTIONS[direction.id].empty) answer('ending', [say(s, Math.min(drives.to, s.seconds), `After it is gone, the film goes on for only ${once(Math.max(0, left))} seconds. The empty sunset should stay for three.`)]);
-    else answer('ending', [], `The empty sunset stays for ${once(left)} seconds.`);
+    const flat = s.plan.assets[thing?.asset]?.kind === 'picture';
+    if (flat && s.plan.background?.road && !thing.drive) items.push(say(s, drives.from, 'It is pushed to the side like a picture. Let it drive along the road.'));
+    if (flat && !(s.plan.assets[thing.asset].wheels?.length > 1)) items.push(say(s, drives.from, 'Its wheels don\'t turn, because the app doesn\'t know where they are in its picture.'));
+    items.push(...looksAfter(s, drives.from, Math.min(gone, s.seconds)).map((text) => say(s, drives.from, text)));
+    const up = thing?.drive ? Math.max(0, ...thing.drive.line.map(([, , high = 0]) => high)) : null;
+    answer('drives', items, `It drives from the left to the right${up > 0.3 ? `, ${once(up)} metres up the hill` : ''}, and the picture stands still when it goes out of sight.${up > 0.3 ? '' : ' Whether its way goes up the hill is for you to see.'}`);
+
+    // Then the place is empty for a while, and it slowly gets dark.
+    const { empty, dark } = DIRECTIONS[direction.id];
+    const last = scenes.at(-1);
+    const out = last.plan.fade?.out ?? 0;
+    const left = seconds - out - (s.from + gone);
+    const end = [];
+    if (left < empty - 0.05) end.push(say(s, Math.min(gone, s.seconds), left <= 0 ? `The film ${out ? 'gets dark' : 'is over'} before it is gone.` : `After it is gone, the empty sunset stays for only ${once(left)} seconds. It should stay for three.`));
+    if (!out) end.push(say(last, last.seconds, 'The film simply ends. It should slowly get dark.'));
+    else if (out < dark) end.push(say(last, last.seconds - out, `It gets dark within only ${once(out)} seconds. It should be slow.`));
+    answer('ending', end, `The empty sunset stays for ${once(left)} seconds, and then it gets dark within ${once(out)} seconds.`);
   }
 
   // The words, in the order of the scenes.
   const lines = scenes.map((s) => ({ s, text: (s.scene.narration ?? '').trim() })).filter((l) => l.text);
   const twice = lines.filter((l, i) => lines.findIndex((x) => plain(x.text) === plain(l.text)) < i);
-  if (!lines.length) open('lines', 'There are no words yet.');
+  if (!lines.length) for (const id of ['lines', 'silence']) open(id, 'There are no words yet.');
   else answer('lines', twice.map((l) => say(l.s, 0, `You say "${l.text}" a second time.`)), `${lines.length === 1 ? 'One scene has' : `${lines.length} scenes have`} words, and no line comes twice.`);
   return Object.fromEntries(Object.entries(answers).filter(([id]) => rule[id]));
 }
@@ -173,6 +194,21 @@ const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim
 // Whether a flat figure turns to the viewer who walks around it.
 const turnsAlong = (s, thing) => isYou(s.plan) && isSomebody(s.plan.assets[thing.asset]) && s.plan.assets[thing.asset]?.kind === 'picture' && thing.faces === undefined && !thing.fixed && !thing.by
   && times(s.seconds).some((t, _, all) => { const [a, b] = [0, t].map((x) => { const e = eyesOf(s.plan, x); const w = whereOf(s.plan, thing, x); return Math.atan2(w.side - e.x, w.far - e.z); }); return all.length > 1 && Math.abs(a - b) > 0.35; });
+// What isn't calm about the look of the viewer while something drives away, from one second to another: sentences. Their head may turn after it once, and then the
+// picture stands still, until it is gone. Standing there and breathing moves it by less than half a degree.
+function looksAfter(s, from, to) {
+  const at = Array.from({ length: Math.floor((to - from) / 0.1) + 1 }, (_, i) => from + i * 0.1);
+  let turned = 0;
+  const yaws = at.map((t, i) => { const now = eyesOf(s.plan, t).yaw; if (i) turned += ((now - eyesOf(s.plan, at[i - 1]).yaw + 540) % 360) - 180; return turned; });
+  const spread = (list) => (list.length ? Math.max(...list) - Math.min(...list) : 0);
+  const late = spread(yaws.filter((_, i) => at[i] >= to - 3));
+  if (late > 2) return [`Your head still turns by ${Math.round(late)} degrees in the last three seconds before it is gone. The picture should stand still then.`];
+  // Each time that it turns, and how far. Shorter rests than half a second belong to the same one.
+  const turns = [];
+  yaws.forEach((y, i) => { if (!i) return; const v = (y - yaws[i - 1]) / 0.1; if (Math.abs(v) < 1.5) return; const last = turns.at(-1); if (last && at[i] - last.to < 0.5 && Math.sign(last.far) === Math.sign(v)) { last.to = at[i]; last.far += v * 0.1; } else turns.push({ to: at[i], far: v * 0.1 }); });
+  const real = turns.filter((t) => Math.abs(t.far) > 3);
+  return real.length > 1 ? [`Your head turns ${real.length === 2 ? 'twice' : `${real.length} times`} while it drives away. It should follow it once, and then rest.`] : [];
+}
 // When somebody's eyes look to the side: [{ from, to, back }]. back: whether they look forward again after it.
 function asideIn(thing, seconds) {
   const keys = thing.eyes?.keys ?? [];
@@ -187,6 +223,30 @@ function asideIn(thing, seconds) {
   });
   return all;
 }
+// The same in all scenes, in seconds of the whole film: [{ from, to, back, s, thing }]. One that goes on in the next scene is one.
+function glancesOf(scenes, driver) {
+  const looks = scenes.flatMap((s) => thingsOf(s, driver).flatMap((thing) => asideIn(thing, s.seconds).map((l) => ({ ...l, s, thing, from: s.from + l.from, to: s.from + l.to }))));
+  return looks.reduce((all, l) => { const last = all.at(-1); if (last && !last.back && Math.abs(l.from - last.to) < 0.3) Object.assign(last, { to: l.to, back: l.back }); else all.push(l); return all; }, []);
+}
+// Whether whoever looks at the picture can see a glance: 'away' when the eyes are outside of the picture for a third of it or longer, 'small' when they are too
+// small, 'seen', or null when the eyes are not marked. In seconds of the scene. A picture is about seven centimetres wide on a phone, and there the pupils
+// of an eye of this width move by less than half a millimetre. That is worked out and not tried with anybody.
+const WIDE = 0.025; // of the width of the picture
+export function glanceSeen(plan, thing, { from, to }) {
+  const all = times(plan.seconds).filter((t) => t >= from && t <= to).map((t) => eyesSeen(plan, thing, t));
+  if (!all.length || all.some((e) => !e)) return null;
+  const there = all.filter((e) => e.seen === e.eyes).map((e) => e.wide).sort((a, b) => a - b);
+  return there.length < all.length * 0.67 ? 'away' : there[Math.floor(there.length / 2)] < WIDE ? 'small' : 'seen';
+}
+// When the driver looks to the side in one scene, the way it is played: [{ from, to, back, seen }] in seconds of that scene. seen: see glanceSeen.
+export function glancesIn(project, scene) {
+  const direction = directionOf(project);
+  if (!direction?.driver || !scene.composite) return [];
+  const plan = planOf(project, cleanScene(scene.composite));
+  return plan.things.filter((x) => x.asset === direction.driver).flatMap((thing) => asideIn(thing, plan.seconds).map((l) => ({ ...l, seen: glanceSeen(plan, thing, l) })));
+}
+// Whether a look that was measured is the one that was planned: it is at the same time, give or take half a second.
+export const isThat = (look, planned) => look.from < planned.to + 0.5 && look.to > planned.from - 0.5;
 // What is not where it was when one scene goes over into the next: sentences.
 function apart(before, now) {
   const said = [];
@@ -198,6 +258,8 @@ function apart(before, now) {
     if (turn > 4) said.push(`Scene ${now.n} begins with a look somewhere else, ${Math.round(turn)} degrees away.`);
   }
   if (before.plan.background?.asset !== now.plan.background?.asset) said.push(`Scene ${now.n} has another place behind it.`);
+  const [was, is] = [before, now].map((s) => cleanScene(s.scene.composite).light ?? {});
+  if (Object.keys(is).some((k) => typeof is[k] === 'number' && Math.abs(is[k] - (was[k] ?? is[k])) > (['side', 'high'].includes(k) ? 2 : 0.05))) said.push(`The light on your pictures is another one when scene ${now.n} begins.`);
   for (const x of before.plan.things) {
     if ((whereOf(before.plan, x, end).seen ?? 1) < 0.5) continue;
     const y = now.plan.things.find((t) => t.id === x.id) ?? now.plan.things.find((t) => t.asset === x.asset);
@@ -226,6 +288,12 @@ function same(answers, project, scenes, { driver, vehicle, fuel }, answer, open)
   return answer('same', items, `Every scene uses the same ${known.length === 1 ? 'file' : `${known.length} files`} of yours: ${list(known.map((id) => nameIn(project, id)))}.`);
 }
 
+// Whether its last scene is there, so that all of them can be joined: the one in which it drives away.
+export function hasItsEnd(project) {
+  if (!directionOf(project)) return false;
+  return isPlayed(project) ? doesIn(playedIn(project), 'drives').length > 0 : (project.direction.planned.drives?.state ?? 'open') !== 'open';
+}
+
 // ---------- In the finished film ----------
 // e: the evidence of a report, see gather.js. findings: what findingsIn made of it. Gives answers for the rules that a finished film can tell better.
 function seenIn(project, direction, e, findings) {
@@ -242,16 +310,25 @@ function seenIn(project, direction, e, findings) {
   }
   const words = (e.moments ?? []).filter((m) => m.words.some((w) => w.letters >= 3 && w.w > 0.12));
   if (e.moments) answer('words', words.length > 1 ? [at(words[0].at, 'Words can be seen on the screen.')] : [], 'No words were found in the finished film.');
-  // Everybody next to the picture that they were given as.
-  const all = (e.alike ?? []).map((a) => ({ a, r: readAlike(a, { sure: !a.made, still: a.asset === direction.driver }) }));
+  // Everybody next to the picture that they were given as. Clips of the video AI were compared one by one, right after they were filmed.
+  const all = [...(e.alike ?? []).map((a) => ({ a, from: 0, n: null })), ...e.scenes.flatMap((s) => (s.sight?.alike ?? []).map((a) => ({ a, from: s.from, n: s.n })))].map((x) => ({ ...x, r: readAlike(x.a, { sure: !x.a.made, still: x.a.asset === direction.driver }) }));
   if (all.length) {
     const wrong = all.filter(({ r }) => r.state === 'changed');
     const unsure = all.filter(({ r }) => r.state === 'unsure');
-    answers.alike = wrong.length ? { state: 'found', items: wrong.map(({ r }) => at(r.at ?? 0, r.text)), by: 'film' } : unsure.length ? { state: 'open', items: [], how: unsure.map(({ r }) => r.text).join(' '), by: 'film' } : { state: 'fine', items: [], how: all.map(({ r }) => r.text).join(' '), by: 'film' };
+    const text = ({ r, n }) => (n === null ? r.text : `Scene ${n}: ${r.text}`);
+    answers.alike = wrong.length ? { state: 'found', items: wrong.map((x) => at(x.from + (x.r.at ?? 0), text(x))), by: 'film' } : { state: unsure.length ? 'open' : 'fine', items: [], how: (unsure.length ? unsure : all).map(text).join(' '), by: 'film' };
     // His eyes in the finished film.
-    const mine = all.find(({ a }) => a.asset === direction.driver);
-    const looks = mine && looksIn(mine.a);
-    if (looks) answer('glance', looks.length === 1 ? [] : looks.length ? looks.slice(1).map((l) => at(l.from, `${who} looks to the side again.`)) : [{ text: `${who} never looks to the side in the finished film.`, scene: null, n: null, at: null }], looks.length === 1 ? `Seen in the finished film from ${once(looks[0].from)} to ${once(looks[0].to)} seconds.` : null);
+    const mine = all.filter(({ a }) => a.asset === direction.driver).map(({ a, from }) => looksIn(a)?.map((l) => ({ from: from + l.from, to: from + l.to })));
+    const looks = mine.some(Boolean) ? mine.flatMap((l) => l ?? []) : null;
+    const never = { text: `${who} never looks to the side in the finished film.`, scene: null, n: null, at: null };
+    if (looks && isPlayed(project)) {
+      // The app has drawn these eyes itself, so a look at any other time can only be a slip of what measures it, such as when it drives off over rough ground.
+      const [should] = glancesOf(playedIn(project), direction.driver);
+      const there = should && looks.find((l) => isThat(l, should));
+      const told = should && all.some(({ a, from }) => a.asset === direction.driver && a.moments.some(([s, now]) => typeof now?.eyes === 'number' && from + s >= should.from - 0.1 && from + s <= should.to + 0.1));
+      if (there) answer('glance', [], `Seen in the finished film from ${once(there.from)} to ${once(there.to)} seconds.`);
+      else if (told) answer('glance', [at(should.from, `The glance can't be seen in the finished film.`)], null);
+    } else if (looks) answer('glance', looks.length === 1 ? [] : looks.length ? looks.slice(1).map((l) => at(l.from, `${who} looks to the side again.`)) : [never], looks.length === 1 ? `Seen in the finished film from ${once(looks[0].from)} to ${once(looks[0].to)} seconds.` : null);
   }
   // The words that can be heard, and how long nobody speaks.
   if (e.words) {
@@ -266,13 +343,25 @@ function seenIn(project, direction, e, findings) {
   return answers;
 }
 
+// What goes along with a film when the video AI takes its scenes over: what was planned in them, and what everybody is called. direction: of the film as it is now.
+export function takenOver(project) {
+  const direction = directionOf(project);
+  if (!direction || !isPlayed(project)) return direction;
+  const all = [direction.driver, direction.vehicle, direction.fuel].filter(Boolean);
+  return { ...direction, names: Object.fromEntries(all.map((id) => [id, nameIn(project, id)])), planned: planned(project, direction, DIRECTIONS[direction.id].rules) };
+}
+// The app moves somebody's files exactly as planned. The video AI may do something else, so what was right in the plan is for a person to look at. The words
+// and the voice are still laid over it by the app itself.
+const LAID = new Set(['silent', 'words', 'lines', 'long']);
+const asPlanned = (answers) => Object.fromEntries(Object.entries(answers).map(([id, a]) => [id, a.state === 'fine' && !LAID.has(id) ? { state: 'open', items: [], how: 'It was so in the scenes that you put together. The video AI has filmed them since then, so look whether it still is.', by: 'plan' } : a]));
+
 // Everything about the direction of a video: { id, name, rules: [{ id, name, state, items, how, by }] }, or null when it has none.
 //   report   the newest report of its finished film, { evidence, findings }, when there is one that still fits
 export function checkDirection(project, report = null) {
   const direction = directionOf(project);
   if (!direction) return null;
   const { name, rules } = DIRECTIONS[direction.id];
-  const now = planned(project, direction, rules);
+  const now = isPlayed(project) ? planned(project, direction, rules) : asPlanned(direction.planned);
   const then = report ? seenIn(project, direction, report.evidence, report.findings) : {};
   return { id: direction.id, name, rules: Object.entries(rules).map(([id, text]) => {
     // What is wrong in the scenes is wrong, also when the film was made before that.

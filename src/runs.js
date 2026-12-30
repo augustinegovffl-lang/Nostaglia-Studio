@@ -14,7 +14,7 @@ import { sayLines, tidyLines } from './takes.js';
 import { inTodaysWords, movedItself, movesInTheEdit, ranAway } from './production/camera.js';
 import { lengthFor } from './production/editor.js';
 import { whatIs } from './production/words.js';
-import { cleanPicture, cutNear, isDrawnHere, needAsset, pictureBefore, redrawOptions, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
+import { allToRedraw, cleanPicture, cutNear, isDrawnHere, needAsset, needsWay, pictureBefore, referencesFor as addedTo, sameAgain, setRedrawn, setWritten, sheetLook, sheetPrompt, toRedraw, whoIsIn } from './assets.js';
 import { drawnKey, drawScene, dropUnusedKit, keepClip, secondsOf, whyNotHere } from './composite/film.js';
 import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
@@ -47,7 +47,7 @@ import { directionOf, hasPreview, isSilent, planShots, writerBrief } from './mod
 import { JOBS, shapeFor } from './production/direction.js';
 import { COMPARED, wayOf } from './ways.js';
 import { FILM, fitPicture, joinFilm, lastFrame, probe, referenceSheet, skyOf } from './film.js';
-import { heroOf, nameIn, usedIn } from './library.js';
+import { heroOf, nameIn, peopleOf, tellAnew, usedIn, usesOf } from './library.js';
 import { broughtBy, callHero, carriesCan, hasHero, HERO, heroTemplate, inTakes, ownScenes, putRight as tidyScenes, withoutCan } from './nostalgia.js';
 import { arcFor, handsOver, tellArc } from './arc.js';
 import { countPeople } from './clip-check.js';
@@ -58,7 +58,15 @@ import { matchLight } from './pixels.js';
 import { isNarrated, needsTake, placeLines, narrators, recordHere, recordSpare, recordTake, setTake, spokenOnly, spreadLines, wordsFromLetters } from './narration.js';
 import { soundsOf } from './sounds.js';
 import { soundsIn } from './heard.js';
+import { asksBefore, keepMeasured, measureOpen } from './approval/index.js';
+import { isMeeting, mayMove } from './approval/moments.js';
 import { askAgain, currentLook, drawLook, hasYes, keepLook } from './approval/look.js';
+import { isPainted, pausesFor, STAR, stayOut } from './approval/painted.js';
+import { asksAfter, orderDone, orders, starNeedsWay } from './approval/redraw.js';
+import { comesFromFile } from './approval/ways.js';
+import { keepLooked, lookAtTheirs } from './approval/profile.js';
+import { keepLight } from './approval/own-light.js';
+import { adaptPrompt, keepWords } from './approval/words.js';
 import { isScenes, placeAsSet, placeByReaction, setStarts } from './direct.js';
 import { finishOf, matchedPicture, scenePicture, useBase } from './scene-maker.js';
 import { readDirection, reactionAt } from '../public/scene-words.js';
@@ -74,13 +82,15 @@ import { corrected, made as writeDown, modeIn, toldTo } from './record.js';
 
 class Stopped extends Error {}
 class MadeRoom extends Error {}
+class Waits extends Error {} // for somebody's answer, see src/approval
 
 // preview: a quick version of the whole video to judge the story by, see hasPreview in modes.js. take: one part of a film in one take, see src/one-take.js,
 // whose id comes as sceneId. fix: everything that somebody noted in the review, and then the video once more. sheet: the clean picture of
 // a character or a place, whose id comes as sceneId. look: the second pair of eyes goes through the scenes, see src/eyes.js.
 // meeting: one step of a meeting that is seen through the viewer's own eyes, see src/encounter/film.js. The step comes as sceneId.
 // layers: a scene of somebody's own files as two films, everybody with transparency and the background alone, for another program.
-const KINDS = ['write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look', 'meeting', 'layers'];
+// redo: what somebody wanted to be different, or once more, after they had seen it beside their originals, see src/approval/redraw.js.
+const KINDS = ['redo', 'write', 'star', 'pictures', 'preview', 'video', 'picture', 'clip', 'join', 'own', 'voice', 'take', 'fix', 'sheet', 'sizes', 'look', 'meeting', 'layers'];
 const runs = []; // oldest first; finished ones stay until the same project starts again
 let working = false;
 
@@ -110,7 +120,8 @@ let left = []; // what was not finished when the app closed
 let closing = false;
 
 // What is still to be done of a run. A change that is already worked in must not be made twice.
-function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, spots, rest }) {
+function stillToDo({ projectId, kind, sceneId, then, count, again, match, ask, compare, only, draft, tries, done, instruction, spots, rest, redoes }) {
+  if (redoes) return { projectId, kind: 'redo' };
   if (rest !== undefined) return rest && { projectId, ...rest };
   return { projectId, kind, sceneId, then, count, again, match, ask, compare, only, ...(draft != null && { draft }), instruction, ...(spots && { spots }), tries: kind === 'picture' ? Math.max(1, tries - done) : tries };
 }
@@ -163,6 +174,7 @@ export function startRun(projectId, { kind, sceneId = null, instruction = '', th
   if (activeRun(projectId)) throw Object.assign(new Error(activeRun(projectId).auto && !auto ? 'The Autopilot is working on this video right now. Wait until it is done with it, or pause that job on the Autopilot page.' : 'This video is already being worked on.'), { status: 409 });
   const project = store.getProject(projectId);
   if (draft !== null && !(kind === 'write' && Number.isInteger(draft) && (project.drafts?.all[draft] || project.before?.[draft - EARLIER]))) throw Object.assign(new Error('That story is not there any more.'), { status: 409 });
+  if (kind === 'redo' && !orders(project).length) throw Object.assign(new Error('There is nothing left to draw again.'), { status: 409 });
   if (kind === 'own' && !project.clip) throw Object.assign(new Error('Add your clip first.'), { status: 400 });
   if (!['write', 'own'].includes(kind) && !project.scenes.length) throw Object.assign(new Error('Write the shots first.'), { status: 400 });
   if (['picture', 'clip', 'layers'].includes(kind) && !project.scenes.some((s) => s.id === sceneId)) {
@@ -275,7 +287,7 @@ async function next() {
     // The Autopilot has its videos looked at itself, see src/inspect.
     if (run.status === 'done' && ['video', 'preview'].includes(run.kind) && !run.auto && !toSee.includes(run.projectId)) toSee.push(run.projectId);
   } catch (err) {
-    run.status = run.stopping || err instanceof Stopped ? 'stopped' : err instanceof MadeRoom ? (run.rests ? 'stopped' : 'queued') : 'failed';
+    run.status = run.stopping || err instanceof Stopped ? 'stopped' : err instanceof Waits ? 'done' : err instanceof MadeRoom ? (run.rests ? 'stopped' : 'queued') : 'failed';
     if (run.status === 'failed') {
       console.error(err);
       run.error = err.message;
@@ -373,12 +385,31 @@ function change(run, edit) {
 
 // Somebody who has one scene made once more wants to see both, so what was there before is remembered for the review.
 async function perform(run) {
+  await lookFirst(run);
   const compare = ['picture', 'clip'].includes(run.kind) && !run.compare && !run.ask ? toCompare(run) : null;
   try {
-    return await work(run);
+    const gave = await work(run);
+    await besideTheirs(run);
+    return gave;
+  } catch (err) {
+    if (err instanceof Waits) await besideTheirs(run);
+    throw err;
   } finally {
     compare?.();
   }
+}
+// Whether somebody's own picture is a flat drawing is measured once, because the picture AI has to be told so.
+async function lookFirst(run) {
+  const project = store.getProject(run.projectId);
+  if (project && isPainted(project) && await lookAtTheirs(project, mediaDir(project.id))) change(run, (p) => keepLooked(p, project));
+}
+// Whatever was made out of somebody's own pictures, and waits for their yes, is measured beside those pictures first, see src/approval/measured.js.
+async function besideTheirs(run) {
+  const project = store.getProject(run.projectId);
+  if (!project) return;
+  run.step = 'Comparing it with your pictures';
+  const found = await measureOpen(project);
+  if (found) change(run, (p) => keepMeasured(p, found));
 }
 function toCompare({ projectId, sceneId }) {
   const project = store.getProject(projectId);
@@ -399,7 +430,58 @@ function toCompare({ projectId, sceneId }) {
   };
 }
 
+// Nothing goes on before somebody has answered. What is left to do then starts by itself after their last answer, see goesOn in src/approval.
+function pause(run) {
+  const { projectId, then, count, ...job } = stillToDo(run) ?? {};
+  const left = Object.fromEntries(Object.entries({ ...job, ...(['write', 'picture', 'clip'].includes(job.kind) && { then }), ...(job.kind === 'write' && { count }) }).filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false && v !== 0));
+  change(run, (p) => { p.waiting = { ...left, for: 'yes' }; });
+  throw new Waits();
+}
+const waits = (run, what, sceneId = null) => asksBefore(store.getProject(run.projectId), what, sceneId).length > 0;
+// Whoever is drawn from somebody's own picture is drawn before the scenes, all of them at once, and so is whoever is new when they want to see them. Then
+// it waits for their answers. sceneId: only for this scene.
+async function drawnFirst(run, sceneId = null) {
+  const look = () => store.getProject(run.projectId);
+  if (!isPainted(look())) return;
+  if (asksBefore(look(), 'painted', sceneId).some((a) => a.about === 'way')) pause(run);
+  if (starNeeded(look())) await makeStar(run);
+  for (;;) {
+    letBy(run);
+    const project = look();
+    const next = project.scenes.filter((s) => !sceneId || s.id === sceneId).flatMap((s) => allToRedraw(project, s)).find((a) => asksAfter(project, a));
+    if (!next) break;
+    await redrawCharacter(run, next);
+  }
+  if (waits(run, 'painted', sceneId)) pause(run);
+}
+// What somebody wanted to be different, or once more, after they had seen it. Afterwards they are asked about the new ones.
+async function redo(run) {
+  run.redoes = true;
+  for (;;) {
+    letBy(run);
+    const project = change(run, (p) => { for (const o of [...orders(p)]) if (o.scene ? !p.scenes.some((s) => s.id === o.scene) : o.moment ? !isMeeting(p) : o.asset && !p.assets?.some((a) => a.id === o.asset)) orderDone(p, o); });
+    const [next] = orders(project);
+    run.total = run.done + orders(project).length;
+    if (!next) return;
+    const { note = '' } = next;
+    if (next.star) await makeStar(run, note);
+    else if (next.asset) await redrawCharacter(run, needAsset(project, next.asset), { wish: note, anew: true });
+    else if (next.moment) {
+      Object.assign(run, { kind: 'meeting', sceneId: `again-${next.moment}` });
+      try { await meet(run); } finally { Object.assign(run, { kind: 'redo', sceneId: null }); }
+    } else {
+      const scene = project.scenes.find((s) => s.id === next.scene);
+      if (note) corrected(project, scene.id, { files: filesNow(project, scene), field: 'visual', wish: note });
+      Object.assign(run, { kind: 'picture', sceneId: scene.id, instruction: note });
+      try { await makePicture(run, scene.id, { ordered: true }); } finally { Object.assign(run, { kind: 'redo', sceneId: null, instruction: '' }); }
+    }
+    change(run, (p) => orderDone(p, next));
+    run.done += 1;
+  }
+}
+
 async function work(run) {
+  if (run.kind === 'redo') return redo(run);
   if (run.kind === 'own') return dress(run);
   if (run.kind === 'write') {
     const wrote = await write(run);
@@ -429,7 +511,7 @@ async function work(run) {
   }
   if (run.kind === 'clip' && !run.again && inScenes(store.getProject(run.projectId).options)) return makeScene(run, run.sceneId);
   if (run.kind === 'picture') {
-    if (starNeeded(store.getProject(run.projectId))) await makeStar(run);
+    if (!run.again) await drawnFirst(run, run.sceneId);
     if (run.compare) return compareWays(run);
     if (!run.again && await waitsForYes(run)) return;
     run.total = run.again ? 1 : run.tries;
@@ -444,6 +526,7 @@ async function work(run) {
     }
     if (!currentPicture(project, project.scenes.find((s) => s.id === run.sceneId))) {
       if (await waitsForYes(run)) return;
+      await drawnFirst(run, run.sceneId);
       await makePicture(run, run.sceneId);
     }
     return makeClip(run, run.sceneId);
@@ -480,8 +563,10 @@ async function work(run) {
     }
     if (project.waiting) change(run, (p) => { delete p.waiting; });
     const next = pictures.find(canStart);
-    if (next && starNeeded(project)) await makeStar(run);
-    else if (next) for (let n = 0; n < (ownPicture(project, next) ? run.tries : 1); n += 1) await makePicture(run, next.id);
+    if (next) await drawnFirst(run);
+    if (next) for (let n = 0; n < (ownPicture(project, next) ? run.tries : 1); n += 1) await makePicture(run, next.id);
+    // All pictures stand beside the originals before the first of them moves, and before any of them comes into the finished video.
+    else if (run.kind === 'video' && !onlyFirst && waits(run, 'filmed')) pause(run);
     else if (clips.length) await (stage ? drawShot : makeClip)(run, clips[0].id);
     else break;
     run.done += 1;
@@ -568,6 +653,7 @@ async function fix(run) {
     }
     done(id, 'sheet');
   }
+  if (waits(run, 'painted')) pause(run);
   // All pictures before the first clip, because the picture model and the video model don't fit into the memory together.
   for (const id of ids) if (look(id)?.said.steps.includes('picture')) { letBy(run); await makePicture(run, id, look(id).said.touch); done(id, 'picture'); }
   for (const id of ids) {
@@ -664,7 +750,7 @@ async function changeShot(run) {
 const plainWords = (t) => t.toLowerCase().replace(/\b(gas|gasoline|petrol|jerry)\b/g, 'fuel');
 function namedIn(project, wish) {
   const words = plainWords(wish);
-  return (project.uses ?? []).find((u) => !['place', 'style'].includes(u.type) && !u.person && (nameIn(u.name).test(wish) || plainWords(u.name).split(/\s+/).some((w) => w.length > 3 && words.includes(w))));
+  return usesOf(project).find((u) => !['place', 'style'].includes(u.type) && !u.person && (nameIn(u.name).test(wish) || plainWords(u.name).split(/\s+/).some((w) => w.length > 3 && words.includes(w))));
 }
 
 // One scene of the scene editor or of one long take, with every scene before it that it carries on from.
@@ -1063,7 +1149,9 @@ const position = (project, sceneId) => {
 const shortId = (id) => id.replaceAll('-', '').slice(0, 8);
 
 // Redraw whoever is in the user's picture in the chosen style, once, so every shot can copy the same star.
-async function makeStar(run) {
+// wish: what should be different in the one that is there. No shot copies it before somebody has seen it beside their picture, see src/approval.
+async function makeStar(run, wish = '') {
+  if (starNeedsWay(store.getProject(run.projectId))) pause(run);
   const file = `star-${Date.now()}.png`;
   const target = path.join(mediaDir(run.projectId), file);
   const started = Date.now();
@@ -1071,18 +1159,25 @@ async function makeStar(run) {
   let job;
   await generate(run, async () => {
     made = store.getProject(run.projectId);
-    job = { ...pictureGraph({ prompt: starPrompt(made.options), seed: newSeed(), image: await uploadImage(path.join(mediaDir(made.id), made.reference.file)) }), from: [made.reference.file] };
-    return { label: 'Drawing your star', job };
+    const { reference, options } = made;
+    const from = wish && currentStar(made)?.file;
+    const how = from ? { prompt: touchPrompt(wish, 0, sheetLook({ kind: 'character' }, options)), images: [await uploadFrom(made, from)] }
+      : reference.way === 'create' ? { prompt: sheetPrompt({ kind: 'character', name: 'the main character', description: reference.words }, options) }
+      : { prompt: starPrompt(options), image: await uploadFrom(made, reference.file) };
+    job = { ...pictureGraph({ ...how, seed: newSeed() }), from: from ? [from] : reference.way === 'create' ? [] : [reference.file] };
+    return { label: from ? 'Changing your star' : 'Drawing your star', job };
   }, target);
   remembered(run, 'sheet', file, job);
   remember('picture', (Date.now() - started) / 1000);
-  change(run, (p) => setStar(p, file, made));
+  change(run, (p) => setStar(p, file, made, job.recipe.prompt));
 }
 
 // A photo of a real person among the added characters becomes a made character first, once. Who or where a story is about is drawn from
 // the description, alone, so that every scene can copy it. wish: what should be different in the picture that is there, or spots: what somebody
 // drew over in it. Only that is changed then, and the rest of it stays. anew: a whole new one is wanted, also when the one from before would fit.
 async function redrawCharacter(run, asset, { wish: said = '', spots = null, anew = false } = {}) {
+  // Nothing is drawn from somebody's own picture before they have said how it may be used, see src/approval.
+  if (needsWay(asset, store.getProject(run.projectId).options)) pause(run);
   const file = `${asset.kind}-${asset.id}-${Date.now()}.png`;
   let options;
   let job;
@@ -1109,13 +1204,17 @@ async function redrawCharacter(run, asset, { wish: said = '', spots = null, anew
       job = { ...pictureGraph({ prompt: spots ? wipePrompt(wish, wish ? whereIs(spots) : '') : touchPrompt(order, 0, isDrawn(options) ? sheetLook(asset, options) : ''), images: [image], seed: newSeed() }), from: [from], ...(spots && { spots }) };
       return { label: `Changing the picture of ${asset.name}`, job };
     }
-    const how = asset.file ? { prompt: starPrompt(redrawOptions(options)), image: await uploadImage(path.join(mediaDir(run.projectId), asset.file)) } : { prompt: sheetPrompt(asset, options) };
-    job = { ...pictureGraph({ ...how, seed: newSeed() }), from: [asset.file].filter(Boolean) };
+    const own = comesFromFile(asset);
+    const how = own ? { prompt: adaptPrompt(asset, options), image: await uploadFrom(project, asset.file) } : { prompt: sheetPrompt(asset, options) };
+    job = { ...pictureGraph({ ...how, seed: newSeed() }), from: own ? [asset.file] : [] };
     return { label: `Drawing ${asset.name}`, job };
   }, path.join(mediaDir(run.projectId), file));
   if (job.spots) await layOver(run.projectId, file, job);
+  // Somebody's own place keeps its light. When that doesn't work, they see the picture as the AI has made it.
+  const at = (f) => path.join(mediaDir(run.projectId), f);
+  const light = asset.kind === 'place' && comesFromFile(asset) && !now && !before && await keepLight(at(asset.file), at(file), options).catch((err) => { console.error(`${asset.name} kept the light of the AI: ${err.message}`); return false; });
   remembered(run, 'sheet', file, job);
-  change(run, (p) => setRedrawn(p, asset.id, file, options, looks && looks.length <= 300 ? looks : null));
+  change(run, (p) => setRedrawn(p, asset.id, file, options, asset.description && looks && looks.length <= 300 ? looks : null, { asks: asksAfter(p, asset), words: job.recipe.prompt, light }));
 }
 // Only what somebody drew over is taken from the new picture, and the rest of the old one stays pixel for pixel.
 async function layOver(projectId, file, job) {
@@ -1127,15 +1226,15 @@ async function layOver(projectId, file, job) {
 
 // Which finished picture a new one copies the people and style from: the star, or the first earlier picture. A cartoon hero is
 // copied from the first picture that shows the hero.
-function modelFor(project, i) {
+function modelFor(project, i, now = currentPicture) {
   const star = currentStar(project);
   // A planned video has clean pictures of its characters and places instead, see assets.js. A whole scene would bring its people along.
   if (star || !project.options.sameLook || project.story) return star;
-  const earlier = project.scenes.slice(0, i).filter((s) => currentPicture(project, s));
+  const earlier = project.scenes.slice(0, i).filter((s) => now(project, s));
   const best = project.options.kind === 'nostalgia' && hasHero(project.scenes[i].visual) && earlier.find((s) => hasHero(s.visual));
   const scene = best || earlier[0];
   if (!scene) return null;
-  const picture = currentPicture(project, scene);
+  const picture = now(project, scene);
   // The can in the viewer's hand belongs to that one scene only.
   return { ...picture, file: picture.without || picture.file, hero: hasHero(scene.visual) };
 }
@@ -1163,7 +1262,7 @@ async function referencesFor(project, i, scene, limit) {
   if (scene.refs) used = used.filter((u) => u.type === 'scene' || u.pictures.some((f) => scene.refs.includes(f)));
   const sheets = [];
   const files = [];
-  const about = (u, views, more) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views, ...more });
+  const about = (u, views, more) => ({ type: u.type, name: u.name, description: u.description, person: u.person, drawn: u.drawn, way: u.way, seen: u.seen, size: u.size, withHero: u.withHero, hero: u === heroOf(project), views, ...more });
   if (limit > 2) {
     // Every picture on its own, at its full size: one of each first, then more sides of the first character.
     const sort = (u) => ['character', 'vehicle', 'prop', 'place', 'scene', 'style'].indexOf(u.type);
@@ -1201,11 +1300,14 @@ async function referencesFor(project, i, scene, limit) {
   return { files, sheets };
 }
 
+// The scene and the settings, with the words for whoever and whatever of the library is made anew, see tellAnew in library.js.
+const toldAnew = (project, scene) => (project.options.kind === 'nostalgia' ? [{ ...scene, visual: tellAnew(project, scene.visual) }, { ...project.options, people: peopleOf(project) }] : [scene, project.options]);
 // What a scene that isn't part of a take would send, for the page: see src/plan.js.
 export async function planAlone(project, scene, limit) {
   const visual = inTwoSteps(project, scene) ? withoutCan(scene.visual) : scene.visual;
   const { files, sheets } = await referencesFor(project, project.scenes.indexOf(scene), { ...scene, visual }, limit);
-  return { files, prompt: scene.prompt || picturePrompt({ ...scene, visual }, project.options, files.length > 0, sheets), written: picturePrompt({ ...scene, visual }, project.options, files.length > 0, sheets) };
+  const written = picturePrompt(...toldAnew(project, { ...scene, visual }), files.length > 0, sheets);
+  return { files, prompt: scene.prompt || written, written };
 }
 
 // Everything needed to make a picture or clip again: what the model was told, its settings and the seed. It stays with the
@@ -1357,11 +1459,41 @@ export async function freshCans(project) {
   return changed;
 }
 
+// Something that is still to be drawn or painted first has no file yet, see asIfDrawn in assets.js.
+export const isLater = (file) => file.startsWith('later-');
+// What the picture AI gets for a scene that is painted anew: { prompt, from, gets, left }, its words and its pictures in their order. The page shows exactly
+// the same before anything is made, see whatGoesIn in src/approval. gets: what each picture is, [{ name, sort, asset, of }]. left: whoever or whatever of
+// somebody's own there is no room for at all, [{ sort, name, file, why }]. now: gives the picture of another scene.
+export async function pictureJob(project, scene, limit, now = currentPicture) {
+  const { options } = project;
+  const i = project.scenes.findIndex((s) => s.id === scene.id);
+  if (isScenes(options)) return scenePicture(project, scene, now, limit);
+  // What was added to this video goes first: its characters, then the picture that sets the style.
+  const star = currentStar(project);
+  const model = modelFor(project, i, now);
+  const whose = star ? { name: STAR, sort: 'character' } : { name: 'An earlier scene, for the place, the clothes and the colours', sort: 'place' };
+  // Their picture itself, and nothing that was drawn from it.
+  const kept = star && star === project.reference ? (n) => keepWords('the main character', n, 'character', false, star.seen?.flat) : null;
+  const flat = kept && star.seen?.flat ? [{ name: 'the main character', image: 1, sort: 'character' }] : [];
+  const added = options.kind !== 'nostalgia' && addedTo(project, scene, model && {
+    file: model.file, ...whose,
+    first: !!star,
+    says: (n) => (kept ? kept(n) : star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
+  }, limit);
+  if (added) {
+    const from = await Promise.all(added.files.map((file, n) => (added.near[n] && !isLater(file) ? cutNear(project, file, added.near[n]) : file)));
+    return { prompt: picturePrompt(scene, options, added.says, null, [...flat, ...added.flat]), from, gets: added.refs.map(({ name, sort, asset, near, file }) => ({ name, sort, asset, near, of: [file] })), ...stayOut(project, added.left, limit) };
+  }
+  const { files, sheets } = await referencesFor(project, i, scene, limit);
+  return { prompt: scene.prompt || picturePrompt(...toldAnew(project, scene), kept ? `${kept(1)} Create a completely new picture:` : files.length > 0, sheets, flat), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files, gets: files.map(() => whose), ...(options.kind === 'nostalgia' ? { left: [] } : stayOut(project, [], limit)) };
+}
+
 // touch: { order, file } when only one thing in that picture is wrong, see oneThing in writer.js, or { same, note, file } when somebody in it
 // has to look as in their clean picture, or { spots, instead, file } when somebody has drawn over it.
 async function makePicture(run, sceneId, touch = null) {
   for (;;) {
     const project = store.getProject(run.projectId);
+    if (!run.again && waits(run, 'painted', sceneId)) pause(run);
     const asset = toRedraw(project, project.scenes[position(project, sceneId)]);
     if (!asset) break;
     await redrawCharacter(run, asset);
@@ -1424,20 +1556,12 @@ async function makePicture(run, sceneId, touch = null) {
       return make(`Changing picture ${i + 1}`, { prompt: editPrompt(run.instruction, thing?.name.toLowerCase()), from: [current.file, thing?.pictures[0]].filter(Boolean) });
     }
     if (run.match && run.kind === 'picture' && current) return make(`Putting the character right in picture ${i + 1}`, await matchedPicture(project, scene, current));
-    if (isScenes(options)) return make(`Making picture ${i + 1} of ${project.scenes.length}`, await scenePicture(project, scene, currentPicture, limit));
     // Later shots copy the people and style from the first picture that is ready.
     const label = i === 0 && inOneTake(project) ? 'Making the first picture' : `Making picture ${i + 1} of ${project.scenes.length}`;
-    // What was added to this video goes first: its characters, then the picture that sets the style.
-    const star = currentStar(project);
-    const model = modelFor(project, i);
-    const added = options.kind !== 'nostalgia' && addedTo(project, scene, model && {
-      file: model.file,
-      first: !!star,
-      says: (n) => (star ? `Image ${n} shows the main character. Keep them exactly as recognisable as in image ${n}.` : `Use image ${n} only as the reference for the place, the clothing, the period and the colours.`),
-    }, limit);
-    if (added) return make(label, { prompt: picturePrompt(scene, options, added.says), from: await Promise.all(added.files.map((file, n) => (added.near[n] ? cutNear(project, file, added.near[n]) : file))) });
-    const { files, sheets } = await referencesFor(project, i, scene, limit);
-    return make(label, { prompt: scene.prompt || picturePrompt(scene, options, files.length > 0, sheets), from: options.kind === 'nostalgia' ? await prepareRefs(project, files) : files });
+    const { left, gets, ...how } = await pictureJob(project, scene, limit);
+    // Something of theirs that can't be used stops this scene until they know, and know why.
+    if (left.length && pausesFor(project, project.scenes[i], left)) { change(run, (p) => { p.approval = project.approval; }); pause(run); }
+    return make(label, how);
   }, inTwo ? path.join(mediaDir(run.projectId), without) : target);
   const old = run.again && recipeOf(project, 'picture', sceneId, run.again);
   const at = (f) => path.join(mediaDir(run.projectId), f);
@@ -1454,6 +1578,12 @@ async function makePicture(run, sceneId, touch = null) {
     const raw = `raw-${file}`;
     fs.renameSync(target, at(raw));
     ({ without } = await finishPicture(project, raw, file, { keep, over }));
+  } else if (isScenes(project.options) && scene.start === 'blend' && !old && !touch && !((run.instruction || run.match) && currentPicture(project, scene))) {
+    // Around whoever was put into it, their own picture is itself again, point for point.
+    keep = { place: job.from[0] };
+    const raw = `raw-${file}`;
+    fs.renameSync(target, at(raw));
+    await finishPicture(project, raw, file, { keep });
   } else if (run.instruction && project.options.kind === 'nostalgia' && currentPicture(project, scene) && !ABOUT_LIGHT.test(run.instruction)) {
     // A picture model shifts the light a little with every change. Three changes later the sunset would be gone.
     const raw = `raw-${file}`;
@@ -1494,8 +1624,11 @@ async function makeClip(run, sceneId) {
   const best = made.reduce((a, b) => (wrong(b) < wrong(a) ? b : a));
   change(run, (p) => { const m = p.media?.[sceneId]; if (m?.clips.some((v) => v.file === best.file)) { m.clip = best.file; m.clips.find((v) => v.file === best.file).tries = TRIES; } });
 }
+// The scene whose picture a clip ends on, when it is one long take.
+const endsOn = (project, sceneId) => { const next = project.scenes[position(project, sceneId) + 1]; return project.options.kind === 'nostalgia' && next && shotBefore(project, next)?.id === sceneId ? next.id : null; };
 async function filmClip(run, sceneId, fault, n) {
   const now = store.getProject(run.projectId);
+  if (!run.again && [sceneId, endsOn(now, sceneId)].some((id) => id && waits(run, 'filmed', id))) pause(run);
   const older = run.again && mediaOf(now, sceneId).clips.find((v) => v.file === run.again); // made once more, exactly as it was
   const guide = isScenes(now.options) && (older ? older.guide : now.scenes[position(now, sceneId)].guide);
   if (guide && WAYS[guide.way].film) return filmGuided(run, sceneId, guide, older?.made.seed);
@@ -1619,6 +1752,7 @@ async function filmGuided(run, sceneId, guide, again) {
 // The same picture, words and seed in every size, see src/sizes.js. Nothing of the video changes.
 const STILL_WORDS = 'The character breathes, blinks and slowly turns the head a little, and the clothes and the grass move in a light wind. Everything else stays exactly the same from the first moment to the last. The camera stands completely still. Quiet wind.';
 async function trySizes(run) {
+  if (waits(run, 'filmed')) pause(run);
   const project = store.getProject(run.projectId);
   const picture = inOneTake(project) ? partsOfTake(project)[0].after : project.scenes.map((s) => currentPicture(project, s)?.file).find(Boolean);
   if (!picture) throw new Error('This video has no picture yet that could be filmed.');
@@ -1655,6 +1789,7 @@ async function trySizes(run) {
 // end on, and 'aim-' with the name of a part paints that one once more.
 const goesOn = (run, project) => !run.only && project.oneTake?.goOn === true; // whether the rest follows by itself
 async function filmTake(run) {
+  if (!['join', 'finish', 'smooth', 'aims'].includes(run.sceneId) && !run.sceneId.startsWith('aim-') && waits(run, 'filmed')) pause(run);
   const look = () => store.getProject(run.projectId);
   const soFar = async () => {
     run.step = 'Putting the parts together';
@@ -1782,12 +1917,15 @@ async function meet(run) {
   if (step === 'paint' || step.startsWith('again-')) {
     const again = step.startsWith('again-') ? step.slice(6) : null;
     let painted = 0;
-    await paintMeeting({ ...tools, again, paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
+    // First they see the five beside their own pictures. Laying them onto the moving film then starts by itself after their last yes.
+    const moves = () => mayMove(look()) || (change(run, (p) => { p.waiting ??= { kind: 'meeting', sceneId: 'paint', tries: run.tries, for: 'yes' }; }), false);
+    await paintMeeting({ ...tools, again, limit: () => engineLimit(run), mayMove: moves, paint: (says, job, name) => painter(run, run.workingOn?.sceneId ?? 'meeting')(says, job, name),
       // After the last one they are laid onto the 3D stage, which is a step of its own.
       next: (left, id) => { Object.assign(run, { part: 0, done: painted, total: painted + left + 1, workingOn: id && { sceneId: id, what: 'picture' }, secondsLeft: null }); painted += 1; if (id) estimatePictures(run, left); } });
     return;
   }
   if (step === 'film') {
+    if (waits(run, 'filmed')) pause(run);
     const many = look().meeting.way === 'stage' ? 0 : piecesOf(SECONDS_8).length; // that one is without the video model
     run.total = many + 1;
     await filmMeeting({ ...tools,

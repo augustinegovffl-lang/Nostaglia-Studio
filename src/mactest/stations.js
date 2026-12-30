@@ -25,6 +25,7 @@ import { readJson } from '../storage.js';
 import { FFMPEG, run } from '../video.js';
 import { withWriter } from '../writer.js';
 import { FAULT_IDS, faultName, twiceIn, withFault } from './faults.js';
+import { firstPerson } from './first-person.js';
 import { aboutHere } from './here.js';
 import * as second from './second.js';
 
@@ -120,7 +121,7 @@ async function video(t) {
   await second.open(t.check);
   const look = () => second.call('GET', '/api/autopilot');
   // It never waits here for something that has to do with the evening of a person, only for what can be tried out.
-  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', makes: [MODE], daily: 1, keepFree: 5, plugged: false, lab: false, retries: 2, minutes: 240 });
+  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', only: 'all', makes: [MODE], daily: 1, keepFree: 5, plugged: false, lab: false, retries: 2, minutes: 240 });
   let doing = null; // what is being made right now, in words
   const all = async () => { const now = await look(); doing = now.working?.run?.step ?? null; return [...now.jobs, ...now.done].filter((j) => j.kind === 'video' && j.origin === 'pilot'); };
   await second.call('PUT', '/api/autopilot/on', { on: true });
@@ -400,6 +401,7 @@ async function madeByAutopilot(t, key, body, { minutes, enough = () => false }) 
     const now = await second.call('GET', '/api/autopilot');
     const job = mine(now);
     if (job) t.say([job.stepName ?? job.title, now.working?.run?.step].filter(Boolean).join(': '));
+    if (job?.state === 'asking') await second.sayYes(job.project);
     return (!job || ['done', 'failed', 'stopped'].includes(job.state) || enough()) && (job ?? { state: 'gone' });
   }, { minutes, what: 'It was not finished', every: 2000 });
 }
@@ -448,6 +450,12 @@ const lookAt = async (file) => (await promisify(execFile)(FFMPEG(), ['-hide_bann
 const apart = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length; // of 255
 // How far a picture is on the way from one to another, 0 to 1: only what is different between those two counts, and nothing that both don't have.
 const onTheWay = (now, from, to) => { let [sum, all] = [0, 0]; for (let i = 0; i < now.length; i += 1) { const way = to[i] - from[i]; sum += (now[i] - from[i]) * way; all += way * way; } return all ? Math.max(0, Math.min(1, sum / all)) : 0; };
+// A video of own files: its first pictures, a yes to them, and then the film.
+async function filmed(t, id) {
+  await t.runs(id, { kind: 'pictures' }, { minutes: 20 });
+  await second.sayYes(id);
+  await t.runs(id, { kind: 'video' }, { minutes: 40 });
+}
 // Gemma counts who is in every clip of the video AI, and compares that with the picture that the clip began with, see whoIsNew in src/eyes.js. Does it notice
 // that somebody is there twice, or gone? Here the app draws everything itself, so it is known what is right: the film as it is, the same film with the
 // figure put in a second time, and the place without anybody. When the free tool for things is here, it counts the same films.
@@ -469,7 +477,7 @@ async function counting(t, { id, uses, background, dir }) {
     const [[one], [scene]] = [projectOf(id).scenes[0].composite.things, projectOf(more).scenes];
     scene.composite.things = [one, { ...one, id: `${one.id}b`, keys: [{ t: 0, side: 0.95, far: 5 }, { t: 2.2, side: 0.85, far: 4.4 }] }];
     await second.call('PUT', `/api/projects/${more}`, { scenes: [scene] });
-    await t.runs(more, { kind: 'video' }, { minutes: 40 });
+    await filmed(t, more);
     const [as, twice] = [id, more].map((p) => fileOf(p, filmOf(p).file, 'exports'));
     await second.close(); // the picture model and the eyes together would be too much for the memory
     return { as, twice, began: await momentOf(as, 'began', 0) };
@@ -509,11 +517,7 @@ async function own(t) {
   if (waysHere().every((w) => tried[w.id]?.ok === false)) { t.left('Your own file is moved without any AI', 'Nothing on this Mac could draw it while no page of this test is open.'); return; }
   await second.open(t.check);
   const dir = t.dir('own');
-  const bring = async (name, bytes, type) => {
-    const { id } = await second.call('POST', '/api/library/trays', {});
-    await second.call('POST', `/api/library/trays/${id}?name=${encodeURIComponent(name)}`, bytes);
-    return (await second.call('PUT', `/api/library/trays/${id}`, { type })).added[0];
-  };
+  const bring = (name, bytes, type) => second.bring(name, bytes, { type });
   let star = null;
   await t.try('A 3D file comes into the library', async () => {
     const { robot } = await import('../../test/figure-shapes.js');
@@ -538,7 +542,7 @@ async function own(t) {
   scene.composite.things[0].keys = [{ t: 0, side: -0.2, far: 4.6 }, { t: 2.2, side: 0, far: 2.6 }];
   await second.call('PUT', `/api/projects/${id}`, { scenes: [scene] });
   await t.try('Your own file is moved without any AI', async () => {
-    await t.runs(id, { kind: 'video' }, { minutes: 40 });
+    await filmed(t, id);
     const seen = await probe(fileOf(id, filmOf(id).file, 'exports'));
     return `It walks up to you, ${seen.seconds.toFixed(1)} seconds in ${seen.width}x${seen.height}.`;
   });
@@ -571,7 +575,7 @@ async function own(t) {
   const { not } = (await second.call('GET', `/api/lab/variables?base=${id}`)).variables.find((v) => v.id === 'way');
   if (not) { t.left('The same scene in all three ways', not); return; }
   const { id: lab } = await second.call('POST', '/api/lab', { base: id, variable: 'way', many: 3, madeUp: true });
-  const x = await t.until(async () => { const now = await second.call('GET', `/api/lab/${lab}`); const step = now.steps?.find((s) => s.state === 'working'); if (step) t.say(step.name); return now.state !== 'making' && now; }, { minutes: 150, what: 'The three ways were not finished', every: 2000 });
+  const x = await t.until(async () => { const now = await second.call('GET', `/api/lab/${lab}`); const step = now.steps?.find((s) => s.state === 'working'); if (step) t.say(step.name); await second.sayYes(); return now.state !== 'making' && now; }, { minutes: 150, what: 'The three ways were not finished', every: 2000 });
   const made = x.versions.filter((v) => v.url && !v.error);
   const lost = x.versions.filter((v) => v.error).map((v) => `"${v.label}": ${v.error}`);
   t.note('The same scene in all three ways', made.length === 3, made.length === 3 ? `${list(made.map((v) => `"${v.label}"`))}. All of them begin with the same picture.` : lost.join(' ') || x.job?.error || 'They were not made.');
@@ -608,7 +612,7 @@ async function own(t) {
 // ---------- Memory, disk and limits ----------
 async function room(t) {
   await second.open(t.check);
-  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', makes: [MODE], daily: 10, wish: '' });
+  await second.call('PUT', '/api/autopilot/settings', { mode: 'internal', only: 'all', makes: [MODE], daily: 10, wish: '' });
   const { mac } = await second.call('GET', '/api/autopilot');
   const most = Math.min(500, Math.ceil(mac.free / GB) + 50);
   if (mac.free / GB < most) {
@@ -646,6 +650,7 @@ async function sizes(t) {
 export const STATIONS = [
   { id: 'here', name: 'What is on this Mac', about: 'The system, the memory, the disk and every AI model.', minutes: 1, does: here },
   { id: 'tools', name: 'Every AI tool once', about: 'The writer, the voice, the listener, one picture and one short clip.', minutes: 6, does: tools },
+  { id: 'film', yours: true, name: 'A first-person film, scene by scene', about: 'You sit in your own car, get out, bring somebody a can, and they drive away. With plain figures of our own, and without any AI.', minutes: 15, does: firstPerson },
   { id: 'video', yours: true, name: 'Autonomous job execution', about: 'The Autopilot makes a video of 8 seconds without anybody\'s help, from the idea to the report.', minutes: 25, does: video },
   { id: 'crash', yours: true, name: 'Crash recovery', about: 'In the middle of painting the app is ended like in a crash. Then it is opened again.', within: 'video' },
   { id: 'stop', yours: true, name: 'Emergency stop', about: 'In the middle of filming the emergency stop is pressed.', within: 'video' },

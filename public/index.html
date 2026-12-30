@@ -26,7 +26,6 @@
   <p id="offline" class="banner bad" hidden>Nostalgia Studio is not running. Open it again from its icon, then reload this page.</p>
   <p id="updated" class="banner" hidden>Nostalgia Studio was updated. <button class="text" id="load-new">Load the new version</button></p>
   <p id="missing" class="banner bad" hidden></p>
-  <p id="tests-ready" class="banner" hidden>Before the next long video: make two short tests, 8 seconds each, and see if the new way is better. <button class="text" id="tests-go">Open the tests</button></p>
 
   <dialog id="pilot" class="card" aria-label="Nostalgia Autopilot"></dialog>
   <dialog id="lab" class="card" aria-label="AI Lab"></dialog>
@@ -76,7 +75,7 @@
             <h2>Who is the star?</h2>
             <button type="button" id="star-pick" class="star-pick"><img id="star-preview" alt="" hidden><span id="star-text">Choose a picture, or paste one here</span></button>
             <input type="file" id="star-file" accept="image/*" hidden>
-            <p class="hint">Use a clear picture with only the star in it. A photo of a real person becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
+            <p class="hint">Use a clear picture with only the star in it. Before anything is painted, the app asks if it stays as it is, is drawn in the style of the video, or stays out. A photo of a real person always becomes a made character, such as clay or cartoon, never a lifelike copy.</p>
           </div>
           <div class="for-own star-picture">
             <h2>Which video?</h2>
@@ -227,6 +226,10 @@
           <details class="card with-setup not-nostalgia not-scenes" id="project-assets-card">
             <summary>Your pictures, videos and characters</summary>
             <div id="project-assets"></div>
+          </details>
+          <details class="card" id="gets-card" hidden>
+            <summary>What the AI gets for every scene</summary>
+            <div id="gets"></div>
           </details>
 
           <details class="card">

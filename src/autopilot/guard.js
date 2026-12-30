@@ -31,10 +31,11 @@ export const MODES = {
 // daily: finished pieces a day that it starts by itself. retries: how often a step that ran into an error is tried again. minutes: how long
 // one piece may be worked on. keepFree: gigabytes that always stay free. seconds: how long a piece is. long: whether a piece may be longer
 // than a test. dollars: what may be spent in a month. claude, voice: whether paid services may be asked at all. way, who: how somebody's own characters are
-// brought to life, and which of them play, see own.js. madeUp: somebody has said that none of them is a real person.
+// brought to life, and which of them play, see own.js. madeUp: somebody has said that none of them is a real person. only: 'film' when nothing is begun by itself
+// but the scenes of the film that somebody has a direction for, see directed.js, or 'all'. What a person orders is made in both cases.
 export const USUAL = {
   mode: 'manual', daily: 2, retries: 3, minutes: 180, keepFree: 20, plugged: true, hours: null, seconds: 8, long: false, dollars: 0, claude: false, voice: false,
-  makes: ['cartoon', 'cinematic', 'pov'], wish: '', lab: true, way: 'manual', who: null, madeUp: false,
+  makes: ['cartoon', 'cinematic', 'pov'], wish: '', lab: true, way: 'manual', who: null, madeUp: false, only: 'film',
 };
 const MOST = { daily: 10, retries: 5, minutes: 720, keepFree: 500, dollars: 45 };
 const LEAST = { daily: 1, retries: 0, minutes: 10, keepFree: 5, dollars: 0 };
@@ -65,6 +66,10 @@ export function changeSettings(change) {
     const makes = [...new Set(Array.isArray(change.makes) ? change.makes : [])].filter((id) => Object.hasOwn(CAN_MAKE, id));
     if (!makes.length) throw fail('Choose at least one kind of video.');
     next.makes = makes;
+  }
+  if (change.only !== undefined) {
+    if (!['film', 'all'].includes(change.only)) throw fail('Choose what it works on.');
+    next.only = change.only;
   }
   if (change.way !== undefined) {
     if (!Object.hasOwn(WAYS, change.way)) throw fail('Choose one of the three ways.');
@@ -142,7 +147,7 @@ export function whyWait({ keepFree, plugged, hours }, mac, { at = new Date(), bu
 }
 
 const startOf = (what, at = new Date()) => (what === 'day' ? new Date(at.getFullYear(), at.getMonth(), at.getDate()) : new Date(at.getFullYear(), at.getMonth(), 1)).toISOString();
-export const madeToday = (at) => (isThere() ? one("SELECT count(*) AS n FROM jobs WHERE state = 'done' AND origin = 'pilot' AND ended >= ?", startOf('day', at)).n : 0);
+export const madeToday = (at) => (isThere() ? one("SELECT count(*) AS n FROM jobs WHERE state = 'done' AND origin = 'pilot' AND kind <> 'scene' AND ended >= ?", startOf('day', at)).n : 0);
 export const spentThisMonth = (at) => (isThere() ? one('SELECT coalesce(sum(dollars), 0) AS dollars, coalesce(sum(credits), 0) AS credits FROM usage WHERE at >= ?', startOf('month', at)) : { dollars: 0, credits: 0 });
 
 // What a job may ask for, see alone.js. As long as nobody allowed it, nothing that costs money or credits.

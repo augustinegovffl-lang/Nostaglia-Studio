@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sandbox } from './helpers.js';
+import { agree, sandbox } from './helpers.js';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 
 const dir = sandbox();
@@ -14,8 +14,8 @@ fakeTools(dir, JSON.stringify({
 }));
 const comfy = await fakeComfy(dir);
 const { createServer } = await import('../server.js');
-const { cleanDirect, guessSeconds, reactionAt, readDirection, voiceAt, PLAIN } = await import('../public/scene-words.js');
-const { directKey, placeByReaction, sceneClipPrompt } = await import('../src/direct.js');
+const { cleanDirect, guessSeconds, reactionAt, readDirection, voiceAt, PLAIN, beginsAs, goesOnAs } = await import('../public/scene-words.js');
+const { beginWithTheirs, directKey, placeByReaction, sceneClipPrompt } = await import('../src/direct.js');
 const { evenOut } = await import('../src/scene-maker.js');
 const { meanColour } = await import('../src/film.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
@@ -37,6 +37,8 @@ async function finished(id) {
   throw new Error('the run never finished');
 }
 const work = async (id, body) => { const r = await call('POST', `/api/projects/${id}/runs`, body); assert.equal(r.status, 202, r.body.error); const run = await finished(id); return { run, p: (await call('GET', `/api/projects/${id}`)).body }; };
+// The same with a yes to every picture that is shown beside the ones from the library first, see src/approval.
+const workWithYes = async (id, body) => { const { run } = await work(id, body); await agree(id, { call, finished }); return { run, p: (await call('GET', `/api/projects/${id}`)).body }; };
 const save = async (p) => (await call('PUT', `/api/projects/${p.id}`, { scenes: p.scenes, options: p.options })).body;
 const jobs = (from = 0) => comfy.log.slice(from).map((g) => Object.values(g).find((n) => /Runner(Generate|Edit)|LTX2MLXGenerate/.test(n.class_type)));
 const media = (p, url) => path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', p.id, 'media', path.basename(url));
@@ -60,6 +62,25 @@ test('a sentence sets the choices', () => {
   assert.deepEqual(readDirection('I wave and he waves back'), { body: 'wave', hands: 'wave' });
   assert.deepEqual(readDirection(''), {});
   assert.deepEqual({ ...cleanDirect({ face: 'constructor', at: 'x', nudge: 99, who: '../x' }) }, { ...PLAIN, who: '', elsewhere: false, at: null, nudge: 2 });
+});
+
+test('somebody\'s own character keeps its own face in a new scene, until they choose another one', () => {
+  const own = { id: 'moss', type: 'character', way: 'preserve' };
+  const same = { ...PLAIN, face: 'same', then: 'same', eyes: 'same' };
+  assert.deepEqual(beginsAs([{ id: 'lamp', type: 'prop', way: 'preserve' }, own]), same);
+  for (const uses of [undefined, [], [{ ...own, way: 'adapt' }], [{ ...own, way: undefined }], [{ ...own, type: 'prop' }]]) assert.deepEqual(beginsAs(uses), PLAIN);
+  assert.deepEqual(beginsAs([own], 'nobody'), PLAIN);
+  assert.deepEqual(goesOnAs(cleanDirect({ ...same, face: 'calm', then: 'sad' }), [own]), { ...same, face: 'sad', then: 'sad', who: '' }, 'the mood goes on and nothing turns it into a smile');
+  assert.deepEqual(goesOnAs(cleanDirect({ then: 'sad' }), []), { ...PLAIN, face: 'sad', who: '' });
+
+  const video = (more = {}) => ({ options: { kind: 'scenes' }, uses: [own], scenes: [{ id: 'one', direct: cleanDirect() }, { id: 'two', direct: cleanDirect({ body: 'nod' }) }], ...more });
+  const faces = (p, before) => { beginWithTheirs(p, before); return p.scenes.map((s) => s.direct.then); };
+  assert.deepEqual(faces(video()), ['same', 'happy'], 'only a scene that nobody has touched');
+  assert.deepEqual(faces(video({ media: { one: { pictures: [{}], clips: [] } } })), ['happy', 'happy'], 'never one that has a picture');
+  assert.deepEqual(faces(video(), [{ ...own, id: 'other' }]), ['happy', 'happy'], 'nor one of a video that had a character before');
+  assert.deepEqual(faces(video({ options: { kind: 'nostalgia' } })), ['happy', 'happy']);
+  const told = sceneClipPrompt({ ...video().scenes[0], motion: '', narration: '', durationSec: 5, direct: cleanDirect(same) }, { kind: 'scenes', look: 'real' });
+  assert.doesNotMatch(told, /smile|calm/);
 });
 
 test('the reaction lands after, during or before the words, and moving the voice never makes the clip again', () => {
@@ -186,7 +207,7 @@ test('one press makes a scene with everything it carries on from, and later scen
   p.options.lighting = 'Blue dusk.';
   p = await save(p);
   let from = comfy.log.length;
-  ({ p } = await work(id, { kind: 'clip', sceneId: 'two' }));
+  ({ p } = await workWithYes(id, { kind: 'clip', sceneId: 'two' }));
   assert.deepEqual(jobs(from).map((j) => j.class_type), ['LTX2MLXGenerate', 'LTX2MLXGenerate'], 'the first scene moves, then this one goes on from it');
   from = comfy.log.length;
   ({ p } = await work(id, { kind: 'pictures' }));
@@ -209,7 +230,7 @@ test('the whole video is 1080x1920, and the voice is where the reaction is', asy
   assert.equal(run.status, 'done', run.error);
   const voice = p.shots[p.scenes[2].id].voice;
   assert.ok(Math.abs(voice.seconds - 2.4) < 0.3);
-  ({ run, p } = await work(id, { kind: 'video' }));
+  ({ run, p } = await workWithYes(id, { kind: 'video' }));
   assert.equal(run.status, 'done', run.error);
   const [film] = p.exports;
   assert.deepEqual(film.warnings, []);

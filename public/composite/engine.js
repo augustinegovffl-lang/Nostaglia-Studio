@@ -1036,7 +1036,7 @@ export async function createComposition(canvas, { width, height, clear = false }
         const [c, s] = [Math.cos(u.yaw.value), Math.sin(u.yaw.value)];
         const { x, y } = u.falls.value;
         const turned = ease(where.way / 1.5);
-        u.falls.value.set(x + (c * x - s * y - x) * turned, y + (s * x + c * y - y) * turned).multiplyScalar(1 - 0.8 * gone);
+        u.falls.value.set(x + (c * x - s * y - x) * turned, y + (s * x + c * y - y) * turned).multiplyScalar(1 - gone);
       }
       u.wide.value = Math.max(pivot[0], 1 - pivot[0]) * size[0] + Math.max(0.12 * where.tall, low);
       u.deep.value = Math.max(0.45 * where.tall + 0.03, body + low);

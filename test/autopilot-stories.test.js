@@ -54,7 +54,7 @@ test('the stories that were not chosen are kept, the better ones first, and none
 });
 
 test('in Copilot mode somebody reads all three stories and takes another one, and only its scenes are planned', async () => {
-  await call('PUT', '/autopilot/settings', { mode: 'copilot', makes: ['cartoon'], dollars: 0 });
+  await call('PUT', '/autopilot/settings', { mode: 'copilot', only: 'all', makes: ['cartoon'], dollars: 0 });
   await call('POST', '/autopilot/jobs', { mode: 'cartoon', idea: 'A snail enters a race because the prize is a house.' });
   let [job] = (await until(asks('story-ok'))).jobs;
   assert.deepEqual([job.title, job.asks.lines.map((l) => l.says)], [DRAFTS[0].title, lines(0)]);
@@ -96,7 +96,7 @@ test('a story that somebody sent back stays beside the new one and can be taken 
   const { READY_PLANS } = await import('../src/production/ready.js');
   const { finishedIdeas } = await import('../src/autopilot/ideas.js');
   const { readScript } = await import('../src/production/screenwriter.js');
-  await call('PUT', '/autopilot/settings', { mode: 'copilot', makes: ['cartoon'], dollars: 0 });
+  await call('PUT', '/autopilot/settings', { mode: 'copilot', only: 'all', makes: ['cartoon'], dollars: 0 });
   const { stories: start } = await call('GET', '/autopilot/learned');
   await call('POST', '/autopilot/jobs', { mode: 'cartoon' });
   let [job] = (await until(asks('idea-ok'))).jobs;

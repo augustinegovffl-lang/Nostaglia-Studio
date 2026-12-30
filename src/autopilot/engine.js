@@ -5,7 +5,8 @@
 //
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
 import { restAuto, runFor, activeRun, endLook, listRuns, takeTurn } from '../runs.js';
-import { answerAsk, asksOf } from '../approval/index.js';
+import { answerAsk, asksOf, yesToAll } from '../approval/index.js';
+import { orders } from '../approval/redraw.js';
 import { canDraw } from '../draw.js';
 import { closeDrawer } from '../drawer.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
@@ -21,12 +22,13 @@ const WAITS = [1, 5, 15]; // minutes after the first, second and every later err
 const LAST = 60; // minutes that what is being made may still go on after the Autopilot was told to rest
 // The town is drawn by the page of the app. A video that lost it isn't tried again and again, it waits, and other work goes on.
 const NO_PAGE = 'Goes on when this page is open, because the page draws it'; // while the app can't draw it by itself, see drawer.js
-const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
+export const minute = () => Number(process.env.NOSTALGIA_PILOT_MINUTE_MS ?? 60000);
 
 // ---------- Kinds of jobs ----------
 // { name, steps: [{ id, name, says, does(me) } or { id, name, asks(me), back }] }
 //   says   what stands on the page while it does this           does   the work. What it gives is kept, and later steps can read it
 //   asks   a question for the person, in Copilot mode only. It may do some work first, so that there is something to look at
+//   always whether it is asked in every mode, because only a person can say it
 //   back   the step it goes back to after a no, or a function that says which: back(gave), with what the earlier steps gave
 //   skip   whether this job doesn't need the step
 const kinds = {};
@@ -229,7 +231,7 @@ async function doStep(me, step) {
   const before = stepOf(me.id, step.id);
   me.step = step.id;
   if (step.skip?.(handsOf(me, step))) return setStep(me.id, step.id, { state: 'done', gave: { left: true }, ended: now() });
-  if (step.asks && settings().mode !== 'copilot') return setStep(me.id, step.id, { state: 'done', gave: { yes: true, by: 'autopilot' }, ended: now() });
+  if (step.asks && !step.always && settings().mode !== 'copilot') return setStep(me.id, step.id, { state: 'done', gave: { yes: true, by: 'autopilot' }, ended: now() });
   setStep(me.id, step.id, { state: 'working', began: before?.began ?? now(), tries: before?.tries ?? 0, error: null });
   edit('jobs', me.id, { step: step.id, note: step.says ?? step.name });
   const hands = handsOf(me, step);
@@ -287,11 +289,17 @@ function handsOf(me, step) {
     async run(projectId, job) {
       while (activeRun(projectId)) { check(); await new Promise((r) => { setTimeout(r, Math.min(400, every())); }); }
       check();
+      // Nothing of somebody's own is drawn, filmed or used any further before they have answered, whatever the Autopilot is set to. What they want to
+      // be different is drawn first, and then they are asked about that.
+      const asks = () => {
+        const made = getProject(projectId);
+        const open = made ? asksOf(made) : [];
+        const ways = open.filter((a) => a.about === 'way').length;
+        if (open.length) throw new Halt('asking', ways ? `Say how ${ways > 1 ? `${ways} of your pictures` : 'your picture'} may be used, before anything is drawn from ${ways > 1 ? 'them' : 'it'}.` : `${open.length > 1 ? `${open.length} pictures wait` : 'A picture waits'} for your yes, beside your originals.`);
+      };
+      if (orders(getProject(projectId) ?? {}).length) { await orHalt(runFor(projectId, { kind: 'redo', auto: me.id, limits: limits() })); asks(); }
       const ran = await orHalt(runFor(projectId, { ...job, auto: me.id, limits: limits() }));
-      // Nothing of somebody's own is filmed or used any further before they have seen it beside their originals, whatever the Autopilot is set to.
-      const made = getProject(projectId);
-      const open = made ? asksOf(made).length : 0;
-      if (open) throw new Halt('asking', `${open > 1 ? `${open} pictures of your own characters and things wait` : 'A picture of your own characters and things waits'} for your yes, beside your originals.`);
+      asks();
       return ran;
     },
     // Has one of the AI models think, or something else that needs the whole Mac, outside of a video.
@@ -397,29 +405,32 @@ export function answer(id, { yes, words = '', pick = null, read = false, scenes 
     const back = typeof step.back === 'function' ? step.back((name) => stepOf(job.id, name)?.gave ?? null) : step.back;
     sendBack(job, back ?? step.id, said, 'person', { scenes, ...(pick !== null && { pick }) });
   }
-  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
+  note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick && !step.always ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
 }
-// The same for the pictures that wait for a yes in the video of this job, see src/approval: all of them at once.
+// The same for what waits for an answer in the video of this job, see src/approval: all of it at once.
 function answerPictures(job, yes, words) {
   const project = getProject(job.project ?? '');
   const open = project ? asksOf(project) : [];
   if (!open.length) throw fail('This job doesn\'t wait for an answer.', 409);
-  for (const { id } of open) answerAsk(project, id, { answer: yes ? 'yes' : String(words).trim() ? 'change' : 'no', note: words });
+  if (open.some((a) => a.about === 'way')) throw fail('Open the video and choose there how your picture may be used.', 409);
+  let rests = false;
+  if (yes) yesToAll(project);
+  else for (const { id, choices } of open) if (answerAsk(project, id, { answer: String(words).trim() && choices.includes('change') ? 'change' : 'no', note: words }).rests) rests = true;
   saveProject(project);
-  answered(project);
+  answered(project, { rests });
 }
-// Somebody has answered on the page of the video. After the last yes the job goes on where it was. After a no it rests, until they have changed it there.
-// Gives whether there is such a job.
-export function answered(project) {
+// Somebody has answered on the page of the video. After the last answer the job goes on where it was, and first draws what they wanted to be different.
+// rests: they want to change something in the video themselves. Then the job waits until they say that it goes on. Gives whether there is such a job.
+export function answered(project, { rests = false } = {}) {
   const job = isThere() && one("SELECT * FROM jobs WHERE project = ? AND state = 'asking'", project.id);
   if (!job || !kinds[job.kind]?.steps.some((s) => s.id === job.step && !s.asks)) return false;
-  if (asksOf(project).length) return true;
-  if (project.scenes.some((s) => ['no', 'change'].includes(project.approval?.looks?.[s.id]?.said))) {
+  if (rests || (!asksOf(project).length && project.scenes.some((s) => ['no', 'change'].includes(project.approval?.looks?.[s.id]?.said)))) {
     edit('jobs', job.id, { state: 'paused', note: 'You wanted something else in it. Change it in the video, then press "Go on".' });
     return true;
   }
+  if (asksOf(project).length) return true;
   wanted(job.id);
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
@@ -442,7 +453,7 @@ export function describeEngine() {
   const run = listRuns().find((r) => r.auto && ['running', 'queued'].includes(r.status));
   return { on: isOn(), emergency: emergency(), working: doing ? { id: doing.id, step: doing.step, stopping: !!doing.halt, run: run ? { step: run.step, done: run.done, total: run.total, secondsLeft: run.secondsLeft, projectId: run.projectId } : null } : null, waiting };
 }
-export const stepsOf = (kind) => (kinds[kind]?.steps ?? []).map(({ id, name, asks }) => ({ id, name, asks: !!asks }));
+export const stepsOf = (kind) => (kinds[kind]?.steps ?? []).map(({ id, name, asks, always }) => ({ id, name, asks: !!asks, always: !!always }));
 export const nameOfKind = (kind) => kinds[kind]?.name ?? kind;
 // For the tests: waits until nothing is being worked on.
 export async function quiet() { while (busy || doing) await new Promise((r) => { setTimeout(r, 5); }); }

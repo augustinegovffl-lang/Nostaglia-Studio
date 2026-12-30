@@ -1,0 +1,204 @@
+// A film that somebody has a direction for, made one scene after the other: what the Autopilot begins by itself and what rests, that every scene is laid next to
+// their own pictures and next to the scene before it, and that nobody but them says yes to it. Everybody in here is drawn by the tests themselves.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+import { sayYes } from './helpers.js';
+import { noBrowser, ownLibrary } from './own-library.js';
+
+const { call, ok, over, agreed, add } = await ownLibrary(test);
+process.env.NOSTALGIA_SCENES = '360x640x12x1'; // large enough to compare something in it
+process.env.NOSTALGIA_PILOT_MINUTE_MS = '400';
+const { scenesNow } = await import('../src/inspect/scene.js');
+const { joint } = await import('../src/inspect/joints.js');
+const { describeFilm, whyNotYet } = await import('../src/autopilot/directed.js');
+const { all, one } = await import('../src/autopilot/db.js');
+const { quiet } = await import('../src/autopilot/engine.js');
+const { currentClip } = await import('../src/media.js');
+const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { onwardFrom } = await import('../public/composite/onward.js');
+const { sanitizeScenes } = await import('../src/storyboard.js');
+const { dataDir, getProject, saveProject, writeJson } = await import('../src/storage.js');
+const { narratorPython } = await import('../src/local.js');
+
+const python = spawnSync('python3', ['-c', 'import cv2, numpy, sys; print(sys.executable)'], { encoding: 'utf8' });
+const noPython = python.status !== 0 && 'Python with OpenCV is not here';
+if (!noPython) { fs.mkdirSync(path.dirname(narratorPython()), { recursive: true }); fs.writeFileSync(narratorPython(), `#!/bin/sh\nexec '${python.stdout.trim()}' "$@"\n`, { mode: 0o755 }); }
+let id; // of the film
+const pilot = () => ok('GET', '/api/autopilot');
+const settings = (change) => ok('PUT', '/api/autopilot/settings', change);
+const answer = async (id, body) => { await ok('PUT', `/api/autopilot/jobs/${id}`, { what: 'answer', ...body }); return over(id); };
+// Somebody changes something in a scene, as the page does it.
+const change = (i, edit) => { const { scenes } = getProject(id); edit(scenes[i].composite); return ok('PUT', `/api/projects/${id}`, { scenes }); };
+const until = async (what, why) => { for (let i = 0; i < 3000; i += 1) { const now = await what(); if (now) return now; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(why); };
+
+test('Whether one scene begins with the picture on which the one before ended', () => {
+  const [wide, high] = [180, 320];
+  // A place with a hill, a sun and grass, seen from a little further to the side, or from a little closer by.
+  const draw = ({ across = 0, near = 1, bright = 0, gone = false } = {}) => Buffer.from(Array.from({ length: wide * high * 3 }, (_, i) => {
+    const [x, y] = [((Math.floor(i / 3) % wide) - 90) / near + 90 + across, (Math.floor(i / 3 / wide) - 128) / near + 128];
+    const sun = !gone && Math.hypot(x - 104, y - 80) < 26;
+    return Math.max(0, Math.min(255, Math.round((sun ? 230 : y < 128 ? 190 - y / 2 : 90 + 30 * Math.sin(x / 4) + 18 * Math.sin(y / 3 + x / 9)) + bright)));
+  }));
+  const said = (before, now) => joint(before.map(draw), now.map(draw)).state;
+  const stands = [{}, {}, {}];
+  assert.equal(said(stands, stands), 'fine');
+  assert.equal(said(stands, [{ across: 3 }, { across: 3 }]), 'found', 'the head has turned by one sixtieth of the picture');
+  assert.equal(said(stands, [{ near: 1.06 }, { near: 1.06 }]), 'found', 'half a step closer');
+  assert.equal(said(stands, [{ bright: -12 }, { bright: -12 }]), 'found', 'it got darker');
+  // Whoever is walking or turning their head just then sees everything move from one picture to the next.
+  assert.equal(said([{ across: 0 }, { across: 2 }, { across: 4 }], [{ across: 6 }, { across: 8 }]), 'fine');
+  assert.equal(said([{ across: 0 }, { across: 2 }, { across: 4 }], [{ across: 14 }, { across: 16 }]), 'found');
+  const empty = [Buffer.alloc(wide * high * 3, 80)];
+  assert.deepEqual([joint(empty, empty).state, joint(empty, empty).jump], ['open', null], 'nothing can be told about an empty picture');
+});
+
+test('Without a film nothing is begun, and somebody can allow other videos again', { skip: noBrowser }, async () => {
+  const before = (await pilot()).settings;
+  assert.equal(before.only, 'film', 'that is how it begins');
+  await settings({ mode: 'internal' });
+  await ok('PUT', '/api/autopilot/on', { on: true });
+  const now = await until(async () => { const p = await pilot(); return p.waiting?.text?.includes('everything else rests') && p; }, 'it never said why it rests');
+  assert.deepEqual([now.film, now.jobs.length, all('SELECT id FROM jobs').length], [null, 0, 0]);
+  assert.match(now.waiting.text, /^It works only on your film, and everything else rests\. The film has no scenes yet\.$/);
+  assert.equal((await call('POST', '/api/autopilot/film', {})).status, 409);
+  assert.equal((await call('PUT', '/api/autopilot/settings', { only: 'nothing' })).status, 400);
+  await ok('PUT', '/api/autopilot/on', { on: false });
+  await settings({ mode: 'manual' });
+});
+
+// Three scenes of one film: the viewer stands there and sees somebody, the engine starts and they look to the side once, and the old cart drives off.
+async function filmOf() {
+  const who = await add('wren', 'can', 'hill', 'betsy');
+  const made = await ok('POST', '/api/composites', { title: 'Wren waits', uses: [{ profile: who.wren }, { profile: who.can }, { profile: who.betsy }], background: { profile: who.hill }, seconds: 2 });
+  const project = getProject(made.id);
+  const c = project.scenes[0].composite;
+  const by = (name) => c.things.find((t) => t.name === name);
+  const [wren, can, betsy] = ['Wren', 'Red can', 'Betsy'].map(by);
+  assert.ok(wren && can && betsy, c.things.map((t) => t.name).join());
+  delete wren.sway;
+  Object.assign(wren, { keys: [{ t: 0, side: -0.3, far: 3.4 }], tall: 1.7, ignores: true });
+  Object.assign(can, { keys: [{ t: 0, side: 0.9, far: 3.2 }], tall: 0.42 });
+  Object.assign(betsy, { keys: [{ t: 0, side: 0.4, far: 7 }] });
+  const first = cleanScene({ ...c, things: [betsy, wren, can], camera: { kind: 'you' }, you: { does: [{ id: 'a', what: 'wait', seconds: 2 }] } });
+  first.seconds = Math.ceil(planOf(project, first).you.seconds * 10) / 10;
+  const next = (from, does, edit = () => {}) => {
+    const on = onwardFrom(project, from);
+    const scene = cleanScene({ ...on, you: { ...on.you, does } });
+    scene.seconds = Math.ceil(planOf(project, scene).you.seconds * 10) / 10;
+    edit(scene);
+    return cleanScene(scene);
+  };
+  const second = next(first, [{ id: 'b', what: 'starts', thing: betsy.id, seconds: 0.5 }, { id: 'c', what: 'wait', seconds: 3.4 }], (s) => { s.things.find((t) => t.asset === wren.asset).eyes = { keys: [{ t: 1.5, x: -0.9, y: 0 }, { t: 3 }] }; });
+  const third = next(second, [{ id: 'd', what: 'drives', thing: betsy.id, seconds: 2 }]);
+  project.scenes = sanitizeScenes([first, second, third].map((composite, i) => ({ title: ['He is there', 'A glance', 'Goodbye'][i], composite })));
+  project.direction = { id: 'stranded', driver: wren.asset, vehicle: betsy.asset, fuel: can.asset };
+  saveProject(project);
+  return project.id;
+}
+
+test('No scene is made before the yes to the opening picture and the choice in the movement test', { skip: noBrowser || noPython }, async () => {
+  id = await filmOf();
+  assert.equal(whyNotYet(getProject(id)), 'First it needs your yes to the opening picture.');
+  const { film } = await pilot();
+  assert.deepEqual([film.project, film.title, film.next, film.whole, film.ends], [id, 'Wren waits', null, false, true]);
+  assert.deepEqual(film.scenes.map((s) => [s.n, s.name, s.state, s.url]), [[1, 'He is there', 'new', null], [2, 'A glance', 'new', null], [3, 'Goodbye', 'new', null]]);
+  const no = await call('POST', '/api/autopilot/film', {});
+  assert.deepEqual([no.status, no.body.error], [409, 'First it needs your yes to the opening picture.']);
+  await ok('POST', `/api/projects/${id}/runs`, { kind: 'pictures' });
+  await until(async () => !(await ok('GET', '/api/status')).runs.some((r) => r.projectId === id && ['queued', 'running'].includes(r.status)), 'the pictures never came');
+  assert.ok(await sayYes(id) >= 1);
+  assert.equal(whyNotYet(getProject(id)), 'First it needs your choice in the movement test.');
+  writeJson(path.join(dataDir(), 'motion-test', 'roadside.json'), { saved: { id: 'c', way: 'manual' } });
+  assert.deepEqual((await pilot()).film.next, { scene: getProject(id).scenes[0].id, n: 1, does: 'make' });
+});
+
+test('One scene after the other: made, laid next to their pictures and shown to them, and only they say yes', { skip: noBrowser || noPython }, async () => {
+  const live = () => one("SELECT * FROM jobs WHERE state IN ('waiting', 'working', 'asking', 'paused')");
+  await ok('POST', '/api/autopilot/film', {});
+  let job = await agreed(live().id);
+  assert.deepEqual([job.kind, job.state, job.step, job.title], ['scene', 'asking', 'scene-ok', 'Scene 1 of Wren waits'], job.error ?? job.note);
+  let shown = (await pilot()).jobs.find((j) => j.id === job.id).asks;
+  assert.deepEqual([shown.n, shown.name, shown.then, shown.byAi], [1, 'He is there', { n: 2 }, false]);
+  assert.match(shown.url, /^\/files\/.*\/media\/clip-.*\.mp4$/);
+  assert.deepEqual(shown.given.map((g) => g.name).sort(), ['Red can', 'Wren'], 'the pictures that somebody gave');
+  assert.deepEqual(shown.rows.filter((r) => r.id === 'alike').map((r) => r.state), ['fine', 'open'], JSON.stringify(shown.rows));
+  assert.ok(shown.rows.some((r) => r.text === 'Red can is so plain that the app finds no lines to compare. Look at it yourself.'), 'a red shape without a single line in it');
+  assert.ok(!shown.rows.some((r) => r.id === 'joins'), 'nothing comes before the first scene');
+  assert.match(shown.text, /^Scene 1 is made\. .*Only you can say whether it is right\.$/);
+
+  // A yes, and the next one right away.
+  job = await answer(job.id, { yes: true, pick: 'next' });
+  assert.equal(job.state, 'done', job.error ?? job.note);
+  assert.equal(scenesNow(getProject(id))[0].state, 'kept');
+  assert.equal(getProject(id).review[getProject(id).scenes[0].id].state, 'kept', 'written down as in the review');
+  job = await agreed(live().id);
+  assert.deepEqual([job.title, job.step], ['Scene 2 of Wren waits', 'scene-ok']);
+  shown = (await pilot()).jobs.find((j) => j.id === job.id).asks;
+  const row = (what) => shown.rows.find((r) => r.id === what);
+  assert.equal(row('joins')?.text, 'It begins with the picture on which scene 1 ended.', JSON.stringify(shown.rows));
+  assert.equal(row('glance')?.state, 'fine', JSON.stringify(shown.rows));
+  assert.match(row('glance').text, /^Wren looks to the side from [\d.]+ to [\d.]+ seconds, and then forward again\.$/);
+
+  // A no: nothing is guessed. It waits until they have changed the scene, and then it is another clip.
+  const was = currentClip(getProject(id), getProject(id).scenes[1]).file;
+  job = await answer(job.id, { yes: false, words: 'Wren should look a little later' });
+  assert.deepEqual([job.state, job.step], ['paused', 'film']);
+  assert.match(job.note, /^You wanted something else in scene 2: "Wren should look a little later"\. Change it in the scene/);
+  let { film } = await pilot();
+  assert.deepEqual([film.scenes[1].sent, film.next], ['Wren should look a little later', null]);
+  await change(1, (c) => { c.things.find((t) => t.eyes?.keys?.length).eyes.keys = [{ t: 1.9, x: -0.9, y: 0 }, { t: 3.3 }]; });
+  assert.equal((await pilot()).film.scenes[1].state, 'changed');
+  await ok('PUT', `/api/autopilot/jobs/${job.id}`, { what: 'go-on' });
+  job = await agreed(job.id);
+  assert.deepEqual([job.state, job.step], ['asking', 'scene-ok'], job.note);
+  assert.notEqual(currentClip(getProject(id), getProject(id).scenes[1]).file, was);
+
+  // Somebody says yes in the review of the video, and then nobody has to be asked for it again.
+  await ok('POST', `/api/projects/${id}/review`, { sceneId: getProject(id).scenes[1].id, state: 'kept' });
+  await until(async () => (await pilot()) && one('SELECT state FROM jobs WHERE id = ?', job.id).state === 'done', 'the yes was not taken over');
+  ({ film } = await pilot());
+  assert.deepEqual([film.scenes.map((s) => s.state), film.next], [['kept', 'kept', 'new'], { scene: getProject(id).scenes[2].id, n: 3, does: 'make' }]);
+});
+
+test('Switched on, it takes the next scene by itself and nothing else, and the whole film is joined after the last yes', { skip: noBrowser || noPython }, async () => {
+  await settings({ mode: 'internal', daily: 10 });
+  await ok('PUT', '/api/autopilot/on', { on: true });
+  const mine = await until(() => one("SELECT * FROM jobs WHERE origin = 'pilot' ORDER BY made DESC"), 'it never began');
+  assert.deepEqual([mine.kind, mine.title], ['scene', 'Scene 3 of Wren waits']);
+  let job = await agreed(mine.id);
+  assert.deepEqual([job.state, job.step], ['asking', 'scene-ok'], 'also when it works alone, a scene waits for a person');
+  const shown = (await pilot()).jobs.find((j) => j.id === job.id).asks;
+  assert.deepEqual([shown.n, shown.then], [3, { join: true }]);
+  job = await answer(job.id, { yes: true });
+  assert.equal(job.state, 'done', job.error ?? job.note);
+  const whole = await until(() => one("SELECT * FROM jobs WHERE kind = 'joined'"), 'the film was never joined');
+  const joined = await over(whole.id);
+  assert.equal(joined.state, 'done', joined.error ?? joined.note);
+  const project = getProject(id);
+  assert.equal(project.exports.filter((x) => x.film && !x.preview).length, 1);
+  assert.deepEqual(scenesNow(project).map((s) => s.state), ['kept', 'kept', 'kept'], 'joining it changes no scene');
+  await quiet();
+  const now = await until(async () => { const p = await pilot(); return !p.working && p.waiting?.text?.includes('the film is joined') && p; }, 'it never came to rest');
+  assert.deepEqual([now.film.whole, now.film.next, all("SELECT kind FROM jobs WHERE kind NOT IN ('scene', 'joined')").length], [true, null, 0]);
+  assert.equal(now.made, 1, 'the scenes are no pieces of their own');
+  assert.deepEqual(now.needs.map((n) => [n.what, n.title]), [['judge', 'Wren waits']]);
+
+  // The opening is changed after that: it has to be shown beside their pictures once more, before anything is made.
+  await ok('PUT', '/api/autopilot/on', { on: false });
+  await change(0, (c) => { c.things.find((t) => t.name === 'Red can').keys = [{ t: 0, side: 1.1, far: 3.2 }]; });
+  const film = describeFilm();
+  assert.deepEqual([film.whole, film.scenes.map((s) => s.state), film.next, film.why], [false, ['changed', 'kept', 'kept'], null, 'First it needs your yes to the opening picture.']);
+});
+
+test('A certain scene is looked at once more on the page of the film', { skip: noBrowser || noPython }, async () => {
+  const scene = getProject(id).scenes[1].id;
+  const at = getProject(id).media[scene].clips.findLast((c) => c.beside).beside.at;
+  await ok('POST', `/api/projects/${id}/direction`, { scene });
+  const now = await until(async () => { const d = await ok('GET', `/api/projects/${id}/direction`); return !d.looking && d; }, 'it never ended');
+  const one = now.scenes.find((s) => s.scene === scene);
+  assert.ok(one.checked > at && one.rows.some((r) => r.id === 'glance'), JSON.stringify(one));
+  assert.equal((await call('POST', `/api/projects/${id}/direction`, { scene: 'nowhere' })).status, 404);
+});
