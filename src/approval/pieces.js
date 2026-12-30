@@ -5,13 +5,13 @@
 // { profile, asset }, a picture that the app has put together out of two of somebody's own files. Without a mark it is their own file.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanScene, planOf } from '../../public/composite/plan.js';
+import { cleanScene } from '../../public/composite/plan.js';
 import { listProfiles } from '../library.js';
 import { ROADSIDE } from '../roadside.js';
 import { assetDir, kitDir } from '../shelf.js';
 import { mediaDir } from '../shot-files.js';
 import { projectDir } from '../storage.js';
-import { doneWith, KIND, listed } from './does.js';
+import { doneWith, KIND, listed, paintedHere, planNow } from './does.js';
 
 // The kinds of the library, in the five that somebody chooses a way for. A look (style) has none.
 export const SORT = { character: 'character', vehicle: 'vehicle', prop: 'prop', place: 'place', style: 'style' };
@@ -46,7 +46,7 @@ function preparedOf(project, asset) {
 
 export function piecesOfFiles(project, scene) {
   const c = cleanScene(scene.composite);
-  const plan = planOf(project, c); // with everything that the list of the viewer brings about
+  const plan = planNow(project, scene); // with everything that the list of the viewer brings about
   const profiles = listProfiles();
   const piece = (asset, more) => {
     const originals = originalsOf(project, asset, { profiles });
@@ -57,12 +57,14 @@ export function piecesOfFiles(project, scene) {
   const pieces = [];
   if (back) {
     const nearer = (c.background.nearer ?? []).map((n, i) => ({ name: `From another spot, ${i + 1}`, url: `/files/${project.id}/media/${n.file}`, file: path.join(mediaDir(project.id), n.file), says: 'Newly painted by an AI after this place, for the moment in which the viewer comes there.' }));
+    const came = (plan.background.nearer ?? []).length - paintedHere(plan).length;
     const place = piece(back, { sort: 'place', made: isPainted(back) ? 'generated' : 'imported', says: [
       isPainted(back) ? `This ${KIND[back.kind]} was newly painted by an AI. It is not your picture.` : `Your own ${KIND[back.kind]}, shown as it is.`,
       c.background.zoom > 1.01 ? 'You see a part of it, larger.' : 'You see the part of it that fits an upright video.',
       ['you', 'walk', 'led'].includes(c.camera.kind) && 'Where the view goes beyond its edges, the app carries on its colours and its ground by itself.',
       c.front.length > 0 && `${listed(c.front.map((f) => f.name))} out of the same picture ${c.front.length > 1 ? 'stand' : 'stands'} in front.`,
       nearer.length > 0 && `Where the viewer walks on, ${nearer.length > 1 ? `${nearer.length} more pictures of the same place are used, which an AI has` : 'one more picture of the same place is used, which an AI has'} newly painted after this one.`,
+      came > 0 && ['you', 'walk', 'led'].includes(c.camera.kind) && `Where the viewer walks on or turns their head, ${came > 1 ? `${came} more pictures of the same place are used. They came with it, and an AI has painted them too.` : 'one more picture of the same place is used. It came with it, and an AI has painted it too.'}`,
     ].filter(Boolean) });
     pieces.push({ ...place, ...(nearer.length && { made: 'generated', sent: [...place.sent, ...nearer] }) });
   }
