@@ -17,7 +17,9 @@ const { besideOriginals, besideScene } = await import('../src/sight/beside.js');
 const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
 const { stillAt } = await import('../src/composite/film.js');
+const { viewKey } = await import('../public/composite/nearer.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
+const { pointsAt } = await import('../public/composite/seen.js');
 const { narratorPython } = await import('../src/local.js');
 const { getProject, saveProject } = await import('../src/storage.js');
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -42,6 +44,10 @@ test('What is wrong is only said when it lasts, and what cannot be told is left 
   const same = readAlike(seen([{}, {}, {}, {}]));
   assert.deepEqual([same.state, same.kept, same.of], ['same', 4, 4]);
   assert.match(same.text, /^Pip looks like your picture: the same lines, proportions and colours at all 4 moments/);
+  // In the light of an evening the colours are the same, and look quite different. Whoever reads that has to know it.
+  assert.equal(readAlike(seen([{ bright: 0.3, red: 1.9 }, { bright: 0.28, red: 1.8 }, { bright: 0.9, red: 1 }])).text, 'Pip looks like your picture: the same lines and proportions at all 3 moments that were compared, and the same colours in the light of this place, which makes them darker and redder.');
+  assert.match(readAlike(seen([{ bright: 1.6, red: 0.5 }])).text, /which makes them brighter and bluer\.$/);
+  assert.match(readAlike(seen([{ bright: 0.8, red: 1.3 }])).text, /the same lines, proportions and colours at the one moment that was compared\.$/);
   assert.equal(readAlike(seen([{}, wrong.other, {}, {}])).state, 'same', 'one moment alone may be anything');
   for (const [what, text] of [['other', /^At 0\.5 seconds Pip doesn't look like your picture\.$/], ['bent', /^At 0\.5 seconds the proportions of Pip are not those of your picture, most of all in the upper part\.$/], ['wide', /^At 0\.5 seconds Pip is wider than in your picture\.$/], ['colours', /^At 0\.5 seconds Pip has other colours than in your picture\.$/]]) {
     const said = readAlike(seen([{}, wrong[what], wrong[what], {}]));
@@ -68,6 +74,9 @@ test('In a clip of the video AI somebody may move, so only what lasts and cannot
   const lit = clip([{}, {}, {}, {}]);
   lit.moments.forEach((m, i) => { m[2] = { ...good, tint: i > 1 ? 2 : 1.05 }; });
   assert.match(readAlike(lit).text, /^The colour of Pip changes at 1 seconds\.$/);
+  // Of something that is so close that hardly any of it is in the picture, nobody can tell which light lies on it.
+  lit.moments.forEach((m) => { m[1] = { ...m[1], seen: 0.35 }; });
+  assert.equal(readAlike(lit).state, 'same');
   // Only one part of it, such as an arm that goes up.
   const each = (bad) => [[0.95, 0.001], [0.97, 0.002], bad ? [0.4, 0.04] : [0.96, 0.001], bad ? [0.3, 0.05] : [0.95, 0.001]];
   const arm = clip([{}, {}, {}, {}], { parts: [[2, 1, 0.1, each(true)], [2, 2, 0.2, each(true)], [5, 9, 0.8, [[0.5, 0.03], [0.9, 0], [0.9, 0], [0.9, 0]]]] });
@@ -160,7 +169,7 @@ test('In another light and at another size it is still the same, and each change
   // For whoever shows a result beside the originals. Here nobody knows where they are in it.
   const originals = [{ name: 'Pip', sort: 'character', file: own }, { name: 'the other', file: path.join(dir, 'other.png') }];
   const [pip, other] = await besideOriginals({ file: clips[0].file, originals });
-  assert.deepEqual([pip.state, pip.text], ['same', 'Pip looks like your picture: the same lines, proportions and colours.']);
+  assert.deepEqual([pip.state, pip.text], ['same', 'Pip looks like your picture: the same lines and proportions, and the same colours in the light of this place, which makes them redder.']);
   assert.equal(other.state, 'unsure');
   assert.doesNotMatch(other.text, /seconds/);
   const [shirt] = await besideOriginals({ file: clips.find((c) => c.id === 'another shirt').file, originals: originals.slice(0, 1) });
@@ -230,12 +239,40 @@ test('While I reach for something, my hand may be in front of it, and what I hol
   const [held] = givenIn(project, [{ scene: { composite: scene({ ...composite, things: [thing('t1', 'cart', 0.2, 3, 1.9), thing('t2', 'can', 0.6, 2.2, 0.42)], you: { ...composite.you, does: [...composite.you.does, { id: 'b', what: 'look', thing: 't1' }, { id: 'c', what: 'wait', seconds: 3 }] } }) }, from: 0, to: 8 }]).all;
   assert.equal(held.name, 'Cart');
   assert.ok(held.at.length > 3 && held.at.every(([, , front]) => front.length === 1), 'the can stands in front of the cart');
+  assert.ok(can.at.every(([n]) => n / 2 < you.holds[0].from), `it is in the hand from ${you.holds[0].from} s on, and compared at ${can.at.map(([n]) => n / 2)}`);
+  assert.ok(held.at.filter(([n]) => n / 2 > you.holds[0].from).every(([, , [front]]) => front[2][1] === 2), 'and the arm that holds it is below it');
   const first = givenAtFirst(project, composite, 0.2);
   assert.deepEqual(first.map((f) => [f.name, f.unsure, path.basename(f.from)]), [['Cart', false, 'cart.png']], 'the can lies below the picture');
   const clip = givenInClip([{ ...first[0], file: 'given-cart.png' }], 2, '/tmp/x');
   assert.deepEqual([clip.rate, clip.all[0].at.length, clip.all[0].at[0][1], clip.all[0].at[1], clip.all[0].file, clip.all[0].made], [4, 8, first[0].corners, [1, null], '/tmp/x/given-cart.png', true]);
   assert.equal(givenInClip([], 2, '/tmp/x'), null);
   assert.equal(givenInClip(undefined, 2, '/tmp/x'), null);
+});
+
+test('Once it drives, its wheels are left out, and behind the top of the hill a person has to look', () => {
+  const wheels = [{ x: 0.22, y: 0.86, r: 0.13 }, { x: 0.78, y: 0.86, r: 0.13 }];
+  const composite = scene({ seconds: 20, camera: { kind: 'you' }, things: [thing('t1', 'cart', 0.2, 5, 1.9)], you: { wait: 1, does: [{ id: 'a', what: 'starts', thing: 't1', seconds: 1 }, { id: 'b', what: 'drives', thing: 't1', way: 'road', pace: 4 }, { id: 'c', what: 'wait', seconds: 3 }] } });
+  const road = { line: [[0.2, 5, 0], [4, 5.3, 0.5], [9, 6.5, 1.4], [14, 9, 2.3], [18, 13, 2], [24, 17, -1]], top: 3, of: viewKey(composite) };
+  const now = { ...project, kit: { ...project.kit, hill: { ...project.kit.hill, road }, cart: { ...project.kit.cart, wheels } } };
+  const plan = planOf(now, composite);
+  const [cart] = plan.things;
+  const { from } = plan.you.does.find((d) => d.what === 'drives');
+  const { all: [one] } = givenIn(now, [{ scene: { composite }, from: 0, to: 20 }]);
+  const [still, drives] = [one.at.filter(([n]) => n / 2 <= from), one.at.filter(([n]) => n / 2 > from + 0.5)];
+  assert.ok(still.length >= 3 && drives.length > 4, JSON.stringify(one.at.map(([n]) => n / 2)));
+  assert.ok(still.every(([, , front, unsure]) => !front.length && !unsure), 'as long as it stands there everything of it is compared');
+  for (const [n, , front] of drives) {
+    assert.equal(front.length, 2, `at ${n / 2} seconds`);
+    for (const [i, { x, y }] of wheels.entries()) {
+      const [{ x: a, y: b }] = pointsAt(plan, cart, n / 2, [[x, y]]);
+      const [across, down] = [0, 1].map((k) => front[i].map((p) => p[k]));
+      assert.ok(Math.min(...across) < a && a < Math.max(...across) && Math.min(...down) < b && b < Math.max(...down), `wheel ${i + 1} at ${n / 2} seconds`);
+    }
+  }
+  assert.ok(!drives[0][3] && one.at.at(-1)[3], 'on the road everything is seen, and on the top the hill comes in front of it');
+  // Without marked wheels it looks like a picture that is pushed along, and all of it is compared.
+  const plain = givenIn({ ...now, kit: { ...now.kit, cart: project.kit.cart } }, [{ scene: { composite }, from: 0, to: 20 }]).all[0];
+  assert.ok(plain.at.every(([, , front]) => !front.length));
 });
 
 // ---------- A whole film ----------

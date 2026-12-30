@@ -26,7 +26,8 @@ const AFTER = (who, can) => [
   { title: 'Walking over', does: [{ what: 'walk', to: who, near: 3.2 }] },
   { title: 'The can', does: [{ what: 'look', to: can }, { what: 'take', thing: can }] },
   { title: 'Filling it up', does: [{ what: 'pour', thing: can, to: who }] },
-  { title: 'The engine', does: [{ what: 'put', thing: can }, { what: 'look', to: who, seconds: 0.6 }, { what: 'starts', thing: who, seconds: 1 }, { what: 'looks', thing: who, at: 'you', seconds: 1.4 }, { what: 'looks', thing: who, at: 'ahead', seconds: 0.6 }] },
+  // A step back first: right before the car one looks at its hood, and whoever sits in it is not in the picture.
+  { title: 'The engine', does: [{ what: 'put', thing: can }, { what: 'back', near: 2.4 }, { what: 'look', to: who, seconds: 0.6 }, { what: 'starts', thing: who, seconds: 1 }, { what: 'looks', thing: who, at: 'you', seconds: 1.4 }, { what: 'looks', thing: who, at: 'ahead', seconds: 0.6 }] },
   { title: 'It drives away', does: [{ what: 'drives', thing: who, way: 'road', pace: 4.5 }, { what: 'wait', seconds: 5.2 }], fade: { out: 2 } },
 ];
 // project: a first-person meeting with its opening. Gives all seven scenes, each one as long as what happens in it: [{ title, composite }].
@@ -45,10 +46,11 @@ export function scenesOf(project) {
   return scenes;
 }
 
-// One wrong clip for each of the three things that the app looks at in a scene: how, as a filter for FFmpeg, and in which row it has to say so.
+// Wrong clips for each of the three things that the app looks at in a scene: how, as a filter for FFmpeg, and in which row it has to say so.
 const WRONG = [
   { n: 2, row: 'joins', name: 'a scene in which everything is suddenly a little nearer', how: ({ width, height }) => `scale=${Math.round((width * 1.05) / 2) * 2}:-2,crop=${width}:${height}` },
-  { n: 3, row: 'alike', name: 'a figure with melted lines', how: ({ width }) => `gblur=sigma=${(width / 60).toFixed(1)}` },
+  { n: 3, row: 'alike', name: 'a figure that is a little too wide', how: ({ width, height }) => `scale=${Math.round((width * 1.12) / 2) * 2}:${height},crop=${width}:${height}` },
+  { n: 3, row: 'alike', name: 'a figure in other colours', how: () => 'hue=h=70' },
   { n: 6, row: 'glance', name: 'a glance that never comes', how: ({ fps, looks }) => `select='not(between(t,${(looks.from - 0.1).toFixed(2)},${(looks.to + 1).toFixed(2)}))',fps=${fps}` },
 ];
 
@@ -83,12 +85,17 @@ export async function firstPerson(t) {
   await t.runs(id, { kind: 'pictures' }, { minutes: 30 });
   await second.sayYes(id);
   writeJson(path.join(second.copyDir(), 'motion-test', 'roadside.json'), { saved: { id: 'c', way: 'manual' } });
-  await second.call('PUT', '/api/autopilot/settings', { mode: 'manual', only: 'film' });
+  // As in the rest of this test, nothing waits for what a person has asked for in the evenings, such as twenty free gigabytes.
+  await second.call('PUT', '/api/autopilot/settings', { mode: 'manual', only: 'film', keepFree: 5, plugged: false, lab: false });
 
   const { scenes } = projectOf(id);
   const made = []; // of every scene: { n, title, seconds, took, rows }
   const live = async (kind) => { const now = await second.call('GET', '/api/autopilot'); return { ...now, job: now.jobs.find((j) => j.kind === kind) ?? null }; };
-  const goes = ({ job, working }) => { if (['failed', 'paused', 'stopped'].includes(job?.state)) throw new Error(job.error ?? job.note ?? 'It was stopped.'); if (job) t.say([job.title, working?.run?.step ?? job.stepName].filter(Boolean).join(': ')); };
+  const goes = ({ job, working, waiting }) => {
+    if (['failed', 'paused', 'stopped'].includes(job?.state)) throw new Error(job.error ?? job.note ?? 'It was stopped.');
+    if (!working && waiting?.what === 'disk') throw new Error(waiting.text); // nobody makes room while the test runs
+    if (job) t.say([job.title, working?.run?.step ?? waiting?.text ?? job.stepName].filter(Boolean).join(': '));
+  };
   await t.try(NAME, async () => {
     const began = Date.now();
     await second.call('POST', '/api/autopilot/film', {});
@@ -116,7 +123,7 @@ export async function firstPerson(t) {
   for (const [name, what, right] of LOOKS) {
     const [all, fine, found] = [rows(what), rows(what).filter((r) => r.state === 'fine'), rows(what).filter((r) => r.state === 'found')];
     if (!can) t.left(name, 'What the app measures with is not installed.');
-    else t.note(name, !found.length && (what === 'alike' ? fine.length > 0 : fine.length > 0 && fine.length === all.length), found.length || !fine.length ? all.filter((r) => r.state !== 'fine').map(says).join(' ') || 'Nothing was compared.' : right(all.length, fine.length));
+    else t.note(name, !found.length && (what === 'alike' ? fine.length > 0 : fine.length > 0 && fine.length === all.length), found.length || !fine.length ? (found.length ? found : all).map(says).join(' ') || 'Nothing was compared.' : right(all.length, fine.length));
   }
 
   let file = null;

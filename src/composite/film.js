@@ -71,12 +71,13 @@ export async function bringPlace(project, name) {
   return { asset, place };
 }
 // What else is known about a place: more pictures of it, each from another spot (nearer, see public/composite/nearer.js), with what stands in front in them,
-// and the road that runs through it (road, see public/composite/drive.js). It belongs to the view in which the place came.
-function alongWith({ id: name, view, nearer = [], road = null }, dir, asset) {
+// the road that runs through it (road, see public/composite/drive.js), and what stands there (stands, see public/composite/stands.js). It belongs to the view in which the place came.
+function alongWith({ id: name, view, nearer = [], road = null, stands = [] }, dir, asset) {
   const of = viewKey({ background: { asset }, view: { ...blankScene().view, ...view } });
   const bring = (file) => { fs.copyFileSync(path.join(PLACES, name, file), path.join(dir, file), fs.constants.COPYFILE_FICLONE); return file; };
   for (const n of nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) bring(file);
-  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }) };
+  for (const x of stands) bring(x.file);
+  return { ...(nearer.length && { nearer: nearer.map((n) => ({ ...n, of })) }), ...(road && { road: { ...road, of } }), ...(stands.length && { stands: stands.map((x) => ({ ...x, of })) }) };
 }
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
 export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;

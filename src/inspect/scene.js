@@ -14,7 +14,7 @@ import { looksIn, readAlike } from '../sight/alike.js';
 import { givenIn } from '../sight/given.js';
 import { canMeasure, measure, readNumbers } from '../sight/index.js';
 import * as store from '../storage.js';
-import { checkDirection, directionOf, glancesIn } from './direction.js';
+import { checkDirection, directionOf, glancesIn, isThat } from './direction.js';
 import { LIMITS, meets } from './joints.js';
 
 const once = (n) => Math.round(n * 10) / 10;
@@ -47,14 +47,14 @@ export async function checkScene(project, sceneId, { onChild } = {}) {
     const all = alike ? (await measure([{ id: scene.id, file: at(clip), seconds, faces: false, alike }], { onChild })).get(scene.id).alike ?? [] : [];
     const read = all.map((one) => ({ one, r: readAlike(one, { still: one.asset === direction?.driver }) }));
     rows.push(...read.map(({ r }) => ({ id: 'alike', state: STATE[r.state], text: r.text, at: r.at })));
-    // The one look to the side, when it is played here.
-    const should = direction ? glancesIn(project, scene) : [];
-    const mine = read.find(({ one }) => one.asset === direction?.driver);
-    const seen = mine && looksIn(mine.one);
-    if (should.length || seen?.length) {
-      if (!seen) rows.push({ id: 'glance', state: 'open', text: `The eyes are too small in the picture to see whether ${mine?.one.name ?? 'the driver'} looks to the side. Look at it yourself.`, at: once(should[0].from) });
-      else if (seen.length === should.length) rows.push({ id: 'glance', state: 'fine', text: `${mine.one.name} looks to the side from ${once(seen[0].from)} to ${once(seen[0].to)} seconds, and then forward again.`, at: once(seen[0].from) });
-      else rows.push({ id: 'glance', state: 'found', text: seen.length > should.length ? `${mine.one.name} looks to the side at ${once(seen.at(-1).from)} seconds, and that is not in the scene.` : `The look to the side can't be seen in the clip.`, at: once(seen.at(-1)?.from ?? should[0].from) });
+    // The one look to the side, when it is played here. The app draws the eyes itself, so it is only looked for when it should come.
+    const [should] = direction ? glancesIn(project, scene) : [];
+    if (should && !['away', 'small'].includes(should.seen)) { // otherwise the rule about it says so already, see direction.js
+      const mine = read.find(({ one }) => one.asset === direction.driver);
+      const seen = mine && looksIn(mine.one)?.find((l) => isThat(l, should));
+      const told = mine?.one.moments.some(([s, now]) => typeof now?.eyes === 'number' && s >= should.from - 0.1 && s <= should.to + 0.1);
+      if (seen) rows.push({ id: 'glance', state: 'fine', text: `${mine.one.name} looks to the side from ${once(seen.from)} to ${once(seen.to)} seconds, and then forward again.`, at: once(seen.from) });
+      else rows.push({ id: 'glance', state: told ? 'found' : 'open', text: told ? 'The look to the side can\'t be seen in the clip.' : `The app can't see the eyes well enough to tell whether ${mine?.one.name ?? 'the driver'} looks to the side. Look at it yourself.`, at: once(should.from) });
     }
   } else if (clip.sight) {
     // The video AI has filmed it, and that clip was measured right after it.

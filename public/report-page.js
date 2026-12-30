@@ -2,6 +2,7 @@
 // it. It never says that a video is good or that people will watch it.
 import { el } from './dom.js';
 import { badge, button, hint, long, many, meters, upper } from './pilot-parts.js';
+import { scenesPart } from './scenes-part.js';
 
 const KIND = { top: '', made: '', small: '', scenes: 'open', weak: 'wrong', stops: 'wrong', open: 'open' };
 const points = (n) => (Math.round(n * 10) / 10).toString();
@@ -24,8 +25,8 @@ export function directionView({ name, rules }) {
 }
 
 // report: see describeInspection() in src/inspect/index.js. asked: [{ id, name }] that somebody can judge. say(body): sends what they say and
-// gives the new report. tools(): shows the free tools that could check more.
-export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null, tools = null } = {}) {
+// gives the new report. tools(): shows the free tools that could check more. scenes(): see askScenes() in scenes-part.js.
+export function reportView({ report: r, asked = [], team = null, mend = 0 }, { say = null, tools = null, scenes = null } = {}) {
   const found = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'found').map((f) => ({ ...f, by: g.by }))).sort((a, b) => b.stops - a.stops || (b.sure ?? 0) - (a.sure ?? 0));
   const fine = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'fine'));
   const open = r.groups.flatMap((g) => g.all.filter((f) => f.state === 'open'));
@@ -57,6 +58,7 @@ export function reportView({ report: r, asked = [], team = null, mend = 0 }, { s
       ...f.items.slice(0, 6).map((i) => el('p', { textContent: `${i.n ? `Scene ${i.n}: ` : ''}${i.text}` })),
     ]))) : hint('That is no proof that it is good. Have a look at what nobody could check below.'),
     found.length && !mend ? hint('None of this can be put right by making a scene again. It has to change in the story, the voice or the settings.') : null,
+    scenes ? scenesPart(scenes) : null,
     el('details', {}, [
       el('summary', { textContent: `What was looked for and not found (${fine.length})` }),
       el('p', { textContent: fine.map((f) => f.name).join(', ') || 'Nothing.' }),
@@ -122,7 +124,7 @@ export function askFirst({ report: r, asked = [] }, { say, show }) {
 }
 
 // The window for one video. load() gives what is there now, act(what) starts the check or the repair, say(body) sends an opinion.
-export function reportWindow(box, { title, load, act, say }) {
+export function reportWindow(box, { title, load, act, say, scenes }) {
   let timer = null;
   let was = '';
   const body = el('div');
@@ -145,7 +147,7 @@ export function reportWindow(box, { title, load, act, say }) {
       report && !working && later && may && speaks ? hint(`${speaks.name} takes about ${speaks.credits} of the credits that your ElevenLabs plan includes, and no money. With the free voice, that one says the whole video.`) : null,
       report && !working && mend ? hint('A repair makes only the faulty scenes again, at most three times each. Scenes that you kept are never touched, and the version from before stays.') : null,
       later && !may ? hint(`This is a test with the beginning of the story. ${many(later, 'scene')} more ${later === 1 ? 'is' : 'are'} written, and longer videos are switched off in the Autopilot.`) : null,
-      report ? reportView(now, { say: async (what) => { const next = await say(what); was = ''; show(next); return next.report.said; } }) : null,
+      report ? reportView(now, { scenes, say: async (what) => { const next = await say(what); was = ''; show(next); return next.report.said; } }) : null,
     ].filter(Boolean));
   }
   const look = async () => { try { show(await load()); } catch (err) { failed.textContent = err.message; failed.hidden = false; } };

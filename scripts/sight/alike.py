@@ -378,12 +378,13 @@ def aside(given, picture, laid):
 
 
 def told(laid, given=None, picture=None, eyes=None):
-    """The numbers of one moment: { size, seen, fits, same, firm, bent, wide, tint, colours, parts, eyes }.
+    """The numbers of one moment: { size, seen, fits, same, firm, bent, wide, tint, bright, red, colours, parts, eyes }.
     fits     how well its pieces are found again, from 0 to 1, or None when it is so plain that it has hardly any lines
     same     how much of its lines is still there, from 0 to 1
     firm     how much of them fits so well that it can be nothing else, also when something large stands in front of the rest
     bent     how far its parts have moved against each other, of the longest side        wide     how wide it is, next to how wide it was
     tint     how much more of one colour there is in the light        colours  how much of it has another colour than the light explains
+    bright   how bright it is seen next to the given picture          red      how much more red than blue there is in it, next to the given picture
     weak     how well the part fits that fits worst, next to the rest, and how high up it is, from 0 at the top to 1
     parts    [[column, row, how well the lines around there fit next to those of the rest, how far they have moved, how high up it is], ...]
     eyes     how well its eyes fit, when somebody marked them and they are large enough, see aside()"""
@@ -406,9 +407,11 @@ def told(laid, given=None, picture=None, eyes=None):
     gone = {f["spot"] for f, ok in zip(lined, good) if not ok}
     beside = lambda f, those: sum((f["spot"][0] + a, f["spot"][1] + b) in those for a in (-1, 0, 1) for b in (-1, 0, 1))
     use = [f for f in found if f["spot"] in kept or (f["how"] is None and beside(f, kept) >= beside(f, gone))]
-    tint, colours = None, None
+    tint, colours, bright_as, red = None, None, None, None
     if len(use) >= 6:
         own, here = np.array([f["own"] for f in use]), np.array([f["here"] for f in use])
+        (blue, _, reds), (blue_here, _, reds_here) = np.maximum(1.0, own.mean(0)), np.maximum(1.0, here.mean(0))
+        bright_as, red = float(here.sum() / max(1.0, own.sum())), float((reds_here / blue_here) / (reds / blue))
         gain = light(own, here)
         lit = np.clip(own * gain[0] + gain[1], 0, 255)
         a, b = lit / np.maximum(1, lit.sum(1, keepdims=True)), here / np.maximum(1, here.sum(1, keepdims=True))
@@ -422,7 +425,7 @@ def told(laid, given=None, picture=None, eyes=None):
         near = (np.abs(where - here) < CELL * 0.75).all(1)
         if near.sum() >= 4:
             parts.append([*f["spot"], float(np.average(np.clip(how[near], 0, 1), weights=count[near]) / usual), float(np.average(np.minimum(off[near], 0.1), weights=count[near])), float(here[1] / given.shape[1]) if given is not None else 0.5])
-    return {"size": laid["size"], "seen": laid["seen"], "fits": fits(laid) if len(lined) >= PLAIN else None, "same": same, "firm": firm, "bent": bent, "wide": told_shape(move), "tint": tint, "colours": colours,
+    return {"size": laid["size"], "seen": laid["seen"], "fits": fits(laid) if len(lined) >= PLAIN else None, "same": same, "firm": firm, "bent": bent, "wide": told_shape(move), "tint": tint, "bright": bright_as, "red": red, "colours": colours,
             "weak": min(weak, default=None), "parts": parts, "eyes": eyes}
 
 
