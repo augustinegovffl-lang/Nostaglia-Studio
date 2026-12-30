@@ -13,7 +13,7 @@ import { checkPlan } from '../../public/composite/check.js';
 import { highAt, seenAt, toPicture, toPictureFrom, widthOf } from '../../public/composite/moves.js';
 import { cleanScene, planOf } from '../../public/composite/plan.js';
 import { eyesOf, goesAlong, isYou, whereOf } from '../../public/composite/you.js';
-import { drawnKey, stillAt } from '../composite/film.js';
+import { drawnKey, finely, stillAt } from '../composite/film.js';
 import { FILM } from '../film.js';
 import { mediaDir } from '../shot-files.js';
 import { dataDir, newId, readJson } from '../storage.js';
@@ -118,7 +118,7 @@ export async function drawLook(project, scene, { check = () => {} } = {}) {
       check();
       const file = `${name}-${i + 1}.png`;
       pictures.push({ at, file, shows, ...(anew && { anew }) });
-      await stillAt(project, at, path.join(mediaDir(project.id), file), { ...size(), check, sceneId: scene.id });
+      await stillAt(project, at, path.join(mediaDir(project.id), file), { ...size(), ...finely(), check, sceneId: scene.id });
     }
   } catch (err) {
     for (const { file } of pictures) fs.rmSync(path.join(mediaDir(project.id), file), { force: true });

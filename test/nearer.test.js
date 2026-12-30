@@ -188,6 +188,46 @@ test('every painting lies where it belongs, and one goes over into the other', {
   assert.deepEqual(await draw('other', 5.5), alone.there);
 });
 
+test('the first moment stays as it was painted, also where the head moves a little beyond its edge, and in the mirror of the own car', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
+  const [w, h] = [270, 480];
+  const first = picture(path.join(dir, 'edge.png'), 720, 1280, seenFrom(VIEW, {}, 9 / 16, 40));
+  const { id: tray } = await call('POST', '/api/library/trays', {});
+  await call('POST', `/api/library/trays/${tray}?name=edge.png`, fs.readFileSync(first), 'application/octet-stream');
+  const background = (await call('PUT', `/api/library/trays/${tray}`, { type: 'place' })).added[0];
+  const project = getProject((await call('POST', '/api/composites', { title: 'An edge', uses: [], background, seconds: 4 })).id);
+  const scene = project.scenes[0];
+  const media = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', project.id, 'media');
+  fs.mkdirSync(media, { recursive: true });
+  // Seen from nearly the same spot, but further to the side, and much bluer, so that everybody sees where it is.
+  const spot = { x: 0.2, y: 0, z: 0.3, yaw: 18, pitch: -12, fov: 84, width: 360, height: 640 };
+  picture(path.join(media, 'nearer-side.png'), spot.width, spot.height, seenFrom({ horizon: 0.5, eye: VIEW.eye, fov: spot.fov }, spot, 9 / 16, 200));
+  const plain = cleanScene({ ...scene.composite, seconds: 4, view: VIEW });
+  const nearer = [{ ...spot, file: 'nearer-side.png', of: viewKey(plain) }];
+  const draw = async (more, only) => {
+    scene.composite = cleanScene({ ...plain, ...more, background: { ...plain.background, ...more.background } });
+    const file = path.join(dir, 'edge-seen.png');
+    await stillAt(project, 0, file, { width: w, height: h, sceneId: scene.id, only });
+    return pixelsOf(file);
+  };
+  // How blue every column of the screen is, below the skyline and above it.
+  const columns = (pixels, [from, to]) => Array.from({ length: w }, (_, x) => { let sum = 0; for (let y = from; y < to; y += 1) sum += pixels[(y * w + x) * 3 + 2]; return sum / (to - from); });
+  const step = (list) => Math.max(...list.slice(1).map((v, i) => Math.abs(v - list[i])));
+  const turnedBy = (yaw) => ({ camera: { kind: 'own', keys: [0, 4].map((t) => ({ t, x: 0, y: 0, z: 0, yaw, pitch: 0, roll: 0 })) }, background: { nearer } });
+  const [breath, look] = [await draw(turnedBy(0.4), 'place'), await draw(turnedBy(9), 'place')];
+  for (const [what, rows] of [['the sky', [20, 190]], ['the ground', [240, 460]]]) {
+    const [little, much] = [columns(breath, rows), columns(look, rows)];
+    assert.ok(little.at(-1) < 75 && step(little) < 15, `${what}: a line at the edge, ${little.slice(-5).map(Math.round)}`);
+    assert.ok(much.at(-1) > 150, `${what}: whoever looks there sees the other picture, ${much.slice(-5).map(Math.round)}`);
+    assert.ok(step(much) < 30, `${what}: and there is no line either, ${step(much)}`);
+  }
+  // Out of the own car everything is as it was before the place had more than one picture: the view, what the mirror shows, and the light on the door.
+  const car = { camera: { kind: 'you' }, you: { car: { side: 'right' }, does: [{ id: 'first', what: 'wait', seconds: 3 }] } };
+  const [alone, both] = [await draw(car), await draw({ ...car, background: { nearer } })];
+  let [most, blue] = [0, 0];
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w - 4; x += 1) for (const e of [0, 1, 2]) { const i = (y * w + x) * 3 + e; most = Math.max(most, Math.abs(alone[i] - both[i])); if (e === 2) blue += alone[i]; }
+  assert.ok(blue > 0 && most <= 1, `a point differs by ${most}`);
+});
+
 test('whoever paints the place anew gets a soft view of it, without the streaks that upright grass leaves on the ground', { skip: BROWSER ? false : 'needs a browser without a window' }, async () => {
   // A place with fine blades: every second point of the picture is bright.
   const blades = picture(path.join(dir, 'blades.png'), 540, 960, (x, y) => (y < VIEW.horizon ? [200, 90, 60] : (Math.floor(x * 540) * 7 + Math.floor(y * 96) * 3) % 5 < 2 ? [150, 160, 90] : [40, 50, 30]));
@@ -227,4 +267,35 @@ test('a place that comes with the app has all its pictures, as large as it says,
     assert.deepEqual(background.road?.line ?? null, road?.line ?? null, place.name);
     for (const url of (background.nearer ?? []).flatMap((n) => [n.url, n.front?.url]).filter(Boolean)) assert.ok(fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'kit', background.asset, path.basename(url))), url);
   }
+});
+
+test('a video that was made with less of a place gets the rest when it is opened, and nothing that somebody made of it changes', async () => {
+  const { bringMore, bringPlace, createComposite } = await import('../src/composite/film.js');
+  const { saveProject } = await import('../src/storage.js');
+  const { id } = await createComposite({ title: 'Older', background: { place: 'evening-hill' }, uses: [] });
+  const project = getProject(id);
+  const [asset] = Object.values(project.kit).filter((a) => a.place === 'evening-hill');
+  const folder = path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'kit', asset.id);
+  const whole = JSON.stringify([asset.nearer, asset.road]);
+  // As an older version of the app left it: the picture alone. And somebody has moved something in the scene since.
+  for (const n of asset.nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) fs.rmSync(path.join(folder, file));
+  delete asset.nearer;
+  delete asset.road;
+  project.scenes[0].composite.light = { ...project.scenes[0].composite.light, haze: 0.123 };
+  saveProject(project);
+  const [picture, scene] = [fs.readFileSync(path.join(folder, asset.original[0].file)), JSON.stringify(getProject(id).scenes)];
+  const opened = await call('GET', `/api/projects/${id}`);
+  const now = getProject(id);
+  const has = now.kit[asset.id];
+  assert.equal(JSON.stringify([has.nearer, has.road]), whole);
+  for (const n of has.nearer) for (const file of [n.file, n.front?.file].filter(Boolean)) assert.ok(fs.existsSync(path.join(folder, file)), file);
+  assert.equal(JSON.stringify(now.scenes), scene, 'the scenes are as they were');
+  assert.ok(fs.readFileSync(path.join(folder, asset.original[0].file)).equals(picture), 'and so is the picture');
+  assert.equal(opened.kit?.[asset.id]?.nearer?.length ?? has.nearer.length, has.nearer.length);
+  // It comes once. Whoever painted the place anew keeps their own paintings, and a place of somebody's own is left alone.
+  assert.equal(bringMore(now), false);
+  const own = { ...now, kit: { a: { ...has, road: undefined, nearer: has.nearer.slice(0, 1) }, b: { id: 'b', kind: 'picture', type: 'place' }, c: { id: 'c', kind: 'picture', place: 'not-there-any-more' } } };
+  const before = JSON.stringify(own);
+  assert.deepEqual([bringMore(own), JSON.stringify(own)], [false, before]);
+  assert.equal((await bringPlace(now, 'evening-hill')).asset.id, asset.id, 'it is never there twice');
 });

@@ -826,7 +826,9 @@ export async function createComposition(canvas, { width, height, clear = false }
     const closed = next.things.filter((t) => t.cap && !loaded.get(t.asset)?.model); // what has a cap on its tank
     if (isYou(next) || inCar || closed.length) figures ??= figuresIn({ renderer, scene, shared });
     figures?.closed(new Set(closed.map((t) => t.id)));
-    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own }, colour: COLOUR });
+    // In its mirror, on its glass and on its paint one sees the first picture alone, whatever other pictures the place has: who has approved the first moment
+    // of a film gets it as it was, and nobody sits in the car later on.
+    await figures?.park(inCar, { around: { place: shared.place, crop: shared.crop, screen: shared.screen, fine: shared.fine, ...own, many: { value: 0 } }, colour: COLOUR });
     if (isYou(next)) {
       if (figures.body?.tall !== next.you.tall || figures.inside !== inCar) figures.wear(await (await import('./body.js')).makeBody({ tall: next.you.tall }));
     } else figures?.wear(null);
