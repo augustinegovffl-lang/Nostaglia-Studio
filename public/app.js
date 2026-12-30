@@ -347,7 +347,7 @@ const openTests = () => testsWindow($('#tests'), {
   connect: openVoices,
   open: safely(openProject),
 });
-for (const id of ['#tests-open', '#tests-go']) $(id).addEventListener('click', openTests);
+$('#tests-open').addEventListener('click', openTests);
 // The Autopilot and the AI Lab open each other, but only one of them is open at a time.
 const openLab = (at = null, take = null) => { $('#pilot').close(); labWindow($('#lab'), { api, open: safely(openProject), pilot: openPilot, at, take }); };
 const openPilot = () => { $('#lab').close(); autopilotWindow($('#pilot'), { api, open: safely(openProject), lab: openLab }); };
@@ -357,16 +357,14 @@ $('#pilot-open').addEventListener('click', openPilot);
 $('#lab-open').addEventListener('click', () => openLab());
 // What a video that the Autopilot made is like now is only known to the server.
 $('#pilot').addEventListener('close', safely(loadProjects));
-// As long as somebody who has made videos before has not seen the tests, the page says that they are ready. The sizes that this Mac has
-// proved it can film can be chosen for every video.
-async function offerTests() {
-  const { next, running, sizes: { can } } = await api('/api/tests');
+// The sizes that this Mac has proved in its tests that it can film can be chosen for every video.
+async function offerSizes() {
+  const { sizes: { can } } = await api('/api/tests');
   const size = (s) => (can.length < 2 ? 'Best' : s.id === 'full' ? `Usual (${s.width}x${s.height})` : `Sharper (${s.width}x${s.height}), takes ${s.times} times as long`);
   $('#quality').replaceChildren(...can.map((s) => el('option', { value: s.id, textContent: size(s) })), el('option', { value: 'draft', textContent: 'Quick draft' }));
   $('#quality').value = project?.options.quality ?? 'full';
-  $('#tests-ready').hidden = !!running || !next.includes('gaming') || !document.querySelector('#project-list li');
 }
-$('#tests').addEventListener('close', () => offerTests().catch((err) => console.error(err)));
+$('#tests').addEventListener('close', () => offerSizes().catch((err) => console.error(err)));
 
 // The voices that can be chosen, and the one for each kind of video.
 async function takeVoices(choices) {
@@ -1992,5 +1990,5 @@ function showUsual() {
   const id = location.hash.slice(1);
   if (id) await openProject(id).catch(() => { project = null; render(); });
   await loadProjects();
-  await offerTests().catch((err) => console.error(err));
+  await offerSizes().catch((err) => console.error(err));
 })().catch((err) => alert(err.message));
