@@ -32,11 +32,10 @@ export const quiet = ['-y', '-hide_banner', '-loglevel', 'error'];
 // the greens and blues of the film look come out too dark.
 export const COLOUR_TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 export const COLOURS = ['-vf', 'scale=in_range=full:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709', ...COLOUR_TAGS];
-// Exact colours. Without this every step of a picture from one system to another comes out one or two levels darker, which nobody sees in the light. But a meadow in
-// the evening lost a tenth of its light like that, and a fourth of its blue.
-export const EXACT = 'flags=lanczos+accurate_rnd+full_chroma_int';
-// Pictures and clips of the AI models are in the older system too, without saying so. In a large video, a deep red would turn orange.
-export const NEWER = `scale=out_color_matrix=bt709:out_range=tv:${EXACT},format=yuv420p`;
+// Clips that the page has drawn, and pictures and clips of the AI models are in the older system too, some without saying so. In a large video, a deep red would
+// turn orange. FFmpeg's quick way from one to the other makes everything about 2.5 of 255 darker, which takes a tenth of its light from a meadow in the evening. So
+// it is asked for the exact one. With FFmpeg 9 that takes no longer.
+export const NEWER = 'scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp,format=yuv420p';
 
 // ffprobe sits next to ffmpeg.
 const ffprobe = () => {
@@ -199,6 +198,8 @@ export async function lastFrame(clip, target, { width, height, tone = null }) {
 }
 // A picture in the shape of a clip, twice as large, because the video model presses it together first.
 export const fitPicture = (file, target, { width, height }) => run(FFMPEG(), [...quiet, '-i', file, '-vf', `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width * 2}:${height * 2},setsar=1`, '-frames:v', '1', target]);
+// Exact colours, for pictures that go through many steps.
+export const EXACT = 'flags=lanczos+accurate_rnd+full_chroma_int';
 // A little more or less red, green and blue, in levels, as part of a filter for RGB pictures. Black stays black.
 export const toned = (tone) => (tone?.some((v) => Math.abs(v) > 0.4) ? `,lutrgb=${['r', 'g', 'b'].map((c, i) => `${c}='clip(val+${tone[i].toFixed(2)}*min(val/24,1),0,255)'`).join(':')}` : '');
 
