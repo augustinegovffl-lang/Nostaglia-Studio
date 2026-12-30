@@ -4,8 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cart, robot } from './figure-shapes.js';
 import { sandbox } from './helpers.js';
 
@@ -248,6 +249,45 @@ test('it is drawn where it stands, as large as it is, and the background stays a
   const alone = pixelsOf(await stillAt(getProject(made.id), 0, path.join(dir, 'alone.png'), { width: w, height: h, only: 'things' }), w, h);
   assert.equal(alone(20, 40)[3], 0);
   assert.equal(alone(x, (foot.y * h + top.y * h) / 2)[3], 255);
+});
+
+test('the page shows an own scene also the second and the third time', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {
+  // The page itself, and a few lines at its end that press its buttons and send back what it says.
+  const presses = async () => {
+    const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const until = async (what, find) => { for (let i = 0; i < 400; i += 1) { const x = find(); if (x) return x; await wait(50); } throw new Error(`${what} never came`); };
+    const press = async (words) => (await until(words, () => [...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.trim() === words))).click();
+    const said = [];
+    try {
+      for (let i = 0; i < 3; i += 1) {
+        await press('Animate my own files');
+        const veil = await until('The scene', () => document.querySelector('.composer-screen')?.offsetParent && document.querySelector('.composer-veil'));
+        await until('The picture', () => veil.hidden || /can't/.test(veil.textContent));
+        said.push(veil.hidden ? 'shown' : veil.textContent);
+        await press('New video');
+        await until('The start page', () => !document.querySelector('.composer-screen').offsetParent);
+      }
+    } catch (err) { said.push(err.message); }
+    await fetch('/said', { method: 'POST', body: JSON.stringify(said) });
+  };
+  const { promise, resolve } = Promise.withResolvers();
+  const front = http.createServer(async (req, res) => {
+    const parts = []; for await (const part of req) parts.push(part);
+    if (req.url === '/said') { res.end(); return resolve(JSON.parse(Buffer.concat(parts))); }
+    const r = await fetch(base + req.url, { method: req.method, headers: { ...(req.headers['content-type'] && { 'content-type': req.headers['content-type'] }) }, ...(parts.length && { body: Buffer.concat(parts) }) });
+    const body = Buffer.from(await r.arrayBuffer());
+    res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'text/plain' });
+    return res.end(req.url === '/' ? String(body).replace('</body>', `<script type="module">(${presses})();</script></body>`) : body);
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => { front.once('listening', r); });
+  const window = spawn(BROWSER, ['--headless=new', '--no-sandbox', `--user-data-dir=${path.join(dir, 'window')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--window-size=1406,800', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `http://127.0.0.1:${front.address().port}/`], { stdio: 'ignore' });
+  const tooLong = setTimeout(() => resolve(['The page never answered.']), 90000);
+  const said = await promise;
+  clearTimeout(tooLong);
+  window.kill('SIGKILL');
+  front.close();
+  front.closeAllConnections();
+  assert.deepEqual(said, ['shown', 'shown', 'shown']);
 });
 
 test('a 3D figure stands in the same light as a flat picture, and hides what is behind it', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {
