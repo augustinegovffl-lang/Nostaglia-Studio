@@ -177,10 +177,12 @@ function whiteOf(part, e) {
   const cost = new Uint16Array(n).fill(LEVELS);
   const queue = Array.from({ length: LEVELS }, () => []);
   const levelOf = (k) => Math.min(LEVELS - 1, Math.round(off[k] * 1.25));
+  // Right beside the iris it begins. In a small picture the edge is as wide as a part of the iris, so there it begins behind that.
+  const starts = [1.18, 1.3, ...(e.soft > 0.2 * Math.min(e.rx, e.ry) ? [1, 1.6, 2.2].map((q) => 1 + (q * e.soft) / Math.min(e.rx, e.ry)) : [])];
   for (let k = 0; k < AROUND; k += 1) {
     if (!e.seenAt[k]) continue;
     const [cs, sn] = [Math.cos((k / AROUND) * 2 * Math.PI), Math.sin((k / AROUND) * 2 * Math.PI)];
-    for (const q of [1.18, 1.3]) {
+    for (const q of starts) {
       const [x, y] = [Math.floor(e.x + cs * e.rx * q), Math.floor(e.y + sn * e.ry * q)];
       if (x < 1 || y < 1 || x >= size - 1 || y >= size - 1) continue;
       const i = y * size + x;
@@ -216,7 +218,7 @@ function whiteOf(part, e) {
     if (A > 45 * iris) break;
     all.push({ level: l, area: A / iris, score: S / N, clear: C / N });
   }
-  if (!all.length) return { score: 0, level: 0, area: 0, inside: new Uint8Array(n), off, edge };
+  if (!all.length) return { score: 0, level: 0, area: 0, clear: 0, inside: new Uint8Array(n), off, edge };
   // Among levels that are alike, the larger one: the last soft points of the edge belong to the white too.
   const better = (p, q) => (q.score + 0.02 * q.level > p.score + 0.02 * p.level ? q : p);
   // While the level goes up, the region stays nearly the same until it breaks through a border, and then it is much larger at once. So the white is the
@@ -358,13 +360,13 @@ function bitten(w, size, x, y, r, soft) {
 }
 const fuller = (a, b) => (!b || (a && a.fills >= b.fills) ? a : b);
 // click, start: points of the picture. start: { x, y, r }, about where it could be. Gives { x, y, r, inner, outer, fills } or null.
-function inTheCorner(pixels, click, start) {
+function inTheCorner(pixels, click, start, blur = 1.1) {
   const size = CORNER;
   const half = 6 * start.r;
   const k = size / 2 / half;
   const part = look(pixels, { x: start.x, y: start.y, half, size });
   const [cx, cy] = [(click.x - start.x) * k + size / 2, (click.y - start.y) * k + size / 2];
-  const soft = 1.1 * k; // no edge is sharper than a point of the picture
+  const soft = blur * k; // no edge is sharper than a point of the picture
   const p = [0, 0, 0];
   const around_ = (c, by, ways = BITE) => ways.map(([u, v]) => [...at(part, c.x + u * c.r * by, c.y + v * c.r * by, p)]);
   let now = { x: size / 2, y: size / 2, r: start.r * k };
@@ -403,15 +405,15 @@ function inTheCorner(pixels, click, start) {
     now = inners.map((inner) => search(now, inner, outer, range)).reduce(fuller);
     if (!now) return null;
   }
-  const { x, y, r } = exactly(now, size);
+  const { x, y, r } = exactly({ ...now, soft }, size);
   return { x: start.x + (x - size / 2) / k, y: start.y + (y - size / 2) / k, r: r / k, inner: now.inner, outer: now.outer, fills: now.fills };
 }
 // The circle through the places where it turns white, as far around as that can be seen. A short arc fits to many circles, so it stays near the one it had.
 // keeps: how much it keeps its size.
-function exactly({ x, y, r, w }, size, keeps = 0.02) {
+function exactly({ x, y, r, w, soft = 0 }, size, keeps = 0.02) {
   let c = { x, y, r };
   for (let round = 0; round < 4; round += 1) {
-    const points = edgeOf(w, size, { x: c.x, y: c.y, rx: c.r, ry: c.r }, round ? 0.4 : 0.6).filter(Boolean);
+    const points = edgeOf(w, size, { x: c.x, y: c.y, rx: c.r, ry: c.r, soft }, round ? 0.4 : 0.6).filter(Boolean);
     if (points.length < 5) break;
     for (let n = 0; n < 15; n += 1) {
       const [A, b] = [Array.from({ length: 3 }, () => [0, 0, 0]), [0, 0, 0]];
@@ -435,6 +437,7 @@ function exactly({ x, y, r, w }, size, keeps = 0.02) {
 }
 // For every direction where it turns from dark to white, and stays white, or null. The closest place to the edge that is known so far counts.
 function edgeOf(w, size, e, reach) {
+  const wide = Math.max(0.45, (1.6 * (e.soft ?? 0)) / Math.min(e.rx, e.ry)); // so far it is looked at whether it stays dark and white
   return Array.from({ length: AROUND }, (_, k) => {
     const [c, s] = [Math.cos((k / AROUND) * 2 * Math.PI) * e.rx, Math.sin((k / AROUND) * 2 * Math.PI) * e.ry];
     const much = (q) => between(w, size, e.x + c * q, e.y + s * q);
@@ -443,7 +446,7 @@ function edgeOf(w, size, e, reach) {
       const [a, b] = [much(q - 0.03), much(q)];
       if (a >= 0.5 || b < 0.5) continue;
       let [most, least] = [0, 1];
-      for (let o = 0; o <= 0.45; o += 0.05) { most = Math.max(most, much(q + o)); least = Math.min(least, much(q - 0.03 - o)); }
+      for (let o = 0; o <= wide; o += 0.05) { most = Math.max(most, much(q + o)); least = Math.min(least, much(q - 0.03 - o)); }
       if (most < 0.8 || least > 0.3) continue;
       const exact = q - 0.03 + (0.03 * (0.5 - a)) / (b - a);
       if (found === null || Math.abs(exact - 1) < Math.abs(found - 1)) found = exact;
@@ -455,12 +458,13 @@ function edgeOf(w, size, e, reach) {
 function cornerAround(pixels, { x, y, r, inner, outer, fills }, size = CORNER, half = FAR * r) {
   const k = size / 2 / half;
   const part = look(pixels, { x, y, half, size });
-  const iris = { x: size / 2, y: size / 2, rx: r * k, ry: r * k, inner, outer };
+  const iris = { x: size / 2, y: size / 2, rx: r * k, ry: r * k, inner, outer, soft: 1.1 * k }; // no edge is sharper than a point of the picture
   iris.seenAt = edgeOf(whitesOf(part, inner, outer), size, iris, 0.25).map(Boolean);
   iris.seen = iris.seenAt.filter(Boolean).length / AROUND;
   if (iris.seen < 0.08) return null;
   const area = whiteOf(part, iris);
-  if (area.level < 1) return null;
+  // When most of it is hidden, the eye can be much longer than it is large, and then the white goes on until the end of what is looked at.
+  if (area.level < 1) return half < 1.5 * FAR * r ? cornerAround(pixels, { x, y, r, inner, outer, fills }, size, 2 * FAR * r) : null;
   return { part, iris, white: area, shine: [], k, contrast: Math.hypot(...outer.map((v, i) => v - inner[i])), solid: solid(area.inside, size, iris), at: { x, y, r }, corner: { x, y, r, inner, outer, fills } };
 }
 
@@ -478,7 +482,7 @@ function ofItsSize(pixels, found) {
   for (let dy = -0.6; dy <= 0.61; dy += 0.1) for (let dx = -0.6; dx <= 0.61; dx += 0.1) {
     const [u, v] = [size / 2 + dx * r * k, size / 2 + dy * r * k];
     const much = bitten(w, size, u, v, r * k, 1.1 * k);
-    if (!best || much > best.much) best = { much, x: u, y: v, r: r * k, w };
+    if (!best || much > best.much) best = { much, x: u, y: v, r: r * k, w, soft: 1.1 * k };
   }
   const c = exactly(best, size, 9);
   return cornerAround(pixels, { x: x + (c.x - size / 2) / k, y: y + (c.y - size / 2) / k, r: c.r / k, inner, outer, fills }) ?? found;
@@ -498,7 +502,7 @@ function lookAround(pixels, x, y, least = 0.1) {
   const list = [];
   // An iris is dark in front of something light, and around it there is a shape without holes that ends somewhere. Somebody has clicked near its middle, and
   // it is small in a picture of somebody.
-  const shapeOf = (o) => clamp(1 - ((1 - o.solid) * (1 + o.white.area)) / o.white.area) ** 2;
+  const shapeOf = (o) => (o.white.area ? clamp(1 - ((1 - o.solid) * (1 + o.white.area)) / o.white.area) ** 2 : 0);
   const like = (o, shape) => clamp(o.contrast / 40) * shape * clamp(o.white.score / 12) * clamp((o.white.area * o.white.clear) / 8) * Math.exp(-0.5 * (Math.hypot(o.at.x - x, o.at.y - y) / (0.75 * o.at.r)) ** 2) / (1 + (o.at.r / (0.15 * most)) ** 2);
   for (const c of found.sort((a, b) => b.score - a.score)) {
     if (list.some((d) => Math.abs(Math.log(c.r / d.c.r)) < 0.07 && Math.hypot(c.x - d.c.x, c.y - d.c.y) < 0.2 * c.r)) continue;
@@ -522,13 +526,23 @@ function lookAround(pixels, x, y, least = 0.1) {
     const fit = one.fit * (0.4 + 0.6 * clamp(one.now.contrast / strongest)) * clamp((one.light - lightest + 55) / 40, 0.1, 1) * (outer.some((o) => o.light > one.light - 10 && o.now.iris.seen * o.now.at.r > 1.2 * iris.seen * a.r) ? 0.4 : 1);
     if (!best || fit > best.fit) best = { ...one.now, fit };
   }
-  // When only one side of it can be seen, it lies in a corner, or it is something else that was found.
-  if (!best || best.fit <= least || best.iris.seen < 0.55) {
-    const corners = found.filter((c) => c.by === 'white' && c.r < 0.12 * most).slice(0, 6).map((c) => inTheCorner(pixels, { x, y }, { x: x + c.x, y: y + c.y, r: c.r })).map((c) => c && cornerAround(pixels, c)).filter(Boolean).map((o) => ({ ...o, fit: like(o, shapeOf(o)) * clamp(o.corner.fills / 0.25) }));
-    const corner = corners.reduce((a, b) => (a && a.fit >= b.fit ? a : b), null);
+  // When only one side of it can be seen, it lies in a corner, or it is something else that was found. And what has no white around it can be the pupil alone,
+  // in an iris that lies in a corner.
+  const dull = best && white(...best.iris.outer) < 45;
+  if (!best || best.fit <= least || best.iris.seen < 0.55 || dull) {
+    const places = found.filter((c) => c.by === 'white' && c.r < 0.12 * most).slice(0, 6);
+    let corners = [];
+    // In a soft picture its edge is much wider, and then nothing is found at first.
+    for (const blur of [1.1, 2.6]) if (!corners.length) corners = places.map((c) => inTheCorner(pixels, { x, y }, { x: x + c.x, y: y + c.y, r: c.r }, blur)).map((c) => c && cornerAround(pixels, c)).filter(Boolean);
+    corners = corners.map((o) => ({ ...o, fit: like(o, shapeOf(o)) * clamp(o.corner.fills / 0.25) }));
+    // Here too the one with the whiter surroundings is meant.
+    const lightest = Math.max(...corners.filter((o) => o.fit > 0.3 * Math.max(...corners.map((q) => q.fit))).map((o) => white(...o.iris.outer)));
+    const worth = (o) => o.fit * clamp((white(...o.iris.outer) - lightest + 55) / 40, 0.1, 1);
+    const corner = corners.reduce((a, b) => (a && worth(a) >= worth(b) ? a : b), null);
     // When both have found the same one, its size is right, and where half of its edge can be seen, the usual way knows more about the lids.
     const same = best && corner && Math.hypot(best.at.x - corner.at.x, best.at.y - corner.at.y) < 0.25 * corner.at.r && Math.abs(Math.log(best.at.r / corner.at.r)) < 0.22;
-    if (corner && !(same && best.iris.seen > 0.49) && corner.fit > (best?.fit ?? 0)) best = { ...(same ? corner : ofItsSize(pixels, corner)), fit: corner.fit };
+    const whiter = dull && corner?.fit > 0.2 && white(...corner.iris.outer) > white(...best.iris.outer) + 40;
+    if (corner && !(same && best.iris.seen > 0.49 && best.fit > least) && (whiter || corner.fit > (best?.fit ?? 0))) best = { ...(same ? corner : ofItsSize(pixels, corner)), fit: corner.fit };
   }
   return best && best.fit > least ? best : null;
 }
@@ -758,10 +772,9 @@ function aroundCorner(part, line, e, guesses) {
     const rows = [];
     for (let i = 1, far = 0; i < n / 3 && rows.length < 14; i += 1) {
       const [c, d, f] = [place(from + by * (i - 1)), place(from + by * i), place(from + by * (i + 1))];
-      if (!line[(from + by * (i + 1) + 2 * n) % n].known) break;
       far += Math.hypot(d[0] - c[0], d[1] - c[1]);
-      if (far > 1.5 * r && rows.length > 4) break;
-      if (far < 0.12 * r) continue;
+      if (far > (rows.length > 4 ? 1.5 : 3) * r) break;
+      if (far < 0.12 * r || [-1, 0, 1].some((o) => !line[(from + by * (i + o) + 2 * n) % n].known)) continue;
       const o = by > 0 ? outward(c, f) : outward(f, c);
       rows.push(Array.from({ length: OUT }, (_, q) => colour(d[0] + o[0] * (q + 0.5) * one, d[1] + o[1] * (q + 0.5) * one)));
     }
@@ -780,8 +793,15 @@ function aroundCorner(part, line, e, guesses) {
     const ahead = (c * cx + s * cy) / (Math.hypot(cx, cy) || 1); // 1 in the middle of what can be seen
     for (const q of [0.15, 0.3, 0.45, 0.62, 0.8]) if (q > 0.4 || ahead > 0.85) own.push(colour(e.x + c * q * e.rx, e.y + s * q * e.ry));
   }
+  // Where a part of its edge can be seen there is iris on the one side and white on the other, so the line never goes through there.
+  const open_ = e.seenAt.map((_, i) => [-2, -1, 0, 1, 2].filter((o) => e.seenAt[(i + o + AROUND) % AROUND]).length > 1);
+  const through = (x, y) => {
+    const [u, v] = [(x - e.x) / e.rx, (y - e.y) / e.ry];
+    const d = Math.hypot(u, v);
+    return d > 0.25 && d < 2.5 && open_[Math.round((Math.atan2(v, u) / (2 * Math.PI)) * AROUND + AROUND) % AROUND];
+  };
   const inIt = (c, whiteToo) => (c[3] < 0.5 ? 24 : own.reduce((least, v, i) => (i || whiteToo ? Math.min(least, off(c, v)) : least), 24));
-  let best = null;
+  const found = [];
   for (const guess of guesses) {
     // The guess in even steps, and the way outside at each of them.
     const raw = Array.from({ length: k + 1 }, (_, i) => guess[(a + i) % n]);
@@ -806,7 +826,8 @@ function aroundCorner(part, line, e, guesses) {
           for (let o = 0; o < OUT; o += 1) sum += (row[v + o][3] < 0.5 ? 0 : Math.min(24, off(row[v + o], model[o]))) * clamp(1.3 - (o * one) / r, 0.2, 1);
           least = Math.min(least, sum);
         }
-        return (ins[v] + least + 2 * V - v) * one;
+        const [px, py] = [x + ways[i][0] * (v - V) * one, y + ways[i][1] * (v - V) * one];
+        return (ins[v] + least + 2 * V - v + (through(px, py) ? 100 * OUT : 0)) * one;
       });
     });
     const pull = (d) => 150 * (d * one / every) ** 2 * every;
@@ -819,17 +840,37 @@ function aroundCorner(part, line, e, guesses) {
       sum = next;
       came.push(from);
     }
-    const all = sum[V];
-    // Compared by what it would cost to call all of it inside or outside.
-    const score = all / long.at(-1);
-    if (best && best.score <= score) continue;
     const way = new Array(M + 1).fill(V);
     for (let i = M; i > 0; i -= 1) way[i - 1] = came[i - 1][way[i]];
-    best = { score, spots: spots.map(([x, y], i) => [x + ways[i][0] * (way[i] - V) * one, y + ways[i][1] * (way[i] - V) * one]) };
+    found.push(Object.assign(spots.map(([x, y], i) => [x + ways[i][0] * (way[i] - V) * one, y + ways[i][1] * (way[i] - V) * one]), { score: sum[V] / long.at(-1) }));
   }
-  if (!best) return;
+  // Which of them is right is told by all points around the corner together. Each one lies inside, and has a colour of the eye, or it lies outside. There it looks
+  // like what is so far outside beside the corner, further out like the skin, and where there is no picture any more the outline has to be over.
+  const rest = Array.from({ length: n - k - 1 }, (_, i) => place(b + 1 + i));
+  const rings = found.map((way) => [...way, ...rest]);
+  const usual = (from, to) => [0, 1, 2].map((c) => middle([...left.slice(from, to), ...right.slice(from, to)].map((v) => v[c])));
+  const [dark, skin] = [usual(0, Math.max(2, Math.round(OUT / 12))), usual(-3)];
+  let thick = 0; // of the outline
+  if (off(skin, dark) > 14) while (thick < OUT && off(left[thick], dark) + off(right[thick], dark) < off(left[thick], skin) + off(right[thick], skin)) thick += 1;
+  const [xs, ys] = [0, 1].map((c) => found.flat().map((v) => v[c]));
+  const [x0, y0, x1, y1] = [Math.min(...xs) - deep, Math.min(...ys) - deep, Math.max(...xs) + deep, Math.max(...ys) + deep];
+  const every = Math.max(one, Math.sqrt(((x1 - x0) * (y1 - y0)) / 6000));
+  const wrong = rings.map(() => 0);
+  for (let y = y0; y <= y1; y += every) for (let x = x0; x <= x1; x += every) {
+    const outs = rings.map((ring) => -depthIn(ring, x, y));
+    if (Math.min(...outs) > deep || Math.max(...outs) < -deep) continue;
+    const c = colour(x, y);
+    outs.forEach((o, i) => {
+      if (o <= 0) { wrong[i] += through(x, y) ? 0 : inIt(c, true); return; }
+      const near = clamp(1.6 - (2 * o) / r);
+      const at_ = Math.min(OUT - 1, Math.floor(o / one));
+      wrong[i] += c[3] < 0.5 ? (at_ < thick ? 24 * near : 0) : mix(Math.min(10, off(c, skin)), Math.min(24, off(c, left[at_]), off(c, right[at_])), near);
+    });
+  }
+  const total = found.map((way, i) => (wrong[i] * every ** 2) / r ** 2 + (1.5 * way.score) / r);
+  const spots = found[total.indexOf(Math.min(...total))];
+  if (!spots) return;
   // Back into as many points as there were.
-  const { spots } = best;
   for (let i = 1; i < k; i += 1) { const f = (i / k) * (spots.length - 1); const q = Math.min(spots.length - 2, Math.floor(f)); const [x, y] = [mix(spots[q][0], spots[q + 1][0], f - q), mix(spots[q][1], spots[q + 1][1], f - q)]; Object.assign(line[(a + i) % n], { x, y, known: true, far: Math.hypot(x - line[a].x0, y - line[a].y0) }); }
 }
 // Draws the line on where it isn't known: a curve that leaves the known part on one side as it was going, and arrives in the same way on the other. r: how
@@ -889,18 +930,7 @@ function irisIn(part, e, ring) {
   const way = e.outer.map((v, c) => v - e.inner[c]);
   const long = way.reduce((n, v) => n + v * v, 0) || 1;
   const whiteness = (x, y) => { at(part, x, y, p); return ((p[0] - e.inner[0]) * way[0] + (p[1] - e.inner[1]) * way[1] + (p[2] - e.inner[2]) * way[2]) / long; };
-  // How far a point is inside of the opening: less than nothing outside.
-  const within = (x, y) => {
-    let [odd, near] = [false, Infinity];
-    for (let i = 0, k = ring.length - 1; i < ring.length; k = i, i += 1) {
-      const [[ax, ay], [bx, by]] = [ring[i], ring[k]];
-      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
-      const [ux, uy] = [bx - ax, by - ay];
-      const g = clamp(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy || 1));
-      near = Math.min(near, (x - ax - g * ux) ** 2 + (y - ay - g * uy) ** 2);
-    }
-    return odd ? Math.sqrt(near) : -Math.sqrt(near);
-  };
+  const within = (x, y) => depthIn(ring, x, y);
   const r = Math.min(e.rx, e.ry);
   // All of it can be seen, so it is known already.
   if (WAYS.filter(([c, s]) => within(e.x + c * e.rx, e.y + s * e.ry) < 0.05 * r).length < 0.15 * ANGLES) return e;
@@ -933,6 +963,74 @@ function irisIn(part, e, ring) {
   // Only when it fits far better than before. Otherwise it was right, and a bright spot at its edge has misled this.
   return last < 0.45 * first ? now : e;
 }
+// The iris in a corner once more, now that the opening is known: everything in there that isn't white has to be in it, and nothing that is. That says far more
+// about how large it is than the short piece of its edge alone. Seen from the side it is mostly a bit higher than wide. short: half as high as the opening is.
+// soft_: how wide the sharpest edge is in this picture.
+function irisInOpening(part, e, ring, short, soft_) {
+  const r = Math.min(e.rx, e.ry);
+  const p = [0, 0, 0];
+  const from = (x, y) => { at(part, x, y, p); return Math.hypot(0.75 * (p[0] - e.outer[0]), p[1] - e.outer[1], p[2] - e.outer[2]); };
+  // Where its edge can be seen, and how far its colours are from the white behind that.
+  const ways = e.seenAt.map((seen, i) => (seen ? [Math.cos((i / AROUND) * 2 * Math.PI), Math.sin((i / AROUND) * 2 * Math.PI)] : null)).filter(Boolean);
+  const [sx, sy] = [0, 1].map((q) => ways.reduce((sum, v) => sum + v[q], 0));
+  const far = Math.hypot(sx, sy) || 1;
+  const [ux, uy] = [sx / far, sy / far];
+  const own = middle(ways.map(([c, s]) => from(e.x + c * 0.6 * e.rx, e.y + s * 0.6 * e.ry)));
+  if (own < 15) return e;
+  const [xs, ys] = [0, 1].map((q) => ring.map((v) => v[q]));
+  const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const every = Math.max(1, Math.sqrt(((x1 - x0) * (y1 - y0)) / 2500));
+  const all = [];
+  for (let y = y0; y <= y1; y += every) for (let x = x0; x <= x1; x += every) { const deep = depthIn(ring, x, y); if (deep > 0) all.push([x, y, clamp((from(x, y) / own) * 2 - 0.5), deep]); }
+  // Right beside the line a point is a bit of the outline. How far that goes is seen where there is certainly no iris.
+  const rest = all.filter(([x, y]) => Math.hypot(x - e.x, y - e.y) > 2 * r);
+  let clear = 3 * soft_;
+  for (; clear > 0.7 * soft_; clear -= 0.2 * soft_) { const row = rest.filter((v) => v[3] > clear - 0.2 * soft_ && v[3] <= clear); if (row.length && row.reduce((sum, v) => sum + v[2], 0) / row.length > 0.12) break; }
+  const spots = all.map(([x, y, much, deep]) => [x, y, much, clamp((deep - clear) / (0.6 * soft_))]).filter((v) => v[3] > 0);
+  if (spots.length < 60) return e;
+  // What is wrong with an iris, in parts of how large it was found, and how unusual it would be.
+  const area = (Math.PI * r * r) / every ** 2;
+  const wide = Math.max(0.05 * r, 0.6 * soft_);
+  const cost = (q) => {
+    let sum = 0;
+    for (const [x, y, much, sure] of spots) sum += sure * Math.abs(clamp(0.5 + (q.r - Math.hypot(x - q.x, (y - q.y) / q.tall)) / (2 * wide)) - much);
+    return sum / area + 0.05 * Math.log(q.r / (0.66 * short)) ** 2 + 0.6 * (q.tall - 1.12) ** 2;
+  };
+  const most = Math.max(1.1 * r, Math.min(2 * r, 1.25 * short));
+  // Every number a bit to both sides, and also larger while the edge that can be seen stays where it is.
+  const steps = [[1, 0, 0, 0], [-1, 0, 0, 0], [0, 1, 0, 0], [0, -1, 0, 0], [0, 0, 1, 0], [0, 0, -1, 0], [-ux, -uy, 1, 0], [ux, uy, -1, 0], [0, 0, 0, 1], [0, 0, 0, -1]];
+  let best = null;
+  for (const by of [0.8, 1, 1.25, 1.55]) {
+    if (by * r > most) continue;
+    let now = { x: e.x - ux * (by - 1) * r, y: e.y - uy * (by - 1) * r, r: by * r, tall: 1.12 };
+    now.cost = cost(now);
+    for (let step = 0.16 * r; step > 0.015 * r; step /= 2) for (let n = 0; n < 12; n += 1) {
+      let better = now;
+      for (const [dx, dy, dr, dt] of steps) {
+        const q = { x: now.x + dx * step, y: now.y + dy * step, r: now.r + dr * step, tall: now.tall + (dt * step) / r };
+        if (q.r < 0.5 * r || q.r > most || q.tall < 0.9 || q.tall > 1.45) continue;
+        q.cost = cost(q);
+        if (q.cost < better.cost) better = q;
+      }
+      if (better === now) break;
+      now = better;
+    }
+    if (!best || now.cost < best.cost) best = now;
+  }
+  return { ...e, x: best.x, y: best.y, rx: best.r, ry: best.r * best.tall };
+}
+// How far a point is inside of a line around something: less than nothing outside.
+function depthIn(ring, x, y) {
+  let [odd, near] = [false, Infinity];
+  for (let i = 0, k = ring.length - 1; i < ring.length; k = i, i += 1) {
+    const [[ax, ay], [bx, by]] = [ring[i], ring[k]];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
+    const [ux, uy] = [bx - ax, by - ay];
+    const g = clamp(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy || 1));
+    near = Math.min(near, (x - ax - g * ux) ** 2 + (y - ay - g * uy) ** 2);
+  }
+  return odd ? Math.sqrt(near) : -Math.sqrt(near);
+}
 // A line with as few points as it needs: none of the others is further away from it than off.
 function fewer(points, off) {
   const keep = new Set([0, points.length - 1]);
@@ -963,9 +1061,11 @@ function eyeFrom(pixels, now) {
   const guess = line.map((p) => ({ ...p }));
   drawnOn(guess, 0.6 * r);
   if (now.corner) {
-    const other = line.map((p) => ({ ...p }));
-    aroundIris(other, e);
-    aroundCorner(now.part, line, e, [guess, other].map((list) => list.map((p) => [p.x, p.y])));
+    // How large it is can't be told well from a short piece of its edge, so a larger one with the same edge is tried too.
+    const [cx, cy] = e.seenAt.reduce(([u, v], seen, i) => (seen ? [u + Math.cos((i / AROUND) * 2 * Math.PI), v + Math.sin((i / AROUND) * 2 * Math.PI)] : [u, v]), [0, 0]);
+    const far = Math.hypot(cx, cy) || 1;
+    const others = [1, 1.6].map((by) => { const other = line.map((p) => ({ ...p })); aroundIris(other, { ...e, x: e.x - (cx / far) * (by - 1) * e.rx, y: e.y - (cy / far) * (by - 1) * e.ry, rx: by * e.rx, ry: by * e.ry }); return other; });
+    aroundCorner(now.part, line, e, [guess, ...others].map((list) => list.map((p) => [p.x, p.y])));
   }
   lidOverIris(now.part, line, guess.map((p) => Math.hypot(p.x - p.x0, p.y - p.y0)), r, e.seen, k);
   drawnOn(line, 0.6 * r);
@@ -974,7 +1074,7 @@ function eyeFrom(pixels, now) {
   const every = calm.reduce((sum, [x, y], i) => { const [u, v] = calm[(i + 1) % calm.length]; return sum + Math.hypot(u - x, v - y); }, 0) / calm.length;
   for (let n = Math.round(clamp(2 * ((1.5 * k) / every) ** 2, 1, 40)); n > 0; n -= 1) calm = calm.map((p, i) => { const [a, b] = [calm.at(i - 1), calm[(i + 1) % calm.length]]; return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]; });
   // What a lid covers of the iris is known now, too.
-  const better = now.corner ? e : irisIn(now.part, e, calm);
+  const better = now.corner ? irisInOpening(now.part, e, calm, short, 1.1 * k) : irisIn(now.part, e, calm);
   // Its corners: where it ends along its own direction. A round one has none, and then left and right are left and right.
   const turn = long / short > 1.2 && Math.abs(Math.cos(lies)) > 0.7 ? lies : 0;
   const [cs, sn] = [Math.cos(turn), Math.sin(turn)].map((v) => v * (Math.cos(turn) < 0 ? -1 : 1));
@@ -993,6 +1093,12 @@ function eyeFrom(pixels, now) {
     edge: [...upper, ...lower.slice(1, -1)].map(([x, y]) => [by(x - better.x), by(y - better.y)]), right: upper.length - 1,
   };
 }
+// How much of an iris lies in the opening.
+function shareInside({ edge, rx, ry }) {
+  const on = [0.2, 0.5, 0.8].flatMap((q) => WAYS.map(([c, s]) => [c * q * rx, s * q * ry, q]));
+  const inIt = (x, y) => edge.reduce((odd, [ax, ay], i) => { const [bx, by] = edge.at(i - 1); return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !odd : odd; }, false);
+  return on.reduce((sum, [x, y, q]) => sum + (inIt(x, y) ? q : 0), 0) / on.reduce((sum, v) => sum + v[2], 0);
+}
 // Finds the eye that somebody has clicked on. x, y: parts of the picture. Gives it in numbers, or null when there is none to be seen.
 export function findEye(pixels, x, y) {
   let first = lookAround(pixels, x * pixels.width, y * pixels.height, 0.02);
@@ -1007,7 +1113,14 @@ export function findEye(pixels, x, y) {
   const half = Math.max(12, (1.25 * Math.max(far, first.iris.rx * 1.6, first.iris.ry * 1.6)) / first.k + 3);
   const points = Math.round(clamp(half * 5, 160, 400));
   const now = (first.corner ? cornerAround(pixels, first.corner, points, half) : around(pixels, first.at, points, half)) ?? first;
-  const eye = eyeFrom(pixels, now) ?? eyeFrom(pixels, first);
+  let eye = eyeFrom(pixels, now) ?? eyeFrom(pixels, first);
+  // Somebody has clicked on it, so a good part of it lies in the opening. When the line goes around the white alone, or there is none, the iris lies in a corner.
+  if (!now.corner && (!eye || shareInside(eye) < 0.3)) {
+    const corner = inTheCorner(pixels, { x: x * pixels.width, y: y * pixels.height }, first.at);
+    const again = corner && cornerAround(pixels, corner, points, half);
+    const other = again && eyeFrom(pixels, again);
+    if (other && shareInside(other) > (eye ? shareInside(eye) + 0.2 : 0.3)) eye = other;
+  }
   return eye && { ...eye, sure: Math.round(first.fit * 100) / 100 };
 }
 export const tools = { look, halved, circles, closely, ellipse, whiteOf, solid, around, whitesOf, bitten, edgeOf, exactly, inTheCorner, cornerAround, lookAround, openingOf, withoutNotches, drawnOn, fewer, eyeFrom };
