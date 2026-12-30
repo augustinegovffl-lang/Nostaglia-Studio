@@ -2,11 +2,14 @@
 // when it comes and how loud. So each of them is made once more on its own and looked for in the film. What is left of the film without it is everything else
 // that is heard at that moment, the wind, the engine or the words. A sound is heard when there is a part of all tones in which it is as loud as the rest.
 // Only for films out of somebody's own files. Nothing is sent anywhere, and no AI model listens.
+import path from 'node:path';
 import { isYou, youOf } from '../../public/composite/you.js';
+import { around as inThePlace } from '../around.js';
 import { heardIn, heardInAll, movingBy } from '../composite/sound.js';
-import { currentClip } from '../media.js';
+import { currentClip, currentSpeech } from '../media.js';
 import { decode, library, RATE } from '../mix.js';
 import { together } from '../recorded.js';
+import { mediaDir } from '../shot-files.js';
 
 const round = (n, by = 10) => Math.round(n * by) / by;
 const LONG = 2048; // samples of one look, 0.04 seconds
@@ -127,8 +130,42 @@ export function comesLate(film, one, most = 0.2) {
 }
 
 // From here on somebody hears it. It has to be as loud as everything else in one part of the tones, and not so soft that a phone in a room is louder.
-export const LIMITS = { over: 0, level: -60, there: 0.25, late: 0.08 };
+export const LIMITS = { over: 0, level: -60, there: 0.25, late: 0.08, clear: 0.45 };
 const isHeard = ({ over, level }) => over >= LIMITS.over && level >= LIMITS.level;
+
+// How well words can be understood over everything else, from 0 to 1. film: the stretch in which they are said, voice: the same words on their own. In each part of
+// the tones between 300 and 6,000 Hz it counts by how much they are louder than the rest: nothing at 15 dB below it, and all of it at 15 dB above. That is the
+// idea of the speech intelligibility index (ANSI S3.5), in which less than 0.45 is called poor, and here every part counts the same. Tried with three real voices
+// over the wind, the gasoline and the engine, at nine levels: from 0.45 on the listener of the app got 91 of 100 words right or more, at 0.2 to 0.3 about 78, and
+// below that hardly any. clear is null for something that is no voice.
+const WORDS = [300, 6000].map((hz) => EDGES.findIndex((e) => e >= (hz * LONG) / RATE));
+// In how many of those 13 parts a sound has something, in the middle of all moments in which it is loud: real voices in 9 to 13 of them, a whistle in 2 or 3.
+export function richOf(voice, below = 35) {
+  const all = strong(looks(voice)).map((row) => row.slice(WORDS[0], WORDS[1]));
+  const loud = all.map((row) => row.reduce((a, b) => a + b, 0));
+  const least = Math.max(...loud) / 300;
+  return middle(all.filter((_, i) => loud[i] >= least).map((row) => row.filter((v) => v > Math.max(...row) / 10 ** (below / 10)).length));
+}
+export function clearIn(film, voice) {
+  const [f, v] = [film, voice].map(looks);
+  const loud = strong(v);
+  const { much, off } = partOf(f, v, strong(f));
+  const [first, last] = [300, 6000].map((hz) => EDGES.findIndex((e) => e >= (hz * LONG) / RATE));
+  const speaks = loud.map((row) => row.reduce((a, b) => a + b, 0));
+  const least = Math.max(...speaks) / 300; // 25 dB below its loudest moment: in between nobody says anything
+  let [sum, n] = [0, 0];
+  f.forEach(([re, im], i) => {
+    if (speaks[i] < least) return;
+    const [r, m] = v[i];
+    for (let b = first; b < last; b += 1) {
+      let [own, rest] = [0, 0];
+      for (let k = EDGES[b]; k < EDGES[b + 1]; k += 1) { const [x, y] = [much * r[k], much * m[k]]; own += x * x + y * y; rest += (re[k] - x) ** 2 + (im[k] - y) ** 2; }
+      sum += Math.min(1, Math.max(0, (10 * Math.log10((own + 1e-12) / (rest + 1e-12)) + 15) / 30));
+      n += 1;
+    }
+  });
+  return { there: much > 0 && off < 0.2 * much, clear: richOf(voice) < 6 ? null : n ? sum / n : 0 };
+}
 
 const oneEar = ([l, r]) => { const out = new Float32Array(l.length); for (let i = 0; i < out.length; i += 1) out[i] = (l[i] + r[i]) / 2; return out; };
 const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
@@ -139,15 +176,16 @@ const cutOut = ({ hits = [], loops = [], ready = [], inside, fades = [] }, from,
   hits: hits.map((h) => ({ ...h, at: h.at - from, ...(h.back && { back: { ...h.back, from: h.back.from - from, to: h.back.to - from } }) })), loops: loops.map((l) => ({ ...l, at: Math.max(0, l.at - from), to: l.to - from, from: (l.from ?? 0) + Math.max(0, from - l.at) })),
 });
 
-// file: a finished film of somebody's own scenes, planned: what plannedFor in gather.js gives for it. check: is asked again and again, and throws when somebody has
-// stopped it. Gives null for any other film, and otherwise
+// file: a finished film of somebody's own scenes, planned: what plannedFor in gather.js gives for it. spoken: when each line is said in it, [[from, to], ...]. check: is
+// asked again and again, and throws when somebody has stopped it. Gives null for any other film, and otherwise
 //   late    by how many seconds all of the sound comes later than planned, on its way through the last mix. usual: and how loud it is there, 1 as it was planned
 //   all     every single sound: { n, id, name, at, there, over, level, late }. n, id: its scene. at: seconds of the film. late: how much later it comes than all the
 //           others, in seconds, or null when nobody can tell, because somebody speaks over it
 //   moving  what drives: { n, id, name, from, to, there, planned }. from, to: the seconds of the film in which it can be heard, planned: [from, to] as it was laid
 //   place   the sound of the place in every scene: { n, id, name, share }, in how much of its time it is heard, from 0 to 1
+//   lines   every line of the viewer: { n, id, at, there, late, clear }. there: whether it is in the film at all, clear: see clearIn
 //   rest    what is heard in the last seconds, after the last of all the others: { from, to, else }. else: by how many dB everything that isn't the place is quieter
-export async function soundsIn(project, file, planned, { check = () => {} } = {}) {
+export async function soundsIn(project, file, planned, { spoken = null, check = () => {} } = {}) {
   if (!planned.own || planned.hushed || !planned.scenes.length || planned.scenes.length !== project.scenes.length) return null;
   const scenes = project.scenes.map((s) => ({ ...s, composite: currentClip(project, s)?.settings ?? s.composite }));
   if (scenes.some((s) => !s.composite)) return null;
@@ -215,6 +253,20 @@ export async function soundsIn(project, file, planned, { check = () => {} } = {}
     const { halves, ...r } = await during({ loops: [l] }, from, to);
     place.push({ n: s.n, id: s.id, name: l.name, ...r, share: round(halves.filter((h) => h.heard).length / halves.length, 100) });
   }
+  // The words. A voice gets a little of the place around it when the film is joined, see around.js.
+  const lines = [];
+  const speaking = project.scenes.map((s) => currentSpeech(project, s)).map((v, i) => v && { v, s: project.scenes[i] }).filter(Boolean);
+  if (spoken && spoken.length === speaking.length) for (const [i, { v, s }] of speaking.entries()) {
+    await others();
+    const voice = oneEar(inThePlace(await decode(path.join(mediaDir(project.id), v.file)), { me: true }));
+    const [at] = spoken[i];
+    const long = Math.min(voice.length / RATE, seconds - at);
+    if (long < 0.2) { lines.push({ n: project.scenes.indexOf(s) + 1, id: s.id, at: round(at, 100), there: false, late: null, clear: 0 }); continue; }
+    const { late: own, sure: told } = comesLate(of(film, at - 1, at + Math.min(long, 3) + 1), of(voice, 0, Math.min(long, 3)), 1);
+    const by = told > 6 ? own : 0;
+    const { there, clear } = clearIn(of(film, at + by, at + long + by), of(voice, 0, long));
+    lines.push({ n: project.scenes.indexOf(s) + 1, id: s.id, at: round(at, 100), there: there && told > 6, late: told > 6 ? round(own, 1000) : null, clear: clear === null ? null : round(clear, 100) });
+  }
   // The end: nothing of all the others, and no words.
   const dark = Math.min(seconds, ...(around.fades ?? []).filter((f) => !f.comes && f.to > seconds - 0.2).map((f) => f.from));
   const last = Math.max(0, ...drives.map((d) => d.to ?? 0), ...single.filter((_, i) => isHeard(all[i])).map((x) => x.to));
@@ -226,7 +278,7 @@ export async function soundsIn(project, file, planned, { check = () => {} } = {}
     f.forEach(([re, im], i) => { const [r, m] = w[i]; for (let k = EDGES[0]; k < EDGES.at(-1); k += 1) { const [x, y] = [much * r[k], much * m[k]]; own += x * x + y * y; other += (re[k] - x) ** 2 + (im[k] - y) ** 2; } });
     rest = { else: round(10 * Math.log10((own + 1e-12) / (other + 1e-12))) };
   }
-  return { late: round(late, 1000), usual: round(usual, 100), all, moving: drives, place, rest: { from: round(last, 100), to: round(dark, 100), ...rest } };
+  return { late: round(late, 1000), usual: round(usual, 100), all, moving: drives, place, lines, rest: { from: round(last, 100), to: round(dark, 100), ...rest } };
 }
 
 // ---------- What was asked for ----------
@@ -282,8 +334,17 @@ export function soundsPlanned(project, scenes, say) {
   return { sounds, quiet: wrong.length ? { state: 'found', items: wrong } : { state: 'fine', items: [], how: `Its engine gets softer and softer until ${once(end.s.from + until)} seconds, and then only the wind is left.` } };
 }
 
-// In the finished film: the same two answers. heard: what soundsIn gives. at: makes an item out of a second and a text.
-export function soundsHeard(heard, at) {
+// In the finished film: the same two answers, and one about the words of the viewer. heard: what soundsIn gives. at: makes an item out of a second and a text.
+// says: the words of a scene, by its number.
+export function soundsHeard(heard, at, says = () => '') {
+  const words = heard.lines.flatMap(({ n, at: t, there, late, clear }) => {
+    const line = says(n) ? `Your line "${says(n)}"` : `Your line in scene ${n}`;
+    return !there ? [at(t, `${line} can't be heard in the finished film.`)] : Math.abs(late) > LIMITS.late ? [at(t, `${line} is heard ${once(Math.abs(late))} seconds too ${late > 0 ? 'late' : 'early'}.`)]
+      : clear !== null && clear < LIMITS.clear ? [at(t, `${line} is hard to understand, because everything else is almost as loud.`)] : [];
+  });
+  const [one, softest] = [heard.lines.length === 1, heard.lines.some((l) => l.clear === null) ? null : Math.min(...heard.lines.map((l) => l.clear))];
+  const lines = !heard.lines.length ? null : words.length ? { state: 'found', items: words }
+    : { state: 'fine', items: [], how: `${one ? 'Your line is' : `All ${heard.lines.length} lines are`} in the finished film at ${one ? 'its' : 'their'} moment${softest === null ? '.' : `, and can be understood over the wind and everything else. ${one ? 'It' : 'The softest one'} reaches ${round(softest, 100)} of 1 there, and ${LIMITS.clear} is enough.`}` };
   const items = [];
   const first = new Map();
   const fine = (x) => (x.off < 0.15 ? x.there >= LIMITS.there : true) && isHeard(x) && Math.abs(x.late ?? 0) <= LIMITS.late;
@@ -309,7 +370,7 @@ export function soundsHeard(heard, at) {
 
   const { from, to, else: other = null } = heard.rest;
   const engine = heard.moving.filter((m) => m.name === 'engine').at(-1);
-  if (!engine || heard.moving.length === 0) return { sounds };
+  if (!engine) return { sounds, ...(lines && { lines }) };
   const wrong = to - from < 0.3 ? [at(to, 'Its engine can still be heard when it gets dark.')] : other !== null && other < 6 ? [at(from, 'Something else than the wind can be heard in the last seconds.')] : [];
-  return { sounds, quiet: wrong.length ? { state: 'found', items: wrong } : { state: 'fine', items: [], how: `In the finished film its engine can be heard until ${once(engine.to ?? from)} seconds. After that there is only the wind, until it gets dark at ${once(to)}.` } };
+  return { sounds, quiet: wrong.length ? { state: 'found', items: wrong } : { state: 'fine', items: [], how: `In the finished film its engine can be heard until ${once(engine.to ?? from)} seconds. After that there is only the wind, until it gets dark at ${once(to)}.` }, ...(lines && { lines }) };
 }

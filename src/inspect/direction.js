@@ -393,7 +393,7 @@ function seenIn(project, direction, e, findings) {
     if (e.words.length) answer('silence', [...(spoken > total * rules.talks ? [{ text: `Somebody speaks ${Math.round((spoken / total) * 100)} of 100 seconds.`, scene: null, n: null, at: null }] : []), ...(longest < rules.rest ? [{ text: 'There is no real pause between the lines.', scene: null, n: null, at: null }] : [])], `You speak for ${once(spoken)} of ${once(total)} seconds, and the longest silence between two lines takes ${once(longest)}.`);
   }
   // Every sound that was laid under the scenes, looked for in the film.
-  if (e.sounds) for (const [id, a] of Object.entries(soundsHeard(e.sounds, (t, text) => (t === null ? { text, scene: null, n: null, at: null } : at(t, text))))) answers[id] = { ...a, by: 'film' };
+  if (e.sounds) for (const [id, a] of Object.entries(soundsHeard(e.sounds, (t, text) => (t === null ? { text, scene: null, n: null, at: null } : at(t, text)), (n) => e.scenes.find((x) => x.n === n)?.line))) answers[id] = { ...a, by: 'film' };
   // Black at the end, and slowly.
   const dark = e.seen.dark?.at(-1);
   if (e.seen.dark) answers.ending = dark && dark.to > total - 0.3 ? { state: 'fine', items: [], how: `It is black at the end, from ${once(dark.from)} seconds on.`, by: 'film' } : { state: 'found', items: [at(total - 0.1, 'The film does not end in black.')], by: 'film' };

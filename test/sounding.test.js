@@ -1,16 +1,20 @@
 // Every sound that was laid under the scenes is looked for in the finished film, one by one. Here the film is only what is heard: once as planned, and then with
 // one mistake in it after the other. Nothing is drawn, and what covers a word or a step is a recording of the app.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from './helpers.js';
 
 const dir = sandbox();
 const { cleanScene } = await import('../public/composite/plan.js');
+const { around } = await import('../src/around.js');
 const { heardInAll, movingBy } = await import('../src/composite/sound.js');
-const { comesLate, fft, soundsHeard, soundsIn, standsOut } = await import('../src/inspect/sounding.js');
-const { RATE, writeWav } = await import('../src/mix.js');
+const { comesLate, fft, richOf, soundsHeard, soundsIn, standsOut } = await import('../src/inspect/sounding.js');
+const { speechKey } = await import('../src/media.js');
+const { decode, RATE, SOUNDS, writeWav } = await import('../src/mix.js');
 const { together } = await import('../src/recorded.js');
+const { mediaDir } = await import('../src/shot-files.js');
 const { sanitizeOptions, sanitizeScenes } = await import('../src/storyboard.js');
 
 const flat = (id, name, type, more = {}) => ({ id, kind: 'picture', name, width: 1200, height: 800, alpha: type !== 'place', box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png`, name: `${id}.png`, bytes: 1 }], from: { id: `p-${id}`, name, type }, ...more });
@@ -26,16 +30,18 @@ const planned = { own: true, scenes: [{ id: one.id, n: 1, from: 0, to: 6 }, { id
 
 // What the finished film sounds like. change: makes a mistake in the list of its sounds. over: { name, at, gain } covers something, like a voice does.
 // Everything is quieter than planned and comes 8 thousandths of a second later, as after the last mix of a real film.
-async function filmOf(name, change = () => {}, over = null) {
+async function filmOf(name, change = () => {}, over = null, said = []) {
   const list = structuredClone(heardInAll(project, project.scenes));
   change(list);
   const { moving, films, ...rest } = list;
   const ready = await Promise.all(moving.map(async (m) => ({ sides: await movingBy(project, m), at: m.from, gain: m.gain })));
   const sides = await together({ ...rest, ready });
   const loud = over && await together({ seconds: list.seconds, hits: [over] });
+  // said: what the viewer says, [{ sides, at, gain }], and it is as loud as somebody made it.
+  const words = said.length && await together({ seconds: list.seconds, ready: said });
   const later = Math.round(0.008 * RATE);
   const file = path.join(dir, `${name}.wav`);
-  writeWav(file, sides.map((x, c) => Float32Array.from(x, (_, i) => 0.6 * (x[i - later] ?? 0) + (loud ? loud[c][i] : 0))));
+  writeWav(file, sides.map((x, c) => Float32Array.from(x, (_, i) => 0.6 * (x[i - later] ?? 0) + (loud ? loud[c][i] : 0) + (words ? words[c][i] : 0))));
   return file;
 }
 const at = (t, text) => `${t === null ? '-' : Math.round(t * 10) / 10} ${text}`;
@@ -102,4 +108,29 @@ test('only for films out of own scenes, and it stops when somebody says so', asy
   assert.equal(await soundsIn(project, file, { ...planned, own: false }), null);
   assert.equal(await soundsIn(project, file, { ...planned, hushed: true }), null);
   await assert.rejects(soundsIn(project, file, planned, { check: () => { throw new Error('Stopped.'); } }), /Stopped/);
+});
+
+test('every line of the viewer is looked for as well, and whether it can be understood', async () => {
+  // Nobody speaks in the recordings of the app, so somebody who laughs stands in for the words. It has the tones of a voice, and a whistle hasn't.
+  const [laugh, whistle] = [await decode(path.join(SOUNDS, 'laugh-man.ogg')), Float32Array.from({ length: RATE }, (_, i) => 0.2 * Math.sin(i * 0.04))];
+  assert.ok(richOf(laugh) >= 9 && richOf(whistle) <= 3, `${richOf(laugh)} ${richOf(whistle)}`);
+  fs.mkdirSync(mediaDir(project.id), { recursive: true });
+  const speaks = structuredClone(project);
+  speaks.scenes.forEach((s) => { s.narration = 'Hello there.'; });
+  for (const [i, s] of speaks.scenes.entries()) {
+    writeWav(path.join(mediaDir(project.id), `says-${i}.wav`), [laugh, laugh]);
+    speaks.media[s.id] = { pictures: [], clips: [], picture: null, clip: null, speech: { file: `says-${i}.wav`, key: speechKey(speaks, s), seconds: laugh.length / RATE } };
+  }
+  const spoken = [[2, 2 + laugh.length / RATE], [11.5, 11.5 + laugh.length / RATE]];
+  const voice = around(laugh, { me: true });
+  const hear = async (name, said, over) => soundsHeard(await soundsIn(speaks, await filmOf(name, undefined, over, said), planned, { spoken }), at, (n) => speaks.scenes[n - 1].narration).lines;
+  const both = [{ sides: voice, at: 2, gain: 3 }, { sides: voice, at: 11.5, gain: 3 }];
+  const right = await hear('said', both);
+  assert.match(`${right.state} ${right.how}`, /^fine All 2 lines are in the finished film at their moment, and can be understood over the wind and everything else\. The softest one reaches 0\.[6-9]\d? of 1 there, and 0\.45 is enough\.$/);
+  const items = async (...how) => (await hear(...how)).items;
+  assert.deepEqual(await items('one', both.slice(0, 1)), ['11.5 Your line "Hello there." can\'t be heard in the finished film.']);
+  assert.deepEqual(await items('too late', [both[0], { ...both[1], at: 11.8 }]), ['11.5 Your line "Hello there." is heard 0.3 seconds too late.']);
+  assert.deepEqual(await items('whispered', [both[0], { ...both[1], gain: -20 }]), ['11.5 Your line "Hello there." is hard to understand, because everything else is almost as loud.']);
+  // Without knowing when they are said nothing is claimed.
+  assert.equal(soundsHeard(await soundsIn(speaks, await filmOf('unknown', undefined, null, both), planned), at).lines, undefined);
 });
