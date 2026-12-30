@@ -175,6 +175,8 @@ export async function putStory(me, { text, options, who, liked }) {
 // is a real person.
 export async function readyForAi(id, me, { madeUp, twins = true }) {
   const now = () => store.getProject(id);
+  // Before the video AI gets a picture of somebody's own files, they see it beside their originals and say yes, see src/approval.
+  if (isComposite(now().options)) await me.run(id, { kind: 'pictures' });
   if (now().scenes.some((s) => needsSpeech(now(), s))) {
     try {
       await me.run(id, { kind: 'voice' });

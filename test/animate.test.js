@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fakeComfy, fakeTools } from './fake-ai.js';
 import { robot } from './figure-shapes.js';
-import { sandbox } from './helpers.js';
+import { sandbox, sayYes } from './helpers.js';
 
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
@@ -245,6 +245,8 @@ test('what the video AI may not or can not animate is said before anything begin
 
 test('one scene in three ways: the same first picture, the same length, and only who animates it is different', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {
   const own = await ownVideo();
+  await runFor(own.id, { kind: 'video' });
+  assert.equal(await sayYes(own.id), 1);
   await runFor(own.id, { kind: 'video' });
   const before = fs.readFileSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', own.id, 'project.json'), 'utf8');
   const clips = () => comfy.log.filter((j) => Object.values(j).some((n) => n.inputs.num_frames)).length;

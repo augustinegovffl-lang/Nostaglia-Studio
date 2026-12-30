@@ -12,6 +12,7 @@ import { eyesOf, goesAlong, isYou, whereOf } from './composite/you.js';
 import { secondsToSay, youPart } from './composer-you.js';
 import { el } from './dom.js';
 import { cutItOut, feet, hasBackground, isMoving, LOOPS, markEyes, paintOver } from './shelf-page.js';
+import { wishFor } from './approval-page.js';
 
 const [WIDTH, HEIGHT] = [1080, 1920];
 const two = (v) => Math.round(v * 100) / 100;
@@ -1018,7 +1019,8 @@ export function composerPage(box, hooks) {
     const asks = done && filming?.of === project().id;
     makes.hidden = busy;
     makes.replaceChildren(
-      el('p', { textContent: empty ? 'Start with a background or a character of yours.' : done ? 'Your video shows everything as it is here.' : video ? 'You have changed something. Make the video again to see it there.' : 'Play it here first. When you like it, make the video.' }),
+      el('p', { textContent: empty ? 'Start with a background or a character of yours.' : done ? 'Your video shows everything as it is here.' : video ? 'You have changed something. Make the video again to see it there.' : 'Play it here first. When you like it, make the video. You see its first picture beside your originals before anything is filmed.' }),
+      ...wishFor(project(), scene().id),
       el('div', { class: 'row' }, [
         button(video ? 'Update my video' : 'Make my video', () => startWork({ kind: 'video' }), { class: `big${done || empty ? '' : ' primary'}`, disabled: busy || empty || done || !hooks.canMake() }),
         project().scenes.length > 1 ? button('Only this scene', () => startWork({ kind: 'clip', sceneId: scene().id }), { class: 'big', disabled: busy || own || !hooks.canMake() }) : null,

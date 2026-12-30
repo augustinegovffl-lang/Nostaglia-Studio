@@ -5,10 +5,12 @@
 //
 // A kind of job is registered with its steps, see register(). A step gets what is described at "What a step can do" below.
 import { restAuto, runFor, activeRun, endLook, listRuns, takeTurn } from '../runs.js';
+import { answerAsk, asksOf } from '../approval/index.js';
 import { canDraw } from '../draw.js';
 import { closeDrawer } from '../drawer.js';
 import { keepAwake, stopComfy, workClock } from '../local.js';
 import { watchMemory } from '../memory.js';
+import { getProject, saveProject } from '../storage.js';
 import { TRIES } from '../tries.js';
 import { add, all, canRemember, change, close, edit, isThere, newId, note, now, one, setSetting, setting, together, used } from './db.js';
 import { limitsFor, macNow, madeToday, settings, whyWait } from './guard.js';
@@ -285,7 +287,12 @@ function handsOf(me, step) {
     async run(projectId, job) {
       while (activeRun(projectId)) { check(); await new Promise((r) => { setTimeout(r, Math.min(400, every())); }); }
       check();
-      return orHalt(runFor(projectId, { ...job, auto: me.id, limits: limits() }));
+      const ran = await orHalt(runFor(projectId, { ...job, auto: me.id, limits: limits() }));
+      // Nothing of somebody's own is filmed or used any further before they have seen it beside their originals, whatever the Autopilot is set to.
+      const made = getProject(projectId);
+      const open = made ? asksOf(made).length : 0;
+      if (open) throw new Halt('asking', `${open > 1 ? `${open} pictures of your own characters and things wait` : 'A picture of your own characters and things waits'} for your yes, beside your originals.`);
+      return ran;
     },
     // Has one of the AI models think, or something else that needs the whole Mac, outside of a video.
     think: (title, work, more) => { check(); return orHalt(takeTurn({ title, auto: me.id, limits: limits(), ...more }, work)); },
@@ -380,7 +387,8 @@ export function jobFirst(id) {
 // read: whether they looked at the others before they said yes.
 export function answer(id, { yes, words = '', pick = null, read = false, scenes = [] }) {
   const step = kinds[needJob(id).kind]?.steps.find((s) => s.id === jobOf(id).step);
-  if (jobOf(id).state !== 'asking' || !step?.asks) throw fail('This job doesn\'t wait for an answer.', 409);
+  if (jobOf(id).state !== 'asking' || !step) throw fail('This job doesn\'t wait for an answer.', 409);
+  if (!step.asks) return answerPictures(jobOf(id), yes === true, words);
   wanted(id);
   const job = jobOf(id);
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -392,6 +400,30 @@ export function answer(id, { yes, words = '', pick = null, read = false, scenes 
   note(yes === true ? `Your OK: ${step.name.replace(/^Your OK for /, '')}${pick ? `, "${pick}"` : ''}.` : pick !== null ? 'You took another story.' : `You sent it back.${said ? ` You wrote: "${said}"` : ''}`, { job: job.id });
   edit('jobs', job.id, { state: 'waiting', note: null, later: null });
   soon();
+}
+// The same for the pictures that wait for a yes in the video of this job, see src/approval: all of them at once.
+function answerPictures(job, yes, words) {
+  const project = getProject(job.project ?? '');
+  const open = project ? asksOf(project) : [];
+  if (!open.length) throw fail('This job doesn\'t wait for an answer.', 409);
+  for (const { id } of open) answerAsk(project, id, { answer: yes ? 'yes' : String(words).trim() ? 'change' : 'no', note: words });
+  saveProject(project);
+  answered(project);
+}
+// Somebody has answered on the page of the video. After the last yes the job goes on where it was. After a no it rests, until they have changed it there.
+// Gives whether there is such a job.
+export function answered(project) {
+  const job = isThere() && one("SELECT * FROM jobs WHERE project = ? AND state = 'asking'", project.id);
+  if (!job || !kinds[job.kind]?.steps.some((s) => s.id === job.step && !s.asks)) return false;
+  if (asksOf(project).length) return true;
+  if (project.scenes.some((s) => ['no', 'change'].includes(project.approval?.looks?.[s.id]?.said))) {
+    edit('jobs', job.id, { state: 'paused', note: 'You wanted something else in it. Change it in the video, then press "Go on".' });
+    return true;
+  }
+  wanted(job.id);
+  edit('jobs', job.id, { state: 'waiting', note: null, later: null });
+  soon();
+  return true;
 }
 const turnsOf = (id, name) => jobOf(id)?.wants.turns?.[name] ?? 0;
 // Everything from this step on is done again.
