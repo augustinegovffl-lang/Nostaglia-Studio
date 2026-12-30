@@ -206,3 +206,25 @@ test('whoever paints the place anew gets a soft view of it, without the streaks 
   assert.ok(b[0] < a[0] / 2, `the fine blades are gone: ${a[0]} and ${b[0]}`);
   near(b[1], a[1], 22, 'and it is about as bright');
 });
+
+test('a place that comes with the app has all its pictures, as large as it says, and a new video gets every one of them', async () => {
+  const { createComposite, placesHere } = await import('../src/composite/film.js');
+  const { probe } = await import('../src/film.js');
+  const folder = new URL('../public/composite/places/', import.meta.url).pathname;
+  const sizeOf = async (place, file) => { const { width, height } = await probe(path.join(folder, place.id, file)); return [width, height]; };
+  for (const place of placesHere()) {
+    const { nearer = [], road = null } = place;
+    assert.ok(nearer.length <= MOST_NEARER, place.name);
+    for (const n of nearer) {
+      assert.deepEqual(await sizeOf(place, n.file), [n.width, n.height], n.file);
+      if (n.front) { const [w, h] = await sizeOf(place, n.front.file); near(w / h, n.width / n.height, 0.01, n.front.file); }
+    }
+    const { id } = await createComposite({ title: place.name, background: { place: place.id } });
+    const project = getProject(id);
+    const { background } = planOf(project, project.scenes[0].composite);
+    // Without these the picture is smeared a few steps away from where it was painted, and nobody could drive off.
+    assert.equal(background.nearer?.length ?? 0, nearer.length, place.name);
+    assert.deepEqual(background.road?.line ?? null, road?.line ?? null, place.name);
+    for (const url of (background.nearer ?? []).flatMap((n) => [n.url, n.front?.url]).filter(Boolean)) assert.ok(fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', id, 'kit', background.asset, path.basename(url))), url);
+  }
+});
