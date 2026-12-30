@@ -18,6 +18,7 @@ const { nextToGiven, plannedFor } = await import('../src/inspect/gather.js');
 const { inspectionOf } = await import('../src/inspect/index.js');
 const { stillAt } = await import('../src/composite/film.js');
 const { viewKey } = await import('../public/composite/nearer.js');
+const { toPicture } = await import('../public/composite/moves.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { pointsAt } = await import('../public/composite/seen.js');
 const { narratorPython } = await import('../src/local.js');
@@ -205,6 +206,27 @@ test('A glance to the side is seen, and a clip in which somebody gets another sh
   assert.deepEqual(looksIn(other), []);
 });
 
+test('Whoever goes past behind something is not looked for elsewhere meanwhile, and what comes out behind it is compared again', { skip: noPython }, async () => {
+  const [own, size, rate, seconds] = [cutOut('passes.png', figure()), [360, 640], 2, 6];
+  // They go from the left to the right, and wait for a while behind something that hides all of them. Where they stood before one sees the field meanwhile.
+  const at = (t) => ({ cx: t < 1.5 ? 68 : t < 2 ? 120 : t < 4 ? 200 : 292, foot: 600, tall: 440 });
+  const front = [136, 90, 264, 640];
+  const film = (name, who) => save(name, Buffer.concat(Array.from({ length: seconds * rate }, (_, n) => field(who(n / rate), { ...at(n / rate), front, width: size[0], height: size[1] }))), 'rgb24', ...size, ['-r', String(rate)], ['-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p']);
+  const [a, b, c, d] = [front[0] / size[0], front[1] / size[1], front[2] / size[0], front[3] / size[1]];
+  const known = Array.from({ length: seconds * rate }, (_, n) => [n, cornersOf(at(n / rate), size), [[[a, b], [c, b], [c, d], [a, d]]], false]);
+  const clip = (id, who) => ({ id, file: film(`${id}.mp4`, who), seconds, faces: false, alike: { ...next(own, known), rate } });
+  const numbers = await measure([clip('passes', () => figure()), clip('changes', (t) => figure({ coat: t > 3 ? [44, 110, 160] : undefined }))]);
+  const told = (id) => { const [one] = numbers.get(id).alike; return { ...readAlike(one), whats: one.moments.map(([t, now]) => `${t} ${now ? wrongIn(now)?.what ?? 'same' : 'hidden'}`) }; };
+  const passes = told('passes');
+  assert.equal(passes.state, 'same', `${passes.text} ${passes.whats}`);
+  assert.ok(!passes.whats.some((w) => /other|part|bent|wide/.test(w)), `${passes.whats}`);
+  assert.deepEqual(passes.whats.slice(4, 8).map((w) => w.split(' ')[1]), Array(4).fill('hidden'), `${passes.whats}`);
+  assert.ok(passes.whats.filter((w) => /same/.test(w)).length >= 7, `${passes.whats}`);
+  const changes = told('changes');
+  assert.deepEqual([changes.state, changes.what], ['changed', 'colours'], `${changes.text} ${changes.whats}`);
+  assert.ok(changes.at > 3, changes.text);
+});
+
 test('A glance in which the pupils go only a part of the way counts when it comes at the time that was planned', () => {
   const eyes = (...all) => ({ moments: all.map((e, i) => [7 + i / 2, e === null ? null : { eyes: e }]) });
   const planned = { from: 8.3, to: 9.7 };
@@ -241,6 +263,20 @@ test('The scene says where each of the own pictures is seen, and what stands in 
   assert.deepEqual(cart.at[0][2][0], pip.at[0][1]);
   assert.equal(givenIn(project, [{ scene: {}, from: 0, to: 4 }]), null);
   assert.equal(givenIn(project, [{ scene: { composite: scene({}) }, from: 0, to: 4 }]), null);
+});
+
+test('A bush of the place stands in front of what is further away than it, and of nothing else', () => {
+  const composite = scene({ things: [thing('t1', 'cart', 0, 7, 1.9), thing('t2', 'pip', 0.4, 4, 1.7)] });
+  const given = (more) => givenIn({ ...project, kit: { ...project.kit, hill: { ...project.kit.hill, stands: [{ file: 'bush.webp', side: 0, far: 5, low: -0.1, wide: 1.6, tall: 2, of: viewKey(composite), ...more }] } } }, [{ scene: { composite }, from: 2, to: 4 }]).all.map((a) => a.at[0]);
+  const [cart, pip] = given();
+  assert.deepEqual([cart[2].length, cart[3], pip[2].length, pip[3]], [2, false, 0, false], 'somebody and the bush before the cart, nothing before somebody');
+  const { view } = planOf(project, composite);
+  const spots = [[-0.8, 1.9], [0.8, 1.9], [0.8, -0.1], [-0.8, -0.1]].map(([side, above]) => toPicture(view, { side, far: 5, above }, 9 / 16));
+  cart[2][1].forEach(([x, y], i) => assert.ok(Math.hypot(x - spots[i].x, y - spots[i].y) < 0.002, `corner ${i}: ${x}, ${y}`));
+  // Behind the cart, beside it, or measured for another view it hides nothing of it.
+  for (const more of [{ far: 9 }, { side: 4 }, { of: 'another view' }]) assert.equal(given(more)[0][2].length, 1, JSON.stringify(more));
+  // The viewer stands in the middle of it, so nobody knows how much of the cart it hides.
+  assert.equal(given({ far: 0.02, side: 0.6 })[0][3], true);
 });
 
 test('While I reach for something, my hand may be in front of it, and what I hold is not compared', () => {

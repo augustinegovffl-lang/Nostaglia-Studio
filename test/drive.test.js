@@ -465,7 +465,8 @@ function within4([[x0, y0], [x1, y1], [x2, y2], [x3, y3]], u, v) {
 const green = (r, g, b, a) => (a > 90 && g > 90 && g > 1.8 * r && g > 1.8 * b ? (g - Math.max(r, b)) / 255 : 0);
 const white = (r, g, b, a) => (a > 90 && Math.min(r, g, b) > 120 ? Math.min(r, g, b) / 255 : 0);
 
-test('it is drawn on its wheels, where the numbers say, and they turn as far as it rolls', { skip }, async () => {
+// A video with that cart on a plain grey place, and with its wheels marked.
+async function withTheCart() {
   const { id: tray } = await call('POST', '/api/library/trays', {});
   const bring = async (file, type) => { await call('POST', `/api/library/trays/${tray}?name=${path.basename(file)}`, fs.readFileSync(file), 'application/octet-stream'); return (await call('PUT', `/api/library/trays/${tray}`, { type })).added.at(-1); };
   const background = await bring(picture(path.join(dir, 'grey.png'), 540, 960, (x, y) => (y < 0.44 * 960 ? [150, 160, 180, 255] : [120, 122, 118, 255])), 'place');
@@ -477,6 +478,11 @@ test('it is drawn on its wheels, where the numbers say, and they turn as far as 
   const scene = project.scenes[0];
   const drawnCart = project.kit[scene.composite.things[0].asset];
   drawnCart.wheels = HUBS.map(([x, y]) => ({ x: x / 480, y: y / 240, r: 45 / 240 }));
+  return { project, scene, drawnCart };
+}
+
+test('it is drawn on its wheels, where the numbers say, and they turn as far as it rolls', { skip }, async () => {
+  const { project, scene, drawnCart } = await withTheCart();
   const only_ = (does, fade) => { scene.composite = cleanScene({ ...scene.composite, view: VIEW, camera: { kind: 'you' }, ...(fade && { fade }), you: { start: { side: 0, far: 3, turn: 0 }, does }, things: [{ ...scene.composite.things[0], tall: 1.8, slope: 5, rolls: 1, look: { asIs: true }, keys: [{ t: 0, side: 0, far: 8 }] }] }); };
   only_([]);
   const place = project.kit[scene.composite.background.asset];
@@ -548,4 +554,34 @@ test('it is drawn on its wheels, where the numbers say, and they turn as far as 
   near(still_, full, 3, 'before that it is as bright as ever');
   assert.ok(half < 0.85 * full && half > 0.25 * full, `${half} of ${full}`);
   assert.ok(none < 1.5, `${none}`);
+});
+
+test('in a hazy evening its colours stay the same while its engine starts, and until it rolls off', { skip }, async () => {
+  const { project, scene } = await withTheCart();
+  const id = scene.composite.things[0].id;
+  // The viewer stands somewhere beside it, not where the first scene began.
+  const from = { side: -2.5, far: 4, turn: 30 };
+  const set = (does, more) => { scene.composite = cleanScene({ ...scene.composite, view: VIEW, light: { ...scene.composite.light, haze: 0.6, shadow: 0, grain: 0 }, camera: { kind: 'you' }, you: { start: from, does, ...more }, things: [{ ...scene.composite.things[0], tall: 1.8, rolls: 1, look: undefined, keys: [{ t: 0, side: 0, far: 8 }] }] }); };
+  // The mean colour of its red body at a moment, on its own and without what is around it.
+  const colourAt = async (t) => {
+    const file = path.join(dir, `haze-${t}.png`);
+    await stillAt(project, t, file, { width: 270, height: 480, sceneId: scene.id, only: 'things' });
+    const p = pixelsOf(file);
+    let [n, sum] = [0, [0, 0, 0]];
+    for (let i = 0; i < p.length; i += 4) if (p[i + 3] > 250 && p[i] > 1.4 * p[i + 1] && p[i] > 1.4 * p[i + 2]) { n += 1; sum = sum.map((v, k) => v + p[i + k]); }
+    assert.ok(n > 1500, `${n} points of it at ${t} s`);
+    return sum.map((v) => v / n);
+  };
+  const same = (a, b, what) => { for (const k of [0, 1, 2]) near(a[k], b[k], 1.6, `${what}: ${a.map((v) => v.toFixed(1))} and ${b.map((v) => v.toFixed(1))},`); };
+  set([{ id: 'a1', what: 'wait', seconds: 1 }, { id: 'a2', what: 'starts', thing: id }, { id: 'a3', what: 'wait', seconds: 2 }]);
+  const { drive } = planOf(project, scene.composite).things[0];
+  assert.ok(drive.stands && drive.engine > 0.5, JSON.stringify(drive));
+  const [before, after] = [await colourAt(Math.round((drive.engine - 0.1) * 100) / 100), await colourAt(Math.round((drive.engine + 0.4) * 100) / 100)];
+  same(before, after, 'its engine starts');
+  // The next scene goes on from there, and it drives away.
+  project.kit[scene.composite.background.asset].road = { ...ROAD, of: viewKey(scene.composite) };
+  set([{ id: 'b1', what: 'wait', seconds: 0.6 }, { id: 'b2', what: 'drives', thing: id, way: 'road' }]);
+  same(after, await colourAt(0), 'the next scene');
+  const { from: rolls } = planOf(project, scene.composite).things[0].drive;
+  same(after, await colourAt(Math.round((rolls + 0.2) * 100) / 100), 'it rolls off');
 });

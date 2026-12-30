@@ -100,6 +100,22 @@ export function cornersAt(plan, thing, t, aspect = 9 / 16) {
   const [x, y, w, h] = plan.assets[thing.asset]?.box ?? [0, 0, 1, 1];
   return pointsAt(plan, thing, t, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], aspect)?.map((p) => p && [p.x, p.y]) ?? null;
 }
+// What stands at the place by itself, like a bush beside the road, see stands.js. For each of them away, how many metres away it is, its corners like above, or null
+// while a part of it is behind the viewer, and its edges, { left, right, top, bottom }. Whoever is behind it is hidden by it.
+export function rootedAt(plan, t, aspect = 9 / 16) {
+  const all = plan.background?.stands ?? [];
+  if (!all.length) return [];
+  const e = eyesOf(plan, t);
+  return all.map(({ side, far, low = 0, wide, tall }) => {
+    const [x, z] = [side - (e.x ?? 0), far - (e.z ?? 0)];
+    const [right, back] = [z, -x].map((v) => (v / Math.max(1e-6, Math.hypot(x, z))) * (wide / 2)); // it always shows its front to the viewer
+    const points = [[-1, tall], [1, tall], [1, 0], [-1, 0]].map(([k, up]) => toPictureFrom(plan.view, e, { side: side + k * right, above: low + up, far: far + k * back }, aspect));
+    const away = points.reduce((n, p) => n + p.away, 0) / 4;
+    if (points.some((p) => p.away < 0.05)) return { away, corners: null, edges: null };
+    const [across, down] = [points.map((p) => p.x), points.map((p) => p.y)];
+    return { away, corners: points.map((p) => [p.x, p.y]), edges: { left: Math.min(...across), right: Math.max(...across), top: Math.min(...down), bottom: Math.max(...down) } };
+  });
+}
 // How much of it is within the picture, from 0 to 1, from its corners.
 export function withinPicture(corners) {
   if (!corners || corners.some((c) => !c)) return 0;

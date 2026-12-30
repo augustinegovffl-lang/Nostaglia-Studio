@@ -1122,7 +1122,9 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.falls.value.set(-Math.sin(light.side * RAD) * sun.steep, Math.sign(Math.cos(light.side * RAD) || 1) * Math.max(0.3, Math.abs(Math.cos(light.side * RAD))) * sun.steep).multiplyScalar(shade.long ?? 1);
       // Up on the hill the light comes over the ground from everywhere, and nobody looks down on it any more.
       const gone = drive ? ease(where.way / 6) : 0;
-      const away = drive ? where.far + (awayFrom(where) - awayFrom(drive.at(drive.begins))) - (where.far - drive.at(drive.begins).far) : where.far;
+      // From where it stood before, so that the haze on it doesn't change in the moment in which its engine starts. That may be long before it rolls, or it never does.
+      const stood = drive ? whereOf(plan, thing, drive.begins) : where;
+      const away = stood.far + awayFrom(where) - awayFrom(stood);
       const [low, body_] = bodyOf(plan.assets[thing.asset].wheels, had, own_, away - e.z, view.eye + e.y);
       const body = body_ + (Math.min(body_, 2) - body_) * gone;
       if (drive) {
