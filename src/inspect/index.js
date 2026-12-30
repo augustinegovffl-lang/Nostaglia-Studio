@@ -54,7 +54,7 @@ export async function inspectVideo(projectId, hands, { file = null, job = null, 
   const film = filmIn(look(), name);
   const planned = plannedFor(look(), film);
   const measured = await time('measured', () => hands.think(`Checking "${planned.title}"`, (run) => lookAtFile(fileOf(look(), film), {
-    cuts: planned.cuts, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
+    cuts: planned.cuts, spoken: film.spoken, say: (step) => { run.step = step; }, onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); },
   }), { alone: false }));
   // Nothing else is known when this can't be told, so it never holds up the report.
   const alike = await time('alike', () => hands.think(`Comparing "${planned.title}" with your pictures`, (run) => nextToGiven(look(), film, planned, { onChild: (child) => { run.kill = () => child.kill('SIGKILL'); if (run.stopping) run.kill(); } }), { alone: false }))

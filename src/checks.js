@@ -104,6 +104,17 @@ export async function tonesOf(file) {
   return { light, u, v };
 }
 
+// How loud some parts of a file are for people, in LUFS: [[from, to], ...] in seconds, such as the words of somebody who only says something now and then. It is
+// worked out as for a whole file, so neither the pauses in them count nor what is heard between them. Null when nothing is heard there.
+export async function loudnessDuring(file, parts) {
+  const { err } = await say(['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'ebur128=framelog=info', '-f', 'null', '-']);
+  // One line for every tenth of a second. It tells how loud the 0.4 seconds before it were.
+  const all = [...err.matchAll(/ t: *([\d.]+) .*? M: *(-?[\d.]+) /g)].map(([, at, is]) => ({ at: Number(at) - 0.2, power: 10 ** (Number(is) / 10) }));
+  const mean = (list) => list.reduce((n, x) => n + x.power, 0) / list.length;
+  const heard = all.filter(({ at, power }) => power > 1e-7 && parts.some(([from, to]) => at >= from && at <= to));
+  return heard.length ? round(10 * Math.log10(mean(heard.filter((x) => x.power > mean(heard) / 10))), 10) : null;
+}
+
 // ---------- What is wrong with it ----------
 // Whether the light or the colours of a clip run away from its beginning to its end. turns: how much they change by themselves, because the camera looks
 // somewhere else: { light, u, v }. A clip may do as much of that as it likes.
@@ -152,9 +163,11 @@ export function filmProblems(seen, { size = null, seconds = 0, speaks = true, al
   if (size && (seen.width !== size.width || seen.height !== size.height)) found.push({ what: 'small', width: seen.width, height: seen.height, size: `${size.width}x${size.height}` });
   if (seconds && Math.abs(seen.seconds - seconds) > 0.5) found.push({ what: 'short', is: seen.seconds, should: seconds });
   if (!sound || sound.loudness === null || sound.loudness < -50) return [...found, { what: 'mute' }];
-  // The sound of the clips alone may be quiet, see WORLD in cutting.js.
-  const off = sound.loudness - (alone ? ONLY_WORLD : LIKE_OTHERS);
-  if (alone ? off > 6 : Math.abs(off) > 2) found.push({ what: 'loud', is: Math.round(sound.loudness), should: alone ? ONLY_WORLD : LIKE_OTHERS });
+  // The sound of the clips alone may be quiet, see WORLD in cutting.js. Where somebody only says something now and then, their words are as loud as in other
+  // videos, and everything around them may be as quiet as it likes. words: how loud they are, see loudnessDuring.
+  const byWords = !alone && Number.isFinite(sound.words) && sound.loudness < LIKE_OTHERS;
+  const off = (byWords ? sound.words : sound.loudness) - (alone ? ONLY_WORLD : LIKE_OTHERS);
+  if (alone ? off > 6 : Math.abs(off) > 2) found.push({ what: 'loud', is: Math.round(byWords ? sound.words : sound.loudness), should: alone ? ONLY_WORLD : LIKE_OTHERS, ...(byWords && { words: true }) });
   if (sound.peak > -0.3) found.push({ what: 'clips' });
   // The last moment may be silent.
   if (speaks) found.push(...sound.silent.filter((p) => p.to < seen.seconds - 0.3).map((p) => ({ what: 'quiet', ...p })));
