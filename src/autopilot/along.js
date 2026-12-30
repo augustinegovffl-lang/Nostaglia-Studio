@@ -65,7 +65,7 @@ const look = {
 };
 const filmOk = {
   id: 'film-ok', name: 'Your choice', back: 'film', always: true, skip: nothing, told: ({ yes, pick }) => (!yes ? 'You want to see another film of it.' : pick === 'film' ? 'You took the film of the video AI.' : 'You took the app\'s own drawing.'),
-  asks: (me) => `Scene ${numberOf(projectOf(me), me.job.wants.scene)} is filmed. Both versions show exactly the same, and your own files are the same in both. Which one do you want in your film?`,
+  asks: (me) => `Scene ${numberOf(projectOf(me), me.job.wants.scene)} is filmed. Both show the same, with your files as they are. Take the one you like better.`,
 };
 const keep = {
   id: 'keep', name: 'Take it', says: 'Writing your choice down', skip: nothing,

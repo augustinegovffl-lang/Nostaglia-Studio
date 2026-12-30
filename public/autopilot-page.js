@@ -33,6 +33,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   const failed = el('p', { class: 'warn', role: 'alert', hidden: true });
   const say = (err) => { failed.textContent = err.message; failed.hidden = false; };
   // Every press gives the new state of everything, so the page never has to guess.
+  // The answer to a question about a scene. It is a long one, and what comes next stands at the top.
+  const answered = (job) => async (told) => { await act(`/jobs/${job.id}`, { what: 'answer', ...told })(); body.scrollTop = 0; };
   const act = (url, body, method = 'PUT') => async () => { failed.hidden = true; try { take(await api(`/api/autopilot${url}`, { method, body: typeof body === 'function' ? body() : body ?? {} })); } catch (err) { say(err); } };
   const go = (project, scene) => { box.close(); open(project, scene); };
   // The next scene of a film is put together the same way as on its page, and then that page is open at it, so that somebody can play it and change it.
@@ -64,8 +66,8 @@ export function autopilotWindow(box, { api, open, lab, tab = 'now' }) {
   };
   const answers = (job, yesText, noText, more = {}) => el('div', {}, [yes(job, yesText, more), no(job, noText)]);
   const ASKS = {
-    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: (body) => act(`/jobs/${job.id}`, { what: 'answer', ...body })() })],
-    'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: (body) => act(`/jobs/${job.id}`, { what: 'answer', ...body })() }) : hint(asks.text)],
+    'scene-ok': (job, asks, on) => [askAboutScene(asks, { goesOn: on, answer: answered(job) })],
+    'film-ok': (job, asks) => [asks.film && asks.drawn ? askWhichOne(asks, { answer: answered(job) }) : hint(asks.text)],
     // why: what speaks for the first one. finished: those whose story is written already.
     // put: somebody's own files are put together, so nothing is written or painted.
     'idea-ok': (job, { idea, ideas, why = '', finished = [], put }) => {

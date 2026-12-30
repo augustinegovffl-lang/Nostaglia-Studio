@@ -710,6 +710,14 @@ dialog#lab[open] { display: block; padding: 1.1rem; }
 .lab-versions :is(video, .blank) { display: block; align-self: flex-start; width: auto; height: min(50vh, 620px); max-width: 100%; aspect-ratio: 9 / 16; object-fit: contain; border-radius: 8px; background: #000; }
 .lab-versions .mine video { box-shadow: 0 0 0 2px var(--accent); }
 .lab-versions p { margin: 0.4rem 0; }
+/* Two versions of a scene to choose from, each with its button beside it, so that all of it is seen at once. */
+.which-one { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; margin: 0.8rem 0; }
+.which-one article { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.9rem; align-items: start; }
+.which-one video { display: block; width: auto; height: min(45vh, 620px); aspect-ratio: 9 / 16; border-radius: 8px; background: #000; }
+.which-one h4 { margin: 0 0 0.35rem; }
+.which-one .hint { margin: 0.6rem 0 0.8rem; }
+@media (max-width: 1150px) { .which-one article { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .which-one { grid-template-columns: minmax(0, 1fr); } }
 .lab-versions .row.tight { gap: 0.3rem 1rem; flex-wrap: wrap; }
 .lab-one .row input { flex: 1; margin: 0; }
 @media (max-width: 900px) { .pilot-now, .inspected, .changed { grid-template-columns: minmax(0, 1fr); } .pilot-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lab-versions, .lab-versions.v2 { grid-template-columns: minmax(0, 1fr); } }

@@ -78,7 +78,7 @@ test('Nothing of it begins by itself. One scene is filmed, and they choose betwe
   const asks = async () => (await pilot()).jobs.find((j) => j.id === job).asks;
   const first = await asks();
   assert.deepEqual([first.step, first.n, first.name, first.again], ['film-ok', 1, 'Standing there', true]);
-  assert.match(first.text, /^Scene 1 is filmed\. .* Which one do you want in your film\?$/);
+  assert.match(first.text, /^Scene 1 is filmed\. .* Take the one you like better\.$/);
   assert.ok(first.drawn.endsWith(`/${drawn}`) && first.film.endsWith(`/${filmOf(project(), scene(1)).file}`));
   assert.deepEqual([first.given.map((g) => g.name), first.rows.map((r) => r.id)], [['Red can'], ['alike']], 'the cart is a 3D file, so there is no picture of it to compare with');
   assert.deepEqual([currentClip(project(), scene(1)).file, stateOf(project(), scene(1)).state, await next()], [drawn, 'kept', null], 'as long as they have not chosen, everything stays as it was');

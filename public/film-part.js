@@ -84,16 +84,15 @@ export function askAboutScene(asks, { goesOn, answer }) {
 export function askWhichOne(asks, { answer }) {
   const { n, name, text, film, drawn, given, rows, again, minutes } = asks;
   const one = (title, url, made, pick, says, more) => el('article', {}, [
-    el('div', { class: 'between' }, [el('h4', { textContent: title }), made]), el('video', { src: url, controls: true, playsInline: true, preload: 'auto', ...more }), hint(says), button('Take this one', () => answer({ yes: true, pick }), { class: 'big' }),
+    el('video', { src: url, controls: true, playsInline: true, preload: 'auto', ...more }), el('div', {}, [el('h4', { textContent: title }), made, hint(says), button('Take this one', () => answer({ yes: true, pick }), { class: 'big' })]),
   ]);
-  const both = el('div', { class: 'lab-versions v2 which-one' }, [
+  const both = el('div', { class: 'which-one' }, [
     one('Drawn by the app', drawn, labelOf('composited'), 'drawn', 'The grass and your hands are drawn. Everything is exactly where you put it.', { muted: true }), // both sound the same
     one('Filmed by the video AI', film, el('span', { class: 'made-by generated', textContent: 'The place is generated', title: 'The video AI has filmed the place and your own body. Your files were put onto that by the app, and nothing in them is painted again.' }), 'film', 'The grass and your hands are filmed. Your files are laid over it, and the AI has never seen them.'),
   ]);
   return el('div', {}, [
-    el('h3', { textContent: `Which version of scene ${n} do you want? "${name}"` }), el('p', { textContent: text }), both,
-    el('div', { class: 'row' }, [button('Play both together', () => together(both)), again ? button('Film it once more', () => answer({ yes: false }), { class: 'quiet', title: 'You see the new film here, and choose then.' }) : null].filter(Boolean)),
-    ...(again && minutes ? [hint(`${upper(long(minutes * 60))} for another film. The one of the app stays in any case.`)] : []),
+    el('div', { class: 'between' }, [el('h3', { textContent: `Which version of scene ${n} do you want? "${name}"` }), button('Play both together', () => together(both))]), el('p', { textContent: text }), both,
+    ...(again ? [el('div', { class: 'row' }, [button('Film it once more', () => answer({ yes: false }), { title: 'You see the new film here, and choose then.' }), hint(`${minutes ? `${upper(long(minutes * 60))} for another film. ` : ''}The one of the app stays in any case.`)])] : []),
     ...sceneChecks(rows).map((c) => el('p', { class: c.level === 'warn' ? 'warn' : 'hint', textContent: c.text })),
     hint('What the app can\'t tell: whether hands and grass look right. A video AI smears them easily when the head turns fast, so watch for that.'),
     ...(given.length ? [el('div', { class: 'side-originals' }, given.map((g, i) => el('figure', {}, [el('p', { class: 'side-title', textContent: i ? '' : given.length > 1 ? 'Your originals' : 'Your original' }), el('img', { src: g.url, alt: g.name, loading: 'lazy' }), el('figcaption', {}, [el('strong', { textContent: g.name })])])))] : []),
