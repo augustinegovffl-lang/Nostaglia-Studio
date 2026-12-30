@@ -132,6 +132,14 @@ test('One scene after the other: made, laid next to their pictures and shown to 
   assert.deepEqual([shown.n, shown.name, shown.then, shown.byAi], [1, 'He is there', { n: 2 }, false]);
   assert.match(shown.url, /^\/files\/.*\/media\/clip-.*\.mp4$/);
   assert.deepEqual(shown.given.map((g) => g.name).sort(), ['Red can', 'Wren'], 'the pictures that somebody gave');
+  // Of somebody whom the app has put into a vehicle, or into anything else, they see both of their files, the way they came.
+  const now = getProject(id);
+  const { wren, hill } = Object.fromEntries(Object.values(now.kit).map((a) => [a.from.type === 'place' ? 'hill' : a.from.name.toLowerCase(), a]));
+  saveProject({ ...now, kit: { ...now.kit, [wren.id]: { ...wren, joined: Object.fromEntries(Object.entries({ who: wren, in: hill }).map(([k, a]) => [k, { profile: a.from.id, asset: a.id }])) } } });
+  const { given } = (await pilot()).jobs.find((j) => j.id === job.id).asks;
+  saveProject(now);
+  assert.deepEqual(given.map((g) => g.name).sort(), [hill.from.name, 'Red can', 'Wren'].sort());
+  for (const { url } of given) assert.match(url, /^\/files\/[\w-]+\/shelf\//, 'as it lies in the library');
   assert.deepEqual(shown.rows.filter((r) => r.id === 'alike').map((r) => r.state), ['fine', 'open'], JSON.stringify(shown.rows));
   assert.ok(shown.rows.some((r) => r.text === 'Red can is so plain that the app finds no lines to compare. Look at it yourself.'), 'a red shape without a single line in it');
   assert.ok(!shown.rows.some((r) => r.id === 'joins'), 'nothing comes before the first scene');
