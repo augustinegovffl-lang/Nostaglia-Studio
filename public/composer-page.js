@@ -109,7 +109,8 @@ export function composerPage(box, hooks) {
   }
   function keep(s, composite) {
     const was = s.composite;
-    s.composite = inTime(project(), project().scenes.indexOf(s), composite);
+    // The server works that out in the same way, see server.js.
+    s.composite = looksOf(was) === looksOf(composite) ? composite : inTime(project(), project().scenes.indexOf(s), composite); // another sound changes nothing that is seen
     s.durationSec = composite.seconds;
     alikeEverywhere(was);
     const { you: told } = planNow();
@@ -212,7 +213,8 @@ export function composerPage(box, hooks) {
         if (files === laid) engine.set(plan);
         else { veil.hidden = !!laid; if (!laid) veil.textContent = 'Opening the scene'; await engine.lay(plan); laid = files; }
         if (!playing) { await engine.ready(t); if (!dirty) engine.draw(t); marked(); }
-        if (!dirty) veil.hidden = true; // only now, or somebody looks at a black picture until the first one is drawn
+        if (!dirty && !veil.hidden) { await engine?.drawn(); await shown(); } // or somebody looks at a black picture until the first one is really there
+        if (!dirty) veil.hidden = true;
       } while (dirty);
       if (!playing) keepSmall();
     } catch (err) {
@@ -221,6 +223,8 @@ export function composerPage(box, hooks) {
       veil.textContent = `This scene can't be shown: ${err.message}`;
     }
   }
+  // Until the browser has put on the screen what was drawn. A page that nobody looks at gets no such moment, so it doesn't wait for long.
+  const shown = () => Promise.race([new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }), new Promise((r) => { setTimeout(r, 200); })]);
   // A small picture of it for the list of scenes. Taken in the same moment as it is drawn, because the browser forgets it right after.
   let smallWait = null;
   function keepSmall() {
@@ -709,7 +713,7 @@ export function composerPage(box, hooks) {
     return {
       size: () => [
         slider('How tall it is', x.tall, [0.05, x.tall > 3 ? 12 : 3.5, 0.01], (v, hold) => editThing((y) => { y.tall = v; for (const k of y.keys) delete k.tall; }, hold), { as: (v) => `${two(v)} m, ${feet(v)}${a.from?.type === 'vehicle' && !model ? `, and ${two(widthOf(a, v))} m long` : ''}` }),
-        el('p', { class: 'hint', textContent: 'Or drag the corner of its frame in the picture. Its size stays the same wherever it stands: further away it looks smaller by itself.' }),
+        el('p', { class: 'hint', textContent: 'Or drag the round dot at the top of its frame in the picture. Its size stays the same wherever it stands: further away it looks smaller by itself.' }),
       ],
       spot: () => (moved ? [moved] : [
         slider('To the left or right', now.side, [-wide, wide, 0.01], (v, hold) => editThing((y, s) => put(y, { side: v, far: now.far }, s), hold), { as: (v) => (Math.abs(v) < 0.02 ? 'Straight ahead' : `${two(Math.abs(v))} m ${v > 0 ? 'right' : 'left'}`) }),

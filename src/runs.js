@@ -21,6 +21,7 @@ import { withItsFilm } from './composite/follow.js';
 import { soundAround } from './around.js';
 import { layScenes, putUnder, soundKey } from './composite/sound.js';
 import { giveNotes } from './composite/how-said.js';
+import { beginAgain } from './composite/begins.js';
 import { giveTime } from './composite/words.js';
 import { soundOfScene } from './animate/index.js';
 import { addVersion, clipEnds, couldSpeakBetter, currentClip, currentPicture, currentSpeech, currentStar, dropUnusedMedia, filmKey, hasWords, isStill, keyOfPicture, mediaDir, mediaOf, needsSpeech, setSpeech, setStar, shotBefore, speechKey, speechPlan, spokenLine, stageSeconds, starNeeded } from './media.js';
@@ -2220,14 +2221,16 @@ async function composeScene(run, sceneId) {
   const target = path.join(mediaDir(run.projectId), file);
   run.workingOn = { sceneId, what: 'clip' };
   await alongItsFilm(run, sceneId);
+  // Where only the sound has changed, the pictures of the clip before are taken as they are. Not when somebody wants the hands that the app draws better now.
+  const drawnAs = (p, s) => { const key = drawnKey(p, s); return p.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && !(run.anew && hasOldBody(s, v)) && fs.existsSync(path.join(mediaDir(p.id), v.file))); };
+  change(run, (p) => { const s = p.scenes.find((x) => x.id === sceneId); if (s && !drawnAs(p, s)) beginAgain(p, s); });
   const project = store.getProject(run.projectId);
   const scene = structuredClone(project.scenes[position(project, sceneId)]);
   run.step = project.scenes.length > 1 ? `Drawing scene ${position(project, sceneId) + 1} of ${project.scenes.length}` : 'Drawing your scene';
   const started = Date.now();
   let facts = null;
-  // Where only the sound has changed, the pictures of the clip before are taken as they are. Not when somebody wants the hands that the app draws better now.
   const key = drawnKey(project, scene);
-  const same = project.media?.[sceneId]?.clips.findLast((v) => v.drawn === key && !(run.anew && hasOldBody(scene, v)) && fs.existsSync(path.join(mediaDir(project.id), v.file)));
+  const same = drawnAs(project, scene);
   const { seconds } = same ? { seconds: secondsOf(scene) } : await drawScene(project, scene, target, { check: check(run), onProgress: (part) => { run.part = part; }, measured: (found) => { facts = found; } });
   run.part = 0;
   if (!same) remember('composite', (Date.now() - started) / 1000 / seconds);

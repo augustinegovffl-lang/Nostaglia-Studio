@@ -6,10 +6,10 @@ import { facingAt } from './moves.js';
 import { cleanScene, planOf } from './plan.js';
 import { endsOf, isYou, whereOf } from './you.js';
 
-// video: { id, kit }. from: the scene before, as it stands in the video. Gives the next one, in which nothing happens yet.
-export function onwardFrom(video, from) {
+// video: { id, kit }. from: the scene before, as it stands in the video. how: see planOf. Gives the next one, in which nothing happens yet.
+export function onwardFrom(video, from, how) {
   const c = structuredClone(from);
-  const plan = planOf(video, cleanScene(c));
+  const plan = planOf(video, cleanScene(c), how);
   const ends = isYou(plan) ? endsOf(plan) : null;
   if (ends) c.things = c.things.map((t) => {
     const { keys, to, from: begins, eyes, acts, engine } = plan.things.find((x) => x.id === t.id) ?? t;

@@ -7,9 +7,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanScene } from '../../public/composite/plan.js';
-import { nextBegins } from '../../public/composite/stories.js';
 import { note } from '../autopilot/db.js';
 import { showsAnother, theFilm } from '../autopilot/directed.js';
+import { comesAfter } from '../composite/begins.js';
 import { checkVersion } from '../inspect/scene.js';
 import { currentClip, currentSpeech } from '../media.js';
 import { stateOf } from '../review.js';
@@ -30,15 +30,14 @@ export function whyNotScene(project, id) {
   return clip.along ? 'You took the film of the video AI for this scene. The versions are drawn by the app, so more than one thing would be different.' : null;
 }
 // The film with nothing but this scene in it. Its direction stays away, because that is about the whole film. So do words that no voice has said yet: the scene
-// was made without them, and a voice that steps in would be a second difference. until: the second of the film at which the scene after it begins, when that one
-// goes on from here, see changeDoes() in variables.js.
+// was made without them, and a voice that steps in would be a second difference. comes: where the scene after it has to be met, when that one goes on from here.
 export function oneScene(project, id) {
   const { direction, along, ...film } = project;
   const i = film.scenes.findIndex((s) => s.id === id);
   const scene = structuredClone(film.scenes[i]);
   if (scene.narration?.trim() && !currentSpeech(project, scene)) scene.narration = '';
-  const until = nextBegins(project, i);
-  return { ...film, scenes: [scene], exports: [], ...(until && { until }) };
+  const comes = comesAfter(project, i);
+  return { ...film, scenes: [scene], exports: [], ...(comes && { comes }) };
 }
 
 // For the page: { id, title, scenes: [{ scene, n, name, why }], at }, or null as long as there is no film. at: the scene to begin with, which is the one that
