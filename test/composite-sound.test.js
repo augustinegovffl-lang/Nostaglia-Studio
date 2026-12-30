@@ -65,10 +65,10 @@ test('what drives away over the top of a hill gets duller at once, and quieter a
   assert.equal(drives(seen).to, 5, 'as before, it ends where it is out of sight');
   assert.ok(drives(seen).way.every((x) => x.behind === undefined));
   const engine = drives(over);
-  assert.equal(engine.to, 9.5);
+  assert.equal(engine.to, 8.4, 'the empty place is seen for longer than that');
   const near = (t) => engine.way.reduce((a, b) => (Math.abs(b.at + engine.from - t) < Math.abs(a.at + engine.from - t) ? b : a));
   assert.ok(!near(4.4).behind && near(6).behind === 1, 'the hill comes in between within a second');
-  assert.ok(near(5).much > near(6.5).much && near(6.5).much > near(8).much && near(8).much > near(9).much && near(9.5).much < 0.01);
+  assert.ok(near(5).much > near(6).much && near(6).much > near(7).much && near(7).much > near(8).much && near(8.4).much < 0.01);
   assert.ok(near(8).metres > near(5).metres + 6, 'it drives on behind the hill');
   const steps = engine.way.slice(1).map((x, i) => (x.at + engine.from < 4 ? 0 : Math.abs(x.much - engine.way[i].much)));
   assert.ok(Math.max(...steps) < 0.06, 'nothing in it jumps');
