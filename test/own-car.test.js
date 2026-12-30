@@ -230,8 +230,8 @@ test('the next scene goes on in the car, or beside it', () => {
   for (const scene of [sceneOf(STORY), sceneOf([{ what: 'look', to: 't1' }]), sceneOf([{ what: 'look', to: 't2' }], { side: 'left' })]) {
     const [was, is] = [scene, onwardFrom(video, scene)].map((c) => planOf(video, c));
     const [e, f] = [eyesOf(was, was.seconds), eyesOf(is, 0)];
-    for (const k of ['x', 'y', 'z']) near(e[k], f[k], 0.012, k);
-    for (const k of ['yaw', 'pitch', 'roll']) near(e[k], f[k], 0.8, k);
+    for (const k of ['x', 'y', 'z']) near(e[k], f[k], 0.001, k);
+    for (const k of ['yaw', 'pitch', 'roll']) near(e[k], f[k], 0.05, k);
   }
   assert.equal(onwardFrom(video, { ...sceneOf(STORY), fade: { out: 2 } }).fade, undefined, 'and it does not get dark again');
 });
