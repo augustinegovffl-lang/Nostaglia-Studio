@@ -73,8 +73,10 @@ export const movedItself = (closer) => !!closer?.length && (Math.max(...closer) 
 // Whether the camera of a filmed clip ran somewhere else than planned: { what: 'closer' or 'further', times }, or null. closer: how much
 // larger everything becomes from the beginning on, six times a second, see scripts/smooth_clip.py. Cameras that stand still measured between
 // 1 and 1.05. Whoever walks along with somebody comes closer to what is behind them, so there nothing is said.
-export function ranAway(closer, { camera }, firstPerson) {
-  if (!closer?.length || camera === 'follow') return null;
+// Somebody who comes up to the viewer grows as well, and the camera has not moved.
+const COMES_UP = /\b(?:up to|towards?|closer to|right (?:up )?to|into|straight at) (?:me|us|my face|the (?:camera|viewer|lens))\b/i;
+export function ranAway(closer, { camera, action = '', end = '' }, firstPerson) {
+  if (!closer?.length || camera === 'follow' || COMES_UP.test(`${action} ${end}`)) return null;
   const [near, far] = [Math.max(...closer), Math.min(...closer)];
   if (near > (firstPerson && camera === 'push in' ? 1.8 : 1.35)) return { what: 'closer', times: near };
   return far < 0.74 ? { what: 'further', times: 1 / far } : null;

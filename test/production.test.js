@@ -1043,6 +1043,8 @@ test('coming a little closer is left to the edit, and a camera that runs away is
   assert.equal(ranAway([1, 1.3, 1.6], { camera: 'still' }, true).what, 'closer');
   assert.equal(ranAway([1, 0.8, 0.6], { camera: 'pull back' }).what, 'further');
   assert.equal(ranAway(undefined, { camera: 'still' }), null, 'a clip that nobody measured');
+  assert.equal(ranAway([1, 1.5, 2], { camera: 'still', action: 'Grandpa walks up to me and holds out the key.' }, true), null, 'somebody who comes closer grows');
+  assert.equal(ranAway([1, 1.5, 2], { camera: 'still', action: 'Otto walks towards the hill.' }).what, 'closer');
 });
 
 test('one movement a scene, only in words that say what does happen', () => {
