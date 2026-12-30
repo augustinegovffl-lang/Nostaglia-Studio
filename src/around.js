@@ -22,7 +22,7 @@ const softly = (x, hz) => { let v = 0; return x.map((s, i) => (v += (s - v) * (1
 // Where something is at every moment, once every STEP samples, without a jump.
 function places(path, n) {
   const list = path.length ? path : [{}];
-  const all = list.map(({ at = 0, metres = 1, angle = 0, high = EARS - 0.1 }) => ({ at, metres: Math.max(0.3, metres), angle, high }));
+  const all = list.map(({ at = 0, metres = 1, angle = 0, high = EARS - 0.1, behind = 0 }) => ({ at, metres: Math.max(0.3, metres), angle, high, behind }));
   return Array.from({ length: Math.ceil(n / STEP) + 2 }, (_, k) => {
     const t = (k * STEP) / RATE;
     const next = all.findIndex((p) => p.at > t);
@@ -33,13 +33,14 @@ function places(path, n) {
     const e = w * w * (3 - 2 * w);
     // The short way round, also from 170 degrees on the right to 170 on the left.
     const turn = ((((b.angle - a.angle) % 360) + 540) % 360) - 180;
-    return { metres: a.metres + (b.metres - a.metres) * e, angle: a.angle + turn * e, high: a.high + (b.high - a.high) * e };
+    return { metres: a.metres + (b.metres - a.metres) * e, angle: a.angle + turn * e, high: a.high + (b.high - a.high) * e, behind: a.behind + (b.behind - a.behind) * e };
   });
 }
 
 // x: one channel, RATE samples a second. Gives both sides, "tail" seconds longer.
-//   path    where it is, seen by the viewer: [{ at, metres, angle, high }], at which second of the sound, how far away, at which angle
-//           (0 straight ahead, 90 on the right, -90 on the left, 180 behind), and how high above the ground. In between it moves evenly.
+//   path    where it is, seen by the viewer: [{ at, metres, angle, high, behind }], at which second of the sound, how far away, at which angle
+//           (0 straight ahead, 90 on the right, -90 on the left, 180 behind), how high above the ground, and how much a hill lies in the way, from 0
+//           to 1. In between it moves evenly.
 //   me      the voice of the viewer: right at the ears, but not as close and sharp as into a microphone. It needs no path.
 //   inside  in a room or a hall, and not outdoors
 export function around(x, { path = [], me = false, inside = false, tail = 0.5 } = {}) {
@@ -50,7 +51,8 @@ export function around(x, { path = [], me = false, inside = false, tail = 0.5 } 
   const now = (i, of) => { const k = Math.floor(i / STEP); const w = (i % STEP) / STEP; return where[k][of] * (1 - w) + where[k + 1][of] * w; };
 
   // The way there: quieter, but less so than outside, or nobody would hear a word from ten steps away. And duller.
-  const direct = softly(dry, (i) => 18000 / (1 + Math.max(0, now(i, 'metres') - 1) / 5)).map((v, i) => v * Math.max(1, now(i, 'metres')) ** -0.6);
+  // Over the top of a hill comes mostly what is low.
+  const direct = softly(dry, (i) => (18000 / (1 + Math.max(0, now(i, 'metres') - 1) / 5)) * (1 - 0.86 * now(i, 'behind'))).map((v, i) => v * Math.max(1, now(i, 'metres')) ** -0.6);
   // What the ground gives back comes a little later. Grass and earth swallow what is high.
   const low = softly(direct, () => 2200);
   const ground = low.map((_, i) => {

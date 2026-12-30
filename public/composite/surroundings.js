@@ -161,6 +161,13 @@ const seenAs = ([r, g, b]) => {
   const [l, m, s] = [0.4122 * r + 0.5363 * g + 0.0515 * b, 0.2119 * r + 0.6807 * g + 0.1074 * b, 0.0883 * r + 0.2817 * g + 0.63 * b].map((v) => Math.cbrt(Math.max(0, v)));
   return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
 };
+// How green the middle between two kinds of ground is, and how much greener the second one is. A little light is added to both: in the dark, colours don't
+// say much. The shader does the same.
+export function kindsAre(colours) {
+  if (!colours) return [0, 0];
+  const [a, b] = colours.map(([r, g]) => Math.log((g + 0.0015) / (r + 0.0015)));
+  return [(a + b) / 2, (b - a) * 0.6];
+}
 // Often there are two kinds of ground, such as a path and the grass beside it. Gives how much of the second one there is at every point (share) and the
 // colours of both, or null when it is all the same.
 export function kindsOf(ground, at) {
@@ -184,7 +191,8 @@ export function kindsOf(ground, at) {
     if (!sums[0][3] || !sums[1][3]) return null;
     [a, b] = sums.map((s) => s.slice(0, 3).map((v) => v / s[3]));
   }
-  if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.03) return null;
+  // In the dark all colours lie closer together.
+  if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < Math.min(0.03, (0.1 * (a[0] + b[0])) / 0.9)) return null;
   // Where one ends and the other begins, both are mixed half and half: of each as much as where there is hardly anything of the other in it.
   const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const which = (p, n) => ((p[n] - a[0]) * dx + (p[n + 1] - a[1]) * dy + (p[n + 2] - a[2]) * dz) / (dx * dx + dy * dy + dz * dz); // 0 is the first one, 1 the second
@@ -279,12 +287,21 @@ export function pieceOf(near, at, share, reach, colours = null) {
   const all = new Float32Array(n * n * 3);
   const c = [0, 0, 0];
   for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) { look(spot.side + ((i + 0.5) / n) * spot.size, spot.far + ((j + 0.5) / n) * spot.size, c); all.set(c, (j * n + i) * 3); }
+  // One point of the picture covers more of the ground away from the viewer than across. Between both.
+  const far = spot.far + spot.size / 2;
+  const across = (far * at.wide * at.crop[2]) / near.whole[0];
+  const grains = Math.max(spot.size / n, Math.sqrt(across * ((far * far * at.tall * at.crop[3]) / at.eye / near.whole[1])));
+  return { data: differences(all, n, spot.size, reach), points: n, metres: spot.size, grains, spot };
+}
+// How much brighter or darker every point of a square piece is than what is around it. all: its colours, three numbers a point, n points at each side, size
+// metres large. They are changed. reach: how many metres count as around it.
+export function differences(all, n, size, reach) {
   // The colours around: a coarse copy of it, made smooth.
   const m = 32;
   let coarse = new Float32Array(m * m * 3);
   const w = n / m;
   for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) for (let k = 0; k < 3; k += 1) coarse[(Math.floor(j / w) * m + Math.floor(i / w)) * 3 + k] += all[(j * n + i) * 3 + k] / (w * w);
-  const s = clamp((reach / spot.size) * m, 1.5, m / 5);
+  const s = clamp((reach / size) * m, 1.5, m / 5);
   const wide = Math.ceil(s * 2.2);
   for (const [dx, dy] of [[1, 0], [0, 1]]) {
     const to = new Float32Array(coarse.length);
@@ -314,11 +331,7 @@ export function pieceOf(near, at, share, reach, colours = null) {
     }
   }
   for (let i = 0; i < n * n; i += 1) for (let k = 0; k < 3; k += 1) all[i * 3 + k] -= mean[k];
-  // One point of the picture covers more of the ground away from the viewer than across. Between both.
-  const far = spot.far + spot.size / 2;
-  const across = (far * at.wide * at.crop[2]) / near.whole[0];
-  const grains = Math.max(spot.size / n, Math.sqrt(across * ((far * far * at.tall * at.crop[3]) / at.eye / near.whole[1])));
-  return { data: all, metres: spot.size, grains, spot };
+  return all;
 }
 
 // ---------- To the sides and behind ----------
@@ -540,7 +553,7 @@ export function surroundings(small, near, at) {
   const lookUp = (list) => (u, v) => list[clamp(Math.floor(v * height), 0, height - 1) * width + clamp(Math.floor(u * width), 0, width - 1)];
   const pieces = near ? (share ? [0, 1].map((k) => pieceOf(near, at, ((g) => (u, v) => (k ? g(u, v) : 1 - g(u, v)))(lookUp(share)), reach, k ? [...colours].reverse() : colours)) : [pieceOf(near, at, () => 1, reach)]) : [];
   const columns = columnsOf(small, tones, at);
-  return { tones, ground, share, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns), lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
+  return { tones, ground, share, colours, reach, pieces, patches: patchesIn(ground, at), way: wayAround(at, columns), lines: columns.map((c) => c.lines), calm: calmOf(small, at, columns) };
 }
 
 // ---------- The shader ----------
@@ -562,6 +575,8 @@ export const AROUND_FRAGMENT = `
   uniform vec3 from, rayX, rayY; // where the viewer is, and how the ray changes from one point of the screen to the next
   uniform float soft, patches; // how gently the picture ends at its lower edge, as a share of the way to it, and how uneven the ground is
   uniform vec2 grains; // how many metres one point of each piece really covers
+  uniform float above; // 1 when they were painted by somebody who looked down at the ground, see above.js
+  uniform vec2 kinds; // how green the ground is in the middle between both pieces, and how much greener the second one, see kindsAre
   uniform float reach; // how far away the ground is where the picture ends at the top, when that is still below the horizon
   uniform float even; // for whoever paints the place anew from here, see nearer.js: only what is large is left of the ground
   varying vec3 ray;
@@ -733,6 +748,13 @@ export const AROUND_FRAGMENT = `
     s.two = spotAt(s.a.z, s.a.w, r, u, gx, gy, s.hills, outside, s.own.y, s.twoX, s.twoY);
     return s;
   }
+  // The colours of the ground without its blades and stones: what is narrower than two hands is gone. r: how far away it is.
+  vec3 calmed(vec2 uv, float r) {
+    vec2 size = vec2(textureSize(place, 0));
+    float n = max(0., log2(.2 * crop.z * size.x / (r * lens.x)));
+    vec2 d = .75 * exp2(n) / size;
+    return toLight((2. * textureLod(place, uv, n).rgb + textureLod(place, uv + d, n).rgb + textureLod(place, uv - d, n).rgb + textureLod(place, uv + vec2(d.x, -d.y), n).rgb + textureLod(place, uv - vec2(d.x, -d.y), n).rgb) / 6.);
+  }
   vec3 ground(Seen s, vec3 one, vec3 two, vec2 g, vec2 gx, vec2 gy) {
     float begin = piece.w, r = max(1e-3, length(g)), ahead_ = clamp(s.ahead, begin * 1.001, reach), way_ = s.much.x > .5 ? s.a.z : s.a.x;
     vec2 u = g / r, w = vec2(u.y, -u.x);
@@ -748,6 +770,16 @@ export const AROUND_FRAGMENT = `
     vec2 had = s.ahead * lens.y / points * vec2(r / lens.w, 1.);
     vec2 has = vec2(length(vec2(dot(gx, u), dot(gy, u))), length(vec2(dot(gx, w), dot(gy, w))));
     float need = max(smoothstep(0., .1, s.bare), smoothstep(1.05, 1.9, max(had.x / has.x, had.y / has.y)));
+    // The ground was seen flat, so blades that stood upright lie on it. Seen from close by they would be streaks, several times as long as they were painted. So
+    // only the colour of the ground stays there, and the blades come from the piece.
+    float flat_ = above * (1. - s.bare) * smoothstep(2., 3.4, (had.x * has.y) / (had.y * has.x));
+    if (flat_ > 0.) {
+      vec3 low = calmed(s.one, r);
+      if (s.beyond > 0.) low = joined(low, calmed(s.two, r), s.a, s.own, s.w, s.much.y, s.up, s.share, s.land, 1.);
+      if (kinds.y != 0.) second = mix(second, clamp((log((low.g + .0015) / (low.r + .0015)) - kinds.x) / kinds.y + .5, 0., 1.), flat_);
+      c = mix(c, low, flat_); need = max(need, flat_);
+      had = mix(had, max(had, vec2(.2 * r / lens.w, .2)), flat_);
+    }
     // Whoever paints the place anew gets soft tufts in their real size instead, and makes grass or earth out of them.
     if (even > 0.) return c * exp(.5 * cloudy(g * 1.7) + .4 * cloudy(g.yx * 5.3 + 3.1) + .3 * cloudy(g * .45 + 7.7));
     if (need <= 0. || piece.z < .5) return c;

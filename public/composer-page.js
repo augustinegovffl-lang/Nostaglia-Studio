@@ -947,6 +947,7 @@ export function composerPage(box, hooks) {
           slider('Go closer into the picture', s.background.zoom ?? 1, [1, 3, 0.01], (v, hold) => edit((d) => { d.background.zoom = v; }, hold), { as: pace }),
           slider('Move it to the side', s.background.x ?? 0.5, [0, 1, 0.01], (v, hold) => edit((d) => { d.background.x = v; }, hold), { as: percent }),
           slider('Move it up or down', s.background.y ?? 0.5, [0, 1, 0.01], (v, hold) => edit((d) => { d.background.y = v; }, hold), { as: percent }),
+          back.made ? null : slider('Wind in the grass', s.background.wind ?? 0, [0, 1, 0.05], (v, hold) => edit((d) => { d.background.wind = v || undefined; }, hold), { as: (v) => (v ? `${percent(v)}, while it plays` : 'Everything stands still') }),
         ].filter(Boolean) : []),
         ...(back?.made ? [
           slider('It starts at', s.background.from ?? 0, [0, Math.max(0.1, back.seconds - 0.1), 0.05], (v, hold) => edit((d) => { d.background.from = v || undefined; }, hold), { as: seconds }),

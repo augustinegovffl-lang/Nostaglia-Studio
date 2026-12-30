@@ -6,7 +6,7 @@
 // takes a step, the ground near the feet passes faster than the hills. Everything works in real amounts of light, and a picture that nothing is
 // put into comes out exactly as it went in.
 import * as THREE from 'three';
-import { AROUND_FRAGMENT, AROUND_VERTEX, coveredBy, PIECE, smaller, surroundings, TURNS } from './surroundings.js';
+import { AROUND_FRAGMENT, AROUND_VERTEX, coveredBy, kindsAre, smaller, surroundings, TURNS } from './surroundings.js';
 import { EYES, eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
 import { levelAt } from './along.js';
 import { figuresIn } from './figures.js';
@@ -15,7 +15,8 @@ import { jointsWithin } from './joints.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
-import { ACROSS as LEAVES, BLOWN, horizonOf, leavesOf } from './wind.js';
+import { squareFor, squareOf, STEEP } from './above.js';
+import { ACROSS as LEAVES, BLOWN, horizonOf, kindsIn, leavesOf } from './wind.js';
 import { carAt, eyesOf, goesAlong, gripOf, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, turnsAlong, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
@@ -278,32 +279,48 @@ function nearerNumbers() {
   const each = (one) => ({ value: Array.from({ length: MOST_NEARER }, one) });
   return { nearer: { value: none, none }, many: { value: 0 }, nearTurn: each(() => new THREE.Matrix3()), nearSpot: each(() => V3()), nearLens: each(() => V2(1, 1)) };
 }
+const REACH = 0.15; // metres: what is wider than this in a square of the ground is a part of its colour, not of its blades and stones
+// The colour of a list with three numbers for each point, from one of them on.
+const meanOf = (data, from) => { const sum = [0, 0, 0]; for (let i = from * 3; i < data.length; i += 1) sum[i % 3] += data[i]; return sum; };
 // How strong the wind is. In front of a film the grass already moves by itself.
 const windOf = ({ background }) => (background.kind === 'picture' ? background.wind ?? 0 : 0);
-// How much the wind moves each point of a picture, see wind.js. line: where its horizon lies, in parts of its height.
-function leavesIn(picture, line) {
+// A copy of a picture that is large enough to tell grass from earth.
+function littleOf(picture) {
   const w = Math.min(LEAVES, picture.width);
   const h = Math.max(2, Math.round((w * picture.height) / picture.width));
   const pen = canvasOf(w, h).getContext('2d', { willReadFrequently: true });
   pen.imageSmoothingQuality = 'high';
   pen.drawImage(picture, 0, 0, w, h);
-  return { data: leavesOf(pen.getImageData(0, 0, w, h), line * h), width: w, height: h };
+  return pen.getImageData(0, 0, w, h);
 }
-// All of these pictures in one, each as large as the first. What the wind moves in them is in the fourth byte, which they don't need themselves.
-function stackOf(pictures, list) {
+// How much the wind moves each point of a picture, see wind.js. line: where its horizon lies, in parts of its height.
+function leavesIn(picture, line, kinds) {
+  const little = littleOf(picture);
+  return { data: leavesOf(little, line * little.height, kinds), width: little.width, height: little.height };
+}
+// All of these pictures in one, each as large as the first. What the wind moves in them is in the fourth byte, which they don't need themselves. squares: the
+// ground from above that is cut out of those that look down, see above.js.
+function stackOf(pictures, list, eye, kinds) {
   const { width, height } = pictures[0];
   const data = new Uint8Array(width * height * 4 * pictures.length);
+  const squares = [];
   pictures.forEach((picture, i) => {
     const pen = canvasOf(width, height).getContext('2d', { willReadFrequently: true });
     pen.imageSmoothingQuality = 'high';
     pen.drawImage(picture, 0, 0, width, height);
     const bytes = pen.getImageData(0, 0, width, height).data;
-    const leaves = leavesIn(picture, horizonOf(list[i]));
+    const leaves = leavesIn(picture, horizonOf(list[i]), kinds);
     for (let y = 0, k = 3; y < height; y += 1) { const row = Math.floor((y * leaves.height) / height) * leaves.width; for (let x = 0; x < width; x += 1, k += 4) bytes[k] = leaves.data[row + Math.floor((x * leaves.width) / width)]; }
     data.set(bytes, i * width * height * 4);
+    if ((list[i].pitch ?? 0) <= STEEP) {
+      const whole = canvasOf(picture.width, picture.height).getContext('2d', { willReadFrequently: true });
+      whole.drawImage(picture, 0, 0);
+      const seen = whole.getImageData(0, 0, picture.width, picture.height);
+      for (const grass of [true, false]) squares.push(squareOf(seen, { ...list[i], width: picture.width, height: picture.height }, eye, leaves, grass, REACH));
+    }
     picture.close?.();
   });
-  return Object.assign(new THREE.DataArrayTexture(data, width, height, pictures.length), { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true });
+  return { squares, stack: Object.assign(new THREE.DataArrayTexture(data, width, height, pictures.length), { minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true }) };
 }
 // A part of a picture on a canvas of its own, not larger than the graphics chip can take.
 function cutOut(image, [x, y, w, h], most) {
@@ -365,9 +382,9 @@ export async function createComposition(canvas, { width, height, clear = false }
   const shared = { base: { value: base }, place: { value: null }, crop: { value: V4(0, 0, 1, 1) }, screen: { value: V2() }, fine: { value: 0 }, leaf: { value: nothing }, wind: { value: V2() }, windLens: { value: V4() } };
 
   // The place itself, wherever one looks: see surroundings.js.
-  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
+  const own = { tone: { value: nothing }, soil: { value: nothing }, way: { value: nothing }, lines: { value: nothing }, calm: { value: nothing }, pieceA: { value: nothing }, pieceB: { value: nothing }, above: { value: 0 }, kinds: { value: V2() }, points: { value: height }, lens: shared.windLens, edge: { value: V4() }, piece: { value: V4(0, 0, 0, 1) }, soft: { value: 0 }, patches: { value: 0 }, reach: { value: 1e4 }, even: { value: 0 }, grains: { value: V2() }, from: { value: V3() }, ahead: { value: V3() }, across: { value: V3() }, upward: { value: V3() }, rayX: { value: V3() }, rayY: { value: V3() }, leaf: shared.leaf, wind: shared.wind, windLens: shared.windLens, ...nearerNumbers() };
   const around = { mesh: null, key: null, laid: [] };
-  let nearer = { key: '[]', stack: null }; // the same place from other spots, see nearer.js
+  let nearer = { key: '[]', stack: null, squares: [] }; // the same place from other spots, see nearer.js and above.js
   const flat = new THREE.PlaneGeometry(1, 1);
   flat.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
   flat.setIndex([0, 2, 1, 1, 2, 3]);
@@ -437,12 +454,14 @@ export async function createComposition(canvas, { width, height, clear = false }
     shared.fine.value = Math.max(0, Math.log2((shared.crop.value.z * back.picture.width) / width));
   }
   // The other pictures of the place. All of them are one texture, so that they need the room of only one on the graphics chip.
-  async function layNearer(list) {
-    const key = JSON.stringify(list.map((n) => n.url));
+  async function layNearer(list, { eye, horizon }) {
+    const key = JSON.stringify([...list.map((n) => [n.url, n.pitch]), ...(list.length ? [eye, horizon, back.key] : [])]);
     if (key !== nearer.key) {
-      const stack = list.length ? stackOf(await Promise.all(list.map((n) => loadPicture(n.url))), list) : null;
+      const first = list.length ? littleOf(back.picture) : null;
+      const kinds = first && kindsIn(first, (shared.crop.value.y + horizon * shared.crop.value.w) * first.height);
+      const { stack, squares } = first ? stackOf(await Promise.all(list.map((n) => loadPicture(n.url))), list, eye, kinds) : { stack: null, squares: [] };
       nearer.stack?.dispose();
-      nearer = { key, stack };
+      nearer = { key, stack, squares };
       own.nearer.value = stack ?? own.nearer.none;
     }
   }
@@ -460,7 +479,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   // somebody has changed the background or where its horizon is.
   function lookAround() {
     const { view } = plan;
-    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect, windOf(plan) > 0]);
+    const key = JSON.stringify([clean.key ?? back.key, shared.crop.value.toArray(), view.eye, view.fov, view.horizon, aspect, windOf(plan) > 0, nearer.key]);
     if (key === around.key) return;
     around.key = key;
     for (const t of around.laid) t.dispose();
@@ -475,7 +494,11 @@ export async function createComposition(canvas, { width, height, clear = false }
     const k = Math.min(1, 2400 / w);
     const lower = () => (k === 1 ? { data: rows(top, h - top), width: w, height: h - top } : smaller((y, many) => rows(top + y, many), w, h - top, Math.round(w * k), Math.max(2, Math.round((h - top) * k))));
     const near = plan.background.kind === 'colour' ? null : { ...lower(), x: 0, y: top * k, whole: [w * k, h * k] };
-    const { tones, ground, share, pieces, patches, way, lines, calm } = surroundings(small, near, at);
+    const { tones, ground, share, colours, pieces: cut, patches, way, lines, calm } = surroundings(small, near, at);
+    // Grass and earth from above, where somebody has painted them, instead of what lies at the lower edge of the picture.
+    const pieces = cut.map((p, k) => squareFor(colours?.[k] ?? meanOf(ground.data, ground.line * ground.width), nearer.squares) ?? p);
+    own.above.value = pieces.some((p) => p && nearer.squares.includes(p)) ? 1 : 0;
+    own.kinds.value.set(...kindsAre(colours));
     const half = (rgb, wide, high, alpha = null, more = {}) => {
       const data = new Uint16Array(wide * high * 4);
       for (let i = 0; i < wide * high; i += 1) { for (let k = 0; k < 3; k += 1) data[i * 4 + k] = THREE.DataUtils.toHalfFloat(rgb[i * 3 + k]); data[i * 4 + 3] = THREE.DataUtils.toHalfFloat(alpha?.[i] ?? 0); }
@@ -489,7 +512,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     own.way.value = Object.assign(new THREE.DataTexture(way, TURNS, 3, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true });
     own.lines.value = half(lines.flat(), lines.length, 1);
     own.calm.value = half(calm.data, calm.width, calm.height);
-    const [a, b] = pieces.map((p) => p && half(p.data, PIECE, PIECE, null, { wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }));
+    const [a, b] = pieces.map((p) => p && half(p.data, p.points, p.points, null, { wrapS: THREE.MirroredRepeatWrapping, wrapT: THREE.MirroredRepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }));
     own.pieceA.value = a ?? nothing;
     own.pieceB.value = b ?? nothing;
     around.laid = [own.tone.value, own.soil.value, own.way.value, own.lines.value, own.calm.value, a, b].filter(Boolean);
@@ -676,7 +699,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   async function lay(next) {
     aspect = next.aspect ?? width / height;
     await layBackground(next.background, next.view);
-    await layNearer(next.background.nearer ?? []);
+    await layNearer(next.background.nearer ?? [], next.view);
     const used = new Set(next.things.map((t) => t.asset));
     for (const id of used) await loadAsset(next.assets[id]);
     for (const [id, had] of loaded) if (!used.has(id)) { drop(had); loaded.delete(id); }

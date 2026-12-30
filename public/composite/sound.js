@@ -8,6 +8,7 @@
 //   steps  on what the viewer walks, one of GROUNDS
 //   hits   [{ id, t, name, who, loud, to }]  recordings that somebody has chosen, at a moment and at somebody. Without who they are right in front
 //          of the viewer. to: when one that goes on and on ends
+// thing.gone: the moment from which on what drives away is out of sight behind the top of a hill
 // thing.sound: false when what drives or has a sound in its own film stays silent, true when its engine also runs while it only stands there
 import { clamp, eyesAt, goingAt, mix, RAD, seenAt, soft, STEP } from './moves.js';
 import { clothesOf, STEPS, underFoot } from './own-sounds.js';
@@ -48,7 +49,7 @@ export const placeFor = (words) => WORDS.find(([what]) => what.test(words ?? '')
 
 // The recordings in groups, to choose one. What stands in none of them comes last.
 export const GROUPS = Object.entries({
-  'Cars and machines': 'starter engine-start engine car-horn car-pass car-alarm car-hit car-handle car-door-open car-door-stop belt-off motorbike tractor bus-stop bus-pass air-brake siren train plane vacuum sewing hammer saw',
+  'Cars and machines': 'starter engine-start engine tyres-dirt car-horn car-pass car-alarm car-hit car-handle car-door-open car-door-stop belt-off motorbike tractor bus-stop bus-pass air-brake siren train plane vacuum sewing hammer saw',
   'Cans, metal and glass': 'can-handle can-touch slosh-1 slosh-2 slosh-3 canister-1 canister-2 pour flap cap-off nozzle-in nozzle-out cap-on metal-smash keys coins clink dishes glass-1 glass-2 glass-3 slide-glass bonk-1 bonk-2 bonk-3',
   'Doors and the house': 'door-open door-slam creak-door creak-wood drawer knock knock-one knock-two knock-three switch lights-on phone clock typewriter typing paper rip-1 rip-2 pencil-1 pencil-2 zipper camera scrape scrub tap drip toilet frying cash-register',
   People: 'sigh sigh-man sigh-woman gasp-man gasp-girl laugh-man laugh-woman laugh-kid kids-laugh kids-woah cough cough-woman breath snore gulp baby scream-1 scream-2 claps applause crowd-cheer crowd-gasp murmur kids-play playground',
@@ -81,15 +82,17 @@ export function stepsOf(camera, seconds) {
 const START = 0.9; // seconds from the engine that is turned on to the wheels that turn
 const RUNS = 0.5; // seconds after which it runs
 const idle = 0.82;
+const TYRES = -1; // dB, beside the engine at 2
+const FADES = 4.5; // seconds in which an engine fades away behind the top of a hill, until only the wind is left
 // When an engine is heard: { from, to, starts }. starts: the moment at which it is turned on, when it stood there before.
 export function engineOf(thing, asset, seconds) {
   if (thing.sound === false) return null;
   // Started in the middle of the scene, see starts and drives in you.js.
-  if (thing.engine !== undefined) return { from: thing.engine + RUNS, to: Math.min(seconds, thing.to ?? seconds), starts: thing.engine };
+  if (thing.engine !== undefined) return { from: thing.engine + RUNS, to: Math.min(seconds, thing.gone + FADES || (thing.to ?? seconds)), starts: thing.engine };
   const drives = asset?.from?.type === 'vehicle' || asset?.figure?.can.roll || !!thing.rolls;
   const legs = thing.keys.slice(1).map((b, i) => ({ a: thing.keys[i], b })).filter(({ a, b }) => Math.hypot(b.side - a.side, b.far - a.far) > 0.3);
   if (thing.sound !== true && !(drives && legs.length)) return null;
-  const [begin, end] = [thing.from ?? 0, Math.min(seconds, thing.to ?? seconds)];
+  const [begin, end] = [thing.from ?? 0, Math.min(seconds, thing.gone + FADES || (thing.to ?? seconds))];
   const go = legs[0]?.a.t ?? null;
   const starts = thing.sound !== true && go !== null && go - begin >= START + 0.2 ? go - START : null;
   return { from: starts === null ? begin : starts + RUNS, to: end, starts };
@@ -153,16 +156,29 @@ export function soundsOf(plan, { words = '' } = {}) {
     if (!engine || engine.to - engine.from < 0.2) continue;
     const every = 0.05;
     const way = [];
+    const rolls = []; // how fast the wheels turn at each of these moments
     let rate = idle;
-    for (let t = engine.from; t <= engine.to + every; t += every) {
-      const { speed } = goingAt(thing, t);
-      const faster = (goingAt(thing, t + 0.15).speed - goingAt(thing, Math.max(0, t - 0.15)).speed) / 0.3;
+    const last = thing.gone === undefined ? 0 : Math.max(...[0.1, 0.4, 0.8, 1.2].map((before) => goingAt(thing, thing.gone - before).speed)); // how fast it was when it was seen last
+    for (let now = engine.from; now <= engine.to + every; now += every) {
+      // thing.gone: from then on it is out of sight behind the top of a hill. It drives on there as fast as it was. The hill keeps what is bright in its
+      // sound at once, and the rest gets quieter and quieter.
+      const late = Math.max(0, now - thing.gone || 0);
+      const t = now - late;
+      const [behind, left] = thing.gone === undefined ? [0, 1] : [soft(clamp((now - thing.gone + 0.4) / 1.2)), Math.cos(clamp(late / FADES) * (Math.PI / 2)) ** 2];
+      const speed = now > thing.gone - 1.2 ? Math.max(last, goingAt(thing, t).speed) : goingAt(thing, t).speed;
+      const faster = now > thing.gone - 1.2 ? 0 : (goingAt(thing, t + 0.15).speed - goingAt(thing, Math.max(0, t - 0.15)).speed) / 0.3;
       // It turns faster the faster it goes, and under load, and it takes a moment for that.
       const wants = speed < 0.05 && Math.abs(faster) < 0.1 ? idle : 0.95 + 0.4 * clamp(speed / 9) + 0.22 * clamp(faster / 3);
       rate += (wants - rate) * (1 - Math.exp(-every / 0.18));
-      way.push({ at: round(t - engine.from), rate: round(rate), much: round(mix(0.6, 1, soft(clamp((rate - idle) / 0.35))) * seenAt(thing, t)), ...Object.fromEntries(Object.entries(heardFrom(plan, thing, t)).map(([k, v]) => [k, round(v, 100)])) });
+      const { metres, ...from } = heardFrom(plan, thing, t);
+      const there = (thing.gone === undefined ? seenAt(thing, t) : 1) * left;
+      rolls.push({ rate: round(0.8 + 0.35 * clamp(speed / 9)), much: round(clamp(speed / 6) ** 0.8 * there * (1 - 0.6 * behind)) });
+      const much = mix(0.6, 1, soft(clamp((rate - idle) / 0.35))) * there * (1 - 0.4 * behind);
+      way.push({ at: round(now - engine.from), rate: round(rate), much: round(much), ...Object.fromEntries(Object.entries({ metres: metres + speed * late, ...from }).map(([k, v]) => [k, round(v, 100)])), ...(behind && { behind: round(behind) }) });
     }
     moving.push({ id: thing.id, name: 'engine', from: round(engine.from), to: round(engine.to), gain: round(2 + db(loud), 10), way });
+    // Its tyres, where the place has a dirt road: nothing as long as it stands, and more and faster the faster it goes.
+    if (plan.background?.road && rolls.some((r) => r.much > 0.05)) moving.push({ id: `${thing.id} tyres`, name: 'tyres-dirt', from: round(engine.from), to: round(engine.to), gain: round(TYRES + db(loud), 10), way: way.map((w, i) => ({ ...w, ...rolls[i] })) });
     if (engine.starts !== null) moving.push({ id: `${thing.id} starts`, name: 'engine-start', once: true, from: round(engine.starts), to: round(Math.min(engine.to, engine.starts + 2.4)), gain: round(-8 + db(loud), 10), way: [{ at: 0, rate: 1, much: 1, ...Object.fromEntries(Object.entries(heardFrom(plan, thing, engine.starts)).map(([k, v]) => [k, round(v, 100)])) }] });
   }
   // What the viewer does with things is heard as well.
