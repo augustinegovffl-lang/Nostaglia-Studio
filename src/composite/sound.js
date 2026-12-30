@@ -23,7 +23,7 @@ export function heardIn(project, scene) {
   const c = cleanScene(scene.composite);
   const back = project.kit?.[c.background.asset];
   const all = known();
-  const sounds = soundsOf(planOf(project, c), { words: wordsOf(back) });
+  const sounds = soundsOf(planOf(project, c), { words: wordsOf(back), talks: !!c.you?.does.some((d) => d.what === 'say' && d.seconds) });
   const goesOn = (h) => all[h.name]?.kind === 'loop';
   return { ...sounds, ...(c.fade && { fade: c.fade }), loops: [...sounds.loops.filter((l) => all[l.name]), ...sounds.hits.filter(goesOn).map(({ name, at, gain, to = c.seconds }) => ({ name, at, to: Math.max(at + 0.3, Math.min(to, c.seconds)), gain, wide: false }))], hits: sounds.hits.filter((h) => all[h.name] && !goesOn(h)), moving: sounds.moving.filter((m) => all[m.name] || m.asset).map((m) => (m.asset ? { ...m, file: project.kit?.[m.asset]?.original[0].file } : m)), ...(sounds.film && { film: { ...sounds.film, file: back?.original[0].file, asset: back?.id } }) };
 }
@@ -42,8 +42,10 @@ export function soundKey(project, scene) {
   return key;
 }
 
+// An old engine never runs quite evenly, so nobody hears that its recording is a short one. t: seconds of the film, so it goes on in the next scene.
+const uneven = (t) => 1 + 0.012 * Math.sin(1.9 * t + 0.7) + 0.008 * Math.sin(4.7 * t);
 // Something that moves through the scene, for both ears. Its engine turns faster and slower along the way.
-async function goesBy({ file, from, to, way, once = false, skip = 0 }) {
+async function goesBy({ name, file, from, to, way, once = false, skip = 0 }) {
   const x = await decode(file);
   const n = Math.round((to - from) * RATE);
   const out = new Float32Array(n);
@@ -58,7 +60,7 @@ async function goesBy({ file, from, to, way, once = false, skip = 0 }) {
     if (once && at >= x.length - 1) break;
     const edge = Math.min(once ? 1 : smooth(t / FADE), smooth((to - from - t) / FADE));
     out[i] = (x[at % x.length] * (1 - (p - at)) + x[(at + 1) % x.length] * (p - at)) * (a.much + (b.much - a.much) * w) * edge;
-    p += a.rate + (b.rate - a.rate) * w;
+    p += (a.rate + (b.rate - a.rate) * w) * (name === 'engine' ? uneven(from + t) : 1);
   }
   return around(out, { path: way });
 }
@@ -92,7 +94,7 @@ export async function layScenes(project, scenes, target, { voice = null, last = 
       const before = l.at === undefined && loops.find((x) => x.name === l.name && x.gain === l.gain && Math.abs(x.to - at) < 1e-6);
       if (before) before.to = to; else loops.push({ ...l, at, to });
     }
-    for (const h of s.hits) hits.push({ ...h, at: begins + h.at });
+    for (const h of s.hits) hits.push({ ...h, at: begins + h.at, ...(h.back && { back: { ...h.back, from: begins + h.back.from, to: begins + h.back.to } }) });
     // An engine that still runs in the next scene is one sound, without a gap where the two meet.
     for (const m of s.moving) {
       const at = begins + m.from;
