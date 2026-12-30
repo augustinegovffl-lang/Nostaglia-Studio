@@ -94,6 +94,9 @@ export function openDrawer() {
   if (mine || door === null) return;
   const [way] = usable();
   if (!way) return;
+  // One that was stopped hard, for example when the Mac ran out of power, has left a lock in its folder. On another network the Mac has another name, and then the
+  // next one would think that somebody else uses the folder on another computer, and close at once.
+  try { fs.rmSync(folder(way.id), { recursive: true, force: true, maxRetries: 3 }); } catch { /* it opens with what is there */ }
   fs.mkdirSync(folder(way.id), { recursive: true });
   const me = mine = { way, key: crypto.randomUUID(), child: null, page: null, hello: null, asked: Date.now(), timer: null, said: '' };
   try {

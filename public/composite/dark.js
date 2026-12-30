@@ -4,11 +4,13 @@
 // Only numbers, so the app and the tests can ask for it too. The engine makes the whole picture brighter by it, and what is white already stays as it is. By
 // day the ground is bright enough, and nothing happens.
 import { clamp, focal, RAD } from './moves.js';
-import { eyesOf, isYou } from './you.js';
+import { eyesOf, isYou, landing } from './you.js';
 
 export const BRIGHTER = 2.4; // so much more light at most: 2.4 is a little more than three times as much, which looks about two thirds brighter
 const SKY = 0.32; // with so much sky in the picture, in parts of its height, the eyes stay used to that
 const TAKES = [0.2, 0.28]; // seconds until most of it is done: down into the dark, and back into the light
+// The same two before clips said where they end, see planOf in plan.js.
+const OLDER = { brighter: 0.9, takes: [0.5, 0.28] };
 const EVERY = 0.1; // seconds from one moment that is worked out to the next
 
 const soft = (k) => { const c = clamp(k); return c * c * (3 - 2 * c); };
@@ -19,9 +21,11 @@ const darkAt = (plan, t) => 1 - soft((plan.view.horizon + focal(plan.view) * Mat
 export const duskOf = (ground) => 1 - soft((ground - 0.02) / 0.06);
 const known = new WeakMap(); // by what the viewer does in the scene
 function workedOut(plan) {
-  const list = [];
+  const [list, takes] = [[], plan.older ? OLDER.takes : TAKES];
   let now = plan.you.used ?? darkAt(plan, 0); // what the scene before ended with
-  for (let t = 0; t <= plan.seconds + EVERY; t += EVERY) { list.push(now); const to = darkAt(plan, t + EVERY / 2); now += (to - now) * (1 - Math.exp(-EVERY / TAKES[to > now ? 0 : 1])); }
+  // At the middle of each step, or it would always come a step too late. That is how it was before.
+  const mid = plan.older ? 0 : EVERY / 2;
+  for (let t = 0; t <= plan.seconds + EVERY; t += EVERY) { list.push(now); const to = darkAt(plan, t + mid); now += (to - now) * (1 - Math.exp(-EVERY / takes[to > now ? 0 : 1])); }
   return list;
 }
 // How much the eyes of the viewer are used to the dark at a moment, from 0 to 1. A film as background was seen by a camera, and so was a place that is painted.
@@ -29,7 +33,9 @@ export function usedTo(plan, t) {
   if (!isYou(plan) || plan.you.led || plan.seen) return 0;
   if (!known.has(plan.you)) known.set(plan.you, workedOut(plan));
   const list = known.get(plan.you);
-  const x = clamp(t / EVERY, 0, list.length - 1);
-  const i = Math.min(list.length - 2, Math.floor(x));
-  return list[i] + (list[i + 1] - list[i]) * (x - i);
+  const by = (s) => { const x = clamp(s / EVERY, 0, list.length - 1); const i = Math.min(list.length - 2, Math.floor(x)); return list[i] + (list[i + 1] - list[i]) * (x - i); };
+  const { lands } = plan.you; // where the next scene begins, see you.js
+  return lands ? clamp(by(t) + (lands.used - by(plan.seconds)) * landing(plan, t)) : by(t);
 }
+// How much they are used to it in numbers of today, when used is one of then: the same number stood for less light.
+export const usedThen = (used) => ((used ?? 0) * OLDER.brighter) / BRIGHTER;

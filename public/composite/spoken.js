@@ -2,6 +2,7 @@
 // for all scenes at once, and then only one of them is open on the page. Only numbers, no page and no server.
 import { clamp } from './moves.js';
 import { cleanScene, MOST_SECONDS, planOf } from './plan.js';
+import { restsAt } from './stories.js';
 
 const two = (v) => Math.round(v * 100) / 100;
 const WORDS_A_SECOND = 2.6; // how fast somebody says a short sentence calmly
@@ -35,7 +36,7 @@ export const voiceBegins = (project, composite) => { const says = planOf(project
 
 // In the next two, words: what is said in the scene. long: how many seconds a voice takes for it, or as long as there is none about how many it will take.
 // The same scene with just that time for them: what waits for the words begins as soon as they are over, something that runs while they are said runs as long as
-// they last, and the scene ends when everything in it has happened.
+// they last, and the scene ends when everything in it has happened. In a film whose scenes go on from each other the head is at rest by then, too.
 export function timed(project, composite, { words, long }) {
   const s = cleanScene(composite);
   if (s.camera.kind !== 'you' || !s.you?.does.length) return s;
@@ -43,7 +44,8 @@ export function timed(project, composite, { words, long }) {
     if (long) a.seconds = two(long + QUIET); else delete a.seconds;
     if (a.upTo && words?.trim()) a.upTo = firstPart(words);
   }
-  return { ...s, seconds: clamp(Math.ceil(planOf(project, s).you.seconds * 10) / 10, 1, MOST_SECONDS) };
+  const over = project.direction ? restsAt(project, s) : planOf(project, s).you.seconds;
+  return { ...s, seconds: clamp(Math.ceil(over * 10) / 10, 1, MOST_SECONDS) };
 }
 // Whether the words have their time in the scene as it is. Then a scene that is finished stays what it is, and nobody has to make it again and look at it again,
 // only because a voice says them a little faster or slower than expected. Fewer or faster words always have it: afterwards it is quiet for a moment longer.

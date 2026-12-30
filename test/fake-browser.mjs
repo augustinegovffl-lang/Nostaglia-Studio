@@ -10,6 +10,9 @@ const address = new URL(rest.at(-1));
 const key = address.searchParams.get('key');
 fs.appendFileSync(opened, `${how}\n`);
 const nth = fs.readFileSync(opened, 'utf8').split('\n').filter((line) => line === how).length;
+// Like Chrome it doesn't open a folder that is locked by one on another computer.
+const own = rest.find((x) => x.startsWith('--user-data-dir='))?.split('=')[1];
+if (own && fs.readdirSync(own).includes('SingletonLock')) { console.error('The profile appears to be in use by another process on another computer.'); process.exit(21); }
 setInterval(() => {}, 1000); // like a real one it stays open until somebody ends it
 const [what, times = Infinity] = how.split(':');
 const ask = async (path, body, type = 'application/json') => (await fetch(`${address.origin}${path}${path.includes('?') ? '&' : '?'}drawer=${key}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': type }, body })).json();

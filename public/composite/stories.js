@@ -3,9 +3,10 @@
 //
 // The next scene always goes on exactly where the last one ended, with everything that somebody has changed there. Its steps are only a beginning: on the
 // page they can be changed like those of any other scene. Only numbers, no page and no server.
+import { usedTo } from './dark.js';
 import { RAD } from './moves.js';
 import { onwardFrom } from './onward.js';
-import { cleanScene, planOf } from './plan.js';
+import { cleanScene, MOST_SECONDS, planOf } from './plan.js';
 import { endsOf, youOf } from './you.js';
 
 // key: the step without which it isn't this scene. does: its steps, for { who, can, road }: who is met, what is brought to them, and whether the place has a road.
@@ -84,18 +85,24 @@ function turnsFor(plan) {
   while (more < 1 && turns(plan.you.seconds + more) > CALM) more = Math.round((more + 0.05) * 100) / 100;
   return more;
 }
+// The second at which a scene can end: everything in it has happened, and the head is at rest. In a scene that ends sooner the head stops at once instead.
+export function restsAt(project, composite) {
+  const { seconds } = planOf(project, composite).you;
+  return seconds + turnsFor(planOf(project, { ...composite, seconds: Math.min(MOST_SECONDS, seconds + 2) }));
+}
 // ---------- When an earlier scene was changed afterwards ----------
 const apart = (a, b, keys, most) => keys.some((k) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) > most);
+// Whether the viewer stands and looks so much elsewhere that somebody would see a jump, or wind and breath would be at another moment.
+const jumps = (a, b) => apart(a, b, ['side', 'far'], 0.03) || apart(a, b, ['turn', 'yaw', 'pitch'], 1.5) || (a?.since !== undefined && apart(a, b, ['since'], 0.05));
 // Whether scene i still begins where the one before it ends now: true, or false when somebody would see a jump there. At another place it is meant as a cut.
 export function goesOn(project, i) {
   const [before, own] = [project.scenes[i - 1]?.composite, project.scenes[i]?.composite];
   if (!before || !own?.you || own.background?.asset !== before.background?.asset) return true;
   const from = onwardFrom(project, before);
   const [a, b] = [own.you, from.you ?? {}];
-  if (apart(a.start, b.start, ['side', 'far'], 0.03) || apart(a.start, b.start, ['turn', 'yaw', 'pitch'], 1.5)) return false;
+  if (jumps(a.start, b.start)) return false;
   if (['right', 'left'].some((hand) => a.has?.[hand] !== b.has?.[hand]) || !!a.car?.out !== !!b.car?.out) return false;
   if (from.things.some((t) => !own.things.some((x) => x.id === t.id))) return false; // it was put into the scene before, or taken out of this one
-  if (a.start?.since !== undefined && apart(a.start, b.start, ['since'], 0.05)) return false; // wind and breath would be at another moment
   return own.things.every((t) => {
     const was = from.things.find((x) => x.id === t.id);
     return !was || !(apart(t.keys[0], was.keys[0], ['side', 'far', 'above'], 0.03) || apart(t, was, ['slope', 'yaw', 'tip', 'lean'], 1.5) || apart(t, was, ['tall'], 0.01 * was.tall));
@@ -113,23 +120,34 @@ export function goOnAgain(project, i) {
     return { ...was, keys: [start, ...moved], ...Object.fromEntries(Object.entries({ way, turn, play, sway, glides, from: comes, to, acts, eyes }).filter(([, v]) => v !== undefined)) };
   });
   const { does, wait, stay } = own.you;
-  const until = nextBegins(project, i);
-  return cleanScene({
+  return inTime(project, i, {
     ...from, seconds: own.seconds, fade: own.fade, sound: own.sound, camera: own.camera,
-    things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay, until },
+    things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay },
   });
 }
-// The second of the film at which the scene after scene i begins, when that one is there already and goes on from it.
-export function nextBegins(project, i) {
+// Where the scene after scene i begins, when that one is there already and goes on from it, or null: its start, see you.js.
+export function nextStart(project, i) {
   const [own, next] = [project.scenes[i]?.composite, project.scenes[i + 1]?.composite];
-  return own?.you && next?.you && own.background?.asset === next.background?.asset ? next.you.start?.since : undefined;
+  const start = own?.you && next?.you && own.background?.asset === next.background?.asset ? next.you.start : null;
+  return start?.since === undefined ? null : start;
 }
 // Scene i after somebody has changed it: composite, or the way it stands in the video. When it has become longer or shorter, the one after it stays as it is. So
 // wind and breath go a little slower or faster in here, and are at its end where that one begins, see until in you.js. Without this the whole picture would
-// jump there by some points, because the head of somebody who only stands moves a little too.
-export function inTime(project, i, composite = project.scenes[i].composite) {
-  const until = composite?.you && nextBegins(project, i);
-  return until ? cleanScene({ ...composite, you: { ...composite.you, until } }) : composite;
+// jump there by some points, because the head of somebody who only stands moves a little too. For the same reason their eyes get to where that one begins, see
+// lands in you.js: they would be used to the dark more or less than there, and the whole meadow would be brighter or darker at once.
+export const inTime = (project, i, composite = project.scenes[i].composite) => meets(project, composite, nextStart(project, i));
+// next: where the scene after it begins, see nextStart(), or only { since } when that one can still begin wherever this one ends.
+export function meets(project, composite, next) {
+  if (!composite?.you || !next) return composite;
+  const { until, lands, ...you } = composite.you;
+  const timely = cleanScene({ ...composite, you: { ...you, until: next.since } });
+  if (next.yaw === undefined || next.pitch === undefined) return timely;
+  const plan = planOf(project, timely);
+  const { start } = endsOf(plan);
+  if (jumps(start, next)) return timely; // then the page says so, see goesOn(), and they decide
+  const to = { yaw: (next.turn ?? 0) + next.yaw, pitch: next.pitch, used: next.used ?? 0 };
+  const isThere = !apart({ yaw: start.turn + start.yaw, pitch: start.pitch }, to, ['yaw', 'pitch'], 0.005) && !apart({ used: usedTo(plan, plan.seconds) }, to, ['used'], 0.006);
+  return isThere ? timely : cleanScene({ ...timely, you: { ...timely.you, lands: to } });
 }
 
 // Where one steps back to: towards the spot from which the hill with the road was painted, or else straight back to where one came from.
