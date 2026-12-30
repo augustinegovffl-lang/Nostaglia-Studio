@@ -226,7 +226,7 @@ test('the others do their part: an engine starts, it drives off, and eyes stay o
   assert.ok(ned.eyes.keys.at(-1).lid === 0.4);
   const { moving, hits } = soundsOf(plan);
   assert.ok(moving.some((m) => m.name === 'engine') && moving.some((m) => m.name === 'engine-start' && Math.abs(m.from - cart.engine) < 0.01));
-  assert.equal(hits.filter((h) => /^step-dirt/.test(h.name)).length, youOf(plan).steps.length);
+  assert.equal(hits.filter((h) => /^step-/.test(h.name)).length, youOf(plan).steps.length);
 });
 
 test('steps and hands are heard at the moment in which they are seen', () => {
@@ -235,7 +235,7 @@ test('steps and hands are heard at the moment in which they are seen', () => {
   const [hold] = plan.you.holds;
   assert.ok(hits.some((h) => h.name === 'can-handle' && Math.abs(h.at - hold.from) < 0.01));
   assert.ok(hits.some((h) => h.name === 'can-touch' && Math.abs(h.at - hold.to) < 0.5));
-  const steps = hits.filter((h) => /^step-dirt/.test(h.name)).map((h) => h.at);
+  const steps = hits.filter((h) => /^step-/.test(h.name)).map((h) => h.at);
   const walks = plan.you.walks;
   assert.ok(steps.length >= 8 && steps.every((t) => walks.some((w) => t > w.from - 0.01 && t < w.to + 0.6)), 'only while they walk');
   assert.equal(soundsOf({ ...plan, sound: { steps: 'none' } }).hits.filter((h) => /^step/.test(h.name)).length, 0);

@@ -161,7 +161,7 @@ test('the hand has the handle while it is pulled, the lock lets go of the door, 
   const { hits } = soundsOf(plan);
   assert.deepEqual(HEARD.map(([name]) => hits.find((h) => h.name === name)?.near), [true, true, true]);
   for (const [name, when] of HEARD) near(hits.find((h) => h.name === name).at, at + when, 0.002, name);
-  assert.ok(hits.filter((h) => /^step-dirt/.test(h.name)).length >= 2);
+  assert.ok(hits.filter((h) => /^step-/.test(h.name)).length >= 2);
 });
 
 test('a curve starts and ends at rest, and goes through its points without a corner', () => {

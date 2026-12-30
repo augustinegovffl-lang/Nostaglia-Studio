@@ -956,7 +956,7 @@ export function composerPage(box, hooks) {
     const list = (h) => {
       const known = new Set((recordings ?? []).map((r) => r.name));
       const inGroups = new Set(GROUPS.flatMap(([, names]) => names));
-      const more = [...known].filter((n) => !inGroups.has(n) && !/^step-dirt/.test(n));
+      const more = [...known].filter((n) => !inGroups.has(n) && !/^step-|^cloth-/.test(n));
       return el('select', { 'aria-label': 'Which sound', onchange: (e) => { changeHit(h, (x) => { x.name = e.target.value; }); listen(e.target.value); fresh(); } },
         [...GROUPS, ['More', more]].map(([label, names]) => el('optgroup', { label }, names.filter((n) => known.has(n)).map((n) => el('option', { value: n, textContent: named(n), selected: n === h.name })))));
     };

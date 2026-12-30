@@ -819,7 +819,7 @@ export function youOf(plan) {
     const w = stands(t);
     return { at: car.at, size: car.size, mirrored: car.mirrored, open: ride ? ride.open(t) : OPEN, pull: ride ? ride.pull(t) : 0, near: (!!ride && t < ride.until) || Math.hypot(w.x - beside[0], w.z - beside[1]) < CLOSE * car.size };
   };
-  const all = { you: own, walk, body, eyes, where: (id, t) => heldAt(own, id, t, body(t).walk, plan.things), steps: [...(ride?.steps ?? []).map((x) => ({ ...x, t: round(x.t) })), ...walk.landings.map(({ time, right }) => ({ t: round(time), right }))], car: carOf };
+  const all = { you: own, walk, body, eyes, where: (id, t) => heldAt(own, id, t, body(t).walk, plan.things), steps: [...(ride?.steps ?? []).map((x) => ({ ...x, t: round(x.t) })), ...walk.landings.map(({ time, right, x, z }) => ({ t: round(time), right, side: round(x + start[0]), far: round(-z - start[1]) }))], car: carOf };
   known.set(you, all);
   return all;
 }
