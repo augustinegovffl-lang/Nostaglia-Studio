@@ -16,7 +16,7 @@ process.env.NOSTALGIA_SCENES = '180x320x12x1';
 const { createServer } = await import('../server.js');
 const { placesHere, stillAt } = await import('../src/composite/film.js');
 const { tallFor } = await import('../src/composite/meeting.js');
-const { getProject } = await import('../src/storage.js');
+const { getProject, saveProject } = await import('../src/storage.js');
 const { toPicture } = await import('../public/composite/moves.js');
 const { cleanScene, planOf } = await import('../public/composite/plan.js');
 const { choicesOf, firstOf } = await import('../public/library-choices.js');
@@ -249,4 +249,32 @@ test('first a yes to the opening beside the originals, then the movement test, a
   c.things[0].keys[0].far += 1;
   const moved = await ok('PUT', `/api/projects/${film.id}`, { part: true, scenes: [{ id: film.scenes[0].id, composite: c }] });
   assert.deepEqual(moved.steps, { opening: false, movement: 'c', ready: false });
+});
+
+test('the movement test takes the opening that somebody has said yes to, with everything where it stands', async () => {
+  const { approvedOpening, createFromOpening, seenIn } = await import('../src/roadside.js');
+  const { eyesOf, filmWords } = await import('../src/motion-test.js');
+  const { eyesOf: seenFrom } = await import('../public/composite/you.js');
+  const { lookKey } = await import('../src/approval/look.js');
+  const made = await ok('POST', '/api/composites', { title: 'The approved one', meeting: { vehicle: wagon, fuel: can } });
+  const opening = getProject(made.id);
+  assert.notEqual(approvedOpening()?.id, made.id, 'without a yes it is not taken');
+  opening.approval = { looks: { [opening.scenes[0].id]: { key: lookKey(opening, opening.scenes[0]), pictures: [], said: 'yes' } } };
+  saveProject(opening);
+  assert.equal(approvedOpening().id, made.id);
+  assert.equal((await ok('GET', '/api/move')).test.opening.taken, false);
+  const project = await createFromOpening(opening, { eyes: eyesOf() });
+  const [a, b] = [cleanScene(opening.scenes[0].composite), project.scenes[0].composite];
+  assert.deepEqual([b.view, b.light, b.background, b.things], [a.view, a.light, a.background, a.things]);
+  assert.ok(!project.direction && !b.you, 'it is a scene of its own');
+  for (const t of b.things) for (const f of [project.kit[t.asset].shown ?? project.kit[t.asset].original[0].file]) assert.ok(fs.existsSync(path.join(process.env.NOSTALGIA_DATA_DIR, 'projects', project.id, 'kit', t.asset, f)));
+  const plan = planOf(project, b);
+  assert.ok(seenFrom(plan, 0).z > 0.5, 'the viewer stands beside the car');
+  const [car, fuel] = b.things.map((t) => t.asset);
+  const seen = seenIn(project);
+  assert.ok(seen.first.includes(car) && !seen.first.includes(fuel) && seen.last.includes(fuel), 'the can is found at the end');
+  // What isn't in the first picture is not said to look as it does there.
+  const words = filmWords('a', 1, { vehicle: { first: true, last: false }, thing: { first: false, last: true } });
+  assert.match(words, /The stranded vehicle looks exactly as in the first picture/);
+  assert.match(words, /There the gas can stands in the grass, with the hills behind it/);
 });

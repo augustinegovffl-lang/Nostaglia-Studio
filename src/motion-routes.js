@@ -47,10 +47,10 @@ async function upload(req, name) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-function prepare(uses) {
+function prepare(uses, opening) {
   if (testing) throw fail('The test is running already.', 409);
   let me;
-  testing = takeTurn({ title: 'The first picture of the movement test' }, (run) => { me = run; return prepareMotionTest({ uses }, { check: check(run), step: (words) => { run.step = words; } }); }).catch((err) => { if (!err.stopped) console.error(err); }).finally(() => { testing = null; });
+  testing = takeTurn({ title: 'The first picture of the movement test' }, (run) => { me = run; return prepareMotionTest({ uses, opening }, { check: check(run), step: (words) => { run.step = words; } }); }).catch((err) => { if (!err.stopped) console.error(err); }).finally(() => { testing = null; });
   stop = () => { if (me) me.stopping = true; };
 }
 function begin(options) {
@@ -89,11 +89,11 @@ export async function motionRoute(m, [a, b], query, read, req) {
     return describeMove();
   }
   if (a === 'test' && m === 'POST') {
-    const { what, id, stars, about, bring, uses } = await read();
+    const { what, id, stars, about, bring, uses, opening } = await read();
     if (what === 'stop') stop();
     else if (what === 'rate') rateMotionTest(id, { what: about, stars });
     else if (what === 'keep') keepMotionTest(id);
-    else if (what === 'prepare') prepare(uses && typeof uses === 'object' ? Object.fromEntries(Object.entries(uses).filter(([, v]) => typeof v === 'string' && v).map(([k, profile]) => [k, { profile }])) : null);
+    else if (what === 'prepare') prepare(uses && typeof uses === 'object' ? Object.fromEntries(Object.entries(uses).filter(([, v]) => typeof v === 'string' && v).map(([k, profile]) => [k, { profile }])) : null, opening === true);
     else if (what === 'approve') approveMotionTest();
     else if (what === 'start') begin({ only: Object.hasOwn(VERSIONS, id ?? '') ? id : null, bring: (Array.isArray(bring) ? bring : []).filter((x) => Object.values(VERSIONS).some((v) => v.addon === x)) });
     else throw fail('unknown change');

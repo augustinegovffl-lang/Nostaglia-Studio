@@ -67,9 +67,13 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
     const pictures = (o) => (o.pictures.length ? o.pictures : [o.url]);
     return [
       el('h3', { textContent: '1. Who is in the scene' }),
-      hint('Only your own files from your library. The app puts nobody else in their place. The place is an empty roadside that the app painted itself.'),
+      t.opening ? el('div', {}, t.opening.taken ? [hint(`The scene is the one from "${t.opening.title}", whose opening picture you have said yes to: the same place, light, vehicle and gas can. You only stand beside your car now.`)] : [
+        button('Take the opening picture that you approved', () => { chosen = null; post('prepare', { opening: true })(); }, { class: 'primary big', disabled: !!at }),
+        hint(`From "${t.opening.title}": the same place, light, vehicle and gas can, so you don't have to choose them again. You only stand beside your car now, because the 8 seconds begin when you have got out.`),
+      ]) : null,
+      el(t.opening ? 'details' : 'div', {}, [...(t.opening ? [el('summary', { textContent: 'Or choose others' })] : []), hint('Only your own files from your library. The app puts nobody else in their place. The place is an empty roadside that the app painted itself.'),
       el('div', { class: 'three' }, t.slots.map(slot)),
-      button(t.start ? 'Make a new first picture' : 'Show me the first picture', () => { const uses = { ...now, ...chosen }; chosen = null; post('prepare', { uses })(); }, { class: t.start ? '' : 'primary big', disabled: !!at }),
+      button(t.start ? 'Make a new first picture' : 'Show me the first picture', () => { const uses = { ...now, ...chosen }; chosen = null; post('prepare', { uses })(); }, { class: t.start || t.opening ? '' : 'primary big', disabled: !!at })]),
       ...(!t.start ? [] : [
         el('h3', { textContent: '2. Your originals beside the first picture' }),
         el('div', { class: 'three' }, [
@@ -87,7 +91,7 @@ export function moveWindow(box, { api, scenes, own, open: openVideo }) {
         ].filter(Boolean)),
       ].filter(Boolean)),
       el('h3', { textContent: '3. The three films' }),
-    ];
+    ].filter(Boolean);
   }
   const test = part({ class: 'move-test' }, (t) => {
     const missing = t.versions.filter((v) => v.addon && !v.addon.have);
