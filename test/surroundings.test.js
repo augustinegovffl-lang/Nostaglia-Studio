@@ -221,6 +221,24 @@ test('no seam where the background ends', { skip }, async () => {
   }
 });
 
+// Above its upper edge the picture goes on as in a mirror. The light must not: a sky that gets darker towards the top would get brighter again from there on,
+// and a dark line would lie across it. 25 degrees above the horizon the background ends, that is the middle of these pictures.
+test('an evening sky that gets darker towards the top goes on that way above the background', { skip }, async () => {
+  const dusk = (x, y) => { const up = Math.atan((VIEW.horizon - y) * at.tall * Math.cos(Math.atan((x - 0.5) * at.wide))) / RAD; const c = placeAt(x, y, { path: false, cloud: false }); return up > FAR_HILL((x - 0.5) * 2) ? [235, 130, 85].map((v) => v * (1 - up / 45)) : c; };
+  const all = await looks('dusk', dusk, [{ pitch: 25 }, { yaw: 14, pitch: 25 }, { yaw: 45, pitch: 25 }, { yaw: -70, pitch: 25 }]);
+  for (const [i, get] of all.entries()) {
+    // From the middle to the top, in strips of eight lines.
+    const strips = Array.from({ length: 24 }, (_, n) => mean(get, [60, 184 - n * 8, 120, 192 - n * 8]));
+    for (const [n, c] of strips.entries()) if (n) {
+      const [now, before] = [c, strips[n - 1]].map((v) => v[0] + v[1] + v[2]);
+      assert.ok(now < before * 1.02, `look ${i}: ${n * 8} lines up it is as dark as below, or darker: ${strips.map((v) => Math.round(v[0] + v[1] + v[2]))}`);
+      assert.ok(now > before * 0.8, `look ${i}: no line across the sky: ${strips.map((v) => Math.round(v[0] + v[1] + v[2]))}`);
+    }
+    const [low, high] = [strips[0], strips.at(-1)];
+    assert.ok(high[0] > 25 && high[0] > high[2] * 1.3, `look ${i}: it stays an evening: ${high} above ${low}`);
+  }
+});
+
 test('the ground under the feet is as sharp as the ground ahead', { skip }, async () => {
   const [ahead, below, further] = await looks('sharp', (x, y) => placeAt(x, y, { path: false }), [{}, { z: 1.2, pitch: -55 }, { z: 4, pitch: -60 }]);
   const busy = (get, [x0, y0, x1, y1]) => { let sum = 0; for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) sum += Math.abs(get(x, y)[1] - get(x + 1, y)[1]) + Math.abs(get(x, y)[1] - get(x, y + 1)[1]); return sum / (y1 - y0) / (x1 - x0) / mean(get, [x0, y0, x1, y1])[1]; };

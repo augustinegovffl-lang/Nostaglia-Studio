@@ -269,6 +269,37 @@ test('a place that comes with the app has all its pictures, as large as it says,
   }
 });
 
+test('where the story lets the viewer stand still to look after the one who drives away, the evening hill was painted from there', async () => {
+  const { placesHere } = await import('../src/composite/film.js');
+  const { nextOfStory, whatIsNext } = await import('../public/composite/stories.js');
+  const { eyesOf } = await import('../public/composite/you.js');
+  const place = placesHere().find((p) => p.id === 'evening-hill');
+  const of = viewKey({ background: { asset: 'hill' }, view: { ...blankScene().view, ...place.view } });
+  const flat = (id, type, width, height, more = {}) => ({ id, kind: 'picture', name: `A plain ${id}`, type, width, height, alpha: true, box: [0, 0, 1, 1], foot: { x: 0.5, y: 1, from: 0.2, to: 0.8 }, original: [{ file: `${id}.png` }], ...more });
+  const kit = {
+    hill: flat('hill', 'place', 832, 1472, { alpha: false, nearer: place.nearer.map((n) => ({ ...n, of })), road: { ...place.road, of } }),
+    cart: flat('cart', 'vehicle', 1200, 800, { eyes: [], wheels: [{ x: 0.25, y: 0.85, r: 0.14 }, { x: 0.75, y: 0.85, r: 0.14 }], tall: 2 }),
+    can: flat('can', 'prop', 300, 400, { tall: 0.42 }),
+  };
+  const opening = cleanScene({
+    seconds: 5, view: place.view, background: { asset: 'hill' }, camera: { kind: 'you' },
+    things: [{ id: 't1', asset: 'cart', name: 'Cart', tall: 2, slope: 8, ignores: true, cap: { x: 0.2, y: 0.5 }, keys: [{ t: 0, side: -0.1, far: 9.3 }] }, { id: 't2', asset: 'can', name: 'Can', tall: 0.42, keys: [{ t: 0, side: 2.6, far: 5.1 }] }],
+    you: { car: { side: 'right' }, wait: 0.6, does: [{ id: 'o', what: 'wait', seconds: 3.8 }] },
+  });
+  const project = { id: 'near-story', title: 'Stranded', kit, media: {}, scenes: [{ composite: opening }], direction: { id: 'stranded', driver: 'cart', vehicle: 'cart', fuel: 'can' } };
+  while (whatIsNext(project)) project.scenes.push(nextOfStory(project));
+  const last = planOf(project, project.scenes.at(-1).composite);
+  const [then, end] = [eyesOf(last, last.seconds - 5), eyesOf(last, last.seconds)];
+  assert.ok(Math.hypot(end.x - then.x, end.z - then.z) < 0.1 && Math.abs(end.yaw - then.yaw) < 1, 'they stand still in the last seconds and look one way');
+  // Without the painting from there this is 6, and the grass right at their feet is smeared, for nine seconds.
+  const { amiss } = spotsFor(last, { most: 0 });
+  assert.ok(amiss < 1, `what they see there is ${amiss} off from how it was painted`);
+  // Everything that they see in the end lies well inside of one of the paintings, and nothing of it is made up.
+  const half = Math.atan(Math.tan((last.view.fov / 2) * (Math.PI / 180)) * (9 / 16)) * (180 / Math.PI);
+  const seen = place.nearer.map((n) => ({ n, off: Math.hypot(end.x - n.x, end.z - n.z), rim: Math.atan(1 / lensOf(n)[0]) * (180 / Math.PI) - Math.abs(end.yaw - n.yaw) - half })).filter((x) => x.off < 0.3 && x.n.pitch > -40);
+  assert.ok(seen.some((x) => x.rim > 0), `${end.x}, ${end.z}, looking to ${end.yaw} degrees`);
+});
+
 test('a video that was made with less of a place gets the rest when it is opened, and nothing that somebody made of it changes', async () => {
   const { bringMore, bringPlace, createComposite } = await import('../src/composite/film.js');
   const { saveProject } = await import('../src/storage.js');
