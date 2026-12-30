@@ -15,6 +15,7 @@
 import { clamp, eyesAt, facingAt, focal, mix, RAD, seenAt, thingAt, widthOf } from './moves.js';
 import { BODY, postureOf } from '../encounter/posture.js';
 import { pathOf, planLooks, planWalk, reachEase } from '../encounter/walk.js';
+import { flippedAt, handFor, hangingAt, turnsOver } from './joints.js';
 import { blocksOf, HEARD, inTheDoor, LONG, leverAt, OPEN, outside, parked, rideOf } from './seat.js';
 import { ledBody, ledEyes } from './led.js';
 import { findWay, within } from './ways.js';
@@ -27,6 +28,7 @@ export const DOES = {
   walk: 'Walk to', look: 'Look at', take: 'Pick up', give: 'Give', pour: 'Fill up', put: 'Put down', touch: 'Touch', wave: 'Wave', back: 'Step back', wait: 'Wait', say: 'Say my words', out: 'Get out of my car',
   starts: 'Its engine starts', drives: 'It drives away', looks: 'It looks', comes: 'It appears', goes: 'It disappears',
 };
+const PICTURE = 9 / 16; // its width for one height
 export const TIMES = { grab: 1.15, take: 2.5, hang: 1.3, given: 1.3, give: 2.3, lifted: 0.95, tipped: 1.5, laid: 1.5, put: 2.9 }; // seconds after which something has happened
 const CLOSE = 1.5; // metres from where one stands after getting out, up to which the own car is shown
 const FEET = new Set(['walk', 'back', 'take', 'give', 'pour', 'put', 'touch']); // what nobody can do from a car
@@ -91,6 +93,8 @@ export function turnsTo({ side, far, faces = 0 }, [x, , z]) {
   return -faces - a * mix(0.6, 1, gently((Math.abs(a) - 0.7) / 1.1));
 }
 export const isSomebody = (asset) => asset?.kind !== 'model' && asset?.from?.type === 'character' && widthOf(asset, 1) < 1.1;
+// The same, as long as nobody has said that they don't react to the viewer (thing.ignores). Then they stay as they stand, like everything else.
+export const turnsAlong = (thing, asset) => !thing?.ignores && isSomebody(asset);
 // Where a point of it is then: side and above from where it touches the ground.
 export const leaned = ({ side, above }, { turn, lean }) => { const [y, back] = [above * Math.cos(lean), above * Math.sin(lean)]; return [Math.cos(turn) * side + Math.sin(turn) * back, y, Math.sin(turn) * side - Math.cos(turn) * back]; };
 
@@ -167,7 +171,7 @@ export function tell(plan) {
   // Where something is at a moment: in a hand, where it was put, or where the scene has it.
   const where = (id, at) => {
     const thing = things.get(id);
-    const now = { ...thingAt({ ...thing, ...out.changes[id] }, at), ...(isSomebody(assetOf(id)) && { who: true }) };
+    const now = { ...thingAt({ ...thing, ...out.changes[id] }, at), ...(turnsAlong(thing, assetOf(id)) && { who: true }) };
     const { since, ...moved } = state.moved[id] ?? { by: thing.by, since: 0 };
     return withThem({ ...now, ...moved }, since, at, (who) => things.has(who) && { ...things.get(who), ...out.changes[who] });
   };
@@ -268,6 +272,17 @@ export function tell(plan) {
   // And the hands only do something with what is right before one.
   const face = (to) => { const way = wayOf(to, t); if (way !== null && Math.abs(shortest(way - state.facing)) > 30 * RAD) t += 0.8 * turnTo(way, t); };
   // What the next step is about, so that the head can already turn there.
+  // The moment from which on nothing is seen any more of what drives away, for whoever stands where the viewer does by then.
+  const outOfSight = (thing, asset, from, long) => {
+    const [half, reach] = [widthOf(asset, where(thing.id, from).tall, thing.look?.facing) / 2, ASIDE + Math.atan((0.5 * PICTURE) / focal(plan.view)) + 2 * RAD];
+    for (let s = 0.3; s < long; s += 0.1) {
+      const p = thingAt(thing, from + s);
+      const [x, z] = [p.side - state.at[0], p.far + state.at[1]];
+      const ends = [-half, half].map((h) => shortest(Math.atan2(x + h, z) - state.facing));
+      if (ends.every((b) => b > reach) || ends.every((b) => b < -reach)) return from + s;
+    }
+    return from + long;
+  };
   const nextGoal = () => { const a = queue.find((x) => x.what !== 'wait' && x.what !== 'say'); const id = a && (['give', 'pour', 'walk', 'look'].includes(a.what) ? a.to ?? a.thing : a.thing); return typeof id === 'string' && things.has(id) && !missing(id) && !inHand(id) ? id : null; };
   const note = (a, from, to, more = {}) => { out.does.push({ id: a.id, what: a.what, from: round(from), to: round(to), ...(a.added && { added: true }), ...more }); end = Math.max(end, to); };
   const change = (id, more) => { out.changes[id] = { ...out.changes[id], ...more }; };
@@ -369,7 +384,7 @@ export function tell(plan) {
       const flat = assetOf(a.thing)?.kind !== 'model';
       const handle = (eye) => { const p = leaned(grip, flat ? leansBack(at, eye, body) : { turn: 0, lean: 0 }); return [at.side + p[0], at.above + p[1], -at.far + p[2]]; };
       out.back.push({ at: round(from + 0.02), ...bendFor(handle, state.at, state.facing, hand, size), over: 1.05 }, { at: round(grab + 0.12), crouch: 0, lean: 0, over: 1.15 });
-      out.holds.push({ thing: a.thing, hand, reach: round(from + 0.1), from: round(grab), stood: { ...only(at), ...(at.by && { by: at.by }) }, ...(flat ? { flat } : { facing: round(hangsAt(assetOf(a.thing), at.facing ?? things.get(a.thing).look?.facing ?? 0, state.facing)) }), spot: V(spot), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, ...(isSomebody(assetOf(a.thing)) && { who: true }), acts: [{ at: round(grab + 0.05), over: TIMES.hang, to: 'hang' }] });
+      out.holds.push({ thing: a.thing, hand, reach: round(from + 0.1), from: round(grab), stood: { ...only(at), ...(at.by && { by: at.by }) }, ...(flat ? { flat } : { facing: round(hangsAt(assetOf(a.thing), at.facing ?? things.get(a.thing).look?.facing ?? 0, state.facing)) }), spot: V(spot), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, ...(turnsAlong(things.get(a.thing), assetOf(a.thing)) && { who: true }), acts: [{ at: round(grab + 0.05), over: TIMES.hang, to: 'hang' }] });
       state.hands[hand] = a.thing;
       if (state.moved[a.thing]?.by) { const { by, since, ...moved } = state.moved[a.thing]; state.moved[a.thing] = moved; } // taken back
       out.sounds.push(...soundsWith(things.get(a.thing), assetOf(a.thing), 'take', grab));
@@ -553,13 +568,13 @@ export function tell(plan) {
       watch(t, `thing:${a.thing}`);
       const long = a.seconds ?? 1.5;
       note(a, t, t + long);
-      t += long;
+      if (a.wait !== false) t += long;
     },
     drives(a) {
       if (missing(a.thing) || inHand(a.thing)) return say(a, 'What should drive away is not in the scene any more.');
-      const runs = out.changes[a.thing]?.engine !== undefined;
-      const from = t + (runs ? 0.1 : 0.9);
-      if (!runs) change(a.thing, { engine: round(t) });
+      const runs = out.changes[a.thing]?.engine;
+      const from = Math.max(t, runs === undefined ? t + 0.9 : runs + 0.9);
+      if (runs === undefined) change(a.thing, { engine: round(t) });
       const long = clamp(a.seconds ?? 4.5, 1, 20);
       const at = where(a.thing, t);
       const way = { left: [-1, 0], right: [1, 0], away: [0.25, 1], closer: [0.3, -0.5] }[a.way ?? 'right'];
@@ -569,11 +584,11 @@ export function tell(plan) {
       change(a.thing, { keys: [...keys, { ...only(at), t: round(from) }, { ...only(at), ...goal, t: round(from + long) }], drives: true });
       watch(t, `thing:${a.thing}`);
       delete state.moved[a.thing];
-      // One looks after it, but doesn't turn around with it: in the end it leaves the picture at the side.
+      // One looks after it, but doesn't turn around with it: in the end it leaves the picture at the side. Nobody has to wait much longer than that.
       lookAt(from, `gone:${a.thing}`);
-      note(a, t, from + long);
-      // Nobody has to wait until it is out of sight.
-      t = from + long * 0.6;
+      const away = outOfSight({ ...things.get(a.thing), ...out.changes[a.thing] }, assetOf(a.thing), from, long);
+      note(a, t, Math.min(from + long, away + 0.5));
+      t = Math.min(from + long * 0.6, away);
     },
     looks(a) {
       if (missing(a.thing)) return say(a, 'Who should look is not in the scene any more.');
@@ -581,7 +596,7 @@ export function tell(plan) {
       const asset = assetOf(a.thing);
       const long = a.seconds ?? 1.6;
       const at = where(a.thing, t);
-      const x = { you: sideways({ ...at, who: isSomebody(asset) }, state.at), left: -1, right: 1 }[a.at ?? 'you'];
+      const x = { you: sideways({ ...at, who: turnsAlong(things.get(a.thing), asset) }, state.at), left: -1, right: 1 }[a.at ?? 'you'];
       for (const w of watching) if (w.id === a.thing) w.to ??= t;
       if (asset?.kind === 'model') {
         const acts = out.changes[a.thing]?.acts ?? thing.acts ?? {};
@@ -609,7 +624,7 @@ export function tell(plan) {
     const at = where(id, 0);
     const grip = gripOf(things.get(id), assetOf(id), at.tall);
     state.hands[hand] = id;
-    out.holds.push({ thing: id, hand, reach: -9, from: -9, stood: only(at), ...(isSomebody(assetOf(id)) && { who: true }), ...(assetOf(id)?.kind !== 'model' && { flat: true }), spot: V([at.side + grip.side, at.above + grip.above, -at.far]), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, acts: [{ at: -9, over: 0.01, to: 'hang' }], ...(assetOf(id)?.kind === 'model' && { facing: round(hangsAt(assetOf(id), things.get(id).look?.facing ?? 0, state.facing)) }) });
+    out.holds.push({ thing: id, hand, reach: -9, from: -9, stood: only(at), ...(turnsAlong(things.get(id), assetOf(id)) && { who: true }), ...(assetOf(id)?.kind !== 'model' && { flat: true }), spot: V([at.side + grip.side, at.above + grip.above, -at.far]), grip: { side: round(grip.side), above: round(grip.above) }, tall: at.tall, acts: [{ at: -9, over: 0.01, to: 'hang' }], ...(assetOf(id)?.kind === 'model' && { facing: round(hangsAt(assetOf(id), things.get(id).look?.facing ?? 0, state.facing)) }) });
   }
   let many = 0;
   while (queue.length && many < 400) {
@@ -636,7 +651,7 @@ function keepWatching(out, plan, watching) {
   const walk = planWalk({ walks: out.walks, turns: out.turns, seconds: out.seconds + 1, tall: out.tall, gentle: true });
   for (const { id, from, to = out.seconds, lid } of watching) {
     const thing = plan.things.find((x) => x.id === id);
-    const who = isSomebody(plan.assets[thing.asset]);
+    const who = turnsAlong(thing, plan.assets[thing.asset]);
     const { eyes } = out.changes[id];
     let last = eyes.keys.find((k) => Math.abs(k.t - from) < 0.01)?.x ?? 0;
     for (let t = from + 0.35; t < to - 0.2 && eyes.keys.length < 60; t += 0.35) {
@@ -852,7 +867,7 @@ const placeOf = (plan, thing, t) => { const where = thingAt(thing, t); return th
 
 // ---------- Somebody who was given something ----------
 // Only a character has a hand for it. A flat picture can't move its arm, so there it hangs right before the picture, where a hand would be. A 3D figure
-// takes it with its own hand, see takesAt and figures.js, and the numbers here say about where that hand is afterwards.
+// and a flat picture with joints take it with their own hand, see takesAt and figures.js, and the numbers here say about where that hand is afterwards.
 const hasHands = (asset) => (asset?.kind === 'model' ? !!asset.figure?.can?.reach : asset?.from?.type === 'character');
 // Where a 3D figure carries something: so far aside, high and, when that is a flat picture, in front of its leg, which would cut through it otherwise.
 // Parts of its height.
@@ -865,6 +880,18 @@ function atTheirSide(thing, asset, where, { grip, flat, from, hand, spot, t, eye
   // Sideways, to their own left for a 3D figure and to the right in the picture for a flat one, which turns to the viewer.
   const [x, z] = solid ? [Math.cos(facingAt(thing, t) * RAD), -Math.sin(facingAt(thing, t) * RAD)] : [Math.cos(turnsTo(where, eye)), Math.sin(turnsTo(where, eye))];
   const by = (from[0] - side) * x + (from[2] + far) * z;
+  const joints = !solid && asset.joints;
+  const flip = joints ? Math.sign(flippedAt(turnsOver(thing, joints.turn), t)) : 1;
+  const arm = joints && handFor(joints, (Math.abs(by) > 0.04 * tall ? by : hand === 'right' ? 1 : -1) * flip);
+  if (arm && !spot) {
+    const [W, H] = [asset.width || 1, asset.height || 1];
+    const inPoints = ([u, v]) => [u * W, v * H];
+    const foot = asset.foot ?? { x: 0.5, y: 1 };
+    const metre = tall / Math.max(1e-3, (foot.y - asset.box[1]) * H);
+    const [s, l] = arm.limb.split(' ');
+    const [across, up] = hangingAt(joints[s][l].map(inPoints), { neck: inPoints(joints.neck), turn: joints.turn }, inPoints([foot.x, foot.y]));
+    return { at: [side + x * across * flip * metre, above + Math.max(up * metre, grip.above), -far + z * across * flip * metre], hand: arm.hand };
+  }
   const out = Math.abs(by) > 0.04 * tall ? Math.sign(by) : solid ? -1 : hand === 'right' ? 1 : -1;
   const own = out > 0 ? 'left' : 'right'; // somebody who looks at the viewer has their left hand on the right
   if (spot && !solid) return { at: [spot[0], spot[1], spot[2] + 0.03], hand: own };

@@ -38,10 +38,12 @@
   <dialog id="record" class="card"></dialog>
   <dialog id="tests" class="card"></dialog>
   <dialog id="shelf" class="card" aria-label="My characters and things"></dialog>
+  <dialog id="meet" class="card" aria-label="First-person meeting"></dialog>
 
   <div class="layout">
     <aside class="sidebar">
       <button id="new" class="primary wide">New video</button>
+      <button id="meet-open" class="wide">First-person meeting</button>
       <button id="animate" class="wide">Animate something</button>
       <button id="shelf-open" class="wide">My characters and things</button>
       <section id="queue" class="queue" aria-label="Videos being made" hidden></section>
@@ -158,6 +160,7 @@
         <div id="failed-copy" hidden></div>
         <div id="speaker" class="banner between" hidden></div>
 
+        <section class="card" id="asks" aria-label="Your yes" hidden></section>
         <div class="card" id="meeting" hidden></div>
         <div class="card" id="take" hidden></div>
         <div class="card" id="film" hidden></div>

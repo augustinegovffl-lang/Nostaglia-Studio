@@ -10,12 +10,14 @@
 //   upright: a copy of a picture that not every browser can open, or that a phone has kept lying on its side.   shown: what is shown of a picture
 //   instead of the file itself, when there is something better.   cut: without its background, see cut-out.js: { file, way, holes, inside, taken },
 //   and cuts: the steps before that.   figure: what a 3D file can do, see figures3d.js.   wheels and eyes: where those of a picture are.
+//   joined: that it was put together out of two others, and how, see public/composite/aboard.js.   reference: the reference picture that it came from.
 //   changedAt: when it was changed here the last time.   away: since when somebody has put it aside.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { cleanJoined } from '../public/composite/aboard.js';
 import { cleanEyes } from '../public/composite/eyes.js';
 import { cutByMarks, cutFilm, cutPicture } from './cut-out.js';
 import { packFigure, readFigure } from './figures3d.js';
@@ -247,6 +249,8 @@ export async function changeAsset(profileId, id, wish) {
   }
   // The eyes of a picture that somebody has clicked on, see public/composite/eyes.js.
   if (wish.eyes !== undefined && asset.kind === 'picture') { const eyes = cleanEyes(wish.eyes); if (eyes.length) asset.eyes = eyes; else delete asset.eyes; }
+  // Two files that were put together to this one, see public/composite/aboard.js: which ones, and how.
+  if (wish.joined !== undefined && asset.kind === 'picture') { const joined = cleanJoined(wish.joined); if (joined) asset.joined = joined; else delete asset.joined; }
   if (again) await work(asset, assetDir(profileId, id));
   if (Object.keys(wish).some((k) => k !== 'name')) asset.changedAt = new Date().toISOString();
   return change(profileId, (p) => { p.assets = p.assets.map((a) => (a.id === id ? asset : a)); });
@@ -315,6 +319,24 @@ async function cutNow(asset, dir, { inside = null, taken, keep, away }) {
   } finally { fs.rmSync(list, { force: true }); }
 }
 
+// The other way round: a reference picture of the AI becomes a file for scenes. The picture itself stays as it is. One that has been taken before is found
+// again, also when somebody has put it aside since. Gives the id of the file.
+export async function fromReference(profileId, picture) {
+  const profile = needProfile(profileId);
+  const file = path.join(profileDir(profileId), path.basename(String(picture)));
+  if (!profile.pictures.includes(picture) || !fs.existsSync(file)) throw fail('That picture is not there any more.', 404);
+  const sum = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  let id = profile.assets?.find((a) => a.original.length === 1 && a.original[0].sha256 === sum)?.id;
+  if (!id) {
+    const tray = openTray();
+    await layInTray(tray.id, `${profile.name}${profile.pictures.indexOf(picture) ? ` ${profile.pictures.indexOf(picture) + 1}` : ''}.png`, fs.createReadStream(file));
+    const { added, problems } = await unpackTray(tray.id, { profile: profileId });
+    if (!added.length) throw fail(problems[0]?.why ?? 'That picture could not be read.');
+    id = added[0].asset;
+  } else if (needAsset(profile, id).away) bringBack(profileId, id);
+  change(profileId, (p) => { needAsset(p, id).reference = picture; });
+  return id;
+}
 // Also a reference picture for the AI, on plain grey, because the picture model can't see through anything. The file itself stays as it is.
 export async function asReference(profileId, id, target) {
   const asset = needAsset(needProfile(profileId), id);

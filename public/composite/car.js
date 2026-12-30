@@ -150,7 +150,11 @@ const placeFragment = (colour, more, start, end) => {
   s = swap(s, /void main\(\) \{\s*if \(screen\.x > 0\.\) \{[\s\S]*?return;\s*\}/.exec(s)?.[0] ?? '?', `void main() { ${start} rayX = dFdx(ray); rayY = dFdy(ray);`);
   return `precision highp float; ${colour}${s.replace(/\}\s*$/, ` ${end} }`)}`;
 };
-const glassFragment = (colour) => placeFragment(colour, 'varying vec3 at_, normal_; uniform float dim;', 'from = at_; ray = reflect(normalize(at_ - cameraPosition), normalize(normal_));', 'gl_FragColor.rgb *= dim;');
+// Seen from the corner of the eye the skyline lies very aslant in such a mirror. That is right, but in a picture it looks as if something was wrong with it.
+// So the place in it is turned a little around the way that one looks back.
+const LEVEL = 20;
+const glassFragment = (colour) => placeFragment(colour, 'varying vec3 at_, normal_; uniform float dim, cLevel; uniform vec3 cGlass, cAhead;', `from = at_; ray = reflect(normalize(at_ - cameraPosition), normalize(normal_));
+  { vec3 c = reflect(normalize(cGlass - cameraPosition), cAhead); c = normalize(vec3(c.x, 0., c.z)); float k = cos(cLevel), s = sin(cLevel); ray = ray * k + cross(c, ray) * s + c * dot(c, ray) * (1. - k); }`, 'gl_FragColor.rgb *= dim;');
 
 // ---------- The light around the car ----------
 // The whole place around one spot: as something that paint and chrome throw back (globe), and as six colours, the light from every side. They are compared
@@ -245,7 +249,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
   const shared = {
     cDoors: { value: V(1, 0, 0) }, cIntoCar: { value: new THREE.Matrix4() }, cTurnIn: { value: new THREE.Matrix3() }, cSide: { value: Array.from({ length: SIDES }, () => V()) }, cWide: { value: 0 }, cEyes: { value: 1 }, cSun: { value: V(1, 1, 1) },
     cPane: { value: line(CAR.window) }, cGap: { value: line([[HX + 0.02, -0.735], [-0.16, 0.638], [LX + 0.012, 0.638], [LX + 0.012, -0.735]]) }, cPattern: { value: pattern }, cClose: { value: Array.from({ length: 14 }, () => new THREE.Vector4()) },
-    cBall: { value: new THREE.Vector4() }, cGlass: { value: V() }, cAhead: { value: V(1) }, cAcross: { value: V() }, cUp: { value: V() },
+    cBall: { value: new THREE.Vector4() }, cGlass: { value: V() }, cAhead: { value: V(1) }, cAcross: { value: V() }, cUp: { value: V() }, cLevel: { value: 0 },
   };
   const made = [];
   const materialOf = (look, mirrored) => {
@@ -277,7 +281,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
     g.setIndex(new THREE.BufferAttribute(index, 1));
     if (m.ball) {
       glass.ball = m.ball;
-      glass.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: GLASS_VERTEX, fragmentShader: glassFragment(colour), uniforms: { ...around, dim: { value: 0.8 } } }));
+      glass.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: GLASS_VERTEX, fragmentShader: glassFragment(colour), uniforms: { ...around, dim: { value: 0.8 }, cLevel: shared.cLevel, cGlass: shared.cGlass, cAhead: shared.cAhead } }));
       made.push(glass.mesh.material);
       glass.mesh.userData.key = 'mirror';
       into[m.group].add(glass.mesh);
@@ -359,6 +363,7 @@ export async function makeCar({ dress, own, renderer, around, colour }) {
     const scale = object.scale.y;
     shared.cBall.value.set(...there(middle).toArray(), round * scale);
     shared.cGlass.value.copy(there(at));
+    shared.cLevel.value = (object.scale.x < 0 ? -1 : 1) * LEVEL * RAD;
     const flat = (v) => V(...v).transformDirection(door.matrixWorld);
     shared.cAhead.value.copy(flat(normal));
     shared.cAcross.value.copy(flat(wide)).divideScalar(half[0] * scale);

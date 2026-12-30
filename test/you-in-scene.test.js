@@ -331,10 +331,10 @@ test('the page offers what makes sense next, in short sentences', () => {
   const [first, second] = ideasFor(plan, []);
   assert.equal(first.label, 'Pick up Canister and give it to Cart, then it drives away');
   const does = withSteps([], first.does);
-  assert.deepEqual(does.map((a) => [a.id, a.what]), [['a1', 'take'], ['a2', 'give'], ['a3', 'back'], ['a4', 'drives']]);
+  assert.deepEqual(does.map((a) => [a.id, a.what]), [['a1', 'take'], ['a2', 'give'], ['a3', 'starts'], ['a4', 'back'], ['a5', 'drives']]);
   assert.deepEqual(planned(does).you.problems, []);
   // Given to the car it is gone. Who wants to keep it fills the car up.
-  assert.deepEqual([second.label, second.does.map((a) => a.what)], ['Pick up Canister and fill up Cart with it, then it drives away', ['take', 'pour', 'back', 'drives']]);
+  assert.deepEqual([second.label, second.does.map((a) => a.what)], ['Pick up Canister and fill up Cart with it, then it drives away', ['take', 'pour', 'starts', 'back', 'drives']]);
   // With something in the hand: give it, or put it down.
   const holding = [{ id: 'a1', ...STORY[0] }];
   assert.deepEqual(ideasFor(planned(holding), holding).slice(0, 3).map((x) => x.label), ['Give Canister to Cart', 'Fill up Cart with Canister', 'Put Canister down']);

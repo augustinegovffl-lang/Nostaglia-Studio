@@ -158,13 +158,16 @@ const keeperOf = (plan, thing, t) => plan.things.find((x) => x.id === whereOf(pl
 // The steps of the viewer that fall into a part of the scene, as sentences: [{ t, text }]. name: how something is called, or nothing for a spot on the
 // ground. The one moment of a step that counts is the one in which the hand closes or opens. A step that only begins at the end of this part is begun, and
 // the next clip goes on with it.
+const CUT = 0.1; // seconds
 function handsIn(plan, name, from, to) {
   const said = [];
   for (const { what, from: begins, to: ends, hand: which = 'right', a, thing, goal, at } of stepsOf(plan, plan.list ?? [])) {
     if (ends <= from + 0.15 || begins >= to - 0.3) continue;
     const [is, where, hand] = [name(thing), name(goal), `The viewer's ${which} hand`];
     const say = (text) => { said.push({ t: Math.max(from, begins), text }); };
-    const soon = at >= to - 0.1; // only begun in this part
+    // The moment that counts. Right at the end of this part it is only begun here, and the next part tells it. That one has to count from the same time on,
+    // otherwise nobody would ever tell it.
+    const [soon, done] = [at >= to - CUT, at < from - CUT];
     if (what === 'walk') say(where ? `The viewer walks up to ${where}.` : 'The viewer walks a few steps forward.');
     else if (what === 'back') say('The viewer takes a slow step back.');
     else if (what === 'look' && a.at === 'feet') say('The viewer looks down at the own shoes.');
@@ -174,10 +177,10 @@ function handsIn(plan, name, from, to) {
     else if (what === 'starts') say(`The engine of ${is} starts.`);
     else if (what === 'out') {
       const [door, out] = [`The viewer's ${plan.you.car?.mirrored ? 'left' : 'right'} hand`, ends <= to + 0.6 ? 'gets out of the car and stands up' : 'begins to get out of the car'];
-      say(at <= from ? `The viewer ${out}.` : soon ? `${door} reaches for the handle of the car door.` : `${door} pulls the handle of the car door and pushes the door open. Then the viewer ${out}.`);
+      say(done ? `The viewer ${out}.` : soon ? `${door} reaches for the handle of the car door.` : `${door} pulls the handle of the car door and pushes the door open. Then the viewer ${out}.`);
     }
-    else if (what === 'pour') { if (at >= from) say(soon ? `${hand} lifts ${is} up to ${where}.` : `${hand} lifts ${is} up to ${where}, tips it so that it runs in, and lowers it again, still in the hand.`); }
-    else if (!['take', 'put', 'give'].includes(what) || at < from) continue; // the others do it, or it was done before
+    else if (what === 'pour') { if (!done) say(soon ? `${hand} lifts ${is} up to ${where}.` : `${hand} lifts ${is} up to ${where}, tips it so that it runs in, and lowers it again, still in the hand.`); }
+    else if (!['take', 'put', 'give'].includes(what) || done) continue; // the others do it, or it was done before
     else if (what === 'take') {
       const has = keeperOf(plan, plan.things.find((x) => x.id === thing), begins);
       if (has) say(soon ? `${hand} reaches for ${is} in the hand of ${name(has.id)}.` : `${hand} takes ${is} out of the hand of ${name(has.id)}.`);

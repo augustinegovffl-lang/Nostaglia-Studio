@@ -414,9 +414,17 @@ test('a wall of the background hides whoever goes behind it, and only behind it'
 test('the finished video, and going back to an earlier one', { skip: BROWSER ? false : 'no browser here that draws' }, async () => {
   const made = (await call('POST', '/api/composites', { title: 'Twice', uses: [stick], background: hill, seconds: 1 })).body;
   const scene = made.scenes[0].id;
-  const run = async () => {
+  // asks: whether its first picture has to be seen before it is filmed, because it is another one than before.
+  const run = async (asks = true) => {
     const r = await call('POST', `/api/projects/${made.id}/runs`, { kind: 'video' });
     assert.ok(r.status < 300, JSON.stringify(r.body).slice(0, 300));
+    await rests();
+    const { body: { asks: open } } = await call('GET', `/api/projects/${made.id}`);
+    assert.equal(open.length, asks ? 1 : 0);
+    for (const ask of open) assert.equal((await call('POST', `/api/projects/${made.id}/approval/${ask.id}`, { answer: 'yes' })).status, 200);
+    return rests();
+  };
+  const rests = async () => {
     for (let i = 0; i < 600; i += 1) { const { body: { runs } } = await call('GET', '/api/status'); const mine = runs.find((x) => x.projectId === made.id); if (!mine || !['queued', 'running'].includes(mine.status)) { assert.ok(!mine?.error, mine?.error); break; } await new Promise((ok) => { setTimeout(ok, 200); }); }
     return (await call('GET', `/api/projects/${made.id}`)).body;
   };
@@ -441,7 +449,7 @@ test('the finished video, and going back to an earlier one', { skip: BROWSER ? f
   const voice = spawnSync(FF, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=0.4,volume=0.8', '-f', 'wav', '-'], { maxBuffer: 1e8 }).stdout;
   assert.ok((await call('POST', `/api/projects/${made.id}/shots/${scene}/recording`, voice, 'audio/wav')).status < 300);
   await call('PUT', `/api/projects/${made.id}`, { part: true, scenes: [{ id: scene, composite: { ...back.body.scenes[0].composite, sound: { place: 'rain' } } }] });
-  const heard = await run();
+  const heard = await run(false);
   const last = heard.media[scene].clips.at(-1);
   assert.equal(heard.media[scene].clips.length, 3);
   assert.equal(pictures(at('media', last.file)), pictures(at('media', one.file)));

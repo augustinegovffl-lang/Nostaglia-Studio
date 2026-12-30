@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { sandbox } from './helpers.js';
+import { sandbox, sayYes } from './helpers.js';
 
 const dir = sandbox();
 const BROWSER = [process.env.NOSTALGIA_TEST_BROWSER, '/opt/pw-browsers/chromium', '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
@@ -186,14 +186,18 @@ test('a video that nobody has opened finds out by itself before it is made', { s
   const { id, scenes: [{ id: scene }] } = await make('again');
   assert.equal(sceneOf(id).camera.of, undefined);
   const before = getProject(id);
-  assert.ok((await call('POST', `/api/projects/${id}/runs`, { kind: 'clip', sceneId: scene })).status < 300);
   const steps = new Set();
-  for (let i = 0; i < 1500; i += 1) {
-    const now = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
-    if (now) steps.add(now.step);
-    if (now && !['queued', 'running'].includes(now.status)) { assert.equal(now.status, 'done', now.error); break; }
-    await new Promise((r) => { setTimeout(r, 60); });
-  }
+  const filmed = async () => {
+    assert.ok((await call('POST', `/api/projects/${id}/runs`, { kind: 'clip', sceneId: scene })).status < 300);
+    for (let i = 0; i < 1500; i += 1) {
+      const now = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
+      if (now) steps.add(now.step);
+      if (now && !['queued', 'running'].includes(now.status)) { assert.equal(now.status, 'done', now.error); return; }
+      await new Promise((r) => { setTimeout(r, 60); });
+    }
+  };
+  await filmed();
+  if (await sayYes(id)) await filmed(); // first it shows the picture beside the originals
   assert.ok([...steps].some((s) => /camera of your film/.test(s)), [...steps].join(', '));
   const kept = getProject(id);
   const film = kept.kit[kept.scenes[0].composite.background.asset];

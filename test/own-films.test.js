@@ -8,7 +8,7 @@ import { fakeEleven, KEY } from './fake-eleven.js';
 import { noBrowser, ownLibrary } from './own-library.js';
 
 const IDEAS = ['Moss sits on my roof at night with a red lantern. When I climb up, Moss moves over for me.', 'Moss stands in an empty cinema with a coat that is far too big. When I sit down, Moss gives it to me.', 'A cat sits in an old lift and does not want to come out before I sing.'];
-const { dir, tools, comfy, call, ok, over, add } = await ownLibrary(test, {
+const { dir, tools, comfy, call, ok, over, agreed, add } = await ownLibrary(test, {
   title: 'The lantern', same: 'A flat roof with a low wall and a red lantern, at night.', ideas: IDEAS, likes: ['lantern'],
   shots: [
     { title: 'On the roof', picture: 'Moss sits on the low wall of a flat roof with a red lantern beside it, about 4 metres away. The dark sky is behind Moss.', motion: 'Moss looks up. Wind over the roof.', direct: { face: 'sad', then: 'surprised', eyes: 'meets', body: 'turns', camera: 'walk', hands: 'none' }, line: 'I saw your light from down there.' },
@@ -49,6 +49,13 @@ test('the Autopilot puts a meeting together by itself, and no AI model has any p
   let job;
   for (let i = 0; i < 400 && !job; i += 1) { [job] = (await ok('GET', '/api/autopilot')).jobs; if (!job) await new Promise((r) => { setTimeout(r, 25); }); }
   job = await over(job.id);
+  // Whatever it is set to: nothing of somebody's own is filmed before they have seen it beside their originals.
+  assert.deepEqual([job.state, job.step, getProject(job.project).exports.length], ['asking', 'film', 0], job.note);
+  assert.match(job.note, /^2 pictures of your own characters and things wait for your yes/);
+  assert.deepEqual((await ok('GET', '/api/autopilot')).needs.filter((n) => n.what === 'answer').map((n) => n.project), [job.project], 'and it says where');
+  const seen = [];
+  job = await agreed(job.id, seen);
+  assert.equal(seen.length, 2, 'the first picture of both scenes');
   await ok('PUT', '/api/autopilot/on', { on: false });
   const { project, film, report } = finished(job);
   assert.ok(['Moss', 'Pebble'].some((name) => project.title.startsWith(name)), project.title);
@@ -97,6 +104,14 @@ test('Copilot shows the meeting and its pictures first, and a no brings another 
   // Nothing was made by a model until now, and nobody has spoken. Then the first and the last picture of every clip are drawn, and shown.
   assert.deepEqual([comfy.log.length, eleven.asked.length], [0, 0]);
   job = await answer(id, { yes: true });
+  // Before the video AI gets anything, the first picture of every scene is there beside the originals. A no lets the piece rest.
+  assert.deepEqual([job.state, job.step, comfy.log.length], ['asking', 'pictures', 0], job.note);
+  job = await answer(id, { yes: false, words: 'Moss a little closer' });
+  assert.deepEqual([job.state, getProject(job.project).approval.looks[p.scenes[0].id].note], ['paused', 'Moss a little closer'], job.note);
+  await ok('PUT', `/api/autopilot/jobs/${id}`, { what: 'go-on' });
+  job = await over(id);
+  assert.deepEqual([job.state, job.step], ['asking', 'pictures'], 'and it asks once more, whoever lets it go on');
+  job = await agreed(id);
   assert.equal(job.step, 'pictures-ok');
   const pictures = await asked(id);
   assert.ok(pictures.pictures.length >= 2 && pictures.pictures.every((x) => x.url));
@@ -120,7 +135,7 @@ test('Copilot shows the meeting and its pictures first, and a no brings another 
 
 test('a finished scene of somebody\'s own files is filmed by the video AI as a video of its own, and theirs stays as it is', { skip: noBrowser }, async () => {
   await settings({ mode: 'manual', madeUp: false });
-  const id = moved ?? (await over(await start({ way: 'manual', star: who.moss }))).project;
+  const id = moved ?? (await agreed(await start({ way: 'manual', star: who.moss }))).project;
   const file = path.join(projectDir(id), 'project.json');
   const before = fs.readFileSync(file, 'utf8');
   const at = `/api/projects/${id}/filmed`;
@@ -257,8 +272,10 @@ test('the AI Lab puts one meeting together and animates it in all three ways', {
   assert.deepEqual(variables.filter((v) => !v.not).map((v) => v.id), ['way']);
   assert.match((await call('POST', '/api/lab', { ...wants, madeUp: true, idea: 'Pebble flies to the moon' })).body.error, /file of Pebble can't do that/);
   const { id } = await ok('POST', '/api/lab', { ...wants, madeUp: true, idea: 'I give Pebble my old lamp' });
-  const job = await over(one('SELECT id FROM jobs WHERE experiment = ?', id).id);
+  const seen = [];
+  const job = await agreed(one('SELECT id FROM jobs WHERE experiment = ?', id).id, seen);
   assert.equal(job.state, 'done', job.error ?? job.note);
+  assert.equal(seen.length, 2, 'the scene that all versions come from is shown once, and not again for every version');
   const versions = (await ok('GET', `/api/lab/${id}`)).versions.map((v) => ({ ...v, p: getProject(v.project) }));
   assert.equal(versions.length, 3);
   assert.deepEqual(versions.map((v) => v.p.options.kind).sort(), ['composite', 'scenes', 'scenes']);

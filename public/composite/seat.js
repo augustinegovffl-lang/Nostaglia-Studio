@@ -25,7 +25,7 @@ export const HEARD = [['car-handle', 0.96, 0.32], ['car-door-open', 1.13, 0.6], 
 // upper one just above it. size: how tall the viewer is, compared with BODY. The car is as much larger or smaller.
 export function parked(view, size, side = 'right') {
   const tall = 1 / focal(view); // how high the picture is at one metre
-  const [low, high] = [(0.94 - view.horizon) * tall, view.horizon * tall + 0.01];
+  const [low, high] = [(0.97 - view.horizon) * tall, view.horizon * tall + 0.01];
   const deep = clamp((0.592 - 0.0165 * low - 0.042 * high) / Math.max(0.2, low + high), 0.4, 0.56);
   const above = clamp(0.003 + low * (deep + 0.0165), 0.2, 0.34);
   return { at: [0, view.eye - above * size, -deep * size], size, mirrored: side === 'left' };

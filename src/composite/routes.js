@@ -1,5 +1,7 @@
 // What the page asks for when somebody puts scenes together from their own files, see src/composite/film.js.
-//   POST /api/composites                       a new video: { title, uses: [{ profile, asset }], background: { profile, asset } or { colour }, seconds }
+//   POST /api/composites                       a new video: { title, uses: [{ profile, asset }], background: { profile, asset } or { colour }, seconds },
+//                                              or a meeting at the roadside: { title, meeting: { vehicle, fuel } }, see meeting.js
+//   GET  /api/composites                       who was together the last time, for the window where somebody chooses them
 //   POST /api/projects/<id>/composite/<what>   a change in one, what is below
 //   POST /api/projects/<id>/composite/follow   { asset, horizon }: how the camera of a film moves, asked again until it is known, see follow.js
 //   GET  /api/projects/<id>/composite/sound?scene=<id>   what is heard in a scene as it is now: { url, place, seconds }
@@ -7,6 +9,7 @@ import * as store from '../storage.js';
 import { needProfile } from '../library.js';
 import { bringAsset, bringVersionBack, createComposite, isComposite, paintFront, usualAsset } from './film.js';
 import { cameraFor, followFilm } from './follow.js';
+import { createMeeting } from './meeting.js';
 import { listenTo } from './sound.js';
 import { currentSpeech } from '../media.js';
 import { onwardFrom } from '../../public/composite/onward.js';
@@ -37,7 +40,7 @@ const CHANGES = {
       const kit = bringAsset(project, who.id, asset);
       // A place that was used in this video before keeps its light, its horizon, its sound and what stands in front.
       const same = project.scenes.find((s) => s !== scene && s.composite.background.asset === asset)?.composite;
-      scene.composite = cleanScene({ ...scene.composite, background: { ...(same?.background ?? {}), asset }, front: same?.front ?? [], camera: cameraFor(kit, scene.composite.camera, { same: same?.camera, empty: !scene.composite.things.length }), ...(same && { view: same.view, light: same.light }), sound: { ...scene.composite.sound, place: same?.sound?.place }, ...(kit.seconds && !scene.composite.things.length && { seconds: kit.seconds }) });
+      scene.composite = cleanScene({ ...scene.composite, background: { ...(same?.background ?? {}), asset }, front: same?.front ?? [], camera: cameraFor(kit, scene.composite.camera, { same: same?.camera, empty: !scene.composite.things.length }), ...(same ? { view: same.view, light: same.light } : { light: { ...scene.composite.light, car: undefined } }), sound: { ...scene.composite.sound, place: same?.sound?.place }, ...(kit.seconds && !scene.composite.things.length && { seconds: kit.seconds }) });
     }
     return {};
   },
@@ -58,6 +61,19 @@ const CHANGES = {
     scene.composite = cleanScene({ ...scene.composite, things: scene.composite.things.map((t) => (t.id === body.thing ? { ...t, asset, play: undefined, acts: acts(t), rolls: wheels?.length || figure?.can.roll ? 1 : undefined } : t)) });
     return {};
   },
+  // Somebody was put into the seat of a vehicle in another way. It is another picture of the same vehicle, so that stays as large as it was, in all scenes.
+  seat(project, body) {
+    const before = project.kit?.[body.from];
+    if (!before) throw fail('That picture is not in this video any more.', 404);
+    const { who, asset } = picked(body);
+    const now = bringAsset(project, who.id, asset);
+    // How many metres the whole picture of the vehicle alone is tall.
+    const unit = ({ box, joined }) => (box?.[3] ?? 1) * (joined?.high ?? 1);
+    const f = unit(now) / unit(before);
+    for (const s of project.scenes) s.composite = cleanScene({ ...s.composite, things: s.composite.things.map((t) => (t.asset === before.id ? { ...t, asset, name: t.name === before.name ? now.name : t.name, tall: t.tall * f, keys: t.keys.map((k) => ({ ...k, ...(k.tall && { tall: k.tall * f }) })) } : t)) });
+    if (project.direction) for (const k of ['driver', 'vehicle']) if (project.direction[k] === before.id) project.direction[k] = asset;
+    return {};
+  },
   scene(project, body) {
     const from = project.scenes.find((s) => s.id === body.after) ?? project.scenes.at(-1);
     const next = onwardFrom(project, from.composite);
@@ -73,6 +89,7 @@ const CHANGES = {
 };
 
 export async function newComposite(body) {
+  if (body.meeting) return createMeeting({ title: body.title, vehicle: body.meeting.vehicle, fuel: body.meeting.fuel });
   return createComposite({ title: body.title, uses: Array.isArray(body.uses) ? body.uses.slice(0, 12) : [], background: body.background?.profile ? { profile: body.background.profile, asset: body.background.asset } : body.background?.colour ? { colour: body.background.colour } : null, seconds: body.seconds });
 }
 export function changeComposite(id, what, body) {

@@ -6,16 +6,17 @@
 // the video keeps its own copies of the files in its kit: project.kit[id of the file].
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { blankScene, cleanScene, placeNew, planOf } from '../../public/composite/plan.js';
 import { cutByMarks } from '../cut-out.js';
 import { drawClip } from '../draw.js';
 import { FILM, videoCodec } from '../film.js';
-import { measurePicture, readClip } from '../imports.js';
+import { measurePicture, readClip, thumbOf } from '../imports.js';
 import { needProfile } from '../library.js';
 import { addVersion, mediaDir, mediaOf } from '../shot-files.js';
 import { copyAsset, kitDir } from '../shelf.js';
 import { cameraFor, withItsFilm } from './follow.js';
-import { newId, projectDir, saveProject } from '../storage.js';
+import { newId, projectDir, readJson, saveProject } from '../storage.js';
 import { fingerprint, isComposite, sanitizeOptions, sanitizeScenes } from '../storyboard.js';
 import { soundKey } from './sound.js';
 
@@ -43,11 +44,32 @@ export async function bringFilm(project, file, { name = 'Film', hushed = true } 
   project.kit = { ...project.kit, [id]: { id, kind: 'clip', name, original: [{ file: kept, name: path.basename(file), bytes: fs.statSync(file).size }], loop: 'once', ...found, ...(found.speaks && hushed && { hushed: true }) } };
   return project.kit[id];
 }
+// The places that came with the app, see public/composite/places. Each is a folder with its pictures and place.json: its name, that an AI model has painted
+// it (painted), its light, how somebody sees it (view), and spots where a vehicle or something small can stand.
+const PLACES = fileURLToPath(new URL('../../public/composite/places/', import.meta.url));
+export const placesHere = () => fs.readdirSync(PLACES).map((id) => { const place = readJson(path.join(PLACES, id, 'place.json'), null); return place && { id, ...place }; }).filter(Boolean);
+// One of them for a video. It is a picture like any other there, and can be exchanged for one from the library. Gives { asset, place }.
+export async function bringPlace(project, name) {
+  const place = placesHere().find((p) => p.id === name);
+  if (!place) throw fail('That place is not there any more.', 404);
+  const had = Object.values(project.kit ?? {}).find((a) => a.place === name);
+  if (had) return { asset: had, place };
+  const id = newId().slice(0, 8);
+  const dir = kitDir(projectDir(project.id), id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, place.picture);
+  fs.copyFileSync(path.join(PLACES, name, place.picture), file, fs.constants.COPYFILE_FICLONE);
+  await thumbOf(['-i', file], path.join(dir, 'thumb.png'));
+  const { sheet, turned, ...found } = await measurePicture(file);
+  const asset = { id, kind: 'picture', name: place.name, original: [{ file: place.picture, name: place.picture, bytes: fs.statSync(file).size }], ...found, thumb: 'thumb.png', place: name, ...(place.painted && { painted: place.painted }) };
+  project.kit = { ...project.kit, [id]: asset };
+  return { asset, place };
+}
 // The one of a profile that somebody means when they only say who: the newest that is not put aside.
 export const usualAsset = (profile) => (profile.assets ?? []).findLast((a) => !a.away) ?? null;
 
 // A new video with one scene in it. uses: [{ profile, asset }], asset can be left out. background: { profile, asset } from the library,
-// { file, seconds } for a film on the disk, or { colour }.
+// { place } for one that came with the app, { file, seconds } for a film on the disk, or { colour }.
 export async function createComposite({ title = 'My scene', uses = [], background = null, seconds = null } = {}) {
   const now = new Date().toISOString();
   const project = { id: newId(), title: String(title).slice(0, 80), idea: String(title).slice(0, 300), options: sanitizeOptions({ kind: 'composite', captions: false }), scenes: [], cast: {}, exports: [], mode: 'composite', kit: {}, createdAt: now };
@@ -65,6 +87,9 @@ export async function createComposite({ title = 'My scene', uses = [], backgroun
       scene.background = { asset };
       if (film.seconds) scene.seconds = film.seconds;
       scene.camera = cameraFor(film, scene.camera);
+    } else if (background?.place) {
+      const { asset, place } = await bringPlace(project, background.place);
+      Object.assign(scene, { background: { asset: asset.id }, view: { ...scene.view, ...place.view }, light: { ...scene.light, ...place.light }, ...(place.sound && { sound: { ...scene.sound, place: place.sound } }) });
     } else if (background?.colour) scene.background = { colour: background.colour };
     if (seconds) scene.seconds = seconds;
     for (const { profile, asset } of uses) {

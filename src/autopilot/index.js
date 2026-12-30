@@ -152,7 +152,7 @@ const DAY = 86400000;
 function needs(jobs) {
   const since = new Date(Date.now() - 14 * DAY).toISOString();
   const needed = [];
-  for (const j of jobs.filter((x) => x.state === 'asking')) needed.push({ what: 'answer', job: j.id, title: j.title, text: j.note });
+  for (const j of jobs.filter((x) => x.state === 'asking')) needed.push({ what: 'answer', job: j.id, project: j.project, title: j.title, text: j.note });
   for (const x of all("SELECT id, title FROM experiments WHERE state = 'done' AND mine IS NULL AND at >= ? ORDER BY at DESC", since)) needed.push({ what: 'choose', experiment: x.id, title: x.title, text: 'The versions are ready. Which one do you like best?' });
   for (const j of jobs.filter((x) => x.state === 'failed' && x.ended >= since)) needed.push({ what: 'failed', job: j.id, title: j.title, text: j.error });
   const seen = new Set();

@@ -27,6 +27,8 @@ import { referencePage } from './reference-page.js';
 import { takePanel } from './one-take.js';
 import { reviewPanel, whatIsOdd } from './review-page.js';
 import { composerPage } from './composer-page.js';
+import { asksPanel } from './approval-page.js';
+import { meetingWindow } from './meet-window.js';
 import { shelfWindow } from './shelf-page.js';
 
 let project = null;
@@ -811,8 +813,8 @@ const isTyping = () => $('#workspace').contains(document.activeElement) && ['TEX
 
 // Take new results from the server without touching text that is being typed.
 function take(saved) {
-  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
-  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
+  const { kit, layers, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, verdict, script, masters, parts, partVersions, prompts, toApprove, asks: open, steps, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed } = saved;
+  Object.assign(project, { kit, layers, verdict, script, shots, exports, music, usualMusic, notice, filmKey, previewKey, filmMinutes, planKey, episode, oldShots, masters, parts, partVersions, prompts, toApprove, asks: open, steps, approval, waiting, compared, assets, story, spare, fitting: fits, betterVoice, inOneTake, oneTake, meeting: met, review: reviewed });
   if (!project.lines && saved.lines) { project.lines = saved.lines; renderLines(); }
   if (saved.scenes) takeScenes(saved.scenes);
   refresh();
@@ -938,6 +940,7 @@ function refresh() {
   showSpeaker(busy);
   $('#pitch').closest('label').hidden = actsByItself(project.options.voice);
   if (project.options.kind === 'nostalgia') references.refresh(busy);
+  asks.refresh(busy);
   meeting.refresh(busy);
   oneTake.refresh(busy);
   foldRest();
@@ -964,7 +967,7 @@ function foldRest() {
   const own = !!project.oneTake || !!project.meeting?.on || isComposite();
   rest.classList.toggle('card', own);
   rest.classList.toggle('begins', !!project.inOneTake && !own);
-  if (!own) { rest.open = true; folded = null; } else if (project.toApprove?.length || project.waiting) rest.open = true;
+  if (!own) { rest.open = true; folded = null; } else if (project.toApprove?.length || (project.waiting && project.waiting.for !== 'yes')) rest.open = true;
   else if (folded !== project.id) { rest.open = false; folded = project.id; }
 }
 
@@ -1266,6 +1269,8 @@ function showChecked() {
   const said = [counts.kept && `you kept ${counts.kept}`, counts.wrong && `${counts.wrong} ${counts.wrong === 1 ? 'needs' : 'need'} fixing`, counts.again && `${counts.again} ${counts.again === 1 ? 'was' : 'were'} made again and can be compared`].filter(Boolean).join(', ');
   checked.textContent = `${said ? `Of its ${counts.made} scenes, ${said}.` : 'Nobody has looked at its scenes one by one yet, so it is a draft.'} ${whatIsOdd(project.review)}`.trim();
 }
+// What the app may only go on with after somebody has seen it beside their own pictures.
+const asks = asksPanel($('#asks'), { project: () => project, api, base, safely, take, flush: () => flushSave(), refreshStatus, refresh: () => refresh() });
 const meeting = meetingPanel($('#meeting'), {
   project: () => project, run: () => myRun(), fileName, api, base, safely, take, flush: () => flushSave(), startWork: (body) => startWork(body), canMake: () => !!engine?.ready,
   spoken: () => ({ connected: !!spoken?.ready && !spoken.onlyHere }),
@@ -1294,7 +1299,7 @@ const takeAll = (saved) => { project = saved; know(project.scenes); composer.ren
 const composer = composerPage($('#composer'), {
   project: () => project, run: () => myRun(), busy: () => isActive(myRun()), canMake: () => canMake(), api, base, safely, changed, flush: () => flushSave(), startWork: (body) => startWork(body), shelf: () => shelf,
   takeAll,
-  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot,
+  compare: () => openLab(null, { base: project.id, variable: 'way' }), pilot: openPilot, meet: () => meet.open(), movements: () => openMoves('.move-test'),
   // Who says the words of a scene: a voice of the app, or whoever sits in front of it.
   voicePart(scene) {
     const state = project.shots?.[scene.id] ?? {};
@@ -1317,6 +1322,9 @@ async function newComposite(what = {}) {
   await openProject(made.id);
 }
 $('#shelf-open').addEventListener('click', safely(() => shelf.open()));
+// A meeting at the roadside, with one's own pictures. What the app has worked out about them is kept in the library.
+const meet = meetingWindow($('#meet'), { api, open: (made) => openProject(made.id), changed: () => newLibrary.reload().catch(() => {}) });
+$('#meet-open').addEventListener('click', safely(async () => { await flushSave(); await meet.open(); }));
 // guide: the movement that its first scene follows, or null. again: an empty one that nobody has touched is opened instead of one more.
 const newScenes = safely(async (guide = null) => {
   const created = await api('/api/projects', { method: 'POST', body: { idea: 'My scenes', mode: 'scenes', empty: true, again: true, options: { kind: 'scenes' } } });
@@ -1324,7 +1332,19 @@ const newScenes = safely(async (guide = null) => {
   await openProject(created.id);
 });
 // One button for the three ways to animate: with one's own files, with the video AI, or both.
-$('#animate').addEventListener('click', () => moveWindow($('#move'), { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) }));
+// at: the part of it that is shown first, as soon as it is there.
+function openMoves(at = null) {
+  const box = $('#move');
+  moveWindow(box, { api, scenes: newScenes, own: safely(() => newComposite()), open: safely(openProject) });
+  const found = () => { const part = box.querySelector(at); if (part?.children.length) part.scrollIntoView({ block: 'start' }); return !!part?.children.length; };
+  if (!at || found()) return;
+  const watch = new MutationObserver(() => { if (found()) watch.disconnect(); });
+  watch.observe(box, { childList: true, subtree: true });
+  box.addEventListener('close', () => watch.disconnect(), { once: true });
+}
+$('#animate').addEventListener('click', () => openMoves());
+// The next step of a video that follows a plan may be there now, because the best way was chosen in the movement test.
+$('#move').addEventListener('close', safely(async () => { if (project?.direction) { await flushSave(); take(await api(base())); } }));
 
 // ---------- One shot ----------
 const NAMES = {

@@ -52,17 +52,23 @@ function cleanLooks(e) {
   const keys = (Array.isArray(e.keys) ? e.keys : []).slice(0, 24).map((k) => only({ t: number(k?.t, 0, MOST_SECONDS, 0), x: number(k?.x, -1, 1, undefined), y: number(k?.y, -1, 1, undefined), lid: number(k?.lid, 0, 1, 0) || undefined })).sort((a, b) => a.t - b.t);
   return keys.length || e.blinks ? only({ keys: keys.length ? keys : undefined, blinks: e.blinks === true || undefined }) : undefined;
 }
+const cleanShade = (s) => { const kept = only({ much: number(s.much, 0, 2, undefined), long: number(s.long, 0, 3, undefined), soft: number(s.soft, 0, 1, undefined) }); return Object.keys(kept).length ? kept : undefined; };
 function cleanThing(t) {
   if (!id(t?.id) || !id(t.asset)) return null;
   const tall = number(t.tall, 0.02, 40, 1.7);
   return only({
     id: t.id, asset: t.asset, name: text(t.name, 60) || 'Something', tall, keys: cleanKeys(t.keys, tall), way: one(t.way, ['steady', 'smooth'], undefined), turn: t.turn === true || undefined,
+    // slope: the ground below it rises to the right, in degrees, and it stands on it like that. yaw: how far it is turned in depth, its right side further
+    // away. tip: how far its top leans back. shade: its shadow, much, long and soft compared with the others.
+    slope: number(t.slope, -40, 40, 0) || undefined, yaw: number(t.yaw, -75, 75, 0) || undefined, tip: number(t.tip, -45, 45, 0) || undefined,
+    shade: t.shade && cleanShade(t.shade),
     lean: number(t.lean, -180, 180, undefined), sway: t.sway && { much: number(t.sway.much, 0, 30, 1), every: number(t.sway.every, 0.3, 20, 4) },
     play: t.play && only({ speed: number(t.play.speed, 0.05, 8, undefined), loop: one(t.play.loop, LOOPS, undefined), from: number(t.play.from, 0, 600, undefined), wait: number(t.play.wait, 0, MOST_SECONDS, undefined), stride: number(t.play.stride, 0, 40, undefined) }),
     from: number(t.from, 0, MOST_SECONDS, undefined), to: number(t.to, 0, MOST_SECONDS, undefined),
-    look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
+    look: t.look && only({ bright: number(t.look.bright, -1, 1, undefined), warm: number(t.look.warm, -1, 1, undefined), much: number(t.look.much, 0, 1, undefined), shape: number(t.look.shape, 0, 1, undefined), wrap: number(t.look.wrap, 0, 1, undefined), haze: number(t.look.haze, 0, 1, undefined), soft: number(t.look.soft, 0, 5, undefined), facing: number(t.look.facing, -180, 180, undefined), asIs: t.look.asIs === true || undefined }),
     sound: typeof t.sound === 'boolean' ? t.sound : undefined, shadow: t.shadow === false ? false : undefined, mirror: number(t.mirror, 0, 1, undefined), sink: number(t.sink, 0, 1, undefined), rolls: one(t.rolls, [-1, 1], undefined), glides: t.glides === true || undefined,
     acts: cleanActs(t.acts), eyes: cleanLooks(t.eyes),
+    ignores: t.ignores === true || undefined, // it doesn't turn along with the viewer
     loose: t.loose === true || undefined, // the app has put it there, before it knew how the camera of the film moves, see joinFilm
     by: id(t.by?.who) && t.by.who !== t.id ? { who: t.by.who, hand: one(t.by.hand, ['right', 'left'], 'right') } : undefined, // somebody has it in their hand
   });
@@ -117,7 +123,9 @@ export function cleanScene(s) {
       : { colour: /^#[0-9a-fA-F]{6}$/.test(b.colour) ? b.colour.toLowerCase() : blank.background.colour },
     // The horizon can be outside of the picture when somebody looks far down or up.
     view: { horizon: number(v.horizon, -1.5, 2.5, VIEW.horizon), eye: number(v.eye, 0.1, 40, VIEW.eye), fov: number(v.fov, 12, 110, VIEW.fov) },
-    light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1) },
+    light: { side: number(l.side, -180, 180, LIGHT.side), high: number(l.high, 4, 88, LIGHT.high), ...Object.fromEntries(['shadow', 'blur', 'much', 'haze'].map((k) => [k, number(l[k], 0, 1, LIGHT[k])])), ...Object.fromEntries(['bright', 'warm'].map((k) => [k, number(l[k], -1, 1, 0)])), grain: number(l.grain, 0, 3, 1),
+      // The viewer's own car can get more or less of it than everybody outside.
+      ...(l.car && typeof l.car === 'object' && { car: { much: number(l.car.much, 0, 1, 0.65), bright: number(l.car.bright, -1, 1, 0) } }) },
     camera: led ?? only({ kind: one(c.kind === 'led' ? 'still' : c.kind, Object.keys(CAMERAS), 'still'), much: number(c.much, 0, 3, 1), go: number(c.go, -4, 12, undefined), from: number(c.from, 0, MOST_SECONDS, undefined), to: number(c.to, 0, MOST_SECONDS, undefined), a: number(c.a, -45, 45, undefined), b: number(c.b, -45, 45, undefined), of: id(c.of) ?? undefined, tip: number(c.tip, -30, 30, undefined) || undefined,
       keys: Array.isArray(c.keys) ? c.keys.slice(0, 16).map((k) => ({ t: number(k?.t, 0, MOST_SECONDS, 0), ...Object.fromEntries([['x', 6], ['y', 6], ['z', 12], ['yaw', 60], ['pitch', 50], ['roll', 45]].map(([key, m]) => [key, number(k?.[key], -m, m, 0)])) })).sort((a, z) => a.t - z.t) : undefined }),
     things: (Array.isArray(s.things) ? s.things : []).slice(0, 24).map(cleanThing).filter(own).map((t, _, all) => (t.by && !all.some((x) => x.id === t.by.who) ? letGo(t) : t)),

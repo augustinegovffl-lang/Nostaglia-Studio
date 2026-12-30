@@ -7,15 +7,16 @@
 // put into comes out exactly as it went in.
 import * as THREE from 'three';
 import { AROUND_FRAGMENT, AROUND_VERTEX, coveredBy, PIECE, smaller, surroundings, TURNS } from './surroundings.js';
-import { eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
+import { EYES, eyesAtTime, eyesWithin, MOST_EYES, piecesOf } from './eyes.js';
 import { levelAt } from './along.js';
 import { figuresIn } from './figures.js';
 import { Frames } from './frames.js';
+import { jointsWithin } from './joints.js';
 import { grainOf, guessHorizon, guessLight, lightAt, readPlace } from './light.js';
 import { clamp, cropOf, facingAt, FAR, focal, phaseAt, RAD, soft as ease, thingAt, toGroundFrom, toPicture as toPictureOf, toPictureFrom } from './moves.js';
 import { lensOf, MOST_NEARER, turnOf } from './nearer.js';
 import { ACROSS as LEAVES, BLOWN, horizonOf, leavesOf } from './wind.js';
-import { carAt, eyesOf, goesAlong, gripOf, isSomebody, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, whereOf, youOf } from './you.js';
+import { carAt, eyesOf, goesAlong, gripOf, isYou, leansAt, takenAt, takesAt, tiltAt, turnedAt, turnsAlong, whereOf, youOf } from './you.js';
 
 const V2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -73,6 +74,7 @@ const CARD_VERTEX = `
   uniform vec3 spot; // where it touches the ground
   uniform vec2 size, pivot; // metres of the whole picture, and which point of the picture touches the ground
   uniform float lean, flip, above, away, wide, deep;
+  uniform float slope; // how much the ground below it rises to the right, as an angle
   uniform float yaw; // how far it is turned towards somebody at its side, around the point hold of the world
   uniform mat3 tip; // and tipped for somebody who looks down at it
   uniform vec3 hold;
@@ -85,12 +87,13 @@ const CARD_VERTEX = `
   vec3 around(vec3 w) { vec2 d = w.xz - hold.xz; float c = cos(yaw), s = sin(yaw); return vec3(hold.x + c * d.x + s * d.y, w.y, hold.z - s * d.x + c * d.y); }
   void main() {
     vec2 p = position.xy; // 0 to 1, from the top left
-    vec3 w;
+    if (use == ${SHADE}) { vec2 more = .18 * size.y / size; p = p * (1. + 2. * more) - more; } // it is softer than the picture, so it needs room beside it
+    vec3 o; // along the ground, above it, and towards the viewer, from the spot
     if (use == ${TOUCH}) {
       on = vec2(mix(-wide, wide, p.x), mix(-deep, deep, p.y));
       at = pivot;
       high = 0.;
-      w = around(spot + vec3(on.x, 0., on.y));
+      o = vec3(on.x, 0., on.y);
     } else {
       vec2 q = vec2((p.x - pivot.x) * size.x * flip, (pivot.y - p.y) * size.y);
       float c = cos(lean), s = sin(lean);
@@ -98,10 +101,12 @@ const CARD_VERTEX = `
       at = p;
       high = q.y + above;
       on = vec2(q.x, 0.);
-      w = around(spot + vec3(q.x, use == ${SHADE} ? 0. : use == ${MIRROR} ? -high : high, 0.));
-      if (use == ${SHADE}) w += vec3(falls.x * high, 0., falls.y * high);
-      if (use == ${CARD}) w = hold + tip * (w - hold);
+      o = vec3(q.x, use == ${SHADE} ? 0. : use == ${MIRROR} ? -high : high, 0.);
+      if (use == ${SHADE}) o += vec3(falls.x * high, 0., falls.y * high);
     }
+    float cg = cos(slope), sg = sin(slope);
+    vec3 w = around(spot + vec3(cg * o.x - sg * o.y, sg * o.x + cg * o.y, o.z));
+    if (use == ${CARD}) w = hold + tip * (w - hold);
     seenAt = base * vec4(w, 1.);
     gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
   }
@@ -115,14 +120,10 @@ const CARD_FRAGMENT = `
   uniform vec3 all, fromGround, fromSky, air, sun;
   uniform float shape, wrap, haze, seen, sink, grain, seed, tall, soft, dark, blur, mirror, flip, above, deep, keep, fine; // fine: how much of the background is behind one point of the picture
   uniform vec4 wheel[${WHEELS}]; // where in the picture, how large, and how far it has turned
+  uniform vec4 shoe[2]; // for somebody whose legs move: metres beside the spot and before it, above the ground, and how long half of it is
+  uniform vec2 ahead; // where they point
+  uniform vec3 below; // for what stands on wheels: how high the lower edge of its body is, how deep the body is, and how much light it takes away
   uniform vec4 box; // what the picture covers of itself: nothing is taken from beyond it
-  uniform sampler2D eyes; // the pieces of its eyes, see piecesOf in eyes.js, and lengths in heights of the picture
-  uniform vec2 eyeSize; // points of one piece, and how many rows there are
-  uniform vec4 eyeSpot[${MOST_EYES}]; // where the middle of its iris is drawn, how soft the edge of its lid is, and how much of the moved eye is shown
-  uniform vec4 eyeBox[${MOST_EYES}]; // which part of the picture it is, seen from there: left, top, 1 / width, 1 / height
-  uniform vec4 eyeIris[${MOST_EYES}]; // how far the iris has moved, and 1 / how far its piece reaches
-  uniform vec4 eyeLid[${MOST_EYES}]; // the colour of its edge, and how far it is closed
-  uniform vec3 eyeMore[${MOST_EYES}]; // how far the lids are apart at most, how thick the edge is, and how much of it lies beyond the lower lid
   uniform int use;
   varying vec2 at, on;
   varying float high;
@@ -144,37 +145,22 @@ const CARD_FRAGMENT = `
   }
   float edgeAt(vec2 uv, float lod) { return look(uv, lod).a; }
   ${BLOWN}
-  // edge: the smaller copies are blended between larger points, so nearer to the border the piece beside it would shine through.
-  vec4 eyePiece(int row, float tile, vec2 q, float lod) { float edge = .5 * exp2(ceil(lod)) / eyeSize.x; q = clamp(q, edge, 1. - edge); return textureLod(eyes, vec2((tile + q.x) * .25, (float(row) + q.y) / eyeSize.y), lod); }
-  // The eyes, looking elsewhere or closed. foot: how much of the picture is behind one point of the screen, in its heights. The same as eyeColour in eyes.js.
-  vec3 withEyes(vec3 was, vec2 uv, float foot) {
-    for (int i = 0; i < ${MOST_EYES}; i++) {
-      float on = eyeSpot[i].w, lid = eyeLid[i].w;
-      if (on <= 0. && lid <= 0.) continue;
-      vec2 p = (uv - eyeSpot[i].xy) * vec2(points.x / points.y, 1.);
-      vec2 q = (p - eyeBox[i].xy) * eyeBox[i].zw;
-      if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) continue;
-      float lod = clamp(log2(max(1., foot * eyeBox[i].w * eyeSize.x)), 0., 3.);
-      vec4 white = eyePiece(i, 0., q, lod);
-      if (white.a <= 0.) continue;
-      vec3 c = was;
-      if (on > 0.) {
-        vec2 k = (p - eyeIris[i].xy) * eyeIris[i].zw * .5 + .5;
-        vec4 iris = eyePiece(i, 2., k, lod);
-        c = mix(c, mix(white.rgb, iris.rgb, iris.a * step(abs(k.x - .5), .5) * step(abs(k.y - .5), .5)), on);
-      }
-      if (lid > 0.) {
-        vec4 skin = eyePiece(i, 1., q, lod);
-        float far = (skin.a - lid) * max(.1, eyePiece(i, 3., q, lod).r) * eyeMore[i].x - eyeMore[i].z;
-        float e = max(eyeSpot[i].z, foot * .7);
-        float closed = 1. - smoothstep(-e, e, far);
-        c = mix(mix(c, skin.rgb, closed), eyeLid[i].rgb, closed * smoothstep(-e, e, far + eyeMore[i].y));
-      }
-      was = mix(was, c, white.a);
-    }
-    return was;
-  }
+  ${EYES}
   void main() {
+    if (use == ${TOUCH} && shoe[0].w + shoe[1].w > 0.) {
+      // Below each shoe by itself, wherever that is on the ground, and lost as soon as it is lifted.
+      float light_ = 1.;
+      for (int i = 0; i < 2; i++) if (shoe[i].w > 0.) {
+        vec2 d = on - shoe[i].xy;
+        d = vec2(dot(d, ahead), 2. * dot(d, vec2(-ahead.y, ahead.x))) / shoe[i].w;
+        float r = dot(d, d), up = (shoe[i].z + above) / shoe[i].w;
+        light_ *= (1. - dark * exp(-1.1 * r * r - 3. * up)) * (1. - .5 * dark * exp(-.3 * r / (1. + up) - 1.2 * up));
+      }
+      float a = min(.94, 1. - light_) * seen;
+      if (a < .002) discard;
+      gl_FragColor = vec4(0., 0., 0., a);
+      return;
+    }
     if (use == ${TOUCH}) {
       // Light can't get between the ground and what stands on it: dark right below, and lost within a few centimetres.
       float out_ = abs(on.y);
@@ -183,6 +169,15 @@ const CARD_FRAGMENT = `
       float a = dark * c * exp(-out_ / (tall * .05 + .015)) * seen * exp(-above / (.08 * tall + .02));
       float wide_ = covered(pivot + vec2(on.x * flip / size.x, -(out_ * .5 + tall * .06 + above) / size.y), tall * .09) * exp(-out_ / (tall * .16 + .02)) * dark * .55 * seen * exp(-above / (.25 * tall + .02));
       a = 1. - (1. - a) * (1. - wide_);
+      if (below.z > 0.) {
+        // Its body begins where the picture stands and goes on behind it. This is the part of the sky that it hides from this spot.
+        float reach_ = on.y + below.y;
+        float hides = .5 * (reach_ / length(vec2(reach_, below.x)) - on.y / length(vec2(on.y, below.x)));
+        vec2 above_ = pivot + vec2(on.x * flip / size.x, -below.x * 1.5 / size.y);
+        float body = smoothstep(.15, .85, textureLod(map, clamp(above_, 0., 1.), max(0., log2(.7 * below.x * points.y / size.y))).a);
+        body *= smoothstep(-.6, .6, min(above_.x, 1. - above_.x) * size.x / below.x); // and lost softly before and behind it
+        a = 1. - (1. - a) * (1. - below.z * hides * body * seen * exp(-above / below.x));
+      }
       if (a < .002) discard;
       gl_FragColor = vec4(0., 0., 0., min(.94, a));
       return;
@@ -363,6 +358,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   let [one, sum] = [target(), target()];
   let glass = null; // what wet ground mirrors
   let figures = null; // the 3D figures, once there are any
+  let jointed = null; // and the flat pictures with joints
   const nothing = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   nothing.needsUpdate = true;
   // leaf, wind and windLens: see wind.js.
@@ -553,7 +549,7 @@ export async function createComposition(canvas, { width, height, clear = false }
   async function loadAsset(asset) {
     const key = JSON.stringify([asset.kind, asset.urls, asset.box]);
     const had = loaded.get(asset.id);
-    if (had?.key === key) { layEyes(had, asset); return; }
+    if (had?.key === key) { layEyes(had, asset); await layJoints(had, asset); return; }
     let next;
     if (asset.kind === 'model') next = { key, model: true }; // every one in the scene has a figure of its own, see figures.js
     else if (asset.made) {
@@ -570,6 +566,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       picture.close?.();
       next = { key, image, texture: textureOf(image, { premultiply: true, sharp: 4 }), points: [image.width, image.height], cut, whole: [W, H], alpha: alphaOf(image) };
       layEyes(next, asset);
+      await layJoints(next, asset);
     }
     drop(had);
     loaded.set(asset.id, next);
@@ -586,6 +583,18 @@ export async function createComposition(canvas, { width, height, clear = false }
     const pieces = piecesOf(image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, image.width, image.height), had.eyes.list);
     Object.assign(had.eyes, { size: pieces.size, pieces: pieces.eyes, texture: eyeTexture(pieces) });
   }
+  // The parts that its joints move. cut: see cutUp in puppet.js.
+  async function layJoints(had, asset) {
+    if (!had.image) return;
+    const { cut: [x, y, w, h], whole: [W, H] } = had;
+    const foot = asset.foot ?? { x: 0.5, y: 1 };
+    const skin = asset.joints && jointsWithin(asset.joints, had.cut, had.whole);
+    const key = skin ? JSON.stringify([skin, foot]) : null;
+    if ((had.parts?.key ?? null) === key) return;
+    had.parts?.cut.dispose();
+    had.parts = null;
+    if (skin) had.parts = { key, cut: await (await import('./puppet.js')).cutUp(had.image, skin, [(foot.x * W - x) / h, (foot.y * H - y) / h], had.key) };
+  }
   // A small copy of its transparency, to find out what somebody has clicked on.
   function alphaOf(image) {
     const s = 96 / Math.max(image.width, image.height);
@@ -597,32 +606,33 @@ export async function createComposition(canvas, { width, height, clear = false }
   function drop(had) {
     had?.texture?.dispose();
     had?.eyes?.texture?.dispose();
+    had?.parts?.cut.dispose();
     had?.frames?.close();
   }
   function cardOf(thing) {
     if (cards.has(thing.id)) return cards.get(thing.id);
     const own = {
-      map: { value: null }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() },
+      map: { value: null }, points: { value: V2(1, 1) }, size: { value: V2(1, 1) }, pivot: { value: V2(0.5, 1) }, spot: { value: V3() }, lean: { value: 0 }, flip: { value: 1 }, slope: { value: 0 }, yaw: { value: 0 }, tip: { value: new THREE.Matrix3() }, hold: { value: V3() }, above: { value: 0 }, away: { value: 0 }, wide: { value: 1 }, deep: { value: 1 }, falls: { value: V2() },
       all: { value: V3(1, 1, 1) }, fromGround: { value: V3(1, 1, 1) }, fromSky: { value: V3(1, 1, 1) }, air: { value: V3() }, sun: { value: V3(0, 0, 1) }, shape: { value: 0.3 }, wrap: { value: 0.3 }, haze: { value: 0 }, seen: { value: 1 }, sink: { value: 0 }, grain: { value: 0 }, seed: { value: 0 }, tall: { value: 1 }, soft: { value: 0 }, dark: { value: 0.5 }, blur: { value: 0.5 }, mirror: { value: 0 }, keep: { value: 0 },
-      wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) },
+      wheel: { value: Array.from({ length: WHEELS }, () => V4(0, 0, 0, 0)) }, box: { value: V4(0, 0, 1, 1) }, shoe: { value: [V4(0, 0, 0, 0), V4(0, 0, 0, 0)] }, ahead: { value: V2(0, 1) }, below: { value: V3(0, 0, 0) },
       eyes: { value: null }, eyeSize: { value: V2(0, 1) }, ...Object.fromEntries(['eyeSpot', 'eyeBox', 'eyeIris', 'eyeLid'].map((k) => [k, { value: Array.from({ length: MOST_EYES }, () => V4(0, 0, 0, 0)) }])), eyeMore: { value: Array.from({ length: MOST_EYES }, () => V3()) },
     };
-    const make = (use) => {
+    const make = (use, more) => {
       const mesh = new THREE.Mesh(flat, new THREE.ShaderMaterial({
-        uniforms: { ...shared, ...own, use: { value: use } }, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: true,
+        uniforms: { ...shared, ...own, use: { value: use }, ...more }, vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: true,
         blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       }));
       mesh.frustumCulled = false;
       scene.add(mesh);
       return mesh;
     };
-    const card = { own, card: make(CARD), mirror: make(MIRROR), shade: make(SHADE), touch: make(TOUCH) };
+    const card = { own, card: make(CARD), mirror: make(MIRROR), shade: make(SHADE), touch: make(TOUCH), over: null, make };
     cards.set(thing.id, card);
     return card;
   }
   function dropCard(id) {
     const c = cards.get(id);
-    for (const mesh of [c.card, c.mirror, c.shade, c.touch]) { scene.remove(mesh); mesh.material.dispose(); }
+    for (const mesh of [c.card, c.mirror, c.shade, c.touch, c.over].filter(Boolean)) { scene.remove(mesh); mesh.material.dispose(); }
     cards.delete(id);
   }
   async function layPieces(list) {
@@ -676,6 +686,10 @@ export async function createComposition(canvas, { width, height, clear = false }
     if (models.length && !figures) figures = figuresIn({ renderer, scene, shared });
     for (const thing of models) await figures.bring(thing, next.assets[thing.asset]);
     figures?.keepOnly(new Set(models.map((t) => t.id)));
+    const withJoints = next.things.filter((t) => loaded.get(t.asset)?.parts);
+    if (withJoints.length) jointed ??= (await import('./jointed.js')).jointedIn({ renderer, height });
+    for (const thing of withJoints) { const { parts: { cut }, texture, points } = loaded.get(thing.asset); await jointed.bring(thing, { cut, texture, points }); }
+    jointed?.keepOnly(new Set(withJoints.map((t) => t.id)));
     // The viewer's own car, and their own body, when they are in the scene themselves. It is as tall as the eyes were high when the background was seen.
     const inCar = !!next.you?.car;
     if (isYou(next) || inCar) figures ??= figuresIn({ renderer, scene, shared });
@@ -741,11 +755,15 @@ export async function createComposition(canvas, { width, height, clear = false }
       return [a.x, a.y, b.x - a.x, b.y - a.y];
     }
     const { size, pivot } = sizeOf(thing, where);
-    const px = thing.turn ? 1 - pivot[0] : pivot[0];
-    if (eyes && goesAlong(plan)) {
-      // Seen from the side it is turned, so all four corners count.
-      const { turn } = leansAt(standing(thing, where), t, [eyes.x, view.eye + eyes.y, -eyes.z], walkOf(eyes));
-      const seen = [-px * size[0], (1 - px) * size[0]].flatMap((x) => [pivot[1] * size[1], (pivot[1] - 1) * size[1]].map((y) => toPicture(view, { side: where.side + Math.cos(turn) * x, far: where.far - Math.sin(turn) * x, above: where.above + y }, aspect)));
+    const px = flipOf(thing, t) < 0 ? 1 - pivot[0] : pivot[0];
+    if ((eyes && goesAlong(plan)) || thing.slope || thing.yaw) {
+      // Seen from the side it is turned, and on a slope it is aslant, so all four corners count.
+      const { turn } = eyes && goesAlong(plan) ? leansAt(standing(thing, where), t, [eyes.x, view.eye + eyes.y, -eyes.z], walkOf(eyes)) : { turn: 0 };
+      const [yaw, up] = [(thing.yaw ?? 0) * RAD - turn, (thing.slope ?? 0) * RAD];
+      const seen = [-px * size[0], (1 - px) * size[0]].flatMap((x) => [pivot[1] * size[1], (pivot[1] - 1) * size[1]].map((y) => {
+        const [along, high] = [Math.cos(up) * x - Math.sin(up) * (y + where.above), Math.sin(up) * x + Math.cos(up) * (y + where.above)];
+        return toPicture(view, { side: where.side + Math.cos(yaw) * along, far: where.far + Math.sin(yaw) * along, above: high }, aspect);
+      }));
       const [x, y] = ['x', 'y'].map((k) => Math.min(...seen.map((p) => p[k])));
       return [x, y, Math.max(...seen.map((p) => p.x)) - x, Math.max(...seen.map((p) => p.y)) - y];
     }
@@ -753,8 +771,10 @@ export async function createComposition(canvas, { width, height, clear = false }
     const b = toPicture(view, { side: where.side + (1 - px) * size[0], far: where.far, above: where.above - (1 - pivot[1]) * size[1] }, aspect);
     return [a.x, a.y, b.x - a.x, b.y - a.y];
   }
+  // Which way round a flat picture is shown: 1 as it was drawn, -1 turned over. With joints it may turn around on its way.
+  const flipOf = (thing, t) => (jointed?.of(thing.id) ? jointed.flip(thing, t) : thing.turn ? -1 : 1);
   // For a flat picture: who it is, and to which side it shows its front.
-  const standing = (thing, where) => ({ ...where, ...(thing.faces && { faces: thing.faces }), ...(isSomebody(plan.assets[thing.asset]) && { who: true }) });
+  const standing = (thing, where) => ({ ...where, ...(thing.faces && { faces: thing.faces }), ...(turnsAlong(thing, plan.assets[thing.asset]) && { who: true }) });
   // A camera that goes through a film stands where its eyes are.
   const walkOf = (e) => ({ x: e.x, z: -e.z, turn: e.yaw * RAD });
   // The same for the frame around it: a 3D figure is as large as it is in the pose that was drawn last.
@@ -826,8 +846,18 @@ export async function createComposition(canvas, { width, height, clear = false }
     if (self) figures.body.set(self, youOf(plan).you);
     // And then every 3D figure that was given something.
     if (figures) for (const x of plan.things) if (figures.of(x.id) && Object.keys(takesAt(plan, x.id, t)).length) figures.stand(x, whereOf(plan, x, t), t, plan, e);
+    // The same for a flat picture with joints. Its card has to know how it is turned before.
+    if (jointed) for (const thing of plan.things) if (jointed.of(thing.id)) {
+      const where = whereNow(thing, t);
+      const { own: card } = cardOf(thing);
+      settle(card, thing, where, t, e, view, along ? walkOf(e) : self?.walk);
+      jointed.stand(thing, where, t, plan, e, card, sizeOf(thing, where).size[1]);
+    }
+    // What somebody has in their hand is right in front of them, however they are turned.
+    const kept = new Map(!jointed ? [] : plan.things.flatMap((x) => { const h = jointed.of(x.id) && jointed.holds(x.id); return h ? [[h.what, x]] : []; }));
+    const farOf = (x) => (kept.has(x.id) ? Math.min(whereNow(x, t).far, whereNow(kept.get(x.id), t).far - 1e-3) : whereNow(x, t).far);
     const sun = sunOf(light);
-    const rank = [...plan.things.map((x) => ({ id: x.id, far: whereNow(x, t).far - e.z })), ...(plan.front ?? []).map((x) => ({ id: x.id, far: x.far - e.z }))].sort((a, b) => b.far - a.far);
+    const rank = [...plan.things.map((x) => ({ id: x.id, far: farOf(x) - e.z })), ...(plan.front ?? []).map((x) => ({ id: x.id, far: x.far - e.z }))].sort((a, b) => b.far - a.far);
     const orderOf = (id) => rank.findIndex((x) => x.id === id);
     for (const [id, p] of pieces) {
       p.mesh.visible = only !== 'place' && only !== 'things';
@@ -844,22 +874,22 @@ export async function createComposition(canvas, { width, height, clear = false }
       if (had.model) { solid.push({ thing, where, order, shines }); continue; }
       const c = cardOf(thing);
       show(had, frameAt(thing, t));
-      const { size, pivot } = sizeOf(thing, where);
+      const { size: own_, pivot: foot } = sizeOf(thing, where);
       const u = c.own;
-      u.map.value = had.texture;
-      u.points.value.set(...had.points);
+      settle(u, thing, where, t, e, view, along ? walkOf(e) : self?.walk);
+      // With joints its parts are laid into a sheet of its own first, and that is what stands there.
+      const puppet = jointed?.of(thing.id);
+      const { map, points, size, pivot } = puppet ? sheetOf(puppet, own_, foot) : { map: had.texture, points: had.points, size: own_, pivot: foot };
+      u.map.value = map;
+      u.points.value.set(...points);
       u.size.value.set(...size);
       u.pivot.value.set(...pivot);
-      u.spot.value.set(where.side, 0, -where.far);
-      u.lean.value = -((thing.lean ?? 0) + swayAt(thing, t)) * RAD;
-      u.flip.value = thing.turn ? -1 : 1;
-      u.above.value = where.above;
-      tipping(u, t, standing(thing, where), e, view, along ? walkOf(e) : self?.walk);
       u.tall.value = where.tall;
-      u.falls.value.set(-Math.sin(light.side * RAD) * sun.steep, Math.sign(Math.cos(light.side * RAD) || 1) * Math.max(0.3, Math.abs(Math.cos(light.side * RAD))) * sun.steep);
-      const wide = Math.max(pivot[0], 1 - pivot[0]) * size[0] + 0.12 * where.tall;
-      u.wide.value = wide;
-      u.deep.value = 0.45 * where.tall + 0.03;
+      const shade = thing.shade ?? {};
+      u.falls.value.set(-Math.sin(light.side * RAD) * sun.steep, Math.sign(Math.cos(light.side * RAD) || 1) * Math.max(0.3, Math.abs(Math.cos(light.side * RAD))) * sun.steep).multiplyScalar(shade.long ?? 1);
+      const [low, body] = bodyOf(plan.assets[thing.asset].wheels, had, own_, where.far - e.z, view.eye + e.y);
+      u.wide.value = Math.max(pivot[0], 1 - pivot[0]) * size[0] + Math.max(0.12 * where.tall, low);
+      u.deep.value = Math.max(0.45 * where.tall + 0.03, body + low);
       u.all.value.set(...shines.all);
       u.fromGround.value.set(...shines.ground);
       u.fromSky.value.set(...shines.sky);
@@ -867,10 +897,11 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.sun.value.copy(sun.towards);
       u.shape.value = thing.look?.shape ?? 0.15;
       u.wrap.value = thing.look?.wrap ?? 0.3;
-      u.haze.value = (light.haze ?? 0) * (1 - Math.exp(-where.far / 18));
+      u.haze.value = (thing.look?.haze ?? light.haze ?? 0) * (1 - Math.exp(-where.far / 18));
       u.soft.value = thing.look?.soft ?? 0;
-      u.dark.value = thing.shadow === false ? 0 : light.shadow ?? 0.5;
-      u.blur.value = light.blur ?? 0.5;
+      u.dark.value = thing.shadow === false ? 0 : clamp((light.shadow ?? 0.5) * (shade.much ?? 1));
+      u.blur.value = shade.soft ?? light.blur ?? 0.5;
+      u.below.value.set(low, body, low ? Math.min(1, 2.1 * u.dark.value) : 0);
       u.sink.value = thing.sink ?? 0;
       u.mirror.value = thing.mirror ?? 0;
       u.grain.value = (light.grain ?? 1) * back.facts.grain;
@@ -878,8 +909,16 @@ export async function createComposition(canvas, { width, height, clear = false }
       u.seen.value = where.seen;
       u.keep.value = thing.look?.asIs ? 1 : 0;
       const wheels = plan.assets[thing.asset].wheels ?? [];
-      wheelsAt(u.wheel.value, wheels, had, thing, where, size);
-      lookingAt(u, had, thing, t);
+      const shown = { ...thing, turn: u.flip.value < 0 };
+      if (puppet) {
+        wheelsAt(puppet.wheel.value, wheels, had, shown, where, own_);
+        lookingAt(puppet.eyes, had, shown, t);
+        shoesOf(u, puppet, own_[1]);
+        puppet.draw();
+      } else {
+        wheelsAt(u.wheel.value, wheels, had, shown, where, own_);
+        lookingAt(u, had, shown, t);
+      }
       const there = where.seen > 0.001;
       c.card.visible = there && only !== 'place';
       c.shade.visible = c.touch.visible = there && only !== 'place' && only !== 'bare' && u.dark.value > 0;
@@ -888,17 +927,26 @@ export async function createComposition(canvas, { width, height, clear = false }
       c.shade.renderOrder = 200 + order;
       c.touch.renderOrder = 300 + order;
       c.card.renderOrder = 1000 + order;
+      // And their fingers are in front of what they have.
+      const has = puppet && there && only !== 'place' ? jointed.holds(thing.id) : null;
+      if (has) {
+        c.over ??= c.make(CARD, { map: { value: null }, seen: { value: 1 } });
+        c.over.material.uniforms.map.value = puppet.arm(has.hand);
+        c.over.material.uniforms.seen.value = where.seen * has.has;
+        c.over.renderOrder = 1000.5 + orderOf(has.what);
+      }
+      if (c.over) c.over.visible = !!has;
     }
     if (!figures) return;
     figures.lightFrom(JSON.stringify([lit.key, view, light.much]), lit.light, level, light.much ?? 0.65);
     const mine = self && { state: self, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0, warm: light.warm ?? 0 }) };
     figures.place(solid, t, { plan, sunAt: sun.towards, eyes: e, grain: (light.grain ?? 1) * back.facts.grain, seed, only, self: mine });
-    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.much ?? 0.65, bright: light.bright ?? 0 }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
+    if (figures.car) figures.drive(car, { plan, sunAt: sun.towards, sky: around.key, shines: lightAt(lit.light, level, [0.12, 0.5, 0.76, 0.5], { much: light.car?.much ?? light.much ?? 0.65, bright: (light.bright ?? 0) + (light.car?.bright ?? 0) }), down: -(self?.look.pitch ?? 0) / RAD, grain: (light.grain ?? 1) * back.facts.grain, seed, only });
     // Wet ground shows everybody upside down. That is a picture of its own, laid over the ground before anything else.
     puddle.visible = only !== 'place' && only !== 'bare' && solid.some(({ thing }) => thing.mirror > 0) && figures.mirrored(solid, () => {
       glass ??= target(4);
       for (const o of [around.mesh, puddle]) o.visible = false;
-      const flats = [...cards.values()].flatMap((c) => [c.card, c.mirror, c.shade, c.touch]).concat([...pieces.values()].map((p) => p.mesh)).filter((m) => m.visible);
+      const flats = [...cards.values()].flatMap((c) => [c.card, c.mirror, c.shade, c.touch, c.over].filter(Boolean)).concat([...pieces.values()].map((p) => p.mesh)).filter((m) => m.visible);
       for (const m of flats) m.visible = false;
       renderer.setRenderTarget(glass);
       renderer.setClearColor(0x000000, 0);
@@ -910,12 +958,31 @@ export async function createComposition(canvas, { width, height, clear = false }
       puddle.material.uniforms.from.value = glass.texture;
     });
   }
+  // Where the card of a flat picture stands, and how it is turned.
+  function settle(u, thing, where, t, e, view, walk) {
+    u.spot.value.set(where.side, 0, -where.far);
+    u.lean.value = -((thing.lean ?? 0) + swayAt(thing, t)) * RAD;
+    u.flip.value = flipOf(thing, t);
+    u.above.value = where.above;
+    u.slope.value = (thing.slope ?? 0) * RAD;
+    tipping(u, t, { ...standing(thing, where), yaw: (thing.yaw ?? 0) * RAD, tip: (thing.tip ?? 0) * RAD }, e, view, walk);
+  }
+  // The sheet of somebody with joints is larger than the picture, so there is room for the arms. size, pivot: of the picture, as from sizeOf().
+  function sheetOf({ sheet, frame: [left, top, right, bottom], points }, [wide, unit], [px, py]) {
+    return { map: sheet.texture, points, size: [(right - left) * unit, (bottom - top) * unit], pivot: [((px * wide) / unit - left) / (right - left), (py - top) / (bottom - top)] };
+  }
+  // The shoes of somebody whose legs move, for what is dark below them. What else is in the picture stands on the ground too, and then all of it is looked at.
+  function shoesOf(u, { shoes: { ahead, long, list }, skin, measures }, unit) {
+    const flip = Math.sign(u.flip.value);
+    u.ahead.value.set(flip * ahead[0], ahead[1]).normalize();
+    for (const [i, x] of u.shoe.value.entries()) { const s = measures.grounded && !skin.more && list[i]; if (s) x.set(flip * s[0] * unit, s[1] * unit, s[2] * unit, 0.8 * long * unit); else x.set(0, 0, 0, 0); }
+  }
   // Where a thing is. What is in the viewer's hand hangs exactly where the body has its hand, and what a 3D figure was given where that one has its own.
   function whereNow(thing, t) {
     const where = whereOf(plan, thing, t);
     const held = where.held && figures?.body?.now?.t === t ? figures.body.held(thing.id) : null;
     const by = held ? held.hold.then?.by : where.by;
-    const palm = by && figures?.of(by.who)?.info.can.reach ? figures.of(by.who).palm(by.hand) : null;
+    const palm = !by ? null : figures?.of(by.who)?.info.can.reach ? figures.of(by.who).palm(by.hand) : jointed?.palm(by.who, by.hand) ?? null;
     const hangs = (at, { side, above } = gripOf(thing, plan.assets[thing.asset], where.tall)) => ({ side: at.x - side, above: at.y - above, far: -at.z, grip: at });
     if (!held) return palm ? { ...where, ...hangs(palm) } : where;
     let { hold, at } = held;
@@ -936,21 +1003,46 @@ export async function createComposition(canvas, { width, height, clear = false }
   // Somebody at the side turns to a viewer who walks around, and what is small leans back for one who looks down at it, see you.js: on the ground around
   // the spot where it stands, and in the hand around what the hand holds.
   function tipping(u, t, where, e, { eye }, walk) {
+    const { tipped, yaw: own, tip: back } = where;
     u.tip.value.identity();
-    u.yaw.value = 0;
+    u.yaw.value = own;
     u.hold.value.copy(u.spot.value);
-    if (!walk) return;
-    const { turn, lean } = leansAt(where, t, [e.x, eye + e.y, -e.z], walk);
-    const { tipped } = where;
-    if (!turn && !lean && !tipped) return;
-    u.hold.value.copy(where.grip ?? V3(where.side, where.above, -where.far));
-    u.yaw.value = -turn;
-    const tip = new THREE.Matrix4().makeRotationAxis(V3(Math.cos(turn), 0, Math.sin(turn)), -lean);
+    const { turn, lean } = walk ? leansAt(where, t, [e.x, eye + e.y, -e.z], walk) : { turn: 0, lean: 0 };
+    if (!turn && !lean && !tipped && !back) return;
+    if (walk) u.hold.value.copy(where.grip ?? V3(where.side, where.above, -where.far));
+    u.yaw.value = own - turn;
+    const along = V3(Math.cos(u.yaw.value), 0, -Math.sin(u.yaw.value));
+    const tip = new THREE.Matrix4().makeRotationAxis(along, -lean - back);
     if (tipped) tip.multiply(new THREE.Matrix4().makeRotationAxis(V3(-Math.sin(turn), 0, Math.cos(turn)), -tipped.by));
-    if (lean || tipped) u.tip.value.setFromMatrix4(tip);
+    if (lean || back || tipped) u.tip.value.setFromMatrix4(tip);
   }
   // A card that hangs or stands loosely may sway a little as a whole. That is all a single flat picture can do by itself.
   function swayAt(thing, t) { const s = thing.sway; return s ? s.much * (0.7 * Math.sin((t * 2 * Math.PI) / s.every) + 0.3 * Math.sin((t * 2 * Math.PI) / (s.every * 0.43) + 1)) : 0; }
+  // Two wheels carry a body: how high its lower edge is above the ground, and how deep it is, both in metres. That is about as in an ordinary car. Whatever
+  // ground is seen through below it, from so far away and with the eyes so high, lies in its shadow too: there are the other wheels and all that is
+  // between them, which nobody can see in a flat picture.
+  function bodyOf(wheels, had, size, away, eye) {
+    if (!(wheels?.length > 1)) return [0, 0];
+    if (had.body?.wheels !== wheels) had.body = { wheels, ...gapOf(wheels, had) };
+    const low = had.body.low * size[1];
+    return [low, Math.min(30, Math.max(0.7 * had.body.apart * size[0], (1.15 * away * low) / Math.max(0.1, eye - low)))];
+  }
+  // The same in shares of the picture. The gap is measured between the outermost wheels, in the middle one of all its columns.
+  function gapOf(wheels, { cut, whole, alpha: { data, width, height } }) {
+    const [W, H] = whole ?? [cut[2], cut[3]];
+    const list = wheels.map((w) => ({ x: (w.x * W - cut[0]) / cut[2], y: (w.y * H - cut[1]) / cut[3], r: (w.r * H) / cut[3] })).sort((a, b) => a.x - b.x);
+    const [a, b] = [list[0], list.at(-1)];
+    const wide = (a.r * cut[3]) / cut[2]; // a wheel is as wide as it is high
+    const foot = Math.max(...list.map((w) => w.y + w.r));
+    const gaps = [];
+    for (let x = Math.ceil((a.x + wide * 1.15) * width); x < (b.x - wide * 1.15) * width; x += 1) {
+      let y = Math.min(height - 1, Math.round(foot * height) - 1);
+      while (y > 0 && data[(y * width + x) * 4 + 3] < 128) y -= 1;
+      gaps.push(foot - (y + 1) / height);
+    }
+    const found = gaps.sort((p, q) => p - q)[Math.floor(gaps.length / 2)] ?? 0.9 * a.r;
+    return { low: Math.min(2 * a.r, Math.max(0.35 * a.r, found)), apart: b.x - a.x };
+  }
   // A wheel turns exactly as far as it has rolled.
   function wheelsAt(list, wheels, { points, cut, whole }, thing, where, size) {
     const asset = plan.assets[thing.asset];
@@ -1021,7 +1113,7 @@ export async function createComposition(canvas, { width, height, clear = false }
       const { alpha } = loaded.get(thing.asset) ?? {};
       if (!alpha) return true;
       const u = clamp((x - bx) / bw);
-      const at = Math.min(alpha.height - 1, Math.floor(((y - by) / bh) * alpha.height)) * alpha.width + Math.min(alpha.width - 1, Math.floor((thing.turn ? 1 - u : u) * alpha.width));
+      const at = Math.min(alpha.height - 1, Math.floor(((y - by) / bh) * alpha.height)) * alpha.width + Math.min(alpha.width - 1, Math.floor((flipOf(thing, t) < 0 ? 1 - u : u) * alpha.width));
       return alpha.data[at * 4 + 3] > 24;
     });
     return (hit ?? found[0])?.thing.id ?? null;
@@ -1033,6 +1125,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     for (const x of [one, sum, glass]) x?.dispose();
     [one, sum, glass] = [target(figures?.size ? 4 : 0), target(), null];
     puddle.material.uniforms.size.value.set(w, h);
+    jointed?.fit(h);
     aspect = plan?.aspect ?? w / h;
     if (plan) crop(plan.background);
   }
@@ -1046,6 +1139,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     back.frames?.close();
     for (const x of [...around.laid, nothing, own.nearer.none, nearer.stack]) x?.dispose();
     figures?.close();
+    jointed?.close();
     for (const x of [one, sum, glass]) x?.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
@@ -1057,7 +1151,7 @@ export async function createComposition(canvas, { width, height, clear = false }
     boxOf: (id, t) => { const thing = plan?.things.find((x) => x.id === id); return thing && loaded.has(thing.asset) ? frameOf(thing, t) : null; },
     groundAt: (x, y, t = 0) => toGroundFrom(plan.view, eyesOf(plan, t), x, y, aspect),
     footAt: (id, t) => { const thing = plan.things.find((x) => x.id === id); return thing && toPictureFrom(plan.view, eyesOf(plan, t), { ...whereOf(plan, thing, t), above: 0 }, aspect); },
-    figureOf: (id) => figures?.of(id) ?? null, // a 3D figure itself, with what it can do in info
+    figureOf: (id) => figures?.of(id) ?? jointed?.of(id) ?? null, // a 3D figure itself, or a picture with joints, with what it can do in info
     get around() { return around.found ?? null; }, // how the place goes on beyond the picture
     guess: (view) => guessLight(back.facts.light, view),
     get horizon() { return back.facts?.horizon ?? null; },
