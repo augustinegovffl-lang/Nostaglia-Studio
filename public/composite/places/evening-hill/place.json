@@ -15,7 +15,8 @@
     {"file": "nearer-leave.webp", "x": -0.5, "y": 0, "z": 3.8, "yaw": 5, "pitch": -10, "fov": 84, "width": 1024, "height": 1792},
     {"file": "nearer-left.webp", "x": 0, "y": 0, "z": 6.2, "yaw": -45, "pitch": -10, "fov": 84, "width": 1024, "height": 1792},
     {"file": "nearer-can.webp", "x": 2.1, "y": 0, "z": 4.85, "yaw": 62, "pitch": -68, "fov": 84, "width": 1024, "height": 1792},
-    {"file": "nearer-cap.webp", "x": -1.2, "y": 0, "z": 7.9, "yaw": 14, "pitch": -42, "fov": 84, "width": 1024, "height": 1792}
+    {"file": "nearer-cap.webp", "x": -1.2, "y": 0, "z": 7.9, "yaw": 14, "pitch": -42, "fov": 84, "width": 1024, "height": 1792},
+    {"file": "nearer-path.webp", "x": 0.1, "y": 0, "z": 3.5, "yaw": 0, "pitch": -62, "fov": 84, "width": 1024, "height": 1792}
   ],
   "stands": [
     {"file": "hedge.webp", "side": 5.51, "far": 8.45, "low": -0.48, "wide": 3.13, "tall": 4.07}
