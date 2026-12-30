@@ -377,7 +377,7 @@ dialog.compare { width: min(1080px, 96vw); }
 .beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .beside figure { margin: 0; }
 .beside figcaption { font-size: 0.82rem; color: var(--muted); margin-top: 0.25rem; }
-.beside > figure > :is(img, .blank) { width: 100%; max-height: 74vh; object-fit: contain; border-radius: 8px; }
+.beside > figure > :is(img, video, .blank) { width: 100%; max-height: 74vh; object-fit: contain; border-radius: 8px; }
 .originals { display: grid; gap: 0.75rem; max-height: 78vh; overflow: auto; }
 .originals img { width: 100%; max-height: 36vh; object-fit: contain; border-radius: 8px; background: var(--blank); }
 #library-card { margin: 0 0 1rem; }
@@ -1042,7 +1042,7 @@ dialog.large-picture .row { margin-top: 0.7rem; }
 .side-result > :is(img, video) { display: block; width: auto; max-width: 100%; height: calc(100vh - 11rem); min-height: 360px; max-height: 620px; border-radius: 8px; background: #000; cursor: zoom-in; }
 .side-result > figcaption { justify-content: space-between; }
 .side-more { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
-.side-more img { display: block; width: 96px; border-radius: 6px; }
+.side-more img { display: block; width: 96px; border-radius: 6px; cursor: zoom-in; }
 .side-more figcaption { max-width: 96px; color: var(--muted); }
 .side-before { display: flex; align-items: center; gap: 0.6rem; margin: 0.4rem 0; }
 .side-before img { width: 54px; border-radius: 4px; }

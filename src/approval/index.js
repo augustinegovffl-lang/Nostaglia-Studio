@@ -45,7 +45,7 @@ function askAboutLook(project, scene) {
     id: `look-${scene.id}`, about: 'look', sort: 'scene', scene: scene.id, name: scene.title, made: 'composited',
     says: pieces.some((p) => p.made === 'generated' && p.by !== 'app') ? 'Your files stand in it as they are. What was newly made is marked.' : 'It is put together from your own files. No AI has painted anything in it.',
     originals: pieces.flatMap((p) => p.originals.map(({ name, url, file }) => ({ name, url, file, made: p.made }))),
-    result: { ...inMedia(project, first.file), kind: 'still', at: first.at, more: more.map((p) => ({ ...inMedia(project, p.file), at: p.at, shows: p.shows, ...(p.anew && { anew: true }) })) },
+    result: { ...inMedia(project, first.file), kind: 'still', at: first.at, more: more.map((p) => ({ ...inMedia(project, p.file), at: p.at, shows: p.shows, ...(p.looks && { looks: p.looks }), ...(p.anew && { anew: true }) })) },
     pieces, checks: oddIn(project, scene),
     ...((look.last || look.before) && { before: { ...(look.before && { url: inMedia(project, look.before.file).url }), ...(look.last ?? { said: look.before.said, note: look.before.note }) } }),
     choices: ANSWERS,
