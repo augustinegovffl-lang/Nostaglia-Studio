@@ -242,6 +242,30 @@ test('along the road of its place it drives until it is gone, and the head of th
   assert.equal(thingAt(thing, 0.2).ground, undefined, 'before that nothing is known about another ground');
 });
 
+test('whoever steps back to a certain spot keeps the eyes on what drives off next, and from there or from anywhere else it leaves at once', () => {
+  const road = { ...ROAD, from: [-0.5, 2.8] };
+  const start = { side: 1.4, far: 5.6, turn: -30 };
+  const drives = { id: 'a3', what: 'drives', thing: 't1', way: 'road' };
+  const plan = told([{ id: 'a1', what: 'starts', thing: 't1' }, { id: 'a2', what: 'back', to: { side: -0.5, far: 2.8 }, thing: 't1' }, drives], { road, start });
+  const [thing] = plan.things;
+  assert.deepEqual(plan.you.problems, []);
+  const [, back] = plan.you.does;
+  assert.ok(back.to - back.from > 2.5 && back.to - back.from < 6, `${back.to - back.from} s for 3.4 metres`);
+  assert.ok(thing.drive.from >= back.to - 1e-6, 'it waits until the viewer stands');
+  every(thing.drive.from, thing.gone, 0.5, (t) => { const e = eyesOf(plan, t); near(Math.hypot(e.x + 0.5, e.z - 2.8), 0, 0.2, `at ${t.toFixed(1)} s the way to the spot`); });
+  let last = null;
+  every(back.from, thing.drive.from, 0.1, (t) => {
+    const [e, w] = [eyesOf(plan, t), whereOf(plan, thing, t)];
+    const p = toPictureFrom(plan.view, e, { side: w.side, far: w.far, above: 0.9 }, 9 / 16);
+    assert.ok(p && p.x > 0.15 && p.x < 0.85 && p.y > 0.2 && p.y < 0.95, `at ${t.toFixed(1)} s it is at ${JSON.stringify(p)} of the picture`);
+    if (last) assert.ok(Math.hypot(e.x - last.x, e.z - last.z) < 0.16 && Math.abs(e.yaw - last.yaw) < 5, `at ${t.toFixed(1)} s there is a jump`);
+    last = e;
+  });
+  assert.deepEqual(plan.you.turns.filter((x) => x.at >= back.from - 0.01 && x.at < back.to), [], 'nobody turns their back on it');
+  // Nobody has to go anywhere before it drives off: the road is moved to where it is seen from there, see roadFrom().
+  assert.deepEqual(told([drives], { road, start }).you.does.map((x) => x.what), ['drives']);
+});
+
 test('somebody can stay looking ahead, say how fast it is, and do without a road', () => {
   const still = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road', still: true, pace: 5 }]);
   const calm = told([{ id: 'a1', what: 'drives', thing: 't1', way: 'road' }]);

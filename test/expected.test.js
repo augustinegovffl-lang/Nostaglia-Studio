@@ -26,10 +26,15 @@ await new Promise((r) => server.once('listening', r));
 test.after(() => { server.close(); comfy.close(); });
 const base = `http://127.0.0.1:${server.address().port}`;
 const call = async (method, url, body, type) => { const res = await fetch(`${base}${url}`, { method, headers: { 'content-type': type || 'application/json' }, body: type ? body : body && JSON.stringify(body) }); return { status: res.status, body: await res.json() }; };
+// Whenever the app shows somebody's own pictures beside what came out of them, they say yes.
 async function finished(id) {
   for (;;) {
     const run = (await call('GET', '/api/status')).body.runs.find((r) => r.projectId === id);
-    if (!['queued', 'running'].includes(run.status)) return { run, p: (await call('GET', `/api/projects/${id}`)).body };
+    if (!['queued', 'running'].includes(run.status)) {
+      const p = (await call('GET', `/api/projects/${id}`)).body;
+      if (!p.asks?.length) return { run, p };
+      for (const ask of p.asks) assert.ok((await call('POST', `/api/projects/${id}/approval/${ask.id}`, { answer: 'yes' })).status < 300);
+    }
     await new Promise((r) => setTimeout(r, 40));
   }
 }
