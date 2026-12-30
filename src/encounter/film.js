@@ -533,7 +533,9 @@ function tidyTakes(project, m) {
 }
 
 // The pieces in one film. Both have the same few pictures where they meet, so one melts into the other there, and the light of the second is
-// brought to that of the first.
+// brought to that of the first. FFmpeg's quick way from a film to red, green and blue makes everything 1 to 2 of 255 levels darker. With it, every piece would
+// be darker than the one before, and so would every film that goes on from another one.
+const RGB = `scale=${EXACT},format=`;
 export async function joinPieces(pieces, target) {
   if (pieces.length === 1) return fs.copyFileSync(pieces[0].file, target);
   const filters = [];
@@ -545,14 +547,14 @@ export async function joinPieces(pieces, target) {
     if (i) {
       const shared = `${target}.shared-${i}.png`;
       const before = pieces[i - 1];
-      await run(FFMPEG(), [...quiet, '-i', before.file, '-vf', `select='eq(n\\,${before.to - before.from - p.carry + 1})'`, '-frames:v', '1', shared]);
+      await run(FFMPEG(), [...quiet, '-i', before.file, '-vf', `select='eq(n\\,${before.to - before.from - p.carry + 1})',${RGB}rgb24`, '-frames:v', '1', shared]);
       const off = await lightOff(shared, p.file);
       fs.rmSync(shared, { force: true });
       tone = tone.map((v, c) => v + off[c]);
     }
     const toned = tone.some((v) => Math.abs(v) > 0.4) ? `,lutrgb=${['r', 'g', 'b'].map((c, k) => `${c}='clip(val+${tone[k].toFixed(2)}*min(val/24,1),0,255)'`).join(':')}` : '';
     const ends = [i ? p.carry : 0, following ? long - following.carry : long];
-    filters.push(`[${i}:v]setsar=1,format=gbrp${toned},settb=1/${FPS},setpts=N,split=${1 + (i ? 1 : 0) + (following ? 1 : 0)}[m${i}]${i ? `[a${i}]` : ''}${following ? `[z${i}]` : ''}`);
+    filters.push(`[${i}:v]setsar=1,${RGB}gbrp${toned},settb=1/${FPS},setpts=N,split=${1 + (i ? 1 : 0) + (following ? 1 : 0)}[m${i}]${i ? `[a${i}]` : ''}${following ? `[z${i}]` : ''}`);
     if (i) {
       filters.push(`[a${i}]trim=start_frame=0:end_frame=${p.carry},setpts=N[b${i}]`, `[y${i - 1}][b${i}]blend=all_expr='A+(B-A)*(N+1)/${p.carry + 1}'[x${i}]`);
       parts.push(`[x${i}]`);

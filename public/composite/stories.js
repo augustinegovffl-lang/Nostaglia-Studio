@@ -95,6 +95,7 @@ export function goesOn(project, i) {
   if (apart(a.start, b.start, ['side', 'far'], 0.03) || apart(a.start, b.start, ['turn', 'yaw', 'pitch'], 1.5)) return false;
   if (['right', 'left'].some((hand) => a.has?.[hand] !== b.has?.[hand]) || !!a.car?.out !== !!b.car?.out) return false;
   if (from.things.some((t) => !own.things.some((x) => x.id === t.id))) return false; // it was put into the scene before, or taken out of this one
+  if (a.start?.since !== undefined && apart(a.start, b.start, ['since'], 0.05)) return false; // wind and breath would be at another moment
   return own.things.every((t) => {
     const was = from.things.find((x) => x.id === t.id);
     return !was || !(apart(t.keys[0], was.keys[0], ['side', 'far', 'above'], 0.03) || apart(t, was, ['slope', 'yaw', 'tip', 'lean'], 1.5) || apart(t, was, ['tall'], 0.01 * was.tall));
@@ -112,10 +113,23 @@ export function goOnAgain(project, i) {
     return { ...was, keys: [start, ...moved], ...Object.fromEntries(Object.entries({ way, turn, play, sway, glides, from: comes, to, acts, eyes }).filter(([, v]) => v !== undefined)) };
   });
   const { does, wait, stay } = own.you;
+  const until = nextBegins(project, i);
   return cleanScene({
     ...from, seconds: own.seconds, fade: own.fade, sound: own.sound, camera: own.camera,
-    things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay },
+    things: [...here, ...own.things.filter((t) => !before.things.some((x) => x.id === t.id))], you: { ...from.you, does, wait, stay, until },
   });
+}
+// The second of the film at which the scene after scene i begins, when that one is there already and goes on from it.
+export function nextBegins(project, i) {
+  const [own, next] = [project.scenes[i]?.composite, project.scenes[i + 1]?.composite];
+  return own?.you && next?.you && own.background?.asset === next.background?.asset ? next.you.start?.since : undefined;
+}
+// Scene i after somebody has changed it: composite, or the way it stands in the video. When it has become longer or shorter, the one after it stays as it is. So
+// wind and breath go a little slower or faster in here, and are at its end where that one begins, see until in you.js. Without this the whole picture would
+// jump there by some points, because the head of somebody who only stands moves a little too.
+export function inTime(project, i, composite = project.scenes[i].composite) {
+  const until = composite?.you && nextBegins(project, i);
+  return until ? cleanScene({ ...composite, you: { ...composite.you, until } }) : composite;
 }
 
 // Where one steps back to: towards the spot from which the hill with the road was painted, or else straight back to where one came from.

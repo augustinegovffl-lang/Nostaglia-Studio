@@ -111,9 +111,9 @@ function bent(P, most) {
 // corners: see pathOf.
 // face: somebody who only takes a step or two aside or back keeps looking this way meanwhile. short: how long the steps are, compared with usual ones.
 // turns: [{ at, to, over }]: somebody who stands turns on the spot, to a direction in radians, one foot after the other.
-// gentle: the arms begin and end to swing without any jerk. since: seconds that somebody has already been there, so the breathing just goes on.
+// gentle: the arms begin and end to swing without any jerk. since: seconds that somebody has already been there, so the breathing just goes on. runs: how fast it goes.
 const stepLong = (v) => 0.3 + 0.32 * v;
-export function planWalk({ walks = [], turns = [], seconds, tall = 1.76, gentle = false, since = 0 } = {}) {
+export function planWalk({ walks = [], turns = [], seconds, tall = 1.76, gentle = false, since = 0, runs = 1 } = {}) {
   const size = tall / 1.76;
   const n = Math.ceil(seconds / EVERY) + 1;
   const parts = walks.map((w) => {
@@ -298,7 +298,7 @@ export function planWalk({ walks = [], turns = [], seconds, tall = 1.76, gentle 
       // Every landing goes through the body as a small, short jolt.
       const ago = (p - Math.floor(p)) / Math.max(0.3, v / stepLong(v) / size);
       const jolt = -0.0045 * go * go * Math.exp(-ago * 26) * Math.sin(ago * 60);
-      const all = t + since;
+      const all = since + t * runs;
       const breath = 0.5 - 0.5 * Math.cos((TAU * all) / 3.6);
       // When a walk ends, the weight goes a little further than the feet and comes back.
       let settle = 0;

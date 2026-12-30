@@ -32,7 +32,7 @@ export function originalOf(project, asset, { profiles = listProfiles() } = {}) {
   return file ? { name: asset.from?.name ?? asset.name, url: `/files/${project.id}/kit/${asset.id}/${file}`, file: path.join(kit, file), came: asset.original[0].name } : null;
 }
 // Every file that it was made of: one, or the two that the app has put together. Of a joined one never the joined file, as long as the two are there.
-function originalsOf(project, asset, { profiles }) {
+export function originalsOf(project, asset, { profiles = listProfiles() } = {}) {
   const parts = Object.values(asset.joined ?? {}).map(({ profile, asset: id }) => {
     const mine = profiles.find((p) => p.id === profile);
     const there = mine?.assets?.find((a) => a.id === id);

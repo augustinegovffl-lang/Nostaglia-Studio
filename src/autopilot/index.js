@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { drawnClip, filmToSee } from '../animate/along.js';
+import { originalsOf } from '../approval/pieces.js';
 import { claudeStatus } from '../claude.js';
 import { pageAsks } from '../draw.js';
 import { canPerform, elevenStatus } from '../elevenlabs.js';
@@ -12,7 +13,9 @@ import { limitsOf, RULES } from '../inspect/index.js';
 import { hasItsEnd } from '../inspect/direction.js';
 import { filmRows, scenesNow } from '../inspect/scene.js';
 import { BANDS } from '../inspect/score.js';
+import { whyNotScene } from '../lab/film.js';
 import { describeLab, nextExperiment, startExperiment } from '../lab/index.js';
+import { listProfiles } from '../library.js';
 import { currentPicture, mediaDir } from '../media.js';
 import { alongMinutes } from '../runs.js';
 import { list } from '../production/words.js';
@@ -119,10 +122,13 @@ export function describeJob(job) {
 // Everything that somebody needs to answer, so that they don't have to look for it.
 // What can be seen in a scene, for somebody who reads a story: what is there and what happens. All the words of the picture model are much longer.
 const seenIn = ({ plan, visual }) => (plan?.start ? [plan.start, plan.action].filter(Boolean).join(' ') : visual) ?? '';
-// The pictures that somebody gave of everybody and everything in one scene, each one once: [{ name, url }].
+// The files that somebody gave of everybody and everything in one scene, the way they came, each one once: [{ name, url }]. Of a picture that the app has put
+// together out of two of them, such as somebody in a vehicle, these are both.
 function givenFor(project, id) {
   const things = project.scenes.find((s) => s.id === id)?.composite?.things ?? [];
-  return [...new Set(things.map((t) => t.asset))].map((asset) => project.kit?.[asset]).filter((a) => a?.kind === 'picture').map((a) => ({ name: a.from?.name ?? a.name, url: `/files/${project.id}/kit/${a.id}/${a.shown ?? a.whole ?? a.original[0].file}` }));
+  const profiles = listProfiles();
+  const files = [...new Set(things.map((t) => t.asset))].map((asset) => project.kit?.[asset]).filter(Boolean).flatMap((asset) => originalsOf(project, asset, { profiles }));
+  return [...new Map(files.map(({ name, url }) => [url, { name, url }])).values()];
 }
 function asksOf(job) {
   if (job.state !== 'asking') return null;
@@ -142,7 +148,7 @@ function asksOf(job) {
     const at = film.find((s) => s.scene === job.wants.scene);
     const left = film.find((s) => s.state !== 'kept' && s.scene !== at?.scene);
     const byAi = !project.scenes.find((s) => s.id === at?.scene)?.composite;
-    return at ? { ...asks, ...at, url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : hasItsEnd(project) ? { join: true } : null, byAi } : asks;
+    return at ? { ...asks, ...at, compares: !whyNotScene(project, at.scene), url: urlOf(project.id, at.file), given: givenFor(project, at.scene), then: left ? { n: left.n } : hasItsEnd(project) ? { join: true } : null, byAi } : asks;
   }
   // The two versions of a scene to choose from: the one that the app has drawn, and the film of the video AI with their own files on it.
   if (job.step === 'film-ok') {

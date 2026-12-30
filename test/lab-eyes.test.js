@@ -1,5 +1,6 @@
-// What the AI Lab can compare in a scene that somebody sees with their own eyes: how fast they walk, how long they look before they do anything, and how much
-// of the light of the place lies on everybody. One thing is changed, and everything that depends on it stays where it belongs. The things are plain shapes.
+// What the AI Lab can compare in a scene that somebody sees with their own eyes: how fast they walk, where they look on the way, how long they look before they
+// do anything, how long somebody looks at them, how fast a vehicle drives away, and how much of the light of the place lies on everybody. One thing is changed,
+// and everything that depends on it stays where it belongs. The things are plain shapes.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { noBrowser, ownLibrary } from './own-library.js';
@@ -8,6 +9,7 @@ const { ok, agreed, add } = await ownLibrary(test);
 const { applyChange, choicesFor, differences, whyNotVary } = await import('../src/lab/variables.js');
 const { one } = await import('../src/autopilot/db.js');
 const { blankScene, cleanScene, planOf } = await import('../public/composite/plan.js');
+const { viewKey } = await import('../public/composite/nearer.js');
 const { onwardFrom } = await import('../public/composite/onward.js');
 const { sanitizeScenes } = await import('../src/storyboard.js');
 const { getProject, saveProject } = await import('../src/storage.js');
@@ -16,7 +18,9 @@ const picture = (id, name, type, w, h, more = {}) => ({ id, name, kind: 'picture
 const eye = (x) => ({ x, y: 0.2, r: 0.03, edge: [] });
 const kit = {
   can: picture('can', 'Plain canister', 'prop', 400, 520), cart: picture('cart', 'Cart', 'vehicle', 900, 450, { wheels: [{}, {}] }),
-  ned: picture('ned', 'Paper figure', 'character', 300, 900, { eyes: [eye(0.4), eye(0.6)] }), hill: picture('hill', 'A hill', 'place', 1080, 1920),
+  ned: picture('ned', 'Paper figure', 'character', 300, 900, { eyes: [eye(0.4), eye(0.6)] }),
+  // Its road goes to the right, up the hill and down behind it.
+  hill: picture('hill', 'A hill', 'place', 1080, 1920, { road: { line: [[1, 7, 0], [6, 8.6, 0.3], [11, 11, 1], [16, 14, 2], [20, 17, 1.6], [25, 20, -1]], top: 3, of: viewKey({ ...blankScene(), background: { asset: 'hill' } }) } }),
 };
 const THINGS = [
   { id: 't1', asset: 'can', name: 'Canister', tall: 0.36, keys: [{ t: 0, side: 0.75, far: 3.1 }] }, { id: 't2', asset: 'cart', name: 'Cart', tall: 1.5, keys: [{ t: 0, side: 1.6, far: 7 }] },
@@ -26,10 +30,10 @@ const secondsFor = (scene) => Math.ceil(planOf({ kit }, scene).you.seconds * 10)
 function filmOf(...scenes) {
   return {
     id: 'lab-eyes', options: { kind: 'composite' }, kit,
-    scenes: scenes.map(({ does, looks, ...you }, i) => {
+    scenes: scenes.map(({ does, looks, words = '', ...you }, i) => {
       const c = cleanScene({ ...blankScene(), background: { asset: 'hill' }, camera: { kind: 'you' }, things: THINGS.map((x) => (looks && x.id === 't3' ? { ...x, eyes: { keys: looks } } : x)), you: { does: does.map((a, n) => ({ id: `a${n + 1}`, ...a })), ...you } });
-      const seconds = secondsFor(c);
-      return { id: `s${i + 1}`, title: `Scene ${i + 1}`, narration: '', composite: { ...c, seconds }, durationSec: seconds };
+      const [seconds, { says }] = [secondsFor(c), planOf({ kit }, c).you];
+      return { id: `s${i + 1}`, title: `Scene ${i + 1}`, narration: words, composite: { ...c, seconds }, durationSec: seconds, ...(says !== undefined && { sayAt: Math.round((says + 0.1) * 100) / 100 }) };
     }),
   };
 }
@@ -76,7 +80,82 @@ test('How long somebody looks first: everything else is the same, only sooner or
     near(youOf(p).walks[0].to - youOf(p).walks[0].from, youOf(film).walks[0].to - youOf(film).walks[0].from, 0.01, 'as fast as before');
     assert.deepEqual(p.scenes[1], film.scenes[1], 'only the first scene begins with it');
   }
-  assert.deepEqual(choicesFor('pause', filmOf({ does: [{ what: 'walk', thing: 't3' }] })).map((c) => c.label), ['0.6 seconds', '2.1 seconds'], 'shorter than that nobody would notice');
+  assert.deepEqual(choicesFor('pause', filmOf({ does: [{ what: 'walk', thing: 't3' }] })).map((c) => c.label), ['0.6 seconds', '2.1 seconds', '1.4 seconds'], 'shorter than that nobody would notice, so the third one lies between them');
+  assert.deepEqual(choicesFor('pause', filmOf({ does: [{ what: 'walk', thing: 't3' }], wait: 0 })).map((c) => c.label), ['At once', '1.5 seconds', '0.8 seconds']);
+});
+
+test('The words of the viewer begin where their step says so in every version, and otherwise as much sooner or later as everything around them', () => {
+  const said = filmOf({ words: 'Oh, hello.', does: [{ what: 'wait', seconds: 1.5 }, { what: 'say', seconds: 1.2 }, { what: 'walk', thing: 't3' }, { what: 'say', seconds: 1 }] });
+  const at = (p) => p.scenes[0].sayAt;
+  assert.ok(at(said) > 1.4, `${at(said)}`);
+  for (const { p, label } of versionsOf('pause', said).slice(1)) {
+    near(at(p), youOf(p).says + 0.1, 0.02, label);
+    near(at(p) - at(said), p.scenes[0].durationSec - said.scenes[0].durationSec, 0.03, label);
+  }
+  for (const { p, label } of versionsOf('steps', said).slice(1)) near(at(p), at(said), 0.02, `${label}: they are said before the walk`);
+  // Somebody has set by hand when the words begin, which is while they walk.
+  const free = filmOf({ words: 'Oh, hello.', does: [{ what: 'wait', seconds: 1 }, { what: 'walk', thing: 't3' }, { what: 'wait', seconds: 1 }] });
+  const [way] = youOf(free).walks;
+  free.scenes[0].sayAt = Math.round(((way.from + way.to) / 2) * 100) / 100;
+  for (const { p, label } of versionsOf('steps', free).slice(1)) { const [w] = youOf(p).walks; near(at(p), (w.from + w.to) / 2, 0.05, label); }
+  const silent = filmOf({ does: [{ what: 'walk', thing: 't3' }] });
+  assert.ok(versionsOf('pause', silent).every(({ p }) => p.scenes[0].sayAt === undefined), 'where nobody speaks there is nothing to set');
+});
+
+test('Where somebody looks on their way: down once, or ahead all the time, at the same pace', () => {
+  const film = filmOf({ does: [{ what: 'wait', seconds: 1 }, { what: 'walk', thing: 't3' }] });
+  const [asIs, ahead] = versionsOf('gaze', film);
+  assert.deepEqual([asIs.label, asIs.change, ahead.label], ['You look down on the way', {}, 'You keep looking ahead']);
+  const lowest = (p) => Math.min(...youOf(p).looks.map((l) => l.down ?? 0));
+  assert.ok(lowest(film) < -40, `they look at their own feet: ${lowest(film)}`);
+  assert.ok(lowest(ahead.p) > -40, `${lowest(ahead.p)}`);
+  assert.deepEqual([youOf(ahead.p).walks, ahead.p.scenes[0].durationSec], [youOf(film).walks, film.scenes[0].durationSec]);
+  assert.deepEqual(differences(film, ahead.p), ['the movement']);
+  // Somebody has chosen before that they never look down. Then that is the scene as it is, and the other one is the change.
+  const [now, down] = versionsOf('gaze', ahead.p);
+  assert.deepEqual([now.label, now.change, down.label], ['You keep looking ahead', {}, 'You look down on the way']);
+  assert.deepEqual(youOf(down.p), youOf(film));
+  assert.equal(whyNotVary('gaze', filmOf({ does: [{ what: 'walk', thing: 't1', near: 1.8 }] })), 'The way is so short that you look at where you go all the time.');
+  assert.equal(whyNotVary('gaze', filmOf({ does: [{ what: 'wait', seconds: 3 }] })), 'Nobody walks here.');
+});
+
+test('How long somebody looks at the viewer, and what comes after it stays as far behind it', () => {
+  const film = filmOf({ does: [{ what: 'wait', seconds: 1 }, { what: 'looks', thing: 't3', seconds: 1.4 }, { what: 'looks', thing: 't3', at: 'ahead', seconds: 0.4 }, { what: 'wait', seconds: 1 }] });
+  const all = versionsOf('glance', film);
+  assert.deepEqual(all.map((v) => v.label), ['1.4 seconds', '2 seconds', '1 second'], 'the one that differs most comes first, and 1.5 seconds would look the same');
+  const look = (p) => youOf(p).does.find((d) => d.what === 'looks' && d.at !== 'ahead');
+  for (const [{ p, label }, by] of [[all[1], 0.6], [all[2], -0.4]]) {
+    near(look(p).from, look(film).from, 0.01, `${label}: it begins at the same moment`);
+    near(p.scenes[0].durationSec - film.scenes[0].durationSec, by, 0.03, label);
+    assert.deepEqual(p.scenes[0].composite.you.does.map((a) => a.seconds), [1, 1.4 + by, 0.4, 1].map((n) => Math.round(n * 10) / 10), `${label}: only this one`);
+    assert.deepEqual(differences(film, p), ['the movement', 'how long the scenes are']);
+  }
+  assert.equal(whyNotVary('glance', filmOf({ does: [{ what: 'walk', thing: 't3' }] })), 'Nobody looks at you for a moment here.');
+});
+
+test('How fast a vehicle drives away along the road, in real seconds, and the quiet after it is as long as before', () => {
+  const film = filmOf({ does: [{ what: 'wait', seconds: 1 }, { what: 'drives', thing: 't2', way: 'road', pace: 4 }, { what: 'wait', seconds: 3 }] });
+  const all = versionsOf('drive', film);
+  const way = (p) => { const d = youOf(p).does.find((x) => x.what === 'drives'); return d.to - d.from; };
+  assert.deepEqual(all.map((v) => v.label.split(',')[0]), ['As it is', 'Slower', 'Faster']);
+  for (const { p, label } of all) near(Number(label.match(/gone after ([\d.]+) seconds$/)[1]), way(p), 0.06, label);
+  const [now, slower, faster] = all.map(({ p }) => way(p));
+  assert.ok(slower > now + 0.8 && faster < now - 0.5, [now, slower, faster].join());
+  const quiet = (p) => p.scenes[0].durationSec - youOf(p).does.find((x) => x.what === 'drives').to;
+  for (const { p, label } of all.slice(1)) near(quiet(p), quiet(film), 0.05, label);
+  assert.equal(whyNotVary('drive', filmOf({ does: [{ what: 'drives', thing: 't2', seconds: 2 }] })), 'Nothing drives away along a road here.');
+});
+
+test('What would look the same in every version is not offered', () => {
+  // Whoever goes to pick something up has a pace of their own there, whatever stands in the list.
+  const film = filmOf({ does: [{ what: 'take', thing: 't1' }, { what: 'wait', seconds: 1 }] });
+  assert.ok(youOf(film).walks.length, 'they go there');
+  const all = versionsOf('steps', film);
+  for (const { p, label } of all.slice(1)) assert.notDeepEqual(youOf(p), youOf(film), label);
+  if (all.length < 2) assert.equal(whyNotVary('steps', film), 'It would look the same in every version here.');
+  const same = structuredClone(film);
+  same.scenes[0].composite.you.does[0].glance = false; // it stands in the list, but on such a short way they never look down anyway
+  assert.deepEqual(differences(film, same), []);
 });
 
 test('How much of the light of the place lies on everybody, and what can\'t be compared', () => {

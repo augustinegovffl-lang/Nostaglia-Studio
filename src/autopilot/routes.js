@@ -8,7 +8,8 @@ import { measuredByScene } from '../inspect/by-scene.js';
 import { canInspect, describeInspection, directionNow, filmIn, inspectionOf, lookAtScene, newestFor, workOutAgain } from '../inspect/index.js';
 import { changePoints, describePoints } from '../inspect/points.js';
 import { needProfile } from '../library.js';
-import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, showChoice, startExperiment, variablesFor } from '../lab/index.js';
+import { filmToCompare } from '../lab/film.js';
+import { chooseVersion, describeExperiment, describeLab, firstExperiment, keepVersion, MOST, putIntoFilm, showChoice, startExperiment, variablesFor } from '../lab/index.js';
 import { describeTest, startTest, stopTest, testInShort, testRuns } from '../mactest/index.js';
 import { reportText } from '../mactest/report.js';
 import { list } from '../production/words.js';
@@ -127,20 +128,20 @@ export async function autopilotRoute(m, [a, b], query, read) {
 // What stands after /api/lab.
 export async function labRoute(m, [a, b], query, read) {
   if (!a && m === 'GET') {
-    return { ...describeLab(), first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), looks: CAN_MAKE[id].own ? [] : (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })), ...(CAN_MAKE[id].own && { own: true }) })), own: { players: describePlayers(settings()).filter((p) => !p.why.hybrid).map(({ id, name }) => ({ id, name })), madeUp: settings().madeUp }, voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
+    return { ...describeLab(), film: filmToCompare(), only: settings().only, first: firstExperiment(), most: MOST, seconds: TEST_SECONDS, kinds: Object.keys(CAN_MAKE).map((id) => ({ id, name: nameOf(id), page: needsPage(id), looks: CAN_MAKE[id].own ? [] : (MODES[id].looks ?? []).map((l) => ({ id: l, name: LOOKS[l]?.label ?? l })), ...(CAN_MAKE[id].own && { own: true }) })), own: { players: describePlayers(settings()).filter((p) => !p.why.hybrid).map(({ id, name }) => ({ id, name })), madeUp: settings().madeUp }, voice: planVoice(), claude: settings().claude && settings().dollars > 0 };
   }
   if (a === 'variables' && m === 'GET') {
     const base = query.get('base') && store.getProject(query.get('base'));
     const mode = query.get('mode');
     if (!base && !Object.hasOwn(CAN_MAKE, mode)) throw fail('Choose what kind of video it is.');
-    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, star: query.get('star') || null, project: base || null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '', many: number(query.get('many'), 2, MOST) ?? MOST }) };
+    return { variables: await variablesFor({ mode: base ? base.setup?.base ?? base.mode ?? mode : mode, star: query.get('star') || null, project: base || null, scene: base ? query.get('scene') : null, voice: query.get('voice') === '1', look: Object.hasOwn(LOOKS, query.get('look') ?? '') ? query.get('look') : '', many: number(query.get('many'), 2, MOST) ?? MOST }) };
   }
   if (!a && m === 'POST') {
     const body = await read();
     const base = body.base ? String(body.base) : null;
     const idea = text(body.idea, 600);
     const wants = {
-      mode: String(body.mode ?? ''), variable: String(body.variable ?? ''), base, idea: idea || undefined, many: number(body.many, 2, MOST) ?? MOST, niche: text(body.niche, 160), audience: text(body.audience, 160), feeling: text(body.feeling, 160),
+      mode: String(body.mode ?? ''), variable: String(body.variable ?? ''), base, scene: base && body.scene ? String(body.scene) : undefined, idea: idea || undefined, many: number(body.many, 2, MOST) ?? MOST, niche: text(body.niche, 160), audience: text(body.audience, 160), feeling: text(body.feeling, 160),
       wish: text(body.wish, 400), tries: number(body.tries, 1, 3), minutes: number(body.minutes, 10, 720), free: body.paid !== true, voice: body.voice === true, cast: body.cast && store.getProject(String(body.cast)) ? String(body.cast) : undefined,
       madeUp: body.madeUp === true, star: body.star ? needProfile(String(body.star)).id : undefined, // for somebody's own characters
       options: Object.fromEntries(Object.entries({ look: body.look, quality: body.quality }).filter(([, v]) => typeof v === 'string' && v)),
@@ -153,9 +154,10 @@ export async function labRoute(m, [a, b], query, read) {
   }
   if (a && !b && m === 'GET') return describeExperiment(a);
   if (a && !b && m === 'PUT') {
-    const { choose, words, show, keep } = await read();
+    const { choose, words, show, keep, film } = await read();
     if (show === true) return showChoice(a);
     if (keep !== undefined) return keepVersion(a, String(keep));
+    if (film !== undefined) return putIntoFilm(a, String(film));
     if (choose === undefined) throw fail('unknown change');
     return chooseVersion(a, choose === null ? null : String(choose), { words: words ?? '' });
   }
